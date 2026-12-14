@@ -13,7 +13,7 @@ import RailroadSource from './grouping-sets.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`GROUPING SETS`, `ROLLUP` and `CUBE` can be used in the `GROUP BY` clause to perform a grouping over multiple dimensions within the same query. Note that this syntax is not compatible with [`GROUP BY ALL`](./index.md#group-by-all).
+`GROUPING SETS`, `ROLLUP` and `CUBE` can be used in the `GROUP BY` clause to perform a grouping over multiple dimensions within the same query. Note that this syntax is not compatible with [`GROUP BY ALL`](./index.md#group-by-all). [Analytical SQL](../../../analytics/analytical-sql.md#subtotals-with-rollup-cube-and-grouping-sets) shows them on a table of sales, next to window functions and `PIVOT`.
 
 :::note Term-dictionary pushdown
 Over an [inverted index](../../../search/index.md), `GROUPING SETS` of single-column sets over `NOT NULL` keyword columns are served straight from the term dictionary in one pass, so a faceted sidebar counts every dimension without a document scan. See [Faceted Search](../../../search/facets.md#count-every-dimension-in-one-query).

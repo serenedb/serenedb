@@ -157,6 +157,10 @@ The [Markdown page](formats/markdown.md) has the details.
 
 <a id="returning-the-filename"></a>
 
+### Excel
+
+SereneDB doesn't read or write Excel files. `read_xlsx` doesn't exist, and `COPY ... TO 'out.xlsx'` fails with `Copy Function with name xlsx does not exist!`. Excel opens and saves [CSV](formats/csv.md) files, so exchange data with Excel as CSV.
+
 ### The `filename` column
 
 The CSV, JSON, Parquet, Arrow and Avro readers have a `filename` column that holds the path of the file each row came from. `SELECT *` leaves it out, so name it to get it:

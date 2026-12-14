@@ -187,7 +187,7 @@ Splits the range from `min` to `max` into `bincount` bins of equal width and ret
 
 #### `force_checkpoint(database)`
 
-Does the same as [`checkpoint(database)`](#checkpointdatabase), and so does the `FORCE CHECKPOINT` statement:
+Does the same as [`checkpoint(database)`](#checkpointdatabase), and so does the [`FORCE CHECKPOINT`](../statements/checkpoint.md) statement:
 
 <SqlLogicTest id="reference/sql/functions/utility/force_checkpoint" />
 

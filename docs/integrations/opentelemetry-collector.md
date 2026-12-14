@@ -114,7 +114,7 @@ A table the collector sends nothing to has no rows, and its `newest` is `NULL`. 
 
 Every request needs an `Authorization` header, from the local machine too. A request without one, or with credentials that fail, gets `401`.
 
-The header carries a role and its password: `Basic` followed by the base64 encoding of `<role>:<password>`. The server's [client authentication rules](../operate/security/client-authentication.md) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password.
+The header carries a role and its password: `Basic` followed by the base64 encoding of `<role>:<password>`. The server's [client authentication rules](../operate/security/client-authentication.md#logins-to-the-http-apis) decide the login as they decide a `psql` login, and with the default rules the collector's role logs in with its password.
 
 The `basic_auth` extension sends this header. It is part of the contrib and k8s distributions of the collector. A collector without it, such as the core distribution, sends the header with the exporter's `headers`:
 

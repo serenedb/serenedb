@@ -26,6 +26,8 @@ A freshly initialized server has exactly one role: the superuser `postgres`, wit
 psql -h 127.0.0.1 -p 7890 -U postgres
 ```
 
+[Connect](../../get-started/connect.md) shows the other ways to connect, with connection strings and TLS.
+
 Remote connections are different: a role without a password can never log in over the network. To reach the server remotely, give the superuser a password first — either interactively over a local connection:
 
 ```sql

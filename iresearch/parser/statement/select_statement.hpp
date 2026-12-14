@@ -28,7 +28,7 @@ public:
 	}
 
 	//! The main query node
-	unique_ptr<QueryNode> node;
+	std::unique_ptr<QueryNode> node;
 
 protected:
 	SelectStatement(const SelectStatement &other);
@@ -36,13 +36,13 @@ protected:
 public:
 	//! Convert the SELECT statement to a string
 
-	DUCKDB_API string ToString() const override;
+	DUCKDB_API std::string ToString() const override;
 	//! Create a copy of this SelectStatement
-	DUCKDB_API unique_ptr<SQLStatement> Copy() const override;
+	DUCKDB_API std::unique_ptr<SQLStatement> Copy() const override;
 	//! Whether or not the statements are equivalent
 	bool Equals(const SQLStatement &other) const;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<SelectStatement> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<SelectStatement> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

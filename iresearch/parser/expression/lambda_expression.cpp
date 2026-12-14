@@ -1,5 +1,8 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -10,31 +13,31 @@ namespace duckdb {
 LambdaExpression::LambdaExpression() : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA) {
 }
 
-LambdaExpression::LambdaExpression(vector<string> named_parameters_p, unique_ptr<ParsedExpression> expr)
+LambdaExpression::LambdaExpression(std::vector<std::string> named_parameters_p, std::unique_ptr<ParsedExpression> expr)
     : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA), syntax_type(LambdaSyntaxType::LAMBDA_KEYWORD),
       expr(std::move(expr)) {
 	if (named_parameters_p.size() == 1) {
-		lhs = make_uniq<ColumnRefExpression>(Identifier(named_parameters_p.back()));
+		lhs = std::make_unique<ColumnRefExpression>(Identifier(named_parameters_p.back()));
 		return;
 	}
 	// Create a dummy row function and insert the children.
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	for (const auto &name : named_parameters_p) {
-		auto child = make_uniq<ColumnRefExpression>(Identifier(name));
+		auto child = std::make_unique<ColumnRefExpression>(Identifier(name));
 		children.push_back(std::move(child));
 	}
-	lhs = make_uniq<FunctionExpression>("row", std::move(children));
+	lhs = std::make_unique<FunctionExpression>("row", std::move(children));
 }
 
-LambdaExpression::LambdaExpression(unique_ptr<ParsedExpression> lhs, unique_ptr<ParsedExpression> expr)
+LambdaExpression::LambdaExpression(std::unique_ptr<ParsedExpression> lhs, std::unique_ptr<ParsedExpression> expr)
     : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA), syntax_type(LambdaSyntaxType::SINGLE_ARROW),
       lhs(std::move(lhs)), expr(std::move(expr)) {
 }
 
-vector<reference<const ParsedExpression>> LambdaExpression::ExtractColumnRefExpressions(string &error_message) const {
+std::vector<std::reference_wrapper<const ParsedExpression>> LambdaExpression::ExtractColumnRefExpressions(std::string &error_message) const {
 	// we return an error message because we can't throw a binder exception here,
 	// since we can't distinguish between a lambda function and the JSON operator yet
-	vector<reference<const ParsedExpression>> column_refs;
+	std::vector<std::reference_wrapper<const ParsedExpression>> column_refs;
 
 	if (Left().GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		// single column reference
@@ -65,12 +68,12 @@ vector<reference<const ParsedExpression>> LambdaExpression::ExtractColumnRefExpr
 	return column_refs;
 }
 
-string LambdaExpression::InvalidParametersErrorMessage() {
+std::string LambdaExpression::InvalidParametersErrorMessage() {
 	// FIXME: remove this once we only support the new lambda syntax.
 	return "Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or (x, y).";
 }
 
-bool LambdaExpression::IsLambdaParameter(const vector<identifier_set_t> &lambda_params,
+bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
                                          const Identifier &parameter_name) {
 	for (const auto &level : lambda_params) {
 		if (level.find(parameter_name) != level.end()) {
@@ -80,26 +83,19 @@ bool LambdaExpression::IsLambdaParameter(const vector<identifier_set_t> &lambda_
 	return false;
 }
 
-string LambdaExpression::ToString() const {
+std::string LambdaExpression::ToString() const {
 	if (GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
-		return "(" + Left().ToString() + " -> " + Right().ToString() + ")";
+		return absl::StrCat("(", Left().ToString(), " -> ", Right().ToString(), ")");
 	}
 
-	string str = "";
-	auto column_refs = ExtractColumnRefExpressions(str);
-
-	str = "(lambda ";
-	for (idx_t i = 0; i < column_refs.size(); i++) {
-		auto &column_ref = column_refs[i].get();
-		auto &cast_column_ref = column_ref.Cast<ColumnRefExpression>();
-
-		if (i == column_refs.size() - 1) {
-			str += cast_column_ref.ToString();
-			continue;
-		}
-		str += cast_column_ref.ToString() + ", ";
-	}
-	return str + ": " + Right().ToString() + ")";
+	std::string error_message;
+	const auto column_refs = ExtractColumnRefExpressions(error_message);
+	return absl::StrCat("(lambda ",
+	                    absl::StrJoin(column_refs, ", ",
+	                                  [](std::string *out, const std::reference_wrapper<const ParsedExpression> &column_ref) {
+		                                  out->append(column_ref.get().Cast<ColumnRefExpression>().ToString());
+	                                  }),
+	                    ": ", Right().ToString(), ")");
 }
 
 } // namespace duckdb

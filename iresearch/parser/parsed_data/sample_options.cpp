@@ -1,6 +1,5 @@
 #include "iresearch/parser/parsed_data/sample_options.hpp"
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -14,8 +13,8 @@ SampleOptions::SampleOptions(int64_t seed_) {
 	method = SampleMethod::INVALID;
 }
 
-unique_ptr<SampleOptions> SampleOptions::Copy() {
-	auto result = make_uniq<SampleOptions>();
+std::unique_ptr<SampleOptions> SampleOptions::Copy() {
+	auto result = std::make_unique<SampleOptions>();
 	result->sample_size = sample_size;
 	result->is_percentage = is_percentage;
 	result->method = method;

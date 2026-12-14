@@ -1,6 +1,7 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -9,7 +10,7 @@ static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end
 	return type == TokenType::IDENTIFIER && end == start + 2 && sql.substr(start, 2) == "\"\"";
 }
 
-ParserTokenizerBehavior::ParserTokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens)
+ParserTokenizerBehavior::ParserTokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens)
     : TokenizerBehavior(sql, tokens) {
 }
 
@@ -47,7 +48,7 @@ void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeSt
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
 	const auto text = sql.substr(start, end - start);
 	if (text.size() == 2 || (text.size() == 3 && text[2] == '_')) {
-		const auto prefix = StringUtil::CharacterToLower(text[1]);
+		const auto prefix = absl::ascii_tolower(text[1]);
 		const auto base = prefix == 'x' ? "hexadecimal" : prefix == 'o' ? "octal" : "binary";
 		throw ParserException::SyntaxError(sql, absl::StrCat("invalid ", base, " integer at or near \"", text, "\""),
 		                                   optional_idx(start));

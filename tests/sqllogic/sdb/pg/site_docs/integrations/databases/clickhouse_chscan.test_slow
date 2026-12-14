@@ -1,0 +1,284 @@
+control substitution on
+
+# DOCS_TEST: create_server
+
+statement ok
+DROP SERVER IF EXISTS chdocs_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
+#|   OPTIONS (host 'localhost', port '9000', database 'shop');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SERVER chdocs_${__DATABASE__} FOREIGN DATA WRAPPER clickhouse_fdw
+  OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
+
+# DOCS_TEST: query
+
+# DOCS_TEST_RAW
+#| SELECT id, name, price
+#| FROM analytics.shop.widgets
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name, price
+FROM chdocs_${__DATABASE__}.chtest.widgets
+ORDER BY id;
+----
+id	name	price
+1	gadget	9.99
+2	gizmo	19.99
+3	thingamajig	4.50
+4	gadget	14.99
+5	widget	99.95
+
+# DOCS_TEST: join_local
+
+statement ok
+CREATE TABLE orders (order_id INTEGER, widget_id INTEGER, quantity INTEGER);
+
+statement ok
+INSERT INTO orders VALUES (1, 1, 3), (2, 5, 1), (3, 1, 2), (4, 4, 6);
+
+# DOCS_TEST_RAW
+#| CREATE TABLE orders (order_id INTEGER, widget_id INTEGER, quantity INTEGER);
+#|
+#| INSERT INTO orders VALUES (1, 1, 3), (2, 5, 1), (3, 1, 2), (4, 4, 6);
+#|
+#| SELECT w.name, sum(o.quantity) AS sold
+#| FROM orders AS o
+#| JOIN analytics.shop.widgets AS w ON w.id = o.widget_id
+#| GROUP BY w.name
+#| ORDER BY w.name;
+
+# DOCS_TEST_BODY
+
+query
+SELECT w.name, sum(o.quantity) AS sold
+FROM orders AS o
+JOIN chdocs_${__DATABASE__}.chtest.widgets AS w ON w.id = o.widget_id
+GROUP BY w.name
+ORDER BY w.name;
+----
+name	sold
+gadget	11
+widget	1
+
+# DOCS_TEST: clickhouse_query
+
+# DOCS_TEST_RAW
+#| SELECT name, n
+#| FROM clickhouse_query('analytics', 'SELECT name, count() AS n FROM shop.widgets GROUP BY name')
+#| ORDER BY name;
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, n
+FROM clickhouse_query('chdocs_${__DATABASE__}', 'SELECT name, count() AS n FROM chtest.widgets GROUP BY name')
+ORDER BY name;
+----
+name	n
+gadget	2
+gizmo	1
+thingamajig	1
+widget	1
+
+# DOCS_TEST: attach
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS cha_${__DATABASE__} (TYPE clickhouse);
+
+statement ok
+DETACH cha_${__DATABASE__};
+
+# DOCS_TEST: attach_uri
+
+# DOCS_TEST_RAW
+#| ATTACH 'clickhouse://default@localhost:9000/shop' AS ch (TYPE clickhouse);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'clickhouse://default@${CHHOST}:${CHPORT}/chtest' AS chu_${__DATABASE__} (TYPE clickhouse);
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS widgets
+FROM chu_${__DATABASE__}.chtest.widgets;
+----
+widgets
+5
+
+statement ok
+DETACH chu_${__DATABASE__};
+
+# DOCS_TEST: secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET clickhouse_reader (
+#|     TYPE clickhouse,
+#|     host 'localhost',
+#|     port '9000',
+#|     user 'default'
+#| );
+#|
+#| ATTACH '' AS ch (TYPE clickhouse, SECRET clickhouse_reader);
+#|
+#| SELECT count(*) AS widgets
+#| FROM ch.shop.widgets;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SECRET chsecret_${__DATABASE__} (TYPE clickhouse, host '${CHHOST}', port '${CHPORT}', user 'default');
+
+statement ok
+ATTACH '' AS chs_${__DATABASE__} (TYPE clickhouse, SECRET chsecret_${__DATABASE__});
+
+query
+SELECT count(*) AS widgets
+FROM chs_${__DATABASE__}.chtest.widgets;
+----
+widgets
+5
+
+statement ok
+DETACH chs_${__DATABASE__};
+
+statement ok
+DROP SECRET chsecret_${__DATABASE__};
+
+# DOCS_TEST: write
+
+# DOCS_TEST_RAW
+#| CREATE TABLE analytics.shop.restocks (
+#|     id BIGINT PRIMARY KEY,
+#|     widget_id INTEGER,
+#|     quantity INTEGER
+#| );
+#|
+#| INSERT INTO analytics.shop.restocks VALUES (1, 2, 50), (2, 3, 20);
+#|
+#| UPDATE analytics.shop.restocks SET quantity = 40 WHERE id = 1;
+#|
+#| SELECT id, widget_id, quantity
+#| FROM analytics.shop.restocks
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} (
+    id BIGINT PRIMARY KEY,
+    widget_id INTEGER,
+    quantity INTEGER
+);
+
+statement ok
+INSERT INTO chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (1, 2, 50), (2, 3, 20);
+
+statement ok
+UPDATE chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} SET quantity = 40 WHERE id = 1;
+
+query
+SELECT id, widget_id, quantity
+FROM chdocs_${__DATABASE__}.default.restocks_${__DATABASE__}
+ORDER BY id;
+----
+id	widget_id	quantity
+1	2	40
+2	3	20
+
+# DOCS_TEST_END
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (3, 5, 10);
+
+statement ok
+ROLLBACK;
+
+query
+SELECT id, widget_id, quantity
+FROM chdocs_${__DATABASE__}.default.restocks_${__DATABASE__}
+ORDER BY id;
+----
+id	widget_id	quantity
+1	2	40
+2	3	20
+3	5	10
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO orders VALUES (5, 2, 1);
+
+statement error
+INSERT INTO chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
+----
+db error: ERROR: Attempting to write to database "<slt:ignore>" in a transaction that has already modified database "<slt:ignore>" - a single transaction can only write to a single attached database.
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS orders
+FROM orders;
+----
+orders
+4
+
+# DOCS_TEST: read_only
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse, READ_ONLY);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chro_${__DATABASE__} (TYPE clickhouse, READ_ONLY);
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO chro_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
+----
+db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "chro_<slt:ignore>" which is attached in read-only mode!
+
+
+statement ok
+DETACH chro_${__DATABASE__};
+
+statement ok
+CALL clickhouse_clear_cache();
+
+query
+SELECT count(*) AS restocks
+FROM chdocs_${__DATABASE__}.default.restocks_${__DATABASE__};
+----
+restocks
+3
+
+statement ok
+DROP TABLE chdocs_${__DATABASE__}.default.restocks_${__DATABASE__};
+
+statement ok
+DROP TABLE orders;
+
+statement ok
+DROP SERVER chdocs_${__DATABASE__};

@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const LogicalSecureView &view) {
+static bool RetainSecureViewFilter(std::unique_ptr<Expression> &expression, const LogicalSecureView &view) {
 	if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &column = expression->Cast<BoundColumnRefExpression>();
 		if (column.Depth() != 0 || view.output_bindings.size() != view.output_expressions.size()) {
@@ -24,11 +24,11 @@ static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const Log
 	}
 	bool valid = true;
 	ExpressionIterator::EnumerateChildren(
-	    *expression, [&](unique_ptr<Expression> &child) { valid = RetainSecureViewFilter(child, view) && valid; });
+	    *expression, [&](std::unique_ptr<Expression> &child) { valid = RetainSecureViewFilter(child, view) && valid; });
 	return valid;
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_SECURE_VIEW);
 	// filters can be pushed into a secure view, but only if evaluating them on rows that the view does not emit
 	// cannot be observed from the outside. Expressions that can throw an error or have side effects are wrapped in
@@ -52,7 +52,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 		}
 		if (child_pushdown.AddFilter(std::move(expr)) == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 	}
 	filters.clear();

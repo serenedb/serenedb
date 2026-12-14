@@ -29,6 +29,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/parallel/interrupt.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -106,7 +107,7 @@ class CopyInBatches {
   void Done(uint64_t seq);
 
  private:
-  using Lock = duckdb::annotated_unique_lock<duckdb::annotated_mutex>;
+  using Lock = std::unique_lock<absl::Mutex>;
 
   struct Released {
     uint64_t seq;
@@ -115,13 +116,13 @@ class CopyInBatches {
 
   bool Full() const;
   std::vector<duckdb::InterruptState> TakeWaiters(uint64_t count)
-    DUCKDB_REQUIRES(_waiters.lock);
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_waiters.lock);
   std::vector<duckdb::InterruptState> TakeAllWaiters()
-    DUCKDB_REQUIRES(_waiters.lock);
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_waiters.lock);
   void Starve() const;
-  void ThrowIfFailed(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
-  bool SpinForPush(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
-  void WaitForPush(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
+  void ThrowIfFailed(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  bool SpinForPush(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void WaitForPush(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
   duckdb::StateWithBlockableTasks _waiters;
   const uint64_t _capacity;

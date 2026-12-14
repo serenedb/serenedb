@@ -34,7 +34,7 @@ struct ApproxTopKEquality {
 };
 
 template <typename T>
-using approx_topk_map_t = unordered_map<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
+using approx_topk_map_t = irs::containers::NodeHashMap<ApproxTopKString, T, ApproxTopKHash, ApproxTopKEquality>;
 
 // approx top k algorithm based on "A parallel space saving algorithm for frequent items and the Hurwitz zeta
 // distribution" arxiv link -  https://arxiv.org/pdf/1401.0702
@@ -56,10 +56,10 @@ struct InternalApproxTopKState {
 	// the top-k data structure has two components
 	// a list of k values sorted on "count" (i.e. values[0] has the lowest count)
 	// a lookup map: string_t -> idx in "values" array
-	unsafe_unique_array<ApproxTopKValue> stored_values;
-	unsafe_vector<reference<ApproxTopKValue>> values;
-	approx_topk_map_t<reference<ApproxTopKValue>> lookup_map;
-	unsafe_vector<idx_t> filter;
+	std::unique_ptr<ApproxTopKValue[]> stored_values;
+	std::vector<std::reference_wrapper<ApproxTopKValue>> values;
+	approx_topk_map_t<std::reference_wrapper<ApproxTopKValue>> lookup_map;
+	std::vector<idx_t> filter;
 	idx_t k = 0;
 	idx_t capacity = 0;
 	idx_t filter_mask;
@@ -75,7 +75,7 @@ struct InternalApproxTopKState {
 			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", kval, MAX_APPROX_K);
 		}
 		capacity = kval * MONITORED_VALUES_RATIO;
-		stored_values = make_unsafe_uniq_array_uninitialized<ApproxTopKValue>(capacity);
+		stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
 		values.reserve(capacity);
 
 		// we scale the filter based on the amount of values we are monitoring
@@ -133,7 +133,7 @@ struct InternalApproxTopKState {
 			lookup_map.erase(value.str_val);
 		}
 		CopyValue(value, input, aggr_input.allocator);
-		lookup_map.insert(make_pair(value.str_val, reference<ApproxTopKValue>(value)));
+		lookup_map.insert(std::make_pair(value.str_val, std::reference_wrapper<ApproxTopKValue>(value)));
 		IncrementCount(value, increment);
 	}
 
@@ -510,7 +510,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 			// NULL input - leave the state empty
 			continue;
 		}
-		auto internal_state = make_uniq<InternalApproxTopKState>();
+		auto internal_state = std::make_unique<InternalApproxTopKState>();
 		auto &target = *internal_state;
 		target.Initialize(k_data[i]);
 		if (value_entries[i].length > target.capacity || filter_entries[i].length != target.filter.size()) {
@@ -533,7 +533,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 			ApproxTopKString topk_string(str_val, Hash(str_val));
 			InternalApproxTopKState::CopyValue(val, topk_string, allocator);
 			const bool inserted =
-			    target.lookup_map.insert(make_pair(val.str_val, reference<ApproxTopKValue>(val))).second;
+			    target.lookup_map.insert(std::make_pair(val.str_val, std::reference_wrapper<ApproxTopKValue>(val))).second;
 			if (!inserted) {
 				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
 			}
@@ -554,7 +554,7 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 	}
 }
 
-unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> ApproxTopKBind(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	for (auto &arg : arguments) {

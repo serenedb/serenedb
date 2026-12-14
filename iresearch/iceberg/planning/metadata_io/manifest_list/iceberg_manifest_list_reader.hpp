@@ -16,7 +16,7 @@ public:
 	void Read();
 
 public:
-	static void ReadChunk(DataChunk &chunk, idx_t table_format_version, vector<IcebergManifestListEntry> &result);
+	static void ReadChunk(DataChunk &chunk, idx_t table_format_version, std::vector<IcebergManifestListEntry> &result);
 };
 
 } // namespace manifest_list

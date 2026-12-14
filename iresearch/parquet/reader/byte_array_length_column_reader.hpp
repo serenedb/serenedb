@@ -14,7 +14,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
@@ -32,12 +32,12 @@ public:
 
 	idx_t fixed_width_string_length;
 
-	unique_ptr<BaseStatistics> Stats(idx_t row_group_idx, const ArenaSpan<ColumnChunk> &columns) override;
-	unique_ptr<BaseStatistics> PageStats(const duckdb_parquet::Statistics &page_stats) const override;
+	std::unique_ptr<BaseStatistics> Stats(idx_t row_group_idx, const ArenaSpan<ColumnChunk> &columns) override;
+	std::unique_ptr<BaseStatistics> PageStats(const duckdb_parquet::Statistics &page_stats) const override;
 
 private:
 	//! The statistics of the lengths of byte arrays, from the statistics of the byte arrays of a column chunk or a page
-	unique_ptr<BaseStatistics> LengthStats(const duckdb_parquet::Statistics &statistics,
+	std::unique_ptr<BaseStatistics> LengthStats(const duckdb_parquet::Statistics &statistics,
 	                                       optional_ptr<const ColumnChunk> column) const;
 
 protected:
@@ -45,10 +45,10 @@ protected:
 	           Vector &result) override {
 		throw NotImplementedException("ByteArrayLengthColumnReader requires shared-buffer Plain overload");
 	}
-	void Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,
+	void Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset,
 	           Vector &result) override;
 	void PlainSkip(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values) override;
-	void PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
+	void PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values, Vector &result,
 	                 const SelectionVector &sel, idx_t count, idx_t result_offset) override;
 
 	bool SupportsDirectFilter() const override {

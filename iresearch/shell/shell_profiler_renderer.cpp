@@ -1,4 +1,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/shell_state.hpp"
 
 #include "iresearch/common/tree_renderer.hpp"
@@ -7,7 +10,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/profiler_extension.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
 #include "iresearch/main/connection.hpp"
 
@@ -56,12 +58,12 @@ static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
 //! highlighted text is printed to the terminal or accumulated into a string.
 class CLIHighlightRenderer : public duckdb::BaseTreeRenderer {
 public:
-	void Render(const string &text, duckdb::TreeRenderType type) override {
+	void Render(std::string_view text, duckdb::TreeRenderType type) override {
 		Emit(text, ToHighlightElement(type));
 	}
 
 protected:
-	virtual void Emit(const string &text, HighlightElementType type) = 0;
+	virtual void Emit(std::string_view text, HighlightElementType type) = 0;
 };
 
 //! Prints the highlighted tree directly to an output stream (used by PRAGMA enable_profiling).
@@ -72,7 +74,7 @@ public:
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &state = highlight.state;
 		bool is_console = output == PrintOutput::STDOUT ? state.stdout_is_console : state.stderr_is_console;
 		if (is_console) {
@@ -80,7 +82,7 @@ protected:
 			highlight.PrintText(text, output, type);
 		} else {
 			// not a console - emit plain text so redirected output has no escape codes
-			state.Print(output, text);
+			state.Print(output, text.data(), text.size());
 		}
 	}
 
@@ -92,12 +94,12 @@ private:
 //! Accumulates the highlighted tree into a string (used for EXPLAIN, whose plan flows back as a result value).
 class HighlightStringRenderer : public CLIHighlightRenderer {
 public:
-	const string &str() {
+	const std::string &str() {
 		return result;
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &element = ShellHighlight::GetHighlightElement(type);
 		if (!ShellHighlight::IsEnabled() ||
 		    (element.color == PrintColor::STANDARD && element.intensity == PrintIntensity::STANDARD)) {
@@ -107,13 +109,12 @@ protected:
 		idx_t start = 0;
 		while (start < text.size()) {
 			auto end = text.find('\n', start);
-			auto line_end = end == string::npos ? text.size() : end;
+			auto line_end = end == std::string_view::npos ? text.size() : end;
 			if (line_end > start) {
-				result += ShellHighlight::TerminalCode(element.color, element.intensity);
-				result.append(text, start, line_end - start);
-				result += ShellHighlight::ResetTerminalCode();
+				absl::StrAppend(&result, ShellHighlight::TerminalCode(element.color, element.intensity),
+				                text.substr(start, line_end - start), ShellHighlight::ResetTerminalCode());
 			}
-			if (end == string::npos) {
+			if (end == std::string_view::npos) {
 				break;
 			}
 			result += '\n';
@@ -122,14 +123,14 @@ protected:
 	}
 
 private:
-	string result;
+	std::string result;
 };
 
 //! A text tree renderer whose print sink highlights the profiler output for the CLI (PRAGMA enable_profiling).
 class CLITreeRenderer : public duckdb::TextTreeRenderer {
 public:
-	duckdb::unique_ptr<duckdb::BaseTreeRenderer> GetPrintRenderer() override {
-		return duckdb::make_uniq<CLIResultRenderer>(PrintOutput::STDERR);
+	std::unique_ptr<duckdb::BaseTreeRenderer> GetPrintRenderer() override {
+		return std::make_unique<CLIResultRenderer>(PrintOutput::STDERR);
 	}
 };
 
@@ -183,7 +184,7 @@ bool RenderExpandedQueryTree(ShellState &state) {
 	}
 	settings = std::move(saved_settings);
 
-	const string &rendered = sink.str();
+	const std::string &rendered = sink.str();
 	idx_t line_count = 0;
 	for (auto c : rendered) {
 		if (c == '\n') {
@@ -191,7 +192,7 @@ bool RenderExpandedQueryTree(ShellState &state) {
 		}
 	}
 	// materialized first, so we know the total size - page it when it does not fit on screen (too tall or too wide)
-	duckdb::unique_ptr<PagerState> pager;
+	std::unique_ptr<PagerState> pager;
 	if (state.ShouldUsePagerForSize(line_count, sink.max_render_width)) {
 		pager = state.SetupPager();
 	}
@@ -201,18 +202,18 @@ bool RenderExpandedQueryTree(ShellState &state) {
 
 //! Write a self-contained HTML page to a temp file (kept around, not auto-deleted) and launch the default browser on
 //! it. Returns the file path, or an empty string on failure.
-static string WriteProfileAndOpen(ShellState &state, const string &html) {
+static std::string WriteProfileAndOpen(ShellState &state, const std::string &html) {
 	if (html.empty()) {
-		return string();
+		return {};
 	}
 	state.NewTempFile("html");
-	auto path = state.zTempFile;
+	auto path = std::move(state.zTempFile);
 	// stop tracking it: the rendered profile should persist for the browser to load (and for the user to revisit)
-	state.zTempFile = string();
+	state.zTempFile.clear();
 	auto out = fopen(path.c_str(), "wb");
 	if (!out) {
-		state.PrintF(PrintOutput::STDERR, "Could not write profile to %s\n", path.c_str());
-		return string();
+		state.Print(PrintOutput::STDERR, absl::StrCat("Could not write profile to ", path, "\n"));
+		return {};
 	}
 	fwrite(html.c_str(), 1, html.size(), out);
 	fclose(out);
@@ -225,10 +226,10 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 #else
 	    "xdg-open";
 #endif
-	auto cmd = duckdb::StringUtil::Format("%s \"%s\"", opener, path);
+	auto cmd = absl::StrCat(opener, " \"", path, "\"");
 	if (system(cmd.c_str()) != 0) {
-		state.PrintF(PrintOutput::STDERR, "Failed to launch browser (%s)\n", cmd.c_str());
-		return string();
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to launch browser (", cmd, ")\n"));
+		return {};
 	}
 	return path;
 }
@@ -237,7 +238,7 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 //! extension (and a catalog query), so it lives in the CLI rather than in core's HTMLTreeRenderer.
 class ShellHTMLTreeRenderer : public duckdb::HTMLTreeRenderer {
 protected:
-	duckdb::string FormatSQL(const duckdb::string &sql) override {
+	std::string FormatSQL(const std::string &sql) override {
 		auto &state = ShellState::Get();
 		if (sql.empty() || !state.conn) {
 			return sql;
@@ -245,12 +246,12 @@ protected:
 		auto &context = *state.conn->context;
 		try {
 			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare(duckdb::StringUtil::Format(
-			    "SELECT %s($1)", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql")));
+			auto prepared = con.Prepare(absl::StrCat(
+			    "SELECT ", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql"), "($1)"));
 			if (!prepared || prepared->HasError()) {
 				return sql;
 			}
-			duckdb::vector<duckdb::Value> params;
+			std::vector<duckdb::Value> params;
 			params.emplace_back(sql);
 			auto result = prepared->Execute(params);
 			if (!result || result->HasError()) {
@@ -299,7 +300,7 @@ public:
 		}
 		auto path = WriteProfileAndOpen(state, html);
 		if (!path.empty()) {
-			state.PrintF(PrintOutput::STDOUT, "Opening query profile in browser: %s\n", path.c_str());
+			state.Print(PrintOutput::STDOUT, absl::StrCat("Opening query profile in browser: ", path, "\n"));
 		}
 	}
 
@@ -313,12 +314,12 @@ public:
 		return true;
 	}
 
-	duckdb::string RenderProfilerDisabled() override {
+	std::string RenderProfilerDisabled() override {
 		return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to enable profiling.";
 	}
 
 private:
-	duckdb::string html;
+	std::string html;
 };
 
 bool OpenProfileInBrowser(ShellState &state) {
@@ -335,7 +336,7 @@ bool OpenProfileInBrowser(ShellState &state) {
 		// render the current profile through the "web" format, which opens it in a browser (WebTreeRenderer::Finish)
 		profiler.RenderProfile("web");
 	} catch (const std::exception &e) {
-		state.PrintF(PrintOutput::STDERR, "Failed to render profile: %s\n", e.what());
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to render profile: ", e.what(), "\n"));
 		return false;
 	}
 	return true;
@@ -343,29 +344,29 @@ bool OpenProfileInBrowser(ShellState &state) {
 
 void RegisterProfilerHighlighting(duckdb::DBConfig &config) {
 	// PRAGMA enable_profiling output (printed directly to stderr)
-	auto profiler_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
+	auto profiler_extension = std::make_shared<duckdb::ProfilerExtension>();
 	profiler_extension->create_renderer =
-	    [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		auto renderer = duckdb::make_uniq<CLITreeRenderer>();
+	    [](duckdb::ClientContext &context) -> std::unique_ptr<duckdb::TreeRenderer> {
+		auto renderer = std::make_unique<CLITreeRenderer>();
 		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
 		return std::move(renderer);
 	};
 	duckdb::ProfilerExtension::Register(config, "query_tree", std::move(profiler_extension));
 
 	// EXPLAIN / EXPLAIN ANALYZE output (highlighted string, see ShellState::SetupPrettyExplain)
-	auto explain_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
+	auto explain_extension = std::make_shared<duckdb::ProfilerExtension>();
 	explain_extension->create_renderer =
-	    [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		auto renderer = duckdb::make_uniq<ShellExplainPrinter>();
+	    [](duckdb::ClientContext &context) -> std::unique_ptr<duckdb::TreeRenderer> {
+		auto renderer = std::make_unique<ShellExplainPrinter>();
 		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
 		return std::move(renderer);
 	};
 	duckdb::ProfilerExtension::Register(config, "shell_explain_printer", std::move(explain_extension));
 
 	// EXPLAIN [ANALYZE] (FORMAT WEB): render to HTML, open it in a browser, and report the path
-	auto web_extension = duckdb::make_shared_ptr<duckdb::ProfilerExtension>();
-	web_extension->create_renderer = [](duckdb::ClientContext &context) -> duckdb::unique_ptr<duckdb::TreeRenderer> {
-		return duckdb::make_uniq<WebTreeRenderer>();
+	auto web_extension = std::make_shared<duckdb::ProfilerExtension>();
+	web_extension->create_renderer = [](duckdb::ClientContext &context) -> std::unique_ptr<duckdb::TreeRenderer> {
+		return std::make_unique<WebTreeRenderer>();
 	};
 	duckdb::ProfilerExtension::Register(config, "web", std::move(web_extension));
 }

@@ -21,6 +21,8 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -41,7 +43,7 @@ CMBindingInfo::CMBindingInfo(ColumnBinding binding_p, const LogicalType &type_p)
     : binding(binding_p), type(type_p), materialization_type(CompressedMaterializationType::INVALID) {
 }
 
-CompressedMaterializationInfo::CompressedMaterializationInfo(LogicalOperator &op, vector<idx_t> &&child_idxs_p,
+CompressedMaterializationInfo::CompressedMaterializationInfo(LogicalOperator &op, std::vector<idx_t> &&child_idxs_p,
                                                              const column_binding_set_t &referenced_bindings)
     : child_idxs(std::move(child_idxs_p)) {
 	child_info.reserve(child_idxs.size());
@@ -50,7 +52,7 @@ CompressedMaterializationInfo::CompressedMaterializationInfo(LogicalOperator &op
 	}
 }
 
-CompressExpression::CompressExpression(unique_ptr<Expression> expression_p, unique_ptr<BaseStatistics> stats_p,
+CompressExpression::CompressExpression(std::unique_ptr<Expression> expression_p, std::unique_ptr<BaseStatistics> stats_p,
                                        CompressedMaterializationType materialization_type_p)
     : expression(std::move(expression_p)), stats(std::move(stats_p)), materialization_type(materialization_type_p) {
 }
@@ -61,21 +63,21 @@ CompressExpression::CompressExpression(unique_ptr<Expression> expression_p, uniq
 struct CMHelper {
 	static bool TypeRequiresRestore(CompressedMaterializationType materialization_type);
 
-	static unique_ptr<LogicalProjection> CreateProjection(const Optimizer &optimizer, const LogicalOperator &source,
-	                                                      vector<unique_ptr<Expression>> projections);
-	static unique_ptr<Expression> CreateDefaultStatsAwareCast(ClientContext &context, unique_ptr<Expression> input,
+	static std::unique_ptr<LogicalProjection> CreateProjection(const Optimizer &optimizer, const LogicalOperator &source,
+	                                                      std::vector<std::unique_ptr<Expression>> projections);
+	static std::unique_ptr<Expression> CreateDefaultStatsAwareCast(ClientContext &context, std::unique_ptr<Expression> input,
 	                                                          const LogicalType &target_type,
 	                                                          const BaseStatistics &input_stats,
-	                                                          unique_ptr<BaseStatistics> &result_stats);
-	static unique_ptr<BaseStatistics> PropagateDefaultCastStatistics(ClientContext &context,
+	                                                          std::unique_ptr<BaseStatistics> &result_stats);
+	static std::unique_ptr<BaseStatistics> PropagateDefaultCastStatistics(ClientContext &context,
 	                                                                 const LogicalType &source_type,
 	                                                                 const LogicalType &target_type,
 	                                                                 const BaseStatistics &input_stats);
 
 	static void RemapBindingMap(CompressedMaterializationInfo &info,
-	                            const vector<ReplacementBinding> &replacement_bindings);
+	                            const std::vector<ReplacementBinding> &replacement_bindings);
 
-	static optional_ptr<unique_ptr<Expression>> RestoredValue(const BoundFunctionExpression &compress,
+	static optional_ptr<std::unique_ptr<Expression>> RestoredValue(const BoundFunctionExpression &compress,
 	                                                          Expression &restore);
 
 	static LogicalType GetIntegralOffsetType(uint64_t range);
@@ -85,25 +87,25 @@ struct CMHelper {
 	static bool IntegralRangeFits(hugeint_t min, hugeint_t max, const LogicalType &target_type);
 	static LogicalType GetIntegralCastType(const LogicalType &source_type, const LogicalType &offset_type,
 	                                       const BaseStatistics &stats);
-	static unique_ptr<CompressExpression> CreateIntegralCastCompress(ClientContext &context,
-	                                                                 unique_ptr<Expression> &input,
+	static std::unique_ptr<CompressExpression> CreateIntegralCastCompress(ClientContext &context,
+	                                                                 std::unique_ptr<Expression> &input,
 	                                                                 const LogicalType &target_type,
 	                                                                 const BaseStatistics &stats);
-	static unique_ptr<CompressExpression> CreateIntegralFunctionCompress(unique_ptr<Expression> input,
+	static std::unique_ptr<CompressExpression> CreateIntegralFunctionCompress(std::unique_ptr<Expression> input,
 	                                                                     const LogicalType &source_type,
 	                                                                     const LogicalType &target_type,
 	                                                                     const Value &min, uint64_t range,
 	                                                                     const BaseStatistics &stats);
 
-	static unique_ptr<BaseStatistics> CreateStringCompressStats(const BaseStatistics &stats, LogicalType &target_type,
+	static std::unique_ptr<BaseStatistics> CreateStringCompressStats(const BaseStatistics &stats, LogicalType &target_type,
 	                                                            const uint32_t max_string_length);
 	static bool GetStringCompressInfo(const BaseStatistics &stats, LogicalType &target_type,
 	                                  uint32_t &max_string_length);
-	static unique_ptr<CompressExpression> CreateStringFunctionCompress(unique_ptr<Expression> input,
+	static std::unique_ptr<CompressExpression> CreateStringFunctionCompress(std::unique_ptr<Expression> input,
 	                                                                   const LogicalType &target_type,
-	                                                                   unique_ptr<BaseStatistics> compress_stats);
+	                                                                   std::unique_ptr<BaseStatistics> compress_stats);
 	static bool GetVariantCompressInfo(const BaseStatistics &stats, LogicalType &shredded_type,
-	                                   unique_ptr<BaseStatistics> &typed_stats);
+	                                   std::unique_ptr<BaseStatistics> &typed_stats);
 
 	//! Whether all (non-null) values are non-empty POINTs with XY vertices (so they fit in a UHUGEINT)
 	static bool GeometryIsAllPointXY(const BaseStatistics &stats);
@@ -116,20 +118,20 @@ bool CMHelper::TypeRequiresRestore(CompressedMaterializationType materialization
 	return materialization_type != CompressedMaterializationType::INVALID;
 }
 
-unique_ptr<LogicalProjection> CMHelper::CreateProjection(const Optimizer &optimizer, const LogicalOperator &source,
-                                                         vector<unique_ptr<Expression>> projections) {
+std::unique_ptr<LogicalProjection> CMHelper::CreateProjection(const Optimizer &optimizer, const LogicalOperator &source,
+                                                         std::vector<std::unique_ptr<Expression>> projections) {
 	const auto table_index = optimizer.binder.GenerateTableIndex();
-	auto projection = make_uniq<LogicalProjection>(table_index, std::move(projections));
+	auto projection = std::make_unique<LogicalProjection>(table_index, std::move(projections));
 	if (source.has_estimated_cardinality) {
 		projection->SetEstimatedCardinality(source.estimated_cardinality);
 	}
 	return projection;
 }
 
-unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(ClientContext &context, unique_ptr<Expression> input,
+std::unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(ClientContext &context, std::unique_ptr<Expression> input,
                                                              const LogicalType &target_type,
                                                              const BaseStatistics &input_stats,
-                                                             unique_ptr<BaseStatistics> &result_stats) {
+                                                             std::unique_ptr<BaseStatistics> &result_stats) {
 	auto result = BoundCastExpression::AddDefaultCastToType(std::move(input), target_type);
 	if (!BoundCastExpression::IsCast(*result)) { // LCOV_EXCL_START
 		throw InternalException("Expected a cast in CMHelper::CreateDefaultStatsAwareCast");
@@ -144,7 +146,7 @@ unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(ClientContext &cont
 	return result;
 }
 
-unique_ptr<BaseStatistics> CMHelper::PropagateDefaultCastStatistics(ClientContext &context,
+std::unique_ptr<BaseStatistics> CMHelper::PropagateDefaultCastStatistics(ClientContext &context,
                                                                     const LogicalType &source_type,
                                                                     const LogicalType &target_type,
                                                                     const BaseStatistics &input_stats) {
@@ -155,7 +157,7 @@ unique_ptr<BaseStatistics> CMHelper::PropagateDefaultCastStatistics(ClientContex
 }
 
 void CMHelper::RemapBindingMap(CompressedMaterializationInfo &info,
-                               const vector<ReplacementBinding> &replacement_bindings) {
+                               const std::vector<ReplacementBinding> &replacement_bindings) {
 	auto &binding_map = info.binding_map;
 	for (const auto &replacement_binding : replacement_bindings) {
 		auto it = binding_map.find(replacement_binding.old_binding);
@@ -175,7 +177,7 @@ void CMHelper::RemapBindingMap(CompressedMaterializationInfo &info,
 	}
 }
 
-optional_ptr<unique_ptr<Expression>> CMHelper::RestoredValue(const BoundFunctionExpression &compress,
+optional_ptr<std::unique_ptr<Expression>> CMHelper::RestoredValue(const BoundFunctionExpression &compress,
                                                              Expression &restore) {
 	if (restore.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return nullptr;
@@ -286,8 +288,8 @@ LogicalType CMHelper::GetIntegralCastType(const LogicalType &source_type, const 
 	return LogicalType::INVALID;
 }
 
-unique_ptr<CompressExpression> CMHelper::CreateIntegralCastCompress(ClientContext &context,
-                                                                    unique_ptr<Expression> &input,
+std::unique_ptr<CompressExpression> CMHelper::CreateIntegralCastCompress(ClientContext &context,
+                                                                    std::unique_ptr<Expression> &input,
                                                                     const LogicalType &target_type,
                                                                     const BaseStatistics &stats) {
 	const auto source_type = input->GetReturnType();
@@ -299,11 +301,11 @@ unique_ptr<CompressExpression> CMHelper::CreateIntegralCastCompress(ClientContex
 		return nullptr;
 	}
 	auto compress_expr = CreateDefaultStatsAwareCast(context, std::move(input), target_type, stats, compress_stats);
-	return make_uniq<CompressExpression>(std::move(compress_expr), std::move(compress_stats),
+	return std::make_unique<CompressExpression>(std::move(compress_expr), std::move(compress_stats),
 	                                     CompressedMaterializationType::CAST);
 }
 
-unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(std::unique_ptr<Expression> input,
                                                                         const LogicalType &source_type,
                                                                         const LogicalType &target_type,
                                                                         const Value &min, const uint64_t range,
@@ -311,13 +313,13 @@ unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(unique_p
 	// the compression functions are registered for (de)serialization only - their bind throws, so they are
 	// constructed and specialized here rather than resolved through the catalog
 	auto compress_function = CMIntegralCompressFun::GetFunction(source_type, target_type);
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
-	arguments.emplace_back(make_uniq<BoundConstantExpression>(min));
+	arguments.emplace_back(std::make_unique<BoundConstantExpression>(min));
 
 	BoundScalarFunction bound_function(compress_function);
 	bound_function.SetReturnType(target_type);
-	auto compress_expr = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	auto compress_expr = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
 
 	auto compress_stats = BaseStatistics::CreateEmpty(target_type);
 	compress_stats.CopyBase(stats);
@@ -328,7 +330,7 @@ unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(unique_p
 		}
 	});
 
-	return make_uniq<CompressExpression>(std::move(compress_expr), compress_stats.ToUnique(),
+	return std::make_unique<CompressExpression>(std::move(compress_expr), compress_stats.ToUnique(),
 	                                     CompressedMaterializationType::FUNCTION);
 }
 
@@ -338,13 +340,13 @@ unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(unique_p
 CompressedMaterialization::CompressedMaterialization(Optimizer &optimizer_p, LogicalOperator &root_p,
                                                      statistics_map_t &statistics_map_p, bool &types_resolved_p,
                                                      bool &removed_expressions_p,
-                                                     const vector<reference<unique_ptr<LogicalOperator>>> &path_p)
+                                                     const std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> &path_p)
     : optimizer(optimizer_p), context(optimizer.context), root(&root_p), statistics_map(statistics_map_p),
       types_resolved(types_resolved_p), removed_expressions(removed_expressions_p), path(path_p) {
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-static void CollectOperatorTypes(const LogicalOperator &op, vector<vector<LogicalType>> &types) {
+static void CollectOperatorTypes(const LogicalOperator &op, std::vector<std::vector<LogicalType>> &types) {
 	types.push_back(op.types);
 	for (auto &child : op.children) {
 		CollectOperatorTypes(*child, types);
@@ -423,7 +425,7 @@ void CompressedMaterialization::UpdateBindingInfo(CompressedMaterializationInfo 
 	}
 }
 
-void CompressedMaterialization::Compress(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator> &op) {
 	if (TopN::CanOptimize(*op)) { // Let's not mess with the TopN optimizer
 		return;
 	}
@@ -444,10 +446,10 @@ void CompressedMaterialization::Compress(unique_ptr<LogicalOperator> &op) {
 	} else {
 #ifdef D_ASSERT_IS_ENABLED
 		if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-			vector<vector<LogicalType>> resolved;
+			std::vector<std::vector<LogicalType>> resolved;
 			CollectOperatorTypes(*root, resolved);
 			root->ResolveOperatorTypes();
-			vector<vector<LogicalType>> reresolved;
+			std::vector<std::vector<LogicalType>> reresolved;
 			CollectOperatorTypes(*root, reresolved);
 			D_ASSERT(resolved == reresolved);
 		}
@@ -483,14 +485,14 @@ void CompressedMaterialization::Compress(unique_ptr<LogicalOperator> &op) {
 	}
 }
 
-bool CompressedMaterialization::CreateProjections(unique_ptr<LogicalOperator> &op,
+bool CompressedMaterialization::CreateProjections(std::unique_ptr<LogicalOperator> &op,
                                                   CompressedMaterializationInfo &info) {
 	auto &materializing_op = *op;
 
 	bool compressed_anything = false;
 	for (idx_t i = 0; i < info.child_idxs.size(); i++) {
 		auto &child_info = info.child_info[i];
-		vector<unique_ptr<CompressExpression>> compress_exprs;
+		std::vector<std::unique_ptr<CompressExpression>> compress_exprs;
 		if (TryCompressChild(info, child_info, compress_exprs)) {
 			// We can compress: Create a projection on top of the child operator
 			const auto child_idx = info.child_idxs[i];
@@ -507,7 +509,7 @@ bool CompressedMaterialization::CreateProjections(unique_ptr<LogicalOperator> &o
 }
 
 bool CompressedMaterialization::TryCompressChild(CompressedMaterializationInfo &info, const CMChildInfo &child_info,
-                                                 vector<unique_ptr<CompressExpression>> &compress_exprs) {
+                                                 std::vector<std::unique_ptr<CompressExpression>> &compress_exprs) {
 	// Try to compress each of the column bindings of the child
 	bool compressed_anything = false;
 	for (idx_t child_i = 0; child_i < child_info.bindings_before.size(); child_i++) {
@@ -524,8 +526,8 @@ bool CompressedMaterialization::TryCompressChild(CompressedMaterializationInfo &
 }
 
 void CompressedMaterialization::CreateCompressProjection(LogicalOperator &materializing_op,
-                                                         unique_ptr<LogicalOperator> &child_op,
-                                                         vector<unique_ptr<CompressExpression>> compress_exprs,
+                                                         std::unique_ptr<LogicalOperator> &child_op,
+                                                         std::vector<std::unique_ptr<CompressExpression>> compress_exprs,
                                                          CompressedMaterializationInfo &info, CMChildInfo &child_info) {
 	if (auto projection = LogicalProjection::Writable(*child_op)) {
 		bool cancelled_below = false;
@@ -541,12 +543,12 @@ void CompressedMaterialization::CreateCompressProjection(LogicalOperator &materi
 		projection->table_index = optimizer.binder.GenerateTableIndex();
 		projection->ResolveOwnTypes();
 	} else {
-		vector<unique_ptr<Expression>> projections;
+		std::vector<std::unique_ptr<Expression>> projections;
 		projections.reserve(compress_exprs.size());
 		for (idx_t col_idx = 0; col_idx < compress_exprs.size(); col_idx++) {
 			auto &compress_expr = compress_exprs[col_idx];
 			projections.push_back(compress_expr ? std::move(compress_expr->expression)
-			                                    : make_uniq_base<Expression, BoundColumnRefExpression>(
+			                                    : std::make_unique<BoundColumnRefExpression>(
 			                                          child_info.types[col_idx], child_info.bindings_before[col_idx]));
 		}
 		auto compress_projection = CMHelper::CreateProjection(optimizer, *child_op, std::move(projections));
@@ -583,7 +585,7 @@ void CompressedMaterialization::CreateCompressProjection(LogicalOperator &materi
 	CMHelper::RemapBindingMap(info, replacement_bindings);
 }
 
-static idx_t CountReferences(const vector<unique_ptr<Expression>> &expressions, const ColumnBinding &binding) {
+static idx_t CountReferences(const std::vector<std::unique_ptr<Expression>> &expressions, const ColumnBinding &binding) {
 	idx_t count = 0;
 	for (auto &expression : expressions) {
 		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
@@ -619,14 +621,14 @@ bool CompressedMaterialization::CancelRestoreBelow(LogicalProjection &holder, id
 }
 
 bool CompressedMaterialization::CompressColumn(LogicalProjection &projection, idx_t column,
-                                               unique_ptr<Expression> compress, const BaseStatistics &stats) {
+                                               std::unique_ptr<Expression> compress, const BaseStatistics &stats) {
 	auto &function = compress->Cast<BoundFunctionExpression>();
 	if (CancelRestoreBelow(projection, column, function, stats)) {
 		return true;
 	}
 	auto &slot = projection.expressions[column];
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    compress, [&](BoundColumnRefExpression &, unique_ptr<Expression> &argument) { argument = std::move(slot); });
+	    compress, [&](BoundColumnRefExpression &, std::unique_ptr<Expression> &argument) { argument = std::move(slot); });
 	if (auto value = CMHelper::RestoredValue(function, *function.GetChildrenMutable()[0])) {
 		slot = std::move(*value);
 	} else {
@@ -638,10 +640,10 @@ bool CompressedMaterialization::CompressColumn(LogicalProjection &projection, id
 void CompressedMaterialization::InlinePassThroughChildren(LogicalProjection &projection) {
 	while (projection.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &child = projection.children[0]->expressions;
-		if (!std::all_of(child.begin(), child.end(),
-		                 [](const unique_ptr<Expression> &expression) {
-			                 return expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
-		                 }) ||
+		if (!absl::c_all_of(child,
+		                    [](const std::unique_ptr<Expression> &expression) {
+			                    return expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+		                    }) ||
 		    !LogicalProjection::TryInlineChild(projection)) {
 			return;
 		}
@@ -667,7 +669,7 @@ bool CompressedMaterialization::CompressIntoChildProjection(LogicalOperator &agg
 	return true;
 }
 
-unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(std::unique_ptr<Expression> input,
                                                                           const CMBindingInfo &binding_info,
                                                                           const BaseStatistics &stats) {
 	switch (binding_info.materialization_type) {
@@ -681,7 +683,7 @@ unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(unique
 		if (!source_stats) { // LCOV_EXCL_START
 			throw InternalException("Could not obtain compressed statistics for cast restoration");
 		} // LCOV_EXCL_STOP
-		unique_ptr<BaseStatistics> result_stats;
+		std::unique_ptr<BaseStatistics> result_stats;
 		return CMHelper::CreateDefaultStatsAwareCast(context, std::move(input), binding_info.type, *source_stats,
 		                                             result_stats);
 	}
@@ -690,19 +692,19 @@ unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(unique
 	}
 }
 
-void CompressedMaterialization::CreateDecompressProjection(unique_ptr<LogicalOperator> &op,
+void CompressedMaterialization::CreateDecompressProjection(std::unique_ptr<LogicalOperator> &op,
                                                            CompressedMaterializationInfo &info) {
 	const auto bindings = op->GetColumnBindings();
 	op->ResolveOwnTypes();
 	const auto &types = op->types;
 
 	// Create decompress expressions for everything we compressed
-	column_binding_map_t<vector<reference<CMBindingInfo>>> binding_infos;
+	column_binding_map_t<std::vector<std::reference_wrapper<CMBindingInfo>>> binding_infos;
 	for (auto &entry : info.binding_map) {
 		binding_infos[entry.second.binding].emplace_back(entry.second);
 	}
-	vector<unique_ptr<Expression>> decompress_exprs(bindings.size());
-	vector<optional_ptr<BaseStatistics>> statistics(bindings.size());
+	std::vector<std::unique_ptr<Expression>> decompress_exprs(bindings.size());
+	std::vector<optional_ptr<BaseStatistics>> statistics(bindings.size());
 	bool casts_only = true;
 	bool restores = false;
 	for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
@@ -716,7 +718,7 @@ void CompressedMaterialization::CreateDecompressProjection(unique_ptr<LogicalOpe
 			casts_only &= binding_info.get().materialization_type != CompressedMaterializationType::FUNCTION;
 			if (CMHelper::TypeRequiresRestore(binding_info.get().materialization_type)) {
 				if (!decompress_expr) {
-					decompress_expr = make_uniq<BoundColumnRefExpression>(types[col_idx], bindings[col_idx]);
+					decompress_expr = std::make_unique<BoundColumnRefExpression>(types[col_idx], bindings[col_idx]);
 				}
 				decompress_expr =
 				    CreateRestoreExpression(std::move(decompress_expr), binding_info.get(), *statistics[col_idx]);
@@ -734,13 +736,13 @@ void CompressedMaterialization::CreateDecompressProjection(unique_ptr<LogicalOpe
 	}
 	if (casts_only && LogicalProjection::TryInline(parent, decompress_exprs, [&](const BoundColumnRefExpression &ref) {
 		    return optional_idx(
-		        NumericCast<idx_t>(std::find(bindings.begin(), bindings.end(), ref.Binding()) - bindings.begin()));
+		        NumericCast<idx_t>(absl::c_find(bindings, ref.Binding()) - bindings.begin()));
 	    })) {
 		return;
 	}
 	for (idx_t col_idx = 0; col_idx < bindings.size(); col_idx++) {
 		if (!decompress_exprs[col_idx]) {
-			decompress_exprs[col_idx] = make_uniq<BoundColumnRefExpression>(types[col_idx], bindings[col_idx]);
+			decompress_exprs[col_idx] = std::make_unique<BoundColumnRefExpression>(types[col_idx], bindings[col_idx]);
 		}
 	}
 
@@ -789,19 +791,19 @@ void CompressedMaterialization::CreateDecompressProjection(unique_ptr<LogicalOpe
 	ReplaceAbove(replacer, nullptr, *op);
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetCompressExpression(const ColumnBinding &binding,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetCompressExpression(const ColumnBinding &binding,
                                                                                 const LogicalType &type,
                                                                                 const bool &can_compress) {
 	auto it = statistics_map.find(binding);
 	if (can_compress && it != statistics_map.end() && it->second) {
-		auto input = make_uniq<BoundColumnRefExpression>(type, binding);
+		auto input = std::make_unique<BoundColumnRefExpression>(type, binding);
 		const auto &stats = *it->second;
 		return GetCompressExpression(std::move(input), stats);
 	}
 	return nullptr;
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetCompressExpression(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetCompressExpression(std::unique_ptr<Expression> input,
                                                                                 const BaseStatistics &stats) {
 	const auto &type = input->GetReturnType();
 	if (type.IsAggregateState()) {
@@ -832,7 +834,7 @@ unique_ptr<CompressExpression> CompressedMaterialization::GetCompressExpression(
 	}
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetIntegralCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetIntegralCompress(std::unique_ptr<Expression> input,
                                                                               const BaseStatistics &stats) {
 	const auto &type = input->GetReturnType();
 	if (GetTypeIdSize(type.InternalType()) == 1) {
@@ -864,7 +866,7 @@ unique_ptr<CompressExpression> CompressedMaterialization::GetIntegralCompress(un
 	return CMHelper::CreateIntegralFunctionCompress(std::move(input), type, cast_type, min, range, stats);
 }
 
-unique_ptr<BaseStatistics> CMHelper::CreateStringCompressStats(const BaseStatistics &stats, LogicalType &target_type,
+std::unique_ptr<BaseStatistics> CMHelper::CreateStringCompressStats(const BaseStatistics &stats, LogicalType &target_type,
                                                                const uint32_t max_string_length) {
 	auto compress_stats = BaseStatistics::CreateEmpty(target_type);
 	compress_stats.CopyBase(stats);
@@ -921,22 +923,22 @@ bool CMHelper::GetStringCompressInfo(const BaseStatistics &stats, LogicalType &t
 	return false;
 }
 
-unique_ptr<CompressExpression> CMHelper::CreateStringFunctionCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CMHelper::CreateStringFunctionCompress(std::unique_ptr<Expression> input,
                                                                       const LogicalType &target_type,
-                                                                      unique_ptr<BaseStatistics> compress_stats) {
+                                                                      std::unique_ptr<BaseStatistics> compress_stats) {
 	auto compress_function = CMStringCompressFun::GetFunction(target_type);
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
 
 	BoundScalarFunction bound_function(compress_function);
 	bound_function.SetReturnType(target_type);
 
-	auto compress_expr = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
-	return make_uniq<CompressExpression>(std::move(compress_expr), std::move(compress_stats),
+	auto compress_expr = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	return std::make_unique<CompressExpression>(std::move(compress_expr), std::move(compress_stats),
 	                                     CompressedMaterializationType::FUNCTION);
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetStringCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetStringCompress(std::unique_ptr<Expression> input,
                                                                             const BaseStatistics &stats) {
 	LogicalType cast_type = LogicalType::INVALID;
 	uint32_t max_string_length = 0;
@@ -963,7 +965,7 @@ bool CMHelper::GeometryIsAllPointXY(const BaseStatistics &stats) {
 	return true;
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetGeometryCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetGeometryCompress(std::unique_ptr<Expression> input,
                                                                               const BaseStatistics &stats) {
 	if (!CMHelper::GeometryIsAllPointXY(stats)) {
 		// We can only pack POINT-XY geometries into a UHUGEINT
@@ -972,21 +974,21 @@ unique_ptr<CompressExpression> CompressedMaterialization::GetGeometryCompress(un
 
 	const auto target_type = LogicalType::UHUGEINT;
 	auto compress_function = CMGeometryPointCompressFun::GetFunction();
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
 
 	BoundScalarFunction bound_function(compress_function);
 	bound_function.SetReturnType(target_type);
-	auto compress_expr = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	auto compress_expr = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
 
 	auto compress_stats = BaseStatistics::CreateEmpty(target_type);
 	compress_stats.CopyBase(stats);
-	return make_uniq<CompressExpression>(std::move(compress_expr), compress_stats.ToUnique(),
+	return std::make_unique<CompressExpression>(std::move(compress_expr), compress_stats.ToUnique(),
 	                                     CompressedMaterializationType::FUNCTION);
 }
 
 bool CMHelper::GetVariantCompressInfo(const BaseStatistics &stats, LogicalType &shredded_type,
-                                      unique_ptr<BaseStatistics> &typed_stats) {
+                                      std::unique_ptr<BaseStatistics> &typed_stats) {
 	if (stats.GetType().id() != LogicalTypeId::VARIANT) {
 		return false;
 	}
@@ -1048,10 +1050,10 @@ bool CMHelper::GetVariantCompressInfo(const BaseStatistics &stats, LogicalType &
 	return true;
 }
 
-unique_ptr<CompressExpression> CompressedMaterialization::GetVariantCompress(unique_ptr<Expression> input,
+std::unique_ptr<CompressExpression> CompressedMaterialization::GetVariantCompress(std::unique_ptr<Expression> input,
                                                                              const BaseStatistics &stats) {
 	LogicalType shredded_type;
-	unique_ptr<BaseStatistics> typed_stats;
+	std::unique_ptr<BaseStatistics> typed_stats;
 	if (!CMHelper::GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
 		return nullptr;
 	}
@@ -1090,11 +1092,11 @@ unique_ptr<CompressExpression> CompressedMaterialization::GetVariantCompress(uni
 
 	// Just the cast to the shredded type, this is still a lot cheaper to materialize than VARIANT.
 	// We mark it as FUNCTION (rather than CAST) so that decompression goes through GetVariantDecompress
-	return make_uniq<CompressExpression>(std::move(cast_expr), std::move(typed_stats),
+	return std::make_unique<CompressExpression>(std::move(cast_expr), std::move(typed_stats),
 	                                     CompressedMaterializationType::FUNCTION);
 }
 
-unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(std::unique_ptr<Expression> input,
                                                                           const LogicalType &result_type,
                                                                           const BaseStatistics &stats) {
 	const auto &type = result_type;
@@ -1103,7 +1105,7 @@ unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(unique
 	}
 	if (type.id() == LogicalTypeId::BLOB && stats.GetType().id() == LogicalTypeId::VARIANT) {
 		auto variant = GetVariantDecompress(std::move(input), LogicalType::VARIANT(), stats);
-		vector<unique_ptr<Expression>> arguments;
+		std::vector<std::unique_ptr<Expression>> arguments;
 		arguments.push_back(std::move(variant));
 		return BindBuiltinScalarFunction(context, VariantComparatorFun::Name, std::move(arguments));
 	}
@@ -1121,58 +1123,58 @@ unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(unique
 	}
 }
 
-unique_ptr<Expression> CompressedMaterialization::GetGeometryDecompress(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::GetGeometryDecompress(std::unique_ptr<Expression> input,
                                                                         const LogicalType &result_type,
                                                                         const BaseStatistics &stats) {
 	D_ASSERT(result_type.id() == LogicalTypeId::GEOMETRY);
 	auto decompress_function = CMGeometryPointDecompressFun::GetFunction();
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
 
 	BoundScalarFunction bound_function(decompress_function);
 	bound_function.SetReturnType(result_type);
-	auto result = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	auto result = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
 	return std::move(result);
 }
 
-unique_ptr<Expression> CompressedMaterialization::GetIntegralDecompress(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::GetIntegralDecompress(std::unique_ptr<Expression> input,
                                                                         const LogicalType &result_type,
                                                                         const BaseStatistics &stats) {
 	D_ASSERT(!stats.CanHaveNoNull() || NumericStats::HasMinMax(stats));
 	auto decompress_function = CMIntegralDecompressFun::GetFunction(input->GetReturnType(), result_type);
 	const auto min = !stats.CanHaveNoNull() ? Value(result_type) : NumericStats::Min(stats);
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
-	arguments.emplace_back(make_uniq<BoundConstantExpression>(min));
+	arguments.emplace_back(std::make_unique<BoundConstantExpression>(min));
 
 	BoundScalarFunction bound_function(decompress_function);
 	bound_function.SetReturnType(result_type);
 
-	auto result = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	auto result = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
 	return std::move(result);
 }
 
-unique_ptr<Expression> CompressedMaterialization::GetStringDecompress(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::GetStringDecompress(std::unique_ptr<Expression> input,
                                                                       const LogicalType &result_type,
                                                                       const BaseStatistics &stats) {
 	D_ASSERT(!stats.CanHaveNoNull() || StringStats::HasMaxStringLength(stats));
 	auto decompress_function = CMStringDecompressFun::GetFunction(input->GetReturnType());
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.emplace_back(std::move(input));
 
 	BoundScalarFunction bound_function(decompress_function);
 	bound_function.SetReturnType(result_type);
 
-	auto result = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
+	auto result = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), nullptr);
 	return std::move(result);
 }
 
-unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(std::unique_ptr<Expression> input,
                                                                        const LogicalType &result_type,
                                                                        const BaseStatistics &stats) {
 	D_ASSERT(result_type.id() == LogicalTypeId::VARIANT);
 	LogicalType shredded_type;
-	unique_ptr<BaseStatistics> typed_stats;
+	std::unique_ptr<BaseStatistics> typed_stats;
 	if (!CMHelper::GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
 		throw InternalException("Could not obtain compress info for VARIANT decompression!");
 	}

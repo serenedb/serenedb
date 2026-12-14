@@ -26,17 +26,17 @@ public:
 		return !(min && !max);
 	}
 
-	string GetMin() override {
+	std::string GetMin() override {
 		return GetMinValue();
 	}
-	string GetMax() override {
+	std::string GetMax() override {
 		return GetMaxValue();
 	}
-	string GetMinValue() override {
-		return HasStats() ? string(const_char_ptr_cast(&min), sizeof(bool)) : string();
+	std::string GetMinValue() override {
+		return HasStats() ? std::string(const_char_ptr_cast(&min), sizeof(bool)) : std::string();
 	}
-	string GetMaxValue() override {
-		return HasStats() ? string(const_char_ptr_cast(&max), sizeof(bool)) : string();
+	std::string GetMaxValue() override {
+		return HasStats() ? std::string(const_char_ptr_cast(&max), sizeof(bool)) : std::string();
 	}
 };
 
@@ -47,12 +47,12 @@ public:
 };
 
 BooleanColumnWriter::BooleanColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema,
-                                         vector<Identifier> schema_path_p)
+                                         std::vector<Identifier> schema_path_p)
     : PrimitiveColumnWriter(writer, std::move(column_schema), std::move(schema_path_p)) {
 }
 
-unique_ptr<ColumnWriterStatistics> BooleanColumnWriter::InitializeStatsState() {
-	return make_uniq<BooleanStatisticsState>();
+std::unique_ptr<ColumnWriterStatistics> BooleanColumnWriter::InitializeStatsState() {
+	return std::make_unique<BooleanStatisticsState>();
 }
 
 void BooleanColumnWriter::WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p,
@@ -94,9 +94,9 @@ void BooleanColumnWriter::WriteVector(WriteStream &temp_writer, ColumnWriterStat
 	}
 }
 
-unique_ptr<ColumnWriterPageState> BooleanColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
+std::unique_ptr<ColumnWriterPageState> BooleanColumnWriter::InitializePageState(PrimitiveColumnWriterState &state,
                                                                            idx_t page_idx) {
-	return make_uniq<BooleanWriterPageState>();
+	return std::make_unique<BooleanWriterPageState>();
 }
 
 void BooleanColumnWriter::FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state_p) {

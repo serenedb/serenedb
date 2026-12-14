@@ -8,10 +8,10 @@ IcebergTransactionManager::IcebergTransactionManager(AttachedDatabase &db_p, Ice
 }
 
 Transaction &IcebergTransactionManager::StartTransaction(ClientContext &context) {
-	auto transaction = make_uniq<IcebergTransaction>(ic_catalog, *this, context);
+	auto transaction = std::make_unique<IcebergTransaction>(ic_catalog, *this, context);
 	transaction->Start();
 	auto &result = *transaction;
-	lock_guard<mutex> l(transaction_lock);
+	absl::MutexLock l(transaction_lock);
 	transactions[result] = std::move(transaction);
 	return result;
 }
@@ -23,7 +23,7 @@ ErrorData IcebergTransactionManager::CommitTransaction(ClientContext &context, T
 	} catch (std::exception &ex) {
 		return ErrorData(ex);
 	}
-	lock_guard<mutex> l(transaction_lock);
+	absl::MutexLock l(transaction_lock);
 	transactions.erase(transaction);
 	return ErrorData();
 }
@@ -31,7 +31,7 @@ ErrorData IcebergTransactionManager::CommitTransaction(ClientContext &context, T
 void IcebergTransactionManager::RollbackTransaction(Transaction &transaction) {
 	auto &ic_transaction = transaction.Cast<IcebergTransaction>();
 	ic_transaction.Rollback();
-	lock_guard<mutex> l(transaction_lock);
+	absl::MutexLock l(transaction_lock);
 	transactions.erase(transaction);
 }
 

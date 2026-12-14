@@ -7,12 +7,12 @@ struct DuckDBTemporaryFilesData : public GlobalTableFunctionState {
 	DuckDBTemporaryFilesData() : offset(0) {
 	}
 
-	vector<TemporaryFileInformation> entries;
+	std::vector<TemporaryFileInformation> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBTemporaryFilesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                         vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBTemporaryFilesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                         std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("path");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -22,8 +22,8 @@ static unique_ptr<FunctionData> DuckDBTemporaryFilesBind(ClientContext &context,
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBTemporaryFilesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBTemporaryFilesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBTemporaryFilesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBTemporaryFilesData>();
 
 	result->entries = BufferManager::GetBufferManager(context).GetTemporaryFiles();
 	return std::move(result);

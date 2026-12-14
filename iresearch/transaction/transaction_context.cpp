@@ -11,6 +11,8 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 TransactionContext::TransactionContext(ClientContext &context)
@@ -25,7 +27,8 @@ TransactionContext::~TransactionContext() {
 		} catch (std::exception &ex) {
 			ErrorData data(ex);
 			try {
-				DUCKDB_LOG_ERROR(context, "TransactionContext::~TransactionContext()\t\t" + data.Message());
+				DUCKDB_LOG_ERROR(context,
+				                 absl::StrCat("TransactionContext::~TransactionContext()\t\t", data.Message()));
 			} catch (...) { // NOLINT
 			}
 		} catch (...) { // NOLINT
@@ -39,7 +42,7 @@ void TransactionContext::BeginTransaction() {
 	}
 	auto start_timestamp = Timestamp::GetCurrentTimestamp();
 	auto global_transaction_id = context.db->GetDatabaseManager().GetNewTransactionNumber();
-	current_transaction = make_uniq<MetaTransaction>(context, start_timestamp, global_transaction_id);
+	current_transaction = std::make_unique<MetaTransaction>(context, start_timestamp, global_transaction_id);
 
 	// Notify any registered state of transaction begin
 	for (auto &state : context.registered_state->States()) {

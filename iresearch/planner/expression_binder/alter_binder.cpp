@@ -8,12 +8,12 @@
 namespace duckdb {
 
 AlterBinder::AlterBinder(Binder &binder, ClientContext &context, TableCatalogEntry &table,
-                         vector<LogicalIndex> &bound_columns, LogicalType target_type)
+                         std::vector<LogicalIndex> &bound_columns, LogicalType target_type)
     : ExpressionBinder(binder, context), table(table), bound_columns(bound_columns) {
 	this->target_type = std::move(target_type);
 }
 
-BindResult AlterBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult AlterBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
@@ -30,7 +30,7 @@ BindResult AlterBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string AlterBinder::UnsupportedAggregateMessage() {
+std::string AlterBinder::UnsupportedAggregateMessage() {
 	return "aggregate functions are not allowed in alter statement";
 }
 

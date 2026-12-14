@@ -15,7 +15,7 @@ void ExpressionDepthCheck::Verify(ParsedExpression &expr, idx_t depth) {
 	auto &subquery = expr.Cast<SubqueryExpression>().SubqueryMutable();
 	D_ASSERT(subquery && subquery->node);
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    *subquery->node, [&](unique_ptr<ParsedExpression> &child) { Verify(*child, depth + 1); });
+	    *subquery->node, [&](std::unique_ptr<ParsedExpression> &child) { Verify(*child, depth + 1); });
 }
 
 } // namespace duckdb

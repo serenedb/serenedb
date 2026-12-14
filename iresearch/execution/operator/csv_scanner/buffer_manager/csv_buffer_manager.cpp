@@ -17,21 +17,21 @@ static idx_t ReadBufferSize(ClientContext &context, const CSVReaderOptions &opti
 
 CSVBufferManager::CSVBufferManager(ClientContext &context_p, const CSVReaderOptions &options,
                                    const OpenFileInfo &file_p, bool per_file_single_threaded_p,
-                                   unique_ptr<CSVFileHandle> file_handle_p)
+                                   std::unique_ptr<CSVFileHandle> file_handle_p)
     : file_handle(std::move(file_handle_p)), context(context_p), per_file_single_threaded(per_file_single_threaded_p),
       file(file_p), buffer_size(ReadBufferSize(context_p, options, file_p, *file_handle)) {
 	D_ASSERT(file_handle);
 }
 
-shared_ptr<CSVBufferManager> CSVBufferManager::Open(ClientContext &context, const CSVReaderOptions &options,
+std::shared_ptr<CSVBufferManager> CSVBufferManager::Open(ClientContext &context, const CSVReaderOptions &options,
                                                     const OpenFileInfo &file, bool per_file_single_threaded,
-                                                    unique_ptr<CSVFileHandle> file_handle) {
+                                                    std::unique_ptr<CSVFileHandle> file_handle) {
 	D_ASSERT(!file.path.empty());
 	if (!file_handle) {
 		file_handle = ReadCSV::OpenCSV(file, options, context);
 	}
 	if (file_handle->HasKnownBufferRanges()) {
-		auto manager = make_shared_ptr<CSVRandomAccessBufferManager>(context, options, file, per_file_single_threaded,
+		auto manager = std::make_shared<CSVRandomAccessBufferManager>(context, options, file, per_file_single_threaded,
 		                                                             std::move(file_handle));
 		manager->mapped =
 		    MappedRowSource::Open(context, manager->file_handle->Handle(), file.path, manager->file_handle->FileSize());
@@ -40,7 +40,7 @@ shared_ptr<CSVBufferManager> CSVBufferManager::Open(ClientContext &context, cons
 		}
 		return manager;
 	}
-	return make_shared_ptr<CSVSequentialBufferManager>(context, options, file, per_file_single_threaded,
+	return std::make_shared<CSVSequentialBufferManager>(context, options, file, per_file_single_threaded,
 	                                                   std::move(file_handle));
 }
 
@@ -86,7 +86,7 @@ idx_t CSVBufferManager::ReadBuffered(char *data, idx_t count, idx_t offset, bool
 	return read;
 }
 
-string CSVBufferManager::GetFilePath() const {
+std::string CSVBufferManager::GetFilePath() const {
 	return file.path;
 }
 

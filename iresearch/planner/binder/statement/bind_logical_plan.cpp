@@ -1,6 +1,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/statement/logical_plan_statement.hpp"
 #include "iresearch/planner/binder.hpp"
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -22,8 +23,9 @@ TableIndex GetMaxTableIndex(LogicalOperator &op) {
 BoundStatement Binder::Bind(LogicalPlanStatement &stmt) {
 	BoundStatement result;
 	result.types = stmt.plan->types;
+	result.names.reserve(result.types.size());
 	for (idx_t i = 0; i < result.types.size(); i++) {
-		result.names.emplace_back(StringUtil::Format("col%d", i));
+		result.names.emplace_back(absl::StrCat("col", i));
 	}
 	result.plan = std::move(stmt.plan);
 

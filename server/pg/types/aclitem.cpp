@@ -38,12 +38,12 @@ struct AclitemInputState final : InputState {
   explicit AclitemInputState(duckdb::ClientContext* context)
     : roles{catalog::RolesOf(context)} {}
 
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> roles;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<AclitemInputState>(parameters.context.get());
+  return std::make_unique<AclitemInputState>(parameters.context.get());
 }
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,

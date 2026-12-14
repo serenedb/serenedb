@@ -2,14 +2,13 @@ import os
 import re
 import subprocess
 
-from ..scheduler import CRASHED, FAILED, PASSED, Outcome, Unit
+from ..scheduler import CRASHED, FAILED, Outcome, Unit
 from ..servers import Server, ServerPool
 from . import plan, skipped
 
 LANGS = ("python", "java", "js", "go", "rust", "php", "csharp", "c", "ruby", "r", "psql")
 CPUS = {"java": 4, "csharp": 2, "js": 2}
 OWN_SERVER = ("psql",)
-HTTP_TOKEN = "drivers-ci-token"
 RESOURCES = re.compile(r"\bTEST_RESOURCES\b")
 TRUST_HBA = "host all all 0.0.0.0/0 trust\nhost all all ::0/0 trust\nlocal all all trust\n"
 
@@ -76,7 +75,6 @@ def _run_lang(ctx, r, lang, server, only):
                    "--junit", str(r.dir / "junit")],
                   env={"SDB_DRV_HTTP_PORT": str(server.http_port("mcp")),
                        "SDB_DRV_ES_PORT": str(server.http_port("es")),
-                       "SDB_DRV_HTTP_TOKEN": HTTP_TOKEN,
                        "SDB_DRV_SHARED_DIR": str(shared),
                        "SDB_DRV_PY_ONLY": only})
 
@@ -103,7 +101,7 @@ def _driver_run(ctx, lang, own, only):
                 pool.release(i)
             out = r.outcome(res)
             crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"serened died during this unit: {crash}", signature=crash)
         summary = _summary_line(r.log.read_text(errors="replace") if r.log.exists() else "", lang)
         if out.status != FAILED:
@@ -126,7 +124,7 @@ def _network_run(ctx):
 
 SERVER = {"threads": 0, "listen_ssl": False,
           "http_listeners": (("es",), ("mcp", "test", "otel")),
-          "hba": TRUST_HBA, "extra_args": (f"--auth_bearer_token={HTTP_TOKEN}",)}
+          "hba": TRUST_HBA}
 
 
 def fixture_factories(ctx, args):

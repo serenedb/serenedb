@@ -23,11 +23,11 @@ public:
 private:
 	explicit LogicalPlanVerifier(LogicalPlanVerificationState &verification_state);
 
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 	static bool ResolveOperatorTypes(LogicalOperator &op, LogicalPlanVerificationState &verification_state);
 	static void VerifyColumnBindings(LogicalOperator &op, LogicalPlanVerificationState &verification_state);
 	static LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>
-	VerifyAlwaysInternal(LogicalOperator &op, optional_ptr<string> first_error);
+	VerifyAlwaysInternal(LogicalOperator &op, optional_ptr<std::string> first_error);
 
 private:
 	LogicalPlanVerificationState &verification_state;

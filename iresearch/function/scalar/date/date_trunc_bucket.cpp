@@ -26,7 +26,7 @@
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -142,17 +142,53 @@ bool TryGetConstants(DataChunk &args, int64_t &width, int64_t &anchor) {
 }
 
 template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t)>
+void ConstantRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	UnaryExecutor::Execute<INPUT, RESULT>(input, result, count, [&](INPUT value) { return FUN(value, width, anchor); });
+}
+
+template <class INPUT, int64_t WIDTH>
+int64_t FixedBucket(INPUT ts, int64_t, int64_t anchor) {
+	return DateTrunc::FloorDiv(WrappingSubtract(Micros(ts), anchor), WIDTH);
+}
+
+template <class INPUT, int64_t WIDTH>
+void FixedBucketRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	ConstantRows<INPUT, int64_t, FixedBucket<INPUT, WIDTH>>(input, result, count, width, anchor);
+}
+
+template <class INPUT>
+void BucketRows(Vector &input, Vector &result, idx_t count, int64_t width, int64_t anchor) {
+	switch (width) {
+	case 1:
+		return FixedBucketRows<INPUT, 1>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_MSEC:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_MSEC>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_SEC:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_SEC>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_MINUTE:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_MINUTE>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_HOUR:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_HOUR>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_DAY:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_DAY>(input, result, count, width, anchor);
+	case Interval::MICROS_PER_WEEK:
+		return FixedBucketRows<INPUT, Interval::MICROS_PER_WEEK>(input, result, count, width, anchor);
+	default:
+		return ConstantRows<INPUT, int64_t, Bucket<INPUT>>(input, result, count, width, anchor);
+	}
+}
+
+template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t),
+          void (*ROWS)(Vector &, Vector &, idx_t, int64_t, int64_t) = ConstantRows<INPUT, RESULT, FUN>>
 void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
 	int64_t width = 0;
 	int64_t anchor = 0;
 	if (TryGetConstants(args, width, anchor)) {
 		ValidateWidth(width);
-		UnaryExecutor::Execute<INPUT, RESULT>(args.data[0], result, args.size(),
-		                                      [&](INPUT input) { return FUN(input, width, anchor); });
+		ROWS(args.data[0], result, args.size(), width, anchor);
 		return;
 	}
 	TernaryExecutor::Execute<INPUT, int64_t, int64_t, RESULT>(args.data[0], args.data[1], args.data[2], result,
-	                                                          args.size(),
 	                                                          [](INPUT input, int64_t row_width, int64_t row_anchor) {
 		                                                          ValidateWidth(row_width);
 		                                                          return FUN(input, row_width, row_anchor);
@@ -177,7 +213,7 @@ bool TryScaledRange(const BaseStatistics &stats, int64_t scale, int64_t limit, i
 }
 
 template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t)>
-unique_ptr<BaseStatistics> RangeStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> RangeStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &children = input.expr.GetChildren();
 	int64_t width = 0;
 	int64_t anchor = 0;
@@ -210,10 +246,11 @@ unique_ptr<BaseStatistics> RangeStatistics(ClientContext &context, FunctionStati
 	return result.ToUnique();
 }
 
-template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t)>
+template <class INPUT, class RESULT, RESULT (*FUN)(INPUT, int64_t, int64_t),
+          void (*ROWS)(Vector &, Vector &, idx_t, int64_t, int64_t) = ConstantRows<INPUT, RESULT, FUN>>
 ScalarFunction BucketFunction(const char *name, const LogicalType &input_type, const LogicalType &result_type) {
 	ScalarFunction function(Identifier(name), {input_type, LogicalType::BIGINT, LogicalType::BIGINT}, result_type,
-	                        Execute<INPUT, RESULT, FUN>, nullptr, RangeStatistics<INPUT, RESULT, FUN>);
+	                        Execute<INPUT, RESULT, FUN, ROWS>, nullptr, RangeStatistics<INPUT, RESULT, FUN>);
 	function.SetFallible();
 	return function;
 }
@@ -229,21 +266,21 @@ ScalarFunction FunctionFor(const ScalarFunctionSet &set, LogicalTypeId input) {
 	case LogicalTypeId::TIME:
 		return *set.functions[3];
 	default:
-		throw InternalException("No bucket function for input type %s", LogicalTypeIdToString(input));
+		throw InternalException("No bucket function for input type %s", magic_enum::enum_name(input));
 	}
 }
 
-unique_ptr<Expression> MakeCall(const ScalarFunction &function, unique_ptr<Expression> input,
+std::unique_ptr<Expression> MakeCall(const ScalarFunction &function, std::unique_ptr<Expression> input,
                                 const DateBucketSpec &spec) {
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(input));
-	arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(spec.width)));
-	arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(spec.anchor)));
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.width)));
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(spec.anchor)));
 	return MakeBucketCall(function, std::move(arguments));
 }
 
-unique_ptr<Expression> MakeUnaryCall(const ScalarFunction &function, unique_ptr<Expression> input) {
-	vector<unique_ptr<Expression>> arguments;
+std::unique_ptr<Expression> MakeUnaryCall(const ScalarFunction &function, std::unique_ptr<Expression> input) {
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(input));
 	return MakeBucketCall(function, std::move(arguments));
 }
@@ -265,7 +302,7 @@ constexpr int64_t TIME_BUCKET_ORIGIN_MICROS = 10959 * Interval::MICROS_PER_DAY;
 constexpr int64_t TIME_BUCKET_ORIGIN_MONTHS = 360;
 constexpr int64_t EPOCH_MONTH_INDEX = int64_t(Date::EPOCH_YEAR) * Interval::MONTHS_PER_YEAR;
 
-bool TryGetTimeBucketSpec(const vector<unique_ptr<Expression>> &children, DateBucketSpec &spec) {
+bool TryGetTimeBucketSpec(const std::vector<std::unique_ptr<Expression>> &children, DateBucketSpec &spec) {
 	const auto &width_value = children[0]->Cast<BoundConstantExpression>().GetValue();
 	if (width_value.IsNull() || width_value.type().id() != LogicalTypeId::INTERVAL) {
 		return false;
@@ -332,30 +369,30 @@ bool TryGetTimeBucketSpec(const vector<unique_ptr<Expression>> &children, DateBu
 
 } // namespace
 
-unique_ptr<Expression> ReplaceEqualExpression(unique_ptr<Expression> expr, const Expression &target,
+std::unique_ptr<Expression> ReplaceEqualExpression(std::unique_ptr<Expression> expr, const Expression &target,
                                               const Expression &replacement) {
 	if (expr->Equals(target)) {
 		return replacement.Copy();
 	}
-	ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) {
 		child = ReplaceEqualExpression(std::move(child), target, replacement);
 	});
 	return expr;
 }
 
-unique_ptr<Expression> RebuildShell(ClientContext &context, const Expression &shell, const Expression &template_input,
-                                    unique_ptr<Expression> value) {
+std::unique_ptr<Expression> RebuildShell(ClientContext &context, const Expression &shell, const Expression &template_input,
+                                    std::unique_ptr<Expression> value) {
 	value = BoundCastExpression::AddCastToType(context, std::move(value), template_input.GetReturnType());
 	return ReplaceEqualExpression(shell.Copy(), template_input, *value);
 }
 
-unique_ptr<Expression> MakeBucketCall(const ScalarFunction &function, vector<unique_ptr<Expression>> arguments,
-                                      unique_ptr<FunctionData> bind_info) {
+std::unique_ptr<Expression> MakeBucketCall(const ScalarFunction &function, std::vector<std::unique_ptr<Expression>> arguments,
+                                      std::unique_ptr<FunctionData> bind_info) {
 	BoundScalarFunction bound_function(function);
-	return make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), std::move(bind_info));
+	return std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(arguments), std::move(bind_info));
 }
 
-unique_ptr<BucketRewrite> DateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 2 || children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return nullptr;
@@ -370,10 +407,10 @@ unique_ptr<BucketRewrite> DateTruncBucketRewrite(ClientContext &context, const B
 	if (unit.IsNull() || !TryGetDatePartSpecifier(StringValue::Get(unit), part) || !TryGetDateTruncSpec(part, spec)) {
 		return nullptr;
 	}
-	return make_uniq<DateBucketRewrite>(context, spec, 1, input_type, expr.GetReturnType(), true);
+	return std::make_unique<DateBucketRewrite>(context, spec, 1, input_type, expr.GetReturnType(), true);
 }
 
-unique_ptr<BucketRewrite> TimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> TimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.size() < 2 || children.size() > 3 ||
 	    children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
@@ -395,10 +432,10 @@ unique_ptr<BucketRewrite> TimeBucketBucketRewrite(ClientContext &context, const 
 	    (spec.calendar || spec.width > Interval::MICROS_PER_DAY || Interval::MICROS_PER_DAY % spec.width != 0)) {
 		return nullptr;
 	}
-	return make_uniq<DateBucketRewrite>(context, spec, 1, input_type, expr.GetReturnType(), false);
+	return std::make_unique<DateBucketRewrite>(context, spec, 1, input_type, expr.GetReturnType(), false);
 }
 
-FunctionBucketRewrite::FunctionBucketRewrite(unique_ptr<BucketRewrite> inner_p, const BoundFunctionExpression &expr,
+FunctionBucketRewrite::FunctionBucketRewrite(std::unique_ptr<BucketRewrite> inner_p, const BoundFunctionExpression &expr,
                                              idx_t input_index_p)
     : DelegatingBucketRewrite(std::move(inner_p)), function(expr.Function()),
       bind_info(expr.BindInfo() ? expr.BindInfo()->Copy() : nullptr), input_index(input_index_p) {
@@ -411,12 +448,12 @@ idx_t FunctionBucketRewrite::InputIndex() const {
 	return input_index;
 }
 
-unique_ptr<Expression> FunctionBucketRewrite::Unbucket(unique_ptr<Expression> bucket) const {
-	vector<unique_ptr<Expression>> children;
+std::unique_ptr<Expression> FunctionBucketRewrite::Unbucket(std::unique_ptr<Expression> bucket) const {
+	std::vector<std::unique_ptr<Expression>> children;
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		children.push_back(i == input_index ? inner->Unbucket(std::move(bucket)) : arguments[i]->Copy());
 	}
-	return make_uniq<BoundFunctionExpression>(function, std::move(children), bind_info ? bind_info->Copy() : nullptr);
+	return std::make_unique<BoundFunctionExpression>(function, std::move(children), bind_info ? bind_info->Copy() : nullptr);
 }
 
 CyclicBucketRewrite::CyclicBucketRewrite(ScalarFunction unbucket_function_p, int64_t min_bucket_p, int64_t max_bucket_p)
@@ -433,7 +470,7 @@ bool CyclicBucketRewrite::TryConstantRange(int64_t &min_bucket_p, int64_t &max_b
 	return true;
 }
 
-unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 3 || expr.GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
 	    children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
@@ -458,7 +495,7 @@ unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, const Bou
 		return nullptr;
 	}
 	spec.anchor = origin.value;
-	return make_uniq<DateBucketRewrite>(context, spec, 1, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP, false);
+	return std::make_unique<DateBucketRewrite>(context, spec, 1, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP, false);
 }
 
 bool CyclicBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket_p,
@@ -466,7 +503,7 @@ bool CyclicBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int6
 	return TryConstantRange(min_bucket_p, max_bucket_p);
 }
 
-unique_ptr<Expression> CyclicBucketRewrite::Unbucket(unique_ptr<Expression> bucket) const {
+std::unique_ptr<Expression> CyclicBucketRewrite::Unbucket(std::unique_ptr<Expression> bucket) const {
 	return MakeUnaryCall(unbucket_function, std::move(bucket));
 }
 
@@ -508,7 +545,7 @@ void DateCoordinates::Raise(Level level) {
 	}
 }
 
-bool DateCoordinates::AddFormat(const string &format_string) {
+bool DateCoordinates::AddFormat(const std::string &format_string) {
 	StrfTimeInspector format;
 	if (!StrTimeFormat::ParseFormatSpecifier(format_string, format).empty()) {
 		return false;
@@ -708,7 +745,7 @@ bool TimeOfDayGrid(int64_t width, int64_t anchor) {
 	return width > 0 && Interval::MICROS_PER_DAY % width == 0 && anchor % width == 0;
 }
 
-bool TryGetTimeOfDayWidth(const string &format_string, int64_t &width) {
+bool TryGetTimeOfDayWidth(const std::string &format_string, int64_t &width) {
 	DateCoordinates coordinates;
 	if (!coordinates.AddFormat(format_string) || !coordinates.TimeOfDayOnly()) {
 		return false;
@@ -734,7 +771,7 @@ bool TryGetTimeOfDayWidth(const string &format_string, int64_t &width) {
 	}
 }
 
-bool TryGetStrfTimeGranularity(const string &format_string, bool sub_day_constant, DatePartSpecifier &part,
+bool TryGetStrfTimeGranularity(const std::string &format_string, bool sub_day_constant, DatePartSpecifier &part,
                                bool &two_digit_year) {
 	DateCoordinates coordinates;
 	if (!coordinates.AddFormat(format_string)) {
@@ -746,7 +783,7 @@ bool TryGetStrfTimeGranularity(const string &format_string, bool sub_day_constan
 
 namespace {
 
-unique_ptr<BucketRewrite> NaiveTimeOfDay(ClientContext &context, const LogicalType &input_type, idx_t input_index,
+std::unique_ptr<BucketRewrite> NaiveTimeOfDay(ClientContext &context, const LogicalType &input_type, idx_t input_index,
                                          int64_t width, const Value &format, optional_ptr<Expression> input) {
 	const auto functions = InternalTimeOfDayBucketFun::GetFunctions().functions;
 	switch (input_type.id()) {
@@ -761,7 +798,7 @@ unique_ptr<BucketRewrite> NaiveTimeOfDay(ClientContext &context, const LogicalTy
 
 } // namespace
 
-unique_ptr<BucketRewrite> StrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 2) {
 		return nullptr;
@@ -798,11 +835,11 @@ unique_ptr<BucketRewrite> StrfTimeBucketRewrite(ClientContext &context, const Bo
 		}
 		return NaiveTimeOfDay(context, input_type, input_index, width, format_value, nullptr);
 	}
-	auto inner = make_uniq<DateBucketRewrite>(context, spec, input_index, input_type, input_type, false);
+	auto inner = std::make_unique<DateBucketRewrite>(context, spec, input_index, input_type, input_type, false);
 	if (two_digit_year) {
 		inner->RequireYearSpanBelow(100);
 	}
-	return make_uniq<FunctionBucketRewrite>(std::move(inner), expr, input_index);
+	return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, input_index);
 }
 
 namespace {
@@ -822,9 +859,9 @@ int64_t DaysOf(timestamp_t input) {
 
 template <class INPUT>
 void MonthOfYearFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<INPUT, int64_t>(args.data[0], result, args.size(), [&](INPUT input) -> optional<int64_t> {
+	UnaryExecutor::Execute<INPUT, int64_t>(args.data[0], result, args.size(), [&](INPUT input) -> std::optional<int64_t> {
 		if (!Value::IsFinite(input)) {
-			return nullopt;
+			return std::nullopt;
 		}
 		const auto month = DateTrunc::MonthIndex(DaysOf(input));
 		return month - DateTrunc::FloorDiv(month, int64_t(12)) * 12 + 1;
@@ -833,9 +870,9 @@ void MonthOfYearFunction(DataChunk &args, ExpressionState &state, Vector &result
 
 template <class INPUT>
 void DayOfWeekFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<INPUT, int64_t>(args.data[0], result, args.size(), [&](INPUT input) -> optional<int64_t> {
+	UnaryExecutor::Execute<INPUT, int64_t>(args.data[0], result, args.size(), [&](INPUT input) -> std::optional<int64_t> {
 		if (!Value::IsFinite(input)) {
-			return nullopt;
+			return std::nullopt;
 		}
 		return int64_t(Date::ExtractISODayOfTheWeek(date_t(UnsafeNumericCast<int32_t>(DaysOf(input)))) % 7);
 	});
@@ -867,7 +904,7 @@ public:
 	      bucket_function(std::move(bucket_function_p)) {
 	}
 
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 		return MakeUnaryCall(bucket_function, std::move(input));
 	}
 
@@ -875,7 +912,7 @@ private:
 	ScalarFunction bucket_function;
 };
 
-unique_ptr<BucketRewrite> CyclicRewrite(const BoundFunctionExpression &expr, const ScalarFunctionSet &buckets,
+std::unique_ptr<BucketRewrite> CyclicRewrite(const BoundFunctionExpression &expr, const ScalarFunctionSet &buckets,
                                         ScalarFunction unbucket, int64_t min_bucket, int64_t max_bucket) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 1) {
@@ -883,9 +920,9 @@ unique_ptr<BucketRewrite> CyclicRewrite(const BoundFunctionExpression &expr, con
 	}
 	switch (children[0]->GetReturnType().id()) {
 	case LogicalTypeId::DATE:
-		return make_uniq<DateCyclicBucketRewrite>(*buckets.functions[0], std::move(unbucket), min_bucket, max_bucket);
+		return std::make_unique<DateCyclicBucketRewrite>(*buckets.functions[0], std::move(unbucket), min_bucket, max_bucket);
 	case LogicalTypeId::TIMESTAMP:
-		return make_uniq<DateCyclicBucketRewrite>(*buckets.functions[1], std::move(unbucket), min_bucket, max_bucket);
+		return std::make_unique<DateCyclicBucketRewrite>(*buckets.functions[1], std::move(unbucket), min_bucket, max_bucket);
 	default:
 		return nullptr;
 	}
@@ -893,11 +930,11 @@ unique_ptr<BucketRewrite> CyclicRewrite(const BoundFunctionExpression &expr, con
 
 } // namespace
 
-unique_ptr<BucketRewrite> MonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> MonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return CyclicRewrite(expr, InternalMonthOfYearFun::GetFunctions(), InternalMonthNameFun::GetFunction(), 1, 12);
 }
 
-unique_ptr<BucketRewrite> DayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> DayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	return CyclicRewrite(expr, InternalDayOfWeekFun::GetFunctions(), InternalDayNameFun::GetFunction(), 0, 6);
 }
 
@@ -950,9 +987,9 @@ ScalarFunctionSet InternalTimeOfDayBucketFun::GetFunctions() {
 }
 
 TimeOfDayBucketRewrite::TimeOfDayBucketRewrite(ClientContext &context_p, ScalarFunction bucket_function_p,
-                                               unique_ptr<FunctionData> bind_info_p, idx_t input_index_p,
-                                               int64_t width_p, unique_ptr<Expression> shell_p,
-                                               unique_ptr<Expression> template_input_p,
+                                               std::unique_ptr<FunctionData> bind_info_p, idx_t input_index_p,
+                                               int64_t width_p, std::unique_ptr<Expression> shell_p,
+                                               std::unique_ptr<Expression> template_input_p,
                                                optional_ptr<Expression> custom_input_p)
     : context(context_p), bucket_function(std::move(bucket_function_p)), bind_info(std::move(bind_info_p)),
       input_index(input_index_p), width(width_p), shell(std::move(shell_p)),
@@ -980,31 +1017,31 @@ bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, i
 	return true;
 }
 
-unique_ptr<Expression> TimeOfDayBucketRewrite::Bucket(unique_ptr<Expression> input) const {
-	vector<unique_ptr<Expression>> arguments;
+std::unique_ptr<Expression> TimeOfDayBucketRewrite::Bucket(std::unique_ptr<Expression> input) const {
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(input));
-	arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(width)));
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(width)));
 	return MakeBucketCall(bucket_function, std::move(arguments), bind_info ? bind_info->Copy() : nullptr);
 }
 
-unique_ptr<Expression> TimeOfDayBucketRewrite::Unbucket(unique_ptr<Expression> bucket) const {
+std::unique_ptr<Expression> TimeOfDayBucketRewrite::Unbucket(std::unique_ptr<Expression> bucket) const {
 	DateBucketSpec spec;
 	spec.width = width;
 	auto representative = MakeCall(InternalDateTruncUnbucketFun::GetFunction(), std::move(bucket), spec);
 	return RebuildShell(context, *shell, *template_input, std::move(representative));
 }
 
-unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFunction bucket_function,
-                                           unique_ptr<FunctionData> bind_info, idx_t input_index, int64_t width,
+std::unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFunction bucket_function,
+                                           std::unique_ptr<FunctionData> bind_info, idx_t input_index, int64_t width,
                                            const Value &format, optional_ptr<Expression> custom_input) {
-	unique_ptr<Expression> template_input = make_uniq<BoundConstantExpression>(Value::TIMESTAMP(timestamp_t(0)));
-	unique_ptr<Expression> shell;
+	std::unique_ptr<Expression> template_input = std::make_unique<BoundConstantExpression>(Value::TIMESTAMP(timestamp_t(0)));
+	std::unique_ptr<Expression> shell;
 	if (format.IsNull()) {
 		shell = BoundCastExpression::AddCastToType(context, template_input->Copy(), LogicalType::TIME);
 	} else {
-		vector<unique_ptr<Expression>> arguments;
+		std::vector<std::unique_ptr<Expression>> arguments;
 		arguments.push_back(template_input->Copy());
-		arguments.push_back(make_uniq<BoundConstantExpression>(format));
+		arguments.push_back(std::make_unique<BoundConstantExpression>(format));
 		FunctionBinder binder(context);
 		ErrorData error;
 		shell =
@@ -1013,18 +1050,18 @@ unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFunctio
 	if (!shell) {
 		return nullptr;
 	}
-	return make_uniq<TimeOfDayBucketRewrite>(context, std::move(bucket_function), std::move(bind_info), input_index,
+	return std::make_unique<TimeOfDayBucketRewrite>(context, std::move(bucket_function), std::move(bind_info), input_index,
 	                                         width, std::move(shell), std::move(template_input), custom_input);
 }
 
-unique_ptr<BucketRewrite> DateBucketRewrite::TryTimeOfDay(ClientContext &context_p, Expression &input) const {
+std::unique_ptr<BucketRewrite> DateBucketRewrite::TryTimeOfDay(ClientContext &context_p, Expression &input) const {
 	if (spec.calendar || !TimeOfDayGrid(spec.width, spec.anchor)) {
 		return nullptr;
 	}
 	return NaiveTimeOfDay(context_p, input_type, 0, spec.width, Value(), &input);
 }
 
-unique_ptr<BucketRewrite> LastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
+std::unique_ptr<BucketRewrite> LastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 1) {
 		return nullptr;
@@ -1035,8 +1072,8 @@ unique_ptr<BucketRewrite> LastDayBucketRewrite(ClientContext &context, const Bou
 	}
 	DateBucketSpec spec;
 	TryGetDateTruncSpec(DatePartSpecifier::MONTH, spec);
-	auto inner = make_uniq<DateBucketRewrite>(context, spec, 0, input_type, input_type, false);
-	return make_uniq<FunctionBucketRewrite>(std::move(inner), expr, 0);
+	auto inner = std::make_unique<DateBucketRewrite>(context, spec, 0, input_type, input_type, false);
+	return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
 }
 
 ScalarFunctionSet InternalMonthOfYearFun::GetFunctions() {
@@ -1196,7 +1233,7 @@ bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min
 	return spec.TryBucket(min, min_bucket) && spec.TryBucket(max, max_bucket);
 }
 
-unique_ptr<Expression> DateBucketRewrite::Bucket(unique_ptr<Expression> input) const {
+std::unique_ptr<Expression> DateBucketRewrite::Bucket(std::unique_ptr<Expression> input) const {
 	auto type = input_type.id();
 	if (type != LogicalTypeId::TIMESTAMP && type != LogicalTypeId::TIMESTAMP_TZ &&
 	    type != LogicalTypeId::TIMESTAMP_NS && type != LogicalTypeId::TIME) {
@@ -1208,7 +1245,7 @@ unique_ptr<Expression> DateBucketRewrite::Bucket(unique_ptr<Expression> input) c
 	return MakeCall(FunctionFor(set, type), std::move(input), spec);
 }
 
-unique_ptr<Expression> DateBucketRewrite::Unbucket(unique_ptr<Expression> bucket) const {
+std::unique_ptr<Expression> DateBucketRewrite::Unbucket(std::unique_ptr<Expression> bucket) const {
 	if (result_type.id() == LogicalTypeId::TIME) {
 		return MakeCall(InternalDateTruncUnbucketTimeFun::GetFunction(), std::move(bucket), spec);
 	}
@@ -1226,13 +1263,14 @@ unique_ptr<Expression> DateBucketRewrite::Unbucket(unique_ptr<Expression> bucket
 
 ScalarFunctionSet InternalDateTruncBucketFun::GetFunctions() {
 	ScalarFunctionSet set(Name);
-	set.AddFunction(
-	    BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>>(Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<timestamp_tz_t, int64_t, Bucket<timestamp_tz_t>>(Name, LogicalType::TIMESTAMP_TZ,
-	                                                                                LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<timestamp_ns_t, int64_t, Bucket<timestamp_ns_t>>(Name, LogicalType::TIMESTAMP_NS,
-	                                                                                LogicalType::BIGINT));
-	set.AddFunction(BucketFunction<dtime_t, int64_t, Bucket<dtime_t>>(Name, LogicalType::TIME, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_t, int64_t, Bucket<timestamp_t>, BucketRows<timestamp_t>>(
+	    Name, LogicalType::TIMESTAMP, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_tz_t, int64_t, Bucket<timestamp_tz_t>, BucketRows<timestamp_tz_t>>(
+	    Name, LogicalType::TIMESTAMP_TZ, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<timestamp_ns_t, int64_t, Bucket<timestamp_ns_t>, BucketRows<timestamp_ns_t>>(
+	    Name, LogicalType::TIMESTAMP_NS, LogicalType::BIGINT));
+	set.AddFunction(BucketFunction<dtime_t, int64_t, Bucket<dtime_t>, BucketRows<dtime_t>>(Name, LogicalType::TIME,
+	                                                                                       LogicalType::BIGINT));
 	return set;
 }
 

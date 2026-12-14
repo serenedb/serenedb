@@ -14,7 +14,7 @@ ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(const ParquetReader &re
 	}
 }
 
-unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(idx_t, const ArenaSpan<ColumnChunk> &columns) {
+std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(idx_t, const ArenaSpan<ColumnChunk> &columns) {
 	const auto column_index = ColumnIndex();
 	if (column_index >= columns.size() || !columns[column_index].__isset.meta_data ||
 	    !columns[column_index].meta_data.__isset.statistics) {
@@ -24,11 +24,11 @@ unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(idx_t, const Arena
 	return LengthStats(column.meta_data.statistics, &column);
 }
 
-unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::PageStats(const duckdb_parquet::Statistics &page_stats) const {
+std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::PageStats(const duckdb_parquet::Statistics &page_stats) const {
 	return LengthStats(page_stats, nullptr);
 }
 
-unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const duckdb_parquet::Statistics &statistics,
+std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const duckdb_parquet::Statistics &statistics,
                                                                     optional_ptr<const ColumnChunk> column) const {
 	idx_t min_length = 0;
 	idx_t max_length = NumericLimits<uint32_t>::Maximum();
@@ -54,7 +54,7 @@ unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const duckdb
 	return result.ToUnique();
 }
 
-void ByteArrayLengthColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void ByteArrayLengthColumnReader::Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                         idx_t result_offset, Vector &result) {
 	PlainTemplated<int64_t, ByteArrayLengthValueConversion>(*plain_data, defines, num_values, result_offset, result);
 }
@@ -63,7 +63,7 @@ void ByteArrayLengthColumnReader::PlainSkip(ByteBuffer &plain_data, uint8_t *def
 	PlainSkipTemplated<ByteArrayLengthValueConversion>(plain_data, defines, num_values);
 }
 
-void ByteArrayLengthColumnReader::PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines,
+void ByteArrayLengthColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines,
                                               idx_t num_values, Vector &result, const SelectionVector &sel, idx_t count,
                                               idx_t result_offset) {
 	PlainSelectTemplated<int64_t, ByteArrayLengthValueConversion>(*plain_data, defines, num_values, result, sel, count,

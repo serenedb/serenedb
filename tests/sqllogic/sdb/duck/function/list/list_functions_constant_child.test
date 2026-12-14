@@ -1,0 +1,10 @@
+show-column-names false
+control comparemode duckdb
+
+# description: list functions on lists whose child vector is not flat
+
+# TRY_CAST of a list with no valid conversion produces a constant NULL child vector
+query
+SELECT list_select(TRY_CAST(l AS UUID[]), [2, 1]), list_where(TRY_CAST(l AS UUID[]), [true, false]) FROM (SELECT [1, 2, 3] l)
+----
+{NULL,NULL}	{NULL}

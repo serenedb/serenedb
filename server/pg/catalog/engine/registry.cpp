@@ -80,7 +80,7 @@ using FunctionKey =
 irs::containers::FlatHashMap<Key, const SystemTable*> gTablesByName;
 irs::containers::FlatHashMap<duckdb::idx_t, const SystemTable*> gTablesByOid;
 irs::containers::NodeHashMap<FunctionKey,
-                             duckdb::unique_ptr<duckdb::CreateMacroInfo>>
+                             std::unique_ptr<duckdb::CreateMacroInfo>>
   gFunctions;
 std::vector<StaticView> gViews;
 irs::containers::FlatHashMap<Key, const StaticView*> gViewsByName;
@@ -102,7 +102,7 @@ std::string_view ViewSql(const SystemView& view) {
 }
 
 void AddSystemView(duckdb::Parser& parser, const SystemView& view) {
-  auto info = duckdb::make_uniq<duckdb::CreateViewInfo>();
+  auto info = std::make_unique<duckdb::CreateViewInfo>();
   info->SetSchema(duckdb::Identifier{view.schema});
   info->SetViewName(duckdb::Identifier{view.name});
   info->sql = ViewSql(view);
@@ -120,8 +120,8 @@ void AddSystemView(duckdb::Parser& parser, const SystemView& view) {
   AddRule(view.rule, view.oid);
 }
 
-duckdb::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
-  duckdb::Parser& parser, const SystemMacro& macro) {
+std::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(duckdb::Parser& parser,
+                                                    const SystemMacro& macro) {
   auto sql =
     absl::StrCat("CREATE FUNCTION ", macro.name, macro.macro_definition);
   parser.statements.clear();
@@ -133,8 +133,7 @@ duckdb::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
   SDB_ASSERT(create.info->type == duckdb::CatalogType::MACRO_ENTRY ||
              create.info->type == duckdb::CatalogType::TABLE_MACRO_ENTRY);
   auto info =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateMacroInfo>(
-      std::move(create.info));
+    irs::utils::downCast<duckdb::CreateMacroInfo>(std::move(create.info));
   info->SetSchema(duckdb::Identifier{macro.schema});
   info->temporary = true;
   info->internal = true;
@@ -162,6 +161,7 @@ constexpr ScalarStub kScalarStubs[] = {
 };
 
 constexpr SystemMacro kTableStubs[] = {
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/catalog/generated/function_stubs.gen.inc"
 };
 
@@ -170,12 +170,12 @@ static_assert(absl::c_is_sorted(kScalarStubs,
                                   return lhs.name < rhs.name;
                                 }));
 
-duckdb::unique_ptr<duckdb::Expression> BindZero(
+std::unique_ptr<duckdb::Expression> BindZero(
   duckdb::FunctionBindExpressionInput& input) {
   auto zero = duckdb::Value::INTEGER(0).DefaultCastAs(
     input.bound_function.GetReturnType());
   if (input.children.empty()) {
-    return duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(zero));
+    return std::make_unique<duckdb::BoundConstantExpression>(std::move(zero));
   }
   return duckdb::ExpressionRewriter::ConstantOrNull(
     input.context, std::move(input.children), std::move(zero));
@@ -293,7 +293,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
     }
     duckdb::ScalarFunctionSet set{duckdb::Identifier{stubs.front().name}};
     for (const auto& stub : stubs) {
-      duckdb::vector<duckdb::LogicalType> arguments;
+      std::vector<duckdb::LogicalType> arguments;
       for (const auto argument : stub.arguments) {
         if (argument == 0) {
           break;

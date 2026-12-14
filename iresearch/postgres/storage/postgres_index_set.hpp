@@ -19,15 +19,15 @@ class TableCatalogEntry;
 
 class PostgresIndexSet : public PostgresInSchemaSet {
 public:
-	PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> index_result = nullptr);
+	PostgresIndexSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> index_result = nullptr);
 
 public:
-	static string GetInitializeQuery(const vector<string> &schemas, const string &index_name = string());
+	static std::string GetInitializeQuery(const std::vector<std::string> &schemas, std::string_view index_name = {});
 
 	optional_ptr<CatalogEntry> CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,
 	                                       TableCatalogEntry &table);
 
-	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const string &index_name) override;
+	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const std::string &index_name) override;
 
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
@@ -38,7 +38,7 @@ protected:
 	optional_ptr<CatalogEntry> CreateIndexEntry(PostgresTransaction &transaction, PostgresResult &result, idx_t row);
 
 protected:
-	unique_ptr<PostgresResultSlice> index_result;
+	std::unique_ptr<PostgresResultSlice> index_result;
 };
 
 } // namespace duckdb

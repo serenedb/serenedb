@@ -34,7 +34,7 @@ void CSVSniffer::RefineTypes() {
 			}
 			return;
 		}
-		vector<CsvSniffColumn> columns(best_candidate->ToChunk().ColumnCount());
+		std::vector<CsvSniffColumn> columns(best_candidate->ToChunk().ColumnCount());
 		for (idx_t col = 0; col < columns.size(); col++) {
 			const auto &col_type_candidates = best_sql_types_candidates_per_column_idx[col];
 			if (col_type_candidates.size() <= 1) {
@@ -51,7 +51,7 @@ void CSVSniffer::RefineTypes() {
 			if (best_candidate->SniffPassed(col)) {
 				continue;
 			}
-			vector<LogicalType> &col_type_candidates = best_sql_types_candidates_per_column_idx[col];
+			std::vector<LogicalType> &col_type_candidates = best_sql_types_candidates_per_column_idx[col];
 			bool is_bool_type = col_type_candidates.back() == LogicalType::BOOLEAN;
 			while (col_type_candidates.size() > 1) {
 				const auto &sql_type = col_type_candidates.back();

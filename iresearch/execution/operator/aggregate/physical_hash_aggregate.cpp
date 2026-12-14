@@ -17,11 +17,14 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 HashAggregateGroupingData::HashAggregateGroupingData(GroupingSet &grouping_set_p,
                                                      const GroupedAggregateData &grouped_aggregate_data,
-                                                     unique_ptr<DistinctAggregateCollectionInfo> &info,
+                                                     std::unique_ptr<DistinctAggregateCollectionInfo> &info,
                                                      TupleDataValidityType group_validity,
                                                      TupleDataValidityType distinct_validity)
     : table_data(grouping_set_p, grouped_aggregate_data, group_validity) {
@@ -31,7 +34,7 @@ HashAggregateGroupingData::HashAggregateGroupingData(GroupingSet &grouping_set_p
 		                           ? TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
 		                           : TupleDataValidityType::CAN_HAVE_NULL_VALUES;
 		distinct_data =
-		    make_uniq<DistinctAggregateData>(*info, grouping_set_p, &grouped_aggregate_data.groups, nested_validity);
+		    std::make_unique<DistinctAggregateData>(*info, grouping_set_p, &grouped_aggregate_data.groups, nested_validity);
 	}
 }
 
@@ -43,7 +46,7 @@ HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(const HashAgg
                                                                    ClientContext &context) {
 	table_state = data.table_data.GetGlobalSinkState(context);
 	if (data.HasDistinct()) {
-		distinct_state = make_uniq<DistinctAggregateState>(*data.distinct_data, context);
+		distinct_state = std::make_unique<DistinctAggregateState>(*data.distinct_data, context);
 	}
 }
 
@@ -74,8 +77,8 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(const PhysicalH
 	}
 }
 
-static vector<LogicalType> CreateGroupChunkTypes(vector<unique_ptr<Expression>> &groups) {
-	set<idx_t> group_indices;
+static std::vector<LogicalType> CreateGroupChunkTypes(std::vector<std::unique_ptr<Expression>> &groups) {
+	std::set<idx_t> group_indices;
 
 	if (groups.empty()) {
 		return {};
@@ -87,7 +90,7 @@ static vector<LogicalType> CreateGroupChunkTypes(vector<unique_ptr<Expression>> 
 		group_indices.insert(bound_ref.Index());
 	}
 	idx_t highest_index = *group_indices.rbegin();
-	vector<LogicalType> types(highest_index + 1, LogicalType::SQLNULL);
+	std::vector<LogicalType> types(highest_index + 1, LogicalType::SQLNULL);
 	for (auto &group : groups) {
 		auto &bound_ref = group->Cast<BoundReferenceExpression>();
 		types[bound_ref.Index()] = bound_ref.GetReturnType();
@@ -111,25 +114,25 @@ bool PhysicalHashAggregate::CanSkipRegularSink() const {
 }
 
 PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
-                                             vector<LogicalType> types, vector<unique_ptr<Expression>> expressions,
+                                             std::vector<LogicalType> types, std::vector<std::unique_ptr<Expression>> expressions,
                                              idx_t estimated_cardinality)
     : PhysicalHashAggregate(physical_plan, context, std::move(types), std::move(expressions), {},
                             estimated_cardinality) {
 }
 
 PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
-                                             vector<LogicalType> types, vector<unique_ptr<Expression>> expressions,
-                                             vector<unique_ptr<Expression>> groups_p, idx_t estimated_cardinality)
+                                             std::vector<LogicalType> types, std::vector<std::unique_ptr<Expression>> expressions,
+                                             std::vector<std::unique_ptr<Expression>> groups_p, idx_t estimated_cardinality)
     : PhysicalHashAggregate(physical_plan, context, std::move(types), std::move(expressions), std::move(groups_p), {},
                             {}, estimated_cardinality, TupleDataValidityType::CAN_HAVE_NULL_VALUES,
                             TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
 }
 
 PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
-                                             vector<LogicalType> types, vector<unique_ptr<Expression>> expressions,
-                                             vector<unique_ptr<Expression>> groups_p,
-                                             vector<GroupingSet> grouping_sets_p,
-                                             vector<unsafe_vector<ProjectionIndex>> grouping_functions_p,
+                                             std::vector<LogicalType> types, std::vector<std::unique_ptr<Expression>> expressions,
+                                             std::vector<std::unique_ptr<Expression>> groups_p,
+                                             std::vector<GroupingSet> grouping_sets_p,
+                                             std::vector<std::vector<ProjectionIndex>> grouping_functions_p,
                                              idx_t estimated_cardinality, TupleDataValidityType group_validity,
                                              TupleDataValidityType distinct_validity)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::HASH_GROUP_BY, std::move(types), estimated_cardinality),
@@ -199,7 +202,7 @@ public:
 			auto &grouping = op.groupings[i];
 			grouping_states.emplace_back(grouping, context);
 		}
-		vector<LogicalType> filter_types;
+		std::vector<LogicalType> filter_types;
 		for (auto &aggr : op.grouped_aggregate_data.aggregates) {
 			auto &aggregate = aggr->Cast<BoundAggregateExpression>();
 			for (auto &child : aggregate.GetChildren()) {
@@ -214,8 +217,8 @@ public:
 	}
 
 	const PhysicalHashAggregate &op;
-	vector<HashAggregateGroupingGlobalState> grouping_states;
-	vector<LogicalType> payload_types;
+	std::vector<HashAggregateGroupingGlobalState> grouping_states;
+	std::vector<LogicalType> payload_types;
 	//! Whether or not the aggregate is finished
 	bool finished = false;
 
@@ -264,7 +267,7 @@ public:
 		}
 		// The filter set is only needed here for the distinct aggregates
 		// the filtering of data for the regular aggregates is done within the hashtable
-		vector<AggregateObject> aggregate_objects;
+		std::vector<AggregateObject> aggregate_objects;
 		for (auto &aggregate : op.grouped_aggregate_data.aggregates) {
 			auto &aggr = aggregate->Cast<BoundAggregateExpression>();
 			aggregate_objects.emplace_back(&aggr);
@@ -275,7 +278,7 @@ public:
 
 	const PhysicalHashAggregate &op;
 	DataChunk aggregate_input_chunk;
-	vector<HashAggregateGroupingLocalState> grouping_states;
+	std::vector<HashAggregateGroupingLocalState> grouping_states;
 	AggregateFilterDataSet filter_set;
 
 	bool SupportsReuse() const override {
@@ -320,12 +323,12 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSinkState> PhysicalHashAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<HashAggregateGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalHashAggregate::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<HashAggregateGlobalSinkState>(*this, context);
 }
 
-unique_ptr<LocalSinkState> PhysicalHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<HashAggregateLocalSinkState>(*this, context);
+std::unique_ptr<LocalSinkState> PhysicalHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<HashAggregateLocalSinkState>(*this, context);
 }
 
 void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
@@ -343,7 +346,7 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext &context, Data
 	DataChunk empty_chunk;
 
 	// Create an empty filter for Sink, since we don't need to update any aggregate states here
-	unsafe_vector<idx_t> empty_filter;
+	std::vector<idx_t> empty_filter;
 
 	for (idx_t &idx : distinct_info.indices) {
 		auto &aggregate = grouped_aggregate_data.aggregates[idx]->Cast<BoundAggregateExpression>();
@@ -549,7 +552,7 @@ private:
 
 class HashAggregateFinalizeTask : public ExecutorTask {
 public:
-	HashAggregateFinalizeTask(ClientContext &context, Pipeline &pipeline, shared_ptr<Event> event_p,
+	HashAggregateFinalizeTask(ClientContext &context, Pipeline &pipeline, std::shared_ptr<Event> event_p,
 	                          const PhysicalHashAggregate &op, HashAggregateGlobalSinkState &state_p)
 	    : ExecutorTask(pipeline.executor, std::move(event_p)), context(context), pipeline(pipeline), op(op),
 	      gstate(state_p) {
@@ -558,7 +561,7 @@ public:
 public:
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "HashAggregateFinalizeTask";
 	}
 
@@ -571,8 +574,8 @@ private:
 };
 
 void HashAggregateFinalizeEvent::Schedule() {
-	vector<shared_ptr<Task>> tasks;
-	tasks.push_back(make_uniq<HashAggregateFinalizeTask>(context, *pipeline, shared_from_this(), op, gstate));
+	std::vector<std::shared_ptr<Task>> tasks;
+	tasks.push_back(std::make_unique<HashAggregateFinalizeTask>(context, *pipeline, shared_from_this(), op, gstate));
 	D_ASSERT(!tasks.empty());
 	SetTasks(std::move(tasks));
 }
@@ -608,17 +611,17 @@ private:
 
 public:
 	//! The GlobalSourceStates for all the radix tables of the distinct aggregates
-	vector<vector<unique_ptr<GlobalSourceState>>> global_source_states;
+	std::vector<std::vector<std::unique_ptr<GlobalSourceState>>> global_source_states;
 	//! Per grouping, per radix table: indexes of the distinct aggregates reading that table
-	vector<vector<unsafe_vector<idx_t>>> table_aggregate_indexes;
+	std::vector<std::vector<std::vector<idx_t>>> table_aggregate_indexes;
 	//! Per grouping, per radix table: where each of those aggregates reads its input
 	//! in the aggregate input chunk, in the same order as table_aggregate_indexes
-	vector<vector<unsafe_vector<idx_t>>> table_payload_indexes;
+	std::vector<std::vector<std::vector<idx_t>>> table_payload_indexes;
 };
 
 class HashAggregateDistinctFinalizeTask : public ExecutorTask {
 public:
-	HashAggregateDistinctFinalizeTask(Pipeline &pipeline, shared_ptr<Event> event_p, const PhysicalHashAggregate &op,
+	HashAggregateDistinctFinalizeTask(Pipeline &pipeline, std::shared_ptr<Event> event_p, const PhysicalHashAggregate &op,
 	                                  HashAggregateGlobalSinkState &state_p)
 	    : ExecutorTask(pipeline.executor, std::move(event_p)), pipeline(pipeline), op(op), gstate(state_p) {
 	}
@@ -626,7 +629,7 @@ public:
 public:
 	TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override;
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "HashAggregateDistinctFinalizeTask";
 	}
 
@@ -639,9 +642,9 @@ private:
 	const PhysicalHashAggregate &op;
 	HashAggregateGlobalSinkState &gstate;
 
-	unique_ptr<LocalSinkState> local_sink_state;
+	std::unique_ptr<LocalSinkState> local_sink_state;
 	idx_t grouping_idx = 0;
-	unique_ptr<LocalSourceState> radix_table_lstate;
+	std::unique_ptr<LocalSourceState> radix_table_lstate;
 	bool blocked = false;
 	idx_t aggregation_idx = 0;
 };
@@ -649,9 +652,9 @@ private:
 void HashAggregateDistinctFinalizeEvent::Schedule() {
 	auto n_tasks = CreateGlobalSources();
 	n_tasks = MinValue<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
-	vector<shared_ptr<Task>> tasks;
+	std::vector<std::shared_ptr<Task>> tasks;
 	for (idx_t i = 0; i < n_tasks; i++) {
-		tasks.push_back(make_uniq<HashAggregateDistinctFinalizeTask>(*pipeline, shared_from_this(), op, gstate));
+		tasks.push_back(std::make_unique<HashAggregateDistinctFinalizeTask>(*pipeline, shared_from_this(), op, gstate));
 	}
 	SetTasks(std::move(tasks));
 }
@@ -668,10 +671,10 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
 		auto &distinct_state = *gstate.grouping_states[grouping_idx].distinct_state;
 		auto &distinct_data = *grouping.distinct_data;
 
-		vector<unique_ptr<GlobalSourceState>> aggregate_sources;
+		std::vector<std::unique_ptr<GlobalSourceState>> aggregate_sources;
 		aggregate_sources.reserve(aggregates.size());
-		vector<unsafe_vector<idx_t>> aggregate_indexes(distinct_data.radix_tables.size());
-		vector<unsafe_vector<idx_t>> payload_indexes(distinct_data.radix_tables.size());
+		std::vector<std::vector<idx_t>> aggregate_indexes(distinct_data.radix_tables.size());
+		std::vector<std::vector<idx_t>> payload_indexes(distinct_data.radix_tables.size());
 		idx_t next_payload_index = 0;
 		for (idx_t agg_idx = 0; agg_idx < aggregates.size(); agg_idx++) {
 			auto &aggregate = aggregates[agg_idx];
@@ -708,7 +711,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
 
 void HashAggregateDistinctFinalizeEvent::FinishEvent() {
 	// Now that everything is added to the main ht, we can actually finalize
-	auto new_event = make_shared_ptr<HashAggregateFinalizeEvent>(context, pipeline.get(), op, gstate);
+	auto new_event = std::make_shared<HashAggregateFinalizeEvent>(context, pipeline.get(), op, gstate);
 	this->InsertEvent(std::move(new_event));
 }
 
@@ -855,7 +858,7 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeDistinct(Pipeline &pipeline, Eve
 			radix_table->Finalize(context, radix_state);
 		}
 	}
-	auto new_event = make_shared_ptr<HashAggregateDistinctFinalizeEvent>(context, pipeline, *this, gstate);
+	auto new_event = std::make_shared<HashAggregateDistinctFinalizeEvent>(context, pipeline, *this, gstate);
 	event.InsertEvent(std::move(new_event));
 	return SinkFinalizeType::READY;
 }
@@ -898,9 +901,9 @@ public:
 	}
 
 	const PhysicalHashAggregate &op;
-	atomic<idx_t> state_index;
+	std::atomic<idx_t> state_index;
 
-	vector<unique_ptr<GlobalSourceState>> radix_states;
+	std::vector<std::unique_ptr<GlobalSourceState>> radix_states;
 
 private:
 	void ResetState(ClientContext &context) {
@@ -937,8 +940,8 @@ public:
 	}
 };
 
-unique_ptr<GlobalSourceState> PhysicalHashAggregate::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<HashAggregateGlobalSourceState>(context, *this);
+std::unique_ptr<GlobalSourceState> PhysicalHashAggregate::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<HashAggregateGlobalSourceState>(context, *this);
 }
 
 class HashAggregateLocalSourceState : public LocalSourceState {
@@ -955,7 +958,7 @@ public:
 
 	const PhysicalHashAggregate &op;
 	optional_idx radix_idx;
-	vector<unique_ptr<LocalSourceState>> radix_states;
+	std::vector<std::unique_ptr<LocalSourceState>> radix_states;
 
 private:
 	void ResetState() {
@@ -975,9 +978,9 @@ public:
 	}
 };
 
-unique_ptr<LocalSourceState> PhysicalHashAggregate::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalHashAggregate::GetLocalSourceState(ExecutionContext &context,
                                                                         GlobalSourceState &gstate) const {
-	return make_uniq<HashAggregateLocalSourceState>(context, *this, gstate);
+	return std::make_unique<HashAggregateLocalSourceState>(context, *this, gstate);
 }
 
 SourceResultType PhysicalHashAggregate::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -1009,7 +1012,7 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(ExecutionContext &contex
 		}
 
 		// move to the next table
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		lstate.radix_idx = lstate.radix_idx.GetIndex() + 1;
 		if (lstate.radix_idx.GetIndex() > gstate.state_index) {
 			// we have not yet worked on the table
@@ -1033,33 +1036,14 @@ ProgressData PhysicalHashAggregate::GetProgress(ClientContext &context, GlobalSo
 	return progress;
 }
 
-InsertionOrderPreservingMap<string> PhysicalHashAggregate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	auto &groups = grouped_aggregate_data.groups;
 	auto &aggregates = grouped_aggregate_data.aggregates;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
-		}
-	}
-	result["Aggregates"] = aggregate_info;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	if (grouped_aggregate_data.group_limit.limit.IsValid()) {
-		result["Group Limit"] = to_string(grouped_aggregate_data.group_limit.limit.GetIndex());
+		result["Group Limit"] = absl::StrCat(grouped_aggregate_data.group_limit.limit.GetIndex());
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

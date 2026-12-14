@@ -74,9 +74,9 @@ struct IvfEntry {
 };
 
 struct PostingsInputs {
-  duckdb::shared_ptr<duckdb::InputFile> doc;
-  duckdb::shared_ptr<duckdb::InputFile> pos;
-  duckdb::shared_ptr<duckdb::InputFile> pay;
+  std::shared_ptr<duckdb::InputFile> doc;
+  std::shared_ptr<duckdb::InputFile> pos;
+  std::shared_ptr<duckdb::InputFile> pay;
 };
 
 }  // namespace irs

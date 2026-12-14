@@ -1,7 +1,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/swap.hpp"
+#include <utility>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
@@ -22,7 +22,7 @@ struct ListSliceBindData : public FunctionData {
 
 public:
 	bool Equals(const FunctionData &other_p) const override;
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 };
 
 bool ListSliceBindData::Equals(const FunctionData &other_p) const {
@@ -31,8 +31,8 @@ bool ListSliceBindData::Equals(const FunctionData &other_p) const {
 	       end_is_empty == other.end_is_empty;
 }
 
-unique_ptr<FunctionData> ListSliceBindData::Copy() const {
-	return make_uniq<ListSliceBindData>(return_type, begin_is_empty, end_is_empty);
+std::unique_ptr<FunctionData> ListSliceBindData::Copy() const {
+	return std::make_unique<ListSliceBindData>(return_type, begin_is_empty, end_is_empty);
 }
 
 namespace {
@@ -196,7 +196,7 @@ void ExecuteFlatSlice(Vector &result, Vector &list_vector, Vector &begin_vector,
 		auto step = step_vector ? UnifiedVectorFormat::GetData<INDEX_TYPE>(step_data)[step_idx] : 1;
 
 		if (step < 0) {
-			swap(begin, end);
+			std::swap(begin, end);
 			begin = end_is_empty ? 0 : begin;
 			end = begin_is_empty ? OP::ValueLength(sliced) : end;
 		}
@@ -293,7 +293,7 @@ void ArraySliceFunction(DataChunk &args, ExpressionState &state, Vector &result)
 }
 
 //! An omitted slice bound is parsed as an empty list constructor (see OperatorExpression::EmptySliceBound)
-bool CheckIfParamIsEmpty(duckdb::unique_ptr<duckdb::Expression> &param) {
+bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression> &param) {
 	if (param->GetReturnType().id() != LogicalTypeId::LIST) {
 		return false;
 	}
@@ -313,7 +313,7 @@ bool CheckIfParamIsEmpty(duckdb::unique_ptr<duckdb::Expression> &param) {
 	throw BinderException("The upper and lower bounds of the slice must be a BIGINT");
 }
 
-unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -371,7 +371,7 @@ unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
 		bound_function.GetArguments()[2] = LogicalType::BIGINT;
 	}
 
-	return make_uniq<ListSliceBindData>(bound_function.GetReturnType(), begin_is_empty, end_is_empty);
+	return std::make_unique<ListSliceBindData>(bound_function.GetReturnType(), begin_is_empty, end_is_empty);
 }
 
 bool TryGetConstantSliceIndex(const Expression &expression, int64_t &result) {
@@ -386,7 +386,7 @@ bool TryGetConstantSliceIndex(const Expression &expression, int64_t &result) {
 	return true;
 }
 
-unique_ptr<BaseStatistics> ArraySlicePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &expr = input.expr;
 	auto &children = expr.GetChildren();
 	if (expr.GetReturnType().id() != LogicalTypeId::VARCHAR || children.size() != 3 || !input.bind_data) {
@@ -413,7 +413,7 @@ unique_ptr<BaseStatistics> ArraySlicePropagateStats(ClientContext &context, Func
 	return PropagateStringSliceStats(input, start_character_index, character_count);
 }
 
-unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput &input) {
+std::unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput &input) {
 	if ((input.children.size() != 3 && input.children.size() != 4) || !input.expression.BindInfo()) {
 		return nullptr;
 	}
@@ -443,7 +443,7 @@ unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput &input) {
 	if (data.end_is_empty) {
 		input.children[2] = OperatorExpression::EmptySliceBound();
 	}
-	return make_uniq<OperatorExpression>(ExpressionType::ARRAY_SLICE, std::move(input.children));
+	return std::make_unique<OperatorExpression>(ExpressionType::ARRAY_SLICE, std::move(input.children));
 }
 
 } // namespace

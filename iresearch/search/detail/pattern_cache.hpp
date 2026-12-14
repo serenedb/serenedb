@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <list>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -93,14 +95,16 @@ class PatternCache {
 
   using Entries = std::list<Entry>;
 
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry);
-  void EvictLocked();
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void EvictLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
-  mutable std::mutex _mutex;
-  Entries _entries;
-  containers::FlatHashMap<std::string_view, Entries::iterator> _index;
+  mutable absl::Mutex _mutex;
+  Entries _entries ABSL_GUARDED_BY(_mutex);
+  containers::FlatHashMap<std::string_view, Entries::iterator> _index
+    ABSL_GUARDED_BY(_mutex);
   std::atomic_size_t _capacity{kDefaultCapacity};
-  size_t _bytes{0};
+  size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace irs

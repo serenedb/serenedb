@@ -18,6 +18,7 @@
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/types/hash.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
@@ -89,7 +90,7 @@ public:
 	string_t(const char *data) // NOLINT: Allow implicit conversion from `const char*`
 	    : string_t(data, UnsafeNumericCast<uint32_t>(strlen(data))) {
 	}
-	string_t(const string &value) // NOLINT: Allow implicit conversion from `const char*`
+	string_t(const std::string &value) // NOLINT: Allow implicit conversion from `const char*`
 	    : string_t(value.c_str(), UnsafeNumericCast<uint32_t>(value.size())) {
 	}
 	string_t(std::string_view value) // NOLINT: Allow implicit conversion from `std::string_view`
@@ -158,15 +159,15 @@ public:
 		return value.inlined.length == 0;
 	}
 
-	string GetString() const {
-		return string(GetData(), GetSize());
+	std::string GetString() const {
+		return std::string(GetData(), GetSize());
 	}
 
-	explicit operator string() const {
+	explicit operator std::string() const {
 		return GetString();
 	}
 
-	std::string_view AsView() const {
+	std::string_view AsView() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return std::string_view(GetData(), GetSize());
 	}
 

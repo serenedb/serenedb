@@ -1,6 +1,6 @@
 #include "iresearch/optimizer/rule/octet_length.hpp"
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
@@ -23,14 +23,14 @@ bool IsCharacterLength(const Identifier &name) {
 	       name == CharacterLengthFun::Name;
 }
 
-unique_ptr<Expression> OctetLength(ClientContext &context, unique_ptr<Expression> input) {
-	vector<unique_ptr<Expression>> arguments;
+std::unique_ptr<Expression> OctetLength(ClientContext &context, std::unique_ptr<Expression> input) {
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(input));
 	return BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments));
 }
 
 //! The comparison of a value with the empty value, which sorts first, as a test of the value being empty (true) or not
-optional<bool> EmptyValueComparison(ExpressionType comparison_type) {
+std::optional<bool> EmptyValueComparison(ExpressionType comparison_type) {
 	switch (comparison_type) {
 	case ExpressionType::COMPARE_EQUAL:
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
@@ -39,12 +39,12 @@ optional<bool> EmptyValueComparison(ExpressionType comparison_type) {
 	case ExpressionType::COMPARE_GREATERTHAN:
 		return false;
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
 //! The comparison of a length with zero or one, as a test of the value being empty (true) or not
-optional<bool> LengthComparison(ExpressionType comparison_type, const hugeint_t &value) {
+std::optional<bool> LengthComparison(ExpressionType comparison_type, const hugeint_t &value) {
 	const bool zero = value == hugeint_t(0);
 	const bool one = value == hugeint_t(1);
 	if ((comparison_type == ExpressionType::COMPARE_EQUAL && zero) ||
@@ -57,19 +57,19 @@ optional<bool> LengthComparison(ExpressionType comparison_type, const hugeint_t 
 	    (comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO && one)) {
 		return false;
 	}
-	return nullopt;
+	return std::nullopt;
 }
 
 } // namespace
 
 OctetLengthRule::OctetLengthRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto function = make_uniq<FunctionExpressionMatcher>();
-	function->function = make_uniq<SpecificFunctionMatcher>(StrlenFun::Name);
+	auto function = std::make_unique<FunctionExpressionMatcher>();
+	function->function = std::make_unique<SpecificFunctionMatcher>(StrlenFun::Name);
 	function->policy = SetMatcher::Policy::SOME;
 	root = std::move(function);
 }
 
-unique_ptr<Expression> OctetLengthRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> OctetLengthRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                               bool &changes_made, bool is_root) {
 	auto &strlen = bindings[0].get().Cast<BoundFunctionExpression>();
 	changes_made = true;
@@ -77,14 +77,14 @@ unique_ptr<Expression> OctetLengthRule::Apply(LogicalOperator &op, vector<refere
 }
 
 EmptinessRule::EmptinessRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto comparison = make_uniq<ComparisonExpressionMatcher>();
+	auto comparison = std::make_unique<ComparisonExpressionMatcher>();
 	comparison->policy = SetMatcher::Policy::UNORDERED;
-	comparison->matchers.push_back(make_uniq<ExpressionMatcher>());
-	comparison->matchers.push_back(make_uniq<ConstantExpressionMatcher>());
+	comparison->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	comparison->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	root = std::move(comparison);
 }
 
-unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                             bool &changes_made, bool is_root) {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &side = bindings[1].get();
@@ -99,8 +99,8 @@ unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op, vector<referenc
 		comparison_type = FlipComparisonExpression(comparison_type);
 	}
 
-	optional<bool> empty;
-	unique_ptr<Expression> *value = nullptr;
+	std::optional<bool> empty;
+	std::unique_ptr<Expression> *value = nullptr;
 	if (IsByteString(side.GetReturnType()) && constant.type() == side.GetReturnType() &&
 	    StringValue::Get(constant).empty()) {
 		empty = EmptyValueComparison(comparison_type);
@@ -121,7 +121,7 @@ unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op, vector<referenc
 	changes_made = true;
 	return BoundComparisonExpression::Create(
 	    *empty ? ExpressionType::COMPARE_EQUAL : ExpressionType::COMPARE_GREATERTHAN,
-	    OctetLength(rewriter.context, std::move(*value)), make_uniq<BoundConstantExpression>(Value::BIGINT(0)));
+	    OctetLength(rewriter.context, std::move(*value)), std::make_unique<BoundConstantExpression>(Value::BIGINT(0)));
 }
 
 } // namespace duckdb

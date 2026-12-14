@@ -83,7 +83,7 @@ static void RepeatListFunction(DataChunk &args, ExpressionState &state, Vector &
 	result.Verify();
 }
 
-static unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, FunctionStatisticsInput &input) {
 	auto &children = input.expr.GetChildren();
 	if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
 	    !StringStats::HasMaxStringLength(input.child_stats[0])) {

@@ -7,10 +7,10 @@
 //===----------------------------------------------------------------------===//
 
 #pragma once
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/projection_index.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -26,9 +26,9 @@ struct GetFilter {
 	//! The filter, which refers to its i-th column with BoundReferenceExpression(i)
 	ExpressionFilter &filter;
 	//! The column of the GET each of those references is
-	vector<ProjectionIndex> columns;
+	std::vector<ProjectionIndex> columns;
 	//! The filter with a BoundColumnRefExpression of the GET in place of each reference
-	unique_ptr<Expression> expr;
+	std::unique_ptr<Expression> expr;
 };
 
 struct GetAnalysis {
@@ -38,14 +38,14 @@ struct GetAnalysis {
 	 * "expression" is nullptr iff column is used with a different expression
 	 * or without expression in the query plan.
 	 */
-	unordered_map<ProjectionIndex, const Expression *> col_to_expr;
+	irs::containers::NodeHashMap<ProjectionIndex, const Expression *> col_to_expr;
 	//! The filters pushed into the GET
-	vector<GetFilter> filters;
+	std::vector<GetFilter> filters;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;
 };
 
-using Analyses = unordered_map<TableIndex, GetAnalysis>;
+using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
 
 /*
  * SELECT CAST(col AS T) FROM '*.csv' yields a PROJECTION CAST(col) -> GET (csv)
@@ -65,7 +65,7 @@ using Analyses = unordered_map<TableIndex, GetAnalysis>;
  *
  * Storing a pointer is fine because the plan outlives the optimizer pass.
  */
-using Projections = unordered_map<TableIndex, LogicalProjection *>;
+using Projections = irs::containers::NodeHashMap<TableIndex, LogicalProjection *>;
 
 /**
  * Collect CAST(col) expressions. If "col" is used without CAST in "plan",
@@ -77,12 +77,12 @@ struct CastCollect final : LogicalOperatorVisitor {
 	// Casts that are direct outputs of a clean projection over a GET. Only these
 	// start a pushdown candidate; a nested cast may push down a different value.
 	// See test/sql/copy/csv/auto/test_large_integer_detection.test
-	unordered_set<const Expression *> top_level_casts;
+	irs::containers::NodeHashSet<const Expression *> top_level_casts;
 
 	CastCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) override;
-	unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
 /*
@@ -95,8 +95,8 @@ struct CastReplace final : LogicalOperatorVisitor {
 	const Projections &projections;
 
 	CastReplace(Analyses &analyses, const Projections &aliases);
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) override;
-	unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
 void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &aliases);
@@ -117,7 +117,7 @@ struct GetBinding {
  * Returns nullopt for virtual columns and columns which are neither part of
  * GET nor part of PROJECTION wrapping a GET.
  */
-optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections);
+std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections);
 
 //! The filters of the GET as expressions of its columns (GetAnalysis::filters)
 void BuildGetFilters(GetAnalysis &analysis);
@@ -134,7 +134,7 @@ void WriteBackGetFilter(GetFilter &filter, const LogicalGet &get);
 template <class Collect>
 void CollectGetFilters(Collect &collect, GetAnalysis &analysis) {
 	BuildGetFilters(analysis);
-	unordered_set<ProjectionIndex> plan_columns;
+	irs::containers::NodeHashSet<ProjectionIndex> plan_columns;
 	for (auto &[column_index, _] : analysis.col_to_expr) {
 		plan_columns.insert(column_index);
 	}
@@ -160,7 +160,7 @@ void ReplaceGetFilters(Replace &replace, GetAnalysis &analysis) {
 }
 
 template <class Collect, class Replace>
-unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::unique_ptr<LogicalOperator> op) {
 	Analyses analyses;
 	Projections projections;
 	FindGetsAndProjections(*op, analyses, projections);
@@ -210,7 +210,7 @@ class TypePushdown {
 public:
 	explicit inline TypePushdown(ClientContext &context) : context(context) {
 	}
-	inline unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op) {
+	inline std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op) {
 		return PushdownOptimize<CastCollect, CastReplace>(context, std::move(op));
 	}
 

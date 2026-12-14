@@ -4,13 +4,13 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCheckpointStatement(PEGTransformer &transformer,
-                                                                             const optional<bool> &checkpoint_force,
-                                                                             const optional<Identifier> &catalog_name) {
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCheckpointStatement(PEGTransformer &transformer,
+                                                                             const std::optional<bool> &checkpoint_force,
+                                                                             const std::optional<Identifier> &catalog_name) {
 	auto checkpoint_name = checkpoint_force ? "force_checkpoint" : "checkpoint";
-	auto result = make_uniq<CallStatement>();
-	vector<unique_ptr<ParsedExpression>> children;
-	auto function = make_uniq<FunctionExpression>(checkpoint_name, std::move(children));
+	auto result = std::make_unique<CallStatement>();
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	auto function = std::make_unique<FunctionExpression>(checkpoint_name, std::move(children));
 	function->BuiltinMutable() = true;
 	if (catalog_name) {
 		function->GetArgumentsMutable().emplace_back(ConstantExpression::String(catalog_name->GetIdentifierName()));

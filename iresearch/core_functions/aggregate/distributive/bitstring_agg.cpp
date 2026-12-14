@@ -33,8 +33,8 @@ struct BitstringAggBindData : public FunctionData {
 	BitstringAggBindData(Value min, Value max) : min(std::move(min)), max(std::move(max)) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<BitstringAggBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<BitstringAggBindData>(*this);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -55,12 +55,12 @@ struct BitstringAggBindData : public FunctionData {
 		serializer.WriteProperty(101, "max", bind_data.max);
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &) {
 		Value min;
 		Value max;
 		deserializer.ReadProperty(100, "min", min);
 		deserializer.ReadProperty(101, "max", max);
-		return make_uniq<BitstringAggBindData>(min, max);
+		return std::make_unique<BitstringAggBindData>(min, max);
 	}
 };
 
@@ -227,7 +227,7 @@ idx_t BitStringAggOperation::GetRange(uhugeint_t min, uhugeint_t max) {
 	return range;
 }
 
-unique_ptr<BaseStatistics> BitstringPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
+std::unique_ptr<BaseStatistics> BitstringPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
                                                    AggregateStatisticsInput &input) {
 	if (NumericStats::HasMinMax(input.child_stats[0])) {
 		auto &bind_agg_data = input.bind_data->Cast<BitstringAggBindData>();
@@ -237,14 +237,14 @@ unique_ptr<BaseStatistics> BitstringPropagateStats(ClientContext &context, Bound
 	return nullptr;
 }
 
-unique_ptr<FunctionData> BindBitstringAgg(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindBitstringAgg(BindAggregateFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.size() == 3) {
 		auto min = input.GetConstant(1);
 		auto max = input.GetConstant(2);
-		return make_uniq<BitstringAggBindData>(min, max);
+		return std::make_unique<BitstringAggBindData>(min, max);
 	}
-	return make_uniq<BitstringAggBindData>();
+	return std::make_unique<BitstringAggBindData>();
 }
 
 template <class TYPE>

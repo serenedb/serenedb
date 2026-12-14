@@ -1,11 +1,11 @@
 
 #pragma once
 
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/thread_annotation.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <string>
+#include <absl/synchronization/mutex.h>
+#include <absl/base/thread_annotations.h>
+#include <vector>
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
@@ -19,24 +19,24 @@ public:
 
 public:
 	void LoadEntries(ClientContext &context);
-	optional_ptr<CatalogEntry> GetEntry(ClientContext &context, const string &name, OnEntryNotFound if_not_found);
+	optional_ptr<CatalogEntry> GetEntry(ClientContext &context, const std::string &name, OnEntryNotFound if_not_found);
 	void Scan(ClientContext &context, const std::function<void(CatalogEntry &)> &callback);
-	vector<shared_ptr<IcebergSchemaEntry>> GetEntries(ClientContext &context);
-	void AddEntry(const string &name, shared_ptr<IcebergSchemaEntry> entry);
-	void RemoveEntry(const string &name);
+	std::vector<std::shared_ptr<IcebergSchemaEntry>> GetEntries(ClientContext &context);
+	void AddEntry(const std::string &name, std::shared_ptr<IcebergSchemaEntry> entry);
+	void RemoveEntry(const std::string &name);
 
 protected:
-	void LoadEntriesInternal(ClientContext &context) DUCKDB_REQUIRES(entry_lock);
-	shared_ptr<IcebergSchemaEntry> CreateEntryInternal(shared_ptr<IcebergSchemaEntry> entry)
-	    DUCKDB_REQUIRES(entry_lock);
+	void LoadEntriesInternal(ClientContext &context) ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry_lock);
+	std::shared_ptr<IcebergSchemaEntry> CreateEntryInternal(std::shared_ptr<IcebergSchemaEntry> entry)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry_lock);
 
 public:
 	Catalog &catalog;
 
 private:
-	void ApplyListResult(IcebergListSchemasResult schemas) DUCKDB_REQUIRES(entry_lock);
-	annotated_mutex entry_lock;
-	unordered_map<string, shared_ptr<IcebergSchemaEntry>> entries DUCKDB_GUARDED_BY(entry_lock);
+	void ApplyListResult(IcebergListSchemasResult schemas) ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry_lock);
+	absl::Mutex entry_lock;
+	irs::containers::NodeHashMap<std::string, std::shared_ptr<IcebergSchemaEntry>> entries ABSL_GUARDED_BY(entry_lock);
 };
 
 } // namespace duckdb

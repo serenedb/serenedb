@@ -1,11 +1,14 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/highlighting.hpp"
 
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 
@@ -40,15 +43,15 @@ static tokenType convertToken(TokenType token_type) {
 	}
 }
 
-static vector<highlightToken> GetParseTokens(char *buf, size_t len) {
-	string sql(buf, len);
-	vector<highlightToken> tokens;
-	vector<MatcherToken> matcher_tokens;
+static std::vector<highlightToken> GetParseTokens(char *buf, size_t len) {
+	std::string sql(buf, len);
+	std::vector<highlightToken> tokens;
+	std::vector<MatcherToken> matcher_tokens;
 	HighlightTokenizerBehavior behavior(sql, matcher_tokens);
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	Tokenizer tokenizer(keyword_helper);
 	tokenizer.TokenizeInput(behavior);
-	vector<SimplifiedToken> result;
+	std::vector<SimplifiedToken> result;
 	result.reserve(matcher_tokens.size());
 	for (auto &token : matcher_tokens) {
 		highlightToken new_token;
@@ -76,8 +79,8 @@ static vector<highlightToken> GetParseTokens(char *buf, size_t len) {
 	return tokens;
 }
 
-static vector<highlightToken> GetDotCommandTokens(char *buf, size_t len) {
-	vector<highlightToken> tokens;
+static std::vector<highlightToken> GetDotCommandTokens(char *buf, size_t len) {
+	std::vector<highlightToken> tokens;
 
 	// identifier token for the dot command itself
 	highlightToken dot_token;
@@ -96,7 +99,7 @@ static vector<highlightToken> GetDotCommandTokens(char *buf, size_t len) {
 	return tokens;
 }
 
-void Highlighting::AddExtraHighlighting(size_t len, vector<highlightToken> &tokens,
+void Highlighting::AddExtraHighlighting(size_t len, std::vector<highlightToken> &tokens,
                                         ExtraHighlighting extra_highlighting) {
 	if (tokens.empty() || extra_highlighting.type == ExtraHighlightingType::NONE) {
 		return;
@@ -160,8 +163,8 @@ void Highlighting::AddExtraHighlighting(size_t len, vector<highlightToken> &toke
 	}
 }
 
-vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool is_dot_command) {
-	vector<highlightToken> tokens;
+std::vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool is_dot_command) {
+	std::vector<highlightToken> tokens;
 	if (!is_dot_command) {
 		// SQL query - use parser to obtain tokens
 		tokens = GetParseTokens(buf, len);
@@ -172,9 +175,9 @@ vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool is_dot
 	return tokens;
 }
 
-string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
-                                   const vector<highlightToken> &tokens) {
-	duckdb::stringstream ss;
+std::string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
+                                   const std::vector<highlightToken> &tokens) {
+	std::string result;
 	size_t prev_pos = 0;
 	for (size_t i = 0; i < tokens.size(); i++) {
 		size_t next = i + 1 < tokens.size() ? tokens[i + 1].start : len;
@@ -198,38 +201,30 @@ string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size
 			continue;
 		}
 		prev_pos = start;
-		std::string text = std::string(buf + start, end - start);
+		const std::string_view text(buf + start, end - start);
 
-		duckdb_shell::HighlightElementType element_type;
-		switch (token.type) {
-		case tokenType::TOKEN_KEYWORD:
-			element_type = duckdb_shell::HighlightElementType::KEYWORD;
-			break;
-		case tokenType::TOKEN_NUMERIC_CONSTANT:
-			element_type = duckdb_shell::HighlightElementType::NUMERIC_CONSTANT;
-			break;
-		case tokenType::TOKEN_STRING_CONSTANT:
-			element_type = duckdb_shell::HighlightElementType::STRING_CONSTANT;
-			break;
-		case tokenType::TOKEN_CONTINUATION:
-			element_type = duckdb_shell::HighlightElementType::CONTINUATION;
-			break;
-		case tokenType::TOKEN_CONTINUATION_SELECTED:
-			element_type = duckdb_shell::HighlightElementType::CONTINUATION_SELECTED;
-			break;
-		case tokenType::TOKEN_BRACKET:
-			element_type = duckdb_shell::HighlightElementType::BRACKET;
-			break;
-		case tokenType::TOKEN_ERROR:
-			element_type = duckdb_shell::HighlightElementType::ERROR_TOKEN;
-			break;
-		case tokenType::TOKEN_COMMENT:
-			element_type = duckdb_shell::HighlightElementType::COMMENT;
-			break;
-		default:
-			element_type = duckdb_shell::HighlightElementType::NONE;
-			break;
-		}
+		const auto element_type = [&]() -> duckdb_shell::HighlightElementType {
+			switch (token.type) {
+			case tokenType::TOKEN_KEYWORD:
+				return duckdb_shell::HighlightElementType::KEYWORD;
+			case tokenType::TOKEN_NUMERIC_CONSTANT:
+				return duckdb_shell::HighlightElementType::NUMERIC_CONSTANT;
+			case tokenType::TOKEN_STRING_CONSTANT:
+				return duckdb_shell::HighlightElementType::STRING_CONSTANT;
+			case tokenType::TOKEN_CONTINUATION:
+				return duckdb_shell::HighlightElementType::CONTINUATION;
+			case tokenType::TOKEN_CONTINUATION_SELECTED:
+				return duckdb_shell::HighlightElementType::CONTINUATION_SELECTED;
+			case tokenType::TOKEN_BRACKET:
+				return duckdb_shell::HighlightElementType::BRACKET;
+			case tokenType::TOKEN_ERROR:
+				return duckdb_shell::HighlightElementType::ERROR_TOKEN;
+			case tokenType::TOKEN_COMMENT:
+				return duckdb_shell::HighlightElementType::COMMENT;
+			default:
+				return duckdb_shell::HighlightElementType::NONE;
+			}
+		}();
 		auto &element = duckdb_shell::ShellHighlight::GetHighlightElement(element_type);
 		auto color = element.color;
 		auto intensity = element.intensity;
@@ -251,16 +246,14 @@ string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size
 				intensity = duckdb_shell::PrintIntensity::BOLD;
 			}
 		}
-		string terminal_code = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
+		const std::string terminal_code = duckdb_shell::ShellHighlight::TerminalCode(color, intensity);
 		if (terminal_code.empty()) {
-			ss << text;
+			result += text;
 		} else {
-			ss << terminal_code;
-			ss << text;
-			ss << duckdb_shell::ShellHighlight::ResetTerminalCode();
+			absl::StrAppend(&result, terminal_code, text, duckdb_shell::ShellHighlight::ResetTerminalCode());
 		}
 	}
-	return ss.str();
+	return result;
 }
 
 } // namespace duckdb

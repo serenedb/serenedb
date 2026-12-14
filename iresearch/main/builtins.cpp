@@ -52,6 +52,7 @@ void DatabaseInstance::RegisterBuiltins() {
 	RegisterSpatial(builtins);
 	RegisterMarkdown(builtins);
 	RegisterClickhouseScanner(builtins);
+	RegisterAdbcScanner(builtins);
 	RegisterArrow(builtins);
 #endif
 }

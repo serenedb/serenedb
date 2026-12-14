@@ -28,6 +28,7 @@ struct ReplacementScanInput;
 enum class CollationType;
 enum class GetSQLValueFunctionReturnType;
 
+void RegisterAdbcScanner(BuiltinFunctions &loader);
 void RegisterArrow(BuiltinFunctions &loader);
 void RegisterAutocomplete(BuiltinFunctions &loader);
 void RegisterAvro(BuiltinFunctions &loader);

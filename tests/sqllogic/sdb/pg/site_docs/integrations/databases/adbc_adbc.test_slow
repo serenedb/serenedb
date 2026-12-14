@@ -1,0 +1,60 @@
+control substitution on
+
+# DOCS_TEST: query
+
+# DOCS_TEST_RAW
+#| SELECT id, name
+#| FROM adbc_query('sqlite', 'SELECT 1 AS id, ''widget'' AS name', uri := ':memory:');
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name
+FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id, ''widget'' AS name', uri := ':memory:');
+----
+id	name
+1	widget
+
+# DOCS_TEST: path
+
+# DOCS_TEST_RAW
+#| SELECT id
+#| FROM adbc_query('/opt/adbc/libadbc_driver_sqlite.so', 'SELECT 1 AS id', uri := ':memory:');
+
+# DOCS_TEST_BODY
+
+query
+SELECT id
+FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id', uri := ':memory:');
+----
+id
+1
+
+# DOCS_TEST: options
+
+# DOCS_TEST_RAW
+#| SELECT id
+#| FROM adbc_query('sqlite', 'SELECT 1 AS id', options := MAP {'uri': ':memory:'});
+
+# DOCS_TEST_BODY
+
+query
+SELECT id
+FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1 AS id', options := MAP {'uri': ':memory:'});
+----
+id
+1
+
+# DOCS_TEST: loaded_drivers
+
+# DOCS_TEST_BODY
+
+query
+SELECT driver_name, version
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'adbc_driver_sqlite';
+----
+driver_name	version
+adbc_driver_sqlite	ADBC 1.1.0
+
+# DOCS_TEST_END

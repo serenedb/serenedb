@@ -10,6 +10,7 @@ add_library(
     database_detach_test.cpp
     database_directory_test.cpp
     drain_gate_test.cpp
+    adbc_driver_test.cpp
     driver_loader_test.cpp
     docs_search_test.cpp
     docs_shell_backend_test.cpp
@@ -112,3 +113,18 @@ foreach(abi 1 2)
     )
     add_dependencies(serenedb-tests sdb-test-driver-v${abi})
 endforeach()
+
+add_library(sdb-test-adbc-driver SHARED driver_fixture/test_adbc_driver.cpp)
+target_include_directories(
+    sdb-test-adbc-driver
+    SYSTEM
+    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/adbc
+)
+set_target_properties(
+    sdb-test-adbc-driver
+    PROPERTIES
+        OUTPUT_NAME adbc_driver_sdbtest
+        POSITION_INDEPENDENT_CODE ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+)
+add_dependencies(serenedb-tests sdb-test-adbc-driver)

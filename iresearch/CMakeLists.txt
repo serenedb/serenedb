@@ -211,6 +211,7 @@ list(
     markdown
     clickhouse_scanner
     arrow
+    adbc_scanner
 )
 add_subdirectory(json)
 add_subdirectory(httpfs)
@@ -224,6 +225,7 @@ add_subdirectory(spatial)
 add_subdirectory(markdown)
 add_subdirectory(clickhouse)
 add_subdirectory(arrow)
+add_subdirectory(adbc)
 add_subdirectory(shell)
 list(TRANSFORM extensions APPEND _extension)
 target_link_libraries(duckdb_static PUBLIC ${extensions})

@@ -1,0 +1,90 @@
+control substitution on
+
+# adbc_query over the SQLite ADBC driver, loaded at runtime from the path the
+# harness passes: types, a result larger than a vector, driver errors and the
+# loaded driver's row in sdb_loaded_drivers().
+
+query
+SELECT *
+FROM adbc_query('${ADBC_SQLITE_DRIVER}',
+                'SELECT 1 AS id, 2.5 AS price, ''widget'' AS name, x''00ff'' AS payload',
+                uri := ':memory:');
+----
+id	price	name	payload
+1	2.5	widget	\\x00ff
+
+query
+SELECT typeof(id), typeof(price), typeof(name), typeof(payload)
+FROM adbc_query('${ADBC_SQLITE_DRIVER}',
+                'SELECT 1 AS id, 2.5 AS price, ''widget'' AS name, x''00ff'' AS payload',
+                uri := ':memory:');
+----
+typeof	typeof	typeof	typeof
+BIGINT	DOUBLE	VARCHAR	BLOB
+
+query
+SELECT id, name
+FROM adbc_query('${ADBC_SQLITE_DRIVER}',
+                'SELECT 1 AS id, ''a'' AS name UNION ALL SELECT 2, NULL UNION ALL SELECT NULL, ''c''',
+                uri := ':memory:')
+ORDER BY id NULLS LAST;
+----
+id	name
+1	a
+2	NULL
+NULL	c
+
+query
+SELECT count(*), sum(i), min(i), max(i)
+FROM adbc_query('${ADBC_SQLITE_DRIVER}',
+                'WITH RECURSIVE t(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM t WHERE i < 10000) SELECT i FROM t',
+                uri := ':memory:');
+----
+count	sum	min	max
+10000	50005000	1	10000
+
+query
+SELECT l.id, r.name
+FROM (VALUES (1), (2), (3)) AS l(id)
+JOIN adbc_query('${ADBC_SQLITE_DRIVER}',
+                'SELECT 2 AS id, ''two'' AS name UNION ALL SELECT 3, ''three''',
+                options := MAP {'uri': ':memory:'}) AS r USING (id)
+ORDER BY l.id;
+----
+id	name
+2	two
+3	three
+
+query
+SELECT driver_name, version, initialized
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'adbc_driver_sqlite';
+----
+driver_name	version	initialized
+adbc_driver_sqlite	ADBC 1.1.0	f
+
+statement error
+SELECT * FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT * FROM missing_table', uri := ':memory:');
+----
+db error: ERROR: the ADBC driver could not run the query: [SQLite] Failed to prepare query: no such table: missing_table
+query: SELECT * FROM missing_table
+
+
+statement error
+SELECT * FROM adbc_query('${ADBC_SQLITE_DRIVER}', 'SELECT 1', options := MAP {'no.such.option': 'x'});
+----
+db error: ERROR: the ADBC driver could not set the option no.such.option: [SQLite] Unknown database option no.such.option='x'
+
+
+statement error
+SELECT * FROM adbc_query('no_such_database', 'SELECT 1');
+----
+db error: ERROR: the adbc_driver_no_such_database driver library was not found
+DETAIL: tried: libadbc_driver_no_such_database.so (via the default search: libadbc_driver_no_such_database.so: cannot open shared object file: No such file or directory)
+HINT: Install the ADBC driver of the database, or pass the path of its library as the driver. Set SDB_ADBC_DRIVER_PATH to the library file or its directory.
+
+
+statement error
+SELECT * FROM adbc_query(NULL, 'SELECT 1');
+----
+db error: ERROR: adbc_query: the driver cannot be NULL

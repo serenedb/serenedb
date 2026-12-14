@@ -4,7 +4,6 @@ set(JSON_EXTENSION_FILES
     json_engine.cpp
     json_extension.cpp
     json_common.cpp
-    ${SDB_GENERATED}/json/json_enums.cpp
     json_functions.cpp
     json_scan.cpp
     json_serializer.cpp

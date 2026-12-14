@@ -1,0 +1,112 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS eivs_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS eivs_dst_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS eivs_reader_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE eivs_reader_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eivs_src_${__DATABASE__};
+
+
+statement ok
+USE eivs_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE secret (v INT);
+
+
+statement ok
+INSERT INTO secret VALUES (42);
+
+
+statement ok
+CREATE VIEW by_invoker WITH (security_invoker) AS SELECT v FROM secret;
+
+
+statement ok
+CREATE VIEW by_owner WITH (security_invoker = off) AS SELECT v FROM secret;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eivs';
+
+
+query
+SELECT line
+FROM (
+    SELECT unnest(string_split(content, chr(10))) AS line
+    FROM read_text('${__TEST_DIR__}/eivs/schema.sql')
+)
+WHERE line LIKE 'CREATE VIEW%'
+ORDER BY 1;
+----
+line
+CREATE VIEW public.by_invoker WITH (security_invoker = true) AS SELECT v FROM public."secret";
+CREATE VIEW public.by_owner AS SELECT v FROM public."secret";
+
+
+statement ok
+CREATE DATABASE eivs_dst_${__DATABASE__};
+
+
+statement ok
+USE eivs_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eivs';
+
+
+statement ok
+GRANT SELECT ON by_invoker, by_owner TO eivs_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE eivs_reader_${__DATABASE__};
+
+
+statement error
+SELECT v FROM by_invoker;
+----
+db error: ERROR: permission denied for table secret
+
+
+query
+SELECT v FROM by_owner;
+----
+v
+42
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eivs_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eivs_dst_${__DATABASE__};
+
+
+statement ok
+DROP ROLE eivs_reader_${__DATABASE__};

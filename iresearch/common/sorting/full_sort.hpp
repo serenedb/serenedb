@@ -14,17 +14,17 @@ namespace duckdb {
 
 class FullSort : public SortStrategy {
 public:
-	using Orders = vector<BoundOrderByNode>;
+	using Orders = std::vector<BoundOrderByNode>;
 
-	FullSort(ClientContext &client, const vector<BoundOrderByNode> &order_bys, const Types &payload_types,
+	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	         bool require_payload = false);
 
 public:
 	//===--------------------------------------------------------------------===//
 	// Sink Interface
 	//===--------------------------------------------------------------------===//
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const override;
@@ -35,7 +35,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	// Source Interface
 	//===--------------------------------------------------------------------===//
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const override;
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -57,9 +57,9 @@ public:
 	//! Are we creating a dummy payload column?
 	bool force_payload = false;
 	// Key columns that must be computed
-	vector<unique_ptr<Expression>> sort_exprs;
+	std::vector<std::unique_ptr<Expression>> sort_exprs;
 	//! Common sort description
-	unique_ptr<Sort> sort;
+	std::unique_ptr<Sort> sort;
 
 private:
 	SourceResultType MaterializeSortedData(ExecutionContext &context, bool build_runs,

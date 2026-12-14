@@ -1,5 +1,7 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
@@ -39,7 +41,7 @@ static bool IsRowIdInteger(const LogicalType &type) {
 	}
 }
 
-bool ClickHouseTableEntry::TryGetRowIdColumn(string &result) const {
+bool ClickHouseTableEntry::TryGetRowIdColumn(std::string &result) const {
 	for (auto &constraint : GetConstraints()) {
 		if (constraint->type != ConstraintType::UNIQUE) {
 			continue;
@@ -48,7 +50,7 @@ bool ClickHouseTableEntry::TryGetRowIdColumn(string &result) const {
 		if (!unique.IsPrimaryKey()) {
 			continue;
 		}
-		string column_name;
+		std::string column_name;
 		if (unique.HasIndex()) {
 			column_name = GetColumns().GetColumn(unique.GetIndex()).GetName().GetIdentifierName();
 		} else {
@@ -68,12 +70,12 @@ bool ClickHouseTableEntry::TryGetRowIdColumn(string &result) const {
 	return false;
 }
 
-unique_ptr<BaseStatistics> ClickHouseTableEntry::GetStatistics(ClientContext &context, column_t column_id) {
+std::unique_ptr<BaseStatistics> ClickHouseTableEntry::GetStatistics(ClientContext &context, column_t column_id) {
 	return nullptr;
 }
 
-TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data) {
-	auto bd = make_uniq<ClickHouseBindData>();
+TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) {
+	auto bd = std::make_unique<ClickHouseBindData>();
 	bd->params = params;
 	bd->database = database;
 	bd->table = table;
@@ -82,7 +84,7 @@ TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, uniq
 	bd->types = GetColumns().GetColumnTypes();
 	bd->stringified = stringified;
 	bd->clickhouse_types = clickhouse_types;
-	string rowid_column;
+	std::string rowid_column;
 	if (TryGetRowIdColumn(rowid_column)) {
 		bd->rowid_column = std::move(rowid_column);
 	}
@@ -91,16 +93,16 @@ TableFunction ClickHouseTableEntry::GetScanFunction(ClientContext &context, uniq
 	// Lazily capture an approximate row count for the optimizer's cardinality estimate.
 	// ifNull(...) keeps the count as a non-null UInt64; the second column flags whether
 	// the server actually knows it (NULL for View / Distributed engines).
-	lock_guard<mutex> row_count_guard(row_count_lock);
+	absl::MutexLock row_count_guard(row_count_lock);
 	if (!row_count_fetched) {
 		row_count_fetched = true;
 		auto &ch_catalog = catalog.Cast<ClickHouseCatalog>();
 		ClickHousePoolConnection conn;
 		try {
 			conn = ch_catalog.GetConnectionPool().GetConnection();
-			string sql = "SELECT ifNull(total_rows, 0) AS n, total_rows IS NOT NULL AS known "
-			             "FROM system.tables WHERE database = " +
-			             ClickHouseStringLiteral(database) + " AND name = " + ClickHouseStringLiteral(table);
+			std::string sql = absl::StrCat("SELECT ifNull(total_rows, 0) AS n, total_rows IS NOT NULL AS known "
+			                          "FROM system.tables WHERE database = ",
+			                          ClickHouseStringLiteral(database), " AND name = ", ClickHouseStringLiteral(table));
 			conn->Select(context, sql, [&](const clickhouse::Block &block) {
 				if (block.GetColumnCount() < 2 || block.GetRowCount() == 0) {
 					return;
@@ -161,8 +163,8 @@ TableStorageInfo ClickHouseTableEntry::GetStorageInfo(ClientContext &context) {
 	return result;
 }
 
-void VerifyRowIdCoverage(ClientContext &context, ClickHouseConnection &connection, const string &database,
-                         const string &table_name, const string &pk_column, const string &id_list, idx_t distinct_keys,
+void VerifyRowIdCoverage(ClientContext &context, ClickHouseConnection &connection, const std::string &database,
+                         const std::string &table_name, const std::string &pk_column, const std::string &id_list, idx_t distinct_keys,
                          const char *op) {
 	if (id_list.empty()) {
 		return;
@@ -170,9 +172,9 @@ void VerifyRowIdCoverage(ClientContext &context, ClickHouseConnection &connectio
 	// How many rows does `pk IN (id_list)` match on the server? More than one row per
 	// distinct key means the key is not unique: the mutation would also touch sibling
 	// rows the statement may not have matched (undetectable from here -- see header).
-	string sql = "SELECT count() FROM " + ClickHouseQuoteIdentifier(database) + "." +
-	             ClickHouseQuoteIdentifier(table_name) + " WHERE " + ClickHouseQuoteIdentifier(pk_column) + " IN (" +
-	             id_list + ")";
+	std::string sql = absl::StrCat("SELECT count() FROM ", ClickHouseQuoteIdentifier(database), ".",
+	                          ClickHouseQuoteIdentifier(table_name), " WHERE ", ClickHouseQuoteIdentifier(pk_column),
+	                          " IN (", id_list, ")");
 	uint64_t table_count = 0;
 	try {
 		connection.Select(context, sql, [&](const clickhouse::Block &block) {

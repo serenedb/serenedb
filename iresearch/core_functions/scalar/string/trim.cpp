@@ -16,7 +16,7 @@ static void UnaryTrimFunction(DataChunk &args, ExpressionState &state, Vector &r
 	FastTrim::Execute(args.data[0], result, LTRIM, RTRIM);
 }
 
-static void GetIgnoredCodepoints(string_t ignored, unordered_set<int32_t> &ignored_codepoints) {
+static void GetIgnoredCodepoints(string_t ignored, irs::containers::NodeHashSet<int32_t> &ignored_codepoints) {
 	auto dataptr = ignored.GetData();
 	auto size = ignored.GetSize();
 	idx_t pos = 0;
@@ -34,7 +34,7 @@ static void BinaryTrimFunction(DataChunk &input, ExpressionState &state, Vector 
 		    auto data = input.GetData();
 		    auto size = input.GetSize();
 
-		    unordered_set<int32_t> ignored_codepoints;
+		    irs::containers::NodeHashSet<int32_t> ignored_codepoints;
 		    GetIgnoredCodepoints(ignored, ignored_codepoints);
 
 		    int32_t codepoint;

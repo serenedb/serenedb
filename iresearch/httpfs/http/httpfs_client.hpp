@@ -1,9 +1,12 @@
 #pragma once
 
 #include "iresearch/main/http/http_util.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/httpfs/http/httpfs_transport.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -13,11 +16,11 @@ public:
 	}
 
 public:
-	static string ConstructLogMessage(const string &type, const string &host, const string &payload = "") {
+	static std::string ConstructLogMessage(std::string_view type, std::string_view host, std::string_view payload = "") {
 		if (payload.empty()) {
-			return "{\"type\":\"" + type + "\",\"host\":\"" + host + "\"}";
+			return absl::StrCat("{\"type\":\"", type, "\",\"host\":\"", host, "\"}");
 		}
-		return "{\"type\":\"" + type + "\",\"host\":\"" + host + "\",\"payload\":\"" + payload + "\"}";
+		return absl::StrCat("{\"type\":\"", type, "\",\"host\":\"", host, "\",\"payload\":\"", payload, "\"}");
 	}
 
 public:
@@ -34,13 +37,8 @@ class HTTPRequestSession;
 struct HTTPFSParams;
 
 struct HTTPFSHeaderValue {
-	static bool IsEmpty(const string &value) {
-		for (const auto character : value) {
-			if (character != ' ' && character != '\t') {
-				return false;
-			}
-		}
-		return true;
+	static bool IsEmpty(std::string_view value) {
+		return absl::c_all_of(value, [](char character) { return character == ' ' || character == '\t'; });
 	}
 };
 
@@ -67,14 +65,14 @@ public:
 	bool enable_server_cert_verification = DEFAULT_ENABLE_SERVER_CERT_VERIFICATION;
 	bool enable_curl_server_cert_verification = true;
 	idx_t hf_max_per_page = DEFAULT_HF_MAX_PER_PAGE;
-	string ca_cert_file;
-	string bearer_token;
+	std::string ca_cert_file;
+	std::string bearer_token;
 	bool unsafe_disable_etag_checks {false};
 	bool s3_version_id_pinning {false};
 	//! Ignore response freshness when validation is disabled or legacy cache reuse is requested.
 	bool override_response_cache_policy {false};
-	shared_ptr<HTTPState> state;
-	string user_agent = {""};
+	std::shared_ptr<HTTPState> state;
+	std::string user_agent = {""};
 	idx_t force_download_threshold = 0;
 
 private:
@@ -91,10 +89,10 @@ private:
 
 class HTTPFSUtil : public HTTPUtil {
 public:
-	unique_ptr<HTTPParams> InitializeParameters(optional_ptr<FileOpener> opener,
+	std::unique_ptr<HTTPParams> InitializeParameters(optional_ptr<FileOpener> opener,
 	                                            optional_ptr<FileOpenerInfo> info) override;
 	//! Read HTTPFS settings without publishing a transport reuse domain.
-	static unique_ptr<HTTPFSParams> InitializeRawParameters(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
+	static std::unique_ptr<HTTPFSParams> InitializeRawParameters(HTTPFSUtil &http_util, optional_ptr<FileOpener> opener,
 	                                                        optional_ptr<FileOpenerInfo> info);
 	void LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> response) override;
 	HTTPTransportReusePolicy GetTransportReusePolicy() const override;
@@ -102,10 +100,10 @@ public:
 	static HTTPUtil &GetHTTPUtil(optional_ptr<FileOpener> opener);
 	static const char *GetRequestMethod(RequestType request_type);
 	static HTTPException GetHTTPStatusError(const HTTPResponse &response, RequestType request_type,
-	                                        const string &operation, const string &display_url,
-	                                        const string &details = "");
+	                                        std::string_view operation, std::string_view display_url,
+	                                        std::string_view details = {});
 
-	string GetName() const override;
+	std::string GetName() const override;
 
 private:
 	friend struct HTTPFSParams;
@@ -117,11 +115,11 @@ private:
 	//! Bound retained proxy credentials and lookup cost; overflow domains cannot reuse clients.
 	static constexpr idx_t MAX_TRANSPORT_REUSE_DOMAINS = 256;
 	//! Protects transport domain interning.
-	annotated_mutex transport_reuse_lock;
+	absl::Mutex transport_reuse_lock;
 	//! Exact reusable configurations retained by this provider.
-	vector<HTTPFSConnectionConfig> transport_reuse_domains DUCKDB_GUARDED_BY(transport_reuse_lock);
+	std::vector<HTTPFSConnectionConfig> transport_reuse_domains ABSL_GUARDED_BY(transport_reuse_lock);
 	//! Next non-recycled transport domain identity.
-	idx_t next_transport_reuse_domain DUCKDB_GUARDED_BY(transport_reuse_lock) = 1;
+	idx_t next_transport_reuse_domain ABSL_GUARDED_BY(transport_reuse_lock) = 1;
 };
 
 #ifndef EMSCRIPTEN
@@ -131,10 +129,10 @@ public:
 	explicit HTTPFSCurlUtil(bool connection_caching_enabled_p = true);
 
 public:
-	unique_ptr<HTTPClient> InitializeClient(HTTPParams &http_params, const string &proto_host_port) override;
+	std::unique_ptr<HTTPClient> InitializeClient(HTTPParams &http_params, const std::string &proto_host_port) override;
 	HTTPTransportReusePolicy GetTransportReusePolicy() const override;
 
-	string GetName() const override;
+	std::string GetName() const override;
 
 private:
 	bool GetDefaultVerifySSL(const HTTPFSParams &params) const override;

@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 TopN::TopN(ClientContext &context_p) : context(context_p) {
@@ -135,7 +137,7 @@ static BoundColumnRefExpression GroupReference(const LogicalAggregate &aggregate
 	                                ColumnBinding(aggregate.group_index, ProjectionIndex(group)));
 }
 
-static shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalOperator &op, ColumnBinding binding,
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalOperator &op, ColumnBinding binding,
                                                      const LogicalType &type, ExpressionType comparison_type,
                                                      bool nulls_first) {
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
@@ -144,7 +146,7 @@ static shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, Log
 	return TopN::PushDynamicFilterIntoScans(context, op, binding, type, nulls_first, comparison_type);
 }
 
-static shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
                                                      ExpressionType comparison_type, bool nulls_first) {
 	return PushGroupFilter(context, aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
 	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
@@ -185,14 +187,14 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 		return false;
 	}
 	auto &targets = distinct.distinct_targets;
-	vector<idx_t> columns;
-	vector<OrderModifiers> order;
+	std::vector<idx_t> columns;
+	std::vector<OrderModifiers> order;
 	for (auto &node : op.orders) {
 		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 			return false;
 		}
 		const auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		const auto target = std::find_if(targets.begin(), targets.end(), [&](const unique_ptr<Expression> &expr) {
+		const auto target = absl::c_find_if(targets, [&](const std::unique_ptr<Expression> &expr) {
 			return expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
 			       expr->Cast<BoundColumnRefExpression>().Binding() == binding;
 		});
@@ -200,7 +202,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 			return false;
 		}
 		const auto column = NumericCast<idx_t>(target - targets.begin());
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
+		if (!absl::c_linear_search(columns, column)) {
 			columns.push_back(column);
 			order.emplace_back(node.type, node.null_order);
 		}
@@ -226,8 +228,8 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	if (!aggregate) {
 		return PushdownDistinctOrderBound(op, total);
 	}
-	vector<idx_t> columns;
-	vector<OrderModifiers> order;
+	std::vector<idx_t> columns;
+	std::vector<OrderModifiers> order;
 	for (auto &node : op.orders) {
 		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 			return false;
@@ -247,7 +249,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 			return false;
 		}
 		const idx_t column = binding.column_index;
-		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
+		if (!absl::c_linear_search(columns, column)) {
 			columns.push_back(column);
 			order.emplace_back(node.type, node.null_order);
 		}
@@ -261,14 +263,14 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	return true;
 }
 
-shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
+std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
                                                                ColumnBinding binding, const LogicalType &type,
                                                                bool nulls_first, ExpressionType comparison_type) {
-	vector<JoinFilterPushdownColumn> columns;
+	std::vector<JoinFilterPushdownColumn> columns;
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = binding;
 	columns.emplace_back(column);
-	vector<PushdownFilterTarget> pushdown_targets;
+	std::vector<PushdownFilterTarget> pushdown_targets;
 	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets);
 	if (pushdown_targets.empty()) {
 		// no pushdown targets
@@ -287,7 +289,7 @@ shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &co
 	}
 	// found pushdown targets! generate dynamic filters
 	Value minimum_value = type.InternalType() == PhysicalType::VARCHAR ? Value("") : Value::MinimumValue(type);
-	auto filter_data = make_shared_ptr<DynamicFilterData>(comparison_type, std::move(minimum_value));
+	auto filter_data = std::make_shared<DynamicFilterData>(comparison_type, std::move(minimum_value));
 
 	for (auto &target : pushdown_targets) {
 		auto &get = target.get;
@@ -310,7 +312,7 @@ shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &co
 		if (nulls_first) {
 			// rows whose sort key evaluates to NULL must not be dropped by the filter: with
 			// NULLS FIRST they can be part of the top-N
-			auto or_filter = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+			auto or_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 			auto is_null =
 			    ExpressionFilter::CreateNullCheckExpression(std::move(filter_input), ExpressionType::OPERATOR_IS_NULL);
 			or_filter->GetChildrenMutable().push_back(std::move(is_null));
@@ -320,7 +322,7 @@ shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &co
 
 		// push the filter into the table scan
 		get.table_filters.PushFilter(col_binding.column_index,
-		                             make_uniq<ExpressionFilter>(CreateOptionalFilterExpression(
+		                             std::make_unique<ExpressionFilter>(CreateOptionalFilterExpression(
 		                                 std::move(pushed_expr), pushed_column.storage_type)));
 	}
 	return filter_data;
@@ -332,7 +334,7 @@ shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(ClientContext &co
 // projection's child directly. The projection is handed to `projections` so the
 // reconstruction loop rebuilds it above the TopN, alongside the ones it collected
 // from between LIMIT and ORDER BY. Returns true if it lifted.
-static bool LiftProjectionThroughTopN(LogicalTopN &topn, vector<unique_ptr<LogicalOperator>> &projections) {
+static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique_ptr<LogicalOperator>> &projections) {
 	auto &proj = topn.children[0]->Cast<LogicalProjection>();
 
 	for (auto &order : topn.orders) {
@@ -387,7 +389,7 @@ static bool LiftProjectionThroughTopN(LogicalTopN &topn, vector<unique_ptr<Logic
 		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 		    *e, [&](const BoundColumnRefExpression &r) { needed.insert(r.Binding()); });
 	}
-	vector<ProjectionIndex> projection_map;
+	std::vector<ProjectionIndex> projection_map;
 	for (idx_t i = 0; i < child_bindings.size(); i++) {
 		if (needed.contains(child_bindings[i])) {
 			projection_map.emplace_back(i);
@@ -402,9 +404,9 @@ static bool LiftProjectionThroughTopN(LogicalTopN &topn, vector<unique_ptr<Logic
 	return true;
 }
 
-unique_ptr<LogicalOperator> TopN::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator> op) {
 	if (CanOptimize(*op, &context)) {
-		vector<unique_ptr<LogicalOperator>> projections;
+		std::vector<std::unique_ptr<LogicalOperator>> projections;
 
 		// traverse operator tree and collect all projection nodes until we reach
 		// the order by operator
@@ -429,7 +431,7 @@ unique_ptr<LogicalOperator> TopN::Optimize(unique_ptr<LogicalOperator> op) {
 		if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 			offset_val = limit.offset_val.GetConstantValue();
 		}
-		auto topn = make_uniq<LogicalTopN>(std::move(order_by.orders), limit_val, offset_val);
+		auto topn = std::make_unique<LogicalTopN>(std::move(order_by.orders), limit_val, offset_val);
 		topn->unpruned_offset = limit.unpruned_offset;
 		topn->projection_map = std::move(order_by.projection_map);
 		topn->AddChild(std::move(order_by.children[0]));

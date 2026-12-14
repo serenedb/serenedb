@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/winapi.hpp"
@@ -25,14 +25,14 @@ struct CacheValidationInfo {
 	bool IsExpired() const;
 
 	//! Version tag (e.g., HTTP ETag). Empty if the storage backend does not provide one.
-	string version_tag;
+	std::string version_tag;
 	//! Last modified time. Zero/non-finite if the storage backend does not provide one.
 	timestamp_t last_modified = timestamp_t(0);
 	//! Freshness deadline for files without validators (e.g., HTTP Cache-Control).
 	//! The deadline is exclusive: cached data may be served only while the current time is before it.
 	//! Unset means the storage backend does not provide expiry information.
 	//! Positive/negative infinity mean always valid/invalid.
-	optional<timestamp_t> cache_valid_until;
+	std::optional<timestamp_t> cache_valid_until;
 	//! File size. Unset if the storage backend does not provide one.
 	optional_idx file_size;
 };
@@ -44,7 +44,7 @@ struct CacheValidation {
 	//! Whether the version tag/last modified time provide any cache validation metadata
 	DUCKDB_API static bool HasValidationMetadata(const CacheValidationInfo &info);
 	//! Moves the freshness deadline [cached] to [current] when that one is earlier
-	DUCKDB_API static void TightenDeadline(optional<timestamp_t> &cached, const optional<timestamp_t> &current);
+	DUCKDB_API static void TightenDeadline(std::optional<timestamp_t> &cached, const std::optional<timestamp_t> &current);
 };
 
 } // namespace duckdb

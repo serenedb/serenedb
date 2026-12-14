@@ -20,7 +20,7 @@ struct LocalUngroupedAggregateState;
 
 struct UngroupedAggregateState {
 	UngroupedAggregateState() = default;
-	explicit UngroupedAggregateState(const vector<unique_ptr<Expression>> &aggregate_expressions);
+	explicit UngroupedAggregateState(const std::vector<std::unique_ptr<Expression>> &aggregate_expressions);
 	UngroupedAggregateState(const UngroupedAggregateState &global_state);
 	~UngroupedAggregateState();
 
@@ -28,34 +28,34 @@ struct UngroupedAggregateState {
 
 public:
 	//! The aggregate values
-	vector<unsafe_unique_array<data_t>> aggregate_data;
+	std::vector<std::unique_ptr<data_t[]>> aggregate_data;
 	//! The bind data
-	vector<unique_ptr<FunctionData>> bind_data;
+	std::vector<std::unique_ptr<FunctionData>> bind_data;
 	//! Copies of aggregate functions (owns the callbacks and state size)
-	vector<BoundAggregateFunction> functions;
+	std::vector<BoundAggregateFunction> functions;
 	//! Aggregate types (distinct vs non-distinct)
-	vector<AggregateType> aggregate_types;
+	std::vector<AggregateType> aggregate_types;
 	//! Number of arguments per aggregate (children count)
-	vector<idx_t> argument_counts;
+	std::vector<idx_t> argument_counts;
 	//! Counts (used for verification)
 	//! Note: these are either thread-local, or only modified while holding the global state's lock
-	unique_array<idx_t> counts;
+	std::unique_ptr<idx_t[]> counts;
 };
 
 struct GlobalUngroupedAggregateState {
 public:
-	GlobalUngroupedAggregateState(Allocator &client_allocator, const vector<unique_ptr<Expression>> &aggregates)
+	GlobalUngroupedAggregateState(Allocator &client_allocator, const std::vector<std::unique_ptr<Expression>> &aggregates)
 	    : client_allocator(client_allocator), allocator(client_allocator), state(aggregates) {
 	}
 	~GlobalUngroupedAggregateState();
 
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Client allocator
 	Allocator &client_allocator;
 	//! Global arena allocator
 	ArenaAllocator allocator;
 	//! Allocator pool
-	mutable vector<unique_ptr<ArenaAllocator>> stored_allocators;
+	mutable std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
 	//! The global aggregate state
 	UngroupedAggregateState state;
 
@@ -67,20 +67,20 @@ public:
 private:
 	struct PendingState {
 		PendingState *next = nullptr;
-		unique_ptr<ArenaAllocator> allocator;
+		std::unique_ptr<ArenaAllocator> allocator;
 		UngroupedAggregateState state;
 	};
 
 	void MergePending();
 
-	atomic<PendingState *> pending {nullptr};
+	std::atomic<PendingState *> pending {nullptr};
 };
 
 struct LocalUngroupedAggregateState {
 public:
 	explicit LocalUngroupedAggregateState(GlobalUngroupedAggregateState &gstate);
 
-	unique_ptr<ArenaAllocator> owned_allocator;
+	std::unique_ptr<ArenaAllocator> owned_allocator;
 	//! Local arena allocator
 	ArenaAllocator &allocator;
 	//! The local aggregate state
@@ -94,15 +94,16 @@ public:
 
 struct UngroupedAggregateExecuteState {
 public:
-	UngroupedAggregateExecuteState(ClientContext &context, const vector<unique_ptr<Expression>> &aggregates,
-	                               const vector<LogicalType> &child_types);
+	UngroupedAggregateExecuteState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &aggregates,
+	                               const std::vector<LogicalType> &child_types);
 
 	//! The set of aggregates
-	const vector<unique_ptr<Expression>> &aggregates;
+	const std::vector<std::unique_ptr<Expression>> &aggregates;
 	//! The executor
 	ExpressionExecutor child_executor;
 	//! The payload chunk, containing all the Vectors for the aggregates
 	DataChunk aggregate_input_chunk;
+	std::vector<idx_t> written_columns;
 	//! Aggregate filter data set
 	AggregateFilterDataSet filter_set;
 

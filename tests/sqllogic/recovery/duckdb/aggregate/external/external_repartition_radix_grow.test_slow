@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: External hash aggregate must not crash when the global radix bits grow after going external
 
 # Stress guard for a segfault in TupleDataCollection::FinalizePinState, reached via
-# RadixPartitionedTupleData::RepartitionFinalizeStates <- PartitionedTupleData::Repartition <- MaybeRepartition.
+# PartitionedTupleData::Repartition <- MaybeRepartition.
 # A thread's abandoned_data is frozen at the radix bits of the moment it first goes external, but the global radix
 # bits can keep growing afterwards and the local HT data grows with them. Repartitioning the (now larger) HT data
 # into the (smaller, stale) abandoned_data made new_radix_bits - old_radix_bits underflow, indexing partitions[]

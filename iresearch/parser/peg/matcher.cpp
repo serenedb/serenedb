@@ -11,16 +11,18 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -34,7 +36,7 @@ MatcherResult Matcher::MatchParseResult(MatchState &state) const {
 SuggestionType Matcher::AddSuggestion(MatchState &state) const {
 	if (!state.added_suggestions) {
 		auto &scopes = state.context.suggestion_scopes;
-		scopes.push_back(make_uniq<reference_set_t<const Matcher>>());
+		scopes.push_back(std::make_unique<reference_set_t<const Matcher>>());
 		state.added_suggestions = *scopes.back();
 	}
 	auto &added_suggestions = *state.added_suggestions;
@@ -46,7 +48,7 @@ SuggestionType Matcher::AddSuggestion(MatchState &state) const {
 	return AddSuggestionInternal(state);
 }
 
-string Matcher::GetName() const {
+std::string Matcher::GetName() const {
 	if (name.empty()) {
 		return ToString();
 	}
@@ -57,7 +59,7 @@ void MatchState::AddSuggestion(MatcherSuggestion suggestion) {
 	context.suggestions.push_back(std::move(suggestion));
 }
 
-Matcher &MatcherAllocator::Allocate(unique_ptr<Matcher> matcher) {
+Matcher &MatcherAllocator::Allocate(std::unique_ptr<Matcher> matcher) {
 	auto &result = *matcher;
 	result.allocation_index = NumericCast<uint32_t>(matchers.size());
 	matchers.push_back(std::move(matcher));
@@ -71,7 +73,7 @@ void MatcherAllocator::SetPackratMemoized(Matcher &matcher) {
 }
 
 void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
-	vector<reference<Matcher>> composites;
+	std::vector<std::reference_wrapper<Matcher>> composites;
 	for (auto &entry : matchers) {
 		auto &matcher = *entry;
 		auto &first_set = matcher.first_set;
@@ -126,15 +128,15 @@ void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
 			break;
 		}
 	};
-	vector<idx_t> parent_begin(matchers.size() + 1, 0);
+	std::vector<idx_t> parent_begin(matchers.size() + 1, 0);
 	for (auto &composite : composites) {
 		for_each_child(composite.get(), [&](const Matcher &child) { parent_begin[child.allocation_index + 1]++; });
 	}
 	for (idx_t i = 0; i < matchers.size(); i++) {
 		parent_begin[i + 1] += parent_begin[i];
 	}
-	vector<idx_t> parents(parent_begin.back());
-	vector<idx_t> parent_end(parent_begin.begin(), parent_begin.end() - 1);
+	std::vector<idx_t> parents(parent_begin.back());
+	std::vector<idx_t> parent_end(parent_begin.begin(), parent_begin.end() - 1);
 	for (auto &composite : composites) {
 		auto parent = composite.get().allocation_index;
 		for_each_child(composite.get(),
@@ -181,9 +183,9 @@ void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
 		}
 		return changed;
 	};
-	vector<idx_t> worklist;
+	std::vector<idx_t> worklist;
 	worklist.reserve(composites.size());
-	vector<bool> queued(matchers.size(), false);
+	std::vector<bool> queued(matchers.size(), false);
 	for (auto &composite : composites) {
 		worklist.push_back(composite.get().allocation_index);
 		queued[composite.get().allocation_index] = true;
@@ -272,7 +274,7 @@ optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(Matcher &matc
 		edge_set.first.MergeChanged(nested_set.first);
 		edge_set.words_check_follow = edge_set.words_check_follow && nested_set.words_check_follow;
 	};
-	auto edges = make_uniq<ChainEdges>();
+	auto edges = std::make_unique<ChainEdges>();
 	add_edges(*edges, list);
 	auto nested_edges = ComputeChainEdges(nested, table);
 	if (nested_edges) {
@@ -311,10 +313,10 @@ bool Matcher::CanFollowWord(MatchState &state) const {
 	return false;
 }
 
-void MatcherAllocator::ComputeAfterWordSets(const vector<idx_t> &parent_begin, const vector<idx_t> &parents) {
-	vector<idx_t> worklist;
-	vector<bool> tracked(matchers.size(), false);
-	vector<bool> queued(matchers.size(), false);
+void MatcherAllocator::ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents) {
+	std::vector<idx_t> worklist;
+	std::vector<bool> tracked(matchers.size(), false);
+	std::vector<bool> queued(matchers.size(), false);
 	for (auto &entry : matchers) {
 		auto &matcher = *entry;
 		matcher.after_word_set = MatcherFirstSet {false, false, {}};
@@ -436,22 +438,20 @@ ParseResultAllocator::ParseResultAllocator() : arena(Allocator::DefaultAllocator
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {
-	auto first = std::find_if(text.begin(), text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
-	if (first == text.end()) {
+	if (StringUtil::IsLower(text)) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
-	absl::ascii_internal::AsciiStrToLower(data, text.data(), text.size());
+	absl::c_transform(text, data, absl::ascii_tolower);
 	return std::string_view(data, text.size());
 }
 
 std::string_view ParseResultAllocator::Upper(std::string_view text) {
-	auto first = std::find_if(text.begin(), text.end(), [](char c) { return c >= 'a' && c <= 'z'; });
-	if (first == text.end()) {
+	if (StringUtil::IsUpper(text)) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
-	absl::ascii_internal::AsciiStrToUpper(data, text.data(), text.size());
+	absl::c_transform(text, data, absl::ascii_toupper);
 	return std::string_view(data, text.size());
 }
 
@@ -474,13 +474,13 @@ std::string_view ParseResultAllocator::Unquote(std::string_view body, char quote
 	return FinishText(data, body.size(), CopyUnquoted(body, quote, data));
 }
 
-std::span<reference<ParseResult>> ParseResultAllocator::TakeChildren(idx_t begin) {
+std::span<std::reference_wrapper<ParseResult>> ParseResultAllocator::TakeChildren(idx_t begin) {
 	auto count = children.size() - begin;
 	if (count == 0) {
 		return {};
 	}
 	auto data =
-	    reinterpret_cast<reference<ParseResult> *>(arena.AllocateAligned(count * sizeof(reference<ParseResult>)));
+	    reinterpret_cast<std::reference_wrapper<ParseResult> *>(arena.AllocateAligned(count * sizeof(std::reference_wrapper<ParseResult>)));
 	std::uninitialized_copy(children.begin() + NumericCast<int64_t>(begin), children.end(), data);
 	DiscardChildren(begin);
 	return {data, count};

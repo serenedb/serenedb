@@ -19,7 +19,7 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::POSITIONAL_JOIN;
 
 public:
-	PhysicalPositionalJoin(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &left,
+	PhysicalPositionalJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &left,
 	                       PhysicalOperator &right, idx_t estimated_cardinality);
 
 public:
@@ -41,7 +41,7 @@ public:
 
 public:
 	// Sink Interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 
 	bool IsSink() const override {
@@ -50,6 +50,6 @@ public:
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 };
 } // namespace duckdb

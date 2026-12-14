@@ -23,7 +23,7 @@ std::string_view UnquotePostgresCsv(std::string_view field, char quote, char esc
 
 bool CopyValidText(std::string_view bytes);
 
-string CopyInvalidUtf8(std::string_view bytes);
+std::string CopyInvalidUtf8(std::string_view bytes);
 
 template <class ALLOCATE>
 CopyFieldKind ReadCopyFieldInto(const CopyFromRules &rules, idx_t column, std::string_view raw, ALLOCATE &&out,
@@ -92,8 +92,8 @@ private:
 	void LearnLineBreak(const char *data, idx_t at, idx_t size);
 
 private:
-	string pending;
-	string carry;
+	std::string pending;
+	std::string carry;
 	uint64_t escape_carry = 0;
 	bool at_line_start = true;
 	bool ended = false;
@@ -102,8 +102,11 @@ private:
 	bool cr_pending = false;
 };
 
-string CopyPrintout(std::string_view value);
+std::string CopyPrintout(std::string_view value);
 
-string CopyContext(const string &source, idx_t line, const string &column, bool has_value, const string &value);
+std::string CopyContext(std::string_view source, idx_t line, std::string_view column, bool has_value,
+                   std::string_view value);
+std::string CopyContext(std::string_view source, std::string_view position, std::string_view column, bool has_value,
+                   std::string_view value);
 
 } // namespace duckdb

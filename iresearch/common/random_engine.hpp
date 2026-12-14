@@ -10,7 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 
 #include <random>
 
@@ -42,12 +42,12 @@ public:
 
 	static RandomEngine &Get(ClientContext &context);
 
-	mutex lock;
+	absl::Mutex lock;
 
 private:
 	RandomState &GetState();
 
-	unique_ptr<RandomState> random_state;
+	std::unique_ptr<RandomState> random_state;
 };
 
 } // namespace duckdb

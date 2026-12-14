@@ -55,7 +55,7 @@ public:
 	DUCKDB_API static const FileOpenFlags DEFAULT_OPEN_FLAGS;
 
 public:
-	DUCKDB_API AsyncFileWriter(QueryContext context, FileSystem &fs, const string &path,
+	DUCKDB_API AsyncFileWriter(QueryContext context, FileSystem &fs, const std::string &path,
 	                           const FileOpenFlags &open_flags = DEFAULT_OPEN_FLAGS, bool local_in_place = false);
 	DUCKDB_API ~AsyncFileWriter() override;
 	using WriteStream::Write;
@@ -63,7 +63,7 @@ public:
 
 public:
 	//! Transfer ownership of an existing write buffer and register it without copying.
-	DUCKDB_API void WriteData(unique_ptr<AsyncWriteBuffer> buffer);
+	DUCKDB_API void WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
 
 	//! Delay async task scheduling while the returned guard is alive.
 	DUCKDB_API BatchGuard StartBatch();
@@ -99,18 +99,18 @@ private:
 	void Overflow(const_data_ptr_t buffer, idx_t write_size) override;
 
 	//! Register an owned buffer for writing, using the configured synchronous/asynchronous mode.
-	void RegisterWrite(unique_ptr<AsyncWriteBuffer> buffer, ScheduleMode schedule_mode = ScheduleMode::ALLOW);
+	void RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer, ScheduleMode schedule_mode = ScheduleMode::ALLOW);
 	//! Register an owned buffer whose bytes were already counted in total_written.
-	void RegisterStagedWrite(unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
+	void RegisterStagedWrite(std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
 	                         ScheduleMode schedule_mode = ScheduleMode::ALLOW);
 	//! Add a buffer with its assigned file offset to the configured sync/async write path.
-	void RegisterWriteInternal(unique_ptr<AsyncWriteBuffer> buffer, idx_t offset, ScheduleMode schedule_mode);
+	void RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset, ScheduleMode schedule_mode);
 	//! Write caller-owned bytes through the local staging buffer when async draining is disabled.
 	void WriteDataSynchronously(data_ptr_t buffer, idx_t write_size);
 	//! Copy caller-owned bytes into the writer after public error handling has run.
 	void WriteDataInternal(const_data_ptr_t buffer, idx_t write_size);
 	//! Adopt an owned write buffer after public error handling has run.
-	void WriteDataInternal(unique_ptr<AsyncWriteBuffer> buffer);
+	void WriteDataInternal(std::unique_ptr<AsyncWriteBuffer> buffer);
 	//! Move any staged copied bytes into the pending write queue.
 	void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
 	//! Enter a registration batch, delaying async draining until the batch is left.
@@ -138,14 +138,14 @@ private:
 	QueryContext context;
 	ClientContext &client_context;
 	FileSystem &fs;
-	string path;
+	std::string path;
 	bool local_in_place;
-	unique_ptr<FileHandle> handle;
+	std::unique_ptr<FileHandle> handle;
 	//! Managed queue that owns stream scheduling, backpressure, and write coalescing.
-	unique_ptr<ManagedAsyncWriteStreamQueue> write_queue;
+	std::unique_ptr<ManagedAsyncWriteStreamQueue> write_queue;
 
 	//! Copy staging buffer for small transient WriteData inputs. Only accessed by the registering thread.
-	unique_ptr<CopiedAsyncWriteBuffer> copied_buffer;
+	std::unique_ptr<CopiedAsyncWriteBuffer> copied_buffer;
 	//! Logical file offset of the first byte in copied_buffer.
 	idx_t copied_buffer_offset = 0;
 	//! Logical stream position, including copied/staged/pending bytes. Updated by the registering thread.

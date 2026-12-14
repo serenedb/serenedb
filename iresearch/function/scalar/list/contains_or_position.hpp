@@ -20,8 +20,8 @@ struct ListSearchState : public FunctionLocalState {
 	explicit ListSearchState(bool constant_list) : constant_list(constant_list) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &, const BoundFunctionExpression &expr, FunctionData *) {
-		return make_uniq<ListSearchState>(expr.GetChildren()[0]->IsFoldable());
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &, const BoundFunctionExpression &expr, FunctionData *) {
+		return std::make_unique<ListSearchState>(expr.GetChildren()[0]->IsFoldable());
 	}
 
 	static ListSearchState &Get(ExpressionState &state) {
@@ -54,7 +54,7 @@ struct ListSearchState : public FunctionLocalState {
 		Vector elements(source_vec, list.offset, list.offset + list.length);
 		const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
 		positions.clear();
-		keys = make_uniq<Vector>(LogicalType::BLOB, list.length);
+		keys = std::make_unique<Vector>(LogicalType::BLOB, list.length);
 		CreateSortKeyHelpers::CreateSortKey(elements, list.length, order_modifiers, *keys);
 		positions.reserve(list.length);
 		null_position = 0;
@@ -74,7 +74,7 @@ struct ListSearchState : public FunctionLocalState {
 	const bool constant_list;
 	bool built = false;
 	idx_t scanned_rows = 0;
-	unique_ptr<Vector> keys;
+	std::unique_ptr<Vector> keys;
 	absl::flat_hash_map<string_t, int32_t, StringHash, StringEquality> positions;
 	int32_t null_position = 0;
 };
@@ -285,7 +285,7 @@ idx_t ListSearchOp(const Vector &list_v, const Vector &source_v, const Vector &t
 		return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(list_v, source_v, target_v, result_v, target_count);
 	default:
 		throw NotImplementedException("This function has not been implemented for logical type %s",
-		                              TypeIdToString(type));
+		                              magic_enum::enum_name(type));
 	}
 }
 

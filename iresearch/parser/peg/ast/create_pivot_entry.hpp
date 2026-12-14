@@ -4,10 +4,10 @@
 namespace duckdb {
 
 struct CreatePivotEntry {
-	string enum_name;
-	unique_ptr<SelectNode> base;
-	unique_ptr<ParsedExpression> column;
-	unique_ptr<QueryNode> subquery;
+	std::string enum_name;
+	std::unique_ptr<SelectNode> base;
+	std::unique_ptr<ParsedExpression> column;
+	std::unique_ptr<QueryNode> subquery;
 	bool has_parameters;
 };
 

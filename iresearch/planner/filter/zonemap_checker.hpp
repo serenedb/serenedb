@@ -32,8 +32,8 @@ public:
 
 	//! Compile the statistics check of a filter expression; never fails. The expression must
 	//! outlive the checker (fallback nodes reference their subtrees).
-	static unique_ptr<ZonemapChecker> Compile(const Expression &expr);
-	static unique_ptr<ZonemapChecker> CompileComparison(ExpressionType comparison, const Value &constant);
+	static std::unique_ptr<ZonemapChecker> Compile(const Expression &expr);
+	static std::unique_ptr<ZonemapChecker> CompileComparison(ExpressionType comparison, const Value &constant);
 
 	//! Verdict against the given statistics. `context` is only consulted by fallback nodes
 	//! (context-dependent function statistics), like CheckExpressionStatistics.

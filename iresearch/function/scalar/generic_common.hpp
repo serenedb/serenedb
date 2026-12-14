@@ -22,9 +22,9 @@ struct ConstantOrNull {
 };
 
 struct ExportAggregateFunction {
-	static unique_ptr<BoundAggregateExpression> Bind(unique_ptr<BoundAggregateExpression> child_aggregate);
+	static std::unique_ptr<BoundAggregateExpression> Bind(std::unique_ptr<BoundAggregateExpression> child_aggregate);
 	static void SetStateExport(BoundAggregateExpression &aggregate, LogicalType state_layout);
-	static unique_ptr<ParsedExpression> StateToSQL(const LogicalType &type, unique_ptr<ParsedExpression> value);
+	static std::unique_ptr<ParsedExpression> StateToSQL(const LogicalType &type, std::unique_ptr<ParsedExpression> value);
 };
 
 } // namespace duckdb

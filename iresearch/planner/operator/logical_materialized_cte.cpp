@@ -1,9 +1,11 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-bool CTEFilterDependency::MatchesConsumers(const vector<reference<LogicalCTERef>> &references) const {
+bool CTEFilterDependency::MatchesConsumers(const std::vector<std::reference_wrapper<LogicalCTERef>> &references) const {
 	if (references.size() != 2) {
 		return false;
 	}
@@ -16,16 +18,16 @@ bool CTEFilterDependency::MatchesConsumers(const vector<reference<LogicalCTERef>
 	return row_scans == 1 && domain_scans == 1;
 }
 
-InsertionOrderPreservingMap<string> LogicalMaterializedCTE::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalMaterializedCTE::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = StringUtil::Format("%llu", table_index.index);
+	result["Table Index"] = absl::StrCat(table_index.index);
 	SetParamsEstimatedCardinality(result);
 	return result;
 }
 
-vector<TableIndex> LogicalMaterializedCTE::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalMaterializedCTE::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
 } // namespace duckdb

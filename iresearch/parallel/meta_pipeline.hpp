@@ -24,7 +24,7 @@ enum class RecursiveDependencyMode : uint8_t { RESPECT_PARALLELISM, FORCE };
 enum class DataflowDependencyMode : uint8_t { INCLUDE, SKIP_CONFLICTING };
 
 //! MetaPipeline represents a set of pipelines that all have the same sink
-class MetaPipeline : public enable_shared_from_this<MetaPipeline> {
+class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
 	//! We follow these rules when building:
 	//! 1. For joins, build out the blocking side before going down the probe side
 	//!     - The current streaming pipeline will have a dependency on it (dependency across MetaPipelines)
@@ -50,11 +50,11 @@ public:
 	optional_ptr<Pipeline> GetParent() const;
 
 	//! Get the initial pipeline of this MetaPipeline
-	shared_ptr<Pipeline> &GetBasePipeline();
+	std::shared_ptr<Pipeline> &GetBasePipeline();
 	//! Get the pipelines of this MetaPipeline
-	void GetPipelines(vector<shared_ptr<Pipeline>> &result, bool recursive);
+	void GetPipelines(std::vector<std::shared_ptr<Pipeline>> &result, bool recursive);
 	//! Get the MetaPipeline children of this MetaPipeline
-	void GetMetaPipelines(vector<shared_ptr<MetaPipeline>> &result, bool recursive, bool skip);
+	void GetMetaPipelines(std::vector<std::shared_ptr<MetaPipeline>> &result, bool recursive, bool skip);
 	//! Recursively gets the last child added
 	MetaPipeline &GetLastChild();
 	//! Remove the optional dependency of 'pipeline' on 'dependency', returns whether one was removed
@@ -71,18 +71,18 @@ public:
 	void AssignNextBatchIndex(Pipeline &pipeline);
 	//! Let 'dependant' depend on all pipeline that were created since 'start',
 	//! where 'including' determines whether 'start' is added to the dependencies
-	vector<shared_ptr<Pipeline>>
+	std::vector<std::shared_ptr<Pipeline>>
 	AddDependenciesFrom(Pipeline &dependant, const Pipeline &start, bool including,
 	                    PipelineDependencyType dependency_type = PipelineDependencyType::REQUIRED);
 	idx_t PipelineCount() const {
 		return pipelines.size();
 	}
-	vector<shared_ptr<Pipeline>> AddDependenciesFrom(Pipeline &dependant, optional_idx previous_idx, idx_t begin,
+	std::vector<std::shared_ptr<Pipeline>> AddDependenciesFrom(Pipeline &dependant, optional_idx previous_idx, idx_t begin,
 	                                                 PipelineDependencyType dependency_type);
 	//! Recursively makes all children of this MetaPipeline depend on the given Pipeline.
 	//! Force dependencies when ordering is mandatory, rather than using the pipeline/thread-count heuristic.
 	void
-	AddRecursiveDependencies(const vector<shared_ptr<Pipeline>> &new_dependencies, const MetaPipeline &last_child,
+	AddRecursiveDependencies(const std::vector<std::shared_ptr<Pipeline>> &new_dependencies, const MetaPipeline &last_child,
 	                         RecursiveDependencyMode dependency_mode = RecursiveDependencyMode::RESPECT_PARALLELISM,
 	                         DataflowDependencyMode dataflow_mode = DataflowDependencyMode::INCLUDE);
 	//! Make sure that the given pipeline has its own PipelineFinishEvent (e.g., for IEJoin - double Finalize)
@@ -130,9 +130,9 @@ private:
 	//! Whether this MetaPipeline is a the recursive pipeline of a recursive CTE
 	bool recursive_cte;
 	//! All pipelines with a different source, but the same sink
-	vector<shared_ptr<Pipeline>> pipelines;
+	std::vector<std::shared_ptr<Pipeline>> pipelines;
 	//! Other MetaPipelines that this MetaPipeline depends on
-	vector<shared_ptr<MetaPipeline>> children;
+	std::vector<std::shared_ptr<MetaPipeline>> children;
 	//! Next batch index
 	idx_t next_batch_index;
 	//! Pipelines (other than the base pipeline) that need their own PipelineFinishEvent (e.g., for IEJoin)

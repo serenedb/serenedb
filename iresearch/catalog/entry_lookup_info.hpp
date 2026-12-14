@@ -29,9 +29,6 @@ public:
 	                QueryErrorContext error_context = QueryErrorContext());
 	EntryLookupInfo(CatalogType catalog_type, QualifiedName name, optional_ptr<BoundAtClause> at_clause,
 	                QueryErrorContext error_context);
-	//! Deprecated: pass a QualifiedName instead (use QualifiedName(name) for an unqualified lookup)
-	[[deprecated("Pass a QualifiedName instead, e.g. QualifiedName(name)")]] EntryLookupInfo(
-	    CatalogType catalog_type, Identifier name, QueryErrorContext error_context = QueryErrorContext());
 	//! Re-use a parent lookup's type/at-clause/error-context with a different (re-qualified) name
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name);
 	EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name, idx_t argument_count);
@@ -44,7 +41,7 @@ public:
 	//! The identifier being looked up (the catalog stores/compares names case-insensitively).
 	const Identifier &GetEntryIdentifier() const;
 	//! The raw name of the identifier being looked up.
-	const string &GetEntryName() const;
+	const std::string &GetEntryName() const;
 	//! The catalog qualification of the entry being looked up (empty if unqualified)
 	const Identifier &GetCatalog() const;
 	//! The schema qualification of the entry being looked up (empty if unqualified)
@@ -55,7 +52,7 @@ public:
 
 	//! Build a schema lookup from a (possibly nested) schema path ([outermost..innermost]); the innermost component is
 	//! the schema name and the preceding components are its parent schemas
-	static EntryLookupInfo SchemaLookup(const EntryLookupInfo &parent, vector<Identifier> schema_path);
+	static EntryLookupInfo SchemaLookup(const EntryLookupInfo &parent, std::vector<Identifier> schema_path);
 
 private:
 	CatalogType catalog_type;

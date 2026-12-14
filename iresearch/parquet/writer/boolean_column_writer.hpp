@@ -12,10 +12,9 @@
 
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
 #include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
 
 namespace duckdb {
@@ -26,16 +25,16 @@ struct ParquetColumnSchema;
 
 class BooleanColumnWriter : public PrimitiveColumnWriter {
 public:
-	BooleanColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path_p);
+	BooleanColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p);
 	~BooleanColumnWriter() override = default;
 
 public:
-	unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
+	std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
 	void WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p, ColumnWriterPageState *state_p,
 	                 Vector &input_column, idx_t chunk_start, idx_t chunk_end) override;
 
-	unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx) override;
+	std::unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx) override;
 	void FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state_p) override;
 
 	idx_t GetRowSize(const Vector &vector, const idx_t index, const PrimitiveColumnWriterState &state) const override;

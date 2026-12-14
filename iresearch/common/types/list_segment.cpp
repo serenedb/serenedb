@@ -8,6 +8,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/uhugeint.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 // forward declarations
@@ -698,7 +700,7 @@ void ListSegmentFunctions::BuildListVector(const LinkedList &linked_list, Vector
 	scan_data(*this, state, NumericLimits<idx_t>::Maximum(), result, total_count);
 }
 
-void ListSegmentFunctions::BuildLists(const vector<LinkedList> &linked_lists, Vector &result, idx_t offset) const {
+void ListSegmentFunctions::BuildLists(const std::vector<LinkedList> &linked_lists, Vector &result, idx_t offset) const {
 	D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
 	const idx_t count = linked_lists.size();
 
@@ -846,7 +848,7 @@ void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType 
 		break;
 	}
 	default:
-		throw InternalException("LIST aggregate not yet implemented for " + type.ToString());
+		throw InternalException(absl::StrCat("LIST aggregate not yet implemented for ", type.ToString()));
 	}
 }
 

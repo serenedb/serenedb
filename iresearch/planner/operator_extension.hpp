@@ -34,16 +34,16 @@ public:
 	bind_function_t Bind; // NOLINT: backwards compatibility
 
 	//! Additional info passed to the CreatePlan & Bind functions
-	shared_ptr<OperatorExtensionInfo> operator_info;
+	std::shared_ptr<OperatorExtensionInfo> operator_info;
 
 	virtual std::string GetName() = 0;
-	virtual unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &deserializer) = 0;
+	virtual std::unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &deserializer) = 0;
 
 	virtual ~OperatorExtension() {
 	}
 
-	static void Register(DBConfig &config, shared_ptr<OperatorExtension> extension);
-	static ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>> Iterate(ClientContext &context) {
+	static void Register(DBConfig &config, std::shared_ptr<OperatorExtension> extension);
+	static ExtensionCallbackIteratorHelper<std::shared_ptr<OperatorExtension>> Iterate(ClientContext &context) {
 		return ExtensionCallbackManager::Get(context).OperatorExtensions();
 	}
 };

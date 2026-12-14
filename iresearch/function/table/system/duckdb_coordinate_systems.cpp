@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -16,17 +15,17 @@ struct DuckDBCoordinateSystemsData : public GlobalTableFunctionState {
 	}
 
 	struct ListedCoordinateSystem {
-		reference<SchemaCatalogEntry> schema;
-		reference<CoordinateSystemCatalogEntry> entry;
+		std::reference_wrapper<SchemaCatalogEntry> schema;
+		std::reference_wrapper<CoordinateSystemCatalogEntry> entry;
 	};
-	vector<ListedCoordinateSystem> entries;
+	std::vector<ListedCoordinateSystem> entries;
 	idx_t offset;
-	unordered_set<int64_t> oids;
+	irs::containers::NodeHashSet<int64_t> oids;
 };
 
-static unique_ptr<FunctionData> DuckDBCoordinateSystemsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBCoordinateSystemsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -60,9 +59,9 @@ static unique_ptr<FunctionData> DuckDBCoordinateSystemsBind(ClientContext &conte
 	return nullptr;
 }
 
-static unique_ptr<GlobalTableFunctionState> DuckDBCoordinateSystemsInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> DuckDBCoordinateSystemsInit(ClientContext &context,
                                                                         TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBCoordinateSystemsData>();
+	auto result = std::make_unique<DuckDBCoordinateSystemsData>();
 	CatalogEntryRetriever retriever(NoCheck, context);
 	auto schemas = Catalog::GetAllSchemas(retriever);
 	for (auto &schema : schemas) {

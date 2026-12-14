@@ -19,21 +19,21 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_CONNECT;
 
 public:
-	explicit LogicalConnect(unique_ptr<ConnectInfo> info);
+	explicit LogicalConnect(std::unique_ptr<ConnectInfo> info);
 	~LogicalConnect() override;
 
-	unique_ptr<ConnectInfo> info;
+	std::unique_ptr<ConnectInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalConnect(unique_ptr<ParseInfo> info);
+	explicit LogicalConnect(std::unique_ptr<ParseInfo> info);
 };
 
 } // namespace duckdb

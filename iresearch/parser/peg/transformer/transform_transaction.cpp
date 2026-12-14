@@ -3,21 +3,21 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, const bool &has_result,
-                                                 const optional<TransactionIsolationLevel> &isolation_level_clause,
-                                                 const optional<TransactionModifierType> &read_or_write,
+                                                 const std::optional<TransactionIsolationLevel> &isolation_level_clause,
+                                                 const std::optional<TransactionModifierType> &read_or_write,
                                                  const bool &has_result_1) {
 	// has_result_1 is the optional [NOT] DEFERRABLE clause: only meaningful in PG
 	// for SERIALIZABLE READ ONLY (rejected upfront here), so it is a parse-only no-op.
-	auto info = make_uniq<TransactionInfo>(TransactionType::BEGIN_TRANSACTION);
+	auto info = std::make_unique<TransactionInfo>(TransactionType::BEGIN_TRANSACTION);
 	if (read_or_write) {
 		info->modifier = *read_or_write;
 	}
 	if (isolation_level_clause) {
 		info->isolation_level = *isolation_level_clause;
 	}
-	return make_uniq<TransactionStatement>(std::move(info));
+	return std::make_unique<TransactionStatement>(std::move(info));
 }
 
 // IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel
@@ -57,18 +57,18 @@ TransactionModifierType PEGTransformerFactory::TransformReadWrite(PEGTransformer
 	return TransactionModifierType::TRANSACTION_READ_WRITE;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(PEGTransformer &transformer,
                                                                            const bool &has_result,
                                                                            const bool &has_result_1) {
 	// has_result_1 is the optional AND [NO] CHAIN clause: serenedb commits without
 	// re-opening, so it is a parse-only no-op (matches PG for non-chained callers).
-	return make_uniq<TransactionStatement>(make_uniq<TransactionInfo>(TransactionType::COMMIT));
+	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::COMMIT));
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer,
                                                                              const bool &has_result,
                                                                              const bool &has_result_1) {
 	// has_result_1 is the optional AND [NO] CHAIN clause: parse-only no-op.
-	return make_uniq<TransactionStatement>(make_uniq<TransactionInfo>(TransactionType::ROLLBACK));
+	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::ROLLBACK));
 }
 } // namespace duckdb

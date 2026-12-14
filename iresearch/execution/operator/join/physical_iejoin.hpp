@@ -21,15 +21,15 @@ public:
 
 public:
 	PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-	               PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type, idx_t estimated_cardinality,
-	               unique_ptr<JoinFilterPushdownInfo> pushdown_info);
+	               PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type, idx_t estimated_cardinality,
+	               std::unique_ptr<JoinFilterPushdownInfo> pushdown_info);
 	PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-	               PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type,
+	               PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type,
 	               idx_t estimated_cardinality);
 
-	vector<LogicalType> join_key_types;
-	vector<BoundOrderByNode> lhs_orders;
-	vector<BoundOrderByNode> rhs_orders;
+	std::vector<LogicalType> join_key_types;
+	std::vector<BoundOrderByNode> lhs_orders;
+	std::vector<BoundOrderByNode> rhs_orders;
 
 public:
 	// CachingOperator Interface
@@ -38,9 +38,9 @@ public:
 
 public:
 	// Source interface
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
@@ -58,8 +58,8 @@ public:
 
 public:
 	// Sink Interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,

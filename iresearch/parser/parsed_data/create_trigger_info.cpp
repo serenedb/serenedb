@@ -1,6 +1,9 @@
 #include "iresearch/parser/parsed_data/create_trigger_info.hpp"
-#include "iresearch/common/enum_util.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <magic_enum/magic_enum.hpp>
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -9,11 +12,11 @@ CreateTriggerInfo::CreateTriggerInfo()
       event_type(TriggerEventType::INSERT_EVENT), for_each(TriggerForEach::STATEMENT) {
 }
 
-unique_ptr<CreateInfo> CreateTriggerInfo::Copy() const {
-	auto result = make_uniq<CreateTriggerInfo>();
+std::unique_ptr<CreateInfo> CreateTriggerInfo::Copy() const {
+	auto result = std::make_unique<CreateTriggerInfo>();
 	CopyProperties(*result);
 	result->SetTriggerName(GetTriggerName());
-	result->base_table = unique_ptr_cast<TableRef, BaseTableRef>(base_table->Copy());
+	result->base_table = irs::utils::downCast<BaseTableRef>(base_table->Copy());
 	result->timing = timing;
 	result->event_type = event_type;
 	result->columns = columns;
@@ -25,48 +28,26 @@ unique_ptr<CreateInfo> CreateTriggerInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateTriggerInfo::ToString() const {
-	duckdb::stringstream ss;
-	ss << "CREATE";
-	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		ss << " OR REPLACE";
+std::string CreateTriggerInfo::ToString() const {
+	auto &schema = GetQualifiedName().Schema();
+	const bool qualified = !IsInvalidSchema(schema);
+	const bool of_columns = event_type == TriggerEventType::UPDATE_EVENT && !columns.empty();
+	const bool new_table = !referencing_new_table.empty();
+	const bool old_table = !referencing_old_table.empty();
+	std::string column_list;
+	if (of_columns) {
+		column_list = absl::StrJoin(columns, ", ", SQLIdentifierFormatter());
 	}
-	ss << " TRIGGER ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		ss << "IF NOT EXISTS ";
-	}
-	if (!IsInvalidSchema(GetQualifiedName().Schema())) {
-		ss << SQLIdentifier(GetQualifiedName().Schema()) << ".";
-	}
-	ss << SQLIdentifier(GetTriggerName());
-	ss << " ";
-	ss << EnumUtil::ToString(timing);
-	ss << " ";
-	ss << EnumUtil::ToString(event_type);
-	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		ss << " OF ";
-		for (idx_t i = 0; i < columns.size(); i++) {
-			if (i > 0) {
-				ss << ", ";
-			}
-			ss << SQLIdentifier(columns[i]);
-		}
-	}
-	ss << " ON ";
-	ss << base_table->ToString();
-	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		ss << " REFERENCING";
-		if (!referencing_new_table.empty()) {
-			ss << " NEW TABLE AS " << SQLIdentifier(referencing_new_table);
-		}
-		if (!referencing_old_table.empty()) {
-			ss << " OLD TABLE AS " << SQLIdentifier(referencing_old_table);
-		}
-	}
-	ss << " FOR EACH " << EnumUtil::ToString(for_each);
-	ss << " " << trigger_action->ToString();
-	ss << ";";
-	return ss.str();
+	return absl::StrCat(
+	    "CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "", " TRIGGER ",
+	    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	    qualified ? SQLIdentifier::ToString(schema) : std::string(), qualified ? "." : "",
+	    SQLIdentifier::ToString(GetTriggerName()), " ", magic_enum::enum_name(timing), " ",
+	    magic_enum::enum_name(event_type), of_columns ? " OF " : "", column_list, " ON ", base_table->ToString(),
+	    new_table || old_table ? " REFERENCING" : "", new_table ? " NEW TABLE AS " : "",
+	    new_table ? SQLIdentifier::ToString(referencing_new_table) : std::string(), old_table ? " OLD TABLE AS " : "",
+	    old_table ? SQLIdentifier::ToString(referencing_old_table) : std::string(), " FOR EACH ",
+	    magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
 }
 
 } // namespace duckdb

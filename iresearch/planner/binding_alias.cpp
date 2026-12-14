@@ -4,11 +4,14 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //! Build a QualifiedName holding [schema path..., alias], skipping empty schema components
-static QualifiedName MakeSchemaAlias(const vector<Identifier> &schema_path, Identifier alias) {
-	vector<Identifier> path;
+static QualifiedName MakeSchemaAlias(const std::vector<Identifier> &schema_path, Identifier alias) {
+	std::vector<Identifier> path;
 	for (auto &schema : schema_path) {
 		// an empty identifier means the schema is absent
 		if (!schema.empty()) {
@@ -32,7 +35,7 @@ BindingAlias::BindingAlias(Identifier catalog_p, Identifier schema_p, Identifier
     : catalog(std::move(catalog_p)), qualified_name(MakeSchemaAlias({std::move(schema_p)}, std::move(alias_p))) {
 }
 
-BindingAlias::BindingAlias(Identifier catalog_p, const vector<Identifier> &schema_path_p, Identifier alias_p)
+BindingAlias::BindingAlias(Identifier catalog_p, const std::vector<Identifier> &schema_path_p, Identifier alias_p)
     : catalog(std::move(catalog_p)), qualified_name(MakeSchemaAlias(schema_path_p, std::move(alias_p))) {
 }
 
@@ -51,29 +54,22 @@ const Identifier &BindingAlias::GetAlias() const {
 	return qualified_name.Name();
 }
 
-vector<Identifier> BindingAlias::GetSchemaPath() const {
+std::vector<Identifier> BindingAlias::GetSchemaPath() const {
 	auto &path = qualified_name.Path();
 	// the path is [schema path..., alias] - everything but the trailing alias is the schema path
-	vector<Identifier> result;
-	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		result.push_back(path[i]);
+	if (path.empty()) {
+		return {};
 	}
-	return result;
+	return std::vector<Identifier>(path.begin(), path.end() - 1);
 }
 
-string BindingAlias::ToString() const {
+std::string BindingAlias::ToString() const {
+	auto path = absl::StrJoin(qualified_name.Path(), ".", SQLIdentifierFormatter());
+	if (catalog.empty()) {
+		return path;
+	}
 	// the catalog is stored separately from the [schema path..., alias] path
-	string result;
-	if (!catalog.empty()) {
-		result += SQLIdentifier(catalog);
-	}
-	for (auto &component : qualified_name.Path()) {
-		if (!result.empty()) {
-			result += ".";
-		}
-		result += SQLIdentifier(component);
-	}
-	return result;
+	return absl::StrCat(SQLIdentifier::ToString(catalog), path.empty() ? "" : ".", path);
 }
 
 bool BindingAlias::Matches(const BindingAlias &other) const {

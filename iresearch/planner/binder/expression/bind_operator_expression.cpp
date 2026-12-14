@@ -13,16 +13,18 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/function/function_binder.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, vector<unique_ptr<Expression>> &children) {
+LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	// NOT expression, cast child to BOOLEAN
 	D_ASSERT(children.size() == 1);
 	children[0] = BoundCastExpression::AddCastToType(binder, std::move(children[0]), LogicalType::BOOLEAN);
 	return LogicalType(LogicalTypeId::BOOLEAN);
 }
 
-LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, vector<unique_ptr<Expression>> &children) {
+LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	if (children.empty()) {
 		throw InternalException("IN requires at least a single child node");
 	}
@@ -62,7 +64,7 @@ LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, vector
 	return max_type;
 }
 
-LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, vector<unique_ptr<Expression>> &children) {
+LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	switch (op.GetExpressionType()) {
 	case ExpressionType::OPERATOR_IS_NULL:
 	case ExpressionType::OPERATOR_IS_NOT_NULL:
@@ -102,10 +104,10 @@ BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 //! backing name (say, a user macro called struct_extract) cannot be handed already-bound children, so
 //! it is reported rather than invoked.
 BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, const Identifier &function_name,
-                                                    vector<unique_ptr<Expression>> children) {
+                                                    std::vector<std::unique_ptr<Expression>> children) {
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
 	    binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 	}
 	auto &func = *GetCatalogEntry(AclMode::NoRights,
 	                              EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function_name),
@@ -136,7 +138,7 @@ BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, cons
 //! BindGroupingFunction, which is what registers the grouping set on that scope's select node. The
 //! correlated-column registration DispatchToScope would have done is therefore repeated here.
 BindResult ExpressionBinder::BindGroupingInEnclosingScope(OperatorExpression &op,
-                                                          vector<reference<ParsedExpression>> &children, idx_t owner,
+                                                          std::vector<std::reference_wrapper<ParsedExpression>> &children, idx_t owner,
                                                           idx_t depth) {
 	ErrorData bind_error;
 	for (optional_idx scope = owner; scope.IsValid(); scope = ResolveOuterGroup(children, scope.GetIndex() + 1)) {
@@ -162,7 +164,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		// GROUPING reports on the groups of a query, so it belongs to the innermost level that groups
 		// by all of its arguments
 		if (!binder.GetEnclosingScopes().empty()) {
-			vector<reference<ParsedExpression>> children;
+			std::vector<std::reference_wrapper<ParsedExpression>> children;
 			for (auto &child : op.GetChildrenMutable()) {
 				children.push_back(*child);
 			}
@@ -177,7 +179,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	// Bind the children of the operator expression. We already create bound expressions.
 	// Only those children that trigger an error are not yet bound.
 	ErrorData error;
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	if (operator_type == ExpressionType::OPERATOR_TRY) {
 		D_ASSERT(op.GetChildrenMutable().size() == 1);
 		inside_try = true;
@@ -202,7 +204,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	}
 
 	// some operators are really scalar functions over the same children
-	string function_name;
+	std::string function_name;
 	switch (op.GetExpressionType()) {
 	case ExpressionType::OPERATOR_UNPACK:
 		return BindResult("UNPACK not allowed here, should have been resolved earlier");
@@ -252,9 +254,9 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		    extract_expr_type.id() != LogicalTypeId::MAP && extract_expr_type.id() != LogicalTypeId::SQLNULL &&
 		    !extract_expr_type.IsJSONType() && extract_expr_type.id() != LogicalTypeId::VARIANT &&
 		    extract_expr_type.id() != LogicalTypeId::GEOMETRY) {
-			return BindResult(StringUtil::Format("Cannot extract field %s from expression \"%s\" because it is not a "
-			                                     "struct, union, map, json or geometry",
-			                                     name_exp.ToString(), extract_exp.ToString()));
+			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
+			                               extract_exp.ToString(),
+			                               "\" because it is not a struct, union, map, json or geometry"));
 		}
 		if (extract_expr_type.id() == LogicalTypeId::UNION) {
 			function_name = "union_extract";
@@ -266,7 +268,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = i_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(StringUtil::Format("%s", const_exp.GetValue().ToString()));
+					const_exp.SetValue(const_exp.GetValue().ToString());
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}
@@ -276,7 +278,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = name_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(StringUtil::Format("$.\"%s\"", const_exp.GetValue().ToString()));
+					const_exp.SetValue(absl::StrCat("$.\"", const_exp.GetValue().ToString(), "\""));
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}
@@ -312,7 +314,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	if ((operator_type == ExpressionType::COMPARE_IN || operator_type == ExpressionType::COMPARE_NOT_IN) &&
 	    children.size() == 1) {
 		return BindResult(
-		    make_uniq<BoundConstantExpression>(Value::BOOLEAN(operator_type == ExpressionType::COMPARE_NOT_IN)));
+		    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(operator_type == ExpressionType::COMPARE_NOT_IN)));
 	}
 
 	// now resolve the types
@@ -326,7 +328,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		}
 	}
 
-	auto result = make_uniq<BoundOperatorExpression>(op.GetExpressionType(), result_type);
+	auto result = std::make_unique<BoundOperatorExpression>(op.GetExpressionType(), result_type);
 	for (auto &child : children) {
 		result->GetChildrenMutable().push_back(std::move(child));
 	}

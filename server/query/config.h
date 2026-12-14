@@ -137,20 +137,6 @@ namespace magic_enum {
 
 template<>
 [[maybe_unused]] constexpr customize::customize_t
-customize::enum_name<sdb::IsolationLevel>(sdb::IsolationLevel value) noexcept {
-  switch (value) {
-    case sdb::IsolationLevel::READ_COMMITTED:
-      return "read committed";
-    case sdb::IsolationLevel::REPEATABLE_READ:
-      return "repeatable read";
-    default:
-      break;
-  }
-  return default_tag;
-}
-
-template<>
-[[maybe_unused]] constexpr customize::customize_t
 customize::enum_name<sdb::ByteaOutput>(sdb::ByteaOutput value) noexcept {
   switch (value) {
     case sdb::ByteaOutput::Hex:

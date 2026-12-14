@@ -16,8 +16,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 
@@ -30,12 +29,12 @@ class ClientContext;
 class ParquetReader;
 class ThriftFileTransport;
 
-static vector<VariantPathComponent> GetVariantExtractPath(const ColumnIndex &index) {
-	vector<VariantPathComponent> result;
+static std::vector<VariantPathComponent> GetVariantExtractPath(const ColumnIndex &index) {
+	std::vector<VariantPathComponent> result;
 	if (!index.IsPushdownExtract()) {
 		return result;
 	}
-	reference<const ColumnIndex> current(index.GetChildIndex(0));
+	std::reference_wrapper<const ColumnIndex> current(index.GetChildIndex(0));
 	while (true) {
 		if (current.get().HasPrimaryIndex()) {
 			throw InternalException("VARIANT pushdown extract expected a field name path");
@@ -54,7 +53,7 @@ static vector<VariantPathComponent> GetVariantExtractPath(const ColumnIndex &ind
 //===--------------------------------------------------------------------===//
 VariantColumnReader::VariantColumnReader(ClientContext &context, const ParquetReader &reader,
                                          const ParquetColumnSchema &schema,
-                                         vector<unique_ptr<ColumnReader>> child_readers_p,
+                                         std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
                                          const struct ColumnIndex &index)
     : ColumnReader(reader, schema), context(context), index(index), extract_path(GetVariantExtractPath(index)),
       child_readers(std::move(child_readers_p)) {
@@ -79,7 +78,7 @@ VariantColumnReader::VariantColumnReader(ClientContext &context, const ParquetRe
 
 VariantColumnReader::VariantColumnReader(ClientContext &context, const ParquetReader &reader,
                                          const ParquetColumnSchema &schema,
-                                         vector<unique_ptr<ColumnReader>> child_readers_p)
+                                         std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
     : VariantColumnReader(context, reader, schema, std::move(child_readers_p), {}) {
 }
 
@@ -93,7 +92,7 @@ void VariantColumnReader::InitializeRead(idx_t row_group_idx_p, idx_t row_group_
 	}
 }
 
-unique_ptr<BaseStatistics> VariantColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
+std::unique_ptr<BaseStatistics> VariantColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
 	auto result = ColumnReader::Stats(row_group_idx_p, columns);
 	if (result && index.IsPushdownExtract()) {
 		auto storage_index = StorageIndex::FromColumnIndex(index);
@@ -111,7 +110,7 @@ static LogicalType GetIntermediateGroupType(optional_ptr<ColumnReader> typed_val
 	return LogicalType::STRUCT(std::move(children));
 }
 
-void VariantColumnReader::PrepareChunk(DataChunk &chunk, idx_t &capacity, const vector<LogicalType> &types,
+void VariantColumnReader::PrepareChunk(DataChunk &chunk, idx_t &capacity, const std::vector<LogicalType> &types,
                                        idx_t count) {
 	bool needs_init = chunk.ColumnCount() != types.size() || count > capacity;
 	for (idx_t i = 0; !needs_init && i < types.size(); i++) {

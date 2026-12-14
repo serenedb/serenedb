@@ -5,16 +5,17 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/function_serialization.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-vector<LogicalType> LogicalCopyToFile::GetTypesWithoutPartitions(const vector<LogicalType> &col_types,
-                                                                 const vector<idx_t> &part_cols, bool write_part_cols) {
+std::vector<LogicalType> LogicalCopyToFile::GetTypesWithoutPartitions(const std::vector<LogicalType> &col_types,
+                                                                 const std::vector<idx_t> &part_cols, bool write_part_cols) {
 	if (write_part_cols || part_cols.empty()) {
 		return col_types;
 	}
-	vector<LogicalType> types;
-	set<idx_t> part_col_set(part_cols.begin(), part_cols.end());
+	std::vector<LogicalType> types;
+	std::set<idx_t> part_col_set(part_cols.begin(), part_cols.end());
 	for (idx_t col_idx = 0; col_idx < col_types.size(); col_idx++) {
 		if (part_col_set.find(col_idx) == part_col_set.end()) {
 			types.push_back(col_types[col_idx]);
@@ -23,14 +24,14 @@ vector<LogicalType> LogicalCopyToFile::GetTypesWithoutPartitions(const vector<Lo
 	return types;
 }
 
-vector<Identifier> LogicalCopyToFile::GetNamesWithoutPartitions(const vector<Identifier> &col_names,
-                                                                const vector<column_t> &part_cols,
+std::vector<Identifier> LogicalCopyToFile::GetNamesWithoutPartitions(const std::vector<Identifier> &col_names,
+                                                                const std::vector<column_t> &part_cols,
                                                                 bool write_part_cols) {
 	if (write_part_cols || part_cols.empty()) {
 		return col_names;
 	}
-	vector<Identifier> names;
-	set<idx_t> part_col_set(part_cols.begin(), part_cols.end());
+	std::vector<Identifier> names;
+	std::set<idx_t> part_col_set(part_cols.begin(), part_cols.end());
 	for (idx_t col_idx = 0; col_idx < col_names.size(); col_idx++) {
 		if (part_col_set.find(col_idx) == part_col_set.end()) {
 			names.push_back(col_names[col_idx]);
@@ -76,27 +77,27 @@ void LogicalCopyToFile::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault(223, "batches_per_file", batches_per_file, optional_idx());
 	serializer.WritePropertyWithDefault(224, "order_columns", order_columns);
 	serializer.WritePropertyWithDefault(225, "table_index", table_index, TableIndex(0));
-	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(226, "partition_path_expression",
+	serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(226, "partition_path_expression",
 	                                                            partition_path_expression);
 	serializer.WritePropertyWithDefault(16611, "query_names", query_names);
 }
 
-unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deserializer) {
-	auto file_path = deserializer.ReadProperty<string>(200, "file_path");
+std::unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deserializer) {
+	auto file_path = deserializer.ReadProperty<std::string>(200, "file_path");
 	auto use_tmp_file = deserializer.ReadProperty<bool>(201, "use_tmp_file");
 	auto filename_pattern = deserializer.ReadProperty<FilenamePattern>(202, "filename_pattern");
 	auto overwrite_mode = deserializer.ReadProperty<CopyOverwriteMode>(203, "overwrite_mode");
 	auto per_thread_output = deserializer.ReadProperty<bool>(204, "per_thread_output");
 	auto partition_output = deserializer.ReadProperty<bool>(205, "partition_output");
-	auto partition_columns = deserializer.ReadProperty<vector<idx_t>>(206, "partition_columns");
-	auto names = deserializer.ReadProperty<vector<Identifier>>(207, "names");
-	auto expected_types = deserializer.ReadProperty<vector<LogicalType>>(208, "expected_types");
+	auto partition_columns = deserializer.ReadProperty<std::vector<idx_t>>(206, "partition_columns");
+	auto names = deserializer.ReadProperty<std::vector<Identifier>>(207, "names");
+	auto expected_types = deserializer.ReadProperty<std::vector<LogicalType>>(208, "expected_types");
 	auto copy_info =
-	    unique_ptr_cast<ParseInfo, CopyInfo>(deserializer.ReadProperty<unique_ptr<ParseInfo>>(209, "copy_info"));
+	    irs::utils::downCast<CopyInfo>(deserializer.ReadProperty<std::unique_ptr<ParseInfo>>(209, "copy_info"));
 
 	// Deserialize function
 	auto &context = deserializer.Get<ClientContext &>();
-	auto name = deserializer.ReadProperty<string>(210, "function_name");
+	auto name = deserializer.ReadProperty<std::string>(210, "function_name");
 
 	auto &func_catalog_entry = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, Identifier(name));
 	if (func_catalog_entry.type != CatalogType::COPY_FUNCTION_ENTRY) {
@@ -105,7 +106,7 @@ unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deseria
 	auto &function_entry = func_catalog_entry.Cast<CopyFunctionCatalogEntry>();
 	auto function = function_entry.function;
 	// Deserialize function data
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 	auto has_serialize = deserializer.ReadProperty<bool>(211, "function_has_serialize");
 	if (has_serialize) {
 		// Just deserialize the bind data
@@ -116,7 +117,7 @@ unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deseria
 	auto default_extension = function.extension;
 
 	auto file_extension =
-	    deserializer.ReadPropertyWithExplicitDefault<string>(213, "file_extension", std::move(default_extension));
+	    deserializer.ReadPropertyWithExplicitDefault<std::string>(213, "file_extension", std::move(default_extension));
 
 	auto rotate = deserializer.ReadPropertyWithExplicitDefault(214, "rotate", false);
 	auto return_type =
@@ -130,12 +131,12 @@ unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deseria
 	auto batch_size = deserializer.ReadPropertyWithExplicitDefault(221, "batch_size", optional_idx());
 	auto batch_size_bytes = deserializer.ReadPropertyWithExplicitDefault(222, "batch_size_bytes", optional_idx());
 	auto batches_per_file = deserializer.ReadPropertyWithExplicitDefault(223, "batches_per_file", optional_idx());
-	auto order_columns = deserializer.ReadPropertyWithExplicitDefault(224, "order_columns", vector<BoundOrderByNode>());
+	auto order_columns = deserializer.ReadPropertyWithExplicitDefault(224, "order_columns", std::vector<BoundOrderByNode>());
 	auto table_index = deserializer.ReadPropertyWithExplicitDefault(225, "table_index", TableIndex(0));
-	unique_ptr<Expression> partition_path_expression;
-	deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(226, "partition_path_expression",
+	std::unique_ptr<Expression> partition_path_expression;
+	deserializer.ReadPropertyWithDefault<std::unique_ptr<Expression>>(226, "partition_path_expression",
 	                                                             partition_path_expression);
-	auto query_names = deserializer.ReadPropertyWithDefault<vector<Identifier>>(16611, "query_names");
+	auto query_names = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(16611, "query_names");
 
 	if (!has_serialize) {
 		// If not serialized, re-bind with the copy info
@@ -151,7 +152,7 @@ unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deseria
 		bind_data = function.copy_to_bind(context, function_bind_input, names_to_write, types_to_write);
 	}
 
-	auto result = make_uniq<LogicalCopyToFile>(function, std::move(bind_data), std::move(copy_info), table_index);
+	auto result = std::make_unique<LogicalCopyToFile>(function, std::move(bind_data), std::move(copy_info), table_index);
 	result->file_path = file_path;
 	result->use_tmp_file = use_tmp_file;
 	result->filename_pattern = filename_pattern;
@@ -179,16 +180,16 @@ unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &deseria
 	return std::move(result);
 }
 
-vector<ColumnBinding> LogicalCopyToFile::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalCopyToFile::GetColumnBindings() {
 	idx_t return_column_count = GetCopyFunctionReturnLogicalTypes(return_type).size();
-	vector<ColumnBinding> result;
+	std::vector<ColumnBinding> result;
 	for (auto return_col_idx : ProjectionIndex::GetIndexes(return_column_count)) {
 		result.emplace_back(table_index, return_col_idx);
 	}
 	return result;
 }
 
-vector<TableIndex> LogicalCopyToFile::GetTableIndex() const {
+std::vector<TableIndex> LogicalCopyToFile::GetTableIndex() const {
 	return {table_index};
 }
 

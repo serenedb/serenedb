@@ -46,7 +46,7 @@
 namespace sdb::pg {
 namespace {
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view) {
   if (auto columns = view.GetColumnInfo()) {
     return columns;
@@ -60,13 +60,13 @@ duckdb::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
 
 }  // namespace
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view) {
   auto columns = BoundColumns(context, view);
   if (!columns || view.aliases.empty()) {
     return columns;
   }
-  auto aliased = duckdb::make_shared_ptr<duckdb::ViewColumnInfo>(*columns);
+  auto aliased = std::make_shared<duckdb::ViewColumnInfo>(*columns);
   for (size_t i = 0; i < aliased->names.size() && i < view.aliases.size();
        ++i) {
     aliased->names[i] = view.aliases[i];
@@ -192,8 +192,8 @@ std::string IndexExpressionName(const duckdb::ParsedExpression& expression) {
 duckdb::LogicalType IndexExpressionType(
   duckdb::ClientContext& context, duckdb::CatalogEntry& relation,
   const duckdb::ParsedExpression& expression) {
-  duckdb::vector<duckdb::Identifier> names;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
+  std::vector<duckdb::LogicalType> types;
   if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
     const auto columns =
       BoundColumns(context, relation.Cast<duckdb::ViewCatalogEntry>());

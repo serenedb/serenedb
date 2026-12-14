@@ -1,0 +1,170 @@
+statement ok
+CREATE TABLE try_cast_failures AS
+SELECT i, (i * 100 - 300)::BIGINT AS b, (i * 100 - 300) * 1.5::DOUBLE AS f, ((i * 100 - 300) / 8.0)::NUMERIC(9,4) AS n,
+       (i * 100 - 300)::VARCHAR AS s
+FROM generate_series(0, 7) g(i);
+
+statement ok
+INSERT INTO try_cast_failures VALUES (8, NULL, NULL, NULL, NULL), (9, 5000000000, 'NaN', 99999.9999, 'x');
+
+query
+SELECT i, b, TRY_CAST(b AS TINYINT) AS t, TRY_CAST(b AS UTINYINT) AS ut, TRY_CAST(b AS INTEGER) AS n,
+       TRY_CAST(b AS UINTEGER) AS un
+FROM try_cast_failures ORDER BY i;
+----
+i	b	t	ut	n	un
+0	-300	NULL	NULL	-300	NULL
+1	-200	NULL	NULL	-200	NULL
+2	-100	-100	NULL	-100	NULL
+3	0	0	0	0	0
+4	100	100	100	100	100
+5	200	NULL	200	200	200
+6	300	NULL	NULL	300	300
+7	400	NULL	NULL	400	400
+8	NULL	NULL	NULL	NULL	NULL
+9	5000000000	NULL	NULL	NULL	NULL
+
+query
+SELECT i, TRY_CAST(f AS TINYINT) AS t, TRY_CAST(f AS USMALLINT) AS us, TRY_CAST(f AS BIGINT) AS b
+FROM try_cast_failures ORDER BY i;
+----
+i	t	us	b
+0	NULL	NULL	-450
+1	NULL	NULL	-300
+2	NULL	NULL	-150
+3	0	0	0
+4	NULL	150	150
+5	NULL	300	300
+6	NULL	450	450
+7	NULL	600	600
+8	NULL	NULL	NULL
+9	NULL	NULL	NULL
+
+query
+SELECT i, n, TRY_CAST(n AS NUMERIC(4,2)) AS down, TRY_CAST(n AS NUMERIC(9,7)) AS up, TRY_CAST(n AS NUMERIC(3,0)) AS whole,
+       TRY_CAST(n AS NUMERIC(18,15)) AS up_wide
+FROM try_cast_failures ORDER BY i;
+----
+i	n	down	up	whole	up_wide
+0	-37.5000	-37.50	-37.5000000	-38	-37.500000000000000
+1	-25.0000	-25.00	-25.0000000	-25	-25.000000000000000
+2	-12.5000	-12.50	-12.5000000	-13	-12.500000000000000
+3	0.0000	0.00	0.0000000	0	0.000000000000000
+4	12.5000	12.50	12.5000000	13	12.500000000000000
+5	25.0000	25.00	25.0000000	25	25.000000000000000
+6	37.5000	37.50	37.5000000	38	37.500000000000000
+7	50.0000	50.00	50.0000000	50	50.000000000000000
+8	NULL	NULL	NULL	NULL	NULL
+9	99999.9999	NULL	NULL	NULL	NULL
+
+query
+SELECT i, TRY_CAST(n AS NUMERIC(2,1)) AS narrow, TRY_CAST(n AS NUMERIC(9,8)) AS up,
+       TRY_CAST(TRY_CAST(n AS NUMERIC(4,2)) AS NUMERIC(2,1)) AS narrow_same_storage
+FROM try_cast_failures ORDER BY i;
+----
+i	narrow	up	narrow_same_storage
+0	NULL	NULL	NULL
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL
+3	0.0	0.00000000	0.0
+4	NULL	NULL	NULL
+5	NULL	NULL	NULL
+6	NULL	NULL	NULL
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+9	NULL	NULL	NULL
+
+query
+SELECT i, s, TRY_CAST(s AS TINYINT) AS t, TRY_CAST(s AS UINTEGER) AS un FROM try_cast_failures ORDER BY i;
+----
+i	s	t	un
+0	-300	NULL	NULL
+1	-200	NULL	NULL
+2	-100	-100	NULL
+3	0	0	0
+4	100	100	100
+5	200	NULL	200
+6	300	NULL	300
+7	400	NULL	400
+8	NULL	NULL	NULL
+9	x	NULL	NULL
+
+statement error
+SELECT b::TINYINT FROM try_cast_failures;
+----
+db error: ERROR: Type INT64 with value -300 can't be cast because the value is out of range for the destination type INT8 when casting from source column b
+
+
+statement error
+SELECT count(b::UTINYINT) FROM try_cast_failures;
+----
+db error: ERROR: Type INT64 with value -300 can't be cast because the value is out of range for the destination type UINT8 when casting from source column b
+
+
+query
+SELECT '127'::BIGNUM::TINYINT AS t_max, '-128'::BIGNUM::TINYINT AS t_min, '32767'::BIGNUM::SMALLINT AS s_max,
+       '-32768'::BIGNUM::SMALLINT AS s_min, '2147483647'::BIGNUM::INTEGER AS i_max, '-2147483648'::BIGNUM::INTEGER AS i_min,
+       '9223372036854775807'::BIGNUM::BIGINT AS b_max, '-9223372036854775808'::BIGNUM::BIGINT AS b_min;
+----
+t_max	t_min	s_max	s_min	i_max	i_min	b_max	b_min
+127	-128	32767	-32768	2147483647	-2147483648	9223372036854775807	-9223372036854775808
+
+query
+SELECT '255'::BIGNUM::UTINYINT AS ut, '65535'::BIGNUM::USMALLINT AS us, '4294967295'::BIGNUM::UINTEGER AS ui,
+       '18446744073709551615'::BIGNUM::UBIGINT AS ub;
+----
+ut	us	ui	ub
+255	65535	4294967295	18446744073709551615
+
+query
+SELECT sum(b::BIGNUM::BIGINT) AS total, count(b::BIGNUM::BIGINT) AS present FROM try_cast_failures;
+----
+total	present
+5000000400	9
+
+statement error
+SELECT '128'::BIGNUM::TINYINT;
+----
+db error: ERROR: Positive bignum too large for type
+
+
+statement error
+SELECT '-129'::BIGNUM::TINYINT;
+----
+db error: ERROR: Negative bignum too small for type
+
+
+statement error
+SELECT '32768'::BIGNUM::SMALLINT;
+----
+db error: ERROR: Positive bignum too large for type
+
+
+statement error
+SELECT '-2147483649'::BIGNUM::INTEGER;
+----
+db error: ERROR: Negative bignum too small for type
+
+
+statement error
+SELECT '9223372036854775808'::BIGNUM::BIGINT;
+----
+db error: ERROR: Positive bignum too large for type
+
+
+statement error
+SELECT '256'::BIGNUM::UTINYINT;
+----
+db error: ERROR: Positive bignum too large for type
+
+
+statement error
+SELECT '18446744073709551616'::BIGNUM::UBIGINT;
+----
+db error: ERROR: Positive bignum too large for type
+
+
+statement error
+SELECT max(b::BIGNUM::SMALLINT) FROM try_cast_failures;
+----
+db error: ERROR: Positive bignum too large for type

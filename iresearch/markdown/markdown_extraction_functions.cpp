@@ -101,12 +101,12 @@ struct TableCell {
 };
 
 static void TableRowExtractionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<markdown_utils::MarkdownTable> tables;
+	std::vector<markdown_utils::MarkdownTable> tables;
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
 	    [&](std::string_view markdown, idx_t) {
 		    tables = markdown_utils::ExtractTables(markdown);
-		    vector<TableCell> cells;
+		    std::vector<TableCell> cells;
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    const auto &table = tables[table_idx];
 			    for (idx_t col_idx = 0; col_idx < table.headers.size(); col_idx++) {
@@ -172,7 +172,7 @@ static void SectionExtractionFunctionWithLevels(DataChunk &args, ExpressionState
 	args.data[2].ToUnifiedFormat(max_levels);
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
-	    [&](std::string_view markdown, idx_t row) -> std::optional<vector<markdown_utils::MarkdownSection>> {
+	    [&](std::string_view markdown, idx_t row) -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
 		    const auto min_idx = min_levels.sel->get_index(row);
 		    const auto max_idx = max_levels.sel->get_index(row);
 		    if (!min_levels.validity.RowIsValid(min_idx) || !max_levels.validity.RowIsValid(max_idx)) {
@@ -193,16 +193,16 @@ static void SectionExtractionFunctionWithContentMode(DataChunk &args, Expression
 	args.data[3].ToUnifiedFormat(content_modes);
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
-	    [&](std::string_view markdown, idx_t row) -> std::optional<vector<markdown_utils::MarkdownSection>> {
+	    [&](std::string_view markdown, idx_t row) -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
 		    const auto min_idx = min_levels.sel->get_index(row);
 		    const auto max_idx = max_levels.sel->get_index(row);
 		    if (!min_levels.validity.RowIsValid(min_idx) || !max_levels.validity.RowIsValid(max_idx)) {
 			    return std::nullopt;
 		    }
-		    std::string content_mode = "minimal";
+		    std::string_view content_mode = "minimal";
 		    const auto mode_idx = content_modes.sel->get_index(row);
 		    if (content_modes.validity.RowIsValid(mode_idx)) {
-			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].GetString();
+			    content_mode = UnifiedVectorFormat::GetData<string_t>(content_modes)[mode_idx].AsView();
 		    }
 		    return markdown_utils::ExtractSections(markdown, UnifiedVectorFormat::GetData<int32_t>(min_levels)[min_idx],
 		                                           UnifiedVectorFormat::GetData<int32_t>(max_levels)[max_idx], true,
@@ -216,12 +216,12 @@ static void SectionExtractionFunctionWithContentMode(DataChunk &args, Expression
 //===--------------------------------------------------------------------===//
 
 static void TableJSONExtractionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<markdown_utils::MarkdownTable> tables;
+	std::vector<markdown_utils::MarkdownTable> tables;
 	markdown_writer::ExecuteListExtraction(
 	    args, result,
 	    [&](std::string_view markdown, idx_t) {
 		    tables = markdown_utils::ExtractTables(markdown);
-		    vector<idx_t> indexes(tables.size());
+		    std::vector<idx_t> indexes(tables.size());
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    indexes[table_idx] = table_idx;
 		    }

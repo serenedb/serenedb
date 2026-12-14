@@ -30,7 +30,7 @@ struct QuantileCursor {
 		// the quantile parameter is folded into the bind data by the bind, but stays part of the expression tree -
 		// only the leading input column is paged in
 		D_ASSERT(!partition.column_ids.empty());
-		vector<column_t> input_ids {partition.column_ids[0]};
+		std::vector<column_t> input_ids {partition.column_ids[0]};
 		inputs.InitializeScan(scan, input_ids);
 		inputs.InitializeScanChunk(scan, page);
 
@@ -226,24 +226,23 @@ struct QuantileInterpolator {
 template <>
 struct QuantileInterpolator<true> {
 	static inline idx_t Index(const QuantileValue &q, const idx_t n) {
-		idx_t floored;
-		switch (q.val.type().id()) {
-		case LogicalTypeId::DECIMAL: {
-			//	Integer arithmetic for accuracy
-			const auto integral = q.integral;
-			const auto scaling = q.scaling;
-			const auto scaled_q =
-			    DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(Hugeint::Convert(n), integral);
-			const auto scaled_n =
-			    DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(Hugeint::Convert(n), scaling);
-			floored = Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) / scaling);
-			break;
-		}
-		default:
-			const auto scaled_q = double(n) * q.dbl;
-			floored = LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
-			break;
-		}
+		const auto floored = [&]() -> idx_t {
+			switch (q.val.type().id()) {
+			case LogicalTypeId::DECIMAL: {
+				//	Integer arithmetic for accuracy
+				const auto integral = q.integral;
+				const auto scaling = q.scaling;
+				const auto scaled_q = DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(
+				    Hugeint::Convert(n), integral);
+				const auto scaled_n = DecimalMultiplyOverflowCheck::Operation<hugeint_t, hugeint_t, hugeint_t>(
+				    Hugeint::Convert(n), scaling);
+				return Cast::Operation<hugeint_t, idx_t>((scaled_n - scaled_q) / scaling);
+			}
+			default:
+				const auto scaled_q = double(n) * q.dbl;
+				return LossyNumericCast<idx_t>(floor(double(n) - scaled_q));
+			}
+		}();
 
 		return MaxValue<idx_t>(1, n - floored) - 1;
 	}
@@ -308,7 +307,7 @@ struct QuantileIncluded {
 };
 
 struct QuantileSortTree {
-	unique_ptr<WindowIndexTree> index_tree;
+	std::unique_ptr<WindowIndexTree> index_tree;
 
 	QuantileSortTree(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition) {
 		// TODO: Two pass parallel sorting using Build
@@ -318,20 +317,20 @@ struct QuantileSortTree {
 		DataChunk sort;
 		// only the leading input column is sorted on - see QuantileCursor
 		D_ASSERT(!partition.column_ids.empty());
-		vector<column_t> input_ids {partition.column_ids[0]};
+		std::vector<column_t> input_ids {partition.column_ids[0]};
 		inputs.InitializeScan(scan, input_ids);
 		inputs.InitializeScanChunk(scan, sort);
 
 		// Sort on the single argument
 		auto &bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
-		auto order_expr = make_uniq<BoundConstantExpression>(Value(sort.GetTypes()[0]));
+		auto order_expr = std::make_unique<BoundConstantExpression>(Value(sort.GetTypes()[0]));
 		auto order_type = bind_data.desc ? OrderType::DESCENDING : OrderType::ASCENDING;
 		BoundOrderModifier order_bys;
 		order_bys.orders.emplace_back(BoundOrderByNode(order_type, OrderByNullType::NULLS_LAST, std::move(order_expr)));
-		vector<column_t> sort_idx(1, 0);
+		std::vector<column_t> sort_idx(1, 0);
 		const auto count = partition.count;
 
-		index_tree = make_uniq<WindowIndexTree>(partition.context.client, order_bys, sort_idx, count);
+		index_tree = std::make_unique<WindowIndexTree>(partition.context.client, order_bys, sort_idx, count);
 		auto index_state = index_tree->GetLocalState(partition.context);
 		auto &local_state = index_state->Cast<WindowIndexTreeLocalState>();
 

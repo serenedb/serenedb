@@ -195,14 +195,14 @@ void DecodeEncodedBuffer(CSVEncoderBuffer &encoded_buffer, char *target_buffer, 
 	const char *reason = result.status != Utf8DecodeStatus::INVALID ? "incomplete character at the end of the input"
 	                     : UTF32                                    ? "invalid UTF-32 code point"
 	                                                                : "invalid UTF-16 code unit";
-	throw InvalidInputException(unordered_map<string, string> {{"encoding_error", reason}},
+	throw InvalidInputException(irs::containers::NodeHashMap<std::string, std::string> {{"encoding_error", reason}},
 	                            UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
 }
 
 } // namespace
 
 struct DefaultEncodeMethod {
-	string name;
+	std::string name;
 	encode_t encode_function;
 	idx_t ratio;
 	idx_t bytes_per_iteration;
@@ -238,7 +238,7 @@ void EncodingFunctionSet::Initialize(DBConfig &config) {
 }
 
 void DBConfig::RegisterEncodeFunction(const EncodingFunction &function) const {
-	lock_guard<mutex> l(encoding_functions->lock);
+	absl::MutexLock l(encoding_functions->lock);
 	const auto name = function.GetName();
 	if (encoding_functions->functions.find(name) != encoding_functions->functions.end()) {
 		throw InvalidInputException("Decoding function with name %s already registered", name);
@@ -246,8 +246,8 @@ void DBConfig::RegisterEncodeFunction(const EncodingFunction &function) const {
 	encoding_functions->functions[name] = function;
 }
 
-optional_ptr<EncodingFunction> DBConfig::GetEncodeFunction(const string &name) const {
-	lock_guard<mutex> l(encoding_functions->lock);
+optional_ptr<EncodingFunction> DBConfig::GetEncodeFunction(const std::string &name) const {
+	absl::MutexLock l(encoding_functions->lock);
 	// Check if the function is already loaded into the global compression functions.
 	if (encoding_functions->functions.find(name) != encoding_functions->functions.end()) {
 		return &encoding_functions->functions[name];
@@ -255,9 +255,9 @@ optional_ptr<EncodingFunction> DBConfig::GetEncodeFunction(const string &name) c
 	return nullptr;
 }
 
-vector<reference<EncodingFunction>> DBConfig::GetLoadedEncodedFunctions() const {
-	lock_guard<mutex> l(encoding_functions->lock);
-	vector<reference<EncodingFunction>> result;
+std::vector<std::reference_wrapper<EncodingFunction>> DBConfig::GetLoadedEncodedFunctions() const {
+	absl::MutexLock l(encoding_functions->lock);
+	std::vector<std::reference_wrapper<EncodingFunction>> result;
 	for (auto &function : encoding_functions->functions) {
 		result.push_back(function.second);
 	}

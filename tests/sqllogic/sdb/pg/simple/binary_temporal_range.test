@@ -1,0 +1,92 @@
+skipif pg-wire-extended
+query
+SELECT timestamp, timestamp_tz, timestamp_s, timestamp_ms, date::TEXT AS date FROM test_all_types() LIMIT 1;
+----
+timestamp	timestamp_tz	timestamp_s	timestamp_ms	date
+290309-12-22 (BC) 00:00:00	290309-12-22 (BC) 00:00:00+00	290309-12-22 (BC) 00:00:00	290309-12-22 (BC) 00:00:00	5877642-06-25 (BC)
+
+
+onlyif pg-wire-extended
+statement error
+SELECT timestamp FROM test_all_types() LIMIT 1;
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT timestamp_tz FROM test_all_types() LIMIT 1;
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT timestamp_s FROM test_all_types() LIMIT 1;
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT timestamp_ms FROM test_all_types() LIMIT 1;
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT date FROM test_all_types() LIMIT 1;
+----
+db error: ERROR: date out of range
+
+
+skipif pg-wire-extended
+query
+SELECT make_timestamp(-9222425352054775808::BIGINT) AS ts, (DATE '1970-01-01' - 2147472691)::TEXT AS d;
+----
+ts	d
+290279-12-22 (BC) 19:59:05.224192	5877612-06-22 (BC)
+
+
+onlyif pg-wire-extended
+statement error
+SELECT make_timestamp(-9222425352054775808::BIGINT);
+----
+db error: ERROR: timestamp out of range
+
+
+onlyif pg-wire-extended
+statement error
+SELECT DATE '1970-01-01' - 2147472691;
+----
+db error: ERROR: date out of range
+
+
+query
+SELECT timestamp, timestamp_tz, timestamp_s, timestamp_ms, date FROM test_all_types() OFFSET 1 LIMIT 1;
+----
+timestamp	timestamp_tz	timestamp_s	timestamp_ms	date
+294247-01-10 04:00:54.775806	294247-01-10 04:00:54.775806+00	294247-01-10 04:00:54	294247-01-10 04:00:54.775	5881580-07-10
+
+
+query
+SELECT '-infinity'::TIMESTAMP AS ts, 'infinity'::TIMESTAMPTZ AS tz, '-infinity'::DATE AS d;
+----
+ts	tz	d
+-infinity	infinity	-infinity
+
+
+query
+SELECT '4713-11-24 00:00:00 BC'::TIMESTAMP::TEXT AS ts, '4713-11-24 BC'::DATE::TEXT AS d;
+----
+ts	d
+4713-11-24 (BC) 00:00:00	4713-11-24 (BC)
+
+
+onlyif pg-wire-extended
+query
+SELECT '4713-11-24 00:00:00 BC'::TIMESTAMP AS ts, '4713-11-24 BC'::DATE AS d;
+----
+ts	d
+4713-11-24 00:00:00 BC	4713-11-24 BC

@@ -8,8 +8,8 @@ LogConfig::LogConfig()
 }
 
 LogConfig::LogConfig(bool enabled, LogLevel level_p, LogMode mode_p,
-                     optional_ptr<unordered_set<string>> enabled_log_types_p,
-                     optional_ptr<unordered_set<string>> disabled_log_types_p)
+                     optional_ptr<irs::containers::NodeHashSet<std::string>> enabled_log_types_p,
+                     optional_ptr<irs::containers::NodeHashSet<std::string>> disabled_log_types_p)
     : enabled(enabled), mode(mode_p), level(level_p), enabled_log_types(enabled_log_types_p),
       disabled_log_types(disabled_log_types_p) {
 	storage = LogConfig::IN_MEMORY_STORAGE_NAME;

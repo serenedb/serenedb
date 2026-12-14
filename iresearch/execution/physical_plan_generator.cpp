@@ -24,13 +24,13 @@ PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(c
 PhysicalPlanGenerator::~PhysicalPlanGenerator() {
 }
 
-unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(std::unique_ptr<LogicalOperator> op) {
 	auto &plan = ResolveAndPlan(std::move(op));
 	plan.Verify();
 	return std::move(physical_plan);
 }
 
-PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(unique_ptr<LogicalOperator> op) {
+PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(std::unique_ptr<LogicalOperator> op) {
 	auto &profiler = QueryProfiler::Get(context);
 
 	// Resolve the types of each operator.
@@ -56,9 +56,9 @@ PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(unique_ptr<LogicalOperat
 	return physical_plan->Root();
 }
 
-unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
 	if (!physical_plan) {
-		physical_plan = make_uniq<PhysicalPlan>(Allocator::Get(context));
+		physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
 	}
 	op.estimated_cardinality = op.EstimateCardinality(context);
 	physical_plan->SetRoot(CreatePlan(op));
@@ -87,7 +87,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalOperator &op) {
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 		LogicalOperatorVisitor::EnumerateExpressions(
-		    op, [](unique_ptr<Expression> *expr) { LowerEqualityToILike::Rewrite(*expr); });
+		    op, [](std::unique_ptr<Expression> *expr) { LowerEqualityToILike::Rewrite(*expr); });
 		break;
 	default:
 		break;

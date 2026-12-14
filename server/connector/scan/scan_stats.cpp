@@ -77,7 +77,7 @@ uint64_t DistinctWith(const search::FieldTermRange& terms, uint64_t unseen) {
                                once / sampled * static_cast<double>(unseen));
 }
 
-duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
+std::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
   const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index, uint64_t& distinct) {
   if (!bind.relation.inverted_config ||
@@ -137,7 +137,7 @@ uint64_t KeyDistinct(const ScanBindData& bind,
   return 0;
 }
 
-duckdb::unique_ptr<duckdb::BaseStatistics> ColumnStats(
+std::unique_ptr<duckdb::BaseStatistics> ColumnStats(
   const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index) {
   if (column_index >= bind.columns.ids.size()) {
@@ -180,7 +180,7 @@ class ScanPartition final : public duckdb::PartitionRowGroup {
     if (index.HasChildren()) {
       return {};
     }
-    return duckdb::unique_ptr<const duckdb::BaseStatistics>(ColumnStats(
+    return std::unique_ptr<const duckdb::BaseStatistics>(ColumnStats(
       _bind, _reader, ScanColumnOfStorage(_bind, index.GetPrimaryIndex())));
   }
 
@@ -292,7 +292,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     }
     auto merged = blocks.FirstStatistics().ToUnique();
     blocks.MergeOthers(*merged);
-    return duckdb::unique_ptr<const duckdb::BaseStatistics>(std::move(merged));
+    return std::unique_ptr<const duckdb::BaseStatistics>(std::move(merged));
   }
 
   bool MinMaxIsExact(const duckdb::StorageIndex& index) final {
@@ -340,10 +340,10 @@ bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
   return at != list.size() && list[at] == partition;
 }
 
-duckdb::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
+std::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
   const ScanBindData& bind, std::span<const irs::SegmentView> reader,
-  duckdb::vector<duckdb::PartitionStatistics>& stats) {
-  auto holder = duckdb::make_shared_ptr<RowGroupPartitions>();
+  std::vector<duckdb::PartitionStatistics>& stats) {
+  auto holder = std::make_shared<RowGroupPartitions>();
   auto& parts = holder->parts;
   parts.reserve(RowGroupCount(bind, reader));
   ForEachPartition(
@@ -357,16 +357,16 @@ duckdb::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
     partition.count = part.Live();
     partition.count_type = duckdb::CountType::COUNT_EXACT;
     partition.partition_row_group =
-      duckdb::shared_ptr<duckdb::PartitionRowGroup>(holder, &part);
+      std::shared_ptr<duckdb::PartitionRowGroup>(holder, &part);
   }
   return holder;
 }
 
 }  // namespace
 
-duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
+std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   duckdb::ClientContext& context, duckdb::GetPartitionStatsInput& input) {
-  duckdb::vector<duckdb::PartitionStatistics> result;
+  std::vector<duckdb::PartitionStatistics> result;
   if (!input.bind_data) {
     return result;
   }
@@ -383,8 +383,7 @@ duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   stats.count = reader.LiveDocs();
   stats.count_type = duckdb::CountType::COUNT_EXACT;
   if (reader.Docs() == reader.LiveDocs() && reader.PatchedDocs() == 0) {
-    stats.partition_row_group =
-      duckdb::make_shared_ptr<ScanPartition>(bind, reader);
+    stats.partition_row_group = std::make_shared<ScanPartition>(bind, reader);
   }
   return result;
 }
@@ -432,8 +431,7 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   const auto row_groups = RowGroupCount(bind, reader);
   std::vector<Partition> partitions;
   std::vector<duckdb::BaseStatistics> merged;
-  duckdb::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics>
-    statistics;
+  std::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics> statistics;
   partitions.reserve(row_groups);
   merged.reserve(row_groups);
   statistics.reserve(row_groups);
@@ -467,7 +465,7 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   }
 }
 
-duckdb::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
+std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   duckdb::ClientContext& context,
   duckdb::TableFunctionGetStatisticsInput& input) {
   if (!input.bind_data) {

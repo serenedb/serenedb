@@ -22,7 +22,7 @@ public:
 	bool CanLogin() const {
 		return HasOption(options, RoleOption::Login);
 	}
-	const vector<Membership> &MemberOf() const {
+	const std::vector<Membership> &MemberOf() const {
 		return member_of;
 	}
 	bool IsPredefined() const {
@@ -37,25 +37,25 @@ public:
 	bool HasValidUntil() const {
 		return valid_until != 0;
 	}
-	const string &Password() const {
+	const std::string &Password() const {
 		return password;
 	}
-	const vector<string> &Config() const {
+	const std::vector<std::string> &Config() const {
 		return config;
 	}
 
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
-	unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
-	unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
 
 private:
 	RoleOption options;
-	vector<Membership> member_of;
+	std::vector<Membership> member_of;
 	bool predefined;
 	int32_t conn_limit;
 	int64_t valid_until;
-	string password;
-	vector<string> config;
+	std::string password;
+	std::vector<std::string> config;
 };
 
 } // namespace duckdb

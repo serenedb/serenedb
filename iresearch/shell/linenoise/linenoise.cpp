@@ -9,12 +9,15 @@
 #endif
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/linenoise.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/shell/linenoise/shortcuts.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
 #include "utf8proc_wrapper.hpp"
-#include <unordered_set>
 #include <vector>
 #include <string>
 #include "iresearch/common/string_util.hpp"
@@ -63,7 +66,7 @@ void Linenoise::Format() {
 	// The formatter returns \n line endings, but linenoise multiline mode uses \r\n
 	// internally. Convert \n -> \r\n so RefreshLine() renders correctly.
 	// The \r\n -> \n rewrite in Edit() will convert them back before returning.
-	string converted;
+	std::string converted;
 	for (const char *p = formatted; *p; p++) {
 		if (*p == '\n' && (p == formatted || *(p - 1) != '\r')) {
 			converted += '\r';
@@ -147,6 +150,15 @@ static bool NarrowsCompletion(char c) {
 	       c == '/' || c == '-' || c == '#';
 }
 
+static size_t CopyCompletionToBuffer(char *buf, size_t buflen, std::string_view completion) {
+	if (buflen) {
+		const auto copied = MinValue<size_t>(completion.size(), buflen - 1);
+		memcpy(buf, completion.data(), copied);
+		buf[copied] = '\0';
+	}
+	return completion.size();
+}
+
 /* This is an helper function for linenoiseEdit() and is called when the
  * user types the <tab> key in order to complete the string currently in the
  * input.
@@ -173,7 +185,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// if there are ties we don't auto-complete immediately
 			// instead we display the list of suggestions
 			// but first, complete up to the longest common prefix (like shell behavior)
-			auto &first = completions[0].completion;
+			const std::string_view first = completions[0].completion;
 			idx_t common_len = first.size();
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
@@ -188,7 +200,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)len) {
 				// there is a common prefix longer than the current input - apply it
-				int nwritten = snprintf(buf, buflen, "%.*s", (int)common_len, first.c_str());
+				const auto nwritten = CopyCompletionToBuffer(buf, buflen, first.substr(0, common_len));
 				pos = nwritten;
 				len = nwritten;
 			}
@@ -352,7 +364,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			int nwritten = snprintf(buf, buflen, "%s", accepted_completion.completion.c_str());
+			const auto nwritten = CopyCompletionToBuffer(buf, buflen, accepted_completion.completion);
 			pos = accepted_completion.cursor_pos;
 			len = nwritten;
 		}
@@ -903,8 +915,8 @@ void Linenoise::EditSwapWord() {
 	// now we need to swap [LEFT][RIGHT] to [RIGHT][LEFT]
 	// there's certainly some fancy way of doing this in-place
 	// but this is way easier
-	string left_word(buf + left_word_start, left_len);
-	string right_word(buf + right_word_start, right_len);
+	std::string left_word(buf + left_word_start, left_len);
+	std::string right_word(buf + right_word_start, right_len);
 	memset(buf + left_word_start, ' ', end_pos - left_word_start);
 	memcpy(buf + left_word_start, right_word.c_str(), right_word.size());
 	memcpy(buf + end_pos - left_len, left_word.c_str(), left_word.size());
@@ -977,7 +989,7 @@ void Linenoise::EditCapitalizeNextWord(Capitalization capitalization) {
 void Linenoise::StartSearch() {
 	// initiate reverse search
 	search = true;
-	search_buf = std::string(buf, len);
+	search_buf.assign(buf, len);
 	search_matches.clear();
 	search_index = 0;
 	PerformSearch();
@@ -986,7 +998,7 @@ void Linenoise::StartSearch() {
 
 void Linenoise::CancelSearch() {
 	search = false;
-	search_buf = std::string();
+	search_buf.clear();
 	search_matches.clear();
 	search_index = 0;
 	RefreshLine();
@@ -1017,17 +1029,17 @@ void Linenoise::PerformSearch() {
 	if (search_buf.empty()) {
 		return;
 	}
-	duckdb::unordered_set<std::string> matches;
-	auto lsearch = duckdb::StringUtil::Lower(search_buf);
+	irs::containers::NodeHashSet<std::string> matches;
+	auto lsearch = absl::AsciiStrToLower(search_buf);
 	for (size_t i = History::GetLength(); i > 0; i--) {
 		size_t history_index = i - 1;
-		auto lhistory = duckdb::StringUtil::Lower(History::GetEntry(history_index));
+		auto lhistory = absl::AsciiStrToLower(History::GetEntry(history_index));
 		if (matches.find(lhistory) != matches.end()) {
 			continue;
 		}
 		matches.insert(lhistory);
 		auto entry = lhistory.find(lsearch);
-		if (entry != duckdb::string::npos) {
+		if (entry != std::string::npos) {
 			if (history_index == current_match) {
 				search_index = search_matches.size();
 			}
@@ -1161,7 +1173,7 @@ KeyPress Linenoise::Search(KeyPress key_press) {
 
 bool Linenoise::AllWhitespace(const char *z) {
 	for (; *z; z++) {
-		if (StringUtil::CharacterIsSpace((unsigned char)z[0]))
+		if (absl::ascii_isspace((unsigned char)z[0]))
 			continue;
 		if (*z == '/' && z[1] == '*') {
 			z += 2;
@@ -1233,7 +1245,7 @@ void Linenoise::HandleTerminalResize() {
 
 	if (rendered_completion_lines > 0) {
 		// if we have rendered completions - figure out how many rows this takes up post-resize
-		string completion_text;
+		std::string completion_text;
 		for (idx_t i = 0; i < completion_list.completions.size(); i++) {
 			if (i > 0) {
 				completion_text += " ";
@@ -1304,7 +1316,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 	INPUT_RECORD rec;
 	DWORD count;
 	has_more_data = false;
-	vector<KeyPressEntry> key_presses;
+	std::vector<KeyPressEntry> key_presses;
 	do {
 		key_press.action = KEY_NULL;
 		key_press.sequence = EscapeSequence::INVALID;
@@ -1430,7 +1442,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 			continue;
 		}
 		auto allocate_size = key_action.unicode.size() * 10;
-		auto data = unique_ptr<char[]>(new char[allocate_size]);
+		auto data = std::unique_ptr<char[]>(new char[allocate_size]);
 		// unicode - need to convert
 		int len = WideCharToMultiByte(CP_UTF8,                    // Target code page (UTF-8)
 		                              0,                          // Flags
@@ -1507,7 +1519,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 bool Linenoise::Write(int fd, const char *data, idx_t size) {
 #if defined(_WIN32) || defined(WIN32)
 	// convert to character encoding in Windows shell
-	string data_str = data ? string(data, size) : "";
+	std::string data_str = data ? std::string(data, size) : "";
 	auto unicode_text = duckdb_shell::ShellState::Win32Utf8ToUnicode(data_str);
 	auto out_handle = GetStdHandle(STD_OUTPUT_HANDLE);
 	if (!WriteConsoleW(out_handle, unicode_text.c_str(), unicode_text.size(), NULL, NULL)) {
@@ -1531,8 +1543,8 @@ bool Linenoise::Write(int fd, const char *data, idx_t size) {
 
 // Shortcut table — kept near the key handler switch so they stay in sync.
 // If you add or change a keybinding in Edit(), update this table too.
-vector<ShortcutEntry> GetShellShortcuts() {
-	const vector<ShortcutEntry> shortcuts = {
+std::vector<ShortcutEntry> GetShellShortcuts() {
+	const std::vector<ShortcutEntry> shortcuts = {
 	    // Control
 	    {"Enter / Ctrl+J", "Submit input", "Control"},
 	    {"Ctrl+C", "Cancel current input or interrupt in-flight query", "Control"},
@@ -1901,16 +1913,16 @@ int Linenoise::Edit() {
 void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 	static FILE *lndebug_fp = NULL;
 	if (!lndebug_fp) {
-		string path;
+		std::string path;
 #if defined(_WIN32) || defined(WIN32)
-		path = GetTemporaryDirectory() + "\\lndebug.txt";
+		path = absl::StrCat(GetTemporaryDirectory(), "\\lndebug.txt");
 #else
 		path = "/tmp/lndebug.txt";
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
 	auto log_message = Exception::ConstructMessageRecursive(msg, values);
-	fprintf(lndebug_fp, "%s", log_message.c_str());
+	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }
 #endif
@@ -1940,11 +1952,10 @@ bool Linenoise::EditFileWithEditor(std::string_view file_name, const char *edito
 	 * severe brain damage in their command shell plus the fact that standard
 	 * program paths include spaces.
 	 */
-	string command;
 #ifndef WIN32
-	command = "exec " + string(editor) + " '" + file_name + "'";
+	const auto command = absl::StrCat("exec ", editor, " '", file_name, "'");
 #else
-	command = "\"" + string(editor) + "\" \"" + file_name + "\"";
+	const auto command = absl::StrCat("\"", editor, "\" \"", file_name, "\"");
 #endif
 	int result = system(command.c_str());
 	if (result == -1) {
@@ -1955,7 +1966,7 @@ bool Linenoise::EditFileWithEditor(std::string_view file_name, const char *edito
 	return result == 0;
 }
 
-string Linenoise::GetTemporaryDirectory() {
+std::string Linenoise::GetTemporaryDirectory() {
 #ifndef WIN32
 	/* make a temp file to edit */
 	const char *tmpdir = getenv("TMPDIR");
@@ -1972,7 +1983,7 @@ string Linenoise::GetTemporaryDirectory() {
 	ret = GetTempPath(MAX_PATH_LENGTH, tmpdir);
 	if (ret == 0 || ret > MAX_PATH_LENGTH) {
 		Log("cannot locate temporary directory: %s", !ret ? strerror(errno) : "");
-		return string();
+		return {};
 	}
 	return tmpdir;
 #endif
@@ -1980,11 +1991,10 @@ string Linenoise::GetTemporaryDirectory() {
 
 bool Linenoise::EditBufferWithEditor(const char *editor) {
 	auto tmpdir = GetTemporaryDirectory();
-	string temporary_file_name;
 #ifndef WIN32
-	temporary_file_name = tmpdir + "/duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "/duckdb.edit.", getpid(), ".sql");
 #else
-	temporary_file_name = tmpdir + "duckdb.edit." + std::to_string(getpid()) + ".sql";
+	const auto temporary_file_name = absl::StrCat(tmpdir, "duckdb.edit.", getpid(), ".sql");
 #endif
 
 	FILE *f = fopen(temporary_file_name.c_str(), "w+");
@@ -2036,7 +2046,7 @@ bool Linenoise::EditBufferWithEditor(const char *editor) {
 	}
 
 	/* read file back into buffer */
-	string new_buffer;
+	std::string new_buffer;
 	char line[1024];
 	while (fgets(line, sizeof(line), f)) {
 		// strip the existing newline from the line obtained from fgets

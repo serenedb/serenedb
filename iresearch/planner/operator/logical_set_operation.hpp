@@ -23,10 +23,10 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_INVALID;
 
 public:
-	LogicalSetOperation(TableIndex table_index, idx_t column_count, unique_ptr<LogicalOperator> top,
-	                    unique_ptr<LogicalOperator> bottom, LogicalOperatorType type, bool setop_all,
+	LogicalSetOperation(TableIndex table_index, idx_t column_count, std::unique_ptr<LogicalOperator> top,
+	                    std::unique_ptr<LogicalOperator> bottom, LogicalOperatorType type, bool setop_all,
 	                    bool allow_out_of_order = true);
-	LogicalSetOperation(TableIndex table_index, idx_t column_count, vector<unique_ptr<LogicalOperator>> children,
+	LogicalSetOperation(TableIndex table_index, idx_t column_count, std::vector<std::unique_ptr<LogicalOperator>> children,
 	                    LogicalOperatorType type, bool setop_all, bool allow_out_of_order = true);
 
 	TableIndex table_index;
@@ -36,15 +36,15 @@ public:
 	bool allow_out_of_order;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override {
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return GenerateColumnBindings(table_index, column_count);
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 protected:
 	void ResolveTypes() override {

@@ -11,7 +11,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/formats/byte_cursor.hpp"
 
@@ -27,8 +27,8 @@ static constexpr char AVRO_MAGIC[AVRO_MAGIC_SIZE] = {'O', 'b', 'j', 1};
 static constexpr idx_t AVRO_MAX_VARINT_SIZE = EncodingUtil::MaxLEB128Size<uint64_t>();
 static constexpr idx_t AVRO_PADDING = 64;
 
-optional<BlockCodec> AvroCodecFromName(std::string_view name);
-std::string_view AvroCodecName(optional<BlockCodec> codec);
+std::optional<BlockCodec> AvroCodecFromName(std::string_view name);
+std::string_view AvroCodecName(std::optional<BlockCodec> codec);
 
 inline bool AvroReadLong(const char *&pos, int64_t &value) {
 	auto at = const_data_ptr_cast(pos);
@@ -54,20 +54,20 @@ inline idx_t AvroLongSize(int64_t value) {
 }
 
 struct AvroMetadataEntry {
-	string key;
-	string value;
+	std::string key;
+	std::string value;
 };
 
 struct AvroHeader {
-	vector<AvroMetadataEntry> metadata;
-	string schema;
-	optional<BlockCodec> codec;
+	std::vector<AvroMetadataEntry> metadata;
+	std::string schema;
+	std::optional<BlockCodec> codec;
 	char sync[AVRO_SYNC_SIZE] = {};
 	idx_t size = 0;
 };
 
 bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header);
-void AvroWriteHeader(const vector<AvroMetadataEntry> &metadata, const char *sync, string &out);
+void AvroWriteHeader(const std::vector<AvroMetadataEntry> &metadata, const char *sync, std::string &out);
 
 class AvroDecompressor {
 public:
@@ -82,14 +82,14 @@ private:
 
 class AvroCompressor {
 public:
-	AvroCompressor(optional<BlockCodec> codec, int level);
+	AvroCompressor(std::optional<BlockCodec> codec, int level);
 
 	idx_t MaxCompressedSize(idx_t size);
 	idx_t Compress(const char *data, idx_t size, data_ptr_t out, idx_t capacity);
 
 private:
-	const optional<BlockCodec> codec;
-	unique_ptr<BlockCompressor> compressor;
+	const std::optional<BlockCodec> codec;
+	std::unique_ptr<BlockCompressor> compressor;
 };
 
 } // namespace duckdb

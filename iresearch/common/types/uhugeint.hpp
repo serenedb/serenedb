@@ -151,10 +151,11 @@ public:
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
-		if (!TryAddInPlace(lhs, rhs)) {
+		uhugeint_t result = lhs;
+		if (!TryAddInPlace(result, rhs)) {
 			ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
 		}
-		return lhs;
+		return result;
 	}
 
 	static bool TrySubtractInPlace(uhugeint_t &lhs, uhugeint_t rhs) {
@@ -175,10 +176,11 @@ public:
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
-		if (!TrySubtractInPlace(lhs, rhs)) {
-			ThrowOutOfRange("Underflow in HUGEINT subtraction: %s - %s", lhs, rhs);
+		uhugeint_t result = lhs;
+		if (!TrySubtractInPlace(result, rhs)) {
+			ThrowOutOfRange("Underflow in UHUGEINT subtraction: %s - %s", lhs, rhs);
 		}
-		return lhs;
+		return result;
 	}
 
 	// DivMod -> returns the result of the division (lhs / rhs), and fills up the remainder

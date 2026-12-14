@@ -402,7 +402,7 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
     }).contains("Overflow in UHUGEINT addition: " + umax_text + " + 1"));
   ASSERT_TRUE(message([&] {
                 Uhugeint::Subtract(uhugeint_t{0}, uhugeint_t{1});
-              }).contains("Underflow in HUGEINT subtraction: 0 - 1"));
+              }).contains("Underflow in UHUGEINT subtraction: 0 - 1"));
   ASSERT_TRUE(
     message([&] {
       Uhugeint::Multiply(umax, uhugeint_t{2});

@@ -395,7 +395,7 @@ string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
-[[noreturn]] void Bignum::ThrowIntRange(bool negative) {
+void Bignum::ThrowIntRange(bool negative) {
 	if (negative) {
 		throw OutOfRangeException("Negative bignum too small for type");
 	}

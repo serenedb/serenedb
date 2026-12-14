@@ -474,7 +474,7 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 	return result.IsFinite();
 }
 
-[[noreturn]] void Timestamp::ThrowDatetimeRange() {
+void Timestamp::ThrowDatetimeRange() {
 	throw ConversionException("Date and time not in timestamp range");
 }
 
@@ -502,7 +502,7 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 	return FromEpochMicroSeconds(epoch_micros);
 }
 
-[[noreturn]] void Timestamp::ThrowEpochRange(const char *unit) {
+void Timestamp::ThrowEpochRange(const char *unit) {
 	throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)", unit);
 }
 

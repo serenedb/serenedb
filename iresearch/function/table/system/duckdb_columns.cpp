@@ -10,8 +10,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/query_result.hpp"
-
-#include <set>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -20,16 +19,16 @@ struct DuckDBColumnsData : public GlobalTableFunctionState {
 	}
 
 	struct ListedRelation {
-		reference<SchemaCatalogEntry> schema;
-		reference<CatalogEntry> entry;
+		std::reference_wrapper<SchemaCatalogEntry> schema;
+		std::reference_wrapper<CatalogEntry> entry;
 	};
-	vector<ListedRelation> entries;
-	atomic<idx_t> offset;
+	std::vector<ListedRelation> entries;
+	std::atomic<idx_t> offset;
 	idx_t column_offset;
 };
 
-static unique_ptr<FunctionData> DuckDBColumnsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBColumnsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -93,13 +92,13 @@ static unique_ptr<FunctionData> DuckDBColumnsBind(ClientContext &context, TableF
 	names.emplace_back("generation_expression");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> DuckDBColumnsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBColumnsData>();
+static std::unique_ptr<GlobalTableFunctionState> DuckDBColumnsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBColumnsData>();
 
 	// scan all the schemas for tables and views and collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
@@ -115,7 +114,7 @@ static unique_ptr<GlobalTableFunctionState> DuckDBColumnsInit(ClientContext &con
 
 class ColumnHelper {
 public:
-	static unique_ptr<ColumnHelper> Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry);
+	static std::unique_ptr<ColumnHelper> Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry);
 
 	virtual ~ColumnHelper() {
 	}
@@ -169,7 +168,7 @@ public:
 		return Value();
 	}
 	bool IsNullable(idx_t col) override {
-		return not_null_cols.find(col) == not_null_cols.end();
+		return !not_null_cols.contains(col);
 	}
 	const Value ColumnComment(idx_t col) override {
 		return entry.GetColumn(LogicalIndex(col)).Comment();
@@ -190,7 +189,7 @@ public:
 
 private:
 	TableCatalogEntry &entry;
-	std::set<idx_t> not_null_cols;
+	irs::containers::FlatHashSet<idx_t> not_null_cols;
 };
 
 class ViewColumnHelper : public ColumnHelper {
@@ -242,7 +241,7 @@ public:
 		return bound_view ? entry.GetColumnComment(col) : Value();
 	}
 	const Value ColumnTags(idx_t col) override {
-		InsertionOrderPreservingMap<string> empty;
+		InsertionOrderPreservingMap<std::string> empty;
 		return Value::MAP(empty);
 	}
 	bool IsGenerated(idx_t col) override {
@@ -254,22 +253,22 @@ public:
 
 private:
 	ViewCatalogEntry &entry;
-	vector<Identifier> column_names;
-	vector<LogicalType> types;
+	std::vector<Identifier> column_names;
+	std::vector<LogicalType> types;
 	bool bound_view = false;
 };
 
-unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry) {
-	unique_ptr<ColumnHelper> result;
+std::unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, SchemaCatalogEntry &schema, CatalogEntry &entry) {
+	std::unique_ptr<ColumnHelper> result;
 	switch (entry.type) {
 	case CatalogType::TABLE_ENTRY:
-		result = make_uniq<TableColumnHelper>(entry.Cast<TableCatalogEntry>());
+		result = std::make_unique<TableColumnHelper>(entry.Cast<TableCatalogEntry>());
 		break;
 	case CatalogType::VIEW_ENTRY:
-		result = make_uniq<ViewColumnHelper>(context, entry.Cast<ViewCatalogEntry>());
+		result = std::make_unique<ViewColumnHelper>(context, entry.Cast<ViewCatalogEntry>());
 		break;
 	default:
-		throw NotImplementedException({{"catalog_type", CatalogTypeToString(entry.type)}},
+		throw NotImplementedException({{"catalog_type", std::string(CatalogTypeToString(entry.type))}},
 		                              "Unsupported catalog type for duckdb_columns");
 	}
 	result->listed_schema = schema;

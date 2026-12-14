@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-BasePipelineEvent::BasePipelineEvent(shared_ptr<Pipeline> pipeline_p)
+BasePipelineEvent::BasePipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
     : Event(pipeline_p->executor), pipeline(std::move(pipeline_p)) {
 }
 

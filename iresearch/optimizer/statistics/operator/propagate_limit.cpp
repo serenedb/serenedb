@@ -5,8 +5,8 @@
 
 namespace duckdb {
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalLimit &limit,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalLimit &limit,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	auto &child = *limit.children[0];
 	if (child.type == LogicalOperatorType::LOGICAL_ORDER_BY &&
 	    LogicalGet::TopNConsumer(*child.children[0], child.Cast<LogicalOrder>().orders.size(), limit.limit_val,
@@ -23,7 +23,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalLimi
 			node_ptr = std::move(limit.children[0]);
 			return child_stats;
 		}
-		return make_uniq<NodeStatistics>(constant_limit, constant_limit);
+		return std::make_unique<NodeStatistics>(constant_limit, constant_limit);
 	}
 	return nullptr;
 }

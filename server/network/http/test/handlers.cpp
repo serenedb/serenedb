@@ -155,7 +155,7 @@ class CopyHandler final : public HttpHandler {
     absl::Cleanup detach = [&] {
       connection.SetSideChannel<connector::CopyOutput>(nullptr);
     };
-    duckdb::unique_ptr<duckdb::QueryResult> result;
+    std::unique_ptr<duckdb::QueryResult> result;
     try {
       for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
         result = co_await context.RunStatement(std::move(statement));
@@ -164,10 +164,10 @@ class CopyHandler final : public HttpHandler {
         }
       }
     } catch (const std::exception& e) {
-      result = duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{e});
+      result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{e});
     }
     if (!result) {
-      result = duckdb::make_uniq<duckdb::QueryResult>(
+      result = std::make_unique<duckdb::QueryResult>(
         duckdb::ErrorData{"the request holds no SQL statement"});
     }
     if (!result->HasError()) {
@@ -210,6 +210,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<StatusHandler>();
     case Endpoint::SessionUser:
       return std::make_unique<ScalarQueryHandler>("SELECT current_user");
+    case Endpoint::SystemUser:
+      return std::make_unique<ScalarQueryHandler>("SELECT system_user");
     case Endpoint::IsSuperuser:
       return std::make_unique<ScalarQueryHandler>(
         "SELECT current_setting('is_superuser')");

@@ -27,10 +27,10 @@ public:
 	duckdb::Identifier &IdentifierMutable() {
 		return identifier;
 	}
-	const shared_ptr<BoundParameterData> &ParameterData() const {
+	const std::shared_ptr<BoundParameterData> &ParameterData() const {
 		return parameter_data;
 	}
-	shared_ptr<BoundParameterData> &ParameterDataMutable() {
+	std::shared_ptr<BoundParameterData> &ParameterDataMutable() {
 		return parameter_data;
 	}
 
@@ -38,25 +38,25 @@ public:
 	bool HasParameter() const override;
 	bool IsFoldable() const override;
 
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 	using Expression::Hash;
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	hash_t NodeHash() const override;
 
 private:
 	BoundParameterExpression(bound_parameter_map_t &global_parameter_set, duckdb::Identifier identifier,
-	                         LogicalType return_type, shared_ptr<BoundParameterData> parameter_data);
+	                         LogicalType return_type, std::shared_ptr<BoundParameterData> parameter_data);
 
 private:
 	duckdb::Identifier identifier;
-	shared_ptr<BoundParameterData> parameter_data;
+	std::shared_ptr<BoundParameterData> parameter_data;
 };
 
 } // namespace duckdb

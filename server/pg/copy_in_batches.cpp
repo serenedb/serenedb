@@ -28,7 +28,7 @@
 
 namespace sdb::pg {
 
-using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
+using Guard = absl::MutexLock;
 
 namespace {
 
@@ -327,9 +327,9 @@ void CopyInBatches::ThrowIfFailed(Lock& lock) {
 }
 
 void CopyInBatches::WaitForPush(Lock& lock) {
-  auto signal = duckdb::make_shared_ptr<duckdb::InterruptDoneSignalState>();
+  auto signal = std::make_shared<duckdb::InterruptDoneSignalState>();
   _waiters.BlockTask(duckdb::InterruptState{
-    duckdb::weak_ptr<duckdb::InterruptDoneSignalState>{signal}});
+    std::weak_ptr<duckdb::InterruptDoneSignalState>{signal}});
   ++_parked;
   lock.unlock();
   Starve();

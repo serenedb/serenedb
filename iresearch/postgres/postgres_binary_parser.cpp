@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-PostgresBinaryParser::PostgresBinaryParser(vector<LogicalType> types_p, vector<PostgresType> postgres_types_p,
+PostgresBinaryParser::PostgresBinaryParser(std::vector<LogicalType> types_p, std::vector<PostgresType> postgres_types_p,
                                            PostgresTypeConfig type_config_p)
     : types(std::move(types_p)), postgres_types(std::move(postgres_types_p)), type_config(type_config_p) {
 }
@@ -19,7 +19,7 @@ void PostgresBinaryParser::SetBuffer(data_ptr_t buf, idx_t len) {
 	end = buf + len;
 }
 
-bool PostgresBinaryParser::ReadChunk(DataChunk &output, const vector<column_t> &column_ids) {
+bool PostgresBinaryParser::ReadChunk(DataChunk &output, const std::vector<column_t> &column_ids) {
 	while (output.size() < STANDARD_VECTOR_SIZE) {
 		if (!Ready()) {
 			return false;
@@ -337,8 +337,8 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		break;
 	}
 	case LogicalTypeId::ENUM: {
-		auto enum_val = string(ReadString(value_len), value_len);
-		auto offset = EnumType::GetPos(type, enum_val);
+		const std::string_view enum_val(ReadString(value_len), value_len);
+		auto offset = EnumType::GetPos(type, string_t {enum_val});
 		if (offset < 0) {
 			throw IOException("Could not map ENUM value %s", enum_val);
 		}
@@ -357,7 +357,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 		default:
 			throw InternalException("ENUM can only have unsigned integers (except "
 			                        "UINT64) as physical types, got %s",
-			                        TypeIdToString(type.InternalType()));
+			                        magic_enum::enum_name(type.InternalType()));
 		}
 		break;
 	}
@@ -401,7 +401,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			return;
 		}
 		idx_t expected_dimensions = 0;
-		const_reference<LogicalType> current_type = type;
+		std::reference_wrapper<const LogicalType> current_type = type;
 		while (current_type.get().id() == LogicalTypeId::LIST) {
 			current_type = ListType::GetChildType(current_type.get());
 			expected_dimensions++;
@@ -414,7 +414,7 @@ void PostgresBinaryParser::ReadValueBody(const LogicalType &type, const Postgres
 			    "instead.",
 			    expected_dimensions, array_dim);
 		}
-		auto dimensions = unique_ptr<uint32_t[]>(new uint32_t[array_dim]);
+		auto dimensions = std::unique_ptr<uint32_t[]>(new uint32_t[array_dim]);
 		for (idx_t d = 0; d < array_dim; d++) {
 			dimensions[d] = ReadInteger<uint32_t>();
 			auto lb = ReadInteger<uint32_t>(); // index lower bounds for each dimension -- we don't need them
@@ -460,7 +460,7 @@ PostgresDecimalKind PostgresBinaryParser::NonFiniteDecimalKindFromSign(uint16_t 
 	throw InvalidInputException("Unsupported unbound NUMERIC sign: %u", static_cast<unsigned int>(dec_sign));
 }
 
-string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind kind) {
+std::string PostgresBinaryParser::NonFiniteDecimalKindToString(PostgresDecimalKind kind) {
 	switch (kind) {
 	case PostgresDecimalKind::NOT_A_NUMBER:
 		return "NaN";
@@ -478,7 +478,7 @@ bool PostgresBinaryParser::CheckDecimalKindSetNull(Vector &out_vec, idx_t output
 		return false;
 	}
 	if (!type_config.numeric_nan_as_null) {
-		string kind_str = NonFiniteDecimalKindToString(dec_kind);
+		std::string kind_str = NonFiniteDecimalKindToString(dec_kind);
 		throw InvalidInputException("Unsupported NUMERIC value: %s", kind_str);
 	}
 	FlatVector::SetNull(out_vec, output_offset, true);

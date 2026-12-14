@@ -13,7 +13,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_bss_decoder.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 class ColumnReader;
@@ -32,7 +32,7 @@ public:
 private:
 	ColumnReader &reader;
 	ResizeableBuffer &decoded_data_buffer;
-	unique_ptr<BssDecoder> bss_decoder;
+	std::unique_ptr<BssDecoder> bss_decoder;
 };
 
 } // namespace duckdb

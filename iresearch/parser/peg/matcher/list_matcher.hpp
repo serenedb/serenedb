@@ -1,5 +1,7 @@
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/peg/matcher.hpp"
 
 namespace duckdb {
@@ -11,20 +13,20 @@ public:
 public:
 	ListMatcher() : Matcher(TYPE) {
 	}
-	explicit ListMatcher(vector<reference<Matcher>> matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
+	explicit ListMatcher(std::vector<std::reference_wrapper<Matcher>> matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
 
 	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
 
 	//! The child that can stand in for this rule's own result, or nullptr when the rule has to build one
-	static optional_ptr<ParseResult> FindCollapsibleResult(std::span<const reference<ParseResult>> children);
+	static optional_ptr<ParseResult> FindCollapsibleResult(std::span<const std::reference_wrapper<ParseResult>> children);
 
-	void DiscardSuggestions(vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size) const {
+	void DiscardSuggestions(std::vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size) const {
 		if (suppress_suggestions) {
 			EraseSuggestions(suggestions, saved_suggestion_size);
 		}
 	}
-	DUCKDB_API static void EraseSuggestions(vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size);
+	DUCKDB_API static void EraseSuggestions(std::vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size);
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		if (suppress_suggestions) {
@@ -41,19 +43,17 @@ public:
 		return SuggestionType::OPTIONAL;
 	}
 
-	string ToString() const override {
-		string result = "";
+	std::string ToString() const override {
+		std::string result = "(";
 		for (auto &matcher : matchers) {
-			if (!result.empty()) {
-				result += " ";
-			}
-			result += matcher.get().GetName();
+			absl::StrAppend(&result, result.size() > 1 ? " " : "", matcher.get().GetName());
 		}
-		return "(" + result + ")";
+		result += ")";
+		return result;
 	}
 
 public:
-	vector<reference<Matcher>> matchers;
+	std::vector<std::reference_wrapper<Matcher>> matchers;
 	//! If true, this matcher will not contribute autocomplete suggestions (used for rules like ExpressionStatement)
 	bool suppress_suggestions = false;
 	optional_idx chain_core;

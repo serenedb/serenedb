@@ -13,7 +13,7 @@
       {
         "id": 101,
         "name": "name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 103,
@@ -34,8 +34,8 @@
       {
         "id": 106,
         "name": "children",
-        "type": "vector<ParquetColumnDefinition>",
-        "default": "vector<ParquetColumnDefinition>()"
+        "type": "std::vector<ParquetColumnDefinition>",
+        "default": "std::vector<ParquetColumnDefinition>()"
       }
     ],
     "pointer_type": "none"
@@ -68,12 +68,12 @@
       {
         "id": 100,
         "name": "footer_key",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 101,
         "name": "column_keys",
-        "type": "unordered_map<string, string>"
+        "type": "irs::containers::NodeHashMap<std::string, std::string>"
       }
     ],
     "pointer_type": "shared_ptr"
@@ -104,22 +104,15 @@
       {
         "id": 103,
         "name": "schema",
-        "type": "vector<ParquetColumnDefinition>",
+        "type": "std::vector<ParquetColumnDefinition>",
         "property": "legacy_schema"
       },
       {
         "id": 104,
         "name": "encryption_config",
-        "type": "shared_ptr<ParquetEncryptionConfig>",
+        "type": "std::shared_ptr<ParquetEncryptionConfig>",
         "default": "nullptr",
         "property": "parquet_options.encryption_config"
-      },
-      {
-        "id": 105,
-        "name": "debug_use_openssl",
-        "type": "bool",
-        "property": "parquet_options.debug_use_openssl",
-        "status": "deleted"
       },
       {
         "id": 106,
@@ -185,7 +178,7 @@
       {
         "id": 100,
         "name": "types",
-        "type": "unordered_map<string, ShreddingType>",
+        "type": "irs::containers::NodeHashMap<std::string, ShreddingType>",
         "serialize_property": "types.operator*()",
         "deserialize_property": "types.operator*()"
       }

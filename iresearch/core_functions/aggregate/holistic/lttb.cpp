@@ -28,8 +28,8 @@ struct LTTBBindData : FunctionData {
 	explicit LTTBBindData(const idx_t n) : n(n) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<LTTBBindData>(n);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<LTTBBindData>(n);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return n == other_p.Cast<LTTBBindData>().n;
@@ -340,7 +340,7 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 	}
 }
 
-auto LTTBBind(BindAggregateFunctionInput &input) -> unique_ptr<FunctionData> {
+auto LTTBBind(BindAggregateFunctionInput &input) -> std::unique_ptr<FunctionData> {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(arguments.size() == 3);
@@ -359,7 +359,7 @@ auto LTTBBind(BindAggregateFunctionInput &input) -> unique_ptr<FunctionData> {
 	if (n < 2) {
 		throw BinderException("lttb: the number of points must be at least 2");
 	}
-	return make_uniq<LTTBBindData>(NumericCast<idx_t>(n));
+	return std::make_unique<LTTBBindData>(NumericCast<idx_t>(n));
 }
 
 auto LTTBSerialize(Serializer &ser, const optional_ptr<FunctionData> bdata, const BoundAggregateFunction &) -> void {
@@ -367,9 +367,9 @@ auto LTTBSerialize(Serializer &ser, const optional_ptr<FunctionData> bdata, cons
 	ser.WriteProperty<idx_t>(100, "n", bind_data.n);
 }
 
-auto LTTBDeserialize(Deserializer &ser, BoundAggregateFunction &) -> unique_ptr<FunctionData> {
+auto LTTBDeserialize(Deserializer &ser, BoundAggregateFunction &) -> std::unique_ptr<FunctionData> {
 	auto n = ser.ReadProperty<idx_t>(100, "n");
-	return make_uniq<LTTBBindData>(n);
+	return std::make_unique<LTTBBindData>(n);
 }
 
 //! Exports the buffered points as a LIST(STRUCT(x, y)), reusing the generic list-state export.

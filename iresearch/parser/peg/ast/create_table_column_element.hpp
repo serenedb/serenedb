@@ -4,7 +4,7 @@
 
 namespace duckdb {
 struct CreateTableColumnElement {
-	unique_ptr<ConstraintColumnDefinition> column_definition;
-	unique_ptr<Constraint> constraint;
+	std::unique_ptr<ConstraintColumnDefinition> column_definition;
+	std::unique_ptr<Constraint> constraint;
 };
 } // namespace duckdb

@@ -1,0 +1,212 @@
+# DOCS_TEST: table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE articles (
+  id     INTEGER PRIMARY KEY,
+  title  TEXT,
+  body   TEXT,
+  search TEXT GENERATED ALWAYS AS (concat_ws(' ', title, body)) STORED
+);
+
+# DOCS_TEST: rows
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO articles (id, title, body) VALUES
+  (1, 'Backing up a database', 'Run a backup every night and test the restore on another machine.'),
+  (2, 'Choosing an index', 'A database index makes searches faster and writes slower.'),
+  (3, 'Restoring from a backup', 'Restore the files, start the server, then compare the row counts.'),
+  (4, 'Planning a release', 'Test the release on a copy of the data before you ship it.'),
+  (5, 'Moving to a new machine', 'Take a backup, copy it to the new machine and restore it there.');
+
+# DOCS_TEST: dictionary
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+  split_text(case := 'lower')
+  | remove_stopwords([
+      'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves', 'you', 'your', 'yours',
+      'yourself', 'yourselves', 'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself',
+      'it', 'its', 'itself', 'they', 'them', 'their', 'theirs', 'themselves', 'what', 'which',
+      'who', 'whom', 'this', 'that', 'these', 'those', 'am', 'is', 'are', 'was', 'were', 'be',
+      'been', 'being', 'have', 'has', 'had', 'having', 'do', 'does', 'did', 'doing', 'a', 'an',
+      'the', 'and', 'but', 'if', 'or', 'because', 'as', 'until', 'while', 'of', 'at', 'by',
+      'for', 'with', 'about', 'against', 'between', 'into', 'through', 'during', 'before',
+      'after', 'above', 'below', 'to', 'from', 'up', 'down', 'in', 'out', 'on', 'off', 'over',
+      'under', 'again', 'further', 'then', 'once', 'here', 'there', 'when', 'where', 'why',
+      'how', 'all', 'any', 'both', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no',
+      'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too', 'very', 's', 't', 'can', 'will',
+      'just', 'don', 'should', 'now'])
+  | stem_words('en')
+  WITH (frequency, position, norm);
+
+# DOCS_TEST: lexize
+
+# DOCS_TEST_BODY
+
+query
+SELECT ts_lexize('english', 'Restoring the databases from a backup') AS words;
+----
+words
+{restor,databas,backup}
+
+# DOCS_TEST: index
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE INDEX articles_idx ON articles
+  USING inverted (id, title english, search english);
+
+# DOCS_TEST: search
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, title
+FROM articles
+WHERE search @@ websearch_to_tsquery('backup restore')
+ORDER BY BM25(articles.tableoid) DESC
+LIMIT 10;
+----
+id	title
+3	Restoring from a backup
+5	Moving to a new machine
+1	Backing up a database
+
+# DOCS_TEST: boost
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, title
+FROM articles
+WHERE search @@ websearch_to_tsquery('database')
+   OR title @@ (websearch_to_tsquery('database') ^ 2.5)
+ORDER BY BM25(articles.tableoid) DESC
+LIMIT 10;
+----
+id	title
+1	Backing up a database
+2	Choosing an index
+
+# DOCS_TEST_END
+
+query
+SELECT id, title
+FROM articles
+WHERE search @@ websearch_to_tsquery('database')
+ORDER BY BM25(articles.tableoid) DESC
+LIMIT 10;
+----
+id	title
+2	Choosing an index
+1	Backing up a database
+
+# DOCS_TEST: to_tsquery
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, title
+FROM articles
+WHERE search @@ to_tsquery('(databas* OR machine) AND backup AND NOT night')
+ORDER BY id;
+----
+id	title
+5	Moving to a new machine
+
+# DOCS_TEST: highlight
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, ts_highlight(
+  body,
+  ts_offsets('english', body, websearch_to_tsquery('backup restore')),
+  'StartSel=<mark>, StopSel=</mark>, MaxWords=12') AS snippet
+FROM articles
+WHERE search @@ websearch_to_tsquery('backup restore')
+ORDER BY BM25(articles.tableoid) DESC
+LIMIT 10;
+----
+id	snippet
+3	<mark>Restore</mark> the files, start the server, then compare the row counts
+5	Take a <mark>backup</mark>, copy it to the new machine and <mark>restore</mark> it
+1	Run a <mark>backup</mark> every night and test the <mark>restore</mark> on another machine
+
+# DOCS_TEST: words
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+  unnest(ts_dict_agg(search)) AS word,
+  unnest(ts_dict_count(search)) AS ndoc,
+  unnest(ts_dict_freq(search)) AS nentry
+FROM articles_idx
+ORDER BY nentry DESC, ndoc DESC, word
+LIMIT 3;
+----
+word	ndoc	nentry
+restor	3	4
+backup	3	3
+machin	2	3
+
+# DOCS_TEST: substring
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+INSERT INTO customers VALUES
+  (1, 'Johnson Controls'),
+  (2, 'Johnston Press'),
+  (3, 'Smith Barney'),
+  (4, 'Ericsson');
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY substrings AS
+  generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE INDEX customers_substring ON customers USING inverted (id, name substrings);
+
+query
+SELECT id, name
+FROM customers_substring
+WHERE name ILIKE '%SON%'
+ORDER BY id;
+----
+id	name
+1	Johnson Controls
+4	Ericsson
+
+# DOCS_TEST: similarity
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY similar_names AS
+  normalize_tokens('en', case := 'lower') | generate_ngrams(3, 3)
+  WITH (frequency, position);
+
+statement ok
+CREATE INDEX customers_similar ON customers USING inverted (id, name similar_names);
+
+query
+SELECT id, name
+FROM customers_similar
+WHERE name @@ ts_ngram('Johnsen', 0.3)
+ORDER BY id;
+----
+id	name
+1	Johnson Controls
+2	Johnston Press

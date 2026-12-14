@@ -9,7 +9,7 @@ namespace duckdb {
 MultiFileGlobalState::MultiFileGlobalState(MultiFileList &file_list_p) : file_list(file_list_p) {
 }
 
-MultiFileGlobalState::MultiFileGlobalState(unique_ptr<MultiFileList> owned_file_list_p)
+MultiFileGlobalState::MultiFileGlobalState(std::unique_ptr<MultiFileList> owned_file_list_p)
     : file_list(*owned_file_list_p), owned_file_list(std::move(owned_file_list_p)) {
 }
 
@@ -35,8 +35,8 @@ void MultiFileReaderInterface::InitializeFileOptions(MultiFileOptions &file_opti
 }
 
 void MultiFileReaderInterface::FinalizeCopyBind(ClientContext &context, BaseFileReaderOptions &options,
-                                                const vector<Identifier> &expected_names,
-                                                const vector<LogicalType> &expected_types) {
+                                                const std::vector<Identifier> &expected_names,
+                                                const std::vector<LogicalType> &expected_types) {
 }
 
 optional_idx MultiFileReaderInterface::MaxThreads(const MultiFileBindData &bind_data_p,
@@ -52,8 +52,8 @@ optional_idx MultiFileReaderInterface::MaxThreads(ClientContext &context, const 
 }
 
 void MultiFileReaderInterface::CombineSchemas(ClientContext &context,
-                                              const vector<shared_ptr<BaseUnionData>> &union_data, bool union_by_name,
-                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
+                                              const std::vector<std::shared_ptr<BaseUnionData>> &union_data, bool union_by_name,
+                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	identifier_map_t<idx_t> union_names_map;
 	for (auto &data : union_data) {
 		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names_map);
@@ -63,7 +63,7 @@ void MultiFileReaderInterface::CombineSchemas(ClientContext &context,
 void MultiFileReaderInterface::FinalizeBindData(MultiFileBindData &multi_file_data) {
 }
 
-shared_ptr<BaseFileReader> MultiFileReaderInterface::CreateReader(ClientContext &context, const OpenFileInfo &file,
+std::shared_ptr<BaseFileReader> MultiFileReaderInterface::CreateReader(ClientContext &context, const OpenFileInfo &file,
                                                                   BaseFileReaderOptions &options,
                                                                   const MultiFileOptions &file_options) {
 	throw InternalException("MultiFileReaderInterface::CreateReader is not implemented for this file interface");
@@ -80,7 +80,7 @@ void MultiFileReaderInterface::FinishReading(ClientContext &context, GlobalTable
                                              LocalTableFunctionState &local_state) {
 }
 
-unique_ptr<MultiFileReaderInterface> MultiFileReaderInterface::Copy() {
+std::unique_ptr<MultiFileReaderInterface> MultiFileReaderInterface::Copy() {
 	throw InternalException("MultiFileReaderInterface::Copy is not implemented for this file interface");
 }
 

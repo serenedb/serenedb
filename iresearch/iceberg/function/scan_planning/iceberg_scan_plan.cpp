@@ -10,10 +10,13 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/iceberg/function/scan_planning/iceberg_row_filter.hpp"
 
+#include <absl/container/btree_map.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct IcebergScanPlanBindData : public TableFunctionData {
-	IcebergScanPlanBindData(IcebergTableSchemaVersion *table, shared_ptr<IcebergScanInfo> scan_info,
+	IcebergScanPlanBindData(IcebergTableSchemaVersion *table, std::shared_ptr<IcebergScanInfo> scan_info,
 	                        const IcebergOptions &options)
 	    : table(table), scan_info(std::move(scan_info)), options(options) {
 	}
@@ -21,17 +24,17 @@ struct IcebergScanPlanBindData : public TableFunctionData {
 	//! The catalog table being planned, or null for a table given by its
 	//! location.
 	IcebergTableSchemaVersion *table;
-	shared_ptr<IcebergScanInfo> scan_info;
+	std::shared_ptr<IcebergScanInfo> scan_info;
 	IcebergOptions options;
 	bool produce_sequence_number = false;
 	LogicalType partition_type;
 	Value row_filter = Value(LogicalType::VARCHAR);
-	unique_ptr<Expression> filter_expression;
+	std::unique_ptr<Expression> filter_expression;
 };
 
 struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 	explicit IcebergScanPlanGlobalState(ClientContext &context, const IcebergScanPlanBindData &bind)
-	    : planner(make_uniq<IcebergScanPlanner>(context, bind.scan_info, bind.scan_info->metadata_path, bind.options)),
+	    : planner(std::make_unique<IcebergScanPlanner>(context, bind.scan_info, bind.scan_info->metadata_path, bind.options)),
 	      metadata(LogicalType::VARIANT(), 1) {
 		if (bind.table) {
 			auto &table = *bind.table;
@@ -48,7 +51,7 @@ struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 			planner->DisableServerSidePlanning();
 		}
 		if (bind.filter_expression) {
-			vector<ColumnIndex> columns;
+			std::vector<ColumnIndex> columns;
 			for (idx_t i = 0; i < bind.scan_info->schema.columns.size(); i++) {
 				columns.emplace_back(i);
 			}
@@ -67,18 +70,18 @@ struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 		metadata.SetVectorType(VectorType::CONSTANT_VECTOR);
 	}
 
-	unique_ptr<IcebergScanPlanner> planner;
+	std::unique_ptr<IcebergScanPlanner> planner;
 	Vector metadata;
 	idx_t file_id = 0;
 	bool done = false;
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergScanPlanGlobalState>(context, input.bind_data->Cast<IcebergScanPlanBindData>());
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergScanPlanGlobalState>(context, input.bind_data->Cast<IcebergScanPlanBindData>());
 	}
 };
 
-static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
 		throw InvalidInputException("Expected a table name (catalog.schema.table) "
 		                            "or a table location, got NULL");
@@ -100,7 +103,7 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 	// else is a table location or metadata file, resolved exactly as iceberg_scan
 	// resolves it (version hint, version, options).
 	IcebergTableSchemaVersion *table_entry = nullptr;
-	shared_ptr<IcebergScanInfo> scan_info;
+	std::shared_ptr<IcebergScanInfo> scan_info;
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
@@ -123,21 +126,21 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 		auto snapshot = metadata.GetSnapshot(*options.snapshot_lookup);
 		auto &schema = metadata.GetSchemaFromId(snapshot.schema_id);
 		auto &fs = FileSystem::GetFileSystem(context);
-		scan_info = make_shared_ptr<IcebergScanInfo>(metadata.GetMetadataPath(fs), metadata, snapshot, schema);
+		scan_info = std::make_shared<IcebergScanInfo>(metadata.GetMetadataPath(fs), metadata, snapshot, schema);
 		if (options.snapshot_lookup->IsLatest() && table_entry->table_info.transaction_data) {
 			scan_info->transaction_data = table_entry->table_info.transaction_data.get();
 		}
 	} else {
 		auto resolved = IcebergUtils::ResolveTableMetadata(retriever, input_string, options);
-		auto temp_data = make_uniq<IcebergScanTemporaryData>(std::move(resolved.metadata));
+		auto temp_data = std::make_unique<IcebergScanTemporaryData>(std::move(resolved.metadata));
 		auto &metadata = temp_data->metadata;
 		auto snapshot = metadata.GetSnapshot(*options.snapshot_lookup);
 		auto &schema = metadata.GetSchemaFromId(snapshot.schema_id);
-		scan_info = make_shared_ptr<IcebergScanInfo>(resolved.table_location, std::move(temp_data), snapshot, schema);
+		scan_info = std::make_shared<IcebergScanInfo>(resolved.table_location, std::move(temp_data), snapshot, schema);
 	}
 	auto &metadata = scan_info->metadata;
 	auto &schema = scan_info->schema;
-	auto ret = make_uniq<IcebergScanPlanBindData>(table_entry, std::move(scan_info), options);
+	auto ret = std::make_unique<IcebergScanPlanBindData>(table_entry, std::move(scan_info), options);
 	auto produce_sequence_number = input.named_parameters.find("produce_sequence_number");
 	if (produce_sequence_number != input.named_parameters.end()) {
 		ret->produce_sequence_number = BooleanValue::Get(produce_sequence_number->second);
@@ -152,7 +155,7 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 
 	// Include historical identity sources even when they are absent from the
 	// selected output schema.
-	map<uint64_t, LogicalType> sources;
+	absl::btree_map<uint64_t, LogicalType> sources;
 	for (const auto &spec : metadata.partition_specs) {
 		for (const auto &field : spec.second.fields) {
 			auto type = IcebergPartitionConstants::GetType(field.source_id, schema, metadata.GetSchemas());
@@ -163,7 +166,7 @@ static unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, Tabl
 	}
 	child_list_t<LogicalType> constants;
 	for (const auto &source : sources) {
-		constants.emplace_back(std::to_string(source.first), source.second);
+		constants.emplace_back(absl::StrCat(source.first), source.second);
 	}
 	ret->partition_type = LogicalType::STRUCT(std::move(constants));
 
@@ -190,13 +193,13 @@ static void IcebergScanPlanFunction(ClientContext &context, TableFunctionInput &
 		// Server planning uses synthetic sequence numbers internally; export only
 		// when requested.
 		if (!bind.produce_sequence_number) {
-			task->sequence_number = nullopt;
+			task->sequence_number = std::nullopt;
 		}
 		IcebergScanTaskCodec::WriteTask(*task, output, count);
 	}
 	output.data[IcebergScanTaskCodec::ROW_FILTER].Reference(bind.row_filter, count_t(count));
 	auto snapshot = bind.scan_info->snapshot_info.snapshot;
-	IcebergScanTaskCodec::WriteContext(output, count, snapshot ? snapshot->snapshot_id : nullopt,
+	IcebergScanTaskCodec::WriteContext(output, count, snapshot ? snapshot->snapshot_id : std::nullopt,
 	                                   bind.scan_info->snapshot_info.schema_id, state.metadata);
 }
 

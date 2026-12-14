@@ -1,6 +1,6 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/http_util.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -34,12 +34,12 @@ struct IcebergLoadTableResponseBindData : public TableFunctionData {
 struct IcebergLoadTableResponseGlobalState : public GlobalTableFunctionState {
 	bool done = false;
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergLoadTableResponseGlobalState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergLoadTableResponseGlobalState>();
 	}
 };
 
-static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const IcebergLoadTableResponseBindData &bind_data) {
+static std::unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const IcebergLoadTableResponseBindData &bind_data) {
 	auto &ic_catalog = bind_data.ic_catalog;
 	auto &ic_schema = bind_data.ic_schema;
 	auto &ic_table_entry = bind_data.table_entry;
@@ -56,18 +56,18 @@ static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const Iceber
 	if (ic_catalog.attach_options.access_mode == IRCAccessDelegationMode::VENDED_CREDENTIALS) {
 		headers.Insert("X-Iceberg-Access-Delegation", "vended-credentials");
 	}
-	unique_ptr<HTTPResponse> response =
+	std::unique_ptr<HTTPResponse> response =
 	    ic_catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers);
 	if (!response->Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  EnumUtil::ToString(response->status), response->body);
+		                  magic_enum::enum_name(response->status), response->body);
 	}
 	return response;
 }
 
-static unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &context, TableFunctionBindInput &input,
-                                                             vector<LogicalType> &return_types,
-                                                             vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &context, TableFunctionBindInput &input,
+                                                             std::vector<LogicalType> &return_types,
+                                                             std::vector<Identifier> &names) {
 	auto input_string = input.inputs[0].ToString();
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 
@@ -94,7 +94,7 @@ static unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &cont
 	auto &ic_catalog = table_entry.catalog.Cast<IcebergCatalog>();
 	auto &ic_schema = table_entry.ParentSchema(context).Cast<IcebergSchemaEntry>();
 
-	auto ret = make_uniq<IcebergLoadTableResponseBindData>(table_entry, ic_catalog, ic_schema);
+	auto ret = std::make_unique<IcebergLoadTableResponseBindData>(table_entry, ic_catalog, ic_schema);
 
 	// metadata_location
 	names.push_back("metadata_location");
@@ -123,7 +123,7 @@ static unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext &cont
 	return std::move(ret);
 }
 
-static void OutputMap(const case_insensitive_map_t<string> &config, Vector &config_vec) {
+static void OutputMap(const case_insensitive_map_t<std::string> &config, Vector &config_vec) {
 	auto config_count = config.size();
 	ListVector::Reserve(config_vec, config_count);
 	auto &config_key_vec = MapVector::GetKeys(config_vec);

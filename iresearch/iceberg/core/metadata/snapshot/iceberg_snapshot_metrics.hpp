@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
 namespace duckdb {
@@ -75,20 +75,20 @@ enum class IcebergSnapshotMetricType : uint8_t {
 	ENTRIES_PROCESSED,
 };
 
-using metrics_map_t = unordered_map<IcebergSnapshotMetricType, int64_t>;
+using metrics_map_t = irs::containers::NodeHashMap<IcebergSnapshotMetricType, int64_t>;
 
 struct IcebergSnapshotMetrics {
 public:
 	IcebergSnapshotMetrics();
 	IcebergSnapshotMetrics(const IcebergSnapshot &parent_snapshot);
-	IcebergSnapshotMetrics(const case_insensitive_map_t<string> &summary);
+	IcebergSnapshotMetrics(const case_insensitive_map_t<std::string> &summary);
 
 public:
 	void AddManifestListEntry(const IcebergManifestListEntry &manifest_list_entry);
 	void RemoveManifestEntry(const IcebergManifestEntry &manifest_entry);
 	bool HasTotalFilesSize() const;
 	void SetTotalFilesSize(int64_t total_files_size);
-	case_insensitive_map_t<string> ToString() const;
+	case_insensitive_map_t<std::string> ToString() const;
 
 private:
 	void AddSizeMetric(IcebergSnapshotMetricType type, int64_t value);

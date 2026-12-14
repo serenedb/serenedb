@@ -13,7 +13,6 @@
 #include <cstring>
 #include <memory>
 #include <string>
-#include "iresearch/common/unique_ptr.hpp"
 
 using namespace tpcds;
 
@@ -67,7 +66,7 @@ tpcds_append_information::tpcds_append_information(duckdb::ClientContext &contex
 }
 
 append_info *append_info_get(void *info_list, int table_id) {
-	auto &append_vector = *((duckdb::vector<duckdb::unique_ptr<tpcds_append_information>> *)info_list);
+	auto &append_vector = *((std::vector<std::unique_ptr<tpcds_append_information>> *)info_list);
 	return (append_info *)append_vector[table_id].get();
 }
 

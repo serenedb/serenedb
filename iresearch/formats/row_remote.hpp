@@ -25,9 +25,9 @@ struct FileRead {
 };
 
 void ReadFileAt(FileHandle &handle, const FileRead &read, QueryContext context = QueryContext());
-void ScheduleFileReads(TaskExecutor &executor, FileHandle &handle, const vector<FileRead> &reads,
+void ScheduleFileReads(TaskExecutor &executor, FileHandle &handle, const std::vector<FileRead> &reads,
                        QueryContext context = QueryContext());
-void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const vector<FileRead> &reads,
+void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const std::vector<FileRead> &reads,
                       QueryContext context = QueryContext());
 
 class RemoteRowSource : public RowSource {
@@ -40,7 +40,7 @@ public:
 	                QueryContext context = QueryContext());
 
 	idx_t Read(char *data, idx_t count, idx_t offset) const override;
-	unique_ptr<RowSourceCursor> Cursor() override;
+	std::unique_ptr<RowSourceCursor> Cursor() override;
 	optional_idx End() const override {
 		return size;
 	}
@@ -69,7 +69,7 @@ private:
 		idx_t begin = 0;
 		idx_t end = 0;
 		AllocatedData data;
-		unique_ptr<TaskExecutor> executor;
+		std::unique_ptr<TaskExecutor> executor;
 		bool cached = false;
 	};
 

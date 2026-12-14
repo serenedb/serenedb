@@ -21,27 +21,27 @@ enum class RawPredicateKind : uint8_t { COMPARE, IS_NULL, IS_NOT_NULL, LIKE, NOT
 struct RawPredicate {
 	RawPredicateKind kind;
 	ExpressionType compare = ExpressionType::INVALID;
-	vector<string> values;
+	std::vector<std::string> values;
 	bool anchored_start = false;
 	bool anchored_end = false;
-	shared_ptr<const LikeMatcher> like;
+	std::shared_ptr<const LikeMatcher> like;
 };
 
-bool CollectRawPattern(const Expression &expr, bool negated, vector<RawPredicate> &out);
-bool CollectRawPredicates(const Expression &expr, bool string_column, vector<RawPredicate> &out);
-bool RawPasses(const vector<RawPredicate> &predicates, const char *value, idx_t size, bool null);
+bool CollectRawPattern(const Expression &expr, bool negated, std::vector<RawPredicate> &out);
+bool CollectRawPredicates(const Expression &expr, bool string_column, std::vector<RawPredicate> &out);
+bool RawPasses(const std::vector<RawPredicate> &predicates, const char *value, idx_t size, bool null);
 
 class RawContains {
 public:
-	explicit RawContains(shared_ptr<const LikeMatcher> like);
+	explicit RawContains(std::shared_ptr<const LikeMatcher> like);
 	~RawContains();
 
-	static shared_ptr<RawContains> TryCreate(const vector<RawPredicate> &predicates);
+	static std::shared_ptr<RawContains> TryCreate(const std::vector<RawPredicate> &predicates);
 
 	idx_t Find(const char *base, const uint32_t *starts, const uint32_t *ends, idx_t count, uint32_t *matches) const;
 
 private:
-	const shared_ptr<const LikeMatcher> like;
+	const std::shared_ptr<const LikeMatcher> like;
 };
 
 } // namespace duckdb

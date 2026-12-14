@@ -62,7 +62,7 @@ class CpuResumer final : public duckdb::Task {
       _account{scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND)},
       _producer{scheduler.CreateProducer(_account)} {}
 
-  const duckdb::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
+  const std::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
     return _account;
   }
 
@@ -126,8 +126,8 @@ class CpuResumer final : public duckdb::Task {
 
  private:
   duckdb::TaskScheduler& _scheduler;
-  duckdb::shared_ptr<duckdb::SchedulerAccount> _account;
-  duckdb::unique_ptr<duckdb::ProducerToken> _producer;
+  std::shared_ptr<duckdb::SchedulerAccount> _account;
+  std::unique_ptr<duckdb::ProducerToken> _producer;
   yaclib::Job* _job = nullptr;
   duckdb::TaskExecutionResult _result =
     duckdb::TaskExecutionResult::TASK_BLOCKED;

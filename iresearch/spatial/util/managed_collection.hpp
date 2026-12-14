@@ -12,14 +12,14 @@ struct ManagedCollectionScanState;
 
 class ManagedCollectionBlock {
 public:
-	shared_ptr<BlockHandle> handle;
+	std::shared_ptr<BlockHandle> handle;
 	idx_t item_capacity;
 	idx_t item_count;
 
 	explicit ManagedCollectionBlock(idx_t item_capacity)
 	    : handle(nullptr), item_capacity(item_capacity), item_count(0) {
 	}
-	ManagedCollectionBlock(shared_ptr<BlockHandle> handle, idx_t item_capacity)
+	ManagedCollectionBlock(std::shared_ptr<BlockHandle> handle, idx_t item_capacity)
 	    : handle(std::move(handle)), item_capacity(item_capacity), item_count(0) {
 	}
 };
@@ -65,7 +65,7 @@ public:
 
 private:
 	BufferManager &manager;
-	vector<ManagedCollectionBlock> blocks;
+	std::vector<ManagedCollectionBlock> blocks;
 	idx_t size = 0;
 
 	const idx_t block_size;

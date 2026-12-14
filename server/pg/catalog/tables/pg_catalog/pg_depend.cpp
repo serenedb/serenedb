@@ -101,7 +101,7 @@ void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
                  size_t scope) {
   duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
-    [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+    [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
       CollectExpression(*child, scopes, scope);
     },
     [&](duckdb::TableRef& ref) {

@@ -140,12 +140,11 @@ void FileTracker::Remove() noexcept {
                    SegmentFileNames(_name, std::exchange(_kinds, 0)));
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                                 const std::string& path) {
+std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
+                                              const std::string& path) {
   duckdb::OpenFileInfo file{path};
   if (duckdb::DatabaseFileSystem::IsRemote(path)) {
-    file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
   }
@@ -205,7 +204,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
     return true;
   }
   try {
-    duckdb::vector<std::string> paths;
+    std::vector<std::string> paths;
     paths.reserve(names.size());
     for (const auto& name : names) {
       paths.push_back(fs.JoinPath(root, name));

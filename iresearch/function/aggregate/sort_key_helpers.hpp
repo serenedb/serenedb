@@ -24,7 +24,7 @@ struct AggregateSortKeyHelpers {
 		auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
 		CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key);
 
-		optional<VectorValidityIterator> input_validity;
+		std::optional<VectorValidityIterator> input_validity;
 		if (IGNORE_NULLS) {
 			input_validity = input.Validity();
 		}

@@ -2,7 +2,7 @@
 #include "iresearch/common/exception.hpp"
 
 #include <absl/cleanup/cleanup.h>
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/peg/matcher/literal_choice_matcher.hpp"
 
@@ -19,14 +19,14 @@ void MatchStack::DestroyTopFrame() {
 	processes.Rewind(process_mark);
 }
 
-optional<MatcherResult> PackratMatchState::TryLoadCachedResult(const Matcher &matcher, MatchState &state) {
+std::optional<MatcherResult> PackratMatchState::TryLoadCachedResult(const Matcher &matcher, MatchState &state) {
 	D_ASSERT(IsEnabled(matcher, state));
 	auto token_index = state.token_iterator.Position();
 	auto cached_result = state.context.packrat_cache->Lookup(matcher.GetPackratSlot().GetIndex(), token_index);
 	if (!cached_result) {
 		token_index_before = token_index;
 		max_token_index_before = state.GetMaxTokenIndex();
-		return nullopt;
+		return std::nullopt;
 	}
 
 	state.token_iterator.SetPosition(cached_result->token_index_after);

@@ -2,9 +2,11 @@
 
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-vector<ColumnBinding> LogicalWindow::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalWindow::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
@@ -12,7 +14,7 @@ optional_ptr<LogicalOperator> LogicalWindow::GetBindingChild() {
 	return children[0].get();
 }
 
-void LogicalWindow::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 	for (auto window_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
 		bindings.emplace_back(window_index, window_col_idx);
 	}
@@ -25,14 +27,14 @@ void LogicalWindow::ResolveTypes() {
 	}
 }
 
-vector<TableIndex> LogicalWindow::GetTableIndex() const {
-	return vector<TableIndex> {window_index};
+std::vector<TableIndex> LogicalWindow::GetTableIndex() const {
+	return std::vector<TableIndex> {window_index};
 }
 
-string LogicalWindow::GetName() const {
+std::string LogicalWindow::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu", window_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", window_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

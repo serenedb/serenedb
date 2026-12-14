@@ -2,7 +2,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
@@ -10,49 +10,50 @@
 #include "iresearch/formats/value_parsers.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 struct TryCastFloatingOperator {
 	template <class OP, class T>
 	static bool Operation(string_t input) {
 		T result;
-		string error_message;
+		std::string error_message;
 		CastParameters parameters(false, &error_message);
 		return OP::Operation(input, result, parameters);
 	}
 };
 
-static bool StartsWithNumericDate(string &separator, const string_t &value) {
+static bool StartsWithNumericDate(std::string &separator, const string_t &value) {
 	auto begin = value.GetData();
 	auto end = begin + value.GetSize();
 
 	//	StrpTimeFormat::Parse will skip whitespace, so we can too
-	auto field1 = std::find_if_not(begin, end, StringUtil::CharacterIsSpace);
+	auto field1 = std::find_if_not(begin, end, absl::ascii_isspace);
 	if (field1 == end) {
 		return false;
 	}
 
 	//	first numeric field must start immediately
-	if (!StringUtil::CharacterIsDigit(*field1)) {
+	if (!absl::ascii_isdigit(*field1)) {
 		return false;
 	}
-	auto literal1 = std::find_if_not(field1, end, StringUtil::CharacterIsDigit);
+	auto literal1 = std::find_if_not(field1, end, absl::ascii_isdigit);
 	if (literal1 == end) {
 		return false;
 	}
 
 	//	second numeric field must exist
-	auto field2 = std::find_if(literal1, end, StringUtil::CharacterIsDigit);
+	auto field2 = std::find_if(literal1, end, absl::ascii_isdigit);
 	if (field2 == end) {
 		return false;
 	}
-	auto literal2 = std::find_if_not(field2, end, StringUtil::CharacterIsDigit);
+	auto literal2 = std::find_if_not(field2, end, absl::ascii_isdigit);
 	if (literal2 == end) {
 		return false;
 	}
 
 	//	third numeric field must exist
-	auto field3 = std::find_if(literal2, end, StringUtil::CharacterIsDigit);
+	auto field3 = std::find_if(literal2, end, absl::ascii_isdigit);
 	if (field3 == end) {
 		return false;
 	}
@@ -76,24 +77,13 @@ static bool StartsWithNumericDate(string &separator, const string_t &value) {
 	return true;
 }
 
-string GenerateDateFormat(const string &separator, const char *format_template) {
-	string format_specifier = format_template;
-	const auto amount_of_dashes = NumericCast<idx_t>(std::count(format_specifier.begin(), format_specifier.end(), '-'));
+std::string GenerateDateFormat(const std::string &separator, std::string_view format_template) {
 	// All our date formats must have at least one -
-	D_ASSERT(amount_of_dashes);
-	string result;
-	result.reserve(format_specifier.size() - amount_of_dashes + (amount_of_dashes * separator.size()));
-	for (const auto &character : format_specifier) {
-		if (character == '-') {
-			result += separator;
-		} else {
-			result += character;
-		}
-	}
-	return result;
+	D_ASSERT(format_template.find('-') != std::string_view::npos);
+	return absl::StrReplaceAll(format_template, {{"-", separator}});
 }
 
-const StrpTimeFormat &CSVSniffer::ParsedDateFormat(const string &format_specifier) {
+const StrpTimeFormat &CSVSniffer::ParsedDateFormat(const std::string &format_specifier) {
 	auto entry = parsed_date_formats.find(format_specifier);
 	if (entry == parsed_date_formats.end()) {
 		StrpTimeFormat format;
@@ -103,7 +93,7 @@ const StrpTimeFormat &CSVSniffer::ParsedDateFormat(const string &format_specifie
 	return entry->second;
 }
 
-void CSVSniffer::SetDateFormat(CSVStateMachine &candidate, const string &format_specifier,
+void CSVSniffer::SetDateFormat(CSVStateMachine &candidate, const std::string &format_specifier,
                                const LogicalTypeId &sql_type) {
 	auto &date_format = candidate.dialect_options.date_format[sql_type];
 	if (date_format.GetValue().format_specifier == format_specifier) {
@@ -131,15 +121,15 @@ bool CSVSniffer::CanYouCastBignum(const char *value_ptr, idx_t value_size) {
 	if (digit_pos == trimmed_size) {
 		return false;
 	}
-	if (!StringUtil::CharacterIsDigit(value_ptr[digit_pos])) {
+	if (!absl::ascii_isdigit(value_ptr[digit_pos])) {
 		return false;
 	}
 	if (digit_pos + 1 < trimmed_size && value_ptr[digit_pos] == '0' &&
-	    StringUtil::CharacterIsDigit(value_ptr[digit_pos + 1])) {
+	    absl::ascii_isdigit(value_ptr[digit_pos + 1])) {
 		return false;
 	}
 	for (idx_t pos = digit_pos + 1; pos < trimmed_size; pos++) {
-		if (!StringUtil::CharacterIsDigit(value_ptr[pos])) {
+		if (!absl::ascii_isdigit(value_ptr[pos])) {
 			return false;
 		}
 	}
@@ -148,7 +138,7 @@ bool CSVSniffer::CanYouCastBignum(const char *value_ptr, idx_t value_size) {
 
 bool CSVSniffer::CanYouCastIt(ClientContext &context, const string_t value, const LogicalType &type,
                               const DialectOptions &dialect_options, const bool is_null, const char decimal_separator,
-                              const char thousands_separator, string &number_buffer) {
+                              const char thousands_separator, std::string &number_buffer) {
 	if (is_null) {
 		return true;
 	}
@@ -182,7 +172,7 @@ bool CSVSniffer::CanYouCastIt(ClientContext &context, const string_t value, cons
 		return true;
 	default: {
 		// We do Value Try Cast for non-basic types.
-		string error_message;
+		std::string error_message;
 		Value str_value(value);
 		auto new_value = str_value.TryCastAs(context, type, &error_message, true);
 		return new_value.has_value() && error_message.empty();
@@ -190,7 +180,7 @@ bool CSVSniffer::CanYouCastIt(ClientContext &context, const string_t value, cons
 	}
 }
 
-void CSVSniffer::GenerateDateFormats(DateTimestampSniffing &format_candidate, const string &separator,
+void CSVSniffer::GenerateDateFormats(DateTimestampSniffing &format_candidate, const std::string &separator,
                                      LogicalTypeId sql_type) {
 	if (!format_candidate.generated.empty() && format_candidate.generated_separator == separator) {
 		return;
@@ -203,14 +193,14 @@ void CSVSniffer::GenerateDateFormats(DateTimestampSniffing &format_candidate, co
 	for (const auto &t : entry->second) {
 		auto format_string = GenerateDateFormat(separator, t);
 		// don't parse ISO 8601
-		if (format_string.find("%Y-%m-%d") == string::npos) {
+		if (format_string.find("%Y-%m-%d") == std::string::npos) {
 			format_candidate.generated_formats.push_back(&ParsedDateFormat(format_string));
 			format_candidate.generated.push_back(std::move(format_string));
 		}
 	}
 }
 
-void CSVSniffer::InitializeDateAndTimeStampDetection(const string &separator, const LogicalType &sql_type) {
+void CSVSniffer::InitializeDateAndTimeStampDetection(const std::string &separator, const LogicalType &sql_type) {
 	auto &format_candidate = format_candidates[sql_type.id()];
 	if (format_candidate.initialized) {
 		return;
@@ -262,7 +252,7 @@ idx_t CSVSniffer::FirstUncastValue(ClientContext &context, const string_t *value
 		return FirstUnparsedValue(type, values, validity, row, end,
 		                          StrictParseContext(dialect_options, decimal_separator));
 	}
-	string number_buffer;
+	std::string number_buffer;
 	for (; row < end; row++) {
 		if (!CanYouCastIt(context, values[row], type, dialect_options, !validity.RowIsValid(row), decimal_separator,
 		                  thousands_separator, number_buffer)) {
@@ -272,12 +262,12 @@ idx_t CSVSniffer::FirstUncastValue(ClientContext &context, const string_t *value
 	return row;
 }
 
-bool ValidSeparator(const string &separator) {
+bool ValidSeparator(const std::string &separator) {
 	// We use https://en.wikipedia.org/wiki/List_of_date_formats_by_country as reference
 	return separator == "-" || separator == "." || separator == "/" || separator == " ";
 }
 void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine &candidate, const LogicalType &sql_type,
-                                               const string &separator, const string_t &dummy_val) {
+                                               const std::string &separator, const string_t &dummy_val) {
 	if (!ValidSeparator(separator)) {
 		return;
 	}
@@ -307,7 +297,7 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine &candidate, const
 	InitializeDateAndTimeStampDetection(separator, sql_type);
 	auto &type_format_candidates = format_candidate.format;
 	// check all formats and keep the first one that works
-	vector<string> popped_format_candidates;
+	std::vector<std::string> popped_format_candidates;
 	while (!type_format_candidates.empty() && !is_set_by_user) {
 		//	avoid using exceptions for flow control...
 		if (ParsedDateFormat(type_format_candidates.back()).Parse(dummy_val, result, true)) {
@@ -329,14 +319,14 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine &candidate, const
 }
 
 void CSVSniffer::SniffTypes(DataChunk &data_chunk, CSVStateMachine &state_machine,
-                            unordered_map<idx_t, vector<LogicalType>> &info_sql_types_candidates,
+                            irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &info_sql_types_candidates,
                             idx_t start_idx_detection) {
 	const idx_t chunk_size = data_chunk.size();
 	HasType has_type;
 	const char decimal_separator = state_machine.options.decimal_separator[0];
 	const char thousands_separator = state_machine.options.thousands_separator;
 	const auto context = StrictParseContext(state_machine.dialect_options, decimal_separator);
-	string number_buffer;
+	std::string number_buffer;
 	for (idx_t col_idx = 0; col_idx < data_chunk.ColumnCount(); col_idx++) {
 		auto &cur_vector = data_chunk.data[col_idx];
 		D_ASSERT(cur_vector.GetVectorType() == VectorType::FLAT_VECTOR);
@@ -361,7 +351,7 @@ void CSVSniffer::SniffTypes(DataChunk &data_chunk, CSVStateMachine &state_machin
 				const auto &sql_type = col_type_candidates.back();
 				// try formatting for date types if the user did not specify one, and it starts with numeric
 				// values.
-				string separator;
+				std::string separator;
 				// If Value is not Null, Has a numeric date format, and the current investigated candidate is
 				// either a timestamp or a date
 				if (null_mask.RowIsValid(row_idx) && StartsWithNumericDate(separator, vector_data[row_idx]) &&
@@ -407,7 +397,7 @@ void CSVSniffer::SniffTypes(DataChunk &data_chunk, CSVStateMachine &state_machin
 
 // If we have a predefined date/timestamp format we set it
 void CSVSniffer::SetUserDefinedDateTimeFormat(CSVStateMachine &candidate) {
-	const vector<LogicalTypeId> data_time_formats {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP};
+	const std::vector<LogicalTypeId> data_time_formats {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP};
 	for (auto &date_time_format : data_time_formats) {
 		auto &user_option = options.dialect_options.date_format.at(date_time_format);
 		if (user_option.IsSetByUser()) {
@@ -418,11 +408,11 @@ void CSVSniffer::SetUserDefinedDateTimeFormat(CSVStateMachine &candidate) {
 void CSVSniffer::DetectTypes() {
 	idx_t min_varchar_cols = max_columns_found + 1;
 	idx_t min_errors = NumericLimits<idx_t>::Maximum();
-	vector<LogicalType> return_types;
+	std::vector<LogicalType> return_types;
 	// check which info candidate leads to the minimum number of non-varchar columns...
 	for (auto &candidate_cc : candidates) {
 		auto &sniffing_state_machine = candidate_cc->GetStateMachine();
-		unordered_map<idx_t, vector<LogicalType>> info_sql_types_candidates;
+		irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> info_sql_types_candidates;
 		for (idx_t i = 0; i < max_columns_found; i++) {
 			info_sql_types_candidates[i] = sniffing_state_machine.options.auto_type_candidates;
 		}

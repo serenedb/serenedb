@@ -10,7 +10,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 namespace collation {
@@ -24,13 +24,13 @@ public:
 	};
 
 	//! Decodes UTF-8 into code points, invalid bytes are decoded as U+FFFD
-	static uint32_t Decode(const char *data, idx_t size, vector<uint32_t> &result);
+	static uint32_t Decode(const char *data, idx_t size, std::vector<uint32_t> &result);
 	//! Whether the combining marks in the text are in canonical order
-	static bool IsFCD(const vector<uint32_t> &text);
+	static bool IsFCD(const std::vector<uint32_t> &text);
 	//! Replaces the text with its canonical decomposition (NFD)
-	static void Decompose(vector<uint32_t> &text, vector<uint32_t> &scratch);
+	static void Decompose(std::vector<uint32_t> &text, std::vector<uint32_t> &scratch);
 	//! Decomposes Hangul syllables into jamo, which are always collated separately
-	static void DecomposeHangul(vector<uint32_t> &text, vector<uint32_t> &scratch);
+	static void DecomposeHangul(std::vector<uint32_t> &text, std::vector<uint32_t> &scratch);
 	//! The canonical combining class of a code point
 	static uint8_t CombiningClass(uint32_t codepoint);
 };

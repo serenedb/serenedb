@@ -36,7 +36,7 @@ namespace {
 
 struct PreparedStatement {
   std::string name;
-  duckdb::shared_ptr<duckdb::PreparedStatementEntry> entry;
+  std::shared_ptr<duckdb::PreparedStatementEntry> entry;
   std::vector<uint32_t> parameter_types;
   std::optional<std::vector<uint32_t>> result_types;
 };

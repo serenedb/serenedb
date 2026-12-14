@@ -8,9 +8,9 @@
 
 namespace duckdb {
 
-static vector<idx_t> RebaseColumns(const vector<ProjectionIndex> &columns, LogicalOperator &from,
+static std::vector<idx_t> RebaseColumns(const std::vector<ProjectionIndex> &columns, LogicalOperator &from,
                                    const LogicalOperator &to) {
-	vector<idx_t> result;
+	std::vector<idx_t> result;
 	if (columns.empty()) {
 		for (idx_t i = 0; i < from.types.size(); i++) {
 			result.push_back(i);
@@ -20,7 +20,7 @@ static vector<idx_t> RebaseColumns(const vector<ProjectionIndex> &columns, Logic
 			result.push_back(idx.GetIndex());
 		}
 	}
-	for (reference<LogicalOperator> node = from; &node.get() != &to; node = *node.get().children[0]) {
+	for (std::reference_wrapper<LogicalOperator> node = from; &node.get() != &to; node = *node.get().children[0]) {
 		auto &expressions = node.get().expressions;
 		for (auto &i : result) {
 			i = expressions[i]->Cast<BoundReferenceExpression>().Index();
@@ -30,7 +30,7 @@ static vector<idx_t> RebaseColumns(const vector<ProjectionIndex> &columns, Logic
 }
 
 optional_ptr<PhysicalOperator> PhysicalPlanGenerator::TryConsumeTopN(LogicalOperator &child, idx_t order_count,
-                                                                     const vector<ProjectionIndex> &projection_map,
+                                                                     const std::vector<ProjectionIndex> &projection_map,
                                                                      const BoundLimitNode &limit,
                                                                      const BoundLimitNode &offset) {
 	auto consumer = LogicalGet::TopNConsumer(child, order_count, limit, offset);
@@ -39,7 +39,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::TryConsumeTopN(LogicalOper
 	}
 	auto &get = *consumer;
 	auto columns = RebaseColumns(projection_map, child, get);
-	vector<ProjectionIndex> narrowed;
+	std::vector<ProjectionIndex> narrowed;
 	narrowed.reserve(columns.size());
 	for (auto column : columns) {
 		narrowed.push_back(get.projection_ids.empty() ? ProjectionIndex(column) : get.projection_ids[column]);

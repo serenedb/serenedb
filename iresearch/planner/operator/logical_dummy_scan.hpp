@@ -26,12 +26,12 @@ public:
 	TableIndex table_index;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	idx_t EstimateCardinality(ClientContext &context) override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-	vector<TableIndex> GetTableIndex() const override;
-	string GetName() const override;
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::vector<TableIndex> GetTableIndex() const override;
+	std::string GetName() const override;
 
 protected:
 	void ResolveTypes() override {

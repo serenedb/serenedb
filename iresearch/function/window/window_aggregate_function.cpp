@@ -24,7 +24,7 @@ public:
 	                                   const ValidityMask &order_mask);
 
 	// aggregate global state
-	unique_ptr<GlobalSinkState> gsink;
+	std::unique_ptr<GlobalSinkState> gsink;
 
 	// the filter reference expression.
 	const Expression *filter_ref;
@@ -61,22 +61,22 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 		if (!WindowNaiveAggregator::CanAggregate(wexpr)) {
 			throw InvalidInputException("Cannot use non-aggregate window function with naive window executor!");
 		}
-		aggregator = make_uniq<WindowNaiveAggregator>(*this, shared);
+		aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
 	} else if (WindowDistinctAggregator::CanAggregate(wexpr)) {
 		// build a merge sort tree
 		// see https://dl.acm.org/doi/pdf/10.1145/3514221.3526184
-		aggregator = make_uniq<WindowDistinctAggregator>(wexpr, shared, client);
+		aggregator = std::make_unique<WindowDistinctAggregator>(wexpr, shared, client);
 	} else if (WindowConstantAggregator::CanAggregate(wexpr)) {
-		aggregator = make_uniq<WindowConstantAggregator>(wexpr, shared, client);
+		aggregator = std::make_unique<WindowConstantAggregator>(wexpr, shared, client);
 	} else if (WindowCustomAggregator::CanAggregate(wexpr, mode)) {
-		aggregator = make_uniq<WindowCustomAggregator>(wexpr, shared);
+		aggregator = std::make_unique<WindowCustomAggregator>(wexpr, shared);
 	} else if (WindowSegmentTree::CanAggregate(wexpr)) {
 		// build a segment tree for frame-adhering aggregates
 		// see http://www.vldb.org/pvldb/vol8/p1058-leis.pdf
-		aggregator = make_uniq<WindowSegmentTree>(wexpr, shared);
+		aggregator = std::make_unique<WindowSegmentTree>(wexpr, shared);
 	} else if (WindowNaiveAggregator::CanAggregate(wexpr)) {
 		// No accelerator can handle this combination, so fall back to naïve.
-		aggregator = make_uniq<WindowNaiveAggregator>(*this, shared);
+		aggregator = std::make_unique<WindowNaiveAggregator>(*this, shared);
 	} else {
 		// This shouldn't happen, if we get here, the binder messed up
 		// Non-aggregate window functions that can't be handled by the WindowCustomAggregator due to e.g. a ORDER BY
@@ -88,7 +88,7 @@ WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, C
 	// Anyone who needs it can then convert it to the form they need.
 	if (wexpr.Filter()) {
 		const auto filter_idx = shared.RegisterSink(wexpr.Filter());
-		filter_ref = make_uniq<BoundReferenceExpression>(wexpr.Filter()->GetReturnType(), filter_idx);
+		filter_ref = std::make_unique<BoundReferenceExpression>(wexpr.Filter()->GetReturnType(), filter_idx);
 	}
 }
 
@@ -102,10 +102,10 @@ WindowAggregateExecutorGlobalState::WindowAggregateExecutorGlobalState(ClientCon
 	gsink = executor.aggregator->GetGlobalState(client, group_count, partition_mask);
 }
 
-unique_ptr<GlobalSinkState> WindowAggregateExecutor::GetGlobalState(ClientContext &client, const idx_t payload_count,
+std::unique_ptr<GlobalSinkState> WindowAggregateExecutor::GetGlobalState(ClientContext &client, const idx_t payload_count,
                                                                     const ValidityMask &partition_mask,
                                                                     const ValidityMask &order_mask) const {
-	return make_uniq<WindowAggregateExecutorGlobalState>(client, *this, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowAggregateExecutorGlobalState>(client, *this, payload_count, partition_mask, order_mask);
 }
 
 class WindowAggregateExecutorLocalState : public WindowExecutorLocalState {
@@ -127,16 +127,16 @@ public:
 
 public:
 	// state of aggregator
-	unique_ptr<LocalSinkState> aggregator_state;
+	std::unique_ptr<LocalSinkState> aggregator_state;
 	//! Executor for any filter clause
 	ExpressionExecutor filter_executor;
 	//! Result of filtering
 	SelectionVector filter_sel;
 };
 
-unique_ptr<LocalSinkState> WindowAggregateExecutor::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowAggregateExecutor::GetLocalState(ExecutionContext &context,
                                                                   const GlobalSinkState &gstate) const {
-	return make_uniq<WindowAggregateExecutorLocalState>(context, gstate, *aggregator);
+	return std::make_unique<WindowAggregateExecutorLocalState>(context, gstate, *aggregator);
 }
 
 void WindowAggregateExecutor::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,

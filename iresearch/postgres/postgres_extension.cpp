@@ -2,6 +2,8 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_storage.hpp"
 #include "iresearch/postgres/postgres_binary_copy.hpp"
@@ -54,7 +56,7 @@ public:
 class PostgresExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		context.registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 };
 
@@ -109,17 +111,19 @@ void SetPostgresNullByteReplacement(ClientContext &context, SetScope scope, Valu
 static void SetPostgresStalenessQuery(ClientContext &context, SetScope scope, Value &parameter) {
 	if (!parameter.IsNull()) {
 		const auto &query = StringValue::Get(parameter);
-		if (!query.empty() && query.find("${SCHEMA}") == string::npos) {
+		if (!query.empty() && query.find("${SCHEMA}") == std::string::npos) {
 			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
 		}
 	}
 	PostgresClearCacheFunction::ClearCacheOnSetting(context, scope, parameter);
 }
 
-static std::string CreatePoolNote(const std::string &option) {
-	return std::string() + "This option only applies to newly attached Postgres databases, " +
-	       "to configure a database that is already attached use " +
-	       "\"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', " + option + ")\"";
+static std::string WithPoolNote(std::string_view description, std::string_view option) {
+	return absl::StrCat(description,
+	                    "This option only applies to newly attached Postgres databases, "
+	                    "to configure a database that is already attached use "
+	                    "\"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', ",
+	                    option, ")\"");
 }
 
 void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
@@ -168,7 +172,7 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 
 	dbconnector::pool::ConnectionPoolConfig default_pool_config;
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	StorageExtension::Register(config, "postgres_scanner", make_shared_ptr<PostgresStorageExtension>());
+	StorageExtension::Register(config, "postgres_scanner", std::make_shared<PostgresStorageExtension>());
 
 	config.AddExtensionOption("pg_use_binary_copy", "Whether or not to use BINARY copy to read data",
 	                          LogicalType::BOOLEAN, Value::BOOLEAN(true));
@@ -247,64 +251,67 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	    LogicalType::VARCHAR, Value(dbconnector::pool::AcquireModeHelpers::ToString(default_pool_config.acquire_mode)),
 	    PostgresConnectionPool::ValidatePoolAcquireMode, SetScope::GLOBAL);
 	config.AddExtensionOption("pg_pool_max_connections",
-	                          "Maximum number of connections that are allowed to be cached in a connection pool for "
-	                          "each attached Postgres database. "
-	                          "This number can be temporary exceeded when parallel scans are used. " +
-	                              CreatePoolNote("max_connections=42"),
+	                          WithPoolNote("Maximum number of connections that are allowed to be cached in a connection "
+	                                       "pool for each attached Postgres database. "
+	                                       "This number can be temporary exceeded when parallel scans are used. ",
+	                                       "max_connections=42"),
 	                          LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.max_connections), nullptr,
 	                          SetScope::GLOBAL);
 	config.AddExtensionOption("pg_pool_wait_timeout_millis",
-	                          "Maximum number of milliseconds to wait when acquiring a connection from a pool where "
-	                          "all available connections are already taken. " +
-	                              CreatePoolNote("wait_timeout_millis=60000"),
+	                          WithPoolNote("Maximum number of milliseconds to wait when acquiring a connection from a "
+	                                       "pool where all available connections are already taken. ",
+	                                       "wait_timeout_millis=60000"),
 	                          LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.wait_timeout_millis), nullptr,
 	                          SetScope::GLOBAL);
 	config.AddExtensionOption(
 	    "pg_pool_enable_thread_local_cache",
-	    "Whether to enable the connection caching in thread-local cache. Such connections are getting pinned to the "
-	    "threads and are not made available to other threads, while still taking the place in the pool. " +
-	        CreatePoolNote("enable_thread_local_cache=FALSE"),
+	    WithPoolNote(
+	        "Whether to enable the connection caching in thread-local cache. Such connections are getting pinned to the "
+	        "threads and are not made available to other threads, while still taking the place in the pool. ",
+	        "enable_thread_local_cache=FALSE"),
 	    LogicalType::BOOLEAN, Value::BOOLEAN(default_pool_config.tl_cache_enabled), nullptr, SetScope::GLOBAL);
 	config.AddExtensionOption("pg_pool_max_lifetime_millis",
-	                          "Maximum number of milliseconds the connection can be kept open. This number is checked "
-	                          "when the connection is taken from the pool and returned to the pool. "
-	                          "When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' "
-	                          "option), then this number is checked in background periodically. " +
-	                              CreatePoolNote("max_lifetime_millis=600000"),
+	                          WithPoolNote("Maximum number of milliseconds the connection can be kept open. This number "
+	                                       "is checked when the connection is taken from the pool and returned to the "
+	                                       "pool. When the connection pool reaper thread is enabled "
+	                                       "('pg_pool_enable_reaper_thread' option), then this number is checked in "
+	                                       "background periodically. ",
+	                                       "max_lifetime_millis=600000"),
 	                          LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.max_lifetime_millis), nullptr,
 	                          SetScope::GLOBAL);
 	config.AddExtensionOption("pg_pool_idle_timeout_millis",
-	                          "Maximum number of milliseconds the connection can be kept idle in the pool. This number "
-	                          "is checked when the connection is taken from the pool. "
-	                          "When the connection pool reaper thread is enabled ('pg_pool_enable_reaper_thread' "
-	                          "option), then this number is checked in background periodically. " +
-	                              CreatePoolNote("idle_timeout_millis=300000"),
+	                          WithPoolNote("Maximum number of milliseconds the connection can be kept idle in the pool. "
+	                                       "This number is checked when the connection is taken from the pool. "
+	                                       "When the connection pool reaper thread is enabled "
+	                                       "('pg_pool_enable_reaper_thread' option), then this number is checked in "
+	                                       "background periodically. ",
+	                                       "idle_timeout_millis=300000"),
 	                          LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.idle_timeout_millis), nullptr,
 	                          SetScope::GLOBAL);
 	config.AddExtensionOption(
 	    "pg_pool_enable_reaper_thread",
-	    "Whether to enable the connection pool reaper thread, that periodically scans the pool to check the "
-	    "'max_lifetime_millis' and 'idle_timeout_millis' and closes the connection which exceed the specified values. "
-	    "Either 'max_lifetime_millis' or 'idle_timeout_millis' must be set to a non-zero value for this option to be "
-	    "effective. " +
-	        CreatePoolNote("enable_reaper_thread=TRUE"),
+	    WithPoolNote("Whether to enable the connection pool reaper thread, that periodically scans the pool to check "
+	                 "the 'max_lifetime_millis' and 'idle_timeout_millis' and closes the connection which exceed the "
+	                 "specified values. Either 'max_lifetime_millis' or 'idle_timeout_millis' must be set to a non-zero "
+	                 "value for this option to be effective. ",
+	                 "enable_reaper_thread=TRUE"),
 	    LogicalType::BOOLEAN, Value::BOOLEAN(default_pool_config.start_reaper_thread), nullptr, SetScope::GLOBAL);
 	config.AddExtensionOption("pg_pool_health_check_query",
-	                          "The query that is used to check that the connection is healthy. Setting this option to "
-	                          "an empty string disables the health check. " +
-	                              CreatePoolNote("health_check_query=SELECT 42"),
+	                          WithPoolNote("The query that is used to check that the connection is healthy. Setting "
+	                                       "this option to an empty string disables the health check. ",
+	                                       "health_check_query=SELECT 42"),
 	                          LogicalType::VARCHAR, default_pool_config.health_check_query, nullptr, SetScope::GLOBAL);
 
 	OptimizerExtension postgres_optimizer;
 	postgres_optimizer.optimize_function = PostgresOptimizer::Optimize;
 	OptimizerExtension::Register(config, std::move(postgres_optimizer));
 
-	ExtensionCallback::Register(config, make_shared_ptr<PostgresExtensionCallback>());
+	ExtensionCallback::Register(config, std::make_shared<PostgresExtensionCallback>());
 	for (auto &connection : ConnectionManager::Get(loader.GetDatabaseInstance()).GetConnectionList()) {
-		connection->registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		connection->registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
-	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
+	log_manager.RegisterLogType(std::make_unique<PostgresQueryLogType>());
 }

@@ -21,12 +21,12 @@ static bool IsPrefixPattern(std::string_view pattern) {
 	return true;
 }
 
-GatheredMetrics::GatheredMetrics(const vector<string> &tracked_metrics) {
+GatheredMetrics::GatheredMetrics(const std::vector<std::string> &tracked_metrics) {
 	InitTrackedMetrics(tracked_metrics);
 	ResetMetrics();
 }
 
-void GatheredMetrics::InitTrackedMetrics(const vector<string> &patterns) {
+void GatheredMetrics::InitTrackedMetrics(const std::vector<std::string> &patterns) {
 	for (const auto &pattern : patterns) {
 		if (pattern == "*") {
 			track_all = true;
@@ -115,7 +115,7 @@ static QueryProfileResult &GetOrCreateObject(QueryProfileResult &parent, std::st
 
 static void AddMetricToResult(QueryProfileResult &obj, std::string_view key, const Value &value) {
 	auto dot_pos = key.find('.');
-	if (dot_pos == string::npos) {
+	if (dot_pos == std::string::npos) {
 		obj.AddValue(key, value);
 	} else {
 		auto prefix = key.substr(0, dot_pos);

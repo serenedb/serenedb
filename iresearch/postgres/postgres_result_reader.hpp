@@ -21,7 +21,7 @@ struct PostgresBindData;
 enum class PostgresReadResult { FINISHED, HAVE_MORE_TUPLES };
 
 struct PostgresResultReader {
-	explicit PostgresResultReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
+	explicit PostgresResultReader(PostgresConnection &con_p, const std::vector<column_t> &column_ids,
 	                              const PostgresBindData &bind_data)
 	    : con(con_p), column_ids(column_ids), bind_data(bind_data) {
 	}
@@ -32,12 +32,12 @@ struct PostgresResultReader {
 	}
 
 public:
-	virtual void BeginCopy(ClientContext &context, const string &sql) = 0;
+	virtual void BeginCopy(ClientContext &context, const std::string &sql) = 0;
 	virtual PostgresReadResult Read(DataChunk &result) = 0;
 
 protected:
 	PostgresConnection &con;
-	const vector<column_t> &column_ids;
+	const std::vector<column_t> &column_ids;
 	const PostgresBindData &bind_data;
 };
 

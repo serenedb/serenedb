@@ -26,13 +26,13 @@ public:
 
 public:
 	void AddFunction(PragmaFunction function);
-	void AddFunction(const string &name, PragmaFunctionSet functions);
+	void AddFunction(const std::string &name, PragmaFunctionSet functions);
 	void AddFunction(CreateScalarFunctionInfo info);
 	void AddFunction(TableFunctionSet set);
 	void AddFunction(TableFunction function);
 	void AddFunction(CopyFunction function);
 
-	void AddCollation(string name, ScalarFunction function, bool combinable = false,
+	void AddCollation(std::string name, ScalarFunction function, bool combinable = false,
 	                  bool not_required_for_equality = false);
 
 private:

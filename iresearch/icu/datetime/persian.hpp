@@ -18,14 +18,14 @@ namespace datetime {
 //! corrections for the years in which the astronomical rule disagrees with it.
 class PersianCalendar : public FieldCalendar {
 public:
-	explicit PersianCalendar(unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
+	explicit PersianCalendar(std::unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "persian";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new PersianCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new PersianCalendar(*this));
 	}
 
 protected:
@@ -43,14 +43,14 @@ protected:
 //! is 30 or 31 days long, then five months of 31 days and six of 30.
 class IndianCalendar : public FieldCalendar {
 public:
-	explicit IndianCalendar(unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
+	explicit IndianCalendar(std::unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "indian";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IndianCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IndianCalendar(*this));
 	}
 
 protected:

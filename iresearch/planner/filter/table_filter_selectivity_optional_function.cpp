@@ -55,15 +55,15 @@ double SelectivityOptionalFilterState::SelectivityStats::GetSelectivity() const 
 	return static_cast<double>(tuples_accepted) / static_cast<double>(tuples_processed);
 }
 
-SelectivityOptionalFilterFunctionData::SelectivityOptionalFilterFunctionData(unique_ptr<Expression> child_filter_expr_p,
+SelectivityOptionalFilterFunctionData::SelectivityOptionalFilterFunctionData(std::unique_ptr<Expression> child_filter_expr_p,
                                                                              float selectivity_threshold_p,
                                                                              idx_t n_vectors_to_check_p)
     : child_filter_expr(std::move(child_filter_expr_p)), selectivity_threshold(selectivity_threshold_p),
       n_vectors_to_check(n_vectors_to_check_p) {
 }
 
-unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy() const {
-	return make_uniq<SelectivityOptionalFilterFunctionData>(child_filter_expr ? child_filter_expr->Copy() : nullptr,
+std::unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy() const {
+	return std::make_unique<SelectivityOptionalFilterFunctionData>(child_filter_expr ? child_filter_expr->Copy() : nullptr,
 	                                                        selectivity_threshold, n_vectors_to_check);
 }
 
@@ -87,18 +87,18 @@ static void SelectivityOptionalFilterSerialize(Serializer &serializer, const opt
 		return;
 	}
 	auto &data = bind_data->Cast<SelectivityOptionalFilterFunctionData>();
-	serializer.WritePropertyWithDefault<unique_ptr<Expression>>(200, "child_filter_expr", data.child_filter_expr);
+	serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr", data.child_filter_expr);
 	serializer.WritePropertyWithDefault<float>(201, "selectivity_threshold", data.selectivity_threshold);
 	serializer.WritePropertyWithDefault<idx_t>(202, "n_vectors_to_check", data.n_vectors_to_check);
 }
 
-static unique_ptr<FunctionData> SelectivityOptionalFilterDeserialize(Deserializer &deserializer,
+static std::unique_ptr<FunctionData> SelectivityOptionalFilterDeserialize(Deserializer &deserializer,
                                                                      BoundScalarFunction &function) {
-	auto child_filter_expr = deserializer.ReadPropertyWithDefault<unique_ptr<Expression>>(200, "child_filter_expr");
+	auto child_filter_expr = deserializer.ReadPropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr");
 	auto selectivity_threshold =
 	    deserializer.ReadPropertyWithExplicitDefault<float>(201, "selectivity_threshold", 0.5f);
 	auto n_vectors_to_check = deserializer.ReadPropertyWithExplicitDefault<idx_t>(202, "n_vectors_to_check", idx_t(6));
-	return make_uniq<SelectivityOptionalFilterFunctionData>(std::move(child_filter_expr), selectivity_threshold,
+	return std::make_unique<SelectivityOptionalFilterFunctionData>(std::move(child_filter_expr), selectivity_threshold,
 	                                                        n_vectors_to_check);
 }
 
@@ -119,14 +119,14 @@ struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
 	ExpressionExecutor executor;
 };
 
-static unique_ptr<FunctionLocalState> SelectivityOptionalFilterInitLocalState(ExpressionState &state,
+static std::unique_ptr<FunctionLocalState> SelectivityOptionalFilterInitLocalState(ExpressionState &state,
                                                                               const BoundFunctionExpression &expr,
                                                                               FunctionData *bind_data) {
 	auto &data = bind_data->Cast<SelectivityOptionalFilterFunctionData>();
 	if (!data.child_filter_expr) {
 		return nullptr;
 	}
-	return make_uniq<SelectivityOptionalFilterLocalState>(state.GetContext(), *data.child_filter_expr,
+	return std::make_unique<SelectivityOptionalFilterLocalState>(state.GetContext(), *data.child_filter_expr,
 	                                                      data.n_vectors_to_check, data.selectivity_threshold);
 }
 
@@ -181,7 +181,7 @@ FilterPropagateResult SelectivityOptionalFilterScalarFun::FilterPrune(const Func
 	return ExpressionFilter::CheckExpressionStatistics(*data.child_filter_expr, *column_stats);
 }
 
-string SelectivityOptionalFilterScalarFun::ToString(const string &child_filter_string) {
+std::string SelectivityOptionalFilterScalarFun::ToString(const std::string &child_filter_string) {
 	return FormatOptionalFilterString(child_filter_string);
 }
 

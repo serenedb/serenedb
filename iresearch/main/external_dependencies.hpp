@@ -30,7 +30,7 @@ public:
 	}
 };
 
-using dependency_scan_t = std::function<void(const string &name, shared_ptr<DependencyItem> item)>;
+using dependency_scan_t = std::function<void(const std::string &name, std::shared_ptr<DependencyItem> item)>;
 
 class ExternalDependency {
 public:
@@ -40,10 +40,10 @@ public:
 	}
 
 public:
-	void AddDependency(const string &name, shared_ptr<DependencyItem> item) {
+	void AddDependency(const std::string &name, std::shared_ptr<DependencyItem> item) {
 		objects[name] = std::move(item);
 	}
-	shared_ptr<DependencyItem> GetDependency(const string &name) const {
+	std::shared_ptr<DependencyItem> GetDependency(const std::string &name) const {
 		auto it = objects.find(name);
 		if (it == objects.end()) {
 			return nullptr;
@@ -58,7 +58,7 @@ public:
 
 private:
 	//! The objects encompassed by this dependency
-	case_insensitive_map_t<shared_ptr<DependencyItem>> objects;
+	case_insensitive_map_t<std::shared_ptr<DependencyItem>> objects;
 };
 
 } // namespace duckdb

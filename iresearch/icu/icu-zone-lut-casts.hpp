@@ -160,7 +160,7 @@ struct ICUZoneCasts {
 	}
 
 	template <class SRC, class DST>
-	static unique_ptr<BaseStatistics> FixedShiftStatistics(const ZoneLUT &lut, const BaseStatistics &stats,
+	static std::unique_ptr<BaseStatistics> FixedShiftStatistics(const ZoneLUT &lut, const BaseStatistics &stats,
 	                                                       const LogicalType &target) {
 		if constexpr (IS_TIME<DST>) {
 			return nullptr;

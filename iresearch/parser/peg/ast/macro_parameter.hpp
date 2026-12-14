@@ -4,7 +4,7 @@
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {
 struct MacroParameter {
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 	Identifier name;
 	LogicalType type = LogicalType::UNKNOWN;
 	bool is_default = false;

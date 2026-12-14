@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/optional.hpp"
+#include <string>
+#include <optional>
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
 
@@ -37,17 +37,17 @@ static constexpr const char *UNSAFE_STRUCT_NULL_DEFAULT_INTERP_CONFIG_VARIABLE =
 // Explicit '?' opts into version guessing for one call. Omitted versions require
 // unsafe_enable_version_guessing before globbing. The lexicographically greatest
 // metadata filename is selected, which may violate ACID constraints.
-static string UNKNOWN_TABLE_VERSION = "?";
+static std::string UNKNOWN_TABLE_VERSION = "?";
 
 // First arg is version string, arg is either empty or ".gz" if gzip
 // Allows for both "v###.gz.metadata.json" and "###.metadata.json" styles
-static string DEFAULT_TABLE_VERSION_FORMAT = "v%s%s.metadata.json,%s%s.metadata.json";
+static std::string DEFAULT_TABLE_VERSION_FORMAT = "v%s%s.metadata.json,%s%s.metadata.json";
 
 // This isn't explicitly in the standard, but is a commonly used technique
-static string DEFAULT_VERSION_HINT_FILE = "version-hint.text";
+static std::string DEFAULT_VERSION_HINT_FILE = "version-hint.text";
 
 // By default we will use the unknown version behavior mentioned above
-static string DEFAULT_TABLE_VERSION = UNKNOWN_TABLE_VERSION;
+static std::string DEFAULT_TABLE_VERSION = UNKNOWN_TABLE_VERSION;
 
 struct IcebergOptions {
 public:
@@ -58,13 +58,13 @@ public:
 
 public:
 	bool allow_moved_paths = false;
-	string metadata_compression_codec = "none";
+	std::string metadata_compression_codec = "none";
 	bool infer_schema = true;
-	string table_version = DEFAULT_TABLE_VERSION;
+	std::string table_version = DEFAULT_TABLE_VERSION;
 	bool version_explicitly_set = false;
-	string version_name_format = DEFAULT_TABLE_VERSION_FORMAT;
+	std::string version_name_format = DEFAULT_TABLE_VERSION_FORMAT;
 
-	optional<IcebergSnapshotLookup> snapshot_lookup;
+	std::optional<IcebergSnapshotLookup> snapshot_lookup;
 };
 
 } // namespace duckdb

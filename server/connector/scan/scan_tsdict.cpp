@@ -737,9 +737,9 @@ void BuildTsDictFields(ScanGlobalState& g) {
   }
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g) {
-  return duckdb::make_uniq<TsDictLocalState>(g.ts_dict_fields);
+  return std::make_unique<TsDictLocalState>(g.ts_dict_fields);
 }
 
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,

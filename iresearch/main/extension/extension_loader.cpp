@@ -33,7 +33,7 @@ static Identifier TargetSchema(DatabaseInstance &db, const Identifier &extension
 	return extension_schema;
 }
 
-ExtensionLoader::ExtensionLoader(DatabaseInstance &db, const string &name) : db(db) {
+ExtensionLoader::ExtensionLoader(DatabaseInstance &db, const std::string &name) : db(db) {
 	loader_info.extension_name = Identifier(name);
 }
 
@@ -332,7 +332,7 @@ AggregateFunctionCatalogEntry &ExtensionLoader::GetAggregateFunction(const Ident
 	return catalog_entry->Cast<AggregateFunctionCatalogEntry>();
 }
 
-void ExtensionLoader::RegisterType(string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
+void ExtensionLoader::RegisterType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
 	D_ASSERT(!type_name.empty());
 	CreateTypeInfo info(std::move(type_name), std::move(type), bind_modifiers);
 	RegisterType(info);

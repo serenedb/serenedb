@@ -41,10 +41,10 @@ namespace duckdb {
 struct AutoCompleteSuggestion;
 
 struct SQLTokenizeFunctionData : public TableFunctionData {
-	explicit SQLTokenizeFunctionData(vector<MatcherToken> tokens_p) : tokens(std::move(tokens_p)) {
+	explicit SQLTokenizeFunctionData(std::vector<MatcherToken> tokens_p) : tokens(std::move(tokens_p)) {
 	}
 
-	vector<MatcherToken> tokens;
+	std::vector<MatcherToken> tokens;
 };
 
 struct SQLTokenizeData : public GlobalTableFunctionState {
@@ -55,11 +55,11 @@ struct SQLTokenizeData : public GlobalTableFunctionState {
 };
 
 struct SQLAutoCompleteFunctionData : public TableFunctionData {
-	explicit SQLAutoCompleteFunctionData(vector<AutoCompleteSuggestion> suggestions_p)
+	explicit SQLAutoCompleteFunctionData(std::vector<AutoCompleteSuggestion> suggestions_p)
 	    : suggestions(std::move(suggestions_p)) {
 	}
 
-	vector<AutoCompleteSuggestion> suggestions;
+	std::vector<AutoCompleteSuggestion> suggestions;
 };
 
 struct SQLAutoCompleteData : public GlobalTableFunctionState {
@@ -76,8 +76,8 @@ struct SQLAutoCompleteData : public GlobalTableFunctionState {
 // - PreferCaseMatching
 // - ComputeSuggestions
 
-static vector<shared_ptr<AttachedDatabase>> GetAllCatalogs(ClientContext &context, const RoleAccess &role) {
-	vector<shared_ptr<AttachedDatabase>> result;
+static std::vector<std::shared_ptr<AttachedDatabase>> GetAllCatalogs(ClientContext &context, const RoleAccess &role) {
+	std::vector<std::shared_ptr<AttachedDatabase>> result;
 
 	auto &database_manager = DatabaseManager::Get(context);
 	auto databases = database_manager.GetDatabases(context);
@@ -89,9 +89,9 @@ static vector<shared_ptr<AttachedDatabase>> GetAllCatalogs(ClientContext &contex
 	return result;
 }
 
-static vector<reference<CatalogEntry>> GetAllTables(ClientContext &context, const RoleAccess &role,
+static std::vector<std::reference_wrapper<CatalogEntry>> GetAllTables(ClientContext &context, const RoleAccess &role,
                                                     bool for_table_names) {
-	vector<reference<CatalogEntry>> result;
+	std::vector<std::reference_wrapper<CatalogEntry>> result;
 	// scan all the schemas for tables and collect them and collect them
 	// for column names we avoid adding internal entries, because it pollutes the auto-complete too much
 	// for table names this is generally fine, however
@@ -121,8 +121,8 @@ static vector<reference<CatalogEntry>> GetAllTables(ClientContext &context, cons
 	return result;
 }
 
-static vector<reference<CatalogEntry>> GetAllTypes(ClientContext &context, const RoleAccess &role) {
-	vector<reference<CatalogEntry>> result;
+static std::vector<std::reference_wrapper<CatalogEntry>> GetAllTypes(ClientContext &context, const RoleAccess &role) {
+	std::vector<std::reference_wrapper<CatalogEntry>> result;
 	// scan all the schemas for types and collect them
 	auto schemas = Catalog::GetAllSchemas(CatalogEntryRetriever(context, role));
 	for (auto &schema_ref : schemas) {
@@ -133,8 +133,8 @@ static vector<reference<CatalogEntry>> GetAllTypes(ClientContext &context, const
 	return result;
 }
 
-static vector<AutoCompleteCandidate> SuggestCatalogName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestCatalogName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllCatalogs(context, role);
 	for (auto &entry_ref : all_entries) {
 		auto &entry = *entry_ref;
@@ -145,8 +145,8 @@ static vector<AutoCompleteCandidate> SuggestCatalogName(ClientContext &context, 
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestSchemaName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestSchemaName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = Catalog::GetAllSchemas(CatalogEntryRetriever(context, role));
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
@@ -157,8 +157,8 @@ static vector<AutoCompleteCandidate> SuggestSchemaName(ClientContext &context, c
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestTableName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestTableName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllTables(context, role, true);
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
@@ -169,8 +169,8 @@ static vector<AutoCompleteCandidate> SuggestTableName(ClientContext &context, co
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestType(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestType(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllTypes(context, role);
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
@@ -181,8 +181,8 @@ static vector<AutoCompleteCandidate> SuggestType(ClientContext &context, const R
 	}
 	return suggestions;
 }
-static vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_entries = GetAllTables(context, role, false);
 	for (auto &entry_ref : all_entries) {
 		auto &entry = entry_ref.get();
@@ -219,8 +219,8 @@ static vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &context, c
 	return suggestions;
 }
 
-static bool KnownExtension(const string &fname) {
-	vector<string> known_extensions {".parquet", ".csv", ".tsv", ".csv.gz", ".tsv.gz", ".tbl"};
+static bool KnownExtension(const std::string &fname) {
+	std::vector<std::string> known_extensions {".parquet", ".csv", ".tsv", ".csv.gz", ".tsv.gz", ".tbl"};
 	for (auto &ext : known_extensions) {
 		if (absl::EndsWith(fname, ext)) {
 			return true;
@@ -229,8 +229,8 @@ static bool KnownExtension(const string &fname) {
 	return false;
 }
 
-static vector<AutoCompleteCandidate> SuggestPragmaName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestPragmaName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto all_pragmas = Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::PRAGMA_FUNCTION_ENTRY);
 	for (const auto &pragma : all_pragmas) {
 		AutoCompleteCandidate candidate(pragma.get().name.GetIdentifierName(), SuggestionState::SUGGEST_PRAGMA_NAME, 0);
@@ -239,10 +239,10 @@ static vector<AutoCompleteCandidate> SuggestPragmaName(ClientContext &context, c
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &context) {
+static std::vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &context) {
 	auto &db_config = DBConfig::GetConfig(context);
 	const auto &options = db_config.GetOptions();
-	vector<AutoCompleteCandidate> suggestions;
+	std::vector<AutoCompleteCandidate> suggestions;
 	for (const auto &option : options) {
 		AutoCompleteCandidate candidate(option.name, SuggestionState::SUGGEST_SETTING_NAME, 0);
 		suggestions.push_back(std::move(candidate));
@@ -259,8 +259,8 @@ static vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &context) 
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestScalarFunctionName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestScalarFunctionName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto scalar_functions =
 	    Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::SCALAR_FUNCTION_ENTRY);
 	for (const auto &scalar_function : scalar_functions) {
@@ -272,8 +272,8 @@ static vector<AutoCompleteCandidate> SuggestScalarFunctionName(ClientContext &co
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestTableFunctionName(ClientContext &context, const RoleAccess &role) {
-	vector<AutoCompleteCandidate> suggestions;
+static std::vector<AutoCompleteCandidate> SuggestTableFunctionName(ClientContext &context, const RoleAccess &role) {
+	std::vector<AutoCompleteCandidate> suggestions;
 	auto table_functions =
 	    Catalog::GetAllEntries(CatalogEntryRetriever(context, role), CatalogType::TABLE_FUNCTION_ENTRY);
 	for (const auto &table_function : table_functions) {
@@ -285,14 +285,14 @@ static vector<AutoCompleteCandidate> SuggestTableFunctionName(ClientContext &con
 	return suggestions;
 }
 
-static vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, string &prefix, idx_t &last_pos) {
-	vector<AutoCompleteCandidate> result;
+static std::vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, std::string &prefix, idx_t &last_pos) {
+	std::vector<AutoCompleteCandidate> result;
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
 		// if enable_external_access is disabled we don't search the file system
 		return result;
 	}
 	auto &fs = FileSystem::GetFileSystem(context);
-	string search_dir;
+	std::string search_dir;
 	auto is_path_absolute = fs.IsPathAbsolute(prefix);
 	last_pos += prefix.size();
 	for (idx_t i = prefix.size(); i > 0; i--, last_pos--) {
@@ -307,8 +307,8 @@ static vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, str
 	} else {
 		search_dir = fs.ExpandPath(search_dir);
 	}
-	fs.ListFiles(search_dir, [&](const string &fname, bool is_dir) {
-		string suggestion;
+	fs.ListFiles(search_dir, [&](const std::string &fname, bool is_dir) {
+		std::string suggestion;
 		char extra_char;
 		if (is_dir) {
 			extra_char = fs.PathSeparator(fname)[0];
@@ -340,41 +340,41 @@ static vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context, str
 // - GenerateAutoCompleteSuggestions
 
 // Forward declaration for StripUnicodeSpaces (defined in autocomplete_core.cpp)
-bool StripUnicodeSpaces(const string &query_str, string &new_query);
+bool StripUnicodeSpaces(const std::string &query_str, std::string &new_query);
 
 // ClientContext-based provider — wraps existing Suggest* functions for in-process use.
 class ClientContextCatalogProvider : public AutoCompleteCatalogProvider {
 public:
 	ClientContextCatalogProvider(ClientContext &context, const RoleAccess &role) : context(context), role(role) {
 	}
-	vector<AutoCompleteCandidate> SuggestCatalogName() override {
+	std::vector<AutoCompleteCandidate> SuggestCatalogName() override {
 		return ::duckdb::SuggestCatalogName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestSchemaName() override {
+	std::vector<AutoCompleteCandidate> SuggestSchemaName() override {
 		return ::duckdb::SuggestSchemaName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestTableName() override {
+	std::vector<AutoCompleteCandidate> SuggestTableName() override {
 		return ::duckdb::SuggestTableName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestType() override {
+	std::vector<AutoCompleteCandidate> SuggestType() override {
 		return ::duckdb::SuggestType(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestColumnName() override {
+	std::vector<AutoCompleteCandidate> SuggestColumnName() override {
 		return ::duckdb::SuggestColumnName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestFileName(string &prefix, idx_t &last_pos) override {
+	std::vector<AutoCompleteCandidate> SuggestFileName(std::string &prefix, idx_t &last_pos) override {
 		return ::duckdb::SuggestFileName(context, prefix, last_pos);
 	}
-	vector<AutoCompleteCandidate> SuggestScalarFunctionName() override {
+	std::vector<AutoCompleteCandidate> SuggestScalarFunctionName() override {
 		return ::duckdb::SuggestScalarFunctionName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestTableFunctionName() override {
+	std::vector<AutoCompleteCandidate> SuggestTableFunctionName() override {
 		return ::duckdb::SuggestTableFunctionName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestPragmaName() override {
+	std::vector<AutoCompleteCandidate> SuggestPragmaName() override {
 		return ::duckdb::SuggestPragmaName(context, role);
 	}
-	vector<AutoCompleteCandidate> SuggestSettingName() override {
+	std::vector<AutoCompleteCandidate> SuggestSettingName() override {
 		return ::duckdb::SuggestSettingName(context);
 	}
 	const CompiledGrammar &GetCompiledGrammar() override {
@@ -386,17 +386,17 @@ private:
 	const RoleAccess &role;
 };
 
-static duckdb::unique_ptr<SQLAutoCompleteFunctionData> GenerateSuggestions(ClientContext &context,
-                                                                           const RoleAccess &role, const string &sql,
+static std::unique_ptr<SQLAutoCompleteFunctionData> GenerateSuggestions(ClientContext &context,
+                                                                           const RoleAccess &role, const std::string &sql,
                                                                            AutoCompleteParameters &parameters) {
 	ClientContextCatalogProvider provider(context, role);
 	auto result = GenerateAutoCompleteSuggestions(provider, sql, parameters);
-	return make_uniq<SQLAutoCompleteFunctionData>(std::move(result));
+	return std::make_unique<SQLAutoCompleteFunctionData>(std::move(result));
 }
 
-static duckdb::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
 		throw BinderException("sql_auto_complete first parameter cannot be NULL");
 	}
@@ -435,8 +435,8 @@ static duckdb::unique_ptr<FunctionData> SQLAutoCompleteBind(ClientContext &conte
 	                           parameters);
 }
 
-unique_ptr<GlobalTableFunctionState> SQLAutoCompleteInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<SQLAutoCompleteData>();
+std::unique_ptr<GlobalTableFunctionState> SQLAutoCompleteInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<SQLAutoCompleteData>();
 }
 
 void SQLAutoCompleteFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -473,14 +473,14 @@ void SQLAutoCompleteFunction(ClientContext &context, TableFunctionInput &data_p,
 	}
 }
 
-static unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &context, const string &sql) {
+static std::unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &context, const std::string &sql) {
 	auto &compiled_grammar = CompiledGrammar::Get(context);
-	vector<MatcherToken> tokens;
+	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(sql, tokens);
 	compiled_grammar.GetTokenizer().TokenizeInput(behavior);
 
 	// use the parser to annotate any tokens
-	vector<MatcherSuggestion> suggestions;
+	std::vector<MatcherSuggestion> suggestions;
 	ParseResultAllocator parse_allocator;
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(tokens);
@@ -492,15 +492,15 @@ static unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &context
 
 	compiled_grammar.ProgramMatcher().MatchParseResult(state);
 
-	return make_uniq<SQLTokenizeFunctionData>(std::move(tokens));
+	return std::make_unique<SQLTokenizeFunctionData>(std::move(tokens));
 }
 
-unique_ptr<GlobalTableFunctionState> SQLTokenizeInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<SQLTokenizeData>();
+std::unique_ptr<GlobalTableFunctionState> SQLTokenizeInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<SQLTokenizeData>();
 }
 
-static unique_ptr<FunctionData> SQLTokenizeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> SQLTokenizeBind(ClientContext &context, TableFunctionBindInput &input,
+                                                std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
 		throw BinderException("sql_auto_complete first parameter cannot be NULL");
 	}
@@ -549,9 +549,9 @@ void SQLTokenizeFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 	}
 }
 
-static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, TableFunctionBindInput &input,
-                                                           vector<LogicalType> &return_types,
-                                                           vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, TableFunctionBindInput &input,
+                                                           std::vector<LogicalType> &return_types,
+                                                           std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
 		throw BinderException("sql_auto_complete first parameter cannot be NULL");
 	}
@@ -560,8 +560,8 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 
 	const auto sql = StringValue::Get(input.inputs[0]);
 
-	vector<MatcherToken> root_tokens;
-	vector<char> clean_sql;
+	std::vector<MatcherToken> root_tokens;
+	std::vector<char> clean_sql;
 	ParserTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), root_tokens);
 	auto &compiled_grammar = CompiledGrammar::Get(context);
 	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
@@ -572,7 +572,7 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 		return nullptr;
 	}
 
-	vector<MatcherSuggestion> suggestions;
+	std::vector<MatcherSuggestion> suggestions;
 	ParseResultAllocator parse_allocator;
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(root_tokens);
@@ -592,7 +592,7 @@ static duckdb::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &contex
 			error_token = current->text;
 		}
 		idx_t token_idx = 0;
-		const auto token_list = absl::StrJoin(root_tokens, "\n", [&](string *out, const MatcherToken &token) {
+		const auto token_list = absl::StrJoin(root_tokens, "\n", [&](std::string *out, const MatcherToken &token) {
 			absl::StrAppend(out, token_idx < 10 ? " " : "", token_idx, ":", token.text);
 			token_idx++;
 		});
@@ -609,8 +609,8 @@ void CheckPEGParserFunction(ClientContext &context, TableFunctionInput &data_p, 
 struct FormatSQLBindData : public FunctionData {
 	FormatterConfig config;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto result = make_uniq<FormatSQLBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto result = std::make_unique<FormatSQLBindData>();
 		result->config = config;
 		return std::move(result);
 	}
@@ -624,7 +624,7 @@ struct FormatSQLBindData : public FunctionData {
 
 //! Parse the MAP(VARCHAR, VARCHAR) config argument and populate FormatterConfig.
 //! Recognised keys: "indent_size", "inline_threshold", "keyword_case".
-static FormatterConfig ParseFormatterConfig(const string &function_name, const Value &map_val) {
+static FormatterConfig ParseFormatterConfig(const std::string &function_name, const Value &map_val) {
 	FormatterConfig config;
 	if (map_val.IsNull()) {
 		return config;
@@ -650,7 +650,7 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 		} else if (key == "inline_threshold") {
 			config.inline_threshold = parse_size();
 		} else if (key == "keyword_case") {
-			const string kc = absl::AsciiStrToLower(val_str);
+			const std::string kc = absl::AsciiStrToLower(val_str);
 			if (kc == "upper") {
 				config.keyword_case = KeywordCase::UPPER;
 			} else if (kc == "lower") {
@@ -668,10 +668,10 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 	return config;
 }
 
-static unique_ptr<FunctionData> FormatSQLBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> FormatSQLBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 
-	auto bind_data = make_uniq<FormatSQLBindData>();
+	auto bind_data = std::make_unique<FormatSQLBindData>();
 	if (arguments.size() >= 2) {
 		bind_data->config =
 		    ParseFormatterConfig(input.GetBoundFunction().GetName().GetIdentifierName(), input.GetConstant(1));

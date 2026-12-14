@@ -48,10 +48,10 @@
 namespace duckdb {
 
 PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
-                                   PhysicalOperator &right, vector<JoinCondition> conds, JoinType join_type,
-                                   const vector<ProjectionIndex> &left_projection_map,
-                                   const vector<ProjectionIndex> &right_projection_map, vector<LogicalType> delim_types,
-                                   idx_t estimated_cardinality, unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
+                                   PhysicalOperator &right, std::vector<JoinCondition> conds, JoinType join_type,
+                                   const std::vector<ProjectionIndex> &left_projection_map,
+                                   const std::vector<ProjectionIndex> &right_projection_map, std::vector<LogicalType> delim_types,
+                                   idx_t estimated_cardinality, std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
     : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN, std::move(conds), join_type,
                              estimated_cardinality),
       delim_types(std::move(delim_types)) {
@@ -69,12 +69,12 @@ PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator 
 		condition_types.push_back(condition.GetLHS().GetReturnType());
 	}
 
-	vector<idx_t> probe_cols;
-	vector<idx_t> build_cols;
+	std::vector<idx_t> probe_cols;
+	std::vector<idx_t> build_cols;
 
 	if (predicate) {
 		ExtractResidualPredicateColumns(predicate, lhs_input_types.size(), probe_cols, build_cols);
-		residual_info = make_uniq<ResidualPredicateInfo>();
+		residual_info = std::make_unique<ResidualPredicateInfo>();
 	}
 
 	// build lhs_output_columns
@@ -105,19 +105,19 @@ PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator 
 }
 
 PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
-                                   PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type,
+                                   PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type,
                                    idx_t estimated_cardinality)
     : PhysicalHashJoin(physical_plan, op, left, right, std::move(cond), join_type, {}, {}, {}, estimated_cardinality,
                        nullptr) {
 }
 
-void PhysicalHashJoin::ExtractResidualPredicateColumns(unique_ptr<Expression> &predicate, idx_t probe_column_count,
-                                                       vector<idx_t> &probe_column_ids,
-                                                       vector<idx_t> &build_column_ids) {
-	unordered_set<idx_t> probe_cols;
-	unordered_set<idx_t> build_cols;
+void PhysicalHashJoin::ExtractResidualPredicateColumns(std::unique_ptr<Expression> &predicate, idx_t probe_column_count,
+                                                       std::vector<idx_t> &probe_column_ids,
+                                                       std::vector<idx_t> &build_column_ids) {
+	irs::containers::NodeHashSet<idx_t> probe_cols;
+	irs::containers::NodeHashSet<idx_t> build_cols;
 
-	ExpressionIterator::EnumerateExpression(predicate, [&](unique_ptr<Expression> &expr) {
+	ExpressionIterator::EnumerateExpression(predicate, [&](std::unique_ptr<Expression> &expr) {
 		if (expr->GetExpressionClass() == ExpressionClass::BOUND_REF) {
 			auto &ref = expr->Cast<BoundReferenceExpression>();
 			idx_t col_idx = ref.Index();
@@ -136,11 +136,11 @@ void PhysicalHashJoin::ExtractResidualPredicateColumns(unique_ptr<Expression> &p
 	build_column_ids.assign(build_cols.begin(), build_cols.end());
 }
 
-void PhysicalHashJoin::InitializeResidualPredicate(const vector<LogicalType> &lhs_input_types,
-                                                   const vector<idx_t> &probe_cols) {
+void PhysicalHashJoin::InitializeResidualPredicate(const std::vector<LogicalType> &lhs_input_types,
+                                                   const std::vector<idx_t> &probe_cols) {
 	D_ASSERT(residual_info);
 	// build lhs_probe_columns (output + predicate columns)
-	unordered_set<idx_t> required_probe_cols;
+	irs::containers::NodeHashSet<idx_t> required_probe_cols;
 	for (auto col : lhs_output_columns.col_idxs) {
 		required_probe_cols.insert(col);
 	}
@@ -177,12 +177,12 @@ void PhysicalHashJoin::InitializeResidualPredicate(const vector<LogicalType> &lh
 	}
 }
 
-void PhysicalHashJoin::InitializeBuildSide(const vector<LogicalType> &lhs_input_types,
-                                           const vector<LogicalType> &rhs_input_types,
-                                           const vector<ProjectionIndex> &right_projection_map,
-                                           const vector<idx_t> &build_cols) {
-	unordered_map<idx_t, idx_t> build_columns_in_conditions;
-	unordered_map<idx_t, idx_t> build_input_to_layout;
+void PhysicalHashJoin::InitializeBuildSide(const std::vector<LogicalType> &lhs_input_types,
+                                           const std::vector<LogicalType> &rhs_input_types,
+                                           const std::vector<ProjectionIndex> &right_projection_map,
+                                           const std::vector<idx_t> &build_cols) {
+	irs::containers::NodeHashMap<idx_t, idx_t> build_columns_in_conditions;
+	irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout;
 
 	// Only consider comparison conditions for the hash join conditions
 	idx_t cond_idx = 0;
@@ -242,11 +242,11 @@ void PhysicalHashJoin::InitializeBuildSide(const vector<LogicalType> &lhs_input_
 	}
 }
 
-void PhysicalHashJoin::MapResidualBuildColumns(const vector<LogicalType> &lhs_input_types,
-                                               const vector<LogicalType> &rhs_input_types,
-                                               const vector<idx_t> &build_cols,
-                                               const unordered_map<idx_t, idx_t> &build_columns_in_conditions,
-                                               unordered_map<idx_t, idx_t> &build_input_to_layout) {
+void PhysicalHashJoin::MapResidualBuildColumns(const std::vector<LogicalType> &lhs_input_types,
+                                               const std::vector<LogicalType> &rhs_input_types,
+                                               const std::vector<idx_t> &build_cols,
+                                               const irs::containers::NodeHashMap<idx_t, idx_t> &build_columns_in_conditions,
+                                               irs::containers::NodeHashMap<idx_t, idx_t> &build_input_to_layout) {
 	if (!residual_info) {
 		return;
 	}
@@ -289,16 +289,16 @@ static bool CanUsePerfectHashJoin(const PhysicalHashJoin &op, PerfectHashJoinExe
 	                                                  NumericStats::Max(right_stats));
 }
 
-unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(ClientContext &context,
+std::unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(ClientContext &context,
                                                                          const PhysicalOperator &op) const {
 	// clear any previously set filters
 	// we can have previous filters for this operator in case of e.g. recursive CTEs
 	for (auto &info : probe_info) {
 		info.dynamic_filters->ClearFilters(op);
 	}
-	auto result = make_uniq<JoinFilterGlobalState>();
+	auto result = std::make_unique<JoinFilterGlobalState>();
 	result->global_aggregate_state =
-	    make_uniq<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), min_max_aggregates);
+	    std::make_unique<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), min_max_aggregates);
 	return result;
 }
 
@@ -356,10 +356,10 @@ bool PhysicalHashJoin::HasMultipleSources() const {
 //! Synchronisation state for the first-chunk publication of the TupleDataLayout: the canonical layout
 //! shared by all per-thread JHTs, plus the per-column decision on whether to narrow the row-store slot.
 struct LayoutGate {
-	mutex publish_mutex;
-	atomic<bool> published {false};
-	shared_ptr<TupleDataLayout> layout_ptr;
-	vector<uint8_t> dict_index_width;
+	absl::Mutex publish_mutex;
+	std::atomic<bool> published {false};
+	std::shared_ptr<TupleDataLayout> layout_ptr;
+	std::vector<uint8_t> dict_index_width;
 
 	void Reset() {
 		published.store(false, std::memory_order_release);
@@ -378,7 +378,7 @@ public:
 		hash_table = op.InitializeHashTable(context, initial_radix_bits);
 
 		// For perfect hash join
-		perfect_join_executor = make_uniq<PerfectHashJoinExecutor>(op, *hash_table);
+		perfect_join_executor = std::make_unique<PerfectHashJoinExecutor>(op, *hash_table);
 		auto use_perfect_hash = CanUsePerfectHashJoin(op, *perfect_join_executor);
 		can_use_perfect_hash = use_perfect_hash;
 		// Multiple build producers can change dictionaries after the layout has been published.
@@ -418,7 +418,7 @@ public:
 	void Reset(ClientContext &context) override {
 		// Use single-partition mode on subsequent iterations to avoid 16-partition overhead for small joins.
 		hash_table->ResetForNewIterationSinglePartition();
-		perfect_join_executor = make_uniq<PerfectHashJoinExecutor>(op, *hash_table);
+		perfect_join_executor = std::make_unique<PerfectHashJoinExecutor>(op, *hash_table);
 		auto use_perfect_hash = CanUsePerfectHashJoin(op, *perfect_join_executor);
 		can_use_perfect_hash = use_perfect_hash;
 		finalized = false;
@@ -454,18 +454,18 @@ public:
 
 	const idx_t num_threads;
 	//! Temporary memory state for managing this operator's memory usage
-	unique_ptr<TemporaryMemoryState> temporary_memory_state;
+	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 
 	//! Initial radix bits
 	const idx_t initial_radix_bits;
 	//! Global HT used by the join
-	unique_ptr<JoinHashTable> hash_table;
+	std::unique_ptr<JoinHashTable> hash_table;
 	//! The perfect hash join executor (if any)
-	unique_ptr<PerfectHashJoinExecutor> perfect_join_executor;
+	std::unique_ptr<PerfectHashJoinExecutor> perfect_join_executor;
 	//! Whether or not the hash table has been finalized
 	bool finalized;
 	//! The number of active local states
-	atomic<idx_t> active_local_states;
+	std::atomic<idx_t> active_local_states;
 
 	//! Whether we are doing an external + some sizes
 	bool external;
@@ -475,21 +475,21 @@ public:
 	idx_t probe_side_requirement;
 
 	//! Hash tables built by each thread (owned by the corresponding local sink states)
-	vector<reference<JoinHashTable>> local_hash_tables;
+	std::vector<std::reference_wrapper<JoinHashTable>> local_hash_tables;
 	//! Local hash tables whose ownership has been transferred during the normal one-shot finalize path
-	vector<unique_ptr<JoinHashTable>> owned_local_hash_tables;
+	std::vector<std::unique_ptr<JoinHashTable>> owned_local_hash_tables;
 
 	//! Excess probe data gathered during Sink
-	vector<LogicalType> probe_types;
-	unique_ptr<JoinHashTable::ProbeSpill> probe_spill;
+	std::vector<LogicalType> probe_types;
+	std::unique_ptr<JoinHashTable::ProbeSpill> probe_spill;
 
 	//! Whether or not we have started scanning data using GetData
-	atomic<bool> scanned_data;
+	std::atomic<bool> scanned_data;
 	//! Preserve the finalized build-side state across recursive CTE iterations
 	bool preserve_build_for_reuse = false;
 
 	bool skip_filter_pushdown = false;
-	unique_ptr<JoinFilterGlobalState> global_filter_state;
+	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 	bool keep_local_hash_tables = false;
 
 	//! Coordinates first-chunk publication of the TupleDataLayout across parallel sinks.
@@ -502,9 +502,9 @@ public:
 	bool build_side_multi_source = false;
 };
 
-unique_ptr<JoinFilterLocalState> JoinFilterPushdownInfo::GetLocalState(JoinFilterGlobalState &gstate) const {
-	auto result = make_uniq<JoinFilterLocalState>();
-	result->local_aggregate_state = make_uniq<LocalUngroupedAggregateState>(*gstate.global_aggregate_state);
+std::unique_ptr<JoinFilterLocalState> JoinFilterPushdownInfo::GetLocalState(JoinFilterGlobalState &gstate) const {
+	auto result = std::make_unique<JoinFilterLocalState>();
+	result->local_aggregate_state = std::make_unique<LocalUngroupedAggregateState>(*gstate.global_aggregate_state);
 	return result;
 }
 
@@ -547,10 +547,10 @@ public:
 	DataChunk payload_chunk;
 
 	//! Thread-local HT
-	unique_ptr<JoinHashTable> hash_table;
+	std::unique_ptr<JoinHashTable> hash_table;
 	bool keep_hash_table = false;
 
-	unique_ptr<JoinFilterLocalState> local_filter_state;
+	std::unique_ptr<JoinFilterLocalState> local_filter_state;
 
 	bool SupportsReuse() const override {
 		return true;
@@ -594,10 +594,10 @@ static LogicalType DictIndexType(uint8_t index_width) {
 
 //! Build the row layout [conditions, build payload, (found flag), hash], narrowing a payload column to its
 //! dict-index slot when dict_index_width[col] != 0. Shared by publisher and empty-input fallback to avoid drift.
-static shared_ptr<TupleDataLayout> BuildJoinLayout(const vector<LogicalType> &cond_types,
-                                                   const vector<LogicalType> &build_types, JoinType join_type,
-                                                   const vector<uint8_t> &dict_index_width) {
-	vector<LogicalType> layout_types(cond_types);
+static std::shared_ptr<TupleDataLayout> BuildJoinLayout(const std::vector<LogicalType> &cond_types,
+                                                   const std::vector<LogicalType> &build_types, JoinType join_type,
+                                                   const std::vector<uint8_t> &dict_index_width) {
+	std::vector<LogicalType> layout_types(cond_types);
 	for (idx_t col = 0; col < build_types.size(); col++) {
 		if (col < dict_index_width.size() && dict_index_width[col] != 0) {
 			layout_types.emplace_back(DictIndexType(dict_index_width[col]));
@@ -610,7 +610,7 @@ static shared_ptr<TupleDataLayout> BuildJoinLayout(const vector<LogicalType> &co
 	}
 	layout_types.emplace_back(LogicalType::HASH);
 
-	auto layout = make_shared_ptr<TupleDataLayout>();
+	auto layout = std::make_shared<TupleDataLayout>();
 	layout->Initialize(layout_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 	return layout;
 }
@@ -665,7 +665,7 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstat
 	if (layout_gate.published.load(std::memory_order_acquire)) {
 		return;
 	}
-	unique_lock<mutex> guard(layout_gate.publish_mutex);
+	absl::MutexLock guard(layout_gate.publish_mutex);
 	if (layout_gate.published.load(std::memory_order_relaxed)) {
 		return;
 	}
@@ -696,10 +696,10 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstat
 	layout_gate.published.store(true, std::memory_order_release);
 }
 
-unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &context,
+std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &context,
                                                                 const idx_t initial_radix_bits) const {
 	auto result =
-	    make_uniq<JoinHashTable>(context, *this, conditions, payload_columns.col_types, join_type, initial_radix_bits,
+	    std::make_unique<JoinHashTable>(context, *this, conditions, payload_columns.col_types, join_type, initial_radix_bits,
 	                             rhs_output_columns.col_idxs, residual_info ? residual_info->Copy() : nullptr,
 	                             predicate ? predicate.get() : nullptr, lhs_output_in_probe);
 
@@ -716,9 +716,9 @@ unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &c
 			// - (2) the group containing a NULL value [in which case FALSE becomes NULL]
 			auto &info = result->mark_join_info;
 
-			vector<LogicalType> delim_payload_types;
-			vector<AggregateObject> correlated_aggregates;
-			unique_ptr<BoundAggregateExpression> aggr;
+			std::vector<LogicalType> delim_payload_types;
+			std::vector<AggregateObject> correlated_aggregates;
+			std::unique_ptr<BoundAggregateExpression> aggr;
 
 			// jury-rigging the GroupedAggregateHashTable
 			// we need a count_star and a count to get counts with and without NULLs
@@ -731,9 +731,9 @@ unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &c
 			info.correlated_aggregates.push_back(std::move(aggr));
 
 			auto count_fun = GetBuiltinAggregateFunction(context, CountFun::Name, {LogicalType::BIGINT});
-			vector<unique_ptr<Expression>> children;
+			std::vector<std::unique_ptr<Expression>> children;
 			// this is a dummy but we need it to make the hash table understand whats going on
-			children.push_back(make_uniq_base<Expression, BoundReferenceExpression>(count_fun->GetReturnType(), 0U));
+			children.push_back(std::make_unique<BoundReferenceExpression>(count_fun->GetReturnType(), 0U));
 			aggr = function_binder.BindAggregateFunction(std::move(count_fun), std::move(children), nullptr,
 			                                             AggregateType::NON_DISTINCT);
 			correlated_aggregates.emplace_back(*aggr);
@@ -741,7 +741,7 @@ unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &c
 			info.correlated_aggregates.push_back(std::move(aggr));
 
 			auto &allocator = BufferAllocator::Get(context);
-			info.correlated_counts = make_uniq<GroupedAggregateHashTable>(
+			info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(
 			    context, allocator, delim_types, delim_payload_types, std::move(correlated_aggregates));
 			info.correlated_types = delim_types;
 			info.group_chunk.InitializeEmpty(delim_types);
@@ -763,13 +763,13 @@ unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientContext &c
 	return result;
 }
 
-unique_ptr<GlobalSinkState> PhysicalHashJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<HashJoinGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalHashJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<HashJoinGlobalSinkState>(*this, context);
 }
 
-unique_ptr<LocalSinkState> PhysicalHashJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalHashJoin::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gstate = sink_state->Cast<HashJoinGlobalSinkState>();
-	return make_uniq<HashJoinLocalSinkState>(*this, context.client, gstate);
+	return std::make_unique<HashJoinLocalSinkState>(*this, context.client, gstate);
 }
 
 void PhysicalHashJoin::SetPreserveBuildForRecursiveReuse(bool preserve) const {
@@ -851,7 +851,7 @@ SinkCombineResultType PhysicalHashJoin::Combine(ExecutionContext &context, Opera
 	}
 	bool combine_filters;
 	{
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		if (!has_layout) {
 			// nothing to merge — drop the empty thread-local hash table
 			gstate.active_local_states--;
@@ -919,14 +919,14 @@ static bool FinalizeSingleThreaded(const HashJoinGlobalSinkState &sink, const bo
 	return ht_is_small;
 }
 
-static idx_t GetTupleWidth(const vector<LogicalType> &types, bool &all_constant) {
+static idx_t GetTupleWidth(const std::vector<LogicalType> &types, bool &all_constant) {
 	TupleDataLayout layout;
 	layout.Initialize(types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 	all_constant = layout.AllConstant();
 	return layout.GetRowWidth();
 }
 
-static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const vector<LogicalType> &types,
+static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const std::vector<LogicalType> &types,
                                              const idx_t radix_bits, const idx_t num_threads) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 	bool all_constant;
@@ -952,7 +952,7 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &
 	// If no Sink chunk ever arrived, the layout was never published. Fall back to a default layout
 	// (all columns at their native width) so finalize-time scans can dereference data_collection.
 	if (!gstate.layout_gate.published.load(std::memory_order_acquire)) {
-		unique_lock<mutex> guard(gstate.layout_gate.publish_mutex);
+		absl::MutexLock guard(gstate.layout_gate.publish_mutex);
 		if (!gstate.layout_gate.published.load(std::memory_order_relaxed)) {
 			const auto &cond_types = gstate.hash_table->condition_types;
 			const auto &build_types = gstate.hash_table->build_types;
@@ -987,10 +987,10 @@ static void ExecuteHashJoinTableInitTask(HashJoinGlobalSinkState &sink, idx_t en
 }
 
 struct PrefixRangeBuildLane {
-	explicit PrefixRangeBuildLane(unique_ptr<PrefixRangeFilter::BuildState> state_p) : state(std::move(state_p)) {
+	explicit PrefixRangeBuildLane(std::unique_ptr<PrefixRangeFilter::BuildState> state_p) : state(std::move(state_p)) {
 	}
 
-	unique_ptr<PrefixRangeFilter::BuildState> state;
+	std::unique_ptr<PrefixRangeFilter::BuildState> state;
 	idx_t task_count = 0;
 };
 
@@ -1021,7 +1021,7 @@ static void PublishDeferredRuntimeFilters(ClientContext &context, JoinHashTable 
 
 class HashJoinTableInitTask : public ExecutorTask {
 public:
-	HashJoinTableInitTask(shared_ptr<Event> event_p, ClientContext &context, HashJoinGlobalSinkState &sink_p,
+	HashJoinTableInitTask(std::shared_ptr<Event> event_p, ClientContext &context, HashJoinGlobalSinkState &sink_p,
 	                      idx_t entry_idx_from_p, idx_t entry_idx_to_p, const PhysicalOperator &op_p)
 	    : ExecutorTask(context, std::move(event_p), op_p), sink(sink_p), entry_idx_from(entry_idx_from_p),
 	      entry_idx_to(entry_idx_to_p) {
@@ -1033,7 +1033,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "HashJoinTableInitTask";
 	}
 
@@ -1052,14 +1052,14 @@ public:
 	HashJoinGlobalSinkState &sink;
 
 public:
-	vector<shared_ptr<Task>> GetTasks() {
+	std::vector<std::shared_ptr<Task>> GetTasks() {
 		auto &ht = *sink.hash_table;
 		const auto entry_count = ht.capacity;
 		auto &context = pipeline->GetClientContext();
-		vector<shared_ptr<Task>> finalize_tasks;
+		std::vector<std::shared_ptr<Task>> finalize_tasks;
 		if (FinalizeSingleThreaded(sink, false)) {
 			finalize_tasks.push_back(
-			    make_uniq<HashJoinTableInitTask>(shared_from_this(), context, sink, 0U, entry_count, sink.op));
+			    std::make_unique<HashJoinTableInitTask>(shared_from_this(), context, sink, 0U, entry_count, sink.op));
 			return finalize_tasks;
 		}
 
@@ -1070,7 +1070,7 @@ public:
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx += entries_per_task) {
 			auto entry_idx_to = MinValue<idx_t>(entry_idx + entries_per_task, entry_count);
 			finalize_tasks.push_back(
-			    make_uniq<HashJoinTableInitTask>(shared_from_this(), context, sink, entry_idx, entry_idx_to, sink.op));
+			    std::make_unique<HashJoinTableInitTask>(shared_from_this(), context, sink, entry_idx, entry_idx_to, sink.op));
 		}
 		return finalize_tasks;
 	}
@@ -1087,7 +1087,7 @@ public:
 
 class HashJoinFinalizeTask : public ExecutorTask {
 public:
-	HashJoinFinalizeTask(HashJoinGlobalSinkState &sink_p, shared_ptr<Event> event, optional_idx partition_idx_p,
+	HashJoinFinalizeTask(HashJoinGlobalSinkState &sink_p, std::shared_ptr<Event> event, optional_idx partition_idx_p,
 	                     optional_ptr<PrefixRangeBuildLane> prefix_range_lane_p = nullptr)
 	    : ExecutorTask(sink_p.context, std::move(event), sink_p.op), sink(sink_p), partition_idx(partition_idx_p),
 	      prefix_range_lane(prefix_range_lane_p) {
@@ -1098,7 +1098,7 @@ public:
 		event->FinishTask();
 		return TaskExecutionResult::TASK_FINISHED;
 	}
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "HashJoinFinalizeTask";
 	}
 
@@ -1117,9 +1117,9 @@ public:
 	HashJoinGlobalSinkState &sink;
 
 public:
-	vector<shared_ptr<Task>> GetTasks() {
+	std::vector<std::shared_ptr<Task>> GetTasks() {
 		auto &ht = *sink.hash_table;
-		vector<optional_idx> finalize_partitions;
+		std::vector<optional_idx> finalize_partitions;
 		if (FinalizeSingleThreaded(sink, false)) {
 			finalize_partitions.emplace_back();
 		} else {
@@ -1134,7 +1134,7 @@ public:
 		}
 
 		InitializePrefixRangeLanes(ht, finalize_partitions.size());
-		vector<shared_ptr<Task>> finalize_tasks;
+		std::vector<std::shared_ptr<Task>> finalize_tasks;
 		finalize_tasks.reserve(finalize_partitions.size());
 		for (idx_t task_idx = 0; task_idx < finalize_partitions.size(); task_idx++) {
 			optional_ptr<PrefixRangeBuildLane> lane;
@@ -1143,7 +1143,7 @@ public:
 				lane->task_count++;
 			}
 			finalize_tasks.push_back(
-			    make_uniq<HashJoinFinalizeTask>(sink, shared_from_this(), finalize_partitions[task_idx], lane));
+			    std::make_unique<HashJoinFinalizeTask>(sink, shared_from_this(), finalize_partitions[task_idx], lane));
 		}
 		return finalize_tasks;
 	}
@@ -1202,11 +1202,11 @@ private:
 		const auto lane_count = MinValue<idx_t>(task_count, lanes_within_budget);
 		prefix_range_lanes.reserve(lane_count);
 		for (idx_t lane_idx = 0; lane_idx < lane_count; lane_idx++) {
-			prefix_range_lanes.push_back(make_uniq<PrefixRangeBuildLane>(ht.InitializePrefixRangeBuildState()));
+			prefix_range_lanes.push_back(std::make_unique<PrefixRangeBuildLane>(ht.InitializePrefixRangeBuildState()));
 		}
 	}
 
-	vector<unique_ptr<PrefixRangeBuildLane>> prefix_range_lanes;
+	std::vector<std::unique_ptr<PrefixRangeBuildLane>> prefix_range_lanes;
 };
 
 void HashJoinGlobalSinkState::ScheduleFinalize(Pipeline &pipeline, Event &event) {
@@ -1216,29 +1216,29 @@ void HashJoinGlobalSinkState::ScheduleFinalize(Pipeline &pipeline, Event &event)
 	}
 	hash_table->AllocatePointerTable();
 
-	auto new_init_event = make_shared_ptr<HashJoinTableInitEvent>(pipeline, *this);
+	auto new_init_event = std::make_shared<HashJoinTableInitEvent>(pipeline, *this);
 	if (FinalizeSingleThreaded(*this, false)) {
 		new_init_event->ExecuteDirectly();
-		auto new_finalize_event = make_shared_ptr<HashJoinFinalizeEvent>(pipeline, *this);
+		auto new_finalize_event = std::make_shared<HashJoinFinalizeEvent>(pipeline, *this);
 		new_finalize_event->ExecuteDirectly();
 		return;
 	}
 	event.InsertEvent(new_init_event);
 
-	auto new_finalize_event = make_shared_ptr<HashJoinFinalizeEvent>(pipeline, *this);
+	auto new_finalize_event = std::make_shared<HashJoinFinalizeEvent>(pipeline, *this);
 	new_init_event->InsertEvent(std::move(new_finalize_event));
 }
 
 void HashJoinGlobalSinkState::InitializeProbeSpill() {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (!probe_spill) {
-		probe_spill = make_uniq<JoinHashTable::ProbeSpill>(*hash_table, context, probe_types);
+		probe_spill = std::make_unique<JoinHashTable::ProbeSpill>(*hash_table, context, probe_types);
 	}
 }
 
 class HashJoinRepartitionTask : public ExecutorTask {
 public:
-	HashJoinRepartitionTask(shared_ptr<Event> event_p, ClientContext &context, JoinHashTable &global_ht,
+	HashJoinRepartitionTask(std::shared_ptr<Event> event_p, ClientContext &context, JoinHashTable &global_ht,
 	                        JoinHashTable &local_ht, const PhysicalOperator &op_p)
 	    : ExecutorTask(context, std::move(event_p), op_p), global_ht(global_ht), local_ht(local_ht) {
 	}
@@ -1249,7 +1249,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "HashJoinRepartitionTask";
 	}
 
@@ -1261,13 +1261,13 @@ private:
 class HashJoinRepartitionEvent : public BasePipelineEvent {
 public:
 	HashJoinRepartitionEvent(Pipeline &pipeline_p, const PhysicalHashJoin &op_p, HashJoinGlobalSinkState &sink,
-	                         vector<reference<JoinHashTable>> &local_hts)
+	                         std::vector<std::reference_wrapper<JoinHashTable>> &local_hts)
 	    : BasePipelineEvent(pipeline_p), op(op_p), sink(sink), local_hts(local_hts) {
 	}
 
 	const PhysicalHashJoin &op;
 	HashJoinGlobalSinkState &sink;
-	vector<reference<JoinHashTable>> &local_hts;
+	std::vector<std::reference_wrapper<JoinHashTable>> &local_hts;
 
 public:
 	void Schedule() override {
@@ -1297,17 +1297,17 @@ public:
 				local_hts[thread_idx % repartition_threads].get().Merge(local_hts[thread_idx].get());
 			}
 			auto repartition_end =
-			    local_hts.begin() + static_cast<vector<reference<JoinHashTable>>::difference_type>(repartition_threads);
+			    local_hts.begin() + static_cast<std::vector<std::reference_wrapper<JoinHashTable>>::difference_type>(repartition_threads);
 			local_hts.erase(repartition_end, local_hts.end());
 		}
 
 		auto &context = pipeline->GetClientContext();
 
-		vector<shared_ptr<Task>> partition_tasks;
+		std::vector<std::shared_ptr<Task>> partition_tasks;
 		partition_tasks.reserve(local_hts.size());
 		for (auto &local_ht : local_hts) {
 			partition_tasks.push_back(
-			    make_uniq<HashJoinRepartitionTask>(shared_from_this(), context, *sink.hash_table, local_ht.get(), op));
+			    std::make_unique<HashJoinRepartitionTask>(shared_from_this(), context, *sink.hash_table, local_ht.get(), op));
 		}
 		SetTasks(std::move(partition_tasks));
 	}
@@ -1318,8 +1318,8 @@ public:
 
 		// Minimum reservation is now the new smallest partition size
 		const auto num_partitions = RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits());
-		vector<idx_t> partition_sizes(num_partitions, 0);
-		vector<idx_t> partition_counts(num_partitions, 0);
+		std::vector<idx_t> partition_sizes(num_partitions, 0);
+		std::vector<idx_t> partition_counts(num_partitions, 0);
 		sink.total_size = sink.hash_table->GetTotalSize(partition_sizes, partition_counts, sink.max_partition_size,
 		                                                sink.max_partition_count);
 		sink.probe_side_requirement =
@@ -1408,12 +1408,12 @@ bool JoinFilterPushdownInfo::CanUsePrefixRangeFilter(const ClientContext &contex
 	return PrefixRangeFilter::SupportedType(key_type);
 }
 
-static unique_ptr<ExpressionFilter> CreateSelectivityOptionalExpressionFilter(unique_ptr<Expression> child_expr,
+static std::unique_ptr<ExpressionFilter> CreateSelectivityOptionalExpressionFilter(std::unique_ptr<Expression> child_expr,
                                                                               const LogicalType &column_type,
                                                                               SelectivityOptionalFilterType type);
 
 struct RuntimeFilterInput {
-	unique_ptr<Expression> expression;
+	std::unique_ptr<Expression> expression;
 	bool preserves_cast_errors;
 };
 
@@ -1426,15 +1426,15 @@ static RuntimeFilterInput CreateRuntimeFilterInputExpression(ClientContext &cont
 	return {std::move(expression), preserves_cast_errors};
 }
 
-static unique_ptr<Expression> PreserveRuntimeFilterCastErrors(unique_ptr<Expression> filter_expr,
-                                                              unique_ptr<Expression> null_check_input) {
+static std::unique_ptr<Expression> PreserveRuntimeFilterCastErrors(std::unique_ptr<Expression> filter_expr,
+                                                              std::unique_ptr<Expression> null_check_input) {
 	if (!null_check_input) {
 		return filter_expr;
 	}
 	// A dynamic filter must not suppress an error raised by the original join cast.
 	auto null_check =
 	    ExpressionFilter::CreateNullCheckExpression(std::move(null_check_input), ExpressionType::OPERATOR_IS_NULL);
-	return make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(null_check),
+	return std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(null_check),
 	                                             std::move(filter_expr));
 }
 
@@ -1463,26 +1463,26 @@ bool JoinFilterPushdownInfo::TryRegisterPrefixRangeFilter(const JoinFilterPushdo
 	return true;
 }
 
-unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeMinMax(JoinFilterGlobalState &gstate) const {
+std::unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeMinMax(JoinFilterGlobalState &gstate) const {
 	// finalize the min/max aggregates
-	vector<LogicalType> min_max_types;
+	std::vector<LogicalType> min_max_types;
 	for (auto &aggr_expr : min_max_aggregates) {
 		min_max_types.push_back(aggr_expr->GetReturnType());
 	}
-	auto final_min_max = make_uniq<DataChunk>();
+	auto final_min_max = std::make_unique<DataChunk>();
 	final_min_max->Initialize(Allocator::DefaultAllocator(), min_max_types);
 
 	gstate.global_aggregate_state->Finalize(*final_min_max);
 	return final_min_max;
 }
 
-static unique_ptr<ExpressionFilter> CreateSelectivityOptionalExpressionFilter(unique_ptr<Expression> child_expr,
+static std::unique_ptr<ExpressionFilter> CreateSelectivityOptionalExpressionFilter(std::unique_ptr<Expression> child_expr,
                                                                               const LogicalType &column_type,
                                                                               SelectivityOptionalFilterType type) {
 	float selectivity_threshold;
 	idx_t n_vectors_to_check;
 	GetThresholdAndVectorsToCheck(type, selectivity_threshold, n_vectors_to_check);
-	return make_uniq<ExpressionFilter>(CreateSelectivityOptionalFilterExpression(
+	return std::make_unique<ExpressionFilter>(CreateSelectivityOptionalFilterExpression(
 	    std::move(child_expr), column_type, selectivity_threshold, n_vectors_to_check));
 }
 
@@ -1519,7 +1519,7 @@ static const char *GetRuntimeFilterReconstructionModeName(JoinFilterPushdownMode
 	}
 }
 
-static unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &context, JoinHashTable &ht,
+static std::unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &context, JoinHashTable &ht,
                                                             const DeferredRuntimeFilterPushdown &deferred,
                                                             float selectivity_threshold, idx_t n_vectors_to_check) {
 	const auto key_name = ht.conditions[0].GetRHS().ToString();
@@ -1527,19 +1527,19 @@ static unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &conte
 	auto filter_input_type = RuntimeFilterCastUtil::GetRuntimeFilterInputType(deferred.column, key_type);
 	auto input = CreateRuntimeFilterInputExpression(context, deferred.column, key_type);
 	const auto filters_null_values = !input.preserves_cast_errors && !ht.NullValuesAreEqual(0);
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(input.expression));
 
-	unique_ptr<Expression> filter_expr;
+	std::unique_ptr<Expression> filter_expr;
 	switch (deferred.type) {
 	case DeferredRuntimeFilterType::BLOOM_FILTER: {
 		D_ASSERT(ht.GetBloomFilter().IsInitialized());
 		if (!ht.GetBloomFilter().IsInitialized()) {
 			return nullptr;
 		}
-		filter_expr = make_uniq<BoundFunctionExpression>(
+		filter_expr = std::make_unique<BoundFunctionExpression>(
 		    BoundScalarFunction(BloomFilterScalarFun::GetFunction(filter_input_type)), std::move(children),
-		    make_uniq<BloomFilterFunctionData>(ht.GetBloomFilter(), filters_null_values, key_name, key_type,
+		    std::make_unique<BloomFilterFunctionData>(ht.GetBloomFilter(), filters_null_values, key_name, key_type,
 		                                       selectivity_threshold, n_vectors_to_check));
 		break;
 	}
@@ -1549,9 +1549,9 @@ static unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &conte
 		if (!prefix_range_filter || !prefix_range_filter->IsInitialized()) {
 			return nullptr;
 		}
-		filter_expr = make_uniq<BoundFunctionExpression>(
+		filter_expr = std::make_unique<BoundFunctionExpression>(
 		    BoundScalarFunction(PrefixRangeScalarFun::GetFunction(filter_input_type)), std::move(children),
-		    make_uniq<PrefixRangeFunctionData>(prefix_range_filter, filters_null_values, key_name, key_type,
+		    std::make_unique<PrefixRangeFunctionData>(prefix_range_filter, filters_null_values, key_name, key_type,
 		                                       selectivity_threshold, n_vectors_to_check));
 		break;
 	}
@@ -1593,7 +1593,7 @@ static void PublishDeferredRuntimeFilters(ClientContext &context, JoinHashTable 
 }
 
 static void CreateDynamicMinMaxFilter(const PhysicalComparisonJoin &op, const JoinFilterPushdownFilter &info,
-                                      const ProjectionIndex &filter_col_idx, unique_ptr<Expression> filter_expr,
+                                      const ProjectionIndex &filter_col_idx, std::unique_ptr<Expression> filter_expr,
                                       const LogicalType &column_type, bool selectivity_optional) {
 	if (!filter_expr) {
 		return;
@@ -1606,28 +1606,28 @@ static void CreateDynamicMinMaxFilter(const PhysicalComparisonJoin &op, const Jo
 	} else {
 		info.dynamic_filters->PushFilter(
 		    op, filter_col_idx,
-		    make_uniq<ExpressionFilter>(CreateOptionalFilterExpression(std::move(filter_expr), column_type)));
+		    std::make_unique<ExpressionFilter>(CreateOptionalFilterExpression(std::move(filter_expr), column_type)));
 	}
 }
 
-static unique_ptr<Expression> CreateComparisonExpressionFilter(ExpressionType comparison_type,
-                                                               unique_ptr<Expression> input, const Value &constant,
+static std::unique_ptr<Expression> CreateComparisonExpressionFilter(ExpressionType comparison_type,
+                                                               std::unique_ptr<Expression> input, const Value &constant,
                                                                const LogicalType &comparison_logical_type) {
 	auto constant_value = constant.DefaultTryCastAs(comparison_logical_type);
 	if (!constant_value) {
 		return nullptr;
 	}
 	return BoundComparisonExpression::Create(comparison_type, std::move(input),
-	                                         make_uniq<BoundConstantExpression>(std::move(*constant_value)));
+	                                         std::make_unique<BoundConstantExpression>(std::move(*constant_value)));
 }
 
-static unique_ptr<Expression> CreateComparisonExpressionFilter(ExpressionType comparison_type, const Value &constant,
+static std::unique_ptr<Expression> CreateComparisonExpressionFilter(ExpressionType comparison_type, const Value &constant,
                                                                const LogicalType &column_type) {
-	auto column = make_uniq<BoundReferenceExpression>(column_type, 0ULL);
+	auto column = std::make_unique<BoundReferenceExpression>(column_type, 0ULL);
 	return CreateComparisonExpressionFilter(comparison_type, std::move(column), constant, column_type);
 }
 
-static unique_ptr<Expression>
+static std::unique_ptr<Expression>
 CreateJoinFilterComparisonExpression(ClientContext &context, const JoinFilterPushdownColumn &column,
                                      ExpressionType comparison_type, const Value &constant,
                                      const LogicalType &comparison_logical_type, bool reconstruct_expression) {
@@ -1636,7 +1636,7 @@ CreateJoinFilterComparisonExpression(ClientContext &context, const JoinFilterPus
 	}
 	auto input = CreateRuntimeFilterInputExpression(context, column, comparison_logical_type);
 	auto input_type = input.expression->GetReturnType();
-	unique_ptr<Expression> null_check_input;
+	std::unique_ptr<Expression> null_check_input;
 	if (input.preserves_cast_errors) {
 		null_check_input = input.expression->Copy();
 	}
@@ -1665,8 +1665,8 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 	const auto reconstruct_expression =
 	    RuntimeFilterCastUtil::RequiresRuntimeFilterExpressionReconstruction(column, runtime_type);
 	auto filter_input_type = column.storage_type;
-	unique_ptr<Expression> filter_input;
-	unique_ptr<Expression> null_check_input;
+	std::unique_ptr<Expression> filter_input;
+	std::unique_ptr<Expression> null_check_input;
 	if (reconstruct_expression) {
 		auto input = CreateRuntimeFilterInputExpression(context, column, runtime_type);
 		filter_input_type = input.expression->GetReturnType();
@@ -1675,7 +1675,7 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 		}
 		filter_input = std::move(input.expression);
 	} else {
-		filter_input = make_uniq<BoundReferenceExpression>(column.storage_type, idx_t(0));
+		filter_input = std::make_unique<BoundReferenceExpression>(column.storage_type, idx_t(0));
 	}
 
 	value_set_t unique_ht_values;
@@ -1686,7 +1686,7 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 		}
 		unique_ht_values.insert(std::move(*value));
 	}
-	vector<Value> in_list(unique_ht_values.begin(), unique_ht_values.end());
+	std::vector<Value> in_list(unique_ht_values.begin(), unique_ht_values.end());
 
 	// An IN filter is only useful when the values are neither null nor dense.
 	if (FilterCombiner::ContainsNull(in_list) || FilterCombiner::IsDenseRange(in_list)) {
@@ -1695,7 +1695,7 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 
 	auto in_expr = ExpressionFilter::CreateInExpression(std::move(filter_input), std::move(in_list));
 	in_expr = PreserveRuntimeFilterCastErrors(std::move(in_expr), std::move(null_check_input));
-	auto filter = make_uniq<ExpressionFilter>(CreateOptionalFilterExpression(std::move(in_expr), column.storage_type));
+	auto filter = std::make_unique<ExpressionFilter>(CreateOptionalFilterExpression(std::move(in_expr), column.storage_type));
 	info.dynamic_filters->PushFilter(op, filter_col_idx, std::move(filter));
 	return true;
 }
@@ -1740,8 +1740,8 @@ static idx_t BloomFilterBitBudget(idx_t ht_count) {
 	return BloomFilter::GetNumberOfSectors(ht_count) * 64;
 }
 
-unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
-                                                              unique_ptr<DataChunk> final_min_max,
+std::unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
+                                                              std::unique_ptr<DataChunk> final_min_max,
                                                               optional_ptr<JoinHashTable> ht, bool allow_bloom_filters,
                                                               bool allow_prefix_range_filters,
                                                               optional_ptr<JoinFilterGlobalState> gstate) const {
@@ -1803,7 +1803,7 @@ unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeFilters(ClientContext &con
 				                                                        condition_type, reconstruct_filter_expression);
 				if (filter_expr) {
 					info.dynamic_filters->PushFilter(op, filter_col_idx,
-					                                 make_uniq<ExpressionFilter>(std::move(filter_expr)));
+					                                 std::make_unique<ExpressionFilter>(std::move(filter_expr)));
 				}
 			} else {
 				if (cmp != ExpressionType::COMPARE_EQUAL) {
@@ -1864,7 +1864,7 @@ unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeFilters(ClientContext &con
 	return final_min_max;
 }
 
-unique_ptr<DataChunk> JoinFilterPushdownInfo::Finalize(ClientContext &context, JoinFilterGlobalState &gstate,
+std::unique_ptr<DataChunk> JoinFilterPushdownInfo::Finalize(ClientContext &context, JoinFilterGlobalState &gstate,
                                                        const PhysicalComparisonJoin &op,
                                                        optional_ptr<JoinHashTable> ht) const {
 	auto final_min_max = FinalizeMinMax(gstate);
@@ -1923,7 +1923,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 			             absl::StrCat(RadixPartitioning::NumberOfPartitions(radix_bits_before))},
 			            {"partitions_after",
 			             absl::StrCat(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()))}});
-			auto new_event = make_shared_ptr<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables);
+			auto new_event = std::make_shared<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables);
 			event.InsertEvent(std::move(new_event));
 		} else {
 			// No repartitioning!
@@ -1957,7 +1957,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 
 	Value min;
 	Value max;
-	unique_ptr<DataChunk> filter_min_max = nullptr;
+	std::unique_ptr<DataChunk> filter_min_max = nullptr;
 
 	if (filter_pushdown && !sink.skip_filter_pushdown && ht.Count() > 0) {
 		filter_min_max = filter_pushdown->FinalizeMinMax(*sink.global_filter_state);
@@ -2010,7 +2010,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 //! Structural gate for the compressed-vector probe paths; evaluated once per operator state.
 //! Decides whether to allocate ProbeState::dict_state; Probe() dispatches into the fast paths
 //! whenever that allocation is present.
-static bool CanUseCompressedProbe(const HashJoinGlobalSinkState &sink, const vector<JoinCondition> &conditions) {
+static bool CanUseCompressedProbe(const HashJoinGlobalSinkState &sink, const std::vector<JoinCondition> &conditions) {
 	if (sink.external) {
 		// external joins re-finalize the HT mid-probe, invalidating the per-id pointer cache
 		return false;
@@ -2048,7 +2048,7 @@ public:
 
 	ExpressionExecutor probe_executor;
 	JoinHashTable::ScanStructure scan_structure;
-	unique_ptr<OperatorState> perfect_hash_join_state;
+	std::unique_ptr<OperatorState> perfect_hash_join_state;
 
 	JoinHashTable::ProbeSpillLocalAppendState spill_state;
 	JoinHashTable::ProbeState probe_state;
@@ -2078,16 +2078,16 @@ public:
 		}
 		// discard cached build-side pointers; the HT may have been reset between iterations (e.g. recursive CTE)
 		if (probe_state.dict_state) {
-			probe_state.dict_state = make_uniq<JoinHashTable::ProbeDictionaryState>();
+			probe_state.dict_state = std::make_unique<JoinHashTable::ProbeDictionaryState>();
 		}
 		// perfect_hash_join_state will be lazily initialized on first Execute when we have a real ExecutionContext
 	}
 };
 
-unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionContext &context) const {
 	auto &allocator = BufferAllocator::Get(context.client);
 	auto &sink = sink_state->Cast<HashJoinGlobalSinkState>();
-	auto state = make_uniq<HashJoinOperatorState>(context.client, *this, sink);
+	auto state = std::make_unique<HashJoinOperatorState>(context.client, *this, sink);
 	state->lhs_join_keys.Initialize(allocator, condition_types);
 
 	// initialize probe data with ALL probe columns (output + predicate)
@@ -2114,7 +2114,7 @@ unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionContext &c
 
 	if (CanUseCompressedProbe(sink, conditions)) {
 		// non-null dict_state is the enabling signal for the compressed-vector probe paths in Probe()
-		state->probe_state.dict_state = make_uniq<JoinHashTable::ProbeDictionaryState>();
+		state->probe_state.dict_state = std::make_unique<JoinHashTable::ProbeDictionaryState>();
 	}
 
 	return std::move(state);
@@ -2236,7 +2236,7 @@ public:
 	const PhysicalHashJoin &op;
 
 	//! For synchronizing the external hash join
-	atomic<HashJoinSourceStage> global_stage;
+	std::atomic<HashJoinSourceStage> global_stage;
 
 	//! For HT build synchronization
 	idx_t build_chunk_idx = DConstants::INVALID_INDEX;
@@ -2245,8 +2245,8 @@ public:
 	idx_t build_chunks_per_thread = DConstants::INVALID_INDEX;
 
 	//! For probe synchronization
-	atomic<idx_t> probe_chunk_count;
-	atomic<idx_t> probe_chunk_done;
+	std::atomic<idx_t> probe_chunk_count;
+	std::atomic<idx_t> probe_chunk_done;
 
 	//! To determine the number of threads
 	idx_t probe_count;
@@ -2254,13 +2254,13 @@ public:
 
 	//! For full/outer synchronization
 	idx_t full_outer_chunk_idx = DConstants::INVALID_INDEX;
-	atomic<idx_t> full_outer_chunk_count;
-	atomic<idx_t> full_outer_chunk_done;
+	std::atomic<idx_t> full_outer_chunk_count;
+	std::atomic<idx_t> full_outer_chunk_done;
 	//! Chunks of the full/outer scan that have been scanned, updated while scanning (for progress)
-	atomic<idx_t> full_outer_chunk_progress;
+	std::atomic<idx_t> full_outer_chunk_progress;
 	idx_t full_outer_chunks_per_thread = DConstants::INVALID_INDEX;
 
-	vector<InterruptState> blocked_tasks;
+	std::vector<InterruptState> blocked_tasks;
 
 private:
 	void ResetState(ClientContext &context) {
@@ -2331,7 +2331,7 @@ public:
 	//! Chunks assigned to this thread for a full/outer scan
 	idx_t full_outer_chunk_idx_from = DConstants::INVALID_INDEX;
 	idx_t full_outer_chunk_idx_to = DConstants::INVALID_INDEX;
-	unique_ptr<JoinHTScanState> full_outer_scan_state;
+	std::unique_ptr<JoinHTScanState> full_outer_scan_state;
 	//! Chunks of the current full/outer scan that were added to the global progress
 	idx_t full_outer_chunks_reported = 0;
 
@@ -2367,13 +2367,13 @@ public:
 	}
 };
 
-unique_ptr<GlobalSourceState> PhysicalHashJoin::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<HashJoinGlobalSourceState>(*this, context);
+std::unique_ptr<GlobalSourceState> PhysicalHashJoin::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<HashJoinGlobalSourceState>(*this, context);
 }
 
-unique_ptr<LocalSourceState> PhysicalHashJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalHashJoin::GetLocalSourceState(ExecutionContext &context,
                                                                    GlobalSourceState &gstate) const {
-	return make_uniq<HashJoinLocalSourceState>(context, gstate, *this, sink_state->Cast<HashJoinGlobalSinkState>(),
+	return std::make_unique<HashJoinLocalSourceState>(context, gstate, *this, sink_state->Cast<HashJoinGlobalSinkState>(),
 	                                           BufferAllocator::Get(context.client));
 }
 
@@ -2382,7 +2382,7 @@ HashJoinGlobalSourceState::HashJoinGlobalSourceState(const PhysicalHashJoin &op,
 }
 
 void HashJoinGlobalSourceState::Initialize(HashJoinGlobalSinkState &sink) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (global_stage != HashJoinSourceStage::INIT) {
 		// Another thread initialized
 		return;
@@ -2506,7 +2506,7 @@ void HashJoinGlobalSourceState::PrepareScanHT(HashJoinGlobalSinkState &sink) {
 bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState &sink, HashJoinLocalSourceState &lstate) {
 	D_ASSERT(lstate.TaskFinished());
 
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	switch (global_stage.load()) {
 	case HashJoinSourceStage::BUILD:
 		if (build_chunk_idx != build_chunk_count) {
@@ -2599,7 +2599,7 @@ void HashJoinLocalSourceState::ExternalBuild(HashJoinGlobalSinkState &sink, Hash
 	auto &ht = *sink.hash_table;
 	ht.Finalize(build_chunk_idx_from, build_chunk_idx_to, true);
 
-	annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+	absl::MutexLock guard(gstate.lock);
 	gstate.build_chunk_done += build_chunk_idx_to - build_chunk_idx_from;
 }
 
@@ -2619,7 +2619,7 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState &sink, Hash
 		scan_structure.is_null = true;
 		empty_ht_probe_in_progress = false;
 		sink.probe_spill->consumer->FinishChunk(probe_local_scan);
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		gstate.probe_chunk_done++;
 		return;
 	}
@@ -2659,7 +2659,7 @@ void HashJoinLocalSourceState::ExternalScanHT(HashJoinGlobalSinkState &sink, Has
 	D_ASSERT(local_stage == HashJoinSourceStage::SCAN_HT);
 
 	if (!full_outer_scan_state) {
-		full_outer_scan_state = make_uniq<JoinHTScanState>(sink.hash_table->GetDataCollection(),
+		full_outer_scan_state = std::make_unique<JoinHTScanState>(sink.hash_table->GetDataCollection(),
 		                                                   full_outer_chunk_idx_from, full_outer_chunk_idx_to);
 		full_outer_chunks_reported = 0;
 	}
@@ -2674,7 +2674,7 @@ void HashJoinLocalSourceState::ExternalScanHT(HashJoinGlobalSinkState &sink, Has
 	}
 	if (chunk.size() == 0) {
 		full_outer_scan_state = nullptr;
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		gstate.full_outer_chunk_done += full_outer_chunk_idx_to - full_outer_chunk_idx_from;
 	}
 }
@@ -2687,7 +2687,7 @@ SourceResultType PhysicalHashJoin::GetDataInternal(ExecutionContext &context, Da
 	sink.scanned_data = true;
 
 	if (!sink.external && !PropagatesBuildSide(join_type)) {
-		annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		if (gstate.global_stage != HashJoinSourceStage::DONE) {
 			gstate.global_stage = HashJoinSourceStage::DONE;
 			if (sink.preserve_build_for_reuse) {
@@ -2710,7 +2710,7 @@ SourceResultType PhysicalHashJoin::GetDataInternal(ExecutionContext &context, Da
 		if (!lstate.TaskFinished() || gstate.AssignTask(sink, lstate)) {
 			lstate.ExecuteTask(sink, gstate, chunk);
 		} else {
-			annotated_lock_guard<annotated_mutex> guard(gstate.lock);
+			absl::MutexLock guard(gstate.lock);
 			if (gstate.TryPrepareNextStage(sink) || gstate.global_stage == HashJoinSourceStage::DONE) {
 				gstate.UnblockTasks();
 			} else {
@@ -2759,18 +2759,18 @@ ProgressData PhysicalHashJoin::GetProgress(ClientContext &context, GlobalSourceS
 	return res;
 }
 
-InsertionOrderPreservingMap<string> PhysicalHashJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalHashJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
 	result["Conditions"] = absl::StrCat(
 	    absl::StrJoin(conditions, "\n",
-	                  [](string *out, const JoinCondition &join_condition) {
+	                  [](std::string *out, const JoinCondition &join_condition) {
 		                  absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
 		                                  ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
 		                                  join_condition.GetRHS().GetName().GetIdentifierName());
 	                  }),
-	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : string());
+	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : std::string());
 
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

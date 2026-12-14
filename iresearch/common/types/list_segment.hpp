@@ -39,7 +39,7 @@ struct ListSegmentScanState {
 	idx_t offset = 0;
 	//! The scan states for the children of the current segment (if any)
 	//! These are (re-)initialized by the scan whenever it moves to a new segment
-	vector<ListSegmentScanState> children;
+	std::vector<ListSegmentScanState> children;
 };
 
 // forward declarations
@@ -60,7 +60,7 @@ struct ListSegmentFunctions {
 	scan_data_t scan_data;
 	uint16_t initial_capacity = ListSegment::INITIAL_CAPACITY;
 
-	vector<ListSegmentFunctions> child_functions;
+	std::vector<ListSegmentFunctions> child_functions;
 
 	//! Append "count" rows of input_data (starting at "offset") to the linked list
 	void AppendRows(ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &input_data,
@@ -77,7 +77,7 @@ struct ListSegmentFunctions {
 
 	//! Build a LIST result vector from a set of linked lists - one per row, written at rows [offset, offset + count).
 	//! Rows with an empty linked list (total_capacity == 0) are set to NULL.
-	void BuildLists(const vector<LinkedList> &linked_lists, Vector &result, idx_t offset) const;
+	void BuildLists(const std::vector<LinkedList> &linked_lists, Vector &result, idx_t offset) const;
 };
 
 void GetSegmentDataFunctions(ListSegmentFunctions &functions, const LogicalType &type);

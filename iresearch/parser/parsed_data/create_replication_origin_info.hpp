@@ -19,10 +19,10 @@ struct CreateReplicationOriginInfo : public CreateInfo {
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

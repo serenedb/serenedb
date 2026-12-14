@@ -817,18 +817,18 @@ struct RangeCastData final : duckdb::BoundCastData {
   explicit RangeCastData(duckdb::BoundCastInfo element)
     : element{std::move(element)} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<RangeCastData>(element.Copy());
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<RangeCastData>(element.Copy());
   }
 
   duckdb::BoundCastInfo element;
 };
 
 struct RangeCastState final : InputState {
-  duckdb::unique_ptr<duckdb::FunctionLocalState> element;
+  std::unique_ptr<duckdb::FunctionLocalState> element;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters);
 
 bool CastElements(duckdb::Vector& source, duckdb::Vector& result,

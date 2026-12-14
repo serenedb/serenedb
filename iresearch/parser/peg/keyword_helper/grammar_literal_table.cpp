@@ -10,7 +10,7 @@
 namespace duckdb {
 
 static uint32_t NextLiteralTableId() {
-	static atomic<uint32_t> next_id {1};
+	static std::atomic<uint32_t> next_id {1};
 	auto result = next_id.fetch_add(1, std::memory_order_relaxed);
 	D_ASSERT(result != 0);
 	return result;
@@ -19,7 +19,7 @@ static uint32_t NextLiteralTableId() {
 GrammarLiteralTable::GrammarLiteralTable(const ParsedGrammar &grammar,
                                          const case_insensitive_map_t<LiteralInfo> &keywords)
     : cache_id(NextLiteralTableId()) {
-	vector<reference<const PEGExpression>> pending;
+	std::vector<std::reference_wrapper<const PEGExpression>> pending;
 	for (auto &entry : grammar.rules) {
 		pending.push_back(entry.second->recipe.expression);
 	}

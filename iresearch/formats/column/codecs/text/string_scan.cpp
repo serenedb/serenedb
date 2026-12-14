@@ -41,7 +41,7 @@ namespace irs::codecs::text {
 
 using duckdb::string_t;
 
-duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
+std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
   SDB_ASSERT(slot.touched && slot.cache);
   if (!Touched(slot)) {

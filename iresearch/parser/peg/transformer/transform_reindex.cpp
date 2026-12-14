@@ -10,11 +10,11 @@ namespace duckdb {
 // sdb_reindex pragma, whose parameters are the parts of the name as written.
 // CONCURRENTLY is accepted and always-on: the rebuild stages invisibly and
 // publishes atomically, so it never blocks readers.
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(PEGTransformer &transformer,
-                                                                          const string &reindex_kind,
-                                                                          const optional<string> &concurrently,
-                                                                          unique_ptr<BaseTableRef> table) {
-	auto pragma = make_uniq<PragmaStatement>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(PEGTransformer &transformer,
+                                                                          const std::string &reindex_kind,
+                                                                          const std::optional<std::string> &concurrently,
+                                                                          std::unique_ptr<BaseTableRef> table) {
+	auto pragma = std::make_unique<PragmaStatement>();
 	pragma->info->name = "sdb_reindex";
 	for (auto &part : table->GetQualifiedName().Path()) {
 		pragma->info->parameters.push_back(ConstantExpression::String(part.GetIdentifierName()));

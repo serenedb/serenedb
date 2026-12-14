@@ -33,14 +33,14 @@ public:
 
 	//! Sets the field name, derived from transform + column_name + source_id with Avro-compliance sanitization.
 	//! Must be called after transform and source_id are set.
-	void SetPartitionSpecFieldName(const string &column_name);
-	const string &GetPartitionSpecFieldName() const;
+	void SetPartitionSpecFieldName(const std::string &column_name);
+	const std::string &GetPartitionSpecFieldName() const;
 
 private:
 	//! Spec field name. Derived using the column source id, the raw transform type, and the column name.
 	//! By using these three fields, names can never collide unless the same transform is used on the same column.
 	//! Eventually users will be able to choose a partition name themselves.
-	string name;
+	std::string name;
 };
 
 struct IcebergPartitionSpec {
@@ -56,8 +56,8 @@ public:
 	bool IsPartitioned() const;
 	optional_ptr<const IcebergPartitionSpecField> TryGetFieldBySourceId(idx_t source_id) const;
 	JSONMutableValue ToJSON(JSONWriter &writer) const;
-	string FieldsToJSONString() const;
-	const vector<IcebergPartitionSpecField> &GetFields() const;
+	std::string FieldsToJSONString() const;
+	const std::vector<IcebergPartitionSpecField> &GetFields() const;
 	//! Spec compatibility: ordered source IDs, full transforms, and field names must match.
 	//! Spec IDs and partition field IDs are ignored, like Java's PartitionSpec.compatibleWith.
 	bool Equals(const IcebergPartitionSpec &other) const;
@@ -67,7 +67,7 @@ private:
 
 public:
 	int32_t spec_id;
-	vector<IcebergPartitionSpecField> fields;
+	std::vector<IcebergPartitionSpecField> fields;
 };
 
 } // namespace duckdb

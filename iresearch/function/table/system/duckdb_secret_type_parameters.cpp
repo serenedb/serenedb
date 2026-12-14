@@ -8,23 +8,23 @@
 namespace duckdb {
 
 struct SecretTypeParameterRow {
-	string secret_type;
-	string provider;
-	string parameter_name;
-	string parameter_type;
+	std::string secret_type;
+	std::string provider;
+	std::string parameter_name;
+	std::string parameter_type;
 };
 
 struct DuckDBSecretTypeParametersData : public GlobalTableFunctionState {
 	DuckDBSecretTypeParametersData() : offset(0) {
 	}
 
-	vector<SecretTypeParameterRow> rows;
+	std::vector<SecretTypeParameterRow> rows;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBSecretTypeParametersBind(ClientContext &context, TableFunctionBindInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBSecretTypeParametersBind(ClientContext &context, TableFunctionBindInput &input,
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
 	names.emplace_back("type");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -43,9 +43,9 @@ static unique_ptr<FunctionData> DuckDBSecretTypeParametersBind(ClientContext &co
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBSecretTypeParametersInit(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> DuckDBSecretTypeParametersInit(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBSecretTypeParametersData>();
+	auto result = std::make_unique<DuckDBSecretTypeParametersData>();
 
 	auto &secret_manager = SecretManager::Get(context);
 	auto all_functions = secret_manager.AllSecretFunctions();

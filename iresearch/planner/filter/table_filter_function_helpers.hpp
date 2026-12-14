@@ -35,12 +35,12 @@ struct SelectivityTrackingLocalState : public FunctionLocalState {
 	SelectivityOptionalFilterState::SelectivityStats stats;
 };
 
-inline unique_ptr<FunctionLocalState> InitSelectivityTrackingLocalState(idx_t n_vectors_to_check,
+inline std::unique_ptr<FunctionLocalState> InitSelectivityTrackingLocalState(idx_t n_vectors_to_check,
                                                                         float selectivity_threshold) {
 	if (n_vectors_to_check == 0) {
 		return nullptr;
 	}
-	return make_uniq<SelectivityTrackingLocalState>(n_vectors_to_check, selectivity_threshold);
+	return std::make_unique<SelectivityTrackingLocalState>(n_vectors_to_check, selectivity_threshold);
 }
 
 inline idx_t SetAllTrueSelection(idx_t count, optional_ptr<SelectionVector> true_sel,
@@ -155,13 +155,13 @@ inline void ExecuteWithSelectivityTracking(DataChunk &args, Vector &result, TRAC
 
 void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                   const BoundScalarFunction &function);
-unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function);
+std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function);
 //! Shared to_string callback for the internal tablefilter scalar functions: renders each via
 //! ExpressionFilter::InternalFunctionToString, so a rejected filter in a Filter node reads the same as
 //! when it is pushed into a scan (e.g. "optional: Dynamic Filter (col)" instead of the raw function call).
-string TableFilterFunctionToString(FunctionToStringInput &input);
+std::string TableFilterFunctionToString(FunctionToStringInput &input);
 
-inline string FormatOptionalFilterString(std::string_view child_filter_string) {
+inline std::string FormatOptionalFilterString(std::string_view child_filter_string) {
 	if (child_filter_string.empty()) {
 		return "optional";
 	}

@@ -82,7 +82,7 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
   return std::nullopt;
 }
 
-duckdb::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
+std::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   const auto& expr_filter = duckdb::ExpressionFilter::GetExpressionFilter(
     filter, "MakeNotNullReplacement");
@@ -104,15 +104,15 @@ duckdb::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
     }
   }
   auto not_null = duckdb::ExpressionFilter::CreateNullCheckExpression(
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0ULL),
+    std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
     duckdb::ExpressionType::OPERATOR_IS_NOT_NULL);
-  return duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(not_null));
+  return std::make_unique<duckdb::ExpressionFilter>(std::move(not_null));
 }
 
-duckdb::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
+std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
   const duckdb::Expression& expr) {
   if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-    auto result = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    auto result = std::make_unique<duckdb::BoundConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND);
     for (const auto& child :
          expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
@@ -205,7 +205,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
           entry.Filter());
       if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(expr)) {
         const auto& per_row = state.dynamic_filters.emplace_back(
-          duckdb::make_uniq<duckdb::ExpressionFilter>(
+          std::make_unique<duckdb::ExpressionFilter>(
             EvaluateDynamicFilters(expr),
             duckdb::ExpressionFilter::GetExpressionFilter(entry.Filter(),
                                                           "BuildTableFilter")

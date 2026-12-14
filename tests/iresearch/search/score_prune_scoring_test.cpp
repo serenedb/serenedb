@@ -101,9 +101,9 @@ std::unique_ptr<duckdb::ExpressionFilter> ScoreBelow(irs::score_t bound) {
   return std::make_unique<duckdb::ExpressionFilter>(
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::FLOAT, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::FLOAT(bound))));
 }
 

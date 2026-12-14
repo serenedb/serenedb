@@ -17,8 +17,8 @@ CTEFilterPusher::MaterializedCTEInfo::MaterializedCTEInfo(LogicalOperator &mater
       has_filter_dependency(materialized_cte_p.Cast<LogicalMaterializedCTE>().filter_dependency != nullptr) {
 }
 
-vector<reference<LogicalOperator>> CTEFilterPusher::MaterializedCTEInfo::Filters() {
-	vector<reference<LogicalOperator>> result;
+std::vector<std::reference_wrapper<LogicalOperator>> CTEFilterPusher::MaterializedCTEInfo::Filters() {
+	std::vector<std::reference_wrapper<LogicalOperator>> result;
 	for (auto &entry : references) {
 		if (entry.second.filter) {
 			result.push_back(*entry.second.filter);
@@ -27,8 +27,8 @@ vector<reference<LogicalOperator>> CTEFilterPusher::MaterializedCTEInfo::Filters
 	return result;
 }
 
-vector<reference<LogicalCTERef>> CTEFilterPusher::MaterializedCTEInfo::References() const {
-	vector<reference<LogicalCTERef>> result;
+std::vector<std::reference_wrapper<LogicalCTERef>> CTEFilterPusher::MaterializedCTEInfo::References() const {
+	std::vector<std::reference_wrapper<LogicalCTERef>> result;
 	result.reserve(references.size());
 	for (auto &entry : references) {
 		result.push_back(entry.second.ref);
@@ -48,7 +48,7 @@ bool CTEFilterPusher::MaterializedCTEInfo::AllReferencesAreFiltered() const {
 CTEFilterPusher::CTEFilterPusher(Optimizer &optimizer_p) : optimizer(optimizer_p) {
 }
 
-static void CollectReferencedCTEs(const LogicalOperator &op, unordered_set<TableIndex> &referenced_ctes) {
+static void CollectReferencedCTEs(const LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &referenced_ctes) {
 	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		referenced_ctes.insert(op.Cast<LogicalCTERef>().cte_index);
 	}
@@ -57,17 +57,17 @@ static void CollectReferencedCTEs(const LogicalOperator &op, unordered_set<Table
 	}
 }
 
-unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(std::unique_ptr<LogicalOperator> op) {
 	FindCandidates(*op);
 	if (ctes.empty()) {
 		return op;
 	}
 	// Scalar producer pushdown must preserve markers referenced by CTE consumers.
 	FilterPushdown pushdown(optimizer);
-	unordered_set<TableIndex> referenced_bindings;
+	irs::containers::NodeHashSet<TableIndex> referenced_bindings;
 	pushdown.CheckMarkToSemi(*op, referenced_bindings);
 
-	vector<reference<MaterializedCTEInfo>> candidates;
+	std::vector<std::reference_wrapper<MaterializedCTEInfo>> candidates;
 	for (auto &cte : ctes) {
 		auto &info = *cte;
 		if (info.Filters().empty() || (!info.AllReferencesAreFiltered() && !info.has_filter_dependency)) {
@@ -82,7 +82,7 @@ unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator
 		if (!CanPushFilter(info)) {
 			continue;
 		}
-		unordered_set<TableIndex> referenced_ctes;
+		irs::containers::NodeHashSet<TableIndex> referenced_ctes;
 		CollectReferencedCTEs(*info.materialized_cte.children[0], referenced_ctes);
 		PushFilterIntoCTE(info);
 		RefreshDefinition(info, referenced_ctes);
@@ -110,7 +110,7 @@ unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(unique_ptr<LogicalOperator
 	return op;
 }
 
-void CTEFilterPusher::RefreshDefinition(MaterializedCTEInfo &info, const unordered_set<TableIndex> &referenced_ctes) {
+void CTEFilterPusher::RefreshDefinition(MaterializedCTEInfo &info, const irs::containers::NodeHashSet<TableIndex> &referenced_ctes) {
 	for (auto &cte_index : referenced_ctes) {
 		auto entry = cte_info_map.find(cte_index);
 		if (entry == cte_info_map.end()) {
@@ -157,7 +157,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator &op) {
 	auto op_position = refreshing ? position : position++;
 	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE && !refreshing) {
 		// We encountered a new CTE, add it to the map
-		auto value = make_uniq<MaterializedCTEInfo>(op);
+		auto value = std::make_unique<MaterializedCTEInfo>(op);
 		auto &info = *value;
 		if (cte_info_map.try_emplace(op.Cast<LogicalMaterializedCTE>().table_index, &info).second) {
 			ctes.push_back(std::move(value));
@@ -200,7 +200,7 @@ void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo &info) {
 	}
 
 	// Create an OR expression with all the filters on all references of the CTE
-	auto outer_expr = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+	auto outer_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 	for (auto &filter : filters) {
 		D_ASSERT(filter.get().type == LogicalOperatorType::LOGICAL_FILTER);
 
@@ -220,7 +220,7 @@ void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo &info) {
 		}
 
 		// We copy the filters and replace the CTE reference bindings with the bindings in the CTE definition
-		auto inner_expr = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+		auto inner_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 		for (auto &filter_expr : filter.get().expressions) {
 			// Dropping a conjunct must not expose errors it previously short-circuited.
 			if (filter_expr->IsVolatile() || ExpressionBarrier::Contains(*filter_expr) ||
@@ -245,13 +245,13 @@ void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo &info) {
 	}
 
 	// Add the filter on top of the CTE definition and split the predicates
-	unique_ptr<Expression> cte_filter;
+	std::unique_ptr<Expression> cte_filter;
 	if (outer_expr->GetChildren().size() == 1) {
 		cte_filter = std::move(outer_expr->GetChildrenMutable()[0]);
 	} else {
 		cte_filter = std::move(outer_expr);
 	}
-	auto new_cte = make_uniq_base<LogicalOperator, LogicalFilter>(std::move(cte_filter));
+	std::unique_ptr<LogicalOperator> new_cte = std::make_unique<LogicalFilter>(std::move(cte_filter));
 	LogicalFilter::SplitPredicates(new_cte->Cast<LogicalFilter>().expressions);
 
 	// Rewrite the operator expressions before adding the child op (children should be rewritten already)

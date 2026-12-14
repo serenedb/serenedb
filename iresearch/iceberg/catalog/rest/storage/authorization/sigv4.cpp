@@ -14,6 +14,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <mutex>
 
 namespace duckdb {
 
@@ -30,11 +31,11 @@ SIGV4Authorization::SIGV4Authorization(AttachedDatabase &db)
     : IcebergAuthorization(db, IcebergAuthorizationType::SIGV4) {
 }
 
-unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
+std::unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
                                                                        IcebergAttachOptions &input) {
-	auto result = make_uniq<SIGV4Authorization>(db);
+	auto result = std::make_unique<SIGV4Authorization>(db);
 
-	unordered_map<string, Value> remaining_options;
+	irs::containers::NodeHashMap<std::string, Value> remaining_options;
 	for (auto &entry : input.options) {
 		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
@@ -95,10 +96,10 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 
 	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret);
 	auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
-	aws_input.key_id = kv_secret.secret_map["key_id"].GetValue<string>();
-	aws_input.secret = kv_secret.secret_map["secret"].GetValue<string>();
+	aws_input.key_id = kv_secret.secret_map["key_id"].GetValue<std::string>();
+	aws_input.secret = kv_secret.secret_map["secret"].GetValue<std::string>();
 	aws_input.session_token =
-	    kv_secret.secret_map["session_token"].IsNull() ? "" : kv_secret.secret_map["session_token"].GetValue<string>();
+	    kv_secret.secret_map["session_token"].IsNull() ? "" : kv_secret.secret_map["session_token"].GetValue<std::string>();
 
 	return aws_input;
 }
@@ -123,7 +124,7 @@ void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
 		// Another thread is already refreshing, proceed with the current credentials
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> guard(refresh_mutex, std::adopt_lock);
+	std::lock_guard<absl::Mutex> guard(refresh_mutex, std::adopt_lock);
 
 	if (!ForceExpiry(context)) {
 		auto elapsed =
@@ -173,9 +174,9 @@ void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
 	}
 }
 
-unique_ptr<HTTPResponse> SIGV4Authorization::Request(RequestType request_type, ClientContext &context,
+std::unique_ptr<HTTPResponse> SIGV4Authorization::Request(RequestType request_type, ClientContext &context,
                                                      const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-                                                     const string &data) {
+                                                     const std::string &data) {
 	// Note: For SIGV4, custom headers should be added BEFORE signing so they're included in the signature
 	// Merge extra HTTP headers first
 	for (auto &entry : extra_http_headers) {

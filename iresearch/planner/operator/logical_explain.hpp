@@ -22,29 +22,29 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EXPLAIN;
 
 public:
-	LogicalExplain(unique_ptr<LogicalOperator> plan, ExplainType explain_type, const ProfilerPrintFormat &format,
+	LogicalExplain(std::unique_ptr<LogicalOperator> plan, ExplainType explain_type, const ProfilerPrintFormat &format,
 	               ExplainFormatShape output_shape);
 
 	ExplainType explain_type;
 	ProfilerPrintFormat format;
 	ExplainFormatShape output_shape = ExplainFormatShape::CLI;
-	string physical_plan;
-	string logical_plan_unopt;
-	string logical_plan_opt;
-	vector<Identifier> sql_output_names;
+	std::string physical_plan;
+	std::string logical_plan_unopt;
+	std::string logical_plan_opt;
+	std::vector<Identifier> sql_output_names;
 	bool allow_unsupported_sql = false;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<LogicalOperator> CreateSQLResult(ClientContext &context, TableIndex table_index);
+	std::unique_ptr<LogicalOperator> CreateSQLResult(ClientContext &context, TableIndex table_index);
 
 	idx_t EstimateCardinality(ClientContext &context) override;
 	bool SupportSerialization() const override;
 
 protected:
 	void ResolveTypes() override;
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 };
 } // namespace duckdb

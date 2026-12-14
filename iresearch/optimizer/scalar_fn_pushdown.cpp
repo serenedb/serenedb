@@ -25,7 +25,7 @@ void ScalarFnCollect::VisitOperator(LogicalOperator &op) {
 	LogicalOperatorVisitor::VisitOperator(op);
 }
 
-unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (const auto binding = Resolve(expr.Binding(), analyses, projections)) {
 		// Column is used without function applied to it, register a conflict.
 		// Not emplace() as we need to update the value if it was present
@@ -34,7 +34,7 @@ unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundColumnRefExpression &e
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (BoundCastExpression::IsCast(expr)) {
 		// Casts are handled by the dedicated cast pushdown (CastCollect/CastReplace). Descend into the cast so its
 		// child column is registered as a conflict for scalar-function pushdown, matching the pre-function behavior.
@@ -65,7 +65,7 @@ unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpression &ex
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) {
 	const auto binding = Resolve(expr.Binding(), analyses, projections);
 	if (!binding) {
 		return std::move(*ptr);
@@ -83,7 +83,7 @@ unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundColumnRefExpression &e
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (BoundCastExpression::IsCast(expr)) {
 		// Casts are handled by the dedicated cast pushdown (CastCollect/CastReplace).
 		return nullptr;
@@ -92,7 +92,7 @@ unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpression &ex
 	    expr.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		return nullptr; // Same as in ScalarFnCollect::VisitReplace
 	}
-	unique_ptr<Expression> &bound_col_base = expr.GetChildrenMutable()[0];
+	std::unique_ptr<Expression> &bound_col_base = expr.GetChildrenMutable()[0];
 	const auto &bound_col = bound_col_base->Cast<BoundColumnRefExpression>();
 	const auto binding = Resolve(bound_col.Binding(), analyses, projections);
 	if (!binding) {

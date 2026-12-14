@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/function/match_recognize.hpp"
 #include "iresearch/common/allocator.hpp"
 
@@ -43,7 +43,7 @@ struct PatternProgram {
 	//! The memo is one record per instruction per row, so the program has to stay bounded
 	static constexpr idx_t MAX_INSTRUCTIONS = 1 << 20;
 
-	vector<PatternInstruction> code;
+	std::vector<PatternInstruction> code;
 
 	//! `limit` rows bound a counted quantifier: a repetition matching `n` rows is reachable at most
 	//! `limit / n` times
@@ -81,7 +81,7 @@ enum class PatternMemo : uint8_t {
 //! it had taken, and matching a row opens a scope the marks left behind cannot answer for.
 struct PatternMatcher {
 	PatternMatcher(ClientContext &context, const PatternProgram &program, const SymbolMatcher &symbol_matches,
-	               vector<idx_t> &classifiers, vector<uint8_t> &excluded_rows, PatternMemo memo);
+	               std::vector<idx_t> &classifiers, std::vector<uint8_t> &excluded_rows, PatternMemo memo);
 
 	//! Anchors and row offsets only hold within one partition, so no record is carried over
 	void BeginPartition();
@@ -127,8 +127,8 @@ private:
 	ClientContext &context;
 	const PatternProgram &program;
 	const SymbolMatcher &symbol_matches;
-	vector<idx_t> &classifiers;
-	vector<uint8_t> &excluded_rows;
+	std::vector<idx_t> &classifiers;
+	std::vector<uint8_t> &excluded_rows;
 	PatternMemo memo;
 	idx_t row_count;
 	idx_t steps = 0;
@@ -142,12 +142,12 @@ private:
 	uint8_t epoch = 0;
 	//! One mark per instruction, naming the scope the walk last visited it in. No row is matched
 	//! within a scope, so every state it marks sits at the same row.
-	vector<idx_t> history_marks;
+	std::vector<idx_t> history_marks;
 	idx_t history_scope = 0;
-	vector<HistoryMark> history_trail;
+	std::vector<HistoryMark> history_trail;
 	//! The records this attempt wrote into the partition-wide memo, undone if it finds a match
-	vector<idx_t> attempt_marks;
-	vector<PendingState> pending;
+	std::vector<idx_t> attempt_marks;
+	std::vector<PendingState> pending;
 };
 
 } // namespace duckdb

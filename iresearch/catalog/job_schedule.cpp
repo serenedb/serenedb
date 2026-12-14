@@ -5,13 +5,13 @@
 
 namespace duckdb {
 
-string JobSchedule::ToString() const {
+std::string JobSchedule::ToString() const {
 	const bool has_offset = offset.GetValue<interval_t>() != interval_t();
 	const bool has_randomize = randomize.GetValue<interval_t>() != interval_t();
 	return absl::StrCat(magic_enum::enum_name(kind), " INTERVAL '", interval.ToString(), "'",
-	                    has_offset ? " OFFSET INTERVAL '" : "", has_offset ? offset.ToString() : string(),
+	                    has_offset ? " OFFSET INTERVAL '" : "", has_offset ? offset.ToString() : std::string(),
 	                    has_offset ? "'" : "", has_randomize ? " RANDOMIZE FOR INTERVAL '" : "",
-	                    has_randomize ? randomize.ToString() : string(), has_randomize ? "'" : "",
+	                    has_randomize ? randomize.ToString() : std::string(), has_randomize ? "'" : "",
 	                    concurrent ? " CONCURRENT" : "");
 }
 

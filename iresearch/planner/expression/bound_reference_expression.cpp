@@ -15,7 +15,7 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type, storage_t i
     : BoundReferenceExpression(Identifier(), std::move(type), index) {
 }
 
-string BoundReferenceExpression::ToString() const {
+std::string BoundReferenceExpression::ToString() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat("#", index, " (", return_type.ToString(), ")");
@@ -39,8 +39,8 @@ hash_t BoundReferenceExpression::NodeHash() const {
 	return CombineHash(Expression::NodeHash(), duckdb::Hash<idx_t>(index));
 }
 
-unique_ptr<Expression> BoundReferenceExpression::Copy() const {
-	return make_uniq<BoundReferenceExpression>(alias, return_type, index);
+std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {
+	return std::make_unique<BoundReferenceExpression>(alias, return_type, index);
 }
 
 } // namespace duckdb

@@ -89,9 +89,9 @@ public:
 	virtual ~WindowAggregator();
 
 	//	Threading states
-	virtual unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
+	virtual std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
 	                                                   const ValidityMask &partition_mask) const;
-	virtual unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context,
+	virtual std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context,
 	                                                 const GlobalSinkState &gstate) const = 0;
 
 	//	Build
@@ -109,7 +109,7 @@ public:
 	//! A description of the aggregator
 	const AggregateObject aggr;
 	//! The argument types for the function
-	vector<LogicalType> arg_types;
+	std::vector<LogicalType> arg_types;
 	//! The result type of the window function
 	const LogicalType result_type;
 	//! The size of a single aggregate state
@@ -117,7 +117,7 @@ public:
 	//! The window exclusion clause
 	const WindowExcludeMode exclude_mode;
 	//! Partition collection column indices
-	vector<column_t> child_idx;
+	std::vector<column_t> child_idx;
 };
 
 class WindowAggregatorGlobalState : public GlobalSinkState {
@@ -134,7 +134,7 @@ public:
 	const WindowAggregator &aggregator;
 
 	//! Partition starts
-	vector<idx_t> partition_offsets;
+	std::vector<idx_t> partition_offsets;
 
 	//! The aggregate function
 	const AggregateObject aggr;
@@ -143,7 +143,7 @@ public:
 	ValidityArray filter_mask;
 
 	//! Lock for single threading
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 
 	//! Count of local tasks
 	mutable std::atomic<idx_t> locals;
@@ -171,7 +171,7 @@ public:
 	ArenaAllocator allocator;
 
 	//! The state used for reading the collection
-	unique_ptr<WindowCursor> cursor;
+	std::unique_ptr<WindowCursor> cursor;
 };
 
 } // namespace duckdb

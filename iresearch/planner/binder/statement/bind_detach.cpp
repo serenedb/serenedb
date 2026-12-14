@@ -15,7 +15,7 @@ BoundStatement Binder::Bind(DetachStatement &stmt) {
 		                              stmt.info->name.GetIdentifierName());
 	}
 
-	result.plan = make_uniq<LogicalDetach>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDetach>(std::move(stmt.info));
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 

@@ -31,6 +31,7 @@
 #include "connector/column_id.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {

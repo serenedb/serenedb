@@ -6,11 +6,11 @@
 
 namespace duckdb {
 
-BufferHandle::BufferHandle(shared_ptr<BlockHandle> handle_p, optional_ptr<FileBuffer> node_p)
+BufferHandle::BufferHandle(std::shared_ptr<BlockHandle> handle_p, optional_ptr<FileBuffer> node_p)
     : memory(handle_p ? &handle_p->GetMemory() : nullptr), handle(std::move(handle_p)), node(node_p) {
 }
 
-shared_ptr<BlockHandle> BufferHandle::GetBlockHandle() const {
+std::shared_ptr<BlockHandle> BufferHandle::GetBlockHandle() const {
 	if (handle || !memory) {
 		return handle;
 	}

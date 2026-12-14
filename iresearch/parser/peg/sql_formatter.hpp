@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -44,6 +44,6 @@ struct FormatterConfig {
 //! Keywords are uppercased; major clause keywords (SELECT, FROM, WHERE, etc.)
 //! are placed on their own lines; short clauses are optionally inlined based on
 //! FormatterConfig::inline_threshold.
-string FormatSQL(const string &sql, const FormatterConfig &config = FormatterConfig {});
+std::string FormatSQL(const std::string &sql, const FormatterConfig &config = FormatterConfig {});
 
 } // namespace duckdb

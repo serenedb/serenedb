@@ -61,7 +61,7 @@ static void SetUnsafeStructNullDefaultInterpretation(ClientContext &context, Set
 		value = false;
 		return;
 	}
-	auto interpretation = parameter.GetValue<string>();
+	auto interpretation = parameter.GetValue<std::string>();
 	if (interpretation != "{}") {
 		throw InvalidConfigurationException("'%s' must be NULL or '{}', got '%s'",
 		                                    UNSAFE_STRUCT_NULL_DEFAULT_INTERP_CONFIG_VARIABLE, interpretation);
@@ -69,10 +69,10 @@ static void SetUnsafeStructNullDefaultInterpretation(ClientContext &context, Set
 	value = true;
 }
 
-static unique_ptr<TransactionManager> CreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
+static std::unique_ptr<TransactionManager> CreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
                                                                AttachedDatabase &db, Catalog &catalog) {
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
-	return make_uniq<IcebergTransactionManager>(db, ic_catalog);
+	return std::make_unique<IcebergTransactionManager>(db, ic_catalog);
 }
 
 class IRCStorageExtension : public StorageExtension {
@@ -173,8 +173,8 @@ void RegisterIcebergExtension(ExtensionLoader &loader) {
 	loader.RegisterFunction(google_secret_function);
 
 	auto &log_manager = instance.GetLogManager();
-	log_manager.RegisterLogType(make_uniq<IcebergLogType>());
-	StorageExtension::Register(config, "iceberg", make_shared_ptr<IRCStorageExtension>());
+	log_manager.RegisterLogType(std::make_unique<IcebergLogType>());
+	StorageExtension::Register(config, "iceberg", std::make_shared<IRCStorageExtension>());
 	PlannerExtension::Register(config, IcebergPlanner::Create());
 }
 

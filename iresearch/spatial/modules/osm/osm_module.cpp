@@ -52,7 +52,7 @@ unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &in
 	}
 
 	// Set return types
-	return_types.push_back(LogicalType::ENUM("OSM_ENTITY_TYPE", varchar_vector, enum_values.size()));
+	return_types.push_back(LogicalType::ENUM(varchar_vector, enum_values.size()));
 	names.push_back("kind");
 
 	return_types.push_back(LogicalType::BIGINT);
@@ -83,7 +83,7 @@ unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &in
 	}
 
 	return_types.push_back(
-	    LogicalType::LIST(LogicalType::ENUM("OSM_REF_TYPE", member_varchar_vector, member_enum_values.size())));
+	    LogicalType::LIST(LogicalType::ENUM(member_varchar_vector, member_enum_values.size())));
 	names.push_back("ref_types");
 
 	// Create bind data

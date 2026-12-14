@@ -67,7 +67,6 @@ private:
 	ExceptionType type;
 	//! The message the exception was constructed with (does not contain the Exception Type)
 	string raw_message;
-	//! The final message (stored in the preserved error for compatibility reasons with C-API)
 	string final_message;
 	//! Extra exception info
 	unordered_map<string, string> extra_info;

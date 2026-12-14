@@ -25,8 +25,6 @@ public:
 	unique_ptr<Expression> BindKey(unique_ptr<ParsedExpression> &key);
 
 	static void InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info);
-	//! Deprecated: the schema is derived from the table the index is created on
-	static void InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info, const Identifier &schema);
 
 protected:
 	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,

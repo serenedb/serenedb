@@ -69,7 +69,7 @@ LogicalType GeoTypes::CreateEnumType(const string &name, const vector<string> &m
 		auto str = string_t(members[i]);
 		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
 	}
-	return LogicalType::ENUM(name, varchar_vector, members.size()).WithAlias(name);
+	return LogicalType::ENUM(varchar_vector, members.size()).WithAlias(name);
 }
 
 static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,

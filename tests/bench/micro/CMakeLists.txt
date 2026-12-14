@@ -72,6 +72,7 @@ set_property(
 add_bench(io_buffers)
 add_bench(fp_neg_zero_cmp)
 add_bench(hugeint)
+add_bench(interval_parse)
 add_bench(uuid_print)
 add_bench(json_functions)
 add_bench(config_var_lookup)

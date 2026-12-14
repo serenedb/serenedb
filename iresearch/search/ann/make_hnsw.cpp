@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -37,23 +38,28 @@ namespace {
 
 class HnswHits : public Root {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, std::vector<score_t>&& spreads,
-           const SegmentView& segment, ColumnArgsFetcher& fetcher,
-           irs::detail::TableFilter* table, const irs::detail::ScoreArgs& args)
-    : _hits{std::move(hits)},
+  HnswHits(const HnswQuery& query, std::vector<ScoreDoc>&& hits,
+           std::vector<score_t>&& spreads, irs::detail::TableFilter* filter,
+           score_t left_out, ColumnArgsFetcher& fetcher,
+           const irs::detail::ScoreArgs& args)
+    : _query{query},
+      _hits{std::move(hits)},
       _spreads{std::move(spreads)},
+      _filter{filter},
+      _left_out{left_out},
       _fetcher{fetcher},
-      _table{table},
       _boost{args.boost} {
     _score = irs::detail::PrepareBlockScorer(
-      args, segment, irs::detail::NoField(), _provider, _block);
+      args, query.Segment(), irs::detail::NoField(), _provider, _block);
   }
 
   void Run(Collector& collector) final {
+    if (_left_out > collector.Floor()) {
+      _hits = _query.SearchPassing(*_filter);
+    }
     score_t scores[kScoreBlock];
     score_t spread[kScoreBlock];
     doc_id_t docs[kScoreBlock];
-    doc_id_t all[kScoreBlock];
     for (size_t i = 0, total = _hits.size(); i < total;) {
       const auto n =
         static_cast<uint32_t>(std::min<size_t>(kScoreBlock, total - i));
@@ -63,28 +69,20 @@ class HnswHits : public Root {
         spread[j] = _spreads.empty() ? 0.f : _boost * _spreads[i + j];
       }
       FetchAndScore(_fetcher, _score, docs, scores, n);
-      auto live = n;
-      if (_table) {
-        std::copy_n(docs, n, all);
-        live = _table->Narrow(docs, scores, n);
-        for (uint32_t k = 0, j = 0; j < live; ++k) {
-          if (all[k] == docs[j]) {
-            spread[j++] = spread[k];
-          }
-        }
-      }
-      collector.Append(docs, scores, spread, live);
+      collector.Append(docs, scores, spread, n);
       i += n;
     }
   }
 
  private:
+  const HnswQuery& _query;
   std::vector<ScoreDoc> _hits;
   std::vector<score_t> _spreads;
+  irs::detail::TableFilter* _filter;
+  score_t _left_out;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
-  irs::detail::TableFilter* _table;
   score_t _boost;
   score_t _block[kScoreBlock];
 };
@@ -94,11 +92,15 @@ class HnswHits : public Root {
 namespace irs {
 
 ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
-  auto* const narrow =
-    ctx.table && !ctx.table->Foldable() ? ctx.table : nullptr;
+  constexpr auto kNone = std::numeric_limits<score_t>::lowest();
   std::vector<score_t> spreads;
   auto hits = RunSearch(ctx.table, ctx.columns, &spreads);
-  if (hits.empty()) {
+  auto left_out = kNone;
+  if (ctx.table && !ctx.table->Foldable()) {
+    left_out = KeepPassing(*ctx.table, spreads, hits);
+    spreads.clear();
+  }
+  if (hits.empty() && left_out == kNone) {
     return ann::MakeEmpty();
   }
   const auto record = Stats(ann::ScoredOf(ctx));
@@ -106,8 +108,9 @@ ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
                                .stats = record.stats,
                                .fetcher = &ctx.fetcher,
                                .boost = Boost()};
-  return memory::make_managed<ann::HnswHits>(
-    std::move(hits), std::move(spreads), Segment(), ctx.fetcher, narrow, args);
+  return memory::make_managed<ann::HnswHits>(*this, std::move(hits),
+                                             std::move(spreads), ctx.table,
+                                             left_out, ctx.fetcher, args);
 }
 
 }  // namespace irs

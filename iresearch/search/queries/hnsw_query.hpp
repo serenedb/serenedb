@@ -50,6 +50,8 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
     detail::TableFilter* columns = nullptr,
     std::vector<score_t>* spreads = nullptr) const;
 
+  std::vector<ScoreDoc> SearchPassing(detail::TableFilter& filter) const;
+
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
   const QueryBuilder* Inner() const noexcept { return _inner.get(); }
@@ -68,6 +70,10 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
+  template<typename Dist>
+  void WalkPassing(Dist& dist, detail::TableFilter& filter,
+                   HnswSearchScratch& scratch) const;
+
   struct PreparedDistance {
     std::shared_ptr<const PanoramaQuery> panorama;
     std::shared_ptr<const QuantizerCodebook> codebook;
@@ -80,7 +86,11 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   void ScanColumn(HnswSearchScratch& scratch) const;
 
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-             std::vector<score_t>& spreads) const;
+             std::vector<score_t>& spreads, uint32_t top_k) const;
+
+  score_t KeepPassing(detail::TableFilter& filter,
+                      std::span<const score_t> spreads,
+                      std::vector<ScoreDoc>& hits) const;
 
   const HnswData* _data;
   Lazy<PreparedDistance> _distance;

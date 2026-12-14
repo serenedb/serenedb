@@ -88,7 +88,7 @@ On a quantized index the codes pick the candidates and each candidate is then ch
 
 On an index with `quant = 'none'`, a row whose distance equals the radius exactly may be returned by `<` or left out by `<=`.
 
-Any other filter on the distance, such as the lower bound in `WHERE emb <-> $query_vector > 0.2 ORDER BY emb <-> $query_vector LIMIT k`, is checked against the distance the query returns. On an `hnsw` index it can leave fewer than `k` rows.
+Any other filter on the distance, such as the lower bound in `WHERE emb <-> $query_vector > 0.2 ORDER BY emb <-> $query_vector LIMIT k`, is checked against the distance the query returns, and the query returns the nearest `k` rows that pass it. The more rows lie closer than such a bound, the more of them the search goes through first.
 
 ### Distances without a limit
 
@@ -168,6 +168,8 @@ How a rejected row is treated is [`sdb_hnsw_filter_mode`](./visibility-and-maint
 | `bridge` | Scores every neighbour but expands a rejected row into admitted ones only |
 
 Every walk is capped at what the scan would have cost and falls back to it, forced ones included: a mode is a preference, never a way to spend more than the exact answer costs.
+
+A filter on the distance itself, such as `emb <-> $query_vector > 0.2`, is checked on the rows the walk returns. When it rejects so many of them that a row the walk left out could be among the nearest `k`, the graph is walked again: this walk passes through the rejected rows and admits only those whose exact distance passes. A filter that drops only the farthest rows, such as `1 - (emb <=> $query_vector) > 0.8`, needs no second walk.
 
 A predicate on an `INCLUDE`d column -- one the index stores but does not index -- is answered from the columnstore, in one of two ways. The predicate is either folded over the whole segment before the walk starts, a vectorised compare per row, or the walk reads the columns of each row it reaches, one positioned read per row at the cost of a few dozen rows of the fold. The walk reads while it is expected to reach few enough rows for that to be the cheaper -- a narrow beam over a large segment -- and folds otherwise. A column compressed with `zstd`, whose read decompresses its block up to the row, is priced at a few hundred rows of the fold. [`sdb_hnsw_column_filter`](./visibility-and-maintenance.md#session-settings) forces either for measurement.
 

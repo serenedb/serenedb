@@ -20,10 +20,13 @@
 
 #include "connector/scan/col_filter_verify.h"
 
+#include <algorithm>
 #include <array>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 
 #include "connector/scan/col_filter_share.h"
 #include "connector/scan/scan_state.h"
@@ -75,6 +78,9 @@ void ColFilterVerify::Begin(const ScanGlobalState& g,
 uint32_t ColFilterVerify::NarrowScores(irs::doc_id_t* docs,
                                        irs::score_t* scores, uint32_t n) {
   SDB_ASSERT(n <= STANDARD_VECTOR_SIZE);
+  if (_rescorer) {
+    _rescorer->ComputeDistances({docs, n}, {scores, n});
+  }
   const auto filter = [&](duckdb::Vector& values) {
     return static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(
       values, *_score_state, docs, scores, n));
@@ -100,7 +106,6 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
   SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
   if (_rescorer) {
     n = static_cast<uint32_t>(_chain.FilterDocs(docs, scores, n));
-    _rescorer->ComputeDistances({docs, n}, {scores, n});
     return NarrowScores(docs, scores, n);
   }
   if (_score_filter != nullptr) {
@@ -112,14 +117,36 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
                                  uint64_t* out, irs::score_t* scores,
                                  uint32_t words) {
-  SDB_ASSERT(_score_filter == nullptr || scores != nullptr);
-  if (_score_filter != nullptr) {
-    SDB_ASSERT(!_vector_scorer);
+  SDB_ASSERT(_score_filter == nullptr ||
+             (scores != nullptr) == (_vector_scorer == nullptr));
+  if (_score_filter != nullptr && scores != nullptr) {
     irs::ColFilterChain::FilterMaskScores(*_score_filter, *_score_state, in,
                                           out, scores, words);
     in = out;
   }
   return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
+}
+
+bool ColFilterVerify::MayPassBelow(irs::score_t score) {
+  SDB_ASSERT(_score_filter && _vector_scorer);
+  constexpr float kFarthestScore = std::numeric_limits<float>::lowest() / 4;
+  std::array<float, 2> raw{score, kFarthestScore};
+  std::array<float, 2> range;
+  const auto& type = duckdb::LogicalType::FLOAT;
+  duckdb::Vector scores{type, reinterpret_cast<duckdb::data_ptr_t>(raw.data()),
+                        raw.size()};
+  duckdb::Vector distances{
+    type, reinterpret_cast<duckdb::data_ptr_t>(range.data()), range.size()};
+  EmitDistances(*_vector_scorer, ScoreSource::Estimated, scores, range.size(),
+                distances);
+  const auto [min, max] = std::minmax(range[0], range[1]);
+  auto stats = duckdb::NumericStats::CreateEmpty(type);
+  stats.SetHasNoNullFast();
+  duckdb::NumericStats::SetMin(stats, duckdb::Value::FLOAT(min));
+  duckdb::NumericStats::SetMax(stats, duckdb::Value::FLOAT(max));
+  return !irs::ZoneDead(
+    _score_filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
+      stats, *_score_state));
 }
 
 uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,

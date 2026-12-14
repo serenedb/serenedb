@@ -67,6 +67,11 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
 
+  uint32_t NarrowScores(irs::doc_id_t* docs, irs::score_t* scores,
+                        uint32_t n) final;
+
+  bool MayPassBelow(irs::score_t score) final;
+
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 
@@ -93,8 +98,6 @@ class ColFilterVerify : public irs::detail::TableFilter {
   double Share() const final;
 
  private:
-  uint32_t NarrowScores(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n);
-
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
   std::span<const irs::ColFilterSpec> _active;

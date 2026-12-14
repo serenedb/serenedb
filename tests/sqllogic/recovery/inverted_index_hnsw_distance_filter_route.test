@@ -1,0 +1,152 @@
+control substitution on
+
+# A filter on the distance is checked on the rows an hnsw search finds. The
+# search runs again, passing through the rows the filter rejects, only when a
+# row the first one left out could be in the answer, and scores every row only
+# when the rejected ones are too many to pass. The fault points fail the query
+# the moment a segment does either.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE MACRO dist_vec(i) AS
+  list_transform(range(16), lambda j: ((hash(i * 16 + j) % 10000) / 10000.0)::FLOAT)::FLOAT[16];
+
+
+statement ok
+CREATE TABLE dist_docs (id INTEGER PRIMARY KEY, half INTEGER, emb FLOAT[16])
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX dist_docs_none ON dist_docs
+  USING inverted(id, emb hnsw (metric = 'l2', quant = 'none')) INCLUDE (half);
+
+
+statement ok
+CREATE INDEX dist_docs_sq8 ON dist_docs
+  USING inverted(id, emb hnsw (metric = 'l2')) INCLUDE (half);
+
+
+statement ok
+INSERT INTO dist_docs SELECT i, i % 2, dist_vec(i) FROM range(20000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) dist_docs;
+
+
+statement ok
+CREATE TABLE dist_rank AS
+  SELECT id, l2_distance(emb, dist_vec(110)) AS d,
+    row_number() OVER (ORDER BY l2_distance(emb, dist_vec(110))) - 1 AS r
+  FROM dist_docs;
+
+
+query
+SELECT r, round(d, 4) AS d FROM dist_rank WHERE r IN (0, 1, 4, 5, 18, 19) ORDER BY r;
+----
+r	d
+0	0
+1	0.7174
+4	0.7674
+5	0.7909
+18	0.9024
+19	0.9028
+
+
+statement ok
+SET sdb_hnsw_ef_search = 16;
+
+
+foreach idx dist_docs_none dist_docs_sq8
+
+statement ok
+SET sdb_faults = 'irs::HnswSearchesPassing';
+
+
+query
+SELECT count(*) AS rows, min(r) AS nearest, max(r) AS farthest
+FROM (SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) > 0
+      ORDER BY emb <-> dist_vec(110) LIMIT 5) t JOIN dist_rank USING (id);
+----
+rows	nearest	farthest
+5	1	5
+
+
+# Fewer rows than the limit pass, and none farther than the last of them can.
+query
+SELECT count(*) AS rows, min(r) AS nearest, max(r) AS farthest
+FROM (SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) BETWEEN 0.1 AND 0.77
+      ORDER BY emb <-> dist_vec(110) LIMIT 10) t JOIN dist_rank USING (id);
+----
+rows	nearest	farthest
+4	1	4
+
+
+query
+SELECT count(*) AS rows, min(r) AS nearest, max(r) AS farthest
+FROM (SELECT id FROM ${idx} WHERE 1 - (emb <-> dist_vec(110)) / 2 > 0.615
+      ORDER BY emb <-> dist_vec(110) LIMIT 10) t JOIN dist_rank USING (id);
+----
+rows	nearest	farthest
+5	0	4
+
+
+query
+SELECT count(*) AS rows, min(r) AS nearest, max(r) AS farthest
+FROM (SELECT id FROM ${idx} WHERE 1 / (1 + (emb <-> dist_vec(110))) > 0.565 AND half < 2
+      ORDER BY emb <-> dist_vec(110) LIMIT 10) t JOIN dist_rank USING (id);
+----
+rows	nearest	farthest
+5	0	4
+
+
+statement error
+SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) > 0.9026
+ORDER BY emb <-> dist_vec(110) LIMIT 5;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-irs::HnswSearchesPassing';
+
+
+statement ok
+SET sdb_faults = 'irs::HnswFilteredScan';
+
+
+query
+SELECT count(*) AS rows, min(r) AS nearest, max(r) AS farthest
+FROM (SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) > 0.9026
+      ORDER BY emb <-> dist_vec(110) LIMIT 5) t JOIN dist_rank USING (id);
+----
+rows	nearest	farthest
+5	19	23
+
+
+statement error
+SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) > 2.4
+ORDER BY emb <-> dist_vec(110) LIMIT 5;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-irs::HnswFilteredScan';
+
+
+query
+SELECT count(*) AS rows, bool_and(r >= (SELECT min(r) FROM dist_rank WHERE d > 2.4)) AS beyond,
+  max(r) - min(r) AS gap
+FROM (SELECT id FROM ${idx} WHERE emb <-> dist_vec(110) > 2.4
+      ORDER BY emb <-> dist_vec(110) LIMIT 5) t JOIN dist_rank USING (id);
+----
+rows	beyond	gap
+5	t	4
+
+
+endloop

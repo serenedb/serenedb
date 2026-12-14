@@ -1399,8 +1399,8 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
 			full_divide.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<DivideOperator>,
 			                                       PropagateIntegerDivideStats));
 		} else if (type.id() == LogicalTypeId::FLOAT || type.id() == LogicalTypeId::DOUBLE) {
-			full_divide.AddFunction(
-			    ScalarFunction({type, type}, type, nullptr, BindBinaryFloatingPoint<DivideOperator>));
+			full_divide.AddFunction(ScalarFunction({type, type}, type, nullptr, BindBinaryFloatingPoint<DivideOperator>,
+			                                       PropagateFloatingStats<DividePropagateStatistics, DivideOperator>));
 		} else {
 			full_divide.AddFunction(ScalarFunction({type, type}, type, nullptr, BindDivisionByZero<DivideOperator>));
 		}

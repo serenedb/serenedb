@@ -1817,6 +1817,17 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "role",
+      {
+        .access = kSessionIdentitySetting,
+        .type = LogicalTypeId::VARCHAR,
+        .description = "Sets the current role.",
+        .default_value = [] { return duckdb::Value{"none"}; },
+        .set_callback = SetRoleCallback,
+        .reset_callback = ResetRoleCallback,
+      },
+    },
+    {
       "session_authorization",
       {
         .access = kSessionIdentitySetting,
@@ -1826,17 +1837,6 @@ constexpr std::pair<std::string_view, VariableDescription>
           [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
         .set_callback = SetSessionAuthCallback,
         .reset_callback = ResetSessionAuthCallback,
-      },
-    },
-    {
-      "role",
-      {
-        .access = kSessionIdentitySetting,
-        .type = LogicalTypeId::VARCHAR,
-        .description = "Sets the current role.",
-        .default_value = [] { return duckdb::Value{"none"}; },
-        .set_callback = SetRoleCallback,
-        .reset_callback = ResetRoleCallback,
       },
     },
     {

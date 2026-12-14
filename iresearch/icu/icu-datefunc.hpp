@@ -10,6 +10,7 @@
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/optional.hpp"
+#include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
@@ -127,7 +128,9 @@ struct ICUDateFunc {
 	//! Adds the timestamp and the interval using the calendar
 	static timestamp_tz_t Add(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
 	//! Subtracts the interval from the timestamp using the calendar
-	static timestamp_tz_t Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
+	static timestamp_tz_t Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval) {
+		return Add(calendar, timestamp, Interval::Invert(interval));
+	}
 	//! Pulls out the bin values from the timestamp assuming it is an instant,
 	//! constructs an ICU timestamp, and then converts that back to a DuckDB instant
 	//! Adding offset doesn't really work around DST because the bin values are ambiguous

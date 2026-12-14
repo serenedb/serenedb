@@ -93,17 +93,18 @@ public:
 
 		if (is_negative) {
 			if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max()) + 1) {
-				throw OutOfRangeException("Negative bignum too small for type");
+				ThrowIntRange(true);
 			}
 			result = static_cast<T>(-static_cast<hugeint_t>(abs_value));
 		} else {
 			if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max())) {
-				throw OutOfRangeException("Positive bignum too large for type");
+				ThrowIntRange(false);
 			}
 			result = static_cast<T>(abs_value);
 		}
 		return true;
 	}
+	[[noreturn]] DUCKDB_API static void ThrowIntRange(bool negative);
 };
 
 //! ----------------------------------- (u)Integral Cast ----------------------------------- //

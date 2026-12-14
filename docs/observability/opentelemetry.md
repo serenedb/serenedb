@@ -351,11 +351,7 @@ The rows of an export are visible, full-text matches with `@@` included, to ever
 
 ## Retention
 
-The tables keep every row until it is deleted. A [job](../reference/sql/statements/create-job.md) that deletes old rows on a schedule keeps each table to a [retention period](../reference/sql/statements/delete.md#retention) of its own:
-
-<SqlLogicTest id="observability/opentelemetry/retention" hideResult />
-
-Telemetry arrives in roughly time order, so the rows a job deletes are mostly consecutive: the log space of the delete grows with the number of such stretches, not with the number of rows.
+A job that deletes old rows keeps each table to a retention period of its own, as [Retention](./retention.md#the-opentelemetry-tables) shows.
 
 ## Schema evolution
 

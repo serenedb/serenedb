@@ -290,13 +290,13 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		return false;
 	}
 	absl::InlinedVector<uint64_t, 4> postpone((select_list.size() + WORD_BITS - 1) / WORD_BITS);
-	bool any_volatile = false;
+	bool any_ordered = false;
 	for (idx_t i = 0; i < select_list.size(); i++) {
-		const bool is_volatile = select_list[i]->IsVolatile();
-		postpone[i / WORD_BITS] |= uint64_t {is_volatile} << i % WORD_BITS;
-		any_volatile |= is_volatile;
+		const bool ordered = select_list[i]->RequiresOrderedExecution();
+		postpone[i / WORD_BITS] |= uint64_t {ordered} << i % WORD_BITS;
+		any_ordered |= ordered;
 	}
-	if (!any_volatile) {
+	if (!any_ordered) {
 		return false;
 	}
 	const bool skipping = SkipsRows(*modifiers.back());

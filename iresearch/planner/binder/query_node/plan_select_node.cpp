@@ -196,21 +196,17 @@ bool SkipsRows(const BoundResultModifier &modifier) {
 	       (offset.Type() != LimitNodeType::CONSTANT_VALUE || offset.GetConstantValue() != 0);
 }
 
-unique_ptr<LogicalOperator> SplitOffset(vector<unique_ptr<BoundResultModifier>> &modifiers) {
+idx_t SplitOffset(vector<unique_ptr<BoundResultModifier>> &modifiers) {
 	auto &limit = modifiers.back()->Cast<BoundLimitModifier>();
-	const bool counted = limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-	                     limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE;
-	const auto rows = counted ? MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
-	                                     NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()))
-	                          : 0;
-	auto offset = make_uniq<LogicalLimit>(std::move(limit.limit_val), std::move(limit.offset_val));
-	if (counted) {
-		limit.limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
-		limit.offset_val = BoundLimitNode();
-	} else {
-		modifiers.pop_back();
+	if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+	    limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+		const auto rows = MinValue(limit.limit_val.GetConstantValue() + limit.offset_val.GetConstantValue(),
+		                           NumericCast<idx_t>(NumericLimits<int64_t>::Maximum()));
+		auto read = make_uniq<BoundLimitModifier>();
+		read->limit_val = BoundLimitNode::ConstantValue(NumericCast<int64_t>(rows));
+		modifiers.insert(modifiers.end() - 1, std::move(read));
 	}
-	return offset;
+	return modifiers.size() - 1;
 }
 
 } // namespace
@@ -279,15 +275,15 @@ unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &statemen
 	return root;
 }
 
-bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
-                           unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &offset) {
+idx_t Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projection,
+                            unique_ptr<LogicalOperator> &root) {
 	static constexpr idx_t WORD_BITS = 64;
 	auto &select_list = projection.expressions;
 	auto &modifiers = statement.modifiers;
 	if (absl::c_all_of(modifiers, [](const unique_ptr<BoundResultModifier> &modifier) {
 		    return modifier->type == ResultModifierType::DISTINCT_MODIFIER;
 	    })) {
-		return false;
+		return 0;
 	}
 	absl::InlinedVector<uint64_t, 4> postpone((select_list.size() + WORD_BITS - 1) / WORD_BITS);
 	bool any_ordered = false;
@@ -297,7 +293,7 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		any_ordered |= ordered;
 	}
 	if (!any_ordered) {
-		return false;
+		return 0;
 	}
 	const bool skipping = SkipsRows(*modifiers.back());
 	const auto for_each_key = [&](auto &&visit) {
@@ -318,7 +314,7 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		postponed += NumericCast<idx_t>(std::popcount(word));
 	}
 	if (postponed == 0) {
-		return false;
+		return 0;
 	}
 	const auto index = GenerateTableIndex();
 	vector<unique_ptr<Expression>> expressions;
@@ -360,15 +356,12 @@ bool Binder::PlanSortInput(BoundSelectNode &statement, LogicalProjection &projec
 		}
 	}
 	for_each_key([&](unique_ptr<Expression> &key) { RebindColumns(key, lowered); });
-	if (skipping) {
-		offset = SplitOffset(modifiers);
-	}
 	if (!expressions.empty()) {
 		auto input = make_uniq<LogicalProjection>(index, std::move(expressions));
 		input->AddChild(std::move(root));
 		root = std::move(input);
 	}
-	return true;
+	return skipping ? SplitOffset(modifiers) : modifiers.size();
 }
 
 unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
@@ -469,18 +462,10 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) {
 	auto &projection = *proj;
 
 	// finish the plan by handling the elements of the QueryNode
-	unique_ptr<LogicalOperator> offset;
-	if (PlanSortInput(statement, projection, root, offset)) {
-		proj->AddChild(VisitQueryNode(statement, std::move(root)));
-		root = std::move(proj);
-		if (offset) {
-			offset->AddChild(std::move(root));
-			root = std::move(offset);
-		}
-	} else {
-		proj->AddChild(std::move(root));
-		root = VisitQueryNode(statement, std::move(proj));
-	}
+	const auto below = PlanSortInput(statement, projection, root);
+	const std::span modifiers(statement.modifiers);
+	proj->AddChild(VisitQueryNode(modifiers.first(below), std::move(root)));
+	root = VisitQueryNode(modifiers.subspan(below), std::move(proj));
 
 	// add a prune node if necessary
 	if (statement.need_prune) {

@@ -100,7 +100,7 @@ unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node) {
 	}
 	auto root = make_uniq<LogicalSetOperation>(node.setop_index, node.types.size(), std::move(children), logical_type,
 	                                           node.setop_all);
-	return VisitQueryNode(node, std::move(root));
+	return VisitQueryNode(node.modifiers, std::move(root));
 }
 
 } // namespace duckdb

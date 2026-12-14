@@ -10,7 +10,7 @@
 namespace duckdb {
 
 template <class T, class RETURN_TYPE, bool FIND_NULLS>
-static void TemplatedStructSearch(const Vector &input_vector, const vector<Vector> &members, const Vector &target,
+static void TemplatedStructSearch(const Vector &input_vector, const std::vector<Vector> &members, const Vector &target,
                                   const idx_t count, Vector &result) {
 	// If the return type is not a bool, return the position
 	const auto return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
@@ -24,8 +24,8 @@ static void TemplatedStructSearch(const Vector &input_vector, const vector<Vecto
 	target.ToUnifiedFormat(target_format);
 	const auto target_data = UnifiedVectorFormat::GetData<T>(target_format);
 
-	vector<const T *> member_data_ptrs;
-	vector<UnifiedVectorFormat> member_vectors;
+	std::vector<const T *> member_data_ptrs;
+	std::vector<UnifiedVectorFormat> member_vectors;
 	idx_t total_matches = 0;
 	for (const auto &member : members) {
 		if (member.GetType().InternalType() == target_type.InternalType()) {
@@ -111,13 +111,13 @@ static void TemplatedStructSearch(const Vector &input_vector, const vector<Vecto
 }
 
 template <class RETURN_TYPE, bool FIND_NULLS>
-static void StructNestedOp(const Vector &input_vector, const vector<Vector> &members, const Vector &target,
+static void StructNestedOp(const Vector &input_vector, const std::vector<Vector> &members, const Vector &target,
                            const idx_t count, Vector &result) {
 	const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
 
 	// Set up sort keys for nested types.
 	const auto members_size = members.size();
-	vector<Vector> member_sort_key_vectors;
+	std::vector<Vector> member_sort_key_vectors;
 	for (idx_t i = 0; i < members_size; i++) {
 		Vector member_sort_key_vec(LogicalType::BLOB, count);
 		CreateSortKeyHelpers::CreateSortKeyWithValidity(members[i], member_sort_key_vec, order_modifiers);
@@ -133,7 +133,7 @@ static void StructNestedOp(const Vector &input_vector, const vector<Vector> &mem
 }
 
 template <class RETURN_TYPE, bool FIND_NULLS>
-static void StructSearchOp(const Vector &input_vector, const vector<Vector> &members, const Vector &target,
+static void StructSearchOp(const Vector &input_vector, const std::vector<Vector> &members, const Vector &target,
                            const idx_t count, Vector &result) {
 	const auto &target_type = target.GetType().InternalType();
 	switch (target_type) {
@@ -191,7 +191,7 @@ static void StructSearchFunction(DataChunk &args, ExpressionState &state, Vector
 	StructSearchOp<RETURN_TYPE, FIND_NULLS>(input_vector, members, target, count, result);
 }
 
-static unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -221,7 +221,7 @@ static unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &inpu
 
 	// the value type must match one of the struct's children
 	LogicalType max_child_type = arguments[1]->GetReturnType();
-	vector<bool> compatible_children;
+	std::vector<bool> compatible_children;
 	for (auto &child : struct_children) {
 		compatible_children.push_back(
 		    LogicalType::TryGetMaxLogicalType(context, child.second, max_child_type, max_child_type));
@@ -231,7 +231,7 @@ static unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput &inpu
 	child_list_t<LogicalType> cast_children;
 	for (idx_t i = 0; i < struct_children.size(); i++) {
 		auto &child = struct_children[i];
-		cast_children.push_back(make_pair(child.first, compatible_children[i] ? max_child_type : child.second));
+		cast_children.push_back(std::make_pair(child.first, compatible_children[i] ? max_child_type : child.second));
 		if (compatible_children[i]) {
 			bound_function.GetArguments()[1] = max_child_type;
 		}

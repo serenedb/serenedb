@@ -18,7 +18,7 @@
 namespace duckdb {
 
 ClickHouseDelete::ClickHouseDelete(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,
-                                   idx_t row_id_index, string pk_column)
+                                   idx_t row_id_index, std::string pk_column)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(table),
       row_id_index(row_id_index), pk_column(std::move(pk_column)) {
 }
@@ -36,14 +36,14 @@ public:
 	//! statement atomic, and the shared-key coverage guard must see ALL matched rows at
 	//! once -- per-batch verification would falsely refuse a key whose rows straddle a
 	//! batch boundary.
-	vector<int64_t> ids;
+	std::vector<int64_t> ids;
 	idx_t delete_count;
-	string pk_column;
+	std::string pk_column;
 };
 
-unique_ptr<GlobalSinkState> ClickHouseDelete::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> ClickHouseDelete::GetGlobalSinkState(ClientContext &context) const {
 	auto &ch_table = table.Cast<ClickHouseTableEntry>();
-	auto result = make_uniq<ClickHouseDeleteGlobalState>(ch_table);
+	auto result = std::make_unique<ClickHouseDeleteGlobalState>(ch_table);
 	result->pk_column = pk_column;
 	return std::move(result);
 }
@@ -77,8 +77,8 @@ SinkFinalizeType ClickHouseDelete::Finalize(Pipeline &pipeline, Event &event, Cl
 	// Deleting by key removes every row of that key, so duplicate occurrences (rows
 	// sharing a non-unique key) collapse into one IN entry; the coverage guard still
 	// compares against the pre-dedup matched-row count.
-	unordered_set<int64_t> seen;
-	string id_list;
+	irs::containers::NodeHashSet<int64_t> seen;
+	std::string id_list;
 	for (auto id : gstate.ids) {
 		if (!seen.insert(id).second) {
 			continue;
@@ -93,7 +93,7 @@ SinkFinalizeType ClickHouseDelete::Finalize(Pipeline &pipeline, Event &event, Cl
 	// (per-statement settings would lift it).
 	VerifyRowIdCoverage(context, connection, gstate.table.database, gstate.table.table, gstate.pk_column, id_list,
 	                    seen.size(), "DELETE");
-	string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",
+	std::string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",
 	                          ClickHouseQuoteIdentifier(gstate.table.table), " DELETE WHERE ",
 	                          ClickHouseQuoteIdentifier(gstate.pk_column), " IN (", id_list,
 	                          ") SETTINGS mutations_sync = 1");
@@ -119,12 +119,12 @@ SourceResultType ClickHouseDelete::GetDataInternal(ExecutionContext &context, Da
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string ClickHouseDelete::GetName() const {
+std::string ClickHouseDelete::GetName() const {
 	return "CLICKHOUSE_DELETE";
 }
 
-InsertionOrderPreservingMap<string> ClickHouseDelete::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> ClickHouseDelete::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }
@@ -138,7 +138,7 @@ PhysicalOperator &ClickHouseCatalog::PlanDelete(ClientContext &context, Physical
 		throw BinderException("RETURNING clause not supported for deletion from ClickHouse table");
 	}
 	auto &ch_table = op.table.Cast<ClickHouseTableEntry>();
-	string pk_column;
+	std::string pk_column;
 	if (!ch_table.TryGetRowIdColumn(pk_column)) {
 		throw BinderException("Cannot DELETE from ClickHouse table %s: it has no single integer PRIMARY KEY to "
 		                      "use as a row identifier",

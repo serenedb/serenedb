@@ -15,7 +15,7 @@ PositionalReferenceExpression::PositionalReferenceExpression(idx_t index)
     : ParsedExpression(ExpressionType::POSITIONAL_REFERENCE, ExpressionClass::POSITIONAL_REFERENCE), index(index) {
 }
 
-string PositionalReferenceExpression::ToString() const {
+std::string PositionalReferenceExpression::ToString() const {
 	return absl::StrCat("#", index);
 }
 

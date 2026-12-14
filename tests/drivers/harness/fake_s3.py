@@ -26,6 +26,11 @@ An upload whose X-Amz-Content-Sha256 is a SHA-256 must match its body, or
 it is refused with XAmzContentSHA256Mismatch; UNSIGNED_PAYLOAD counts the
 uploads sent with UNSIGNED-PAYLOAD and SIGNED_PAYLOAD those with a body hash.
 
+A request whose Host is storage.googleapis.com, which a client sends when the
+fake is its HTTP proxy, is answered as Google Cloud Storage answers it: the
+completion of a multipart upload whose parts carry a checksum element is
+refused with 400 MalformedCompleteMultipartUploadRequest.
+
 Run as a script, it serves until interrupted and answers on the `__admin`
 bucket: GET /__admin/stats returns the counters as JSON, POST /__admin/reset
 clears them, PUT /__admin/latency?seconds=S sets the latency, and after
@@ -55,6 +60,7 @@ from fake_store import FakeStore, Handler, byte_range, http_date, list_page
 NS = "http://s3.amazonaws.com/doc/2006-03-01/"
 CRC32C_POLY = 0x82F63B78
 CHECKSUM_LIMIT = 1 << 20
+GCS_HOST = "storage.googleapis.com"
 
 
 def _crc32c_table() -> list[int]:
@@ -569,6 +575,12 @@ class _Handler(Handler):
 
     def _complete(self, bucket: str, key: str, upload_id: str, body: bytes) -> None:
         root = ET.fromstring(body)
+        if (self.headers.get("Host", "").split(":")[0] == GCS_HOST and
+                any("Checksum" in element.tag for element in root.iter())):
+            self._xml(400, "<Error><Code>MalformedCompleteMultipartUploadRequest</Code><Message>"
+                           "The complete multipart upload request XML you provided was not well-formed "
+                           "or did not validate against our published schema.</Message></Error>")
+            return
         numbers = [int(element.text or "0") for element in root.iter() if element.tag.endswith("PartNumber")]
         with self.fake.lock:
             upload = self.fake.uploads.pop(upload_id, None)

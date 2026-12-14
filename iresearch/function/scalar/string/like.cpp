@@ -262,7 +262,7 @@ bool TemplatedLikeOperator(const char *sdata, idx_t slen, const char *pdata, idx
 	return pidx == plen && sidx == slen;
 }
 
-unique_ptr<FunctionData> LikeBindFunction(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> LikeBindFunction(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	// pattern is the second argument. If its constant, we can already prepare the pattern and store it for later.
 	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
@@ -279,7 +279,7 @@ unique_ptr<FunctionData> LikeBindFunction(BindScalarFunctionInput &input) {
 	return nullptr;
 }
 
-unique_ptr<FunctionData> BlobLikeBindFunction(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BlobLikeBindFunction(BindScalarFunctionInput &input) {
 	auto pattern = input.TryGetConstant(1);
 	if (pattern) {
 		return LikeMatcher::CreateLiteralMatcher(StringValue::Get(*pattern), true, '\\');
@@ -320,7 +320,7 @@ char GetEscapeChar(string_t escape, bool bytes) {
 }
 
 bool CaseCanChangeEscapes(const char *data, idx_t size, char escape) {
-	auto letter = static_cast<uint8_t>(StringUtil::CharacterToLower(escape));
+	auto letter = static_cast<uint8_t>(absl::ascii_tolower(escape));
 	bool found = false;
 	for (idx_t i = 0; i < size; i++) {
 		auto c = static_cast<uint8_t>(data[i]);
@@ -349,7 +349,7 @@ idx_t WithBackslashEscape(const char *data, idx_t size, std::string_view escape,
 }
 
 template <bool BYTES>
-bool LikeEscapeOperator(string_t str, string_t pattern, string_t escape, string &rewritten) {
+bool LikeEscapeOperator(string_t str, string_t pattern, string_t escape, std::string &rewritten) {
 	char escape_char = GetEscapeChar(escape, BYTES);
 	if (escape.GetSize() > 1) {
 		rewritten.resize(2 * pattern.GetSize());
@@ -397,16 +397,16 @@ struct LikeLocalState : public FunctionLocalState {
 		return matcher.get();
 	}
 
-	string last_pattern;
+	std::string last_pattern;
 	bool last_has_escape = false;
 	char last_escape = '\0';
 	bool prepared = false;
-	unique_ptr<LikeMatcher> matcher;
+	std::unique_ptr<LikeMatcher> matcher;
 };
 
-unique_ptr<FunctionLocalState> LikeInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> LikeInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                   FunctionData *bind_data) {
-	return make_uniq<LikeLocalState>();
+	return std::make_unique<LikeLocalState>();
 }
 
 template <bool INVERT>
@@ -453,7 +453,7 @@ void LikeMatchPatterns(LikeLocalState &lstate, const Vector &strings, const Vect
 struct ILikeBuffer {
 	char *Reserve(idx_t size) {
 		if (size > capacity) {
-			data = make_unsafe_uniq_array_uninitialized<char>(size);
+			data = std::make_unique_for_overwrite<char[]>(size);
 			capacity = size;
 		}
 		return data.get();
@@ -466,7 +466,7 @@ struct ILikeBuffer {
 		return string_t(result, UnsafeNumericCast<uint32_t>(lower_size));
 	}
 
-	unsafe_unique_array<char> data;
+	std::unique_ptr<char[]> data;
 	idx_t capacity = 0;
 };
 
@@ -521,7 +521,7 @@ struct ILikeMatcher {
 		// Build a case-insensitive matcher from the lowercased pattern. Returns null for patterns with '_'; in that
 		// case we fall back to the generic matcher, which folds ASCII case as it reads a string that is
 		// not lowercased.
-		matcher = LikeMatcher::CreateLiteralMatcher(string(lowered.pattern.GetData(), size), lowered.has_escape,
+		matcher = LikeMatcher::CreateLiteralMatcher(std::string(lowered.pattern.GetData(), size), lowered.has_escape,
 		                                            lowered.escape);
 	}
 
@@ -560,14 +560,14 @@ struct ILikeMatcher {
 
 	ILikeBuffer buffer;
 	ILikePattern lowered;
-	unique_ptr<LikeMatcher> matcher;
+	std::unique_ptr<LikeMatcher> matcher;
 };
 
 struct ILikeLocalState : public FunctionLocalState {
 	ILikePattern LowerPattern(string_t input, string_t escape) {
 		char escape_char = GetEscapeChar(escape, false);
 		bool has_escape = escape.GetSize() != 0;
-		if (escape.GetSize() > 1 || (has_escape && StringUtil::CharacterIsAlpha(escape_char) &&
+		if (escape.GetSize() > 1 || (has_escape && absl::ascii_isalpha(escape_char) &&
 		                             CaseCanChangeEscapes(input.GetData(), input.GetSize(), escape_char))) {
 			auto result = escaped.Reserve(2 * input.GetSize());
 			auto size = WithBackslashEscape(input.GetData(), input.GetSize(),
@@ -584,14 +584,14 @@ struct ILikeLocalState : public FunctionLocalState {
 	ILikeBuffer str;
 	ILikeBuffer escaped;
 	ILikeBuffer pattern;
-	string constant_pattern;
-	string constant_escape;
-	unique_ptr<ILikeMatcher> constant_matcher;
+	std::string constant_pattern;
+	std::string constant_escape;
+	std::unique_ptr<ILikeMatcher> constant_matcher;
 };
 
-unique_ptr<FunctionLocalState> ILikeInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> ILikeInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                    FunctionData *bind_data) {
-	return make_uniq<ILikeLocalState>();
+	return std::make_unique<ILikeLocalState>();
 }
 
 template <bool KNOWN_ASCII>
@@ -629,7 +629,7 @@ void LikeEscapeFunction(DataChunk &args, ExpressionState &state, Vector &result)
 			return;
 		}
 	}
-	string rewritten;
+	std::string rewritten;
 	TernaryExecutor::Execute<string_t, string_t, string_t, bool>(
 	    str, pattern, escape, result, [&](string_t str, string_t pattern, string_t escape) {
 		    bool match = LikeEscapeOperator<BYTES>(str, pattern, escape, rewritten);
@@ -645,7 +645,7 @@ void ILikeConstantPattern(ILikeLocalState &lstate, const Vector &str_vec, string
 		lstate.constant_pattern.assign(pattern.GetData(), pattern.GetSize());
 		lstate.constant_escape.assign(escape.GetData(), escape.GetSize());
 		// lowercase the pattern exactly once, up front
-		lstate.constant_matcher = make_uniq<ILikeMatcher>(lstate.LowerPattern(pattern, escape));
+		lstate.constant_matcher = std::make_unique<ILikeMatcher>(lstate.LowerPattern(pattern, escape));
 	}
 	auto &matcher = *lstate.constant_matcher;
 	UnaryExecutor::Execute<string_t, bool>(str_vec, result, [&](string_t str) {
@@ -699,7 +699,7 @@ void ILikeFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 }
 
 template <bool INVERT>
-unique_ptr<BaseStatistics> ILikePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ILikePropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() >= 1);
@@ -724,7 +724,7 @@ void RegularLikeFunction(DataChunk &input, ExpressionState &state, Vector &resul
 }
 
 template <bool GLOB>
-bool PatternMinSize(const string &pattern, bool has_escape, char escape, idx_t &min_size) {
+bool PatternMinSize(const std::string &pattern, bool has_escape, char escape, idx_t &min_size) {
 	min_size = 0;
 	for (idx_t i = 0; i < pattern.size(); i++) {
 		auto c = pattern[i];
@@ -903,11 +903,11 @@ ScalarFunctionSet LikeEscapeFun::GetFunctions() {
 // `regexp_full_match(x, similar_to_escape(y))`, so this translation has to live
 // beside the parser rather than in a server-side function set -- otherwise the
 // rewrite emits a call that a plain DuckDB has no way to resolve.
-static void AppendCodepoint(string &result, uint32_t codepoint) {
+static void AppendCodepoint(std::string &result, uint32_t codepoint) {
 	absl::StrAppend(&result, "\\x{", absl::Hex(codepoint), "}");
 }
 
-static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
+static void AppendEscape(std::string &result, std::string_view pattern, idx_t &i) {
 	const char escaped = pattern[i];
 	const auto rest = pattern.substr(i + 1);
 	switch (escaped) {
@@ -972,11 +972,11 @@ static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
 	absl::StrAppend(&result, "\\", std::string_view(&escaped, 1));
 }
 
-static string SimilarToRegex(const string_t &pattern_str, std::string_view escape) {
+static std::string SimilarToRegex(const string_t &pattern_str, std::string_view escape) {
 	auto pattern = pattern_str.GetData();
 	auto plen = pattern_str.GetSize();
 
-	string result;
+	std::string result;
 	result.reserve(plen + 6);
 	result += "^(?:";
 

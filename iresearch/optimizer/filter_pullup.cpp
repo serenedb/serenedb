@@ -11,7 +11,7 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> FilterPullup::Rewrite(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	StackDepth::Check();
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_FILTER:
@@ -40,7 +40,7 @@ unique_ptr<LogicalOperator> FilterPullup::Rewrite(unique_ptr<LogicalOperator> op
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPullup::PullupJoin(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op->type == LogicalOperatorType::LOGICAL_ANY_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
@@ -65,7 +65,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupJoin(unique_ptr<LogicalOperator>
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::INNER);
 	if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
 		return op;
@@ -75,7 +75,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(unique_ptr<LogicalOper
 
 	// Get the filters from both sides of the join
 	op = PullupBothSide(std::move(op));
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
 		expressions = std::move(op->expressions);
 		op = std::move(op->children[0]);
@@ -102,7 +102,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(unique_ptr<LogicalOper
 	}
 
 	// Convert to cross product
-	op = make_uniq<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
+	op = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]), std::move(op->children[1]));
 	if (can_pullup) {
 		for (auto &expr : expressions) {
 			filters_expr_pullup.push_back(std::move(expr));
@@ -113,12 +113,12 @@ unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(unique_ptr<LogicalOper
 	return op;
 }
 
-unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT);
 	return PullupBothSide(std::move(op));
 }
 
-unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(std::unique_ptr<LogicalOperator> op) {
 	const auto &distinct = op->Cast<LogicalDistinct>();
 	if (distinct.distinct_type == DistinctType::DISTINCT) {
 		// Can pull up through a DISTINCT
@@ -130,9 +130,9 @@ unique_ptr<LogicalOperator> FilterPullup::PullupDistinct(unique_ptr<LogicalOpera
 	return FinishPullup(std::move(op));
 }
 
-unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(unique_ptr<LogicalOperator> child,
-                                                               vector<unique_ptr<Expression>> &expressions) {
-	unique_ptr<LogicalFilter> filter = make_uniq<LogicalFilter>();
+std::unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(std::unique_ptr<LogicalOperator> child,
+                                                               std::vector<std::unique_ptr<Expression>> &expressions) {
+	std::unique_ptr<LogicalFilter> filter = std::make_unique<LogicalFilter>();
 	for (idx_t i = 0; i < expressions.size(); ++i) {
 		filter->expressions.push_back(std::move(expressions[i]));
 	}
@@ -141,7 +141,7 @@ unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(unique_ptr<Logica
 	return std::move(filter);
 }
 
-unique_ptr<LogicalOperator> FilterPullup::FinishPullup(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(std::unique_ptr<LogicalOperator> op) {
 	// unhandled type, first perform filter pushdown in its children
 	for (idx_t i = 0; i < op->children.size(); i++) {
 		FilterPullup pullup;

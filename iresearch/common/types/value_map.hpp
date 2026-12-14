@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
@@ -27,8 +27,8 @@ struct ValueEquality {
 };
 
 template <typename T>
-using value_map_t = unordered_map<Value, T, ValueHashFunction, ValueEquality>;
+using value_map_t = irs::containers::NodeHashMap<Value, T, ValueHashFunction, ValueEquality>;
 
-using value_set_t = unordered_set<Value, ValueHashFunction, ValueEquality>;
+using value_set_t = irs::containers::NodeHashSet<Value, ValueHashFunction, ValueEquality>;
 
 } // namespace duckdb

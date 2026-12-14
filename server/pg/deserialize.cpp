@@ -934,8 +934,8 @@ struct BlobText {
   }
 };
 
-duckdb::unique_ptr<duckdb::Calendar> MakeCalendar(
-  duckdb::unique_ptr<duckdb::TimeZone> tz) {
+std::unique_ptr<duckdb::Calendar> MakeCalendar(
+  std::unique_ptr<duckdb::TimeZone> tz) {
   if (!tz) {
     return nullptr;
   }
@@ -2073,7 +2073,7 @@ bool DecodeNumberArrayValue(std::string_view data, ValueSink& sink,
       data.size() != 20 + static_cast<size_t>(count) * kStride) {
     return false;
   }
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   values.reserve(static_cast<size_t>(count));
   const char* p = data.data() + 20;
   for (int32_t i = 0; i < count; ++i, p += kStride) {

@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/execution/operator/iceberg_copy_to_file.hpp"
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
@@ -11,9 +11,9 @@
 
 namespace duckdb {
 
-IcebergCopyToFile::IcebergCopyToFile(PhysicalPlan &physical_plan, vector<LogicalType> types, CopyFunction function,
-                                     unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality,
-                                     unique_ptr<BoundCreateTableInfo> ctas_info_p)
+IcebergCopyToFile::IcebergCopyToFile(PhysicalPlan &physical_plan, std::vector<LogicalType> types, CopyFunction function,
+                                     std::unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality,
+                                     std::unique_ptr<BoundCreateTableInfo> ctas_info_p)
     : PhysicalCopyToFile(physical_plan, std::move(types), std::move(function), std::move(bind_data),
                          estimated_cardinality),
       ctas_info(std::move(ctas_info_p)) {
@@ -46,7 +46,7 @@ void IcebergCopyToFile::ApplyCopyOptions(IcebergCopyOptions &copy_options) {
 	order_columns = std::move(copy_options.order_columns);
 }
 
-unique_ptr<GlobalSinkState> IcebergCopyToFile::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> IcebergCopyToFile::GetGlobalSinkState(ClientContext &context) const {
 	// PhysicalCopyToFile reads file_path here to schedule the output directory setup, so for a CTAS the
 	// table has to exist - and its copy options have to be installed - before we hand over to the base class.
 	EnsureTableCreated(context);
@@ -59,7 +59,7 @@ void IcebergCopyToFile::EnsureTableCreated(ClientContext &context) const {
 		return;
 	}
 
-	annotated_lock_guard<annotated_mutex> guard(create_lock);
+	absl::MutexLock guard(create_lock);
 	if (created_table) {
 		return;
 	}
@@ -91,18 +91,18 @@ void IcebergCopyToFile::EnsureTableCreated(ClientContext &context) const {
 }
 
 optional_ptr<IcebergTableSchemaVersion> IcebergCopyToFile::GetCreatedTable() const {
-	annotated_lock_guard<annotated_mutex> guard(create_lock);
+	absl::MutexLock guard(create_lock);
 	return created_table;
 }
 
-string IcebergCopyToFile::GetName() const {
+std::string IcebergCopyToFile::GetName() const {
 	if (IsCTAS()) {
 		return "CREATE TABLE & COPY TO FILE";
 	}
 	return PhysicalCopyToFile::GetName();
 }
 
-InsertionOrderPreservingMap<string> IcebergCopyToFile::ParamsToString() const {
+InsertionOrderPreservingMap<std::string> IcebergCopyToFile::ParamsToString() const {
 	auto result = PhysicalCopyToFile::ParamsToString();
 	if (ctas_info) {
 		result["Table Name"] = ctas_info->Base().GetTableName().GetIdentifierName();

@@ -1,9 +1,10 @@
 #pragma once
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -12,10 +13,10 @@ public:
 	static constexpr MatcherType TYPE = MatcherType::KEYWORD;
 
 public:
-	explicit KeywordMatcher(string keyword_p, const KeywordInfo &info)
+	explicit KeywordMatcher(std::string keyword_p, const KeywordInfo &info)
 	    : AtomicMatcher(TYPE), keyword(std::move(keyword_p)), info(info) {
 	}
-	KeywordMatcher(string keyword_p, const KeywordInfo &info, const PEGKeywordHelper &keyword_helper)
+	KeywordMatcher(std::string keyword_p, const KeywordInfo &info, const PEGKeywordHelper &keyword_helper)
 	    : KeywordMatcher(std::move(keyword_p), info) {
 		literal_table = keyword_helper.GetLiteralTable();
 		literal_info = literal_table->Lookup(keyword);
@@ -50,7 +51,7 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return absl::StrCat("'", keyword, "'");
 	}
 
@@ -73,7 +74,7 @@ private:
 			return false;
 		}
 		const auto matches = literal_table ? state.token_iterator.CurrentLiteralInfo(*literal_table) == literal_info
-		                                   : StringUtil::CIEquals(keyword, token->text);
+		                                   : absl::EqualsIgnoreCase(keyword, token->text);
 		if (matches) {
 			// move to the next token
 			state.token_iterator.Advance();
@@ -84,7 +85,7 @@ private:
 	}
 
 private:
-	const string keyword;
+	const std::string keyword;
 	const KeywordInfo info;
 
 protected:

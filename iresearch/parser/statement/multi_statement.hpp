@@ -19,15 +19,15 @@ public:
 public:
 	MultiStatement();
 
-	vector<unique_ptr<SQLStatement>> statements;
+	std::vector<std::unique_ptr<SQLStatement>> statements;
 	idx_t written_statement = 0;
 
 protected:
 	MultiStatement(const MultiStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

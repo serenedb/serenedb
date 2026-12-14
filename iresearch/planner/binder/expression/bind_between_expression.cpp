@@ -19,11 +19,11 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression &expr, idx_t depth
 	    expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
 	    expr.Input().Cast<FunctionExpression>().FunctionName() == "row") {
 		const auto compare = [&](ExpressionType type, const ParsedExpression &bound) {
-			auto comparison = make_uniq<ComparisonExpression>(type, expr.Input().Copy(), bound.Copy());
+			auto comparison = std::make_unique<ComparisonExpression>(type, expr.Input().Copy(), bound.Copy());
 			comparison->SetQueryLocation(expr.GetQueryLocation());
 			return comparison;
 		};
-		unique_ptr<ParsedExpression> bounds = make_uniq<ConjunctionExpression>(
+		std::unique_ptr<ParsedExpression> bounds = std::make_unique<ConjunctionExpression>(
 		    ExpressionType::CONJUNCTION_AND, compare(ExpressionType::COMPARE_GREATERTHANOREQUALTO, expr.LowerBound()),
 		    compare(ExpressionType::COMPARE_LESSTHANOREQUALTO, expr.UpperBound()));
 		return Bind(bounds, depth);
@@ -74,7 +74,7 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression &expr, idx_t depth
 		                                                      input->Copy(), std::move(lower));
 		auto right_compare = BoundComparisonExpression::Create(ExpressionType::COMPARE_LESSTHANOREQUALTO,
 		                                                       std::move(input), std::move(upper));
-		return BindResult(make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
+		return BindResult(std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
 		                                                        std::move(left_compare), std::move(right_compare)));
 	} else {
 		// expression has side effects: we cannot duplicate it

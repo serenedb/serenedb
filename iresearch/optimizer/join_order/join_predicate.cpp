@@ -188,7 +188,7 @@ void JoinPredicateModel::Clear() {
 JoinPredicate &JoinPredicateModel::RegisterPredicate(FilterInfo &filter, JoinPredicateClass predicate_class,
                                                      ColumnBinding left_equality_binding,
                                                      ColumnBinding right_equality_binding) {
-	auto predicate = make_uniq<JoinPredicate>(predicates.size(), filter, predicate_class, left_equality_binding,
+	auto predicate = std::make_unique<JoinPredicate>(predicates.size(), filter, predicate_class, left_equality_binding,
 	                                          right_equality_binding);
 	auto &result = *predicate;
 	predicates.push_back(std::move(predicate));
@@ -213,7 +213,7 @@ void JoinPredicateModel::AddEqualityClass(JoinEqualityClass equality_class) {
 	equality_classes.push_back(std::move(equality_class));
 }
 
-bool JoinPredicateModel::ContainsClassIndex(const vector<idx_t> &class_indices, idx_t equality_class_index) {
+bool JoinPredicateModel::ContainsClassIndex(const std::vector<idx_t> &class_indices, idx_t equality_class_index) {
 	return absl::c_linear_search(class_indices, equality_class_index);
 }
 
@@ -227,19 +227,19 @@ void JoinPredicateModel::AddDirectEqualityPairClass(JoinRelationSet &pair, idx_t
 	summary.second_relation_bindings.insert(second_binding);
 }
 
-const vector<reference<JoinPredicate>> &JoinPredicateModel::GetPredicates() const {
+const std::vector<std::reference_wrapper<JoinPredicate>> &JoinPredicateModel::GetPredicates() const {
 	return all_predicates;
 }
 
-const vector<reference<JoinPredicate>> &JoinPredicateModel::GetSelectivityPredicates() const {
+const std::vector<std::reference_wrapper<JoinPredicate>> &JoinPredicateModel::GetSelectivityPredicates() const {
 	return selectivity_predicates;
 }
 
-const vector<reference<JoinPredicate>> &JoinPredicateModel::GetGraphPredicates() const {
+const std::vector<std::reference_wrapper<JoinPredicate>> &JoinPredicateModel::GetGraphPredicates() const {
 	return graph_predicates;
 }
 
-const vector<JoinEqualityClass> &JoinPredicateModel::GetEqualityClasses() const {
+const std::vector<JoinEqualityClass> &JoinPredicateModel::GetEqualityClasses() const {
 	return equality_classes;
 }
 

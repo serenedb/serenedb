@@ -254,7 +254,7 @@ struct MainColumn {
 struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
-  duckdb::shared_ptr<duckdb::InputFile> in;
+  std::shared_ptr<duckdb::InputFile> in;
   std::unique_ptr<irs::NormColumnReader> column;
   irs::NormReader::ptr reader;
   size_t bytes = 0;

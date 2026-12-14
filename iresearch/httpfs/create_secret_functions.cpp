@@ -6,6 +6,8 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -34,30 +36,30 @@ static Value MapToStruct(const Value &map) {
 struct S3SecretBuilder {
 public:
 	explicit S3SecretBuilder(CreateSecretInput &input_p) : input(input_p) {
-		auto scope = input.scope.empty() ? S3SecretConfig::DefaultSecretScope(static_cast<const string &>(input.type))
+		auto scope = input.scope.empty() ? S3SecretConfig::DefaultSecretScope(static_cast<const std::string &>(input.type))
 		                                 : input.scope;
-		secret = make_uniq<KeyValueSecret>(std::move(scope), input.type, input.provider, input.name);
+		secret = std::make_unique<KeyValueSecret>(std::move(scope), input.type, input.provider, input.name);
 		secret->redact_keys = {"secret", "session_token", "http_proxy_password"};
 	}
 
 public:
-	unique_ptr<BaseSecret> Create() {
+	std::unique_ptr<BaseSecret> Create() {
 		S3SecretConfig::ApplySecretDefaults(input, *secret);
 		for (const auto &option : input.options) {
-			ApplyOption(StringUtil::Lower(option.first), option.second);
+			ApplyOption(absl::AsciiStrToLower(option.first), option.second);
 		}
 		return std::move(secret);
 	}
 
 private:
-	void ApplyOption(const string &name, const Value &value) {
+	void ApplyOption(const std::string &name, const Value &value) {
 		if (name == "key_id" || name == "secret" || name == "http_proxy" || name == "http_proxy_password" ||
 		    name == "http_proxy_username" || name == "extra_http_headers") {
 			secret->secret_map[Identifier(name)] = value;
 		} else if (name == "region" || name == "session_token" || name == "endpoint" || name == "kms_key_id") {
 			secret->secret_map[Identifier(name)] = value.ToString();
 		} else if (name == "url_style") {
-			auto url_style = StringUtil::Lower(value.ToString());
+			auto url_style = absl::AsciiStrToLower(value.ToString());
 			S3AuthURLParams::ParseStyle(url_style);
 			secret->secret_map[Identifier(name)] = std::move(url_style);
 		} else if (name == "use_ssl" || name == "verify_ssl" || name == "url_compatibility_mode" ||
@@ -75,7 +77,7 @@ private:
 		}
 	}
 
-	void SetBooleanOption(const string &name, const Value &value) {
+	void SetBooleanOption(const std::string &name, const Value &value) {
 		if (value.type() != LogicalType::BOOLEAN) {
 			throw InvalidInputException("Invalid type passed to secret option: '%s', found '%s', expected: 'BOOLEAN'",
 			                            name, value.type().ToString());
@@ -87,11 +89,11 @@ private:
 		if (refresh) {
 			throw InvalidInputException("Can not set `refresh` and `refresh_info` at the same time");
 		}
-		refresh = StringUtil::Lower(value.GetValue<string>()) == "auto";
+		refresh = absl::EqualsIgnoreCase(value.GetValue<std::string>(), "auto");
 		secret->secret_map["refresh"] = Value("auto");
 		child_list_t<Value> struct_fields;
 		for (const auto &option : input.options) {
-			struct_fields.emplace_back(StringUtil::Lower(option.first), option.second);
+			struct_fields.emplace_back(absl::AsciiStrToLower(option.first), option.second);
 		}
 		secret->redact_keys.insert("refresh_info");
 		secret->secret_map["refresh_info"] = Value::STRUCT(struct_fields);
@@ -108,11 +110,11 @@ private:
 
 private:
 	CreateSecretInput &input;
-	unique_ptr<KeyValueSecret> secret;
+	std::unique_ptr<KeyValueSecret> secret;
 	bool refresh = false;
 };
 
-unique_ptr<BaseSecret> CreateS3SecretFunctions::CreateSecretFunctionInternal(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateS3SecretFunctions::CreateSecretFunctionInternal(ClientContext &context,
                                                                              CreateSecretInput &input) {
 	return S3SecretBuilder(input).Create();
 }
@@ -191,12 +193,12 @@ bool CreateS3SecretFunctions::TryRefreshS3Secret(ClientContext &context, const S
 	}
 }
 
-unique_ptr<BaseSecret> CreateS3SecretFunctions::CreateS3SecretFromConfig(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateS3SecretFunctions::CreateS3SecretFromConfig(ClientContext &context,
                                                                          CreateSecretInput &input) {
 	return CreateSecretFunctionInternal(context, input);
 }
 
-void CreateS3SecretFunctions::SetBaseNamedParams(CreateSecretFunction &function, string &type) {
+void CreateS3SecretFunctions::SetBaseNamedParams(CreateSecretFunction &function, std::string &type) {
 	function.named_parameters["key_id"] = LogicalType::VARCHAR;
 	function.named_parameters["secret"] = LogicalType::VARCHAR;
 	function.named_parameters["region"] = LogicalType::VARCHAR;
@@ -232,7 +234,7 @@ void CreateS3SecretFunctions::SetBaseNamedParams(CreateSecretFunction &function,
 	S3SecretConfig::SetSecretNamedParameters(type, function);
 }
 
-void CreateS3SecretFunctions::RegisterCreateSecretFunction(ExtensionLoader &loader, string type) {
+void CreateS3SecretFunctions::RegisterCreateSecretFunction(ExtensionLoader &loader, std::string type) {
 	// Register the new type
 	SecretType secret_type;
 	secret_type.name = Identifier(type);
@@ -267,9 +269,9 @@ void CreateBearerTokenFunctions::Register(ExtensionLoader &loader) {
 	loader.RegisterFunction(hf_cred_fun);
 }
 
-unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(ClientContext &context,
                                                                                 CreateSecretInput &input,
-                                                                                const string &token) {
+                                                                                const std::string &token) {
 	// Set scope to user provided scope or the default
 	auto scope = input.scope;
 	if (scope.empty()) {
@@ -279,7 +281,7 @@ unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(
 			throw InternalException("Unknown secret type found in httpfs extension: %s", input.type);
 		}
 	}
-	auto return_value = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto return_value = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	//! Set key value map
 	return_value->secret_map["token"] = token;
@@ -290,12 +292,12 @@ unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(
 	return std::move(return_value);
 }
 
-unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateBearerSecretFromConfig(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateBearerSecretFromConfig(ClientContext &context,
                                                                                 CreateSecretInput &input) {
-	string token;
+	std::string token;
 
 	for (const auto &named_param : input.options) {
-		auto lower_name = StringUtil::Lower(named_param.first);
+		auto lower_name = absl::AsciiStrToLower(named_param.first);
 		if (lower_name == "token") {
 			token = named_param.second.ToString();
 		}
@@ -304,13 +306,13 @@ unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateBearerSecretFromConfig(
 	return CreateSecretFunctionInternal(context, input, token);
 }
 
-static string ReadTokenFileContents(const string &token_path) {
+static std::string ReadTokenFileContents(const std::string &token_path) {
 	LocalFileSystem fs;
 	auto handle = fs.OpenFile(token_path, {FileOpenFlags::FILE_FLAGS_READ});
 	return handle->ReadLine();
 }
 
-static string ReadTokenFile(const string &token_path, const string &error_source_message) {
+static std::string ReadTokenFile(const std::string &token_path, const std::string &error_source_message) {
 	try {
 		return ReadTokenFileContents(token_path);
 	} catch (std::exception &ex) {
@@ -320,7 +322,7 @@ static string ReadTokenFile(const string &token_path, const string &error_source
 	}
 }
 
-static string TryReadTokenFile(const string &token_path) {
+static std::string TryReadTokenFile(const std::string &token_path) {
 	try {
 		return ReadTokenFileContents(token_path);
 	} catch (std::exception &) {
@@ -328,7 +330,7 @@ static string TryReadTokenFile(const string &token_path) {
 	}
 }
 
-unique_ptr<BaseSecret>
+std::unique_ptr<BaseSecret>
 CreateBearerTokenFunctions::CreateHuggingFaceSecretFromCredentialChain(ClientContext &context,
                                                                        CreateSecretInput &input) {
 	// Step 1: Try the ENV variable HF_TOKEN

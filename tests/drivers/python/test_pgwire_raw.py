@@ -719,21 +719,23 @@ def _list_of_parameters(count: int) -> str:
     return "select [" + ", ".join(f"${i}::int" for i in range(1, count + 1)) + "]"
 
 
-def test_describe_of_more_parameters_than_the_protocol_counts_is_54000(conn):
-    conn.sock.settimeout(60)
-    conn.parse("widest_params", _list_of_parameters(65535))
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_describe_of_more_parameters_than_the_limit_is_54000(conn):
+    conn.run_ok("set sdb_faults='parameter_limit_100'")
+    conn.parse("widest_params", _list_of_parameters(100))
     conn.describe("S", "widest_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
     (description,) = [p for t, p in m if t == "t"]
-    assert struct.unpack("!H", description[:2])[0] == 65535
-    conn.parse("too_many_params", _list_of_parameters(65536))
+    assert struct.unpack("!H", description[:2])[0] == 100
+    conn.parse("too_many_params", _list_of_parameters(101))
     conn.describe("S", "too_many_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert [(e["C"], e["M"]) for e in errors(m)] == [
-        ("54000", "statement exceeds maximum allowed number of parameters (65535)")
+        ("54000", "statement exceeds maximum allowed number of parameters (100)")
     ], errors(m)
     assert "t" not in types(m)
     m = conn.run_ok("select 42")

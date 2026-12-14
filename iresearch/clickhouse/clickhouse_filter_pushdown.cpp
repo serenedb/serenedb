@@ -13,9 +13,9 @@
 
 namespace duckdb {
 
-string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column_ids,
+std::string ClickHouseFilterPushdown::TransformFilters(const std::vector<column_t> &column_ids,
                                                   optional_ptr<TableFilterSet> filters,
-                                                  const ClickHouseBindData &bind_data, vector<idx_t> &inexact_filters) {
+                                                  const ClickHouseBindData &bind_data, std::vector<idx_t> &inexact_filters) {
 	if (!filters || !filters->HasFilters()) {
 		return {};
 	}
@@ -24,11 +24,11 @@ string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column
 	auto config = dbconnector::table_scan::FilterPushdown::CreateConfig(
 	    '`', '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH, dbconnector::query::Dialect::ClickHouse, "unhex('",
 	    ")");
-	string result;
+	std::string result;
 	for (auto &entry : *filters) {
 		auto column_id = column_ids[entry.GetIndex()];
 		auto &filter = entry.Filter();
-		string filter_text;
+		std::string filter_text;
 
 		// Keep the filter local (do not push) when:
 		//  - virtual column (rowid; checked FIRST -- its column_id is out of bounds

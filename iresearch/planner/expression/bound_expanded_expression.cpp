@@ -2,12 +2,12 @@
 
 namespace duckdb {
 
-BoundExpandedExpression::BoundExpandedExpression(vector<unique_ptr<Expression>> expanded_expressions_p)
+BoundExpandedExpression::BoundExpandedExpression(std::vector<std::unique_ptr<Expression>> expanded_expressions_p)
     : Expression(ExpressionType::BOUND_EXPANDED, ExpressionClass::BOUND_EXPANDED, LogicalType::INTEGER),
       children(std::move(expanded_expressions_p)) {
 }
 
-string BoundExpandedExpression::ToString() const {
+std::string BoundExpandedExpression::ToString() const {
 	return "BOUND_EXPANDED";
 }
 
@@ -15,7 +15,7 @@ bool BoundExpandedExpression::Equals(const BaseExpression &other_p) const {
 	return this == &other_p;
 }
 
-unique_ptr<Expression> BoundExpandedExpression::Copy() const {
+std::unique_ptr<Expression> BoundExpandedExpression::Copy() const {
 	throw SerializationException("Cannot copy BoundExpandedExpression");
 }
 

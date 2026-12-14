@@ -7,40 +7,40 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTablespaceStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTablespaceStatement(PEGTransformer &transformer,
                                                                                    ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<CreateTablespaceInfo>();
+	auto info = std::make_unique<CreateTablespaceInfo>();
 	info->SetName(transformer.Transform<Identifier>(list_pr.GetChild(2)));
 	auto &owner = list_pr.Child<OptionalParseResult>(3);
 	if (owner.HasResult()) {
 		info->owner = TransformOwnerRoleSpec(transformer, owner.GetResult().Cast<ListParseResult>().GetChild(1));
 	}
-	info->location = transformer.Transform<string>(list_pr.GetChild(5));
-	auto result = make_uniq<CreateStatement>();
+	info->location = transformer.Transform<std::string>(list_pr.GetChild(5));
+	auto result = std::make_unique<CreateStatement>();
 	result->info = std::move(info);
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropTablespaceStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropTablespaceStatement(PEGTransformer &transformer,
                                                                                  ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<DropInfo>();
+	auto info = std::make_unique<DropInfo>();
 	info->type = CatalogType::TABLESPACE_ENTRY;
 	info->if_not_found = list_pr.Child<OptionalParseResult>(2).HasResult() ? OnEntryNotFound::RETURN_NULL
 	                                                                       : OnEntryNotFound::THROW_EXCEPTION;
 	return MakeDropStatement(std::move(info), {QualifiedName(transformer.Transform<Identifier>(list_pr.GetChild(3)))});
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterTablespaceStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterTablespaceStatement(PEGTransformer &transformer,
                                                                                   ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 	AlterEntryData data(
 	    QualifiedName(Identifier(), Identifier(), transformer.Transform<Identifier>(list_pr.GetChild(2))),
 	    OnEntryNotFound::THROW_EXCEPTION);
-	auto result = make_uniq<AlterStatement>();
+	auto result = std::make_unique<AlterStatement>();
 	result->info =
-	    make_uniq<AlterTablespaceInfo>(std::move(data), transformer.Transform<Identifier>(list_pr.GetChild(5)));
+	    std::make_unique<AlterTablespaceInfo>(std::move(data), transformer.Transform<Identifier>(list_pr.GetChild(5)));
 	return std::move(result);
 }
 

@@ -133,7 +133,7 @@ class SyncSession : public PublisherSession {
   void UseRole(duckdb::idx_t table_owner);
 
   ReplicationTarget _target;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> _database;
+  std::shared_ptr<duckdb::AttachedDatabase> _database;
   std::atomic<bool> _disable_requested{false};
   std::atomic<bool> _transient{false};
   irs::pg::SqlErrorData _apply_error;
@@ -155,7 +155,7 @@ class SyncSession : public PublisherSession {
   yaclib::OneShotEvent _job_done;
   SyncTable* _sync_table = nullptr;
   uint64_t _sync_lsn = 0;
-  duckdb::unique_ptr<duckdb::SQLStatement> _copy_stmt;
+  std::unique_ptr<duckdb::SQLStatement> _copy_stmt;
 };
 
 struct SyncPlan {

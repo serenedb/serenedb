@@ -14,7 +14,7 @@ public:
 
 	PostgresQueryLogType() : LogType(NAME, LEVEL, GetLogType()) {};
 
-	static string ConstructLogMessage(const string &str, int64_t duration);
+	static std::string ConstructLogMessage(const std::string &str, int64_t duration);
 	static LogicalType GetLogType();
 };
 

@@ -21,7 +21,7 @@ constexpr int64_t MAX_WAIT_MS_DEFAULT = 60 * 1000;
 constexpr int64_t TOTAL_WAIT_MS_DEFAULT = 30 * 60 * 1000;
 
 template <class T>
-T ParseInt(const string &value, T fallback, bool allow_zero) {
+T ParseInt(const std::string &value, T fallback, bool allow_zero) {
 	if (value.empty()) {
 		return fallback;
 	}

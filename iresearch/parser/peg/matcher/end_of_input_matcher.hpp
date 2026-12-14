@@ -27,7 +27,7 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "EndOfInput";
 	}
 };

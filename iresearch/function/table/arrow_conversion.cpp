@@ -76,7 +76,7 @@ static void GetValidityMask(ValidityMask &mask, ArrowArray &array, idx_t chunk_o
 			memcpy((void *)mask.GetData(), ArrowBufferData<uint8_t>(array, 0) + bit_offset / 8, n_bitmask_bytes);
 		} else {
 			//! need to re-align nullmask
-			vector<uint8_t> temp_nullmask(n_bitmask_bytes + 1);
+			std::vector<uint8_t> temp_nullmask(n_bitmask_bytes + 1);
 			memcpy(temp_nullmask.data(), ArrowBufferData<uint8_t>(array, 0) + bit_offset / 8, n_bitmask_bytes + 1);
 			ShiftRight(temp_nullmask.data(), NumericCast<int>(n_bitmask_bytes + 1),
 			           NumericCast<int>(bit_offset % 8ull)); //! why this has to be a right shift is a mystery to me
@@ -853,7 +853,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(Vector &vector, c
 	D_ASSERT(vector.GetType() == values_type.GetDuckType());
 
 	if (vector.GetBufferRef()) {
-		vector.BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(array_state.owned_data));
+		vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
 	}
 
 	D_ASSERT(run_ends_array.length == values_array.length);
@@ -863,8 +863,8 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(Vector &vector, c
 	if (!run_end_encoding.run_ends) {
 		// The run ends and values have not been scanned yet for this array
 		D_ASSERT(!run_end_encoding.values);
-		run_end_encoding.run_ends = make_uniq<Vector>(run_ends_type.GetDuckType(), compressed_size);
-		run_end_encoding.values = make_uniq<Vector>(values_type.GetDuckType(), compressed_size);
+		run_end_encoding.run_ends = std::make_unique<Vector>(run_ends_type.GetDuckType(), compressed_size);
+		run_end_encoding.values = std::make_unique<Vector>(values_type.GetDuckType(), compressed_size);
 
 		ArrowToDuckDBConversion::ColumnArrowToDuckDB(*run_end_encoding.run_ends, run_ends_array, chunk_offset,
 		                                             array_state, compressed_size, run_ends_type);
@@ -1400,7 +1400,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 
 		auto &validity_mask = FlatVector::ValidityMutable(vector);
 		auto &union_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
-		duckdb::vector<Vector> children;
+		std::vector<Vector> children;
 		for (idx_t child_idx = 0; child_idx < NumericCast<idx_t>(array.n_children); child_idx++) {
 			Vector child(members[child_idx].second, size);
 			auto &child_array = *array.children[child_idx];
@@ -1452,7 +1452,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 		}
 	}
 	if (vector.GetBufferRef()) {
-		vector.BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(array_state.owned_data));
+		vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
 	}
 }
 
@@ -1593,7 +1593,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(Vector &vector, Arro
                                                             const ArrowType &arrow_type, int64_t nested_offset,
                                                             const ValidityMask *parent_mask, uint64_t parent_offset) {
 	if (vector.GetBufferRef()) {
-		vector.BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(array_state.owned_data));
+		vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
 	}
 	D_ASSERT(arrow_type.HasDictionary());
 	const bool has_nulls = CanContainNull(array, parent_mask);
@@ -1603,7 +1603,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(Vector &vector, Arro
 		//! SetMaskedSelectionVectorLoop points NULL indices at last_element_pos (= dictionary->length),
 		//! so the buffer must be large enough and that entry must be marked invalid.
 		auto dict_length = NumericCast<idx_t>(array.dictionary->length);
-		auto base_vector = make_uniq<Vector>(vector.GetType(), dict_length + 1);
+		auto base_vector = std::make_unique<Vector>(vector.GetType(), dict_length + 1);
 		ArrowToDuckDBConversion::SetValidityMask(*base_vector, *array.dictionary, 0, dict_length, 0, 0, has_nulls);
 		FlatVector::ValidityMutable(*base_vector).SetInvalid(dict_length);
 		auto &dictionary_type = arrow_type.GetDictionary();
@@ -1763,7 +1763,7 @@ static bool GatherDictionaryRows(Vector &vector, ArrowArray &array, idx_t chunk_
 		}
 	}
 	if (vector.GetBufferRef()) {
-		vector.BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(array_state.owned_data));
+		vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
 	}
 	return true;
 }
@@ -1807,7 +1807,7 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState &scan_state, const arrow_col
 			throw NotImplementedException("Unsupported type for arrow conversion: %s", vector.GetType().ToString());
 		}
 		if (vector.GetBufferRef()) {
-			vector.BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(array_state.owned_data));
+			vector.BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
 		}
 		FlatVector::SetSize(vector, count);
 		return;

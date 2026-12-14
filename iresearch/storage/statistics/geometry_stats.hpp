@@ -203,8 +203,8 @@ public:
 		sets[vert_idx] |= (1 << geom_idx);
 	}
 
-	vector<int32_t> ToWKBList() const {
-		vector<int32_t> result;
+	std::vector<int32_t> ToWKBList() const {
+		std::vector<int32_t> result;
 		for (uint8_t vert_idx = 0; vert_idx < VERT_TYPES; vert_idx++) {
 			for (uint8_t geom_idx = 1; geom_idx < PART_TYPES; geom_idx++) {
 				if (sets[vert_idx] & (1 << geom_idx)) {
@@ -215,7 +215,7 @@ public:
 		return result;
 	}
 
-	vector<string> ToString(bool snake_case) const;
+	std::vector<std::string> ToString(bool snake_case) const;
 
 	uint8_t sets[VERT_TYPES];
 };

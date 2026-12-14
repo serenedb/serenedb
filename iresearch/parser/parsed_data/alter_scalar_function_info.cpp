@@ -5,6 +5,7 @@
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,14 +27,14 @@ CatalogType AlterScalarFunctionInfo::GetCatalogType() const {
 	return CatalogType::SCALAR_FUNCTION_ENTRY;
 }
 
-unique_ptr<AlterInfo> RenameScalarFunctionInfo::Copy() const {
-	auto result = make_uniq<RenameScalarFunctionInfo>(GetAlterEntryData(), new_name);
+std::unique_ptr<AlterInfo> RenameScalarFunctionInfo::Copy() const {
+	auto result = std::make_unique<RenameScalarFunctionInfo>(GetAlterEntryData(), new_name);
 	static_cast<RoutineReference &>(*result) = *this;
 	return std::move(result);
 }
 
-string RenameScalarFunctionInfo::ToString() const {
-	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+std::string RenameScalarFunctionInfo::ToString() const {
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
@@ -49,8 +50,8 @@ AlterFunctionAttributesInfo::AlterFunctionAttributesInfo(const AlterEntryData &d
     : AlterScalarFunctionInfo(AlterScalarFunctionType::SET_FUNCTION_ATTRIBUTES, data) {
 }
 
-unique_ptr<AlterInfo> AlterFunctionAttributesInfo::Copy() const {
-	auto result = make_uniq<AlterFunctionAttributesInfo>(GetAlterEntryData());
+std::unique_ptr<AlterInfo> AlterFunctionAttributesInfo::Copy() const {
+	auto result = std::make_unique<AlterFunctionAttributesInfo>(GetAlterEntryData());
 	static_cast<RoutineReference &>(*result) = *this;
 	result->set_security = set_security;
 	result->security_definer = security_definer;
@@ -63,8 +64,8 @@ unique_ptr<AlterInfo> AlterFunctionAttributesInfo::Copy() const {
 	return std::move(result);
 }
 
-string AlterFunctionAttributesInfo::ToString() const {
-	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : string();
+std::string AlterFunctionAttributesInfo::ToString() const {
+	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	std::string_view security;
 	if (set_security) {
 		security = security_definer ? " SECURITY DEFINER" : " SECURITY INVOKER";
@@ -79,7 +80,7 @@ string AlterFunctionAttributesInfo::ToString() const {
 	if (set_strict) {
 		null_input = strict ? " STRICT" : " CALLED ON NULL INPUT";
 	}
-	auto settings = absl::StrJoin(config, "", [](string *out, const string &entry) {
+	auto settings = absl::StrJoin(config, "", [](std::string *out, const std::string &entry) {
 		absl::StrAppend(out, " SET ", Settings::ConfigToSQL(entry));
 	});
 	return absl::StrCat("ALTER ", ParseInfo::RoutineKeyword(include_functions, include_procedures), " ",
@@ -92,7 +93,7 @@ string AlterFunctionAttributesInfo::ToString() const {
 // AddScalarFunctionOverloadInfo
 //===--------------------------------------------------------------------===//
 AddScalarFunctionOverloadInfo::AddScalarFunctionOverloadInfo(const AlterEntryData &data,
-                                                             unique_ptr<CreateScalarFunctionInfo> new_overloads_p)
+                                                             std::unique_ptr<CreateScalarFunctionInfo> new_overloads_p)
     : AlterScalarFunctionInfo(AlterScalarFunctionType::ADD_FUNCTION_OVERLOADS, data),
       new_overloads(std::move(new_overloads_p)) {
 	this->allow_internal = true;
@@ -101,12 +102,12 @@ AddScalarFunctionOverloadInfo::AddScalarFunctionOverloadInfo(const AlterEntryDat
 AddScalarFunctionOverloadInfo::~AddScalarFunctionOverloadInfo() {
 }
 
-unique_ptr<AlterInfo> AddScalarFunctionOverloadInfo::Copy() const {
-	return make_uniq_base<AlterInfo, AddScalarFunctionOverloadInfo>(
-	    GetAlterEntryData(), unique_ptr_cast<CreateInfo, CreateScalarFunctionInfo>(new_overloads->Copy()));
+std::unique_ptr<AlterInfo> AddScalarFunctionOverloadInfo::Copy() const {
+	return std::make_unique<AddScalarFunctionOverloadInfo>(
+	    GetAlterEntryData(), irs::utils::downCast<CreateScalarFunctionInfo>(new_overloads->Copy()));
 }
 
-string AddScalarFunctionOverloadInfo::ToString() const {
+std::string AddScalarFunctionOverloadInfo::ToString() const {
 	throw NotImplementedException("NOT PARSABLE CURRENTLY");
 }
 

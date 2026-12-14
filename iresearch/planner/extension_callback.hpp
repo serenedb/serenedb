@@ -28,11 +28,11 @@ public:
 	virtual void OnConnectionClosed(ClientContext &context) {
 	}
 
-	static void Register(DBConfig &config, shared_ptr<ExtensionCallback> extension);
-	static ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> Iterate(ClientContext &context) {
+	static void Register(DBConfig &config, std::shared_ptr<ExtensionCallback> extension);
+	static ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> Iterate(ClientContext &context) {
 		return ExtensionCallbackManager::Get(context).ExtensionCallbacks();
 	}
-	static ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> Iterate(DatabaseInstance &db) {
+	static ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> Iterate(DatabaseInstance &db) {
 		return ExtensionCallbackManager::Get(db).ExtensionCallbacks();
 	}
 };

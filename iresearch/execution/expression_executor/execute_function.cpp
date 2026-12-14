@@ -171,9 +171,9 @@ void ExecuteFunctionState::ResetDictionaryStates() {
 	}
 }
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundFunctionExpression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundFunctionExpression &expr,
                                                                 ExpressionExecutorState &root) {
-	auto result = make_uniq<ExecuteFunctionState>(expr, root);
+	auto result = std::make_unique<ExecuteFunctionState>(expr, root);
 	for (auto &child : expr.GetChildren()) {
 		result->AddChild(*child);
 	}

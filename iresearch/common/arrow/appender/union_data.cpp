@@ -23,7 +23,7 @@ void ArrowUnionData::Append(ArrowAppendData &append_data, const Vector &input, i
 
 	auto &types_buffer = append_data.GetMainBuffer();
 
-	duckdb::vector<Vector> child_vectors;
+	std::vector<Vector> child_vectors;
 	for (const auto &child : UnionType::CopyMemberTypes(input.GetType())) {
 		child_vectors.emplace_back(child.second, size);
 	}

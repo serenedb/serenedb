@@ -16,7 +16,7 @@ namespace duckdb {
 struct ClickHouseSecrets {
 	static SecretType CreateType();
 
-	static unique_ptr<BaseSecret> CreateFunction(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateFunction(ClientContext &context, CreateSecretInput &input);
 
 	static void SetSecretParameters(CreateSecretFunction &function);
 };

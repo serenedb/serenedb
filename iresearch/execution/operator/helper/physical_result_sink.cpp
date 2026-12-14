@@ -1,8 +1,8 @@
 #include "iresearch/execution/operator/helper/physical_result_sink.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/thread_annotation.hpp"
+#include <absl/synchronization/mutex.h>
+#include <absl/base/thread_annotations.h>
 #include "iresearch/main/buffered_data/batched_buffered_data.hpp"
 #include "iresearch/main/buffered_data/simple_buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -24,12 +24,12 @@ PhysicalResultSink::PhysicalResultSink(PhysicalPlan &physical_plan, PreparedStat
 class ResultSinkGlobalState : public GlobalSinkState {
 public:
 	//! This is weak to avoid creating a cyclical reference
-	weak_ptr<ClientContext> context;
+	std::weak_ptr<ClientContext> context;
 	//! The buffer behind the result. It holds the retention decision and the format
-	shared_ptr<BufferedData> buffered_data;
-	annotated_mutex glock;
+	std::shared_ptr<BufferedData> buffered_data;
+	absl::Mutex glock;
 	//! The merged retained deposit, once at least one producer has combined into it
-	unique_ptr<RetainedResultCollection> collection DUCKDB_GUARDED_BY(glock);
+	std::unique_ptr<RetainedResultCollection> collection ABSL_GUARDED_BY(glock);
 };
 
 class ResultSinkLocalState : public LocalSinkState {
@@ -39,27 +39,27 @@ public:
 	//! The batch this producer is currently sinking
 	idx_t current_batch = 0;
 	//! Created at the first Append, because the lifetime is not settled yet when the local sink state is
-	unique_ptr<ResultFormatLocalState> format_state;
+	std::unique_ptr<ResultFormatLocalState> format_state;
 	//! The producer's own retained deposit, created lazily at the first retained append and merged
 	//! into the global instance in Combine
-	unique_ptr<RetainedResultCollection> collection;
+	std::unique_ptr<RetainedResultCollection> collection;
 };
 
-void PhysicalResultSink::SetResultBuffer(shared_ptr<BufferedData> buffer) {
+void PhysicalResultSink::SetResultBuffer(std::shared_ptr<BufferedData> buffer) {
 	D_ASSERT(!result_buffer);
 	result_buffer = std::move(buffer);
 }
 
-unique_ptr<GlobalSinkState> PhysicalResultSink::GetGlobalSinkState(ClientContext &context) const {
-	auto state = make_uniq<ResultSinkGlobalState>();
+std::unique_ptr<GlobalSinkState> PhysicalResultSink::GetGlobalSinkState(ClientContext &context) const {
+	auto state = std::make_unique<ResultSinkGlobalState>();
 	state->context = context.shared_from_this();
 	D_ASSERT(result_buffer);
 	state->buffered_data = result_buffer;
 	return std::move(state);
 }
 
-unique_ptr<LocalSinkState> PhysicalResultSink::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<ResultSinkLocalState>();
+std::unique_ptr<LocalSinkState> PhysicalResultSink::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<ResultSinkLocalState>();
 }
 
 ResultLifetime PhysicalResultSink::CurrentLifetime(ResultSinkGlobalState &gstate) const {
@@ -146,7 +146,7 @@ bool PhysicalResultSink::FlushUnits(ResultSinkGlobalState &gstate, ResultSinkLoc
 }
 
 bool PhysicalResultSink::HandOver(ResultSinkGlobalState &gstate, ResultSinkLocalState &lstate,
-                                  unique_ptr<ResultUnit> unit, const InterruptState &interrupt) const {
+                                  std::unique_ptr<ResultUnit> unit, const InterruptState &interrupt) const {
 	if (BatchOrdered()) {
 		return gstate.buffered_data->Cast<BatchedBufferedData>().AppendOrBlock(std::move(unit), lstate.current_batch,
 		                                                                       interrupt);
@@ -198,7 +198,7 @@ SinkCombineResultType PhysicalResultSink::CombineDraining(ResultSinkGlobalState 
 SinkCombineResultType PhysicalResultSink::CombineRetained(ClientContext &context, ResultSinkGlobalState &gstate,
                                                           ResultSinkLocalState &lstate) const {
 	auto &buffered_data = *gstate.buffered_data;
-	annotated_lock_guard<annotated_mutex> l(gstate.glock);
+	absl::MutexLock l(gstate.glock);
 	if (!gstate.collection) {
 		// Never a producer's own: Combine flushes the producer's partial unit here, inside its task, so a
 		// throwing format surfaces as the query's error
@@ -219,7 +219,7 @@ SinkFinalizeType PhysicalResultSink::Finalize(Pipeline &pipeline, Event &event, 
 		return SinkFinalizeType::READY;
 	}
 	auto &buffered_data = *gstate.buffered_data;
-	annotated_lock_guard<annotated_mutex> l(gstate.glock);
+	absl::MutexLock l(gstate.glock);
 	if (!gstate.collection) {
 		// A query that sinks no rows can reach here still UNDECIDED: no producer ever parked, so an empty
 		// deposit is correct whether the consumer goes on to retain or to drain instead
@@ -263,7 +263,7 @@ SinkNextBatchType PhysicalResultSink::UpdateMinBatchIndex(ExecutionContext &cont
 	return SinkNextBatchType::READY;
 }
 
-unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &state) const {
+std::unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &state) const {
 	auto &gstate = state.Cast<ResultSinkGlobalState>();
 	// A draining sink hands its units to the consumer through the buffer, never through a result
 	D_ASSERT(CurrentLifetime(gstate) == ResultLifetime::RETAINED);
@@ -272,14 +272,14 @@ unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &state) co
 		throw ConnectionException("Connection has already been closed");
 	}
 	auto &buffered_data = *gstate.buffered_data;
-	unique_ptr<RetainedResultCollection> collection;
+	std::unique_ptr<RetainedResultCollection> collection;
 	{
-		annotated_lock_guard<annotated_mutex> l(gstate.glock);
+		absl::MutexLock l(gstate.glock);
 		collection = std::move(gstate.collection);
 	}
 	// Finalize already built and finalized it, inside the pipeline's finish task
 	D_ASSERT(collection);
-	return make_uniq<QueryResult>(statement_type, properties, types, names, std::move(collection),
+	return std::make_unique<QueryResult>(statement_type, properties, types, names, std::move(collection),
 	                              buffered_data.SharedFormat(), buffered_data.SharedFormatState(),
 	                              cc->GetClientProperties());
 }

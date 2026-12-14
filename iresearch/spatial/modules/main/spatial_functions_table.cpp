@@ -29,9 +29,9 @@ struct ST_GeneratePoints {
 		Box2D<double> bbox;
 	};
 
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
-		auto result = make_uniq<GeneratePointsBindData>();
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+		auto result = std::make_unique<GeneratePointsBindData>();
 
 		return_types.push_back(GeoTypes::POINT_2D());
 		names.push_back("point");
@@ -71,9 +71,9 @@ struct ST_GeneratePoints {
 		}
 	};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<GeneratePointsBindData>();
-		auto result = make_uniq<GeneratePointsState>(bind_data.seed);
+		auto result = std::make_unique<GeneratePointsState>(bind_data.seed);
 		return std::move(result);
 	}
 
@@ -103,9 +103,9 @@ struct ST_GeneratePoints {
 	//------------------------------------------------------------------------------------------------------------------
 	// Cardinality
 	//------------------------------------------------------------------------------------------------------------------
-	static unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {
+	static std::unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {
 		auto &bind_data = bind_data_p->Cast<GeneratePointsBindData>();
-		return make_uniq<NodeStatistics>(bind_data.count, bind_data.count);
+		return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -145,7 +145,7 @@ struct ST_GeneratePoints {
 		set.AddFunction(generate_points_seeded);
 		loader.RegisterFunction(set);
 
-		InsertionOrderPreservingMap<string> tags;
+		InsertionOrderPreservingMap<std::string> tags;
 		tags.insert("ext", "spatial");
 		FunctionBuilder::AddTableFunctionDocs(loader, "ST_GeneratePoints", DESCRIPTION, EXAMPLE, tags);
 	}

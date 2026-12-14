@@ -15,8 +15,8 @@ DuckLakePartition::DuckLakePartition(const IcebergPartitionSpec &partition) {
 	}
 }
 
-string DuckLakePartition::FinalizeEntry(int64_t table_id, DuckLakeMetadataSerializer &serializer,
-                                        const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakePartition::FinalizeEntry(int64_t table_id, DuckLakeMetadataSerializer &serializer,
+                                        const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto partition_id = serializer.partition_id++;
 	this->partition_id = partition_id;
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);

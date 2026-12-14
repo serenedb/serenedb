@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-BufferedFileReader::BufferedFileReader(FileSystem &fs, unique_ptr<FileHandle> handle_p)
-    : fs(fs), data(make_unsafe_uniq_array_uninitialized<data_t>(BUFFER_SIZE)), handle(std::move(handle_p)),
+BufferedFileReader::BufferedFileReader(FileSystem &fs, std::unique_ptr<FileHandle> handle_p)
+    : fs(fs), data(std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)), handle(std::move(handle_p)),
       total_read(0) {
 	SetReadWindow(data.get(), 0);
 	file_size = NumericCast<idx_t>(fs.GetFileSize(*handle));

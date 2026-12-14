@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_binary');
+----
+\\x01\\x02\\x03	12345	click
+\\xAA\\xBB\\xCC	67890	purchase
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_binary') WHERE partition_col = from_hex('010203')::BLOB;
+----
+12345
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_binary') WHERE partition_col = from_hex('AABBCC')::BLOB;
+----
+67890

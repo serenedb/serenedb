@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test trying to disable database invalidation after opening the database.
+
+statement error
+SET disable_database_invalidation=true;
+----
+<REGEX>:.*Cannot change disable_database_invalidation setting while database is running.*
+
+
+statement error Cannot change
+SET allow_unredacted_secrets=true;

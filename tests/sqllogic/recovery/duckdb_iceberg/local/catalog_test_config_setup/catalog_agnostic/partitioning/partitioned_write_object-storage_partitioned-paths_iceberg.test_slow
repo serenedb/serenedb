@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.partitioned_paths_default;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.partitioned_paths_default (
+  id INT,
+  category VARCHAR
+) PARTITIONED BY (category);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.partitioned_paths_default VALUES
+  (1, 'blue'),
+  (2, 'green');
+
+query
+SELECT count(*)
+FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_paths_default')
+WHERE file_path LIKE '%=%/%';
+----
+2
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.partitioned_paths_flat;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.partitioned_paths_flat (
+  id INT,
+  category VARCHAR
+) PARTITIONED BY (category) WITH (
+  'write.object-storage.partitioned-paths' = 'false'
+);
+
+query
+SELECT * FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.partitioned_paths_flat')
+WHERE key = 'write.object-storage.partitioned-paths';
+----
+write.object-storage.partitioned-paths	f
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.partitioned_paths_flat VALUES
+  (1, 'blue'),
+  (2, 'green');
+
+query
+SELECT
+  count(*) AS total_files,
+  count_if(file_path LIKE '%=%/%') AS hive_style_files
+FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_paths_flat');
+----
+2	0

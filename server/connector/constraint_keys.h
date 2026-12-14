@@ -20,14 +20,15 @@
 
 #pragma once
 
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -36,6 +37,7 @@
 
 #include "catalog/entry/inverted_index.h"
 #include "connector/column_id.h"
+#include "search/key_spec.h"
 
 namespace sdb::connector {
 
@@ -98,10 +100,10 @@ class ConstraintKeyEncoder {
 };
 
 // The key's values as PostgreSQL shows them in a DETAIL: `(a, b)=(1, x)`.
-std::string ConstraintKeyText(duckdb::ClientContext& context,
-                              std::string_view key,
-                              std::span<const std::string> names,
-                              const duckdb::vector<duckdb::LogicalType>& types);
+std::optional<std::string> ConstraintKeyText(
+  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+  const duckdb::TableCatalogEntry& table, const search::KeySpec& spec,
+  std::string_view key);
 
 std::string EncodeKeyValue(const duckdb::Value& value);
 

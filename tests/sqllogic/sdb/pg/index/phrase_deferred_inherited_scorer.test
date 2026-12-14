@@ -57,38 +57,18 @@ id	score
 1	0.6324
 
 query
-EXPLAIN SELECT id, round(constant(pdi_text_idx.tableoid, 2.0)::numeric, 4) AS score FROM pdi_text_idx
+EXPLAIN (FORMAT compact) SELECT id, round(constant(pdi_text_idx.tableoid, 2.0)::numeric, 4) AS score FROM pdi_text_idx
 WHERE ((body @@ 'quick' AND body @@ ts_phrase('quick brown'))::score('bm25(1.2, 0.75)'))::merge('max')
 ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────────────────────────────────────────────────────────╮
-│ Order By: id ASC                                                          │
-│ ~1 row                                                                    │
-╰─────────────────────────────────────┬─────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────┴─────────────────────────────────────╮
-│ Projections: id, score                                                    │
-│ ~1 row                                                                    │
-╰─────────────────────────────────────┬─────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────┴─────────────────────────────────────╮
-│ Index: pdi_text_idx                                                       │
-│ Lookup: search                                                            │
-│ Index Filter:                                                             │
-│ ╭─ And ───────────────────────╮                                           │
-│ │ Merge: max                  │                                           │
-│ │ Score: bm25(k1=1.2, b=0.75) │                                           │
-│ ╰──────────────┬──────────────╯                                           │
-│                ├─────────────────────────────────────╮                    │
-│ ╭─ Terms ──────┴──────────────╮  ╭─ Phrase ──────────┴──────────────────╮ │
-│ │ Field: body(string)         │  │ Field: body(string)                  │ │
-│ │ Values: 'quick'             │  │ Parts:                               │ │
-│ ╰─────────────────────────────╯  │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│                                  │ Verify: inline                       │ │
-│                                  ╰──────────────────────────────────────╯ │
-│ Score: constant(value=2)                                                  │
-│ Projections: id, sdb_inverted_index_score                                 │
-│ ~1 row                                                                    │
-╰───────────────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, score
+    IRESEARCH_SCAN (est=1) Index: pdi_text_idx; Lookup: search; Score: constant(value=2); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And {Merge: max; Score: bm25(k1=1.2, b=0.75)}
+          Terms {Field: body(string); Values: 'quick'}
+          Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 query
 SELECT id, round(BM25(pdi_pos_idx.tableoid)::numeric, 4) AS score FROM pdi_pos_idx
@@ -107,43 +87,19 @@ id	score
 1	3.0000
 
 query
-EXPLAIN SELECT id, round(BM25(pdi_text_idx.tableoid)::numeric, 4) AS score FROM pdi_text_idx
+EXPLAIN (FORMAT compact) SELECT id, round(BM25(pdi_text_idx.tableoid)::numeric, 4) AS score FROM pdi_text_idx
 WHERE ((body @@ 'fox' AND body @@ ts_phrase('quick brown'))::score('constant(3)'))::merge('max')
 ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────╮
-│ Order By: id ASC                         │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections: id, score                   │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: pdi_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ And ───────────────────────────╮      │
-│ │ Merge: max                      │      │
-│ │ Score: constant(value=3)        │      │
-│ ╰────────────────┬────────────────╯      │
-│ ╭─ Terms ────────┴────────────────╮      │
-│ │ Field: body(string)             │      │
-│ │ Values: 'brown', 'fox', 'quick' │      │
-│ ╰─────────────────────────────────╯      │
-│ Table Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Projections: id,                         │
-│              sdb_inverted_index_score    │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, score
+    IRESEARCH_SCAN (est=1) Index: pdi_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And {Merge: max; Score: constant(value=3)}
+          Terms {Field: body(string); Values: 'brown', 'fox', 'quick'}
+      Table Filter:
+        Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
 
 query
 SELECT id, round(BM25(pdi_pos_idx.tableoid)::numeric, 4) AS score FROM pdi_pos_idx
@@ -162,42 +118,19 @@ id	score
 1	0.0000
 
 query
-EXPLAIN SELECT id, round(BM25(pdi_text_idx.tableoid)::numeric, 4) AS score FROM pdi_text_idx
+EXPLAIN (FORMAT compact) SELECT id, round(BM25(pdi_text_idx.tableoid)::numeric, 4) AS score FROM pdi_text_idx
 WHERE ((body @@ 'fox' AND body @@ ts_phrase('quick brown'))::score(NULL))::merge('max')
 ORDER BY id
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────────────╮
-│ Order By: id ASC                                             │
-│ ~1 row                                                       │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ PROJECTION ──────────────────┴──────────────────────────────╮
-│ Projections: id, score                                       │
-│ ~1 row                                                       │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────┴──────────────────────────────╮
-│ Index: pdi_text_idx                                          │
-│ Lookup: search                                               │
-│ Index Filter:                                                │
-│ ╭─ And ────────────────────────────────────────────────────╮ │
-│ ╰─────────────────────────────┬────────────────────────────╯ │
-│ ╭─ Terms ─────────────────────┴────────────────────────────╮ │
-│ │ Field: body(string)                                      │ │
-│ │ Values:                                                  │ │
-│ │ 'brown' [unscored], 'fox' [unscored], 'quick' [unscored] │ │
-│ ╰──────────────────────────────────────────────────────────╯ │
-│ Table Filter:                                                │
-│ ╭─ Phrase ─────────────────────────────╮                     │
-│ │ Field: body(string)                  │                     │
-│ │ Parts:                               │                     │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │                     │
-│ │ Verify: table filter                 │                     │
-│ │ Score: unscored                      │                     │
-│ ╰──────────────────────────────────────╯                     │
-│ Score: bm25(k1=1.2, b=0.75)                                  │
-│ Projections: id, sdb_inverted_index_score                    │
-│ ~1 row                                                       │
-╰──────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, score
+    IRESEARCH_SCAN (est=1) Index: pdi_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'brown' [unscored], 'fox' [unscored], 'quick' [unscored]}
+      Table Filter:
+        Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter; Score: unscored}
 
 query
 SELECT id, round(BM25(pdi_pos_idx.tableoid)::numeric, 4) AS score FROM pdi_pos_idx
@@ -216,42 +149,20 @@ id	score
 1	6.4176
 
 query
-EXPLAIN SELECT id FROM pdi_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pdi_text_idx
 WHERE body @@ 'fox' AND (body @@ 'quick' AND body @@ ts_phrase('quick brown'))::score('constant(3)')
 ORDER BY BM25(pdi_text_idx.tableoid) DESC
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────────────────────╮
-│ Order By: #1 DESC                                                    │
-│ ~1 row                                                               │
-╰───────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────┴──────────────────────────────────╮
-│ Index: pdi_text_idx                                                  │
-│ Lookup: search                                                       │
-│ Index Filter:                                                        │
-│ ╭─ And ──────────────────────────────╮                               │
-│ ╰──────────────────┬─────────────────╯                               │
-│                    ├──────────────────────────────────╮              │
-│ ╭─ Terms ──────────┴─────────────────╮  ╭─ And ───────┴────────────╮ │
-│ │ Field: body(string)                │  │ Merge: max               │ │
-│ │ Values:                            │  │ Score: constant(value=3) │ │
-│ │ 'fox', 'quick' [constant(value=3)] │  ╰─────────────┬────────────╯ │
-│ ╰────────────────────────────────────╯  ╭─ Terms ─────┴────────────╮ │
-│                                         │ Field: body(string)      │ │
-│                                         │ Values: 'brown', 'quick' │ │
-│                                         ╰──────────────────────────╯ │
-│ Table Filter:                                                        │
-│ ╭─ Phrase ─────────────────────────────╮                             │
-│ │ Field: body(string)                  │                             │
-│ │ Parts:                               │                             │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │                             │
-│ │ Verify: table filter                 │                             │
-│ │ Score: constant(value=3)             │                             │
-│ ╰──────────────────────────────────────╯                             │
-│ Score: bm25(k1=1.2, b=0.75)                                          │
-│ Projections: id, sdb_inverted_index_score                            │
-│ ~1 row                                                               │
-╰──────────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC
+  IRESEARCH_SCAN (est=1) Index: pdi_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And
+        Terms {Field: body(string); Values: 'fox', 'quick' [constant(value=3)]}
+        And {Merge: max; Score: constant(value=3)}
+          Terms {Field: body(string); Values: 'brown', 'quick'}
+    Table Filter:
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter; Score: constant(value=3)}
 
 query
 SELECT id, round(constant(pdi_pos_idx.tableoid, 2.0)::numeric, 4) AS score FROM pdi_pos_idx
@@ -270,30 +181,14 @@ id	score
 1	3.0500
 
 query
-EXPLAIN SELECT id FROM pdi_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pdi_text_idx
 WHERE body @@ 'fox' AND (body @@ 'quick' AND body @@ ts_phrase('quick brown'))::score('bm25(1.2, 0.75)')
 ORDER BY constant(pdi_text_idx.tableoid, 2.0) DESC
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────────────────────────────────────────────────────────────────╮
-│ Order By: #1 DESC                                                                   │
-│ ~1 row                                                                              │
-╰──────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────────────────┴──────────────────────────────────────────╮
-│ Index: pdi_text_idx                                                                 │
-│ Lookup: search                                                                      │
-│ Index Filter:                                                                       │
-│ ╭─ And ─────────────────────────────────╮                                           │
-│ ╰───────────────────┬───────────────────╯                                           │
-│                     ├──────────────────────────────────────────╮                    │
-│ ╭─ Terms ───────────┴───────────────────╮  ╭─ Phrase ──────────┴──────────────────╮ │
-│ │ Field: body(string)                   │  │ Field: body(string)                  │ │
-│ │ Values:                               │  │ Parts:                               │ │
-│ │ 'fox', 'quick' [bm25(k1=1.2, b=0.75)] │  │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ ╰───────────────────────────────────────╯  │ Verify: inline                       │ │
-│                                            │ Score: bm25(k1=1.2, b=0.75)          │ │
-│                                            ╰──────────────────────────────────────╯ │
-│ Score: constant(value=2)                                                            │
-│ Projections: id, sdb_inverted_index_score                                           │
-│ ~1 row                                                                              │
-╰─────────────────────────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC
+  IRESEARCH_SCAN (est=1) Index: pdi_text_idx; Lookup: search; Score: constant(value=2); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And
+        Terms {Field: body(string); Values: 'fox', 'quick' [bm25(k1=1.2, b=0.75)]}
+        Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline; Score: bm25(k1=1.2, b=0.75)}

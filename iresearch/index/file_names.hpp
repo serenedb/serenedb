@@ -23,10 +23,10 @@
 
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <iresearch/common/serializer/serialization_traits.hpp>
 #include <string>
 #include <vector>
 
@@ -34,40 +34,54 @@
 
 namespace irs {
 
-inline constexpr uint8_t kColFile = 1 << 0;
-inline constexpr uint8_t kIdxFile = 1 << 1;
-inline constexpr uint8_t kDocFile = 1 << 2;
-inline constexpr uint8_t kPosFile = 1 << 3;
-inline constexpr uint8_t kPayFile = 1 << 4;
-inline constexpr uint8_t kNrmFile = 1 << 5;
-inline constexpr size_t kFileKinds = 6;
+inline constexpr uint8_t kSegFile = 1 << 0;
+inline constexpr uint8_t kColFile = 1 << 1;
+inline constexpr uint8_t kIdxFile = 1 << 2;
+inline constexpr uint8_t kDocFile = 1 << 3;
+inline constexpr uint8_t kPosFile = 1 << 4;
+inline constexpr uint8_t kPayFile = 1 << 5;
+inline constexpr uint8_t kNrmFile = 1 << 6;
+inline constexpr size_t kFileKinds = 7;
 
 inline constexpr uint8_t kColumnFiles = kColFile;
 inline constexpr uint8_t kIndexFiles =
   kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
+inline constexpr std::array<uint8_t, 3> kFileParts{kSegFile, kColumnFiles,
+                                                   kIndexFiles};
+
+inline constexpr duckdb::field_id_t kSegColumns = 0;
+inline constexpr duckdb::field_id_t kSegRowGroupStarts = 1;
+inline constexpr duckdb::field_id_t kSegTerms = 2;
+inline constexpr duckdb::field_id_t kSegNorms = 3;
+inline constexpr duckdb::field_id_t kSegHnsw = 4;
+inline constexpr duckdb::field_id_t kSegIvf = 5;
 
 constexpr size_t KindIndex(uint8_t kind) noexcept {
   return static_cast<size_t>(std::countr_zero(kind));
 }
 
-struct FileSizes {
-  bool operator==(const FileSizes&) const = default;
+constexpr uint8_t LowestKind(uint8_t kinds) noexcept {
+  return static_cast<uint8_t>(1U << std::countr_zero(kinds));
+}
 
-  uint64_t file = 0;
-  uint32_t footer = 0;
-};
-
-using SegmentFileSizes = std::array<FileSizes, kFileKinds>;
+using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
+using SegmentFileIds = std::array<uint64_t, kFileKinds>;
 
 struct SegmentFiles {
   bool operator==(const SegmentFiles&) const = default;
 
-  uint64_t Id() const noexcept { return std::max(columns, index); }
+  uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
+  uint64_t Id(uint8_t kind) const noexcept { return ids[KindIndex(kind)]; }
+  void Add(uint8_t kind, uint64_t file, uint64_t size) noexcept {
+    kinds |= kind;
+    ids[KindIndex(kind)] = file;
+    sizes[KindIndex(kind)] = size;
+  }
 
-  uint64_t columns = 0;
-  uint64_t index = 0;
+  uint64_t id = 0;
   uint8_t kinds = 0;
-  SegmentFileSizes sizes;
+  SegmentFileIds ids{};
+  SegmentFileSizes sizes{};
 };
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;

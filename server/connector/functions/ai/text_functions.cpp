@@ -27,11 +27,12 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -44,6 +45,7 @@
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -324,16 +326,14 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
 
 duckdb::unique_ptr<duckdb::FunctionData> TextBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
   const auto& spec = FindSpec(fn.GetName().GetIdentifierName());
-  auto& args = input.GetArguments();
   size_t index = spec.second_type == Second::None ? 1 : 2;
 
   std::optional<duckdb::Value> second;
   if (spec.second_type != Second::None) {
-    second = FoldArgument(context, *args[spec.input_second ? 0 : 1], spec.name,
-                          spec.second);
+    second =
+      FoldArgument(input, spec.input_second ? 0 : 1, spec.name, spec.second);
     if (!second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -342,12 +342,12 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
   }
   std::optional<std::string> option;
   if (!spec.option.empty()) {
-    option = FoldString(context, *args[index++], spec.name, spec.option);
+    option = FoldString(input, index++, spec.name, spec.option);
   }
 
   auto bind = duckdb::make_uniq<TextBindData>();
   bind->spec = &spec;
-  bind->chat = BindChat(context, spec.name, std::span{args}.subspan(index),
+  bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
                         spec.temperature, bind->endpoint);
 
   auto& system = bind->system;
@@ -515,18 +515,18 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
       json.doc.get_object().get(object) != simdjson::SUCCESS) {
     ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
   }
-  simdjson::builder::string_builder builder;
-  builder.start_object();
+  sdb::utils::JsonBuilder builder;
+  builder.StartObject();
   for (size_t i = 0; i != bind.keys.size(); ++i) {
     if (i != 0) {
-      builder.append_comma();
+      builder.Comma();
     }
-    builder.escape_and_append_with_quotes(bind.keys[i]);
-    builder.append_colon();
+    builder.AppendQuoted(bind.keys[i]);
+    builder.Colon();
     simdjson::ondemand::value element;
     const auto error = object[bind.keys[i]].get(element);
     if (error == simdjson::NO_SUCH_FIELD) {
-      builder.append_null();
+      builder.Null();
       continue;
     }
     std::string_view raw;
@@ -534,11 +534,10 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
         element.raw_json().get(raw) != simdjson::SUCCESS) {
       ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
     }
-    builder.append_raw(MinifyJson(raw));
+    builder.AppendRaw(MinifyJson(raw));
   }
-  builder.end_object();
-  return duckdb::Value{builder.view().value()}.WithType(
-    duckdb::LogicalType::JSON());
+  builder.EndObject();
+  return duckdb::Value{builder.View()}.WithType(duckdb::LogicalType::JSON());
 }
 
 duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {

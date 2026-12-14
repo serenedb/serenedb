@@ -1,0 +1,18 @@
+# description: Test pg_sequence function
+
+statement ok
+CREATE SEQUENCE seq
+
+query rowsort pg_seq
+SELECT * FROM pg_sequence
+----
+
+query rowsort pg_seq
+SELECT * FROM pg_catalog.pg_sequence
+----
+
+query
+SELECT seqstart, seqincrement, seqmax, seqmin, seqcycle FROM pg_sequence
+----
+seqstart	seqincrement	seqmax	seqmin	seqcycle
+1	1	9223372036854775807	1	f

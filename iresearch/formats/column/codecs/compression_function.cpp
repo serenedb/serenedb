@@ -21,16 +21,17 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 #include <algorithm>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -62,7 +63,7 @@ duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
 void CompressUncompressed(ColumnDataCheckpointData& data) {
   SDB_ENSURE(CompressAs(COMPRESSION_UNCOMPRESSED, data),
              "column writer: no codec writes the physical type ",
-             duckdb::TypeIdToString(data.type.InternalType()));
+             magic_enum::enum_name(data.type.InternalType()));
 }
 
 void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data) {
@@ -87,18 +88,14 @@ void ThrowCorrupted(std::string_view codec, std::string_view what) {
 duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count) {
-  SDB_ASSERT(sel_count != count || count == 0 || !sel.IsSet() ||
-             (sel.get_index(0) == 0 && sel.get_index(count - 1) == count - 1));
   if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count) {
-    return duckdb::ColumnSegment::FilterSelection(sel, values, filter_state,
-                                                  count, sel_count);
+    return FilterSelection(sel, values, filter_state, count, sel_count);
   }
   duckdb::SelectionVector every_row;
-  duckdb::ColumnSegment::FilterSelection(every_row, values, filter_state, count,
-                                         sel_count);
+  FilterSelection(every_row, values, filter_state, count, sel_count);
   if (sel_count != count) {
     sel.Initialize(every_row);
   }
@@ -122,8 +119,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
   SDB_ASSERT(size <= kBlockSize);
   const auto physical = _type.InternalType();
   if (_type.id() == duckdb::LogicalTypeId::VALIDITY && !stats.CanHaveNull()) {
-    checkpoint_data.flush(*EmptyCodec(physical),
-                          duckdb::BaseStatistics::CreateEmpty(_type), count, {},
+    checkpoint_data.flush(*EmptyCodec(physical), std::move(stats), count, {},
                           {});
   } else if (const auto* constant = ConstantCodec(physical);
              constant && stats.IsConstant()) {

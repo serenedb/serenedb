@@ -24,8 +24,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/radix.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/radix.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 #include <type_traits>
 

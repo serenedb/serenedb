@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/logging/logger.hpp>
+#include <iresearch/logging/logger.hpp>
 
 namespace irs::log {
 namespace {

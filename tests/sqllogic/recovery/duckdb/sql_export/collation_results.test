@@ -1,0 +1,159 @@
+mode skip https://github.com/serenedb/serenedb/issues/3091
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: SQL export preserves explicit and inherited result collations and comparisons
+
+statement ok
+CREATE TABLE collated_values(v VARCHAR);
+
+statement ok
+INSERT INTO collated_values VALUES ('A'),('a'),(NULL);
+
+foreach collation '' 'nocase'
+
+statement ok
+SET default_collation=${collation};
+
+query rowsort
+SELECT v FROM collated_values;
+----
+A
+NULL
+a
+
+query rowsort
+SELECT v COLLATE nocase FROM collated_values;
+----
+A
+NULL
+a
+
+query rowsort
+SELECT (v COLLATE nocase)='a' FROM collated_values;
+----
+1
+1
+NULL
+
+query rowsort
+SELECT 'A' COLLATE nocase FROM collated_values;
+----
+A
+A
+A
+
+query rowsort
+SELECT ('A' COLLATE nocase)='a' FROM collated_values;
+----
+t
+t
+t
+
+query rowsort
+SELECT NULL::VARCHAR COLLATE nocase FROM collated_values;
+----
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT (NULL::VARCHAR COLLATE nocase)='a' FROM collated_values;
+----
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT concat(v,'') COLLATE nocase FROM collated_values;
+----
+(empty)
+A
+a
+
+query rowsort
+SELECT (concat(v,'') COLLATE nocase)='a' FROM collated_values;
+----
+0
+1
+1
+
+query rowsort
+SELECT upper(v COLLATE nocase) FROM collated_values;
+----
+A
+A
+NULL
+
+query rowsort
+SELECT (upper(v COLLATE nocase))='a' FROM collated_values;
+----
+1
+1
+NULL
+
+query rowsort
+SELECT CASE WHEN v IS NULL THEN NULL ELSE v END COLLATE nocase FROM collated_values;
+----
+A
+NULL
+a
+
+query rowsort
+SELECT (CASE WHEN v IS NULL THEN NULL ELSE v END COLLATE nocase)='a' FROM collated_values;
+----
+1
+1
+NULL
+
+query rowsort
+SELECT CASE WHEN v IS NULL THEN v ELSE v COLLATE nocase END FROM collated_values;
+----
+A
+NULL
+a
+
+query rowsort
+SELECT (CASE WHEN v IS NULL THEN v ELSE v COLLATE nocase END)='a' FROM collated_values;
+----
+1
+1
+NULL
+
+query rowsort
+SELECT v COLLATE "binary" FROM collated_values;
+----
+A
+NULL
+a
+
+query rowsort
+SELECT (v COLLATE "binary")='a' FROM collated_values;
+----
+0
+1
+NULL
+
+endloop
+
+statement ok
+SET default_collation='';
+
+query rowsort
+SELECT (v)='a' FROM collated_values;
+----
+0
+1
+NULL
+
+statement ok
+SET default_collation='nocase';
+
+query rowsort
+SELECT (v)='a' FROM collated_values;
+----
+1
+1
+NULL

@@ -1,0 +1,1 @@
+build_extension_library(autocomplete autocomplete_extension.cpp)

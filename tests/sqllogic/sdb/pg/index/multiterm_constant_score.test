@@ -169,24 +169,13 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
 WHERE body @@ ts_starts_with('a')::merge('sum');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: mcs_idx                         │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Starts With ───────╮                │
-│ │ Field: body(string) │                │
-│ │ Prefix: a           │                │
-│ │ Merge: sum          │                │
-│ ╰─────────────────────╯                │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mcs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Starts With {Field: body(string); Prefix: a; Merge: sum}
 
 
 # --- Under OR and AND a pattern is one clause.
@@ -306,63 +295,35 @@ id	score
 
 
 query
-EXPLAIN SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
 WHERE body @@ (ts_like('%ppl%') || ts_like('%voc%'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: mcs_idx                                   │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ Or ────────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Automaton ─────────╮  ╭─ Automaton ─────────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Pattern: %ppl%      │  │ Pattern: %voc%      │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                      │
-│ Projections: id, sdb_inverted_index_score        │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mcs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Automaton {Field: body(string); Pattern: %ppl%}
+      Automaton {Field: body(string); Pattern: %voc%}
 
 
 query
-EXPLAIN SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(mcs_idx.tableoid) FROM mcs_idx
 WHERE body @@ (ts_like('%ppl%') || ts_like('%voc%'))::merge('max');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: mcs_idx                         │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Automaton ──────────╮               │
-│ │ Field: body(string)  │               │
-│ │ Pattern: %ppl%|%voc% │               │
-│ ╰──────────────────────╯               │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mcs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Automaton {Field: body(string); Pattern: %ppl%|%voc%}
 
 
 query
-EXPLAIN SELECT id FROM mcs_idx
+EXPLAIN (FORMAT compact) SELECT id FROM mcs_idx
 WHERE body @@ (ts_like('%ppl%') || ts_like('%voc%'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: mcs_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Automaton ──────────╮ │
-│ │ Field: body(string)  │ │
-│ │ Pattern: %ppl%|%voc% │ │
-│ ╰──────────────────────╯ │
-│ Projections: id          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mcs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: body(string); Pattern: %ppl%|%voc%}
 
 
 # ::score(scorer) on a group scores the group's terms with it; a pattern in the
@@ -828,3 +789,51 @@ WHERE nums @@ ts_between(1, 100, true, true)::merge('sum');
 ----
 db error: ERROR: ::merge('sum') cannot apply to a match that always scores a constant
 HINT: Such a match scores its constant once per row, however many of its terms the row holds.
+
+
+statement ok
+CREATE TABLE mcs_or (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX mcs_or_idx ON mcs_or USING inverted(id, body mcs_en);
+
+
+statement ok
+INSERT INTO mcs_or VALUES (1, 'apple'), (2, 'apricot'), (3, 'banana');
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%') || ts_like('%ppl%')) ORDER BY id;
+----
+id	score
+1	2
+2	1
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%')::merge('sum') || ts_like('%ppl%')::merge('sum')) ORDER BY id;
+----
+id	score
+1	2
+2	1
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ ('apple'::tsquery::score('constant(1)') || ts_like('%ppl%')::score('constant(1)')::merge('sum'))
+ORDER BY id;
+----
+id	score
+1	2
+
+
+query
+SELECT id, BM25(mcs_or_idx.tableoid) AS score FROM mcs_or_idx
+WHERE body @@ (ts_like('ap%')::merge('max') || ts_like('%ppl%')::merge('max'))::merge('max') ORDER BY id;
+----
+id	score
+1	1
+2	1

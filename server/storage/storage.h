@@ -21,8 +21,12 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
+#include "catalog/boot.h"
+#include "catalog/database_directory.h"
 #include "search/engine.h"
 #include "server/utils/lockfile.h"
 
@@ -31,11 +35,15 @@ namespace sdb {
 class Runtime;
 
 struct StorageConfig {
-  std::string directory;
+  catalog::ServerDirectory layout;
   std::string hba_config;
+  std::string ident_config;
   bool default_database = true;
+  bool require_existing = false;
+  std::string abandon_wal;
 };
 
+catalog::ServerDirectory ReadServerDirectory();
 StorageConfig ReadStorageConfig();
 
 class Storage final {
@@ -43,13 +51,24 @@ class Storage final {
   Storage(Runtime& runtime, const StorageConfig& config);
   ~Storage();
 
+  bool Close() noexcept;
+
  private:
-  bool Lock(const std::string& directory);
-  void Close() noexcept;
+  enum class State : uint8_t {
+    kStarting,
+    kRunning,
+    kClosed,
+  };
+
+  void Lock(const catalog::ServerDirectory& layout);
 
   Runtime& _runtime;
   FileLock _lock;
+  std::optional<catalog::LockedOwner> _wal_owner;
+  std::optional<catalog::LockedOwner> _temp_owner;
   search::SearchEngine _search;
+  catalog::ServerDirectory _layout;
+  State _state = State::kStarting;
 };
 
 }  // namespace sdb

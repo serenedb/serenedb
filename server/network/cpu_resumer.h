@@ -23,8 +23,8 @@
 #include <atomic>
 #include <coroutine>
 #include <cstdint>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <yaclib/exe/job.hpp>
 
 #include "network/io_executor.h"

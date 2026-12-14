@@ -214,7 +214,7 @@ auto MakeParentProvider(irs::field_id id) {
       return nullptr;
     }
     std::vector<irs::doc_id_t> parents;
-    irs::tests::VisitBlobColumn(segment.Base().Columns(), *col,
+    irs::tests::VisitBlobColumn(segment.Base().Reader(), *col,
                                 [&](irs::doc_id_t doc, irs::bytes_view) {
                                   parents.push_back(doc);
                                   return true;

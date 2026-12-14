@@ -21,12 +21,13 @@
 #pragma once
 
 #include <deque>
-#include <duckdb/planner/column_binding.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/logical_operator.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
+#include <iresearch/planner/column_binding.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -110,6 +111,9 @@ class PlanIndex {
   bool NullPadded(const duckdb::LogicalOperator& op,
                   const PlannedScan& scan) const;
   bool AnyScan() const noexcept { return !_scans.empty(); }
+  bool Emptied(duckdb::TableIndex index) const {
+    return _emptied.contains(index.index);
+  }
   bool StoresExpressions() const noexcept { return _stores_expressions; }
 
   duckdb::ColumnBinding Expose(duckdb::TableIndex anchor,
@@ -135,6 +139,7 @@ class PlanIndex {
   irs::containers::FlatHashMap<duckdb::idx_t, duckdb::LogicalOperator*>
     _cte_definitions;
   irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _cte_refs;
+  irs::containers::FlatHashSet<duckdb::idx_t> _emptied;
   std::deque<PlannedScan> _scans;
   bool _stores_expressions = false;
 };

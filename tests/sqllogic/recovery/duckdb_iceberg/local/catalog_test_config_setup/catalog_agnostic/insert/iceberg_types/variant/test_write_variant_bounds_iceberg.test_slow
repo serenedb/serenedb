@@ -1,0 +1,160 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: writing lower/upper bounds for shredded VARIANT columns into the manifest
+
+statement ok
+pragma threads=1;
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_bounds_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_bounds_tbl(v VARIANT) WITH ('format-version'='3');
+
+# uniformly typed shredded object fields: age (INT) and city (VARCHAR)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_bounds_tbl VALUES
+	({'age': 25, 'city': 'amsterdam'}),
+	({'age': 30, 'city': 'berlin'}),
+	({'age': 40, 'city': 'cairo'});
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# grab the manifest written by the insert
+statement ok
+set variable manifest_path = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.variant_bounds_tbl') order by manifest_sequence_number desc limit 1);
+
+# the VARIANT column is field id 1 - assert it has non-empty lower and upper bound blobs.
+# the bound blobs are serialized parquet-variant (metadata + value) objects keyed by JSON path.
+query
+select lk, octet_length(lv) > 0, octet_length(uv) > 0 from (
+	select
+		unnest(map_keys(lower_bounds)) lk,
+		unnest(map_values(lower_bounds)) lv,
+		unnest(map_keys(upper_bounds)) uk,
+		unnest(map_values(upper_bounds)) uv
+	from (select unnest(data_file) from read_avro(getvariable('manifest_path')))
+) where lk = 1;
+----
+1	t	t
+
+statement ok
+commit
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_bounds_tbl;
+
+# --- write.metadata.metrics.* gates the variant bounds -----------------------
+
+# full: the variant column (field id 1) gets lower/upper bounds
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_variant_full;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_variant_full (v VARIANT)
+with ('format-version'='3', 'write.metadata.metrics.default'='full');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_variant_full VALUES
+    ({'age': 25, 'city': 'amsterdam'}),
+    ({'age': 30, 'city': 'berlin'}),
+    ({'age': 40, 'city': 'cairo'});
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable variant_full_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_variant_full') order by manifest_sequence_number desc limit 1);
+
+query
+select count(*) from (
+    select unnest(map_keys(lower_bounds)) lk
+    from (select unnest(data_file) from read_avro(getvariable('variant_full_mp')))
+) where lk = 1;
+----
+1
+
+statement ok
+commit
+
+# truncate(16): variant bounds are still written (truncation only affects string/binary)
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_variant_trunc;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_variant_trunc (v VARIANT)
+with ('format-version'='3', 'write.metadata.metrics.default'='truncate(16)');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_variant_trunc VALUES
+    ({'age': 25, 'city': 'amsterdam'}),
+    ({'age': 30, 'city': 'berlin'}),
+    ({'age': 40, 'city': 'cairo'});
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable variant_trunc_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_variant_trunc') order by manifest_sequence_number desc limit 1);
+
+query
+select count(*) from (
+    select unnest(map_keys(lower_bounds)) lk
+    from (select unnest(data_file) from read_avro(getvariable('variant_trunc_mp')))
+) where lk = 1;
+----
+1
+
+statement ok
+commit
+
+# counts: no variant bounds
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_variant_counts;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_variant_counts (v VARIANT)
+with ('format-version'='3', 'write.metadata.metrics.default'='counts');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_variant_counts VALUES
+    ({'age': 25, 'city': 'amsterdam'}),
+    ({'age': 30, 'city': 'berlin'}),
+    ({'age': 40, 'city': 'cairo'});
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable variant_counts_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_variant_counts') order by manifest_sequence_number desc limit 1);
+
+query
+select count(*) from (
+    select unnest(map_keys(lower_bounds)) lk
+    from (select unnest(data_file) from read_avro(getvariable('variant_counts_mp')))
+) where lk = 1;
+----
+0
+
+statement ok
+commit

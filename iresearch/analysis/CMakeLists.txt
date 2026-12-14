@@ -32,9 +32,11 @@ target_sources(
         stopwords_tokenizer.cpp
         text/case/case.cpp
         text/classify/block_masks.cpp
+        text/delim/pattern.cpp
         text/dict/stem_cache.cpp
         text/dict/stopwords_loader.cpp
         token_attributes.cpp
+        tokenizer_config.cpp
         tokenizer_pool.cpp
         union_tokenizer.cpp
         wildcard_tokenizer.cpp

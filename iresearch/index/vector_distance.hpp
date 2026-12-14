@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 
 #include "iresearch/index/column_info.hpp"
 

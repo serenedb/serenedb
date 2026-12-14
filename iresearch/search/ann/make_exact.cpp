@@ -20,8 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <vector>
 

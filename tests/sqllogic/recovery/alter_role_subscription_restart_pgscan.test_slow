@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS arsr_pg (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = ''arsr_sub''');
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'DROP PUBLICATION IF EXISTS arsr_pub');
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'DROP TABLE IF EXISTS arsr_rows');
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'CREATE TABLE arsr_rows (id integer PRIMARY KEY)');
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'CREATE PUBLICATION arsr_pub FOR TABLE arsr_rows');
+
+
+statement ok
+CREATE ROLE arsr_root SUPERUSER;
+
+
+statement ok
+CREATE TABLE arsr_rows (id INTEGER PRIMARY KEY);
+
+
+statement ok
+SET ROLE arsr_root;
+
+
+statement ok
+CREATE SUBSCRIPTION arsr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION arsr_pub WITH (copy_data = false);
+
+
+statement ok
+RESET ROLE;
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('arsr_pg', 'SELECT 1 FROM pg_replication_slots WHERE slot_name = ''arsr_sub'' AND active');
+----
+n
+1
+
+
+statement ok
+ALTER ROLE arsr_root NOSUPERUSER;
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('arsr_pg', 'SELECT 1 FROM pg_replication_slots WHERE slot_name = ''arsr_sub'' AND NOT active');
+----
+n
+1
+
+
+statement ok
+ALTER ROLE arsr_root SUPERUSER;
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('arsr_pg', 'SELECT 1 FROM pg_replication_slots WHERE slot_name = ''arsr_sub'' AND active');
+----
+n
+1
+
+
+statement ok
+DROP SUBSCRIPTION arsr_sub;
+
+
+statement ok
+DROP ROLE arsr_root;
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'DROP PUBLICATION IF EXISTS arsr_pub');
+
+
+statement ok
+CALL postgres_execute('arsr_pg', 'DROP TABLE IF EXISTS arsr_rows');

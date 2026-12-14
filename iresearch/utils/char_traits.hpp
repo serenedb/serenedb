@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/char_traits_u8.hpp>
+#include <iresearch/common/char_traits_u8.hpp>
 #include <string>
 #include <type_traits>
 

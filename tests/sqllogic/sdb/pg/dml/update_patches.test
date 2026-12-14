@@ -7,116 +7,46 @@ INSERT INTO up SELECT i, i % 10, 's' || i, i, i * 0.5, [i] FROM range(5000) t(i)
 
 
 query
-EXPLAIN UPDATE up SET a = a + 100 WHERE id % 7 = 0;
+EXPLAIN (FORMAT compact) UPDATE up SET a = a + 100 WHERE id % 7 = 0;
 ----
 QUERY PLAN
-╭─ UPDATE ────────────────────╮
-│ Table: up                   │
-│ Row Ids: ASSUME_UNIQUE      │
-│ Patched Columns: a          │
-╰──────────────┬──────────────╯
-╭─ PROJECTION ─┴──────────────╮
-│ Projections: a + 100, rowid │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: up                   │
-│ Projections: a, rowid       │
-│ Column Filter: (id % 7) = 0 │
-│ ~1 row                      │
-╰─────────────────────────────╯
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=1) Projections: (a + 100), rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: a, rowid; Column Filter: ((id % 7) = 0)
 
 
 query
-EXPLAIN UPDATE up SET id = id + 100000 WHERE id = 1;
+EXPLAIN (FORMAT compact) UPDATE up SET id = id + 100000 WHERE id = 1;
 ----
 QUERY PLAN
-╭─ UPDATE ──────────────────╮
-│ Table: up                 │
-│ Row Ids: ASSUME_UNIQUE    │
-╰─────────────┬─────────────╯
-╭─ PROJECTION ┴─────────────╮
-│ Projections: id + 100000, │
-│              #1, #2, #3,  │
-│              #4, #5,      │
-│              rowid        │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: up                 │
-│ Index Filter:             │
-│ ╭─ Term ─────────────╮    │
-│ │ Field: id(numeric) │    │
-│ │ Value: 1           │    │
-│ ╰────────────────────╯    │
-│ Projections: id, a, s, n, │
-│              d, tags,     │
-│              rowid        │
-│ ~1 row                    │
-╰───────────────────────────╯
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=1) Projections: (id + 100000), #1, #2, #3, #4, #5, rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: id, a, s, n, d, tags, rowid
+      Index Filter:
+        Term {Field: id(numeric); Value: 1}
 
 
 query
-EXPLAIN UPDATE up SET tags = [0] WHERE id = 1;
+EXPLAIN (FORMAT compact) UPDATE up SET tags = [0] WHERE id = 1;
 ----
 QUERY PLAN
-╭─ UPDATE ───────────────╮
-│ Table: up              │
-│ Row Ids: ASSUME_UNIQUE │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: [0], #0,  │
-│              #1, #2,   │
-│              #3, #4,   │
-│              rowid     │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: up              │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: id(numeric) │ │
-│ │ Value: 1           │ │
-│ ╰────────────────────╯ │
-│ Projections: id, a, s, │
-│              n, d,     │
-│              rowid     │
-│ ~1 row                 │
-╰────────────────────────╯
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=1) Projections: [0], #0, #1, #2, #3, #4, rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: id, a, s, n, d, rowid
+      Index Filter:
+        Term {Field: id(numeric); Value: 1}
 
 
 query
-EXPLAIN UPDATE up SET a = 1 WHERE id = 1 RETURNING a;
+EXPLAIN (FORMAT compact) UPDATE up SET a = 1 WHERE id = 1 RETURNING a;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────╮
-│ Projections: a         │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ UPDATE ───┴───────────╮
-│ Table: up              │
-│ Row Ids: ASSUME_UNIQUE │
-│ Patched Columns: a     │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: 1, #0,    │
-│              #1, #2,   │
-│              #3, #4,   │
-│              rowid     │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: up              │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: id(numeric) │ │
-│ │ Value: 1           │ │
-│ ╰────────────────────╯ │
-│ Projections: id, s, n, │
-│              d, tags,  │
-│              rowid     │
-│ ~1 row                 │
-╰────────────────────────╯
+PROJECTION (est=1) Projections: a
+  UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+    PROJECTION (est=1) Projections: 1, #0, #1, #2, #3, #4, rowid
+      IRESEARCH_SCAN (est=1) Table: up; Projections: id, s, n, d, tags, rowid
+        Index Filter:
+          Term {Field: id(numeric); Value: 1}
 
 
 statement count 715
@@ -356,57 +286,25 @@ CREATE INDEX up_idx ON up USING inverted (s up_dict);
 
 
 query
-EXPLAIN UPDATE up SET s = 'x' WHERE id = 1;
+EXPLAIN (FORMAT compact) UPDATE up SET s = 'x' WHERE id = 1;
 ----
 QUERY PLAN
-╭─ UPDATE ───────────────╮
-│ Table: up              │
-│ Row Ids: ASSUME_UNIQUE │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: 'x', #0,  │
-│              #1, #2,   │
-│              #3, #4,   │
-│              rowid     │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: up              │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: id(numeric) │ │
-│ │ Value: 1           │ │
-│ ╰────────────────────╯ │
-│ Projections: id, a, n, │
-│              d, tags,  │
-│              rowid     │
-│ ~1 row                 │
-╰────────────────────────╯
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=1) Projections: 'x', #0, #1, #2, #3, #4, rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: id, a, n, d, tags, rowid
+      Index Filter:
+        Term {Field: id(numeric); Value: 1}
 
 
 query
-EXPLAIN UPDATE up SET a = 1 WHERE id = 1;
+EXPLAIN (FORMAT compact) UPDATE up SET a = 1 WHERE id = 1;
 ----
 QUERY PLAN
-╭─ UPDATE ───────────────╮
-│ Table: up              │
-│ Row Ids: ASSUME_UNIQUE │
-│ Patched Columns: a     │
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: 1, rowid  │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: up              │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: id(numeric) │ │
-│ │ Value: 1           │ │
-│ ╰────────────────────╯ │
-│ Projections: rowid     │
-│ ~1 row                 │
-╰────────────────────────╯
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=1) Projections: 1, rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: rowid
+      Index Filter:
+        Term {Field: id(numeric); Value: 1}
 
 
 query

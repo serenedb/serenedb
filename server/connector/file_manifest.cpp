@@ -22,21 +22,21 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
-#include "core/deletes/iceberg_deletion_vector.hpp"
-#include "core/deletes/iceberg_positional_delete.hpp"
-#include "core/metadata/iceberg_table_metadata.hpp"
-#include "core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "planning/iceberg_multi_file_list.hpp"
-#include "planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
+#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
 
 namespace sdb::search {
 

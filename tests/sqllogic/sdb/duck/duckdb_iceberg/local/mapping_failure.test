@@ -1,0 +1,53 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select DISTINCT ON (column_name) column_name, column_type from iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1') order by column_name
+----
+element	VARCHAR
+id	BIGINT
+metadata	STRUCT(uid VARCHAR, profiles VARCHAR[])
+profiles	VARCHAR[]
+uid	VARCHAR
+
+query
+select metadata.uid from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1') order by id
+----
+row-1
+row-2
+row-3
+row-4
+
+statement error
+select metadata.profiles from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1')
+----
+<slt:ignore>Failed to map file-column of type 'STRUCT(list STRUCT(element VARCHAR))' to result-column of type 'VARCHAR[]'<slt:ignore>
+
+
+statement error
+SELECT metadata FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1')
+----
+<slt:ignore>Failed to map file-column of type 'STRUCT(list STRUCT(element VARCHAR))' to result-column of type 'VARCHAR[]'<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1')
+----
+<slt:ignore>Failed to map file-column of type 'STRUCT(list STRUCT(element VARCHAR))' to result-column of type 'VARCHAR[]'<slt:ignore>
+
+
+statement error
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1') WHERE metadata.profiles IS NOT NULL
+----
+<slt:ignore>Failed to map file-column of type 'STRUCT(list STRUCT(element VARCHAR))' to result-column of type 'VARCHAR[]'<slt:ignore>
+
+
+query
+SELECT id, metadata.uid FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', version='1') WHERE id >= 3 ORDER BY id
+----
+3	row-3
+4	row-4

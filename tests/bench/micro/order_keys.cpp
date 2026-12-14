@@ -22,12 +22,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/sorting/sort_key.hpp>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/create_sort_key.hpp>
+#include <iresearch/common/sorting/sort_key.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <random>
 #include <string>
 #include <vector>
@@ -65,7 +65,7 @@ void Build(Dataset& data, const duckdb::vector<duckdb::LogicalType>& types,
     const size_t count = std::min<size_t>(STANDARD_VECTOR_SIZE, kRows - row);
     chunk.Reset();
     fill(rng, chunk, count);
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     duckdb::CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, keys);
     const auto* blobs = duckdb::FlatVector::GetData<duckdb::string_t>(keys);
     for (size_t i = 0; i < count; i++) {

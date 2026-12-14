@@ -1,0 +1,89 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage of string columns with compression and many null values
+
+foreach compression fsst dictionary dict_fsst
+
+# single NULL value
+statement ok
+CREATE or replace TABLE nulls(i VARCHAR)
+
+statement ok
+INSERT INTO nulls VALUES (NULL)
+
+query
+SELECT * FROM nulls
+----
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM nulls
+----
+NULL
+
+# many null values
+statement ok
+CREATE or replace TABLE nulls(i VARCHAR)
+
+statement ok
+INSERT INTO nulls SELECT NULL FROM range(70000)
+
+query
+SELECT COUNT(*), COUNT(i::INT), SUM(i::INT) FROM nulls
+----
+70000	0	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(i::INT), SUM(i::INT) FROM nulls
+----
+70000	0	NULL
+
+# mix with non-null values
+statement ok
+CREATE OR REPLACE TABLE nulls AS FROM nulls UNION ALL VALUES (1), (1), (1), (2), (2), (2)
+
+query
+SELECT COUNT(*), COUNT(i::INT), SUM(i::INT) FROM nulls
+----
+70006	6	9
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(i::INT), SUM(i::INT) FROM nulls
+----
+70006	6	9
+
+statement ok
+CHECKPOINT
+
+# compression
+endloop

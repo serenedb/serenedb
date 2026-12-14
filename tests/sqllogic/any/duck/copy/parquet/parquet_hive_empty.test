@@ -1,0 +1,36 @@
+show-column-names false
+
+control substitution on
+
+# description: Test empty partitioning values
+
+query
+select * 
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/empty_string/*/*.parquet')
+ORDER BY ALL
+----
+a	a
+b	(empty)
+c	NULL
+
+# filter on hive partitioning with literal 'NULL' values
+query
+select *
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/empty_string/*/*.parquet')
+WHERE key='NULL'
+----
+c	NULL
+
+query
+select *
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/empty_string/*/*.parquet')
+WHERE key='a'
+----
+a	a
+
+query
+select *
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/empty_string/*/*.parquet')
+WHERE key=''
+----
+b	(empty)

@@ -1,0 +1,37 @@
+show-column-names false
+
+control substitution on
+
+#------------------------------------------------------------------------------
+# Test reading geoarrow encoded geometries
+#------------------------------------------------------------------------------
+
+query
+SELECT point FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+(-122.3321,47.6062)
+
+query
+SELECT linestring FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+{"(-122.3321,47.6062)","(-122.3493,47.6205)","(-122.354,47.622)"}
+
+query
+SELECT polygon FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+{{"(-122.3321,47.6062)","(-122.335,47.608)","(-122.32,47.604)","(-122.3321,47.6062)"}}
+
+query
+SELECT multipoint FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+{"(-122.3321,47.6062)","(-122.3493,47.6205)","(-122.335,47.608)"}
+
+query
+SELECT multilinestring FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+{{"(-122.3321,47.6062)","(-122.3493,47.6205)","(-122.354,47.622)"},{"(-122.354,47.622)","(-122.3194,47.6179)","(-122.3366,47.6276)"}}
+
+query
+SELECT multipolygon FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet'
+----
+{{{"(-122.3321,47.6062)","(-122.335,47.608)","(-122.32,47.604)","(-122.3321,47.6062)"}},{{"(-122.354,47.622)","(-122.3194,47.6179)","(-122.3366,47.6276)","(-122.354,47.622)"}}}

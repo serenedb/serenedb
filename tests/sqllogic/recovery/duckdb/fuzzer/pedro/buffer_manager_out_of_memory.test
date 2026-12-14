@@ -1,0 +1,25 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #5984 (32): Buffer manager out-of-memory issue
+
+statement ok
+PRAGMA MEMORY_LIMIT='10MB';
+
+statement ok
+SET threads=8;
+
+statement ok
+SELECT ((SELECT 1::VARCHAR) EXCEPT (SELECT (from_hex('F18596BA')::BLOB)::VARCHAR GROUP BY 1 ORDER BY 1));
+
+statement ok
+PRAGMA MEMORY_LIMIT='8MB';
+
+statement error STAR
+SELECT t0.*, min(1 ORDER BY *) FROM (VALUES ('1')) t0(c0) GROUP BY ALL;
+
+statement ok
+SELECT t0.*, min(1 ORDER BY COLUMNS(*)) FROM (VALUES ('1')) t0(c0) GROUP BY ALL;
+
+statement ok
+SELECT t0.*, min(1 ORDER BY ALL) FROM (VALUES ('1')) t0(c0) GROUP BY ALL;

@@ -1,0 +1,209 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Test pushdown of filters through window operators that are partitioned by.
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+create table t1 as from VALUES 
+	('A', 1), 
+	('B', 3),
+	('C', 12), 
+	('A', 5), 
+	('B', 8), 
+	('C', 9), 
+	('A', 10), 
+	('B', 20), 
+	('C', 3) 
+	t(a, b);
+
+statement ok
+pragma explain_output=OPTIMIZED_ONLY
+
+statement ok
+create view window_with_filter as select a,  b, LEAD(b) OVER (partition by a) as lead from t1 where a != 'C';
+
+statement ok
+create view window_no_filter as select a,  b, LEAD(b) OVER (partition by a) as lead from t1;
+
+statement ok
+create table partition_and_rank_me as from values 
+	('A', 10, 'A', 'id'), 
+	('A', 20, 'A', 'id'),
+	('A', 30, 'B', 'id'),
+	('D', 40, 'B', 'id'),
+	('D', 50, 'C', 'id'),
+	('D', 60, 'C', 'id') 
+t(a, b, c, d);
+
+# can't push down the filter c!='B', since the values of the rank() window function
+# are affected by the existence of the rows where c='B'
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select * from (select a, sum(b) OVER (PARTITION BY c), rank() OVER (PARTITION BY d ORDER BY b), c from partition_and_rank_me) where c != 'B' order by all;
+----
+logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+
+query
+explain select * from window_no_filter where a != 'C' order by a;
+----
+logical_opt	<REGEX>:.*WINDOW.*Column Filter.*
+
+statement ok
+create table t2 as select range a, range%50 b, range%25 c from range(500);
+
+# second window expression is not paritioned on b, so filter expression cannot be 
+# pushed down
+query
+explain select * from (select a, b, c, sum(a) OVER (PARTITION BY b, c), sum(b) OVER (PARTITION BY a, c) from t2) where b > 25;
+----
+logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+
+query
+explain select * from (select a, b, c, sum(a) OVER (PARTITION BY b, c), sum(b) OVER (PARTITION BY a, c) from t2) where c = 20;
+----
+logical_opt	<REGEX>:.*WINDOW.*c = 20.*
+
+#
+# Push down auxillary monotonic filters
+#
+statement ok
+CREATE TABLE lineitem (l_extendedprice DOUBLE, l_commitdate DATE, l_shipdate DATE, l_linenumber INTEGER);
+
+statement ok
+CREATE VIEW avg_price AS (
+	SELECT 
+		*, 
+		AVG(l_extendedprice) OVER (
+			PARTITION BY YEAR(l_commitdate) 
+			ORDER BY l_shipdate
+		) AS yearly_avg
+	FROM lineitem
+);
+
+# Non-strictly monotonic functions always require non-strict inequalities 
+query
+explain
+FROM avg_price
+WHERE l_commitdate < '1997-02-15'::DATE;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* <= 1997.*
+
+query
+explain
+FROM avg_price
+WHERE l_commitdate <= '1997-02-15'::DATE;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* <= 1997.*
+
+query
+explain
+FROM avg_price
+WHERE l_commitdate > '1997-02-15'::DATE;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* >= 1997.*
+
+query
+explain
+FROM avg_price
+WHERE l_commitdate >= '1997-02-15'::DATE;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* >= 1997.*
+
+# Strictly monotonic functions can be used directly, even for (in)equalities
+statement ok
+CREATE OR REPLACE VIEW avg_price AS (
+	SELECT 
+		*, 
+		AVG(l_extendedprice) OVER (
+			PARTITION BY MAKE_DATE(l_linenumber) 
+			ORDER BY l_shipdate
+		) AS yearly_avg
+	FROM lineitem
+);
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber = 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* = '1970-01-21'::DATE.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber <> 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* != '1970-01-21'::DATE.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber IS NOT DISTINCT FROM 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* IS NOT DISTINCT FROM make_date.20.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber IS DISTINCT FROM 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* IS DISTINCT FROM make_date.20.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber < 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* < '1970-01-21'::DATE.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber <= 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* <= '1970-01-21'::DATE.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber > 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* > '1970-01-21'::DATE.*
+
+query
+explain
+FROM avg_price
+WHERE l_linenumber >= 20;
+----
+logical_opt	<REGEX>:.*SEQ_SCAN.*Column Filter:.* >= '1970-01-21'::DATE.*
+
+# Don't use non-comparisons.
+statement ok
+create or replace table test as 
+	from values 
+		(1, 'Hello'), 
+		(2, 'hello'), 
+		(3, 'H'), 
+		(4, 'i'), 
+		(5, 'I') 
+	t(id, var);
+
+statement ok
+create view avg_id as (
+	select 
+		*, 
+		avg(id) over (partition by lower(var) order by id) as col2 
+	from test 
+);
+
+query
+explain
+from avg_id where var like '%hel%';
+----
+logical_opt	<!REGEX>:.*SEQ_SCAN.*Column Filter:.*

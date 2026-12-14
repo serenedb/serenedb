@@ -1,0 +1,96 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that a throw on a server ROLLBACK or COMMIT does not leak a pool connection
+
+# see: https://github.com/duckdb/duckdb-postgres/issues/545
+
+# ROLLBACK throws
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# a connection is opened on ATTACH and kept in the pool
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+# kill Postgres backend of our connection, ROLLBACK is attempted and fails
+statement error terminating connection due to administrator command
+CALL postgres_execute('s', 'SELECT pg_terminate_backend(pg_backend_pid())')
+
+# connection must have been discarded, as it cannot pass the health check on returning it to the pool
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+s	0
+
+statement ok
+DETACH s
+
+# COMMIT throws
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+SET VARIABLE s1_pid = (SELECT pid FROM postgres_query('s', 'SELECT pg_backend_pid() AS pid'))
+
+statement ok
+USE s
+
+statement ok
+BEGIN TRANSACTION
+
+query
+FROM postgres_query('s', 'SELECT 42')
+----
+42
+
+statement ok
+SET pg_use_text_protocol=TRUE
+
+statement ok
+CALL postgres_query('s1', 'SELECT pg_terminate_backend($1)', params=row(getvariable(s1_pid)))
+
+statement ok
+RESET pg_use_text_protocol
+
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+statement error closed
+COMMIT
+
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+s	0
+
+statement ok
+DETACH s1
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s

@@ -1,0 +1,104 @@
+show-column-names false
+
+# description: Test casting to decimal, if it does not fit it should throw
+
+statement error
+select cast('9.99' as decimal(1,0));
+----
+<slt:ignore>Could not convert string "9.99" to DECIMAL(1,0)<slt:ignore>
+
+
+statement error Could not cast value
+select cast(9.99::float as decimal(1,0));
+
+statement error Could not cast value
+select cast(9.99::double as decimal(1,0));
+
+statement error
+select cast(9.99 as decimal(1,0));
+----
+<slt:ignore>Casting value "9.99" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+query
+select cast(9.49 as decimal(1,0));
+----
+9
+
+statement error
+select cast(9.5 as decimal(1,0));
+----
+<slt:ignore>Casting value "9.5" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+statement error
+select cast(-9.99 as decimal(1,0));
+----
+<slt:ignore>Casting value "-9.99" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+statement error
+select cast(-9.5 as decimal(1,0));
+----
+<slt:ignore>Casting value "-9.5" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+query
+select cast(-9.01 as decimal(1,0));
+----
+-9
+
+# Test lots of decimal cases
+statement error
+select cast(-9.999999999 as decimal(1,0));
+----
+<slt:ignore>Casting value "-9.999999999" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+# Test hugeint values
+statement error
+select cast(9.9999999999999999999999999999999 as decimal(1,0));
+----
+<slt:ignore>Casting value "9.9999999999999999999999999999999" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+statement error
+select cast(-9.9999999999999999999999999999999 as decimal(1,0));
+----
+<slt:ignore>Casting value "-9.9999999999999999999999999999999" to type DECIMAL(1,0) failed: value is out of range!<slt:ignore>
+
+
+statement error
+select cast(' NaN ' as decimal(10,2));
+----
+<slt:ignore>Could not convert string " NaN " to DECIMAL(10,2)<slt:ignore>
+
+
+statement error
+select cast('-Infinity' as decimal(10,2));
+----
+<slt:ignore>Could not convert string "-Infinity" to DECIMAL(10,2)<slt:ignore>
+
+
+statement error
+select cast('abc' as decimal(10,2));
+----
+<slt:ignore>Could not convert string "abc" to DECIMAL(10,2)<slt:ignore>
+
+
+statement error
+select cast('1e40' as decimal(10,2));
+----
+<slt:ignore>Could not convert string "1e40" to DECIMAL(10,2)<slt:ignore>
+
+
+statement error Could not cast value
+select cast('nan'::double as decimal(10,2));
+
+statement error Could not cast value
+select cast('-inf'::double as decimal(10,2));
+
+query
+select try_cast('NaN' as decimal(10,2));
+----
+NULL

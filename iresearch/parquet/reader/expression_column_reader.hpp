@@ -1,0 +1,88 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// reader/expression_column_reader.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include <stdint.h>
+
+#include "iresearch/parquet/column_reader.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/common/vector.hpp"
+#include "iresearch/planner/expression.hpp"
+#include "iresearch/parquet/parquet_column_schema.hpp"
+
+namespace duckdb_parquet {
+struct ColumnChunk;
+} // namespace duckdb_parquet
+
+namespace duckdb {
+class ClientContext;
+class ThriftFileTransport;
+class Vector;
+
+//! A column reader that executes an expression over a child reader
+class ExpressionColumnReader : public ColumnReader {
+public:
+	static constexpr const PhysicalType TYPE = PhysicalType::INVALID;
+
+public:
+	ExpressionColumnReader(ClientContext &context_p, vector<unique_ptr<ColumnReader>> child_readers,
+	                       unique_ptr<Expression> expr, const ParquetColumnSchema &schema);
+	ExpressionColumnReader(ClientContext &context_p, vector<unique_ptr<ColumnReader>> child_readers,
+	                       unique_ptr<Expression> expr, unique_ptr<ParquetColumnSchema> owned_schema);
+
+	//! Reader(s) to produce the input(s) for the expression
+	vector<unique_ptr<ColumnReader>> child_readers;
+	DataChunk intermediate_chunk;
+	unique_ptr<Expression> expr;
+	ExpressionExecutor executor;
+
+	// If this reader was created on top of a child reader, after-the-fact, the schema needs to live somewhere
+	unique_ptr<ParquetColumnSchema> owned_schema;
+
+public:
+	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
+	                    ThriftFileTransport &transport_p) override;
+
+	idx_t Read(ColumnReaderInput &input, Vector &result) override;
+	unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) override;
+
+	void Select(ColumnReaderInput &input, Vector &result, const SelectionVector &sel,
+	            idx_t approved_tuple_count) override;
+
+	void Skip(idx_t num_values) override;
+	idx_t GroupRowsAvailable() override;
+
+	uint64_t TotalCompressedSize() override {
+		idx_t total_compressed_size = 0;
+		for (auto &child_reader : child_readers) {
+			total_compressed_size += child_reader->TotalCompressedSize();
+		}
+		return total_compressed_size;
+	}
+
+	idx_t FileOffset() const override {
+		return child_readers[0]->FileOffset();
+	}
+
+	void RegisterPrefetch(ThriftFileTransport &transport, bool allow_merge) override {
+		for (auto &child_reader : child_readers) {
+			child_reader->RegisterPrefetch(transport, allow_merge);
+		}
+	}
+
+private:
+	ClientContext &context;
+	void InitializeChunk();
+};
+
+} // namespace duckdb

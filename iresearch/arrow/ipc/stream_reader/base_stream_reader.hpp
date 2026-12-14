@@ -1,0 +1,128 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB - arrow
+//
+// ipc/stream_reader/base_stream_reader.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/allocator.hpp"
+#include "iresearch/common/arrow/arrow_wrapper.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/serializer/buffered_file_reader.hpp"
+#include "iresearch/formats/arrow_ipc.hpp"
+#include "iresearch/arrow/ipc/codecs.hpp"
+
+#include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
+
+namespace duckdb {
+namespace ext_arrow {
+
+struct ArrowIpcMessagePrefix {
+	uint32_t continuation_token;
+	int32_t metadata_size;
+};
+
+//! Bytes some other object keeps alive
+struct IpcBytes {
+	IpcBytes() = default;
+	template <class SIZE>
+	IpcBytes(const_data_ptr_t data, SIZE size) : data(data), size(NumericCast<idx_t>(size)) {
+	}
+	const_data_ptr_t data = nullptr;
+	idx_t size = 0;
+};
+
+//! Base IPC Reader
+class IPCStreamReader {
+public:
+	virtual ~IPCStreamReader() = default;
+	explicit IPCStreamReader(Allocator &allocator) : allocator(allocator) {
+	}
+	//! Gets the output schema, which is the file schema with projection pushdown being considered
+	const ArrowSchema *GetOutputSchema();
+	//! Gets the next batch
+	bool GetNextBatch(ArrowArray *out);
+	//! Checks the values that address other data of a batch this reader made, or of a slice of it
+	void ValidateBatch(const ArrowArray &batch) const {
+		decoder->Validate(batch, projected_columns);
+	}
+	void SetValidation(ArrowIpcValidation level) {
+		validation = level;
+		if (decoder) {
+			decoder->SetValidation(level);
+		}
+	}
+	//! The body of the current message and what keeps it alive
+	virtual ArrowIpcBody GetBody() {
+		throw InternalException("IPCStreamReader::GetBody not implemented");
+	}
+
+	//! Sets the projection pushdown for this reader, by top level column index
+	void SetColumnProjection(const vector<idx_t> &column_indexes);
+	//! Gets the base schema with no projection pushdown
+	const ArrowSchema *GetBaseSchema();
+
+	ArrowIpcMessageType ReadNextMessage(vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok = true);
+	virtual ArrowIpcMessageType ReadNextMessage() {
+		throw InternalException("IPCStreamReader::ReadNextMessage not implemented");
+	}
+
+protected:
+	virtual data_ptr_t ReadData(data_ptr_t ptr, idx_t size) {
+		throw InternalException("IPCStreamReader::ReadData not implemented");
+	}
+	//! Decode Message is composed of 3 steps
+	ArrowIpcMessageType DecodeMessage();
+	//! 1. We decode the message prefix, and return the size of the header, the prefix included
+	idx_t DecodeMetadata();
+	//! Decodes a complete header, its prefix included, returning true for end of stream
+	bool DecodeHeaderBuffer(const_data_ptr_t header, idx_t size);
+	//! Decodes the schema message the reader holds and prepares it for batches
+	void DecodeSchema();
+	//! Prepares the reader for batches of a schema, which a schema message or a file's footer carries
+	void SetSchema(ArrowIpcSchema schema);
+	//! 2. We decode the message head, if message is finished we return true
+	virtual bool DecodeHeader(idx_t message_header_size) {
+		throw InternalException("IPCStreamReader::DecodeHead not implemented");
+	}
+	//! 3. We decode the message body
+	virtual void DecodeBody() {
+		throw InternalException("IPCStreamReader::DecodeBody not implemented");
+	}
+
+	bool HasProjection() const;
+	//! Whether the decoder byte swaps buffers, which rewrites them outside the body
+	bool NeedsEndianSwap() const;
+
+	static const char *MessageTypeString(ArrowIpcMessageType message_type);
+
+	ArrowIpcValidation validation = ArrowIpcValidation::FULL;
+	unique_ptr<ArrowIpcDecoder> decoder;
+	//! The header of the current message, which points into the bytes the reader keeps for it
+	ArrowIpcMessage message;
+	//! The size of the current message's header, its prefix included
+	idx_t header_size_bytes = 0;
+	vector<idx_t> projected_columns;
+	ArrowSchemaWrapper projected_schema;
+	//! Schema without projection applied to it
+	ArrowSchemaWrapper base_schema;
+	bool big_endian = false;
+
+	//! Information on current buffer
+	const_data_ptr_t cur_ptr {};
+	int64_t cur_size {};
+
+	//! Allocator used to allocate buffers with decoded arrow information
+	Allocator &allocator;
+
+	bool finished {false};
+
+	ArrowIpcMessagePrefix message_prefix {};
+	static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
+};
+
+} // namespace ext_arrow
+} // namespace duckdb

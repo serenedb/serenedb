@@ -32,6 +32,7 @@ extern SystemTable gPgReplicationOrigin;
 extern SystemTable gPgRewrite;
 extern SystemTable gPgSequence;
 extern SystemTable gPgShdepend;
+extern SystemTable gPgShdescription;
 extern SystemTable gPgSubscription;
 extern SystemTable gPgSubscriptionRel;
 extern SystemTable gPgTablespace;
@@ -45,6 +46,7 @@ extern SystemTable gSdbMetrics;
 extern SystemTable gSdbProgress;
 extern SystemTable gPgConfig;
 extern SystemTable gPgHbaFileRules;
+extern SystemTable gPgIdentFileMappings;
 extern SystemTable gPgPreparedStatement;
 extern SystemTable gPgShowAllSettings;
 // clang-format on

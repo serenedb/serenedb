@@ -21,6 +21,7 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
 #include <bit>
 #include <climits>
 #include <iresearch/types.hpp>
@@ -202,6 +203,34 @@ TEST(bit_utils_test, materialize_word_lists_set_bits_then_pads) {
     for (size_t i = count; i != buf.size(); ++i) {
       const bool padded = word != 0 && i < count + kPad;
       ASSERT_EQ(padded ? kOffset : kCanary, buf[i]) << word << ' ' << i;
+    }
+  }
+}
+
+TEST(bit_utils_test, compress_store_keeps_masked_lanes_in_order) {
+  const irs::simd::U32x8 narrow{11, 12, 13, 14, 15, 16, 17, 18};
+  for (uint32_t mask = 0; mask != 256; ++mask) {
+    std::array<uint32_t, 8> out{};
+    ASSERT_EQ(std::popcount(mask),
+              irs::CompressStore(out.data(), narrow, mask));
+    size_t kept = 0;
+    for (uint32_t lane = 0; lane != 8; ++lane) {
+      if (irs::CheckBit(mask, lane)) {
+        ASSERT_EQ(narrow[lane], out[kept++]) << mask;
+      }
+    }
+  }
+  const irs::simd::Vec<uint64_t, 4> wide{
+    0x1111111122222222ULL, 0x3333333344444444ULL, 0x5555555566666666ULL,
+    0x7777777788888888ULL};
+  for (uint32_t mask = 0; mask != 16; ++mask) {
+    std::array<uint64_t, 4> out{};
+    ASSERT_EQ(std::popcount(mask), irs::CompressStore(out.data(), wide, mask));
+    size_t kept = 0;
+    for (uint32_t lane = 0; lane != 4; ++lane) {
+      if (irs::CheckBit(mask, lane)) {
+        ASSERT_EQ(wide[lane], out[kept++]) << mask;
+      }
     }
   }
 }

@@ -23,10 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <bitset>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -309,12 +309,16 @@ std::vector<irs::field_id> ConflictArbiters(
   const catalog::SearchTableEntry& table,
   std::span<const connector::ColumnId> target,
   duckdb::CatalogTransaction transaction) {
+  const auto within = [](std::span<const connector::ColumnId> columns,
+                         std::span<const connector::ColumnId> of) {
+    return absl::c_all_of(columns, [&](connector::ColumnId column) {
+      return absl::c_linear_search(of, column);
+    });
+  };
   const auto arbitrates = [&](const catalog::ConstraintKey& key) {
     return target.empty() ||
-           (key.expressions.empty() && key.columns.size() == target.size() &&
-            absl::c_all_of(key.columns, [&](connector::ColumnId column) {
-              return absl::c_linear_search(target, column);
-            }));
+           (key.expressions.empty() && within(key.columns, target) &&
+            within(target, key.columns));
   };
   std::vector<irs::field_id> arbiters;
   const auto& specs = table.KeySpecs();
@@ -356,7 +360,7 @@ void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
 
 void KeyProbe::AddLive(const LiveSegments& live,
                        absl::FunctionRef<bool(uint64_t id)> skip) {
-  live.State()->OpenIndex();
+  live.State()->Open();
   for (const auto& live_segment : live.Segments()) {
     if (skip(live_segment.segment->Id())) {
       continue;

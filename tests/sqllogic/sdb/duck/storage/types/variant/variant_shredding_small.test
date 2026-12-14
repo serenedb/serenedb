@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+statement ok
+create table tbl (id INT PRIMARY KEY, col VARIANT)
+
+statement ok
+insert into tbl select i id, {'i': i, 'j': i * 100} FROm range(5) t(i);
+
+statement ok
+CHECKPOINT
+
+query rowsort
+SELECT col FROM tbl
+----
+(0,0)
+(1,100)
+(2,200)
+(3,300)
+(4,400)
+
+query rowsort
+SELECT col.j FROM tbl
+----
+0
+100
+200
+300
+400
+
+query rowsort
+SELECT col.j::INT FROM tbl
+----
+0
+100
+200
+300
+400
+
+query
+SELECT col FROM tbl WHERE id=3
+----
+(3,300)
+
+query
+SELECT col FROM tbl WHERE col.i=3
+----
+(3,300)
+
+# Returning a shredded vector materializes each result row through GetValue.
+# Keep a partially shredded nested object, an incompatible value, and NULL in one vector.
+statement ok
+CREATE TABLE get_value_rows (id INTEGER, col VARIANT);
+
+statement ok
+INSERT INTO get_value_rows VALUES
+    (0, {'kind': 'profile', 'id': 1, 'details': {'active': true, 'fallback': 'first'}}::VARIANT),
+    (1, {'kind': 'profile', 'id': 2, 'details': {'active': false, 'extra': [1, 2]}}::VARIANT),
+    (2, NULL),
+    (3, ['not', 'an', 'object']::VARIANT),
+    (4, {'kind': 'profile', 'id': 5, 'details': {'active': true}}::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT col FROM get_value_rows ORDER BY id;
+----
+("(t,first)",1,profile)
+("(f,""{1,2}"")",2,profile)
+NULL
+{not,an,object}
+("(t)",5,profile)

@@ -1,0 +1,61 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+# description: Basic Markdown extension functionality tests
+
+# Before we load the extension, this will fail
+statement error Scalar Function with name md_extract_code_blocks does not exist!
+SELECT md_extract_code_blocks('test');
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Test basic extraction functions
+query
+SELECT len(md_extract_code_blocks(E'```python\nprint("hello")\n```'));
+----
+1
+
+query
+SELECT len(md_extract_links('[Link](http://example.com)'));
+----
+1
+
+query
+SELECT len(md_extract_images('![Alt](image.jpg)'));
+----
+1
+
+query
+SELECT len(md_extract_table_rows(E'| A | B |\n|---|---|\n| 1 | 2 |'));
+----
+4
+
+query
+SELECT len(md_extract_tables_json(E'| A | B |\n|---|---|\n| 1 | 2 |'));
+----
+1
+
+# Test empty inputs
+query
+SELECT len(md_extract_code_blocks(''));
+----
+0
+
+query
+SELECT len(md_extract_links(''));
+----
+0
+
+# Test NULL inputs
+query
+SELECT md_extract_code_blocks(NULL) IS NULL;
+----
+t
+
+query
+SELECT md_extract_links(NULL) IS NULL;
+----
+t

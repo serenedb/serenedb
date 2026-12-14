@@ -24,13 +24,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -48,7 +48,7 @@ duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
     return nullptr;
   }
   return slot.cache->Get<DecodedDictionary>(
-    SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset));
+    SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -195,20 +195,20 @@ duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
   const auto h = Header::Parse(base, segment.size, segment.codec);
   const auto shape = ShapeOf(segment.codec);
   duckdb::InsertionOrderPreservingMap<std::string> info;
-  info["shape"] = std::string{SnakeCaseName(shape)};
-  info["codec"] = std::string{SnakeCaseName(LeafOf(segment.codec))};
+  info["shape"] = SnakeCaseName(shape);
+  info["codec"] = SnakeCaseName(LeafOf(segment.codec));
   info["level"] = absl::StrCat(static_cast<uint32_t>(h.level));
   if (shape == Shape::Dictionary) {
-    info["codes_transform"] = std::string{
+    info["codes_transform"] =
       TransformName(ShapeOf(h.codes),
                     ParseFrames(base + h.off_codes, h.off_symtab - h.off_codes,
-                                h.row_count, h.codes))};
+                                h.row_count, h.codes));
     info["sorted"] = h.sorted != 0 ? "true" : "false";
   }
   info["entries"] = absl::StrCat(h.entry_count);
   info["frames"] = absl::StrCat(h.frame_count);
   if (h.flags != FrameDictionary::None) {
-    info["dictionary"] = std::string{SnakeCaseName(h.flags)};
+    info["dictionary"] = SnakeCaseName(h.flags);
   }
   info["raw_bytes"] = absl::StrCat(h.raw_bytes);
   info["data_bytes"] = absl::StrCat(h.data_size);

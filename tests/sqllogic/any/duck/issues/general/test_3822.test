@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Issue 3822: Array_slice in macro type error
+
+statement ok
+CREATE MACRO pyfloats_to_floats(x) AS (CAST(string_split(x[2:-2], ',') AS FLOAT4[]))
+
+query
+select pyfloats_to_floats('[1.000000, 2.000000, 3.000000]')
+----
+{1,2,3}

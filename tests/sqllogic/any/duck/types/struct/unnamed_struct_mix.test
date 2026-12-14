@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test mix of named and unnamed structs
+
+query
+select [{ t:'abc', len:5 }, ('abc', 2)]
+----
+{"(abc,5)","(abc,2)"}
+
+query
+select [('abc', 2), { t:'abc', len:5 }]
+----
+{"(abc,2)","(abc,5)"}

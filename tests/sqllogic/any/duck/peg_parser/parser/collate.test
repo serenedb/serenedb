@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test create table syntax in peg parser
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$select left(b collate de, 6) from tbl order by all;$TEST_PEG_PARSER$);

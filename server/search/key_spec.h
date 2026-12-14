@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/types.hpp>
 #include <memory>
 #include <string>

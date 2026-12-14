@@ -1,0 +1,74 @@
+show-column-names false
+
+control substitution on
+
+# description: Statistics propagation prunes non-null COUNT arguments from scans
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+statement ok
+CREATE TABLE events(user_id INTEGER NOT NULL, session_id INTEGER, device_type VARCHAR, event_type VARCHAR);
+
+statement ok
+INSERT INTO events VALUES (1, NULL, 'Desktop', 'action'), (2, 2, 'Mobile', 'view');
+
+# the rewrite must not change results, with any of the passes it depends on disabled
+# column_lifetime is the interesting one: the rerun is skipped so the cleared maps are not regenerated
+foreach disabled_opt 'statistics_propagation' 'unused_columns' 'column_lifetime'
+
+statement ok
+SET disabled_optimizers to ${disabled_opt}
+
+query
+SELECT device_type, count(user_id), count(session_id) FROM events GROUP BY device_type ORDER BY device_type;
+----
+Desktop	1	0
+Mobile	1	1
+
+query
+SELECT device_type, count(user_id) FILTER (WHERE user_id = 2) FROM events GROUP BY device_type ORDER BY device_type;
+----
+Desktop	0
+Mobile	1
+
+statement ok
+RESET disabled_optimizers;
+
+endloop
+
+# the counted column is pruned from a join too, where the projection maps live
+statement ok
+CREATE TABLE devices(device_type VARCHAR, vendor VARCHAR);
+
+statement ok
+INSERT INTO devices VALUES ('Desktop', 'Acme'), ('Mobile', 'Globex');
+
+# a materialized CTE referenced twice also goes through the common subplan optimizer
+statement ok
+CREATE TABLE wide_events AS SELECT i AS user_id, 'd' || (i % 4) AS device_type FROM range(20) t(i);
+
+# identical union branches become one common subplan CTE, which the rerun then sees for the first time
+statement ok
+CREATE TABLE cs(a INTEGER, b INTEGER NOT NULL);
+
+statement ok
+INSERT INTO cs SELECT i, i FROM range(3) t(i);
+
+query
+SELECT * FROM (
+    SELECT a, (SELECT count(b) FROM cs) AS c FROM cs
+    UNION ALL
+    SELECT a, (SELECT count(b) FROM cs) AS c FROM cs
+) ORDER BY 1, 2;
+----
+0	3
+0	3
+1	3
+1	3
+2	3
+2	3
+
+# non-nullness can come from a pushed-down filter rather than the column itself
+statement ok
+CREATE TABLE filtered AS SELECT CASE WHEN i % 5 = 0 THEN NULL ELSE i END AS maybe_null, 'g' || (i % 3) AS grp FROM range(30) t(i);

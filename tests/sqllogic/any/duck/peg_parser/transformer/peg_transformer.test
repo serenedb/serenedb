@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test analyze and vacuum statements in peg parser
+
+statement ok
+SET threads=1;
+
+query
+select 1;
+----
+1

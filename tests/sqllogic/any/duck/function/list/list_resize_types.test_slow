@@ -1,0 +1,46 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+control substitution on
+
+# description: test for list_resize() that take a long time
+
+query rowsort
+select list_resize(c, 3) from test_vector_types(NULL::INT[], false) t(c);
+----
+{-2147483648,2147483647,NULL}
+{-2147483648,2147483647,NULL}
+{-2147483648,2147483647,NULL}
+{-2147483648,2147483647,NULL}
+{3,5,NULL}
+{7,NULL,NULL}
+{NULL,NULL,NULL}
+{NULL,NULL,NULL}
+{NULL,NULL,NULL}
+{NULL,NULL,NULL}
+{NULL,NULL,NULL}
+
+query rowsort
+select list_resize(c, 1) from test_vector_types(NULL::INT[], false) t(c);
+----
+{-2147483648}
+{-2147483648}
+{-2147483648}
+{-2147483648}
+{3}
+{7}
+{NULL}
+{NULL}
+{NULL}
+{NULL}
+{NULL}
+
+statement ok
+CREATE TABLE all_types AS SELECT * FROM test_all_types();
+
+foreach colname bool tinyint smallint int bigint hugeint utinyint usmallint uint ubigint uhugeint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map
+
+statement ok
+select list_resize(["${colname}"], 2) FROM all_types;
+
+endloop

@@ -20,20 +20,10 @@
 
 #pragma once
 
-#include <string_view>
-
-#include "server/utils/registry.h"
+#include <iresearch/utils/command.hpp>
 
 namespace sdb::app {
-
-struct Command {
-  static constexpr std::string_view kKind = "command";
-
-  int (*run)(int argc, char* argv[]);
-};
 
 int RunCommand(int argc, char* argv[]);
 
 }  // namespace sdb::app
-
-#define SDB_COMMAND const ::sdb::Registry<::sdb::app::Command>::Register

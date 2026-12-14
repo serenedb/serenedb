@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY vmd_words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm);
+
+statement ok
+COPY (SELECT ('# Alpha' || chr(10) || chr(10) || 'A red fox here.' || chr(10) || chr(10) || '## Part' || chr(10) || chr(10) || 'A blue cat there.' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/vmd_one.md' (FORMAT BLOB);
+
+statement ok
+COPY (SELECT ('# Beta' || chr(10) || chr(10) || 'A grey owl here.' || chr(10) || chr(10) || '## Part' || chr(10) || chr(10) || 'A red fox there.' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/vmd_two.md' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW vmd_docs AS SELECT * FROM read_markdown('${__TEST_DIR__}/vmd_*.md');
+
+statement ok
+CREATE INDEX vmd_docs_idx ON vmd_docs USING inverted (content vmd_words);
+
+query
+SELECT content = (SELECT content FROM vmd_docs WHERE content LIKE '%owl%') AS same FROM vmd_docs_idx WHERE content @@ ts_phrase('owl');
+----
+same
+t
+
+query
+SELECT count(*) FROM vmd_docs_idx WHERE content @@ ts_phrase('fox');
+----
+count
+2
+
+statement ok
+CREATE VIEW vmd_one AS SELECT * FROM read_markdown('${__TEST_DIR__}/vmd_one.md');
+
+statement ok
+CREATE INDEX vmd_one_idx ON vmd_one USING inverted (content vmd_words);
+
+query
+SELECT content = (SELECT content FROM vmd_one) AS same FROM vmd_one_idx WHERE content @@ ts_phrase('cat');
+----
+same
+t
+
+statement ok
+CREATE VIEW vmd_sections AS SELECT * FROM read_markdown_sections('${__TEST_DIR__}/vmd_*.md');
+
+statement ok
+CREATE INDEX vmd_sections_idx ON vmd_sections USING inverted (content vmd_words);
+
+query
+SELECT title, level, start_line FROM vmd_sections_idx WHERE content @@ ts_phrase('fox') ORDER BY title;
+----
+title	level	start_line
+Alpha	1	1
+Part	2	5
+
+query
+SELECT section_path FROM vmd_sections_idx WHERE content @@ ts_phrase('owl');
+----
+section_path
+beta
+
+statement ok
+CREATE VIEW vmd_blocks AS SELECT * FROM read_markdown_blocks('${__TEST_DIR__}/vmd_*.md');
+
+statement ok
+CREATE INDEX vmd_blocks_idx ON vmd_blocks USING inverted (content vmd_words);
+
+query
+SELECT element_type, content, element_order FROM vmd_blocks_idx WHERE content @@ ts_phrase('fox') ORDER BY content;
+----
+element_type	content	element_order
+paragraph	A red fox here.	1
+paragraph	A red fox there.	3

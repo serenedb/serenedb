@@ -72,46 +72,24 @@ ts	svc	body
 2025-09-23 00:00:11+00	svc2	all good in module 3
 
 query
-EXPLAIN SELECT count(*) FROM mt WHERE body @@ ts_phrase('module 2') AND svc = 'svc0';
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mt WHERE body @@ ts_phrase('module 2') AND svc = 'svc0';
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────────────────────╮
-│ Aggregates: count_star()                                             │
-│ ~1 row                                                               │
-╰───────────────────────────────────┬──────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────┴──────────────────────────────────╮
-│ Table: mt                                                            │
-│ Index Filter:                                                        │
-│ ╭─ And ──────────────╮                                               │
-│ ╰──────────┬─────────╯                                               │
-│            ├──────────────────────────────────╮                      │
-│ ╭─ Terms ──┴─────────╮  ╭─ Phrase ────────────┴────────────────────╮ │
-│ │ Field: svc(string) │  │ Field: body(string)                      │ │
-│ │ Values: 'svc0'     │  │ Parts: Term:module(0, 0); Term:2(1, 1);  │ │
-│ ╰────────────────────╯  ╰──────────────────────────────────────────╯ │
-│ Output: row-count only                                               │
-│ ~4 rows                                                              │
-╰──────────────────────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: mt; Output: row-count only
+    Index Filter:
+      And
+        Terms {Field: svc(string); Values: 'svc0'}
+        Phrase {Field: body(string); Parts: "Term:module(0, 0); Term:2(1, 1);"}
 
 query
-EXPLAIN SELECT count(*) FROM mt_expr WHERE split_by_non_alpha(body, case := 'lower') @@ ts_phrase('error');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mt_expr WHERE split_by_non_alpha(body, case := 'lower') @@ ts_phrase('error');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────────────────────╮
-│ Aggregates: count_star()                        │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Table: mt_expr                                  │
-│ Index Filter:                                   │
-│ ╭─ Term ──────────────────────────────────────╮ │
-│ │ Field:                                      │ │
-│ │ split_by_non_alpha(body, "case" := 'lower') │ │
-│ │ Value: error                                │ │
-│ ╰─────────────────────────────────────────────╯ │
-│ Output: row-count only                          │
-│ ~4 rows                                         │
-╰─────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: mt_expr; Output: row-count only
+    Index Filter:
+      Term {Field: "split_by_non_alpha(body, \\"case\\" := 'lower')"; Value: error}
 
 statement ok
 CREATE TABLE mt_pk (id BIGINT PRIMARY KEY, svc TEXT NOT NULL, body TEXT, n INT) WITH (compaction_interval = 0);
@@ -132,22 +110,14 @@ id	svc
 3	svc0
 
 query
-EXPLAIN SELECT id FROM mt_pk WHERE id = 3 AND svc = 'svc0';
+EXPLAIN (FORMAT compact) SELECT id FROM mt_pk WHERE id = 3 AND svc = 'svc0';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Table: mt_pk                                   │
-│ Index Filter:                                  │
-│ ╭─ And ──────────────╮                         │
-│ ╰──────────┬─────────╯                         │
-│            ├───────────────────────╮           │
-│ ╭─ Terms ──┴─────────╮  ╭─ Terms ──┴─────────╮ │
-│ │ Field: id(numeric) │  │ Field: svc(string) │ │
-│ │ Values: 3          │  │ Values: 'svc0'     │ │
-│ ╰────────────────────╯  ╰────────────────────╯ │
-│ Projections: id                                │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: mt_pk; Projections: id
+  Index Filter:
+    And
+      Terms {Field: id(numeric); Values: 3}
+      Terms {Field: svc(string); Values: 'svc0'}
 
 query
 SELECT count(*) AS c FROM mt_pk WHERE svc = 'svc0' AND n > 100;
@@ -156,24 +126,13 @@ c
 4
 
 query
-EXPLAIN SELECT count(*) FROM mt_pk WHERE svc = 'svc0' AND n > 100;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mt_pk WHERE svc = 'svc0' AND n > 100;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: mt_pk             │
-│ Index Filter:            │
-│ ╭─ Term ─────────────╮   │
-│ │ Field: svc(string) │   │
-│ │ Value: svc0        │   │
-│ ╰────────────────────╯   │
-│ Column Filter: n > 100   │
-│ Output: row-count only   │
-│ ~1 row                   │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: mt_pk; Column Filter: (n > 100); Output: row-count only
+    Index Filter:
+      Term {Field: svc(string); Value: svc0}
 
 query
 SELECT count(*) AS c FROM mt_pk WHERE svc <> 'svc0';
@@ -182,25 +141,14 @@ c
 16
 
 query
-EXPLAIN SELECT count(*) FROM mt_pk WHERE svc <> 'svc0';
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mt_pk WHERE svc <> 'svc0';
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: mt_pk             │
-│ Index Filter:            │
-│ ╭─ Not ──────────────╮   │
-│ ╰──────────┬─────────╯   │
-│ ╭─ Terms ──┴─────────╮   │
-│ │ Field: svc(string) │   │
-│ │ Values: 'svc0'     │   │
-│ ╰────────────────────╯   │
-│ Output: row-count only   │
-│ ~4 rows                  │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: mt_pk; Output: row-count only
+    Index Filter:
+      Not
+        Terms {Field: svc(string); Values: 'svc0'}
 
 query
 SELECT count(*) AS c FROM mt_pk WHERE body <> 'error in module 0';
@@ -209,26 +157,15 @@ c
 18
 
 query
-EXPLAIN SELECT count(*) FROM mt_pk WHERE body <> 'error in module 0';
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mt_pk WHERE body <> 'error in module 0';
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────────────────────╮
-│ Aggregates: count_star()                               │
-│ ~1 row                                                 │
-╰────────────────────────────┬───────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴───────────────────────────╮
-│ Table: mt_pk                                           │
-│ Index Filter:                                          │
-│ ╭─ Not ───────────────────────╮                        │
-│ ╰──────────────┬──────────────╯                        │
-│                ├───────────────────────────╮           │
-│ ╭─ Terms ──────┴──────────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(string)         │  │ Field: body(null) │ │
-│ │ Values: 'error in module 0' │  ╰───────────────────╯ │
-│ ╰─────────────────────────────╯                        │
-│ Output: row-count only                                 │
-│ ~4 rows                                                │
-╰────────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: mt_pk; Output: row-count only
+    Index Filter:
+      Not
+        Terms {Field: body(string); Values: 'error in module 0'}
+        Terms {Field: body(null)}
 
 statement ok
 CREATE TABLE mt_tx (id INT, body TEXT);

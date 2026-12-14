@@ -1,0 +1,181 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Merging exact and truncated string statistics preserves correct bounds
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+statement ok
+CREATE TABLE long_strings (v VARCHAR, payload INTEGER);
+
+statement ok
+INSERT INTO long_strings SELECT repeat('b', 12), 1 FROM range(2048);
+
+statement ok
+INSERT INTO long_strings SELECT repeat('b', 13), 1 FROM range(2048);
+
+# Compare against the exact 12-byte value.
+query
+SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 12);
+----
+2048
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 12);
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 12);
+----
+4096
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 12);
+----
+2048
+
+query
+SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 12);
+----
+2048
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 12);
+----
+2048
+
+# Compare against the truncated 13-byte value.
+query
+SELECT sum(payload) FROM long_strings WHERE v > repeat('b', 13);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v < repeat('b', 13);
+----
+2048
+
+query
+SELECT sum(payload) FROM long_strings WHERE v >= repeat('b', 13);
+----
+2048
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <= repeat('b', 13);
+----
+4096
+
+query
+SELECT sum(payload) FROM long_strings WHERE v = repeat('b', 13);
+----
+2048
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <> repeat('b', 13);
+----
+2048
+
+# Compare against a value below the minimum.
+query
+SELECT sum(payload) FROM long_strings WHERE v > repeat('a', 12);
+----
+4096
+
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v < repeat('a', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v < repeat('a', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v >= repeat('a', 12);
+----
+4096
+
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v <= repeat('a', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <= repeat('a', 12);
+----
+NULL
+
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v = repeat('a', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v = repeat('a', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <> repeat('a', 12);
+----
+4096
+
+# Compare against a value above the maximum.
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v > repeat('c', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v > repeat('c', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v < repeat('c', 12);
+----
+4096
+
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v >= repeat('c', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v >= repeat('c', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <= repeat('c', 12);
+----
+4096
+
+query
+EXPLAIN SELECT sum(payload) FROM long_strings WHERE v = repeat('c', 12);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT sum(payload) FROM long_strings WHERE v = repeat('c', 12);
+----
+NULL
+
+query
+SELECT sum(payload) FROM long_strings WHERE v <> repeat('c', 12);
+----
+4096

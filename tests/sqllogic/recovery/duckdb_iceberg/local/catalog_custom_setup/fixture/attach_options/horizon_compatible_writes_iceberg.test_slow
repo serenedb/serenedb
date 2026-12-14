@@ -1,0 +1,269 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test attach options needed by REST catalogs that reject staged create, create metadata updates, and transaction commit
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    stage_create_tables false,
+    disable_multi_table_commit true,
+    skip_create_table_metadata_updates true,
+    remove_files_on_delete false
+);
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_compatible_writes;
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_compatible_writes (
+	id int,
+	label varchar
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_compatible_writes values
+	(1, 'created'),
+	(2, 'inserted');
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_horizon_compatible_writes order by all;
+----
+1	created
+2	inserted
+
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.url like '%/transactions/commit%';
+----
+0
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_compatible_writes;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_mixed_empty_create;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_a;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_b;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_c;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing (id int, label varchar);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+begin transaction;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_mixed_empty_create (id int, label varchar);
+
+# Can't insert into another table, multi-table commits are disabled
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it would require multiple table commit requests without atomic multi-table commit support
+insert into my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing values (3, 'mixed');
+
+statement ok
+commit;
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing order by all;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_horizon_mixed_empty_create;
+----
+0
+
+# The table is created up front with a POST to the `.../tables` collection endpoint.
+# Because skip_create_table_metadata_updates is set and the new table received no data,
+# it queues no transaction updates, so no follow-up per-table commit
+# (POST to `.../tables/<name>`) is issued for it.
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.type = 'POST'
+  and request.url like '%/namespaces/default/tables/test_horizon_mixed_empty_create';
+----
+0
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_mixed_empty_create;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_guard_a (id int, label varchar);
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_guard_b (id int, label varchar);
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_guard_c (id int, label varchar);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (1, 'seed');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_b values (2, 'seed');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_c values (3, 'seed');
+
+statement ok
+begin transaction;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
+
+statement error
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_b values (22, 'tx');
+----
+<REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
+
+
+statement ok
+rollback;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_horizon_guard_a where id = 11;
+----
+0
+
+statement ok
+begin transaction;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
+
+statement error
+alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_a rename to test_horizon_guard_d;
+----
+<REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
+
+
+statement ok
+rollback;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+begin transaction;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
+
+statement error
+drop table my_datalake.default_${__DATABASE__}.test_horizon_guard_a;
+----
+<REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
+
+
+statement ok
+rollback;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+begin transaction;
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_a rename to test_horizon_guard_d;
+
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_d values (44, 'tx');
+
+statement ok
+rollback;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+begin transaction;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_horizon_guard_c;
+
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_b values (33, 'tx');
+
+statement ok
+rollback;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+begin transaction;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_horizon_guard_d as
+select 4 as id, 'new' as label;
+
+statement error
+alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_d rename to test_horizon_guard_d_renamed;
+----
+<REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
+
+
+statement ok
+rollback;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_a;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_b;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_c;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_horizon_guard_d_renamed;

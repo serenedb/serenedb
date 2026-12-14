@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test optimistic writes to a table followed by deleting all rows
+
+# load the DB from disk
+statement ok
+create table foo  (d double);
+
+statement ok
+begin;
+
+statement ok
+insert into foo select random() from generate_series(1, 1000000) g(g);
+
+statement ok
+delete from foo;
+
+statement ok
+commit;

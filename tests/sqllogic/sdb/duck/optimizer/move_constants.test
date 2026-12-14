@@ -1,0 +1,274 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test move constants
+
+statement ok
+CREATE TABLE test(X INTEGER);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# addition
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort add_left
+EXPLAIN SELECT X+1=10 FROM test
+----
+
+query nosort add_left
+EXPLAIN SELECT 1+X=10 FROM test
+----
+
+query nosort add_left
+EXPLAIN SELECT X=9 FROM test
+----
+
+query nosort add_right
+EXPLAIN SELECT 10=X+1 FROM test
+----
+
+query nosort add_right
+EXPLAIN SELECT 10=1+X FROM test
+----
+
+query nosort add_right
+EXPLAIN SELECT 9=X FROM test
+----
+
+# subtraction
+query nosort subtract_left_right
+EXPLAIN SELECT X-1=10 FROM test
+----
+
+query nosort subtract_left_right
+EXPLAIN SELECT X=11 FROM test
+----
+
+query nosort subtract_left_left
+EXPLAIN SELECT 10-X=5 FROM test
+----
+
+query nosort subtract_left_left
+EXPLAIN SELECT X=5 FROM test
+----
+
+# non-equality comparisons get flipped get flipped
+query nosort subtract_flipped_lt
+EXPLAIN SELECT 10-X<5 FROM test
+----
+
+query nosort subtract_flipped_lt
+EXPLAIN SELECT X>5 FROM test
+----
+
+query nosort subtract_flipped_gte
+EXPLAIN SELECT 10-X>=5 FROM test
+----
+
+query nosort subtract_flipped_gte
+EXPLAIN SELECT X<=5 FROM test
+----
+
+# multiplication
+query nosort mult_left
+EXPLAIN SELECT X*3=6 FROM test
+----
+
+query nosort mult_left
+EXPLAIN SELECT 3*X=6 FROM test
+----
+
+query nosort mult_left
+EXPLAIN SELECT X=2 FROM test
+----
+
+# gt
+query nosort mult_left_gt
+EXPLAIN SELECT X*3>3 FROM test
+----
+
+query nosort mult_left_gt
+EXPLAIN SELECT X>1 FROM test
+----
+
+# negative values
+query nosort mult_left_negative
+EXPLAIN SELECT -1*X=-5 FROM test
+----
+
+query nosort mult_left_negative
+EXPLAIN SELECT X=5 FROM test
+----
+
+query nosort mult_left_negative_flip
+EXPLAIN SELECT -1*X<-5 FROM test
+----
+
+query nosort mult_left_negative_flip
+EXPLAIN SELECT X>5 FROM test
+----
+
+# negation
+query nosort negation
+EXPLAIN SELECT -X=-5 FROM test
+----
+
+query nosort negation
+EXPLAIN SELECT X=5 FROM test
+----
+
+query nosort negation_flip
+EXPLAIN SELECT -X<-5 FROM test
+----
+
+query nosort negation_flip
+EXPLAIN SELECT X>5 FROM test
+----
+
+# negation with the constant on the left
+query nosort negation_flip_left
+EXPLAIN SELECT -5>-X FROM test
+----
+
+query nosort negation_flip_left
+EXPLAIN SELECT 5<X FROM test
+----
+
+# negated constant out of range: equality can never be true
+statement ok
+CREATE TABLE tiny(x TINYINT);
+
+statement ok
+INSERT INTO tiny VALUES (-127), (-1), (0), (5), (127), (NULL);
+
+# floating-point negation
+statement ok
+CREATE TABLE floats(x DOUBLE);
+
+statement ok
+INSERT INTO floats VALUES (-3.14), (-1.0), (0.0), (2.5), (7.7), (NULL);
+
+query nosort float_neg_eq
+EXPLAIN SELECT -x = -2.5 FROM floats
+----
+
+query nosort float_neg_eq
+EXPLAIN SELECT x = 2.5 FROM floats
+----
+
+query nosort float_neg_lt
+EXPLAIN SELECT -x < -2.5 FROM floats
+----
+
+query nosort float_neg_lt
+EXPLAIN SELECT x > 2.5 AND NOT isnan(x) FROM floats
+----
+
+query nosort float_neg_left
+EXPLAIN SELECT -2.5 > -x FROM floats
+----
+
+query nosort float_neg_left
+EXPLAIN SELECT 2.5 < x AND NOT isnan(x) FROM floats
+----
+
+query
+SELECT count(*) FROM floats WHERE -x = -2.5
+----
+1
+
+query
+SELECT count(*) FROM floats WHERE -x < -2.5
+----
+1
+
+query
+SELECT count(*) FROM floats WHERE -x > 1.0
+----
+1
+
+# Statistics remove both NaN guard polarities when the input cannot contain NaN or NULL
+statement ok
+CREATE TABLE floats_no_nan(x DOUBLE NOT NULL)
+
+statement ok
+INSERT INTO floats_no_nan VALUES (-3.14), (-1.0), (0.0), (2.5), (7.7)
+
+query nosort float_neg_lt_no_nan
+EXPLAIN SELECT -x < -2.5 FROM floats_no_nan
+----
+
+query nosort float_neg_lt_no_nan
+EXPLAIN SELECT x > 2.5 FROM floats_no_nan
+----
+
+query nosort float_neg_gt_no_nan
+EXPLAIN SELECT -x > 2.5 FROM floats_no_nan
+----
+
+query nosort float_neg_gt_no_nan
+EXPLAIN SELECT x < -2.5 FROM floats_no_nan
+----
+
+statement ok
+SET disabled_optimizers='statistics_propagation'
+
+query nosort float_neg_lt_no_stats
+EXPLAIN SELECT -x < -2.5 FROM floats_no_nan
+----
+
+query nosort float_neg_lt_no_stats
+EXPLAIN SELECT x > 2.5 AND NOT isnan(x) FROM floats_no_nan
+----
+
+query nosort float_neg_gt_no_stats
+EXPLAIN SELECT -x > 2.5 FROM floats_no_nan
+----
+
+query nosort float_neg_gt_no_stats
+EXPLAIN SELECT x < -2.5 OR isnan(x) FROM floats_no_nan
+----
+
+statement ok
+RESET disabled_optimizers
+
+# Ordered floating point rewrites need to preserve NaN semantics
+statement ok
+CREATE TABLE floats_nan(x DOUBLE);
+
+statement ok
+INSERT INTO floats_nan VALUES (1.0), (7.0), ('NaN'::DOUBLE), (NULL);
+
+# FLOAT type
+statement ok
+CREATE TABLE floats32(x FLOAT);
+
+statement ok
+INSERT INTO floats32 VALUES (-1.0), (0.0), (3.5), (NULL);
+
+# DECIMAL negation
+statement ok
+CREATE TABLE decimals(x DECIMAL(9,2));
+
+statement ok
+INSERT INTO decimals VALUES (-10.50), (0.00), (5.25), (99.99), (NULL);
+
+query nosort decimal_neg
+EXPLAIN SELECT -x = -5.25 FROM decimals
+----
+
+query nosort decimal_neg
+EXPLAIN SELECT x = 5.25 FROM decimals
+----
+
+query
+SELECT count(*) FROM decimals WHERE -x = -5.25
+----
+1
+
+query
+SELECT count(*) FROM decimals WHERE -x < -5.25
+----
+1

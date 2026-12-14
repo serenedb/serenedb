@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Rules that would put their projection directly over or under another projection write into that projection
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE sp AS SELECT (i % 7)::BIGINT AS k, i AS v, i % 3 AS w FROM range(1000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'compressed_materialization'
+
+# list_transform is not unrolled into its lambda when the lambda's TRY would take in an element that can throw
+statement error
+SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) FROM sp
+
+statement error
+SELECT count(*) FROM (SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) AS l FROM sp) WHERE l[1] IS NOT NULL
+
+query
+SELECT list_transform([v], lambda x: TRY(('x' || x)::INTEGER)) AS l FROM sp ORDER BY v LIMIT 2
+----
+{NULL}
+{NULL}

@@ -25,8 +25,8 @@
 
 #include <algorithm>
 #include <bit>
-#include <duckdb/common/bswap.hpp>
 #include <functional>
+#include <iresearch/common/bswap.hpp>
 #include <variant>
 
 #include "iresearch/utils/dispatch.hpp"

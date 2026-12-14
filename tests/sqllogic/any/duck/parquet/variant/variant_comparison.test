@@ -1,0 +1,63 @@
+show-column-names false
+
+statement ok
+create table tbl(col VARIANT);
+
+statement ok
+insert into tbl select * from (VALUES
+	('test'::VARIANT),
+	('99'::VARIANT),
+	('1'::VARIANT),
+	('101'::VARIANT),
+	(-123::VARIANT),
+	((-100.5::decimal(5,1))::VARIANT),
+	((100.5::decimal(5,1))::VARIANT)
+) t(col)
+
+# regression: a VARIANT comparison in a WHERE clause is subject to filter pushdown, which copies the
+# cast-to-VARIANT bind data - this must not re-shred the (already shredded) cast target type
+query
+select * from range(-10, 10) t(i) where i::variant = -10 order by all
+----
+-10
+
+query
+select i from range(-3, 3) t(i) where i::variant > 0 order by i::variant
+----
+1
+2
+
+statement ok
+delete from tbl;
+
+statement ok
+insert into tbl select * from (VALUES
+	({'a': 21, 'b': 42}::VARIANT),
+	([1::VARIANT, 2, {'this is a long string': 'test'}])
+)
+
+# OBJECT and ARRAY have their own ranks (above all scalar types), so comparing them to an
+# integer no longer errors - they simply sort above it
+query rowsort
+select col > 100 from tbl
+----
+t
+t
+
+query rowsort
+select col.a > 100 from tbl
+----
+NULL
+f
+
+query rowsort
+select col[1] > 100 from tbl
+----
+NULL
+f
+
+query rowsort
+select col[1] > 0 from tbl
+----
+NULL
+t

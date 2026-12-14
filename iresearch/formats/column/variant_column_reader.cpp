@@ -20,12 +20,11 @@
 
 #include "iresearch/formats/column/variant_column_reader.hpp"
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/scalar/variant_utils.hpp>
-#include <duckdb/storage/statistics/variant_stats.hpp>
-#include <duckdb/storage/table/variant_column_data.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/function/scalar/variant_utils.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
 #include <memory>
 #include <utility>
 
@@ -35,22 +34,22 @@ namespace irs {
 
 VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
-                                         std::vector<VariantRgMeta>&& rgs,
-                                         uint64_t file_id)
+                                         std::span<const VariantRgMeta> rgs,
+                                         uint64_t cache_id)
   : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
   _variant_rgs.reserve(rgs.size());
   _variant_offsets.reserve(rgs.size() + 1);
   _variant_offsets.push_back(0);
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
-  for (auto& rg : rgs) {
+  for (const auto& rg : rgs) {
     VariantRg vrg;
-    vrg.unshredded = Make(std::move(*rg.unshredded), file_id);
+    vrg.unshredded = Make(*rg.unshredded, cache_id);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
       rg_s, vrg.unshredded->MergedStatistics());
     _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
     if (rg.shredded) {
-      vrg.shredded = Make(std::move(*rg.shredded), file_id);
+      vrg.shredded = Make(*rg.shredded, cache_id);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
       intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
       intermediate_children.emplace_back("shredded", vrg.shredded->Type());
@@ -70,22 +69,29 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
   FinishStats(std::move(stats));
 }
 
-void VariantColumnReader::CollectBlocks(
+uint64_t VariantColumnReader::CollectBlocks(
   uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
-  ColumnReader::CollectBlocks(first, last, out);
+  const auto end = ColumnReader::CollectBlocks(first, last, out);
   if (first >= _row_count) {
-    return;
+    return end;
   }
   const auto count = std::min(last, _row_count - 1) - first + 1;
+  uint64_t run_end = 0;
   ForEachVariantRun(
     first, count,
     [&](size_t rg, duckdb::idx_t local, duckdb::idx_t run, duckdb::idx_t) {
       const auto& vrg = _variant_rgs[rg];
-      vrg.unshredded->CollectBlocks(local, local + run - 1, out);
+      auto local_end =
+        vrg.unshredded->CollectBlocks(local, local + run - 1, out);
       if (vrg.shredded) {
-        vrg.shredded->CollectBlocks(local, local + run - 1, out);
+        local_end = std::min(
+          local_end, vrg.shredded->CollectBlocks(local, local + run - 1, out));
       }
+      const auto rg_begin = _variant_offsets[rg];
+      const auto rg_end = _variant_offsets[rg + 1];
+      run_end = local_end < rg_end - rg_begin ? rg_begin + local_end : rg_end;
     });
+  return std::min(end, run_end);
 }
 
 void VariantColumnReader::NewOutputVector(ScanState& s) const {
@@ -142,7 +148,7 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
   if (path.empty()) {
     if (node.Type().id() == duckdb::LogicalTypeId::STRUCT) {
       const auto& tv =
-        node.StructField(duckdb::VariantColumnData::TYPED_VALUE_INDEX);
+        node.StructField(duckdb::VariantStats::TYPED_VALUE_INDEX);
       return tv.Type().IsNested() ? nullptr : &tv;
     }
     return node.Type().IsNested() ? nullptr : &node;
@@ -150,8 +156,7 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
   if (node.Type().id() != duckdb::LogicalTypeId::STRUCT) {
     return nullptr;
   }
-  const auto& tv =
-    node.StructField(duckdb::VariantColumnData::TYPED_VALUE_INDEX);
+  const auto& tv = node.StructField(duckdb::VariantStats::TYPED_VALUE_INDEX);
   if (tv.Type().id() != duckdb::LogicalTypeId::STRUCT) {
     return nullptr;
   }

@@ -26,6 +26,7 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/inverter/columnar_readers.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -34,9 +35,11 @@
 #include <string>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
 #include "postings_cursor.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -501,7 +504,7 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
   sel.set_index(5, 2);
   vec.Slice(sel, 6);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(6, fmt);
+  vec.ToUnifiedFormat(fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
   const doc_id_t d = 10;
@@ -604,7 +607,7 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
         duckdb::string_t{vals[i].data(), static_cast<uint32_t>(vals[i].size())};
     }
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(kDocs, fmt);
+    vec.ToUnifiedFormat(fmt);
     ASSERT_TRUE(col->InvertKeywordBlock(fmt, static_cast<uint32_t>(kDocs),
                                         doc_limits::min()));
 
@@ -1374,8 +1377,8 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
     validity.SetInvalid(0);
     validity.SetValid(0);
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(3, fmt);
-    ASSERT_FALSE(fmt.validity.AllValid());
+    vec.ToUnifiedFormat(fmt);
+    ASSERT_FALSE(fmt.validity.CannotHaveNull());
 
     ASSERT_TRUE(doc.WithField(
       kKeyword, StringLayout::kStrings, IndexFeatures::None,
@@ -1411,7 +1414,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       slots[2] = duckdb::string_t{"c", 1};
       duckdb::FlatVector::ValidityMutable(vec).SetInvalid(1);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
 
       ASSERT_TRUE(doc.WithField(
         kKeyword, StringLayout::kStrings, IndexFeatures::None,
@@ -1435,7 +1438,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       sel.set_index(2, 0);
       vec.Slice(sel, 3);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
       ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
       ASSERT_TRUE(doc.WithField(kKeyword, StringLayout::kStrings,
@@ -1486,17 +1489,12 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
 }  // namespace
 namespace {
 
-class WhitespaceSyn final : public analysis::TypedTokenizer<WhitespaceSyn> {
+class WhitespaceSyn final
+  : public ::tests::MockTokenizer<
+      WhitespaceSyn, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace_syn";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>
@@ -1621,7 +1619,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   const auto layout = TokenLayout::TermsPosOffs;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1640,7 +1638,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   auto* by_column = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(by_value->InvertBlock(batch, runs));
@@ -1657,7 +1655,7 @@ TEST(InverterColumnFillTest, MatchesPerValue) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     ASSERT_NE(nullptr, analyzer);
     std::vector<duckdb::string_t> values;
     for (const auto& v : docs) {
@@ -1683,7 +1681,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   const auto layout = TokenLayout::TermsPos;
 
   auto make_config = [] {
-    analysis::TokenizerConfig cfg;
+    analysis::TokenizerOptions cfg;
     cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = ","};
     return cfg;
   };
@@ -1703,7 +1701,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   auto* block = inv.Emplace(2, StringLayout::kStrings, features);
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(per_value->InvertBlock(batch, runs));
     };
@@ -1719,7 +1717,7 @@ TEST(InverterBlockTextTest, MatchesPerValueTokens) {
   }
 
   {
-    auto analyzer = analysis::CreateTokenizer(make_config(), ::tests::Cache());
+    auto analyzer = ::tests::MakeBound(make_config());
     const auto invert = [&](TokenBatch& batch, DocRuns runs) {
       ASSERT_TRUE(block->InvertBlock(batch, runs));
     };
@@ -1865,9 +1863,9 @@ void AssertDictionaryMatchesFlat(MakeAnalyzer make, IndexFeatures features) {
 }
 
 analysis::Tokenizer::ptr MakeSpaceDelimited() {
-  analysis::TokenizerConfig cfg;
+  analysis::TokenizerOptions cfg;
   cfg.config = analysis::DelimitedTokenizer::Options{.delimiter = " "};
-  return analysis::CreateTokenizer(std::move(cfg), ::tests::Cache());
+  return ::tests::MakeBound(cfg);
 }
 
 TEST(InverterDictionaryTest, DensePositionsMatchFlat) {
@@ -2101,7 +2099,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(2);
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(kN, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const auto first = doc_limits::min();
   auto* uvf = inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::None);
@@ -2143,7 +2141,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   }
   base.Slice(sel, 6);
   duckdb::UnifiedVectorFormat dict_fmt;
-  base.ToUnifiedFormat(6, dict_fmt);
+  base.ToUnifiedFormat(dict_fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), dict_fmt.sel);
 
   auto* dict_field =
@@ -2192,7 +2190,7 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   sel.set_index(4, 2);
   vec.Slice(sel, 5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(5, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const doc_id_t d = 10;
   docs_of.PushBools(fmt, 5, d);

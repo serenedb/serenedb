@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+# description: Fuzzer #29: test abs overflow
+
+# test abs function on extremes
+
+statement ok
+CREATE TABLE numerics AS SELECT tinyint, smallint, int, bigint, hugeint FROM test_all_types();
+
+foreach type tinyint smallint int bigint hugeint
+
+statement error Overflow on abs
+SELECT abs(${type}) FROM numerics;
+
+statement ok
+SELECT abs(${type}) FROM numerics WHERE ${type} > 0;
+
+endloop

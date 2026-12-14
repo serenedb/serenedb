@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/detail/compiled_phrase.hpp>
 #include <iresearch/search/detail/token_phrase.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>

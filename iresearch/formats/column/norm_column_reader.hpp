@@ -23,7 +23,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <vector>
 

@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3082
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that query results can be spilled
+
+statement ok
+set memory_limit='100mb';
+
+statement ok
+set temp_directory='';
+
+statement ok
+create table range as from range_st(100_000_000);
+
+# test batched
+statement error
+from range;
+
+# test non-batched
+statement ok
+set preserve_insertion_order=false;
+
+statement error
+from range;
+
+statement ok
+set temp_directory='${__TEST_DIR__}/buffer_managed_query_result.db.tmp'
+
+# test non-batched
+statement ok
+from range;
+
+# test batched
+statement ok
+set preserve_insertion_order=false;
+
+statement ok
+from range;

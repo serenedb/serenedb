@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Nested schemas require storage version v2.0.0 when persisted
+
+# an old-storage-version database rejects nested schemas
+# top-level schemas are still fine
+statement ok
+CREATE SCHEMA parent;
+
+statement error
+CREATE SCHEMA parent.child;
+----
+<REGEX>:.*Nested schemas are only supported for storage versions v2.0.0.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# nested schema in an in-memory (temporary) attached catalog is allowed regardless of the main db version
+statement ok
+CREATE DATABASE mem;
+
+statement ok
+CREATE SCHEMA mem.p;
+
+statement ok
+CREATE SCHEMA mem.p.c;

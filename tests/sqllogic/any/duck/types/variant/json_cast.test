@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test casts between JSON and VARIANT
+
+# ---------- VARIANT -> JSON ----------
+
+query
+select '"test"'::JSON::VARIANT::JSON;
+----
+"test"
+
+query
+select ['"test"' for _ in range(10)]::JSON::VARIANT::JSON;
+----
+["\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\"","\\"test\\""]
+
+query
+select '{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT::JSON;
+----
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+
+query rowsort
+select '{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT::JSON from range(10);
+----
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+
+# Issue #23996: DECIMALs with no integer digit still produce valid JSON numbers
+query
+SELECT 0.5::DECIMAL(1,1)::VARIANT::JSON, (-0.5::DECIMAL(1,1))::VARIANT::JSON;
+----
+0.5	-0.5
+
+query
+SELECT 0.5::DECIMAL(4,4)::VARIANT::JSON,
+       0.5::DECIMAL(9,9)::VARIANT::JSON,
+       0.5::DECIMAL(18,18)::VARIANT::JSON,
+       0.5::DECIMAL(38,38)::VARIANT::JSON;
+----
+0.5000	0.500000000	0.500000000000000000	0.50000000000000000000000000000000000000
+
+query
+SELECT [0.5::DECIMAL(1,1), -0.5::DECIMAL(1,1)]::VARIANT::JSON;
+----
+[0.5,-0.5]
+
+query
+SELECT {'positive': 0.5::DECIMAL(1,1), 'negative': -0.5::DECIMAL(1,1)}::VARIANT::JSON;
+----
+{"negative":-0.5,"positive":0.5}
+
+query
+SELECT json_valid(0.5::DECIMAL(1,1)::VARIANT::JSON),
+       json_valid([0.5::DECIMAL(1,1)]::VARIANT::JSON),
+       json_valid({'value': -0.5::DECIMAL(1,1)}::VARIANT::JSON);
+----
+t	t	t

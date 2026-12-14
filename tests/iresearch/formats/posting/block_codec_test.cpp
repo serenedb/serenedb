@@ -164,14 +164,11 @@ using Buffer = std::array<irs::byte_type, bc::kMaxBlockBytes + kSlack>;
 std::vector<bc::DeltaDecoders> SupportedAvx512Decoders() {
   std::vector<bc::DeltaDecoders> decoders;
 #ifdef __AVX2__
-  __builtin_cpu_init();
-  if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512vl") &&
-      __builtin_cpu_supports("avx512bw") &&
-      __builtin_cpu_supports("avx512dq")) {
+  if (irs::HasAvx512()) {
     decoders.push_back(bc::kDeltaDecodersOf<true>);
-    if (__builtin_cpu_supports("avx512vbmi2")) {
-      decoders.push_back(bc::kDeltaDecodersOf<true, true>);
-    }
+  }
+  if (irs::HasAvx512Vbmi2()) {
+    decoders.push_back(bc::kDeltaDecodersOf<true, true>);
   }
 #endif
   return decoders;

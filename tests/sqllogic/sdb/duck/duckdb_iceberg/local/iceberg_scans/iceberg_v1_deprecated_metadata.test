@@ -1,0 +1,70 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read V1 metadata using deprecated schema, partition-spec, and snapshot.manifests fields
+
+query
+select *
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1')
+order by id
+----
+1	alpha	10
+2	beta	20
+3	alpha	NULL
+
+# The legacy partition-spec is a bare field list. It must still supply the partition
+# shape needed to read the V1 manifest and apply a partition predicate correctly.
+query
+select id, amount
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1')
+where category = 'beta'
+----
+2	20
+
+# Embedded V1 manifests have the V1 defaults normally supplied by a manifest list.
+query
+select distinct content, data_sequence_number, file_sequence_number
+from iceberg_metadata('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1')
+order by all
+----
+DATA	0	0
+
+# V1 partition fields don't need a field-id: readers assign 1000, 1001, ... by position in each spec.
+# The manifest stores the partition values under those ids, so a partition predicate must still find them.
+query
+select *
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids.metadata.json')
+order by id
+----
+1	alpha	10
+2	beta	20
+3	alpha	NULL
+
+query
+select id, amount
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids.metadata.json')
+where category = 'alpha'
+order by id
+----
+1	10
+3	NULL
+
+query
+select id, amount
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids.metadata.json')
+where category = 'beta'
+----
+2	20
+
+# The same when the partition field is in the partition-specs list
+query
+select id, amount
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids-in-specs.metadata.json')
+where category = 'alpha'
+order by id
+----
+1	10
+3	NULL

@@ -21,15 +21,16 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
@@ -40,6 +41,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -54,7 +56,9 @@ struct ReplayToken {
   uint32_t offs_end;
 };
 
-class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
+class ReplayStream final
+  : public ::tests::MockTokenizer<
+      ReplayStream, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "ReplayStream";
@@ -62,13 +66,6 @@ class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
 
   void Reset(const std::vector<ReplayToken>* tokens) noexcept {
     _tokens = tokens;
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>
@@ -451,7 +448,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::min()));
-    const ReadContext context{piece.Base().Columns(), /*random_access=*/false};
+    const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }

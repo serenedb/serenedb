@@ -1,0 +1,112 @@
+show-column-names false
+
+# description: Test move constants
+
+statement ok
+CREATE TABLE test(X INTEGER);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# negated constant out of range: equality can never be true
+statement ok
+CREATE TABLE tiny(x TINYINT);
+
+statement ok
+INSERT INTO tiny VALUES (-127), (-1), (0), (5), (127), (NULL);
+
+query
+SELECT count(*) FROM tiny WHERE -x = -128
+----
+0
+
+query
+SELECT count(*) FROM tiny WHERE -x != -128
+----
+5
+
+query
+SELECT count(*) FROM tiny WHERE -x = 127
+----
+1
+
+# NULL constant
+query
+SELECT count(*) FROM tiny WHERE -x = NULL::TINYINT
+----
+0
+
+# nested negation
+query
+SELECT count(*) FROM tiny WHERE -(-x) = 5
+----
+1
+
+query
+SELECT count(*) FROM tiny WHERE -x > -2
+----
+3
+
+# floating-point negation
+statement ok
+CREATE TABLE floats(x DOUBLE);
+
+statement ok
+INSERT INTO floats VALUES (-3.14), (-1.0), (0.0), (2.5), (7.7), (NULL);
+
+# Statistics remove both NaN guard polarities when the input cannot contain NaN or NULL
+statement ok
+CREATE TABLE floats_no_nan(x DOUBLE NOT NULL)
+
+statement ok
+INSERT INTO floats_no_nan VALUES (-3.14), (-1.0), (0.0), (2.5), (7.7)
+
+statement ok
+SET disabled_optimizers='statistics_propagation'
+
+statement ok
+RESET disabled_optimizers
+
+# Ordered floating point rewrites need to preserve NaN semantics
+statement ok
+CREATE TABLE floats_nan(x DOUBLE);
+
+statement ok
+INSERT INTO floats_nan VALUES (1.0), (7.0), ('NaN'::DOUBLE), (NULL);
+
+query
+SELECT count(*) FROM floats_nan WHERE -x < -2.5
+----
+1
+
+query
+SELECT count(*) FROM floats_nan WHERE -x < 'NaN'::DOUBLE
+----
+2
+
+query
+SELECT count(*) FROM floats_nan WHERE -x >= 'NaN'::DOUBLE
+----
+1
+
+query
+SELECT count(*) FROM floats_nan WHERE 'NaN'::DOUBLE <= -x
+----
+1
+
+# FLOAT type
+statement ok
+CREATE TABLE floats32(x FLOAT);
+
+statement ok
+INSERT INTO floats32 VALUES (-1.0), (0.0), (3.5), (NULL);
+
+query
+SELECT count(*) FROM floats32 WHERE -x = -3.5
+----
+1
+
+query
+SELECT count(*) FROM floats32 WHERE -x < 0.0
+----
+1

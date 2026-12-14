@@ -1,0 +1,10 @@
+# description: Issue 3349: Assertion Failed: chunk.ColumnCount() == op.aggregates.size()
+
+statement ok
+create table strings (a VARCHAR, b VARCHAR);
+
+query
+select b, b, count(*) from strings group by rollup (b, b) order by 1, 2, 3;
+----
+b	b	count
+NULL	NULL	0

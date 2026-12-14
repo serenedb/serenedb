@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+prepare q1 as select list_reverse(?);
+
+statement ok
+create or replace table tbl_big as select range(5000) as list;
+
+statement ok
+CREATE TABLE tbl (id INTEGER, list INTEGER[]);
+
+statement ok
+INSERT INTO tbl VALUES (1, [NULL, 3, 117, 42, 1]), (2, NULL), (3, [1, 8, 9]), (4, NULL), (5, NULL), (6, [NULL]);
+
+statement ok
+DROP TABLE tbl;
+
+statement ok
+CREATE TABLE tbl2 (id INTEGER, list INTEGER[]);
+
+statement ok
+INSERT INTO tbl2 VALUES (1, [1, 2, 3]), (1, [4, 5, 6]), (3, [7, 8, 9]);
+
+statement ok
+DROP TABLE tbl2;
+
+statement ok
+select list_reverse(test_vector) from test_vector_types(null::int[], false);
+
+statement ok
+select list_reverse(test_vector) from test_vector_types(null::int[], true);
+
+statement ok
+CREATE TABLE palindromes (s VARCHAR);
+
+statement ok
+INSERT INTO palindromes VALUES ('racecar'), ('civic'), ('defied'), ('repaper'), ('kayak'), ('rotator'), ('tattarrattat'), ('saippuakivikauppias'), ('malayalam');
+
+statement ok
+DROP TABLE palindromes;
+
+# list column tests
+
+statement ok
+CREATE OR REPLACE TABLE integers AS SELECT LIST(i) AS i FROM range(1, 10, 1) t1(i)
+
+statement ok
+INSERT INTO integers VALUES ([NULL]), (NULL), ([])
+
+statement ok
+CREATE OR REPLACE TABLE lists AS SELECT range % 4 g, list(range) l FROM range_st(10000) GROUP BY range % 4;
+
+query
+with cte0 as (
+  select g, list_reverse(l) l from lists
+), cte1 as (
+  select g, unnest(l) i from cte0
+), cte2 as (
+  select g, i, lead(g, 1) over () lg, lead(i, 1) over () li from cte1
+)
+select count(*)
+from cte2
+where g = lg
+  and lg not null
+  and li > i
+----
+0

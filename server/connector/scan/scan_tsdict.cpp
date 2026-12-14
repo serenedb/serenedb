@@ -21,8 +21,8 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <duckdb/common/types/string_heap.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/common/types/string_heap.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/term_counts.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>

@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Sniffing detects correct quote for issue 11403
+
+# requires notwindows for windows-style path backslash reasons
+query
+SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/quoted_newline.csv'
+----
+1
+
+query
+SELECT quote FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/quoted_newline.csv')
+----
+"

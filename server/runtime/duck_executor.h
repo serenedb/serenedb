@@ -22,7 +22,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
 

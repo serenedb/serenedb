@@ -1,0 +1,206 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: iceberg view edge cases — creation-time validation, select *, select * exclude, joins, catalog functions
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# Iceberg view metadata cannot preserve DuckDB's optimizer security barrier.
+statement error Secure views are not supported in Iceberg catalogs
+create secure view v_secure as select 42;
+
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and view_name = 'v_secure';
+----
+0
+
+# Clean up from previous runs
+statement ok
+drop view if exists v_deferred;
+
+statement ok
+drop view if exists v_deferred_alias;
+
+# Iceberg requires a bound output schema, even when no column aliases are supplied.
+statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+create view v_deferred with (defer_binding) as select 42 as answer;
+
+statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+create view v_deferred_alias (answer) with (defer_binding) as select 42;
+
+statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+create view if not exists v_deferred with (defer_binding) as select 42 as answer;
+
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'default' and view_name in ('v_deferred', 'v_deferred_alias');
+----
+0
+
+statement ok
+create view v_deferred_alias (answer) as select 42;
+
+query
+select answer from v_deferred_alias;
+----
+42
+
+statement ok
+drop view v_deferred_alias;
+
+statement ok
+drop view if exists v_star;
+
+statement ok
+drop view if exists v_exclude;
+
+statement ok
+drop view if exists v_join;
+
+statement ok
+drop table if exists vf_orders;
+
+statement ok
+drop table if exists vf_customers;
+
+# Base tables to back the views
+statement ok
+create table vf_customers (cust_id int, name varchar, region varchar);
+
+statement ok
+insert into vf_customers values (1, 'alice', 'EU'), (2, 'bob', 'US'), (3, 'carol', 'EU');
+
+statement ok
+create table vf_orders (order_id int, cust_id int, amount int);
+
+statement ok
+insert into vf_orders values (10, 1, 100), (11, 1, 50), (12, 2, 200);
+
+# ───────────────── view selecting a non-existent column errors at CREATE ───────
+statement error
+create view v_bad_col as select nonexistent_column from vf_customers;
+----
+<REGEX>:.*not found.*
+
+
+# the rejected view must not exist
+query
+select count(*) from sdb_views() where view_name = 'v_bad_col';
+----
+0
+
+# ───────────────── view selecting from a non-existent table errors at CREATE ───
+statement error
+create view v_bad_tbl as select * from table_that_does_not_exist_vf;
+----
+<REGEX>:.*does not exist.*
+
+
+# ─── SELECT * view ────────────────────────────────────────────────────────────
+statement ok
+create view v_star as select * from vf_customers;
+
+query
+select * from v_star order by cust_id;
+----
+1	alice	EU
+2	bob	US
+3	carol	EU
+
+# ───────────────── selecting a non-existent column from a valid view ──────────
+statement error
+select no_such_col from v_star;
+----
+<REGEX>:.*not found.*
+
+
+# ─── SELECT * EXCLUDE view ────────────────────────────────────────────────────
+statement ok
+create view v_exclude as select * exclude (region) from vf_customers;
+
+query
+select * from v_exclude order by cust_id;
+----
+1	alice
+2	bob
+3	carol
+
+# ─── view that joins tables ───────────────────────────────────────────────────
+statement ok
+create view v_join as
+  select c.name, o.order_id, o.amount
+  from vf_customers c join vf_orders o on c.cust_id = o.cust_id;
+
+query
+select * from v_join order by order_id;
+----
+alice	10	100
+alice	11	50
+bob	12	200
+
+# ─── catalog functions must not crash with iceberg views present ──────────────
+statement ok
+from sdb_views();
+
+statement ok
+from sdb_tables();
+
+statement ok
+show all tables;
+
+# the iceberg views should be discoverable via duckdb_views()
+query
+select count(*) >= 3 from sdb_views() where view_name in ('v_star', 'v_exclude', 'v_join');
+----
+t
+
+# Clean up
+statement ok
+drop view v_join;
+
+statement ok
+drop view v_exclude;
+
+statement ok
+drop view v_star;
+
+statement ok
+drop table vf_orders;
+
+statement ok
+drop table vf_customers;
+
+# Nested view columns use the same recursive Iceberg schema conversion as tables.
+statement ok
+drop view if exists my_datalake.default_${__DATABASE__}.v_nested;
+
+statement ok
+create view my_datalake.default_${__DATABASE__}.v_nested as select {'items': [{'n': 42}]} as s, [{'label': 'x'}] as l, map(['k'], [[1, 2]]) as m;
+
+query
+select s.items[1].n, l[1].label, m['k'][2] from my_datalake.default_${__DATABASE__}.v_nested;
+----
+42	x	2
+
+# Every nested field, list element, and map key/value has a distinct field ID.
+query
+select count(*), count(distinct value::int), min(value::int), max(value::int) from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.v_nested'), lateral json_tree(metadata::json, '$.schemas[0]') where key in ('id', 'element-id', 'key-id', 'value-id');
+----
+11	11	1	11
+
+statement ok
+drop view my_datalake.default_${__DATABASE__}.v_nested;

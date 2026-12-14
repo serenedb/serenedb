@@ -24,8 +24,8 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <duckdb/storage/storage_info.hpp>
 #include <functional>
+#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -122,6 +122,13 @@ inline constexpr VectorMetric EffectiveQuantMetric(
 }
 
 struct QuantMetricAxis : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct> {
+  static constexpr VectorMetric Of(VectorMetric metric) noexcept {
+    return EffectiveQuantMetric(metric);
+  }
+};
+
+struct RawMetricAxis
+  : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct, VectorMetric::L1> {
   static constexpr VectorMetric Of(VectorMetric metric) noexcept {
     return EffectiveQuantMetric(metric);
   }

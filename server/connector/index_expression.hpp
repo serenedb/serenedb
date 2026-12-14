@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <span>

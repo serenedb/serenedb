@@ -20,18 +20,24 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/parser/parsed_data/create_replication_origin_info.hpp>
+#include <absl/synchronization/mutex.h>
+
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_replication_origin_info.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "auth/role_closure.h"
 #include "catalog/base_catalog.h"
 #include "catalog/boot.h"
-#include "catalog/entry/database.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/role.h"
 #include "catalog/entry/tablespace.h"
 #include "catalog/snapshot.h"
@@ -41,11 +47,11 @@ namespace sdb::catalog {
 
 class ClusterCatalog final : public BaseCatalog {
  public:
-  ClusterCatalog(duckdb::AttachedDatabase& db, DataDirectory layout)
+  ClusterCatalog(duckdb::AttachedDatabase& db, ServerDirectory layout)
     : BaseCatalog{db, false},
       _layout{std::move(layout)},
-      _roles{true, _oids},
-      _databases{true, _oids, 0, /*members=*/true},
+      _roles{true, _oids, 0, true},
+      _databases{true, _oids, 0, true},
       _origins{true, _oids},
       _tablespaces{true, _oids},
       _temporary_secrets{true, _oids},
@@ -65,19 +71,26 @@ class ClusterCatalog final : public BaseCatalog {
   bool Durable() const final { return true; }
   duckdb::idx_t RecordId() const final { return kRecordId; }
 
-  const DataDirectory& Layout() const noexcept { return _layout; }
+  const ServerDirectory& Layout() const noexcept { return _layout; }
 
-  EntrySet& Set(duckdb::CatalogType type) final;
+  EntrySet* FindSet(duckdb::CatalogType type) final;
 
   void Bootstrap(duckdb::ClientContext& context, bool default_database);
 
   void Alter(duckdb::CatalogTransaction transaction,
              duckdb::AlterInfo& info) final;
+  void ScanOwned(
+    duckdb::CatalogTransaction transaction,
+    const std::function<void(duckdb::CatalogEntry&)>& callback) final;
+  void ReassignOwned(duckdb::CatalogTransaction transaction,
+                     const duckdb::AlterOwnedInfo& info);
+  void DropOwned(duckdb::CatalogTransaction transaction,
+                 const duckdb::AlterOwnedInfo& info);
 
   duckdb::optional_ptr<duckdb::CatalogEntry> CreateRole(
     duckdb::CatalogTransaction transaction, duckdb::CreateRoleInfo& info) final;
   void DropRole(duckdb::CatalogTransaction transaction,
-                duckdb::DropInfo& info) final;
+                const duckdb::DropInfo& info) final;
 
   duckdb::optional_ptr<duckdb::CatalogEntry> CreateDatabase(
     duckdb::CatalogTransaction transaction,
@@ -111,31 +124,49 @@ class ClusterCatalog final : public BaseCatalog {
                   duckdb::CatalogEntry& entry) final;
 
   void OnCommit() final;
+  void PublishSecurity();
+  void DropDatabaseStorage(duckdb::idx_t database);
 
-  auth::RoleCache& Roles() noexcept { return _role_cache; }
   CatalogSnapshots& Snapshots() noexcept { return _snapshots; }
   EntrySet& Secrets(bool persistent) noexcept {
     return persistent ? _persistent_secrets : _temporary_secrets;
   }
 
  private:
-  std::shared_ptr<DatabaseDirectory> DatabaseDirectoryOf(
-    duckdb::CatalogTransaction transaction, duckdb::idx_t tablespace);
+  std::shared_ptr<DatabaseDirectory> DirectoryOf(
+    duckdb::CatalogTransaction transaction,
+    const duckdb::DatabaseEntry& database);
+  void PrepareDatabaseAlter(duckdb::CatalogTransaction transaction,
+                            const duckdb::AlterDatabaseSettingsInfo& alter);
+  void ApplyAlter(duckdb::CatalogTransaction transaction,
+                  duckdb::AlterInfo& info);
+  void AlterRole(duckdb::CatalogTransaction transaction,
+                 duckdb::AlterRoleInfo& info);
+  void PrepareRoleAlter(duckdb::CatalogTransaction transaction,
+                        duckdb::AlterRoleInfo& alter);
+  void RevokeMembership(duckdb::CatalogTransaction transaction,
+                        duckdb::AlterRoleInfo& alter);
 
-  DataDirectory _layout;
+  ServerDirectory _layout;
   EntrySet _roles;
   EntrySet _databases;
   EntrySet _origins;
   EntrySet _tablespaces;
   EntrySet _temporary_secrets;
   EntrySet _persistent_secrets;
-  auth::RoleCache _role_cache;
   CatalogSnapshots _snapshots{*this};
+  absl::Mutex _directories_mutex;
+  irs::containers::FlatHashMap<duckdb::idx_t,
+                               std::shared_ptr<DatabaseDirectory>>
+    _directories ABSL_GUARDED_BY(_directories_mutex);
 };
 
 ClusterCatalog& ClusterOf(duckdb::ClientContext& context);
 ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db);
 ClusterCatalog& ClusterOf();
+
+duckdb::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
+  duckdb::ClientContext* context);
 
 template<typename Entry>
 bool ReadEntry(std::string_view name, const auto& read) {

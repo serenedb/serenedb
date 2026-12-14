@@ -86,7 +86,7 @@ statement ok
 BEGIN;
 
 statement ok
-ALTER TABLE alc ALTER COLUMN v SET COMPRESSION zxc;
+ALTER TABLE alc ALTER COLUMN v SET COMPRESSION lz4;
 
 statement ok
 ROLLBACK;

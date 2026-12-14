@@ -1,0 +1,375 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test filter pushdown for expressions when remote execute is not supported
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.filter_pushdown_test(col1 INTEGER, col2 VARCHAR)
+
+statement ok
+INSERT INTO s.filter_pushdown_test values (41, 'foo'), (42, 'bar'), (44, NULL)
+
+# ExpressionClass::BOUND_CONJUNCTION
+
+# ExpressionType::CONJUNCTION_AND
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 = 41 AND col2 = 'foo'
+----
+41
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 = 41 AND col2 = 'foo'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 = 41.*col2 = 'foo'.*
+
+# ExpressionType::CONJUNCTION_OR
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE (col1 = 41 AND col2 = 'foo') OR col2 = 'bar'
+----
+41
+42
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE (col1 = 41 AND col2 = 'foo') OR col2 = 'bar'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col2 = 'foo'\) OR \(col2 = 'bar'\)\).*
+
+# ExpressionClass::BOUND_OPERATOR
+
+# ExpressionType::OPERATOR_IS_NULL
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NULL
+----
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NULL
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IS NULL.*
+
+# ExpressionType::OPERATOR_IS_NOT_NULL
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NOT NULL
+----
+41
+42
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NOT NULL
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IS NOT NULL.*
+
+# ExpressionType::COMPARE_IN:
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 IN (41, 44)
+----
+41
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 IN (41, 44)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter: col1 IN \(41, 44\).*
+
+# indirect reference
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE len(col2) IN (3, 4)
+----
+41
+42
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE len(col2) IN (3, 4)
+----
+physical_plan	<!REGEX>:.*POSTGRES_SCAN.*Column Filter:.*
+
+# ExpressionClass::BOUND_FUNCTION
+
+# ExpressionType::COMPARE_EQUAL:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 = 41
+----
+41
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 = 41
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 = 41.*
+
+# ExpressionType::COMPARE_NOTEQUAL:
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 != 41
+----
+42
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 != 41
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 != 41.*
+
+# ExpressionType::COMPARE_LESSTHAN:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 < 42
+----
+41
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 < 42
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 < 42.*
+
+# ExpressionType::COMPARE_GREATERTHAN:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 > 42
+----
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 > 42
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 > 42.*
+
+# ExpressionType::COMPARE_LESSTHANOREQUALTO:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 <= 41
+----
+41
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 <= 41
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 <= 41.*
+
+# ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 >= 44
+----
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col1 >= 44
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 >= 44.*
+
+# ExpressionType::COMPARE_DISTINCT_FROM:
+
+query rowsort
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS DISTINCT FROM 'foo'
+----
+42
+44
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS DISTINCT FROM 'foo'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IS DISTINCT FROM 'foo'.*
+
+# ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NOT DISTINCT FROM 'foo'
+----
+41
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 IS NOT DISTINCT FROM 'foo'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IS NOT DISTINCT FROM 'foo'.*
+
+# VARCHAR comparison logic
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 = 'foo'
+----
+41
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 = 'foo'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 = 'foo'.*
+
+query
+SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 = 'FOO'
+----
+
+query
+EXPLAIN SELECT divide(col1, 1) FROM s.filter_pushdown_test WHERE col2 = 'FOO'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 = 'FOO'.*
+
+statement ok
+DROP TABLE s.filter_pushdown_test
+
+# VARCHAR
+
+statement ok
+CREATE OR REPLACE TABLE s.filter_pushdown_string(i STRING)
+
+statement ok
+INSERT INTO s.filter_pushdown_string SELECT CAST(range AS STRING) FROM range(10000);
+
+query
+SELECT i, divide(len(i), 1) FROM s.filter_pushdown_string WHERE i = '5252'
+----
+5252	4
+
+query
+EXPLAIN SELECT i, divide(len(i), 1) FROM s.filter_pushdown_string WHERE i = '5252'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*i = '5252'.*
+
+query
+SELECT i, divide(len(i), 1) FROM s.filter_pushdown_string WHERE i > '10' ORDER BY i LIMIT 10
+----
+100	3
+1000	4
+1001	4
+1002	4
+1003	4
+1004	4
+1005	4
+1006	4
+1007	4
+1008	4
+
+query
+EXPLAIN SELECT i, divide(len(i), 1) FROM s.filter_pushdown_string WHERE i > '10' ORDER BY i LIMIT 10
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*i > '10'.*
+
+statement ok
+DROP TABLE s.filter_pushdown_string
+
+# timestamp pushdown
+
+statement ok
+CREATE OR REPLACE TABLE s.datetime_tbl(id INTEGER, d DATE, ts TIMESTAMP)
+
+statement ok
+INSERT INTO s.datetime_tbl VALUES (1, '2020-02-03', '2029-02-14 08:47:23'),(2, '1000-01-01', '1970-01-01 00:00:01.000000'), (3, '9999-12-31', '2038-01-18 22:14:07.499999'), (4, NULL, NULL)
+
+query
+SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE d >= DATE '2000-01-01'
+----
+2
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE d >= DATE '2000-01-01'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*d >= '2000-01-01'::DATE.*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE ts >= TIMESTAMP '2000-01-01'
+----
+2
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE ts >= TIMESTAMP '2000-01-01'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*ts >= '2000-01-01 00:00:00'::TIMESTAMP.*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE ts >= TIMESTAMP '2000-01-01'
+----
+2
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.datetime_tbl WHERE ts >= TIMESTAMP '2000-01-01'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*ts >= '2000-01-01 00:00:00'::TIMESTAMP.*
+
+statement ok
+DROP TABLE s.datetime_tbl
+
+# boolean pushdown
+
+statement ok
+CREATE OR REPLACE TABLE s.booleans_tbl(b BOOLEAN);
+
+statement ok
+INSERT INTO s.booleans_tbl VALUES (false), (true), (NULL);
+
+query
+SELECT divide(b::INT, 1) FROM s.booleans_tbl WHERE b = true
+----
+1
+
+query
+EXPLAIN SELECT divide(b::INT, 1) FROM s.booleans_tbl WHERE b = true
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*b = true.*
+
+statement ok
+DROP TABLE s.booleans_tbl
+
+# string pushdown
+
+statement ok
+CREATE OR REPLACE TABLE s.text_tbl(v VARCHAR(4), c CHAR(4), t TEXT);
+
+statement ok
+INSERT INTO s.text_tbl VALUES ('ab  ', 'ab  ', 'thisisalongstring'), ('', '', ''), ('🦆', '🦆', '🦆🦆🦆🦆'), (NULL, NULL, NULL)
+
+query
+SELECT divide(COUNT(*), 1) FROM s.text_tbl WHERE v= '🦆'
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.text_tbl WHERE v= '🦆'
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*v = '🦆'.*
+
+statement ok
+DROP TABLE s.text_tbl
+
+# blob pushdown
+
+statement ok
+CREATE OR REPLACE TABLE s.blob_tbl(bl BLOB);
+
+statement ok
+INSERT INTO s.blob_tbl VALUES (''), ('\x80'), (NULL)
+
+query
+SELECT divide(COUNT(*), 1) FROM s.blob_tbl WHERE bl= from_hex('80')
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.blob_tbl WHERE bl= from_hex('80')
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*bl = '\\x80'::BLOB.*
+
+statement ok
+DROP TABLE s.blob_tbl

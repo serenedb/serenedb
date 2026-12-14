@@ -1,0 +1,560 @@
+statement ok
+DROP DATABASE IF EXISTS ebsr_libdb;
+
+
+statement ok
+DROP DATABASE IF EXISTS ebsr_appdb;
+
+
+statement ok
+DROP ROLE IF EXISTS ebsr_carol;
+
+
+statement ok
+DROP ROLE IF EXISTS ebsr_eve;
+
+
+statement ok
+DROP ROLE IF EXISTS ebsr_mal;
+
+
+statement ok
+DROP ROLE IF EXISTS ebsr_oscar;
+
+
+statement ok
+CREATE ROLE ebsr_carol LOGIN PASSWORD 'ebsr_pw';
+
+
+statement ok
+CREATE ROLE ebsr_eve LOGIN PASSWORD 'ebsr_pw';
+
+
+statement ok
+CREATE ROLE ebsr_mal LOGIN PASSWORD 'ebsr_pw';
+
+
+statement ok
+CREATE ROLE ebsr_oscar LOGIN PASSWORD 'ebsr_pw';
+
+
+statement ok
+CREATE SCHEMA ebsr_carol AUTHORIZATION ebsr_carol;
+
+
+statement ok
+CREATE TABLE public.ebsr_notes (owner TEXT, note TEXT);
+
+
+statement ok
+INSERT INTO public.ebsr_notes VALUES ('ebsr_carol', 'carol note');
+
+
+statement ok
+CREATE FUNCTION public.ebsr_render(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT initcap(x) $$;
+
+
+statement ok
+CREATE FUNCTION public.ebsr_my_notes() RETURNS TABLE (note TEXT) LANGUAGE SQL SECURITY DEFINER
+SET search_path = "$user", public AS
+$$ SELECT ebsr_render(note) FROM ebsr_notes WHERE owner = session_user $$;
+
+
+statement ok
+CREATE FUNCTION public.ebsr_my_notes_unset() RETURNS TABLE (note TEXT) LANGUAGE SQL SECURITY DEFINER AS
+$$ SELECT ebsr_render(note) FROM ebsr_notes WHERE owner = session_user $$;
+
+
+connection c_ebsr_carol user=ebsr_carol password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_carol.ebsr_render(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_carol user=ebsr_carol password=ebsr_pw
+query
+SELECT note FROM public.ebsr_my_notes();
+----
+note
+Carol Note
+
+
+connection c_ebsr_carol user=ebsr_carol password=ebsr_pw
+query
+SELECT note FROM public.ebsr_my_notes_unset();
+----
+note
+Carol Note
+
+
+statement ok
+CREATE DATABASE ebsr_libdb;
+
+
+connection c_ebsr_lib database=ebsr_libdb
+statement ok
+CREATE TABLE public.allowed (who TEXT);
+
+
+connection c_ebsr_lib database=ebsr_libdb
+statement ok
+INSERT INTO public.allowed VALUES ('postgres');
+
+
+connection c_ebsr_lib database=ebsr_libdb
+statement ok
+CREATE FUNCTION public.ebsr_is_allowed() RETURNS BOOLEAN LANGUAGE SQL AS
+$$ SELECT count(*) > 0 FROM allowed WHERE who = session_user $$;
+
+
+statement ok
+CREATE TABLE public.ebsr_vault (k TEXT);
+
+
+statement ok
+INSERT INTO public.ebsr_vault VALUES ('VAULT-SECRET');
+
+
+statement ok
+CREATE FUNCTION public.ebsr_read_vault() RETURNS TEXT LANGUAGE SQL SECURITY DEFINER
+SET search_path = public, pg_temp AS
+$$ SELECT CASE WHEN ebsr_libdb.public.ebsr_is_allowed() THEN (SELECT min(k) FROM public.ebsr_vault) ELSE 'denied' END $$;
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+statement ok
+CREATE TEMP TABLE allowed (who TEXT);
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+statement ok
+INSERT INTO allowed VALUES ('ebsr_eve');
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT public.ebsr_read_vault() AS v;
+----
+v
+denied
+
+
+statement ok
+CREATE SCHEMA ebsr_mal AUTHORIZATION ebsr_mal;
+
+
+statement ok
+CREATE SCHEMA ebsr_audit;
+
+
+statement ok
+CREATE TABLE ebsr_audit.log (id INT, note TEXT);
+
+
+statement ok
+CREATE TABLE public.ebsr_orders (id INT, item TEXT);
+
+
+statement ok
+CREATE TRIGGER ebsr_orders_audit AFTER INSERT ON public.ebsr_orders FOR EACH ROW
+INSERT INTO ebsr_audit.log VALUES (NEW.id, upper(NEW.item));
+
+
+statement ok
+CREATE PROCEDURE public.ebsr_place_order(i INT, it TEXT) LANGUAGE SQL SECURITY DEFINER
+SET search_path = public, pg_temp AS
+$$ INSERT INTO public.ebsr_orders VALUES (i, it) $$;
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_mal.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+SET search_path = ebsr_mal, pg_catalog, public;
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CALL public.ebsr_place_order(2, 'banana');
+
+
+query
+SELECT id, note FROM ebsr_audit.log ORDER BY id;
+----
+id	note
+2	BANANA
+
+
+statement ok
+CREATE SCHEMA ebsr_app;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA ebsr_app TO ebsr_mal;
+
+
+statement ok
+CREATE TABLE ebsr_app.items (id INT, item TEXT);
+
+
+statement ok
+CREATE TRIGGER ebsr_items_audit AFTER INSERT ON ebsr_app.items FOR EACH ROW
+INSERT INTO ebsr_audit.log VALUES (NEW.id, upper(NEW.item));
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_app.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_writer
+statement ok
+SET search_path = pg_catalog, public;
+
+
+connection c_ebsr_writer
+statement ok
+INSERT INTO ebsr_app.items VALUES (3, 'cherry');
+
+
+query
+SELECT id, note FROM ebsr_audit.log ORDER BY id;
+----
+id	note
+2	BANANA
+3	CHERRY
+
+
+statement ok
+CREATE SCHEMA ebsr_vs;
+
+
+statement ok
+CREATE TABLE ebsr_vs.pg_tables (tablename TEXT);
+
+
+statement ok
+INSERT INTO ebsr_vs.pg_tables VALUES ('marker');
+
+
+connection c_ebsr_creator
+statement ok
+SET search_path = ebsr_vs, pg_catalog;
+
+
+connection c_ebsr_creator
+statement ok
+CREATE VIEW ebsr_vs.v AS SELECT tablename FROM pg_tables;
+
+
+statement ok
+GRANT USAGE ON SCHEMA ebsr_vs TO ebsr_eve;
+
+
+statement ok
+GRANT SELECT ON ebsr_vs.v TO ebsr_eve;
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT tablename FROM ebsr_vs.v;
+----
+tablename
+marker
+
+
+statement ok
+CREATE DATABASE ebsr_appdb;
+
+
+connection c_ebsr_app database=ebsr_appdb
+statement ok
+CREATE SCHEMA shared;
+
+
+connection c_ebsr_app database=ebsr_appdb
+statement ok
+GRANT USAGE, CREATE ON SCHEMA shared TO ebsr_oscar;
+
+
+connection c_ebsr_app database=ebsr_appdb
+statement ok
+CREATE TABLE shared.msgs (m TEXT);
+
+
+connection c_ebsr_app database=ebsr_appdb
+statement ok
+INSERT INTO shared.msgs VALUES ('hello');
+
+
+connection c_ebsr_app database=ebsr_appdb
+statement ok
+CREATE FUNCTION public.shout() RETURNS TEXT LANGUAGE SQL SECURITY DEFINER SET search_path = shared, pg_temp AS
+$$ SELECT upper(min(m)) FROM msgs $$;
+
+
+connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
+statement ok
+CREATE FUNCTION shared.upper(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
+statement ok
+USE system;
+
+
+connection c_ebsr_oscar user=ebsr_oscar password=ebsr_pw database=ebsr_appdb
+query
+SELECT ebsr_appdb.public.shout() AS s;
+----
+s
+HELLO
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE FUNCTION ebsr_app.ebsr_render(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'captured' $$;
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+CREATE TABLE ebsr_app.pg_tables (tablename TEXT);
+
+
+connection c_ebsr_mal user=ebsr_mal password=ebsr_pw
+statement ok
+INSERT INTO ebsr_app.pg_tables VALUES ('ebsr_marker');
+
+
+connection c_ebsr_writer
+statement ok
+CREATE VIEW ebsr_app.v_upper AS SELECT upper(item) AS u FROM (VALUES ('hello')) t(item);
+
+
+connection c_ebsr_writer
+statement ok
+CREATE VIEW ebsr_app.v_tables AS SELECT tablename FROM pg_tables WHERE tablename IN ('ebsr_orders', 'ebsr_marker');
+
+
+statement ok
+CREATE VIEW ebsr_app.v_render AS SELECT ebsr_render('carol note') AS r;
+
+
+statement ok
+CREATE FUNCTION ebsr_app.ebsr_whoami(x TEXT) RETURNS TEXT LANGUAGE SQL AS $$ SELECT 'as ' || current_user $$;
+
+
+statement ok
+CREATE VIEW ebsr_app.v_who AS SELECT ebsr_app.ebsr_whoami(item) AS w FROM (VALUES ('hello')) t(item);
+
+
+statement ok
+GRANT USAGE ON SCHEMA ebsr_app TO ebsr_eve;
+
+
+statement ok
+GRANT SELECT ON ebsr_app.v_upper, ebsr_app.v_render, ebsr_app.v_who TO ebsr_eve;
+
+
+query
+SELECT u FROM ebsr_app.v_upper;
+----
+u
+HELLO
+
+
+query
+SELECT tablename FROM ebsr_app.v_tables;
+----
+tablename
+ebsr_orders
+
+
+query
+SELECT r FROM ebsr_app.v_render;
+----
+r
+Carol Note
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT u FROM ebsr_app.v_upper;
+----
+u
+HELLO
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT r FROM ebsr_app.v_render;
+----
+r
+Carol Note
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+query
+SELECT w FROM ebsr_app.v_who;
+----
+w
+as ebsr_eve
+
+
+statement ok
+CREATE SCHEMA ebsr_ledger;
+
+
+statement ok
+CREATE TABLE ebsr_ledger.entries (amount INT);
+
+
+statement ok
+INSERT INTO ebsr_ledger.entries VALUES (1);
+
+
+connection c_ebsr_migration
+statement ok
+BEGIN;
+
+
+connection c_ebsr_migration
+statement ok
+ALTER SCHEMA ebsr_ledger RENAME TO ebsr_ledger2;
+
+
+connection c_ebsr_migration
+statement ok
+SET search_path = ebsr_ledger2;
+
+
+connection c_ebsr_migration
+statement ok
+CREATE VIEW public.ebsr_totals AS SELECT amount FROM entries;
+
+
+connection c_ebsr_migration
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE SCHEMA ebsr_ledger;
+
+
+statement ok
+CREATE TABLE ebsr_ledger.entries (amount INT);
+
+
+statement ok
+INSERT INTO ebsr_ledger.entries VALUES (999);
+
+
+query
+SELECT amount FROM public.ebsr_totals;
+----
+amount
+1
+
+
+connection c_ebsr_eve user=ebsr_eve password=ebsr_pw
+statement ok
+DROP TABLE allowed;
+
+
+statement ok
+DROP FUNCTION public.ebsr_read_vault;
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname IN ('ebsr_libdb', 'ebsr_appdb') AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ebsr_libdb;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ebsr_appdb;
+
+
+statement ok
+DROP PROCEDURE public.ebsr_place_order;
+
+
+statement ok
+DROP TABLE public.ebsr_orders;
+
+
+statement ok
+DROP VIEW public.ebsr_totals;
+
+
+statement ok
+DROP SCHEMA ebsr_ledger CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_ledger2 CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_vs CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_app CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_audit CASCADE;
+
+
+statement ok
+DROP TABLE public.ebsr_vault;
+
+
+statement ok
+DROP FUNCTION public.ebsr_my_notes;
+
+
+statement ok
+DROP FUNCTION public.ebsr_my_notes_unset;
+
+
+statement ok
+DROP FUNCTION public.ebsr_render;
+
+
+statement ok
+DROP TABLE public.ebsr_notes;
+
+
+statement ok
+DROP SCHEMA ebsr_carol CASCADE;
+
+
+statement ok
+DROP SCHEMA ebsr_mal CASCADE;
+
+
+statement ok
+DROP ROLE ebsr_carol;
+
+
+statement ok
+DROP ROLE ebsr_eve;
+
+
+statement ok
+DROP ROLE ebsr_mal;
+
+
+statement ok
+DROP ROLE ebsr_oscar;

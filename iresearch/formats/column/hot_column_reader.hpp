@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -127,9 +127,16 @@ class HotColumnReader final : public ColumnReader {
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
                 duckdb::idx_t out_offset, bool share_strings) const;
+  void AdoptDistinct(
+    std::unique_ptr<duckdb::DistinctStatistics> distinct) noexcept {
+    _owned_distinct = std::move(distinct);
+    _distinct = _owned_distinct.get();
+  }
 
+  std::vector<ColumnBlockMeta> _blocks;
   std::vector<WriteChunk> _chunks;
   std::vector<uint64_t> _starts;
+  std::unique_ptr<duckdb::DistinctStatistics> _owned_distinct;
 };
 
 }  // namespace irs

@@ -1,0 +1,19 @@
+#pragma once
+
+#include "iresearch/planner/filter/expression_filter.hpp"
+
+#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
+#include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
+
+namespace duckdb {
+
+struct IcebergPredicate {
+public:
+	IcebergPredicate() = delete;
+
+public:
+	static bool MatchBounds(ClientContext &context, const ExpressionFilter &filter, const IcebergPredicateStats &stats,
+	                        const IcebergTransform &transform);
+};
+
+} // namespace duckdb

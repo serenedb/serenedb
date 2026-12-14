@@ -22,10 +22,10 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -176,6 +176,12 @@ class NullColumnReader final : public ColumnReader {
 
  protected:
   void NewOutputVector(ScanState&) const final {}
+
+ private:
+  NullColumnReader(field_id id, const duckdb::LogicalType& type,
+                   std::vector<ColumnBlockMeta> blocks);
+
+  std::vector<ColumnBlockMeta> _blocks;
 };
 
 class PatchedColumnReader final : public ColumnReader {
@@ -223,10 +229,15 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
+  PatchedColumnReader(const ColumnReader& base,
+                      std::vector<ColumnBlockMeta> blocks,
+                      std::shared_ptr<const ColumnPatch> patch);
+
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
+  std::vector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };

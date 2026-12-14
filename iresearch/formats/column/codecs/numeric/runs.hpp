@@ -38,13 +38,8 @@
 
 namespace irs::codecs::numeric {
 
-#ifdef __AVX2__
 template<typename U>
 inline constexpr uint32_t kSparseRunRows = sizeof(U) >= 4 ? 64 : 16;
-#else
-template<typename U>
-inline constexpr uint32_t kSparseRunRows = 16;
-#endif
 inline constexpr uint32_t kRunSlack = 8;
 inline constexpr double kMostRunsPerRow = 0.5;
 
@@ -103,11 +98,9 @@ void LocateRuns(const Values<T>& values, uint32_t count, Runs<T>& runs) {
       run_rows[run] = first;
       run += block[0] != previous;
       size_t i = 1;
-#ifdef __AVX2__
       if constexpr (sizeof(U) == 4 || sizeof(U) == 8) {
         i = LocateChangesLanes(block, size, first, run_values, run_rows, run);
       }
-#endif
       for (; i < size; ++i) {
         const U value = block[i];
         run_values[run] = value;
@@ -382,7 +375,7 @@ class RunsReader final : public FrameReader<T> {
       ExpandRuns(pos, count, out);
       return;
     }
-    if constexpr (kExpandsRuns && kExpandedRunRows >= kBurst) {
+    if constexpr (kExpandedRunRows >= kBurst) {
       SDB_ASSERT(_long_runs);
       CopyRuns<kLongBurst>(pos, count, out);
     } else {
@@ -570,9 +563,7 @@ class RunsReader final : public FrameReader<T> {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
     _long_runs = ends.total >= uint64_t{kBurst} * _ends.size();
-    if constexpr (kExpandsRuns) {
-      _short_runs = ends.total < uint64_t{kExpandedRunRows} * _ends.size();
-    }
+    _short_runs = ends.total < uint64_t{kExpandedRunRows} * _ends.size();
     _hint = 0;
   }
 

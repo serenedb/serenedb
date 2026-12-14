@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/valid_checker.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -114,8 +114,6 @@ std::string_view ProgressPhaseName(ProgressCommand command, int64_t phase) {
           return "initializing";
         case progress_phase::BaseBackup::WaitingForCheckpoint:
           return "waiting for checkpoint to finish";
-        case progress_phase::BaseBackup::WaitingForMaintenance:
-          return "waiting for search maintenance to stop";
         case progress_phase::BaseBackup::WaitingForCommits:
           return "waiting for in-flight commits";
       }
@@ -222,6 +220,11 @@ void TakeTransactions(DatabaseStats& stats, ProgressSource& source) {
 
 }  // namespace
 
+void ProgressSource::SetApplicationName(std::string_view name) {
+  absl::MutexLock lock{&mu};
+  application_name = name;
+}
+
 void ProgressSource::Detach() {
   absl::MutexLock lock{&mu};
   ctx = nullptr;
@@ -313,6 +316,30 @@ size_t ProgressRegistry::OtherSessions(int64_t datid, int32_t pid,
   return count();
 }
 
+size_t ProgressRegistry::SessionsOf(duckdb::idx_t role) const {
+  absl::MutexLock lock{&_mu};
+  return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
+    return entry.second->client_backend && entry.second->role == role;
+  }));
+}
+
+size_t ProgressRegistry::SessionsIn(int64_t datid) const {
+  absl::MutexLock lock{&_mu};
+  return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
+    return entry.second->client_backend && entry.second->datid == datid;
+  }));
+}
+
+irs::containers::FlatHashMap<int64_t, int32_t>
+ProgressRegistry::BackendsPerDatabase() const {
+  irs::containers::FlatHashMap<int64_t, int32_t> backends;
+  absl::MutexLock lock{&_mu};
+  for (const auto& [_, source] : _sources) {
+    ++backends[source->datid];
+  }
+  return backends;
+}
+
 std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
   std::vector<std::shared_ptr<ProgressSource>> sources;
   {
@@ -329,9 +356,12 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
     auto& s = result.emplace_back();
     s.pid = source->pid;
     s.datid = source->datid;
+    s.role = source->role;
+    s.client_backend = source->client_backend;
     s.user = source->user;
     s.database = source->database;
     s.backend_start_us = source->backend_start_us;
+    s.network = source->network;
 
     const auto& m = source->metrics;
     s.command = m.command.load(std::memory_order_relaxed);
@@ -352,6 +382,7 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
 
     absl::MutexLock lock{&source->mu};
     s.query = source->query;
+    s.application_name = source->application_name;
     s.status = source->status.Read();
     if (source->ctx && s.status.state == BackendState::Active) {
       auto progress = source->ctx->GetQueryProgress();

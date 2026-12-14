@@ -1,0 +1,61 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+# description: ALTER TABLE ADD UNIQUE must enforce uniqueness
+
+statement ok
+CREATE TABLE t(c INT);
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement ok
+ALTER TABLE t ADD UNIQUE (c);
+
+statement error
+INSERT INTO t VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "t_c_key"
+DETAIL: Key (c)=(1) already exists.
+
+
+statement ok
+CREATE TABLE d(i INT);
+
+statement ok
+INSERT INTO d VALUES (1), (1);
+
+statement error
+ALTER TABLE d ADD UNIQUE (i);
+----
+db error: ERROR: could not create unique index "d_i_key"
+DETAIL: Key (i)=(1) is duplicated.
+
+
+statement ok
+CREATE TABLE r(i INT);
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE r ADD UNIQUE (i);
+
+statement ok
+ROLLBACK;
+
+statement ok
+INSERT INTO r VALUES (1), (1);
+
+# cannot add a UNIQUE constraint on a generated column
+statement ok
+CREATE TABLE g(a INT, g INT GENERATED ALWAYS AS (a + 1));
+
+statement error
+ALTER TABLE g ADD UNIQUE (g);
+----
+db error: ERROR: unique constraints on virtual generated columns are not supported
+
+
+statement error
+ALTER TABLE g ADD PRIMARY KEY (g);
+----
+db error: ERROR: primary keys on virtual generated columns are not supported

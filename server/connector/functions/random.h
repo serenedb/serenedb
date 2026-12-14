@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 
 namespace sdb::connector {
 

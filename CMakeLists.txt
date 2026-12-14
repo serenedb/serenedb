@@ -91,6 +91,7 @@ project(
 
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
 include(SereneDBUtils)
+include(DuckDB)
 
 ################################################################################
 ## OPTIONS
@@ -118,17 +119,27 @@ set(SDB_EXTERNAL_DIRS
     "directories outside this tree, absolute or relative to it, built after it with its settings, so their code can link into serenedb"
 )
 
-option(SDB_GTEST "build the gtest suites under tests/" OFF)
+option(
+    SDB_GTEST
+    "link the gtest suites under tests/ and the iresearch examples into serenedb as its test commands"
+    OFF
+)
+
+option(
+    SDB_BENCH_MICRO
+    "link the micro benchmarks and the search benchmark game tools into serenedb as serenedb bench-micro, search-benchmark-game-build and search-benchmark-game-query"
+    OFF
+)
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
     OFF
 )
-if(IRESEARCH_BENCH AND SDB_GTEST)
+if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
     message(
         FATAL_ERROR
-        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST off"
+        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST and SDB_BENCH_MICRO off"
     )
 endif()
 
@@ -364,7 +375,10 @@ if(SDB_LTO)
         " -flto=thin -faddrsig -ffunction-sections -fdata-sections"
     )
     # -fforce-emit-vtables -fwhole-program-vtables
-    string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-icf=safe -Wl,--gc-sections")
+    string(
+        APPEND CMAKE_EXE_LINKER_FLAGS
+        " -Wl,-icf=safe -Wl,--gc-sections -Wl,-mllvm,-coro-elide-branch-ratio=0"
+    )
 endif()
 string(APPEND CMAKE_C_FLAGS " ${SDB_CODEGEN_FLAGS}")
 string(
@@ -403,6 +417,7 @@ add_compile_options(
     -fcoverage-compilation-dir=.
     $<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>
     $<$<COMPILE_LANGUAGE:CXX>:-nostdlib++>
+    "SHELL:-mllvm -coro-elide-branch-ratio=0"
 )
 
 if(SDB_GEN_PGO)
@@ -431,6 +446,11 @@ if(SDB_COVERAGE)
         "SHELL:-mllvm -enable-single-byte-coverage=true"
         "SHELL:-mllvm -conditional-counter-update"
         -Wno-pass-failed
+    )
+    set(SDB_NO_COVERAGE_FLAGS
+        -fno-profile-instr-generate
+        -fno-coverage-mapping
+        -fno-coverage-mcdc
     )
     add_link_options(-fprofile-instr-generate)
 endif()
@@ -506,11 +526,22 @@ else()
     set(SDB_MUSL OFF)
 endif()
 
-execute_process(
-    COMMAND ${CMAKE_CXX_COMPILER} --print-libgcc-file-name --rtlib=compiler-rt
-    OUTPUT_VARIABLE SDB_BUILTINS_LIBRARY
-    OUTPUT_STRIP_TRAILING_WHITESPACE
+set(SDB_BUILTINS_LIBRARY
+    ""
+    CACHE FILEPATH
+    "Builtins archive to link instead of the target's compiler-rt one"
 )
+if(NOT SDB_BUILTINS_LIBRARY)
+    set(SDB_BUILTINS_QUERY --print-libgcc-file-name --rtlib=compiler-rt)
+    if(CMAKE_CXX_COMPILER_TARGET)
+        list(APPEND SDB_BUILTINS_QUERY --target=${CMAKE_CXX_COMPILER_TARGET})
+    endif()
+    execute_process(
+        COMMAND ${CMAKE_CXX_COMPILER} ${SDB_BUILTINS_QUERY}
+        OUTPUT_VARIABLE SDB_BUILTINS_LIBRARY
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+endif()
 # link nothing by default and use clang_rt for builtins
 set(SDB_DEFAULT_LIBS "-nodefaultlibs ${SDB_BUILTINS_LIBRARY}")
 if(SDB_MUSL)
@@ -683,7 +714,9 @@ endif()
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)
     add_subdirectory(server)
-    add_subdirectory(examples/iresearch EXCLUDE_FROM_ALL)
+endif()
+if(SDB_GTEST)
+    add_subdirectory(examples/iresearch)
 endif()
 add_subdirectory(tests)
 foreach(dir IN LISTS SDB_EXTERNAL_DIRS)

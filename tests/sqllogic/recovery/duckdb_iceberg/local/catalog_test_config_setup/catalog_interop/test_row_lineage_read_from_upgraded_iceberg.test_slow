@@ -1,0 +1,115 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+loop i 0 7
+
+statement ok
+set variable snapshot${i} = (
+	select {
+		'snapshot_id': snapshot_id,
+		'timestamp_ms': timestamp_ms
+	} from iceberg_snapshots(
+		'my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert'
+	) order by timestamp_ms
+	offset ${i} limit 1
+);
+
+endloop
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot0').snapshot_id) order by id;
+----
+1	NULL	1	a
+1	NULL	2	b
+1	NULL	3	c
+1	NULL	4	d
+1	NULL	5	e
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot1').snapshot_id) order by id;
+----
+1	NULL	1	a
+2	NULL	2	b_u1
+1	NULL	3	c
+2	NULL	4	d_u1
+1	NULL	5	e
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot2').snapshot_id) order by id;
+----
+1	NULL	1	a
+2	NULL	2	b_u1
+2	NULL	4	d_u1
+
+# Insert 2 new rows (because of various rewrites this starts with a much higher row_id)
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot3').snapshot_id) order by id;
+----
+1	NULL	1	a
+2	NULL	2	b_u1
+2	NULL	4	d_u1
+4	NULL	6	f
+4	NULL	7	g
+
+# UPDATE row_ids 0 and 11
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot4').snapshot_id) order by id;
+----
+5	NULL	1	replaced
+2	NULL	2	b_u1
+2	NULL	4	d_u1
+5	NULL	6	replaced
+4	NULL	7	g
+
+# DELETE row_id 12
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot5').snapshot_id) order by id;
+----
+5	NULL	1	replaced
+2	NULL	2	b_u1
+2	NULL	4	d_u1
+5	NULL	6	replaced
+
+# INSERT row_id 16 (again, because of various rewrites this starts with a much higher row_id)
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert AT (VERSION=>getvariable('snapshot6').snapshot_id) order by id;
+----
+5	NULL	1	replaced
+2	NULL	2	b_u1
+2	NULL	4	d_u1
+5	NULL	6	replaced
+7	NULL	7	g_new
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NULL order by id;
+----
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.row_lineage_test_upgraded_insert where _row_id is NOT NULL order by id;
+----
+1	replaced
+2	replaced_again
+4	d_u1
+6	replaced_again
+7	g_new

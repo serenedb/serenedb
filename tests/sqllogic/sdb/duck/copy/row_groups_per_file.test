@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test ROW_GROUPS_PER_FILE parameter for parquet COPY
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
+
+statement ok
+set threads=1
+
+# creates a new file after every chunk, 5 chunks in total, so 5 parquet files
+statement ok
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file1' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 1)
+
+# new file after every other chunk, 3 in total
+statement ok
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file2' (FORMAT PARQUET, ROW_GROUP_SIZE 4000, ROW_GROUPS_PER_FILE 1)
+
+# new row group after every chunk, new file after every 2 row groups, again 3 in total
+statement ok
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file3' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 2)
+
+# file rotation with return stats
+query
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file_stats/' (FORMAT PARQUET, WRITE_EMPTY_FILE false, FILENAME_PATTERN '{uuid}', ROW_GROUP_SIZE 3000, ROW_GROUPS_PER_FILE 2, RETURN_STATS);
+----
+<REGEX>:.*row_groups_per_file_stats.*[a-zA-Z0-9-]{36}.parquet	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:{'"col_a"'={column_size_bytes=\d+, max=\d+, max_is_exact=true, min=\d+, min_is_exact=true, null_count=0, num_values=\d+}, '"col_b"'={column_size_bytes=\d+, max=\d+, max_is_exact=true, min=\d+, min_is_exact=true, null_count=0, num_values=\d+}}	NULL	<REGEX>:{row_group_count=\d+}
+<REGEX>:.*row_groups_per_file_stats.*[a-zA-Z0-9-]{36}.parquet	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:\d+	<REGEX>:{'"col_a"'={column_size_bytes=\d+, max=\d+, max_is_exact=true, min=\d+, min_is_exact=true, null_count=0, num_values=\d+}, '"col_b"'={column_size_bytes=\d+, max=\d+, max_is_exact=true, min=\d+, min_is_exact=true, null_count=0, num_values=\d+}}	NULL	<REGEX>:{row_group_count=\d+}

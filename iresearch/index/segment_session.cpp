@@ -22,7 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <utility>
 
 #include "iresearch/index/column_info.hpp"

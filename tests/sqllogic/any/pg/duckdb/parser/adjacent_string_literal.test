@@ -1,0 +1,96 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+# description: Test adjacent string literals separated by a newline
+
+query
+SELECT 'foo'
+'bar';
+----
+?column?
+foobar
+
+query
+SELECT 'one' -- comment
+'two';
+----
+?column?
+onetwo
+
+statement error syntax error at or near "'two'"
+SELECT 'one' /* comment
+*/ 'two';
+
+statement error syntax error at or near "'two'"
+SELECT 'one' /* comment */
+'two';
+
+query
+SELECT 'one'
+'two'
+'three';
+----
+?column?
+onetwothree
+
+query
+SELECT DATE '2020-'
+'01-01'::VARCHAR;
+----
+varchar
+2020-01-01
+
+query
+SELECT N'national'
+' string';
+----
+bpchar
+national string
+
+query
+SELECT E'escape\n'
+'string' = 'escape' || chr(10) || 'string';
+----
+?column?
+t
+
+query
+SELECT X'48656C6C6F'
+'20576F726C64'::VARCHAR;
+----
+varchar
+0100100001100101011011000110110001101111001000000101011101101111011100100110110001100100
+
+query
+SELECT B'1010'
+'0101';
+----
+?column?
+10100101
+
+statement error syntax error at or near "'whitespace'"
+SELECT 'same-line' 'whitespace';
+
+statement error syntax error at or near "'block comment'"
+SELECT 'same-line' /* comment */ 'block comment';
+
+# A newline inside a dollar-quoted literal is not a separator between literals
+statement error syntax error at or near "'b'"
+SELECT $tag$a
+$tag$'b';
+
+# Dollar-quoted literals do not participate in adjacent literal concatenation
+statement error syntax error at or near "'b'"
+SELECT $tag$a$tag$
+'b';
+
+statement error
+SELECT 'a'
+$tag$b$tag$;
+----
+<slt:ignore>syntax error at or near "$tag$b$tag$"<slt:ignore>
+
+
+statement error
+SELECT $tag$a$tag$
+$other$b$other$;
+----
+<slt:ignore>syntax error at or near "$other$b$other$"<slt:ignore>

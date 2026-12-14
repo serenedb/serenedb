@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/projection_index.hpp>
+#include <iresearch/common/projection_index.hpp>
 #include <string_view>
 
 namespace duckdb {

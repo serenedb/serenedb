@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test deeply nested LIST, ARRAY, STRUCT, MAP and UNION types without stack overflow
+
+# Deeply nested LIST
+statement ok
+SELECT list_contains(CAST(NULL AS INTEGER[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]), 1);
+
+# Deeply nested ARRAY
+statement ok
+SELECT CAST(NULL AS INTEGER[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]);
+
+# Mixed LIST and ARRAY
+query
+SELECT typeof(CAST(NULL AS INTEGER[][2][][2][][2][][2][][2]));
+----
+INTEGER[][2][][2][][2][][2][][2]
+
+# Test ToString on nested list
+query
+SELECT typeof(CAST(NULL AS INTEGER[][][][][]));
+----
+INTEGER[][][][][]
+
+# Collation propagation on nested LIST
+statement ok
+SELECT list_contains(CAST(NULL AS VARCHAR[][][][][]), 'abc' COLLATE NOCASE);
+
+# Mixed STRUCT, MAP, UNION, LIST and ARRAY nesting (parsed and bound type names)
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT CAST(n AS STRUCT(a INTEGER[3], "b c" MAP(VARCHAR, UNION(x INTEGER, y VARCHAR[]))[])[][2]) FROM (SELECT NULL AS n));
+----
+n	STRUCT(a INTEGER[3], "b c" MAP(VARCHAR, UNION(x INTEGER, y VARCHAR[]))[])[][2]

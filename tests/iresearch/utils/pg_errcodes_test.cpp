@@ -19,8 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cerrno>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/exception.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <string>

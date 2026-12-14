@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Scan tasks carry the schema that defines a added column's initial-default
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.scan_plan_defaults;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_plan_defaults(id integer) with ('format-version' = 3);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_plan_defaults values (1), (2), (3);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.scan_plan_defaults add column extra varchar default 'initial';
+
+# The data files predate 'extra', so the task must reference the current schema,
+# which is the only one carrying the initial-default a reader needs.
+query
+select json_extract_string(s.value, '$.fields[1]."initial-default"')
+from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_defaults') p, json_each(p.metadata::json, '$.schemas') s
+where json_extract(s.value, '$."schema-id"')::integer = p.schema_id;
+----
+initial
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.scan_plan_defaults;

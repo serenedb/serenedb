@@ -27,16 +27,16 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -4726,7 +4726,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
     idx.BlocksOut().Write<irs::byte_type>(42);
     ASSERT_EQ(irs::kIdxFile, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
-    idx.Commit({}, {});
+    ASSERT_TRUE(idx.Commit({}, {}).file);
   }
   const auto files = irs::SegmentFileNames("seg", tracker.Kinds());
   ASSERT_EQ(std::vector<std::string>{irs::FileName("seg", irs::kIdxFormatExt)},
@@ -4735,7 +4735,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
   ASSERT_EQ(
     dir.Open(files.front(), duckdb::MappedFileAccess::NORMAL)->GetSize(),
     tracker.Bytes());
-  ASSERT_GT(tracker.Bytes(), 1);
+  ASSERT_EQ(1, tracker.Bytes());
 
   tracker.Remove();
   ASSERT_EQ(0, tracker.Kinds());

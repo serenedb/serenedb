@@ -1,0 +1,119 @@
+show-column-names false
+
+# description: have you seen the fnords?
+
+statement ok
+CREATE TABLE timetzs (i TIMETZ);
+
+statement ok
+INSERT INTO timetzs VALUES
+	(NULL),
+	('00:00:00+1559'),
+	('00:00:00+1558'),
+	('02:30:00'),
+	('02:30:00+04'),
+	('02:30:00+04:30'),
+	('02:30:00+04:30:45'),
+	('16:15:03.123456'),
+	('02:30:00+1200'),
+	('02:30:00-1200'),
+	('24:00:00-1558'),
+	('24:00:00-1559'),
+;
+
+# extract various parts of the time
+query rowsort
+SELECT EXTRACT(second FROM i) FROM timetzs
+----
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+3
+NULL
+
+query rowsort
+SELECT EXTRACT(minute FROM i) FROM timetzs
+----
+0
+0
+0
+0
+15
+30
+30
+30
+30
+30
+30
+NULL
+
+query rowsort
+SELECT EXTRACT(hour FROM i) FROM timetzs
+----
+0
+0
+16
+2
+2
+2
+2
+2
+2
+24
+24
+NULL
+
+query rowsort
+SELECT EXTRACT(milliseconds FROM i) FROM timetzs
+----
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+3123
+NULL
+
+query rowsort
+SELECT EXTRACT(microseconds FROM i) FROM timetzs
+----
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+3123456
+NULL
+
+query rowsort
+SELECT EXTRACT(epoch FROM i) FROM timetzs
+----
+0
+0
+58503.123456
+86400
+86400
+9000
+9000
+9000
+9000
+9000
+9000
+NULL

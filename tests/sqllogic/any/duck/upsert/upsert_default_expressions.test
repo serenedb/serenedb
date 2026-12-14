@@ -1,0 +1,34 @@
+show-column-names false
+
+statement ok
+create or replace table tbl (
+	a integer primary key default 4,
+	b integer DEFAULT 3
+);
+
+statement ok
+insert into tbl VALUES (2,3), (4,5)
+
+query rowsort
+select * from tbl;
+----
+2	3
+4	5
+
+# DEFAULT in set expression
+statement ok
+insert into tbl VALUES (DEFAULT, 6) ON CONFLICT (a) DO UPDATE SET b = DEFAULT
+
+query rowsort
+select * from tbl;
+----
+2	3
+4	3
+
+# DEFAULT in ON CONFLICT (..) WHERE <expr>
+statement error WHERE clause cannot contain DEFAULT clause
+insert into tbl VALUES (4,8) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE a = DEFAULT;
+
+# DEFAULT in DO UPDATE SET .. WHERE <expr>
+statement error WHERE clause cannot contain DEFAULT clause
+insert into tbl VALUES (4,3) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE excluded.b = DEFAULT * 2;

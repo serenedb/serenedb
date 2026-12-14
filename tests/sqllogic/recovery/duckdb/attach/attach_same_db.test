@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+# description: Test attaching of the same database
+
+statement ok
+CREATE DATABASE db1;
+
+statement error
+CREATE DATABASE db2;
+
+# we can detach and attach in the same transaction
+statement ok
+BEGIN
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+COMMIT

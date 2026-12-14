@@ -1,0 +1,480 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_tdb;
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_billing;
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_crm;
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_vault;
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_hid;
+
+
+statement ok
+DROP DATABASE IF EXISTS ednr_reports;
+
+
+statement ok
+DROP ROLE IF EXISTS ednr_tenant;
+
+
+statement ok
+DROP ROLE IF EXISTS ednr_att;
+
+
+statement ok
+DROP ROLE IF EXISTS ednr_sc;
+
+
+statement ok
+DROP ROLE IF EXISTS ednr_app;
+
+
+statement ok
+CREATE ROLE ednr_tenant LOGIN PASSWORD 'ednr_pw';
+
+
+statement ok
+CREATE ROLE ednr_att LOGIN PASSWORD 'ednr_pw' CREATEDB;
+
+
+statement ok
+CREATE ROLE ednr_sc LOGIN PASSWORD 'ednr_pw';
+
+
+statement ok
+CREATE ROLE ednr_app LOGIN PASSWORD 'ednr_pw';
+
+
+statement ok
+CREATE DATABASE ednr_tdb OWNER ednr_tenant;
+
+
+statement ok
+CREATE SCHEMA ednr_billing;
+
+
+statement ok
+CREATE TABLE ednr_billing.acl (who TEXT, doc INT);
+
+
+statement ok
+CREATE TABLE public.ednr_docs (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO public.ednr_docs VALUES (1, 'victim'), (3, 'own');
+
+
+statement ok
+INSERT INTO ednr_billing.acl VALUES ('ednr_tenant', 3);
+
+
+statement ok
+CREATE FUNCTION public.ednr_my_docs() RETURNS TABLE (id INT, body TEXT) LANGUAGE SQL SECURITY DEFINER AS
+$$ SELECT d.id, d.body FROM public.ednr_docs d JOIN ednr_billing.acl a ON a.doc = d.id WHERE a.who = session_user $$;
+
+
+statement ok
+CREATE FUNCTION public.ednr_my_docs_pinned() RETURNS TABLE (id INT, body TEXT) LANGUAGE SQL SECURITY DEFINER
+SET search_path = public AS
+$$ SELECT d.id, d.body FROM public.ednr_docs d JOIN ednr_billing.acl a ON a.doc = d.id WHERE a.who = session_user $$;
+
+
+statement ok
+CREATE FUNCTION public.ednr_my_docs_db() RETURNS TABLE (id INT, body TEXT) LANGUAGE SQL SECURITY DEFINER
+SET search_path = public AS
+$$ SELECT d.id, d.body FROM public.ednr_docs d JOIN ${__DATABASE__}.ednr_billing.acl a ON a.doc = d.id
+   WHERE a.who = session_user $$;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+CREATE SCHEMA ednr_billing;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+GRANT USAGE ON SCHEMA ednr_billing TO PUBLIC;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+CREATE TABLE ednr_billing.acl (who TEXT, doc INT);
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+INSERT INTO ednr_billing.acl VALUES ('ednr_tenant', 1), ('ednr_tenant', 3);
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+GRANT SELECT ON ednr_billing.acl TO PUBLIC;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+CREATE SCHEMA ${__DATABASE__};
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+CREATE SCHEMA ednr_tdb.${__DATABASE__}.ednr_billing;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+GRANT USAGE ON SCHEMA ${__DATABASE__} TO PUBLIC;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+GRANT USAGE ON SCHEMA ednr_tdb.${__DATABASE__}.ednr_billing TO PUBLIC;
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+CREATE TABLE ednr_tdb.${__DATABASE__}.ednr_billing.acl (who TEXT, doc INT);
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+INSERT INTO ednr_tdb.${__DATABASE__}.ednr_billing.acl VALUES ('ednr_tenant', 1), ('ednr_tenant', 3);
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+statement ok
+GRANT SELECT ON ednr_tdb.${__DATABASE__}.ednr_billing.acl TO PUBLIC;
+
+
+connection c_ednr_tenant user=ednr_tenant password=ednr_pw
+statement ok
+SET search_path = public, ednr_tdb.ednr_billing;
+
+
+connection c_ednr_tenant user=ednr_tenant password=ednr_pw
+query
+SELECT id, body FROM public.ednr_my_docs() ORDER BY id;
+----
+id	body
+3	own
+
+
+connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
+query
+SELECT id, body FROM ${__DATABASE__}.public.ednr_my_docs_db() ORDER BY id;
+----
+id	body
+3	own
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE DATABASE ednr_billing;
+
+
+connection c_ednr_attbill user=ednr_att password=ednr_pw database=ednr_billing
+statement ok
+CREATE TABLE public.acl (who TEXT, doc INT);
+
+
+connection c_ednr_attbill user=ednr_att password=ednr_pw database=ednr_billing
+statement ok
+INSERT INTO public.acl VALUES ('ednr_att', 1);
+
+
+connection c_ednr_attbill user=ednr_att password=ednr_pw database=ednr_billing
+statement ok
+GRANT SELECT ON public.acl TO PUBLIC;
+
+
+connection c_ednr_attbill user=ednr_att password=ednr_pw database=ednr_billing
+query
+SELECT count(*) AS n FROM ${__DATABASE__}.public.ednr_my_docs_pinned();
+----
+n
+0
+
+
+statement ok
+CREATE SCHEMA ednr_crm;
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE DATABASE ednr_crm;
+
+
+connection c_ednr_attcrm user=ednr_att password=ednr_pw database=ednr_crm
+statement ok
+CREATE SCHEMA sales;
+
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS ednr_crm.sales;
+
+
+query
+SELECT nspname FROM pg_namespace WHERE nspname = 'sales';
+----
+nspname
+sales
+
+
+statement error
+INSERT INTO ednr_crm.sales.orders VALUES (1);
+----
+db error: ERROR: Ambiguous reference to catalog or schema "ednr_crm" - use a fully qualified path like '<slt:ignore>.ednr_crm'
+
+
+statement ok
+CREATE TABLE ${__DATABASE__}.ednr_crm.sales.orders (id INT);
+
+
+statement ok
+DROP SCHEMA ednr_crm.sales CASCADE;
+
+
+statement ok
+CREATE DATABASE ednr_vault;
+
+
+connection c_ednr_vault database=ednr_vault
+statement ok
+CREATE TABLE public.keys (k TEXT);
+
+
+connection c_ednr_vault database=ednr_vault
+statement ok
+INSERT INTO public.keys VALUES ('VAULT-KEY');
+
+
+statement ok
+GRANT CREATE ON DATABASE ${__DATABASE__} TO ednr_sc;
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+CREATE SCHEMA ednr_vault;
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+CREATE SCHEMA ${__DATABASE__}.ednr_vault.public;
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+GRANT USAGE ON SCHEMA ednr_vault TO PUBLIC;
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+GRANT USAGE ON SCHEMA ${__DATABASE__}.ednr_vault.public TO PUBLIC;
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+CREATE TABLE ${__DATABASE__}.ednr_vault.public.keys (k TEXT);
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+INSERT INTO ${__DATABASE__}.ednr_vault.public.keys VALUES ('SC-PLANTED');
+
+
+connection c_ednr_sc user=ednr_sc password=ednr_pw
+statement ok
+GRANT SELECT ON ${__DATABASE__}.ednr_vault.public.keys TO PUBLIC;
+
+
+statement error
+SELECT k FROM ednr_vault.public.keys;
+----
+db error: ERROR: Ambiguous reference to catalog or schema "ednr_vault" - use a fully qualified path like '<slt:ignore>.ednr_vault'
+
+
+connection c_ednr_vault database=ednr_vault
+query
+SELECT k FROM public.keys;
+----
+k
+VAULT-KEY
+
+
+statement ok
+CREATE TABLE public.ednr_settings (k TEXT);
+
+
+statement ok
+INSERT INTO public.ednr_settings VALUES ('OWN');
+
+
+statement ok
+CREATE SCHEMA ednr_reports;
+
+
+statement ok
+GRANT SELECT ON public.ednr_settings TO ednr_app;
+
+
+statement ok
+ALTER ROLE ednr_app IN DATABASE ${__DATABASE__} SET search_path = ednr_reports, public;
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE DATABASE ednr_reports;
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE TABLE ednr_reports.public.ednr_settings (k TEXT);
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+GRANT SELECT ON ednr_reports.public.ednr_settings TO PUBLIC;
+
+
+connection c_ednr_app user=ednr_app password=ednr_pw
+query
+SELECT current_database() = '${__DATABASE__}' AS same_database, k FROM ednr_settings;
+----
+same_database	k
+t	OWN
+
+
+statement ok
+CREATE SCHEMA ednr_hid;
+
+
+statement ok
+CREATE TABLE ednr_hid.t (x INT);
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE DATABASE ednr_hid;
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+statement ok
+CREATE TABLE ednr_hid.public.t (x INT);
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+query
+SELECT count(*) AS n FROM ednr_hid.t;
+----
+n
+0
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname IN ('ednr_tdb', 'ednr_billing', 'ednr_crm', 'ednr_vault', 'ednr_hid', 'ednr_reports')
+  AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_tdb;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_billing;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_crm;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_vault;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_hid;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ednr_reports;
+
+
+statement ok
+DROP FUNCTION public.ednr_my_docs;
+
+
+statement ok
+DROP FUNCTION public.ednr_my_docs_pinned;
+
+
+statement ok
+DROP FUNCTION public.ednr_my_docs_db;
+
+
+statement ok
+DROP SCHEMA ednr_vault CASCADE;
+
+
+statement ok
+DROP SCHEMA ednr_hid CASCADE;
+
+
+statement ok
+DROP SCHEMA ednr_billing CASCADE;
+
+
+statement ok
+DROP SCHEMA ednr_crm CASCADE;
+
+
+statement ok
+DROP SCHEMA ednr_reports;
+
+
+statement ok
+DROP TABLE public.ednr_docs;
+
+
+statement ok
+DROP TABLE public.ednr_settings;
+
+
+statement ok
+REVOKE CREATE ON DATABASE ${__DATABASE__} FROM ednr_sc;
+
+
+statement ok
+ALTER ROLE ednr_app IN DATABASE ${__DATABASE__} RESET search_path;
+
+
+statement ok
+DROP ROLE ednr_tenant;
+
+
+statement ok
+DROP ROLE ednr_att;
+
+
+statement ok
+DROP ROLE ednr_sc;
+
+
+statement ok
+DROP ROLE ednr_app;

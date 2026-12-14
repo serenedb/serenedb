@@ -37,6 +37,7 @@
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
@@ -574,8 +575,7 @@ IRS_FORCE_INLINE inline HeadCounts CountHeads(const byte_type* heads,
   static_assert(std::endian::native == std::endian::little);
   constexpr uint32_t kLanes = 16 / sizeof(head);
   constexpr uint32_t kMaskBits = 64 / kLanes;
-  using Lanes = uint32_t __attribute__((vector_size(16)));
-  using Mask = int16_t __attribute__((vector_size(8)));
+  using Mask = simd::Vec<int16_t, kLanes>;
   const auto load = [&](uint32_t i) {
     uint32_t value;
     std::memcpy(&value, heads + i * sizeof(value), sizeof(value));
@@ -583,8 +583,7 @@ IRS_FORCE_INLINE inline HeadCounts CountHeads(const byte_type* heads,
   };
   uint32_t not_after = from;
   for (uint32_t i = from; i < count; i += kLanes) {
-    Lanes lanes;
-    std::memcpy(&lanes, heads + i * sizeof(head), sizeof(lanes));
+    const auto lanes = simd::Load<simd::U32x4>(heads + i * sizeof(head));
     const auto bits =
       std::bit_cast<uint64_t>(__builtin_convertvector(lanes <= head, Mask));
     const auto run = std::min<uint32_t>(

@@ -22,15 +22,14 @@
 
 #include <algorithm>
 #include <memory>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/column_patch.hpp"
 #include "iresearch/index/segment.hpp"
-#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -48,6 +47,8 @@ class SegmentPatches {
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   doc_id_t Docs() const noexcept { return _docs; }
 
+  std::shared_ptr<const SegmentPatches> Unbound() const;
+
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;
   }
@@ -59,6 +60,9 @@ class SegmentPatches {
 
  private:
   struct Overlay {
+#ifdef SDB_DEV
+    const Segment* segment = nullptr;
+#endif
     std::vector<std::unique_ptr<const ColumnReader>> patched;
     std::vector<const ColumnReader*> columns;
     containers::FlatHashMap<field_id, const ColumnReader*> by_field;
@@ -68,8 +72,7 @@ class SegmentPatches {
 
   std::vector<FieldPatch> _fields;
   doc_id_t _docs = 0;
-  mutable BlockingOnce _built;
-  mutable std::optional<Overlay> _overlay;
+  Lazy<Overlay> _overlay;
 };
 
 }  // namespace irs

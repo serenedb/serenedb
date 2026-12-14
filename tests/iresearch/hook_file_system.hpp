@@ -23,8 +23,8 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
 #include <set>
 #include <string>
 #include <string_view>

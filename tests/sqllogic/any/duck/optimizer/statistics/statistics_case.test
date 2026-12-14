@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Test filter propagation in CASE expression
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM (VALUES (1), (2), (3)) tbl(i);
+
+# now check overflow testing
+# this gives an overflow on the RHS
+statement error
+SELECT 123::TINYINT + (CASE WHEN i=2 THEN (i+1)::TINYINT ELSE (i+2)::TINYINT END) FROM integers;
+----
+<REGEX>:.*Overflow in addition.*
+
+
+# this does not
+query rowsort
+SELECT 122::TINYINT + (CASE WHEN i=2 THEN (i+1)::TINYINT ELSE (i+2)::TINYINT END) FROM integers;
+----
+125
+125
+127
+
+query
+SELECT * FROM integers WHERE (CASE WHEN i=2 THEN i+1 ELSE i+2 END) IS NULL;
+----
+
+query rowsort
+SELECT * FROM integers WHERE (CASE WHEN i=2 THEN i+1 ELSE NULL END) IS NULL;
+----
+1
+3

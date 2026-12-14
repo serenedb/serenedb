@@ -1,0 +1,100 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.drop_default;
+
+statement ok
+begin transaction
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.drop_default(
+	a VARCHAR,
+	b BOOLEAN
+) WITH (
+	'format-version'='3'
+);
+
+statement error Only foldable expressions are allowed as DEFAULT values
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_default ALTER COLUMN b SET DEFAULT uuid()
+
+statement ok
+abort
+
+statement ok
+begin transaction
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.drop_default(
+	a VARCHAR
+) WITH (
+	'format-version'='3'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_default (a) VALUES ('hello world')
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_default ADD COLUMN b bool DEFAULT false
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_default
+----
+hello world	f
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_default ALTER COLUMN b SET DEFAULT true
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_default (a) VALUES ('test')
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_default order by all
+----
+hello world	f
+test	t
+
+statement ok
+commit
+
+query
+select * from my_datalake.default_${__DATABASE__}.drop_default order by all
+----
+hello world	f
+test	t
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.drop_default ALTER COLUMN b DROP DEFAULT;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.drop_default(a) VALUES ('not null')
+
+# FIXME: iceberg in its infinity wisdom made 'write-default' optional,
+# without making an explicit 'null' option, so 'null' gets seen as omitted - falling back to 'initial-default'
+# AKA: the 'b' for the second row should be NULL, but isn't
+query
+select a, b::BOOLEAN from my_datalake.default_${__DATABASE__}.drop_default order by all
+----
+hello world	f
+not null	f
+test	t

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>

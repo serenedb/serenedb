@@ -26,11 +26,18 @@
 
 namespace irs {
 
+std::shared_ptr<const SegmentPatches> SegmentPatches::Unbound() const {
+  return std::make_shared<const SegmentPatches>(_fields);
+}
+
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
-  _built.Call([&] {
-    const auto& base = segment.Columns();
-    auto& overlay = _overlay.emplace();
+  const auto& built = _overlay.Get([&] {
+    const auto& base = segment.Reader();
+    Overlay overlay;
+#ifdef SDB_DEV
+    overlay.segment = &segment;
+#endif
     overlay.patched.reserve(_fields.size());
     for (const auto& [field, patch] : _fields) {
       if (const auto* column = base.Column(field)) {
@@ -60,8 +67,12 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
         index(*column);
       }
     }
+    return overlay;
   });
-  return *_overlay;
+#ifdef SDB_DEV
+  SDB_ASSERT(built.segment == &segment);
+#endif
+  return built;
 }
 
 }  // namespace irs

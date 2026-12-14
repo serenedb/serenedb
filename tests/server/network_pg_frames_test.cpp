@@ -21,7 +21,7 @@
 #include <absl/base/internal/endian.h>
 #include <gtest/gtest.h>
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -40,7 +40,7 @@ namespace {
 std::string Flatten(message::SequenceView view) {
   std::string out;
   for (const auto buffer : view) {
-    out.append(static_cast<const char*>(buffer.data()), buffer.size());
+    out.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
   }
   return out;
 }

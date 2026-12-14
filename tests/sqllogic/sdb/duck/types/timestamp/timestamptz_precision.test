@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A time-zoned timestamp with a precision keeps its time zone
+
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT typeof('2026-01-01 00:00:00+05'::TIMESTAMP(3) WITH TIME ZONE), typeof('2026-01-01 00:00:00+05'::TIMESTAMPTZ(0))
+----
+TIMESTAMP WITH TIME ZONE	TIMESTAMP WITH TIME ZONE
+
+query
+SELECT '2026-01-01 00:00:00+05'::TIMESTAMP(3) WITH TIME ZONE, '2026-01-01 00:00:00+05'::TIMESTAMPTZ(6)
+----
+2025-12-31 19:00:00+00	2025-12-31 19:00:00+00
+
+statement ok
+CREATE TABLE tzp (a TIMESTAMP(3) WITH TIME ZONE, b TIMESTAMP(3) WITHOUT TIME ZONE)
+
+query
+SELECT typeof(a), typeof(b) FROM (SELECT * FROM tzp UNION ALL SELECT NULL, NULL)
+----
+TIMESTAMP WITH TIME ZONE	TIMESTAMP_MS
+
+statement error nano-second precision
+SELECT '2026-01-01'::TIMESTAMPTZ(10)

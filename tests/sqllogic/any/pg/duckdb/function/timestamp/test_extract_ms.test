@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+# description: Extract milliseconds from timestamp
+
+statement ok
+CREATE TABLE timestamps(i TIMESTAMP);
+
+statement ok
+INSERT INTO timestamps VALUES ('1993-08-14 08:22:33.42'), (NULL);
+
+# postgres returns 33.42 here
+query rowsort
+SELECT EXTRACT(second FROM i) FROM timestamps;
+----
+extract
+33.420000
+NULL
+
+query rowsort
+SELECT EXTRACT(minute FROM i) FROM timestamps;
+----
+extract
+22
+NULL
+
+query rowsort
+SELECT EXTRACT(milliseconds FROM i) FROM timestamps;
+----
+extract
+33420.000
+NULL
+
+query rowsort
+SELECT EXTRACT(microseconds FROM i) FROM timestamps;
+----
+extract
+33420000
+NULL

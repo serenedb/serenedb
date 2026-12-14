@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/database.hpp>
 #include <iostream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
@@ -30,6 +29,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -72,7 +72,9 @@ struct GeoField {
   irs::field_id id{kGeoColumnId};
   std::string_view shape_text;
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{})};
+    irs::analysis::GeoJsonTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 

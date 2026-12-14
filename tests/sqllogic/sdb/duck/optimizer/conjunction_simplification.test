@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Conjunction simplification test
+
+statement ok
+CREATE TABLE test(X BOOLEAN);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# X AND TRUE => X
+statement ok
+SET explain_output_format = 'CLI'
+
+query nosort conjnorm1
+EXPLAIN SELECT X AND TRUE FROM test
+----
+
+query nosort conjnorm1
+EXPLAIN SELECT X FROM test
+----
+
+# X OR FALSE => X
+query nosort conjnorm1
+EXPLAIN SELECT X OR FALSE FROM test
+----
+
+query nosort conjnorm1
+EXPLAIN SELECT X FROM test
+----
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+query nosort conjnorm2
+EXPLAIN SELECT X FROM test
+----
+
+query nosort conjnorm2
+EXPLAIN SELECT X AND TRUE AND TRUE FROM test
+----
+
+query nosort conjnorm2
+EXPLAIN SELECT X OR FALSE OR FALSE FROM test
+----

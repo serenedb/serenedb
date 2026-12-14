@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Test pivot errors
+
+statement ok
+CREATE TABLE test(i INT, j VARCHAR);
+
+statement error PIVOT expression cannot contain qualified columns
+PIVOT test ON j IN ('a', 'b') USING SUM(test.i);
+
+statement ok
+SET pivot_filter_threshold=0
+
+statement error no aggregates were found
+PIVOT test ON j IN ('a', 'b') USING get_current_timestamp();
+
+statement ok
+SET pivot_filter_threshold=100
+
+statement error no aggregates were found
+PIVOT test ON j IN ('a', 'b') USING get_current_timestamp();
+
+statement error cannot contain window functions
+PIVOT test ON j IN ('a', 'b') USING sum(41) over ();
+
+statement error cannot contain window functions
+PIVOT test ON j IN ('a', 'b') USING sum(sum(41) over ());
+
+# empty pivot clause
+statement error
+FROM tbl PIVOT (c FOR IN enum_val);
+
+statement error Unimplemented type for cast
+SELECT * FROM (SELECT 1 AS a, 'x' AS b) t PIVOT (sum(a) FOR b IN (CAST(map() AS INTEGER)));
+
+# issue #26362: zero-argument row() in PIVOT IN list
+statement error PIVOT IN list - inconsistent amount of rows - expected 1 but got 0
+PIVOT test ON j IN (row());
+
+statement error PIVOT IN list - inconsistent amount of rows - expected 1 but got 0
+PIVOT test ON j IN (row(row()));

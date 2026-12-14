@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Enum First Function
+
+statement ok
+CREATE TYPE rainbow AS ENUM ('red', 'orange', 'yellow', 'green', 'blue', 'purple');
+
+query
+SELECT enum_first(null::rainbow)
+----
+red
+
+statement error
+SELECT enum_first('bla')
+----
+<REGEX>:.*This function needs an ENUM.*

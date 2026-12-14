@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/types.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 

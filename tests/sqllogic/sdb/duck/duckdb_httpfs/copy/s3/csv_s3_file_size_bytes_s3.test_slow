@@ -1,0 +1,57 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test FILE_SIZE_BYTES parameter for csv copy over s3
+
+# Require that these environment variables are also set
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# different vector sizes result in different number of files
+statement ok
+CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
+
+statement ok
+set threads=1
+
+# parameter in bytes
+statement ok
+COPY (FROM bigdata) TO 's3://test-bucket/${__DATABASE__}/file_size_bytes_csv1' (FORMAT CSV, FILE_SIZE_BYTES 1000);
+
+query
+SELECT COUNT(*) FROM read_csv_auto('s3://test-bucket/${__DATABASE__}/file_size_bytes_csv1/*.csv')
+----
+10000
+
+# FILE_SIZE_BYTES must split the output into multiple files. The exact file count
+# is chunking/vector-size sensitive (see 'require no_vector_verification' and the
+# comment above) and shifts across duckdb versions, so assert that splitting
+# occurred rather than pinning an exact number.
+query
+SELECT count(*) > 1 FROM glob('s3://test-bucket/${__DATABASE__}/file_size_bytes_csv1/*.csv')
+----
+t

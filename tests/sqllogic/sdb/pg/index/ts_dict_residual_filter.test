@@ -57,29 +57,12 @@ CREATE INDEX rlog_idx ON rlog USING inverted(Sev rkw, Tier rkw, Body rtx)
 
 # --- equality residual on a covered column
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc = 'frontend'           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -101,34 +84,14 @@ WARN	1
 
 # --- equality residual + indexed @@ predicate
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND body @@ 'failed' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc = 'frontend'           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; Column Filter: (svc = 'frontend'); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+      Index Filter:
+        Term {Field: body(string); Value: failed}
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -148,29 +111,12 @@ WARN	1
 
 # --- equality residual on a nullable covered column
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE region = 'us' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE region = 'us' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: region = 'us'              │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region = 'us')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -192,29 +138,12 @@ WARN	1
 
 # --- expression residual over a covered column (single transform)
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE lower(svc) = 'backend' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE lower(svc) = 'backend' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc ~~* 'backend'          │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc ~~* 'backend')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -236,29 +165,12 @@ WARN	1
 
 # --- IS NULL residual over a covered column
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE region IS NULL GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE region IS NULL GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: region IS NULL             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region IS NULL)
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -276,29 +188,12 @@ ERROR	1
 
 # --- IS NOT NULL residual over a covered column
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE region IS NOT NULL GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE region IS NOT NULL GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: region IS NOT NULL         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region IS NOT NULL)
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -320,30 +215,12 @@ WARN	2
 
 # --- two plain-comparison residuals on different columns
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND region = 'us' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND region = 'us' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc = 'frontend',          │
-│                region = 'us'              │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc = 'frontend'), (region = 'us')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -363,30 +240,12 @@ INFO	1
 
 # --- nullable facet key (tier) with a residual
 query
-EXPLAIN SELECT tier, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY tier
+EXPLAIN (FORMAT compact) SELECT tier, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY tier
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────╮
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ CAST(#1 AS BIGINT)                  │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ──┴──────────────────╮
-│ Groups: #0                          │
-│ Aggregates: sum(#1)                 │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ─┴──────────────────╮
-│ Index: rtab_idx                     │
-│ Lookup: search                      │
-│ TsDict: tier                        │
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ sdb_inverted_index_term_count$tier  │
-│ Column Filter: svc = 'frontend'     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+PROJECTION (est=1) Projections: tier, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: tier; Projections: sdb_inverted_index_term$tier, sdb_inverted_index_term_count$tier; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT tier, count(*) AS n FROM rtab_idx
@@ -408,29 +267,12 @@ NULL	1
 
 # --- GROUPING SETS with a residual
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY GROUPING SETS ((sev))
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY GROUPING SETS ((sev))
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc = 'frontend'           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -452,22 +294,11 @@ WARN	1
 
 # --- IN-list over a covered column -> document scan
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc IN ('frontend', 'backend') GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc IN ('frontend', 'backend') GROUP BY sev
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ────────────────╮
-│ Groups: #0                     │
-│ Aggregates: count_star()       │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: rtab_idx                │
-│ Lookup: search                 │
-│ Projections: sev               │
-│ Column Filter:                 │
-│ svc IN ('frontend', 'backend') │
-│ ~1 row                         │
-╰────────────────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; Projections: sev; Column Filter: (svc IN ('frontend', 'backend'))
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -493,28 +324,12 @@ WARN	2
 
 # --- equality residual on a covered column of the view
 query
-EXPLAIN SELECT Sev, count(*) FROM rlog_idx WHERE Svc = 'frontend' GROUP BY Sev
+EXPLAIN (FORMAT compact) SELECT Sev, count(*) FROM rlog_idx WHERE Svc = 'frontend' GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rlog_idx                           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc = 'frontend'           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rlog_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT Sev, count(*) AS n FROM rlog_idx
@@ -536,33 +351,14 @@ WARN	1
 
 # --- residual + indexed @@ predicate on the view
 query
-EXPLAIN SELECT Sev, count(*) FROM rlog_idx WHERE Svc = 'backend' AND Body @@ 'failed' GROUP BY Sev
+EXPLAIN (FORMAT compact) SELECT Sev, count(*) FROM rlog_idx WHERE Svc = 'backend' AND Body @@ 'failed' GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rlog_idx                           │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc = 'backend'            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rlog_idx; Column Filter: (svc = 'backend'); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+      Index Filter:
+        Term {Field: body(string); Value: failed}
 
 query TI
 SELECT Sev, count(*) AS n FROM rlog_idx
@@ -584,28 +380,12 @@ WARN	1
 
 # --- expression residual on the view
 query
-EXPLAIN SELECT Sev, count(*) FROM rlog_idx WHERE lower(Svc) = 'frontend' GROUP BY Sev
+EXPLAIN (FORMAT compact) SELECT Sev, count(*) FROM rlog_idx WHERE lower(Svc) = 'frontend' GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rlog_idx                           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc ~~* 'frontend'         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rlog_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc ~~* 'frontend')
 
 query TI
 SELECT Sev, count(*) AS n FROM rlog_idx
@@ -627,29 +407,12 @@ WARN	1
 
 # --- nullable facet key + residual on the view
 query
-EXPLAIN SELECT Tier, count(*) FROM rlog_idx WHERE Svc = 'frontend' GROUP BY Tier
+EXPLAIN (FORMAT compact) SELECT Tier, count(*) FROM rlog_idx WHERE Svc = 'frontend' GROUP BY Tier
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────╮
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ CAST(#1 AS BIGINT)                  │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ──┴──────────────────╮
-│ Groups: #0                          │
-│ Aggregates: sum(#1)                 │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ─┴──────────────────╮
-│ Index: rlog_idx                     │
-│ TsDict: tier                        │
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ sdb_inverted_index_term_count$tier  │
-│ Column Filter: svc = 'frontend'     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+PROJECTION (est=1) Projections: tier, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rlog_idx; TsDict: tier; Projections: sdb_inverted_index_term$tier, sdb_inverted_index_term_count$tier; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT Tier, count(*) AS n FROM rlog_idx
@@ -671,28 +434,12 @@ NULL	1
 
 # --- IS NULL residual over a nullable covered column of the view
 query
-EXPLAIN SELECT Sev, count(*) FROM rlog_idx WHERE Region IS NULL GROUP BY Sev
+EXPLAIN (FORMAT compact) SELECT Sev, count(*) FROM rlog_idx WHERE Region IS NULL GROUP BY Sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rlog_idx                           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: region IS NULL             │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rlog_idx; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (region IS NULL)
 
 query TI
 SELECT Sev, count(*) AS n FROM rlog_idx
@@ -720,29 +467,12 @@ DELETE FROM rbase WHERE id IN (1, 6)
 
 # --- covered residual + deletions (Masked mode + Column Filter)
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ Column Filter: svc = 'frontend'           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -764,34 +494,14 @@ WARN	1
 
 # --- index filter + covered residual + deletions (Where mode)
 query
-EXPLAIN SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND body @@ 'failed' GROUP BY sev
+EXPLAIN (FORMAT compact) SELECT sev, count(*) FROM rtab_idx WHERE svc = 'frontend' AND body @@ 'failed' GROUP BY sev
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$sev, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: rtab_idx                           │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ──────────────╮                   │
-│ │ Field: body(string) │                   │
-│ │ Value: failed       │                   │
-│ ╰─────────────────────╯                   │
-│ Column Filter: svc = 'frontend'           │
-│ TsDict: sev                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$sev,              │
-│ sdb_inverted_index_term_count$sev         │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; Column Filter: (svc = 'frontend'); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+      Index Filter:
+        Term {Field: body(string); Value: failed}
 
 query TI
 SELECT sev, count(*) AS n FROM rtab_idx
@@ -811,30 +521,12 @@ WARN	1
 
 # --- nullable facet key + residual + deletions
 query
-EXPLAIN SELECT tier, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY tier
+EXPLAIN (FORMAT compact) SELECT tier, count(*) FROM rtab_idx WHERE svc = 'frontend' GROUP BY tier
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────╮
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ CAST(#1 AS BIGINT)                  │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ HASH_GROUP_BY ──┴──────────────────╮
-│ Groups: #0                          │
-│ Aggregates: sum(#1)                 │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ─┴──────────────────╮
-│ Index: rtab_idx                     │
-│ Lookup: search                      │
-│ TsDict: tier                        │
-│ Projections:                        │
-│ sdb_inverted_index_term$tier,       │
-│ sdb_inverted_index_term_count$tier  │
-│ Column Filter: svc = 'frontend'     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+PROJECTION (est=1) Projections: tier, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: rtab_idx; Lookup: search; TsDict: tier; Projections: sdb_inverted_index_term$tier, sdb_inverted_index_term_count$tier; Column Filter: (svc = 'frontend')
 
 query TI
 SELECT tier, count(*) AS n FROM rtab_idx

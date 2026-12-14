@@ -27,6 +27,7 @@
 #include <functional>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
@@ -63,7 +64,7 @@ using irs::analysis::ShingleTokenizer;
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace";
@@ -82,9 +83,8 @@ class WhitespaceTokenizer final
 class PositionedTokenizer final
   : public irs::analysis::TypedTokenizer<PositionedTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  PositionedTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_positioned";

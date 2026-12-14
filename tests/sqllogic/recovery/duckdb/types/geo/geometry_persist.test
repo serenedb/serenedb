@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+create table t1(g GEOMETRY);
+
+statement ok
+INSERT INTO t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+query
+select * from t1;
+----
+POINT (1 2)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select * from t1;
+----
+POINT (1 2)

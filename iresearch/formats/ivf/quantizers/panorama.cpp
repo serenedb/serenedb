@@ -22,7 +22,7 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
@@ -372,7 +372,7 @@ PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
   std::shared_ptr<const QuantizerStats> stats;
-  Resolve(EffectiveQuantMetric(metric), [&]<VectorMetric M> {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
     stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
   });
   return stats;

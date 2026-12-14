@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parquet file with enum content
+
+query
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/adam_genotypes.parquet')
+----
+(,,,{name},f,,,,,,{},)	NULL	NULL	NULL	NULL	NULL	NULL	NULL	{}	NULL	NULL	NULL	NULL	NULL	NULL	{}	{}	{}	f	f	NULL	NULL

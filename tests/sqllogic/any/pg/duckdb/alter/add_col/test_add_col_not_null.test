@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+# description: ADD COLUMN preserves and enforces NOT NULL constraints
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement error
+ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
+
+statement ok
+DELETE FROM t;
+
+statement ok
+ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
+
+statement error
+INSERT INTO t VALUES (2, NULL);
+----
+db error: ERROR: null value in column "b" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (2, null).
+
+
+statement ok
+INSERT INTO t VALUES (2, 42);
+
+query
+SELECT * FROM t;
+----
+a	b
+2	42

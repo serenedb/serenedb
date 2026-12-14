@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test DISTINCT ON non-integer literal
+
+statement ok
+SET order_by_non_integer_literal=true;
+
+query
+SELECT DISTINCT ON ('string') 'x' AS c02;
+----
+x

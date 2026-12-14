@@ -20,26 +20,58 @@
 
 #include "catalog/entry/tokenizer.h"
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/common/fault_points.hpp>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
 
 #include "catalog/persistence/blob.h"
+#include "connector/functions/tokenizer_functions.h"
 
 namespace sdb::catalog {
 
-std::string PackTokenizerConfig(const irs::analysis::TokenizerConfig& config) {
+std::string PackTokenizerOptions(
+  const irs::analysis::TokenizerOptions& config) {
   return persistence::Pack(config);
 }
 
-irs::analysis::TokenizerConfig UnpackTokenizerConfig(std::string_view name,
-                                                     std::string_view bytes) {
-  return persistence::Unpack<irs::analysis::TokenizerConfig>(
+irs::analysis::TokenizerOptions UnpackTokenizerOptions(std::string_view name,
+                                                       std::string_view bytes) {
+  return persistence::Unpack<irs::analysis::TokenizerOptions>(
     "text search dictionary", name, bytes);
+}
+
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
+  return absl::StrCat(std::string_view{"\0", 1}, persistence::Pack(bound));
+}
+
+void ThrowCrossDatabaseReference(duckdb::ClientContext& context,
+                                 const duckdb::CatalogEntry& entry) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("cross-database references are not implemented: \"",
+            entry.ParentCatalog().GetName().GetIdentifierName(), ".",
+            entry.ParentSchema(context).name.GetIdentifierName(), ".",
+            entry.name.GetIdentifierName(), "\""));
+}
+
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound) {
+  return irs::analysis::TokenizerPool::Get(db, BoundPoolKey(bound),
+                                           [&] { return std::move(bound); });
+}
+
+duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  duckdb::DatabaseInstance& db,
+  const irs::analysis::BoundTokenizerOptions& bound) {
+  return irs::analysis::TokenizerPool::Get(
+    db, BoundPoolKey(bound), [&] { return irs::analysis::Clone(bound); });
 }
 
 TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
@@ -49,8 +81,8 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
                           info.GetQualifiedName().Name(), info.oid},
     _tokenizer{std::make_shared<Tokenizer>(
       search::Features{static_cast<irs::IndexFeatures>(info.features)},
-      UnpackTokenizerConfig(info.GetQualifiedName().Name().GetIdentifierName(),
-                            info.config))},
+      UnpackTokenizerOptions(info.GetQualifiedName().Name().GetIdentifierName(),
+                             info.config))},
     _definition{info.definition} {
   comment = info.comment;
   tags = info.tags;
@@ -58,37 +90,32 @@ TokenizerCatalogEntry::TokenizerCatalogEntry(duckdb::Catalog& catalog,
   permissions = info.permissions;
 }
 
-Tokenizer::TokenizerWrapper Tokenizer::Acquire(
-  duckdb::ClientContext& context) const {
-  irs::analysis::Tokenizer::ptr analyzer;
+duckdb::shared_ptr<irs::analysis::TokenizerPool> Tokenizer::Bind(
+  duckdb::ClientContext& context, const duckdb::LogicalType& input,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema) const {
   {
-    const absl::MutexLock lock{&_mutex};
-    if (!_pool.empty()) {
-      analyzer = std::move(_pool.back());
-      _pool.pop_back();
+    const absl::ReaderMutexLock lock{&_mutex};
+    if (const auto it = _by_input.find(input.id()); it != _by_input.end()) {
+      return it->second;
     }
   }
-  if (!analyzer) {
-    analyzer = irs::analysis::CreateTokenizer(
-      irs::analysis::Clone(_config),
-      irs::DuckDBEngine::Instance().instance().GetSharedObjectCache());
-  }
-  TokenizerWrapper wrapper{analyzer.release(), Deleter{shared_from_this()}};
-  wrapper->Bind(context);
-  return wrapper;
+  auto pool = PoolOf(duckdb::DatabaseInstance::GetDatabase(context),
+                     connector::BindOptions(
+                       context, irs::analysis::Clone(_config), input, schema));
+  const absl::MutexLock lock{&_mutex};
+  return _by_input.try_emplace(input.id(), std::move(pool)).first->second;
 }
 
-void Tokenizer::Release(irs::analysis::Tokenizer::ptr analyzer) const noexcept {
-  analyzer->Unbind();
-  const absl::MutexLock lock{&_mutex};
-  _pool.emplace_back(std::move(analyzer));
+duckdb::shared_ptr<irs::analysis::TokenizerPool> TokenizerCatalogEntry::Bind(
+  duckdb::ClientContext& context, const duckdb::LogicalType& input) const {
+  return _tokenizer->Bind(context, input, &ParentSchema(context));
 }
 
 duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
   auto info = duckdb::make_uniq<duckdb::CreateTokenizerInfo>();
   info->SetQualifiedName(GetQualifiedName(name));
   info->features = std::to_underlying(GetFeatures().GetIndexFeatures());
-  info->config = PackTokenizerConfig(Config());
+  info->config = PackTokenizerOptions(Config());
   info->definition = _definition;
   SDB_IF_FAILURE("tokenizer_config_without_last_option") {
     auto older = irs::analysis::Clone(Config());
@@ -103,7 +130,7 @@ duckdb::unique_ptr<duckdb::CreateInfo> TokenizerCatalogEntry::GetInfo() const {
         }
       },
       older.config);
-    info->config = PackTokenizerConfig(older);
+    info->config = PackTokenizerOptions(older);
   }
   info->comment = comment;
   info->tags = tags;

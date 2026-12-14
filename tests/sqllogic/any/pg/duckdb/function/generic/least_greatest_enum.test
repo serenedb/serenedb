@@ -1,0 +1,10 @@
+# description: Test LEAST/GREATEST with enum values
+
+statement ok
+CREATE TYPE t AS ENUM ('z','y','x');
+
+query
+SELECT greatest('x'::t, 'z'::t), 'x'::t > 'z'::t;
+----
+greatest	?column?
+x	t

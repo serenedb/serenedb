@@ -22,19 +22,19 @@
 #include <absl/base/internal/endian.h>
 
 #include <array>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/bytes_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
@@ -182,9 +182,11 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
  public:
   static catalog::ColumnTokenizer AnalyzerProvider(irs::field_id) {
     static auto gKeywordTokenizer = std::make_shared<catalog::Tokenizer>(
-      search::Features{}, irs::analysis::TokenizerConfig{
+      search::Features{}, irs::analysis::TokenizerOptions{
                             .config = irs::KeywordTokenizer::Options{}});
-    auto tokenizer = gKeywordTokenizer->Acquire(sdb::test::EngineContext());
+    auto& context = sdb::test::EngineContext();
+    auto tokenizer = irs::analysis::TokenizerPool::Acquire(
+      gKeywordTokenizer->Bind(context, duckdb::LogicalType::VARCHAR), context);
     return {.analyzer = std::move(tokenizer),
             .features = irs::IndexFeatures::None};
   }
@@ -193,10 +195,10 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
   ::tests::IndexDir _dir{TestDb(), "memory://sink_writer"};
 };
 
-TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
+TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
   auto dict = std::make_shared<catalog::Tokenizer>(
     search::Features{},
-    irs::analysis::TokenizerConfig{
+    irs::analysis::TokenizerOptions{
       .config = irs::analysis::GeoJsonTokenizer::Options{}});
 
   constexpr std::string_view kPoint =
@@ -220,17 +222,22 @@ TEST(TokenizerPoolTest, ReturnedGeoLeaseIsUnbound) {
     return ok && consumer.count > 0;
   };
 
-  auto lease = dict->Acquire(sdb::test::EngineContext());
-  auto* instance = lease.get();
-  ASSERT_TRUE(fill(*lease));
+  auto& context = sdb::test::EngineContext();
+  const auto geometry = dict->Bind(context, duckdb::LogicalType::GEOMETRY());
+  auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
+  auto* wkb_instance = wkb.get();
+  ASSERT_FALSE(fill(*wkb));
+  wkb.reset();
 
-  irs::analysis::GeoTokenizer::Cast(*lease).SetWkbInput(true);
-  ASSERT_FALSE(fill(*lease));
-  lease.reset();
+  auto text = irs::analysis::TokenizerPool::Acquire(
+    dict->Bind(context, duckdb::LogicalType::VARCHAR), context);
+  ASSERT_NE(wkb_instance, text.get());
+  ASSERT_TRUE(fill(*text));
+  text.reset();
 
-  auto release = dict->Acquire(sdb::test::EngineContext());
-  ASSERT_EQ(instance, release.get());
-  ASSERT_TRUE(fill(*release));
+  auto again = irs::analysis::TokenizerPool::Acquire(geometry, context);
+  ASSERT_EQ(wkb_instance, again.get());
+  ASSERT_FALSE(fill(*again));
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
@@ -323,7 +330,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
   auto validate_row = [](const irs::SegmentView& segment, int64_t pk,
                          int32_t col1, std::string_view col2, bool col3,
                          float col4, int64_t col5) {
-    const auto* cs_reader = &segment.Base().Columns();
+    const auto* cs_reader = &segment.Base().Reader();
     ASSERT_NE(nullptr, cs_reader);
     const auto* pk_column = cs_reader->Column(kPKFieldId);
     ASSERT_NE(nullptr, pk_column);
@@ -481,7 +488,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   ASSERT_EQ(4, reader.Docs());
   ASSERT_EQ(4, reader.LiveDocs());
   auto& segment = reader[0];
-  const auto* cs_reader = &segment.Base().Columns();
+  const auto* cs_reader = &segment.Base().Reader();
   ASSERT_NE(nullptr, cs_reader);
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
@@ -646,9 +653,9 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
   auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  const auto* pk_column = segment.Base().Columns().Column(kPKFieldId);
+  const auto* pk_column = segment.Base().Reader().Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
-  irs::ReadContext pk_ctx{segment.Base().Columns()};
+  irs::ReadContext pk_ctx{segment.Base().Reader()};
   const auto pks_of = [&](irs::DictRef member, std::string_view term) {
     std::vector<int64_t> pks;
     const auto* dict = segment.Field(col_id, member);
@@ -721,9 +728,9 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
   auto reader = _dir.Read();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  const auto* pk_column = segment.Base().Columns().Column(kPKFieldId);
+  const auto* pk_column = segment.Base().Reader().Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
-  irs::ReadContext pk_ctx{segment.Base().Columns()};
+  irs::ReadContext pk_ctx{segment.Base().Reader()};
   const auto pks_of = [&](irs::DictRef member, irs::bytes_view term) {
     std::vector<int64_t> pks;
     const auto* dict = segment.Field(col_id, member);
@@ -794,7 +801,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   ASSERT_EQ(1, reader.Docs());
   ASSERT_EQ(1, reader.LiveDocs());
   auto& segment = reader[0];
-  const auto* cs_reader = &segment.Base().Columns();
+  const auto* cs_reader = &segment.Base().Reader();
   ASSERT_NE(nullptr, cs_reader);
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);

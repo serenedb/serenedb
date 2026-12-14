@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Explicitly signed interval fields, as PostgreSQL prints intervals whose fields differ in sign
+
+query
+SELECT INTERVAL '-1 days +02:03:04' = INTERVAL '-1 days' + INTERVAL '02:03:04'
+----
+?column?
+t
+
+query
+SELECT INTERVAL '-1 years +2 mons -3 days +04:05:06.5' = INTERVAL '-1 years' + INTERVAL '2 mons' + INTERVAL '-3 days' + INTERVAL '04:05:06.5'
+----
+?column?
+t
+
+query
+SELECT INTERVAL '+1 day' = INTERVAL '1 day', INTERVAL '+02:03:04' = INTERVAL '02:03:04'
+----
+?column?	?column?
+t	t
+
+query
+SELECT '1 year -2 mons +3 days'::INTERVAL = INTERVAL '10 mons 3 days'
+----
+?column?
+t
+
+statement error
+SELECT '+-1 day'::INTERVAL
+----
+db error: ERROR: invalid input syntax for type interval: "+-1 day"
+
+
+statement error
+SELECT '1 day +'::INTERVAL
+----
+db error: ERROR: invalid input syntax for type interval: "1 day +"

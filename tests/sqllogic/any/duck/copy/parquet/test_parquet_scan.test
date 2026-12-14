@@ -1,0 +1,247 @@
+show-column-names false
+
+control substitution on
+
+# description: Test basic parquet reading
+
+# Exception on missing file
+statement error
+SELECT * FROM parquet_scan('does_not_exist')
+----
+<REGEX>:.*No files found.*
+
+
+# alltypes_plain.parquet
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+2	t	0	0	0	0	0	0	\\x30322f30312f3039	\\x30	2009-02-01 00:00:00
+3	f	1	1	1	10	1.1	10.1	\\x30322f30312f3039	\\x31	2009-02-01 00:01:00
+4	t	0	0	0	0	0	0	\\x30332f30312f3039	\\x30	2009-03-01 00:00:00
+5	f	1	1	1	10	1.1	10.1	\\x30332f30312f3039	\\x31	2009-03-01 00:01:00
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+# we don't need to explicitly use parquet_scan
+query rowsort
+SELECT * FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet"
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+2	t	0	0	0	0	0	0	\\x30322f30312f3039	\\x30	2009-02-01 00:00:00
+3	f	1	1	1	10	1.1	10.1	\\x30322f30312f3039	\\x31	2009-02-01 00:01:00
+4	t	0	0	0	0	0	0	\\x30332f30312f3039	\\x30	2009-03-01 00:00:00
+5	f	1	1	1	10	1.1	10.1	\\x30332f30312f3039	\\x31	2009-03-01 00:01:00
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+# we can use table aliases here as well
+query rowsort
+SELECT tbl.* FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+2	t	0	0	0	0	0	0	\\x30322f30312f3039	\\x30	2009-02-01 00:00:00
+3	f	1	1	1	10	1.1	10.1	\\x30322f30312f3039	\\x31	2009-02-01 00:01:00
+4	t	0	0	0	0	0	0	\\x30332f30312f3039	\\x30	2009-03-01 00:00:00
+5	f	1	1	1	10	1.1	10.1	\\x30332f30312f3039	\\x31	2009-03-01 00:01:00
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+# and column aliases
+query rowsort
+SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+
+#unsigned types parquet
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/unsigned.parquet')
+----
+1	1	1	1
+2	2	2	2
+255	65535	4294967295	18446744073709551615
+3	3	3	3
+4	4	4	4
+5	5	5	5
+
+# alltypes_plain.snappy.parquet
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.snappy.parquet')
+----
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+# alltypes_dictionary.parquet
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_dictionary.parquet')
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+
+# this file was created with spark using the data-types.py script
+# data-types.parquet
+query rowsort
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/data-types.parquet')
+----
+-127	-32767	-2147483647	-9223372036854775807	-4.6	-4.7	NULL	NULL	NULL	f	NULL	NULL
+127	32767	2147483647	9223372036854775807	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+42	43	44	45	4.6	4.7	4.80	49	\\x3530	t	2019-11-26 20:11:42.501	2020-01-10
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+# userdata1.parquet
+query
+SELECT COUNT(*) FROM  parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet')
+----
+1000
+
+statement ok
+CREATE VIEW userdata1 AS SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet')
+
+query
+SELECT COUNT(*) FROM userdata1
+----
+1000
+
+query
+SELECT COUNT(registration_dttm), COUNT(id), COUNT(first_name), COUNT(last_name), COUNT(email), COUNT(gender), COUNT(ip_address), COUNT(cc), COUNT(country), COUNT(birthdate), COUNT(salary), COUNT(title), COUNT(comments) FROM userdata1
+----
+1000	1000	1000	1000	1000	1000	1000	1000	1000	1000	932	1000	994
+
+query
+SELECT MIN(registration_dttm), MAX(registration_dttm) FROM userdata1
+----
+2016-02-03 00:01:00	2016-02-03 23:59:55
+
+query
+SELECT MIN(id), MAX(id) FROM userdata1
+----
+1	1000
+
+query
+SELECT FIRST(id) OVER w, LAST(id) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+1	1000
+
+query
+SELECT MIN(first_name), MAX(first_name) FROM userdata1
+----
+(empty)	Willie
+
+query
+SELECT FIRST(first_name) OVER w, LAST(first_name) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+Amanda	Julie
+
+query
+SELECT MIN(last_name), MAX(last_name) FROM userdata1
+----
+Adams	Young
+
+query
+SELECT FIRST(last_name) OVER w, LAST(last_name) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+Jordan	Meyer
+
+query
+SELECT MIN(email), MAX(email) FROM userdata1
+----
+(empty)	wweaver2r@google.de
+
+query
+SELECT FIRST(email) OVER w, LAST(email) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+ajordan0@com.com	jmeyerrr@flavors.me
+
+query
+SELECT MIN(gender), MAX(gender) FROM userdata1
+----
+(empty)	Male
+
+query
+SELECT FIRST(gender) OVER w, LAST(gender) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+Female	Female
+
+query
+SELECT MIN(ip_address), MAX(ip_address) FROM userdata1
+----
+0.14.221.162	99.159.168.233
+
+query
+SELECT FIRST(ip_address) OVER w, LAST(ip_address) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+1.197.201.2	217.1.147.132
+
+query
+SELECT MIN(cc), MAX(cc) FROM userdata1
+----
+(empty)	67718647521473678
+
+query
+SELECT FIRST(cc) OVER w, LAST(cc) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+6759521864920116	374288099198540
+
+query
+SELECT MIN(country), MAX(country) FROM userdata1
+----
+"Bonaire	Zimbabwe
+
+query
+SELECT FIRST(country) OVER w, LAST(country) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+Indonesia	China
+
+query
+SELECT MIN(birthdate), MAX(birthdate) FROM userdata1
+----
+(empty)	9/9/1981
+
+query
+SELECT FIRST(birthdate) OVER w, LAST(birthdate) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+3/8/1971	(empty)
+
+query
+SELECT MIN(salary), MAX(salary) FROM userdata1
+----
+12380.49	286592.99
+
+query
+SELECT FIRST(salary) OVER w, LAST(salary) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+49756.53	222561.13
+
+query
+SELECT MIN(title), MAX(title) FROM userdata1
+----
+(empty)	Web Developer IV
+
+query
+SELECT FIRST(title) OVER w, LAST(title) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+Internal Auditor	(empty)
+
+query
+SELECT MIN(comments), MAX(comments) FROM userdata1
+----
+(empty)	𠜎𠜱𠝹𠱓𠱸𠲖𠳏
+
+query
+SELECT FIRST(comments) OVER w, LAST(comments) OVER w FROM userdata1 WINDOW w AS (ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) LIMIT 1
+----
+1E+02	(empty)
+
+statement error
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/broken-arrow.parquet')

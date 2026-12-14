@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test timestamp limits
+
+# timestamp micros
+# min date for timestamp micros is 290309-12-22 (BC) 00:00:00
+query
+select '290309-12-22 (BC) 00:00:00'::timestamp
+----
+290309-12-22 (BC) 00:00:00
+
+statement error timestamp field value out of range
+select '290309-12-21 (BC) 12:59:59.999999'::timestamp
+
+query
+select '290309-12-22 (BC) 00:00:00'::timestamp + interval (1) day
+----
+290309-12-23 (BC) 00:00:00
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) microsecond
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) second
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) day
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) month
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) year

@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Drop with case-variant entries in the same set
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# Both case-variant tables from upstream fixture are reachable case-sensitively
+query
+SELECT * FROM s."SameCaseName"
+----
+42
+
+query
+SELECT * FROM s.samecasename
+----
+hello world
+
+# Create two case-variant tables and verify they are independent
+statement ok
+DROP TABLE IF EXISTS s.public."CaseDrop"
+
+statement ok
+DROP TABLE IF EXISTS s.public.casedrop
+
+statement ok
+CREATE TABLE s.public."CaseDrop" (v INTEGER)
+
+statement ok
+INSERT INTO s.public."CaseDrop" VALUES (1)
+
+statement ok
+CREATE TABLE s.public.casedrop (v INTEGER)
+
+statement ok
+INSERT INTO s.public.casedrop VALUES (2)
+
+query
+SELECT v FROM s.public."CaseDrop"
+----
+1
+
+query
+SELECT v FROM s.public.casedrop
+----
+2
+
+# Dropping the lowercase variant must NOT clobber the upper-case variant.
+statement ok
+DROP TABLE s.public.casedrop
+
+query
+SELECT v FROM s.public."CaseDrop"
+----
+1
+
+statement ok
+DROP TABLE s.public."CaseDrop"

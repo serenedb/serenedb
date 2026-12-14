@@ -1,0 +1,106 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Transaction state reconstructs historical table properties and format version from metadata-log
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+# --- Table properties, including properties used to derive write behavior ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_properties;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_properties (
+	a integer
+) with (
+	'metadata-log.probe' = 'old',
+	'write.delete.mode' = 'copy-on-write'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_properties values (1);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_properties set (
+	'metadata-log.probe' = 'new',
+	'write.delete.mode' = 'merge-on-read'
+);
+
+connection con2
+statement ok
+commit
+
+# Resolve only after con2 commits. Both arbitrary and behavior-driving
+# properties must come from con1's historical metadata file.
+connection con1
+query
+select key, value
+from iceberg_table_properties('my_datalake.default_${__DATABASE__}.metadata_log_properties')
+where key in ('metadata-log.probe', 'write.delete.mode')
+order by key;
+----
+metadata-log.probe	old
+write.delete.mode	copy-on-write
+
+connection con1
+statement ok
+rollback
+
+# --- Format version ---
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_format_version;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_format_version (a integer);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_format_version values (1);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.metadata_log_format_version set ('format-version' = 3);
+
+connection con2
+statement ok
+commit
+
+# SET DEFAULT is supported only in v3. con1 must still behave as a v2 table;
+# accepting this statement would prove that catalog-head metadata leaked in.
+connection con1
+statement error non-null DEFAULT values are not supported for <V3 tables
+alter table my_datalake.default_${__DATABASE__}.metadata_log_format_version alter column a set default 42;
+
+connection con1
+statement ok
+rollback

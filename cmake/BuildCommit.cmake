@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.26)
+
 set(commit "unknown")
 if(EXISTS "${GIT_EXECUTABLE}")
     execute_process(

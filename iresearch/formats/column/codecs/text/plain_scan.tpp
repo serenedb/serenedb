@@ -22,8 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"

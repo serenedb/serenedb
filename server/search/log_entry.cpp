@@ -21,16 +21,21 @@
 #include "search/log_entry.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
-#include <bit>
 #include <deque>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/storage_versions.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -50,7 +55,7 @@ namespace {
 
 [[noreturn]] void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("search log: ", what));
+                  ERR_MSG("search WAL: ", what));
 }
 
 void WriteMask(duckdb::BinarySerializer& object, catalog::RecordBuffer& out,
@@ -526,26 +531,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
   object.WriteOptionalList(
     102, "add", delta.add.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      const auto& added = delta.add[i];
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
-        const auto& files = added.files;
-        segment.WriteProperty<uint64_t>(100, "columns", files.columns);
-        segment.WriteProperty<uint64_t>(101, "index", files.index);
-        segment.WriteProperty<uint8_t>(102, "kinds", files.kinds);
-        segment.WriteProperty<uint32_t>(103, "rows", added.rows);
-        size_t kind = 0;
-        segment.WriteList(
-          104, "files", static_cast<duckdb::idx_t>(std::popcount(files.kinds)),
-          [&](duckdb::BinarySerializer::List& sized, duckdb::idx_t) {
-            while ((files.kinds & (1U << kind)) == 0) {
-              ++kind;
-            }
-            const auto& sizes = files.sizes[kind++];
-            sized.WriteObject([&](duckdb::BinarySerializer& file) {
-              file.WriteProperty<uint64_t>(100, "size", sizes.file);
-              file.WriteProperty<uint32_t>(101, "footer", sizes.footer);
-            });
-          });
+        irs::WriteSegmentEntry(segment, delta.add[i]);
       });
     });
   object.WriteOptionalList(
@@ -567,7 +554,8 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream) {
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version) {
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -581,33 +569,12 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
   object.ReadOptionalList(
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
-        LoggedSegment added;
-        auto& files = added.files;
-        files.columns = segment.ReadProperty<uint64_t>(100, "columns");
-        files.index = segment.ReadProperty<uint64_t>(101, "index");
-        files.kinds = segment.ReadProperty<uint8_t>(102, "kinds");
-        added.rows = segment.ReadProperty<uint32_t>(103, "rows");
-        size_t kind = 0;
-        segment.ReadList(
-          104, "files",
-          [&](duckdb::BinaryDeserializer::List& sized, duckdb::idx_t) {
-            while (kind != irs::kFileKinds &&
-                   (files.kinds & (1U << kind)) == 0) {
-              ++kind;
-            }
-            if (kind == irs::kFileKinds) {
-              Corrupted("more files than the kinds of a segment");
-            }
-            auto& sizes = files.sizes[kind++];
-            sized.ReadObject([&](duckdb::BinaryDeserializer& file) {
-              sizes.file = file.ReadProperty<uint64_t>(100, "size");
-              sizes.footer = file.ReadProperty<uint32_t>(101, "footer");
-            });
-          });
-        if (files.kinds >= (1U << kind)) {
-          Corrupted("fewer files than the kinds of a segment");
-        }
+        const auto added =
+          irs::ReadSegmentEntry(segment, version, "search WAL");
         if (replay) {
+          irs::CheckStorageVersion(
+            [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
+            added.version);
           replay->Add(added);
         }
       });

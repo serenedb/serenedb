@@ -22,9 +22,9 @@
 #include <benchmark/benchmark.h>
 
 #include <array>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -1002,12 +1002,12 @@ BENCHMARK(OrRegexpsOverlapFusedWalk)->Apply(ApplySizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     for (auto& indexes : Indexes()) {
       indexes.clear();
     }
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/main/secret/secret.hpp>
-#include <duckdb/main/secret/secret_storage.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/secret/secret_storage.hpp>
 #include <string>
 #include <string_view>
 

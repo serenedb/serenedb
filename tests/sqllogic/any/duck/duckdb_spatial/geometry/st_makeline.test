@@ -1,0 +1,66 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Test MakeLine binary function
+query
+SELECT ST_AsText(ST_MakeLine(ST_Point(1,1), ST_Point(2,2)))
+----
+LINESTRING (1 1, 2 2)
+
+# Test MakeLine list function
+query
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), ST_Point(2,2)]))
+----
+LINESTRING (1 1, 2 2)
+
+query
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), ST_Point(2,2), ST_Point(3,3)]))
+----
+LINESTRING (1 1, 2 2, 3 3)
+
+# Test MakeLine list function with empty list
+query
+SELECT ST_AsText(ST_MakeLine([]))
+----
+LINESTRING EMPTY
+
+# Test MakeLine list function with null
+query
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL, ST_Point(3,3)]))
+----
+LINESTRING (1 1, 3 3)
+
+query
+SELECT ST_AsText(ST_MakeLine([NULL]))
+----
+LINESTRING EMPTY
+
+# Handle invalid cases (not enough points)
+statement error ST_MakeLine requires zero or two or more POINT geometries
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL]))
+
+statement error ST_MakeLine requires zero or two or more POINT geometries
+SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL, ST_GeomFromText('POINT EMPTY')]))
+
+statement error ST_MakeLine requires zero or two or more POINT geometries
+SELECT ST_AsText(ST_MakeLine(ST_Point(1,2), ST_GeomFromText('POINT EMPTY')))
+
+query
+SELECT ST_AsText(ST_MakeLine(NULL, ST_Point(1,2)))
+----
+NULL
+
+# Mixed dimensions
+query
+SELECT ST_AsText(ST_MakeLine(ST_GeomFromText('POINT Z (1 1 1)'), ST_GeomFromText('POINT (2 2)')))
+----
+LINESTRING Z (1 1 1, 2 2 0)
+
+# Mixed dimensions
+query
+SELECT ST_AsText(ST_MakeLine(ST_GeomFromText('POINT Z (1 1 1)'), ST_GeomFromText('POINT M (2 2 3)')))
+----
+LINESTRING ZM (1 1 1 0, 2 2 0 3)

@@ -1,0 +1,166 @@
+statement ok
+DROP VIEW IF EXISTS drr_v;
+
+
+statement ok
+DROP TABLE IF EXISTS drr_t;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_col;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_view;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_default;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_member;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_group;
+
+
+statement ok
+CREATE ROLE drr_col;
+
+
+statement ok
+CREATE ROLE drr_view;
+
+
+statement ok
+CREATE ROLE drr_default;
+
+
+statement ok
+CREATE ROLE drr_group;
+
+
+statement ok
+CREATE ROLE drr_member;
+
+
+statement ok
+CREATE TABLE drr_t (a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE VIEW drr_v AS SELECT a, b FROM drr_t;
+
+
+statement ok
+GRANT SELECT (a) ON drr_t TO drr_col;
+
+
+statement ok
+GRANT SELECT (b) ON drr_v TO drr_view;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE drr_default GRANT SELECT ON TABLES TO drr_col;
+
+
+statement ok
+GRANT drr_group TO drr_member;
+
+
+statement error
+DROP ROLE drr_col;
+----
+db error: ERROR: role "drr_col" cannot be dropped because some objects depend on it
+DETAIL: privileges for column a of table drr_t
+privileges for default privileges on new relations belonging to role drr_default
+
+
+statement error
+DROP ROLE drr_view;
+----
+db error: ERROR: role "drr_view" cannot be dropped because some objects depend on it
+DETAIL: privileges for column b of view drr_v
+
+
+statement ok
+DROP OWNED BY drr_view;
+
+
+statement ok
+DROP ROLE drr_view;
+
+
+statement ok
+DROP OWNED BY drr_default;
+
+
+statement ok
+DROP OWNED BY drr_col;
+
+
+statement ok
+DROP ROLE drr_col;
+
+
+statement ok
+DROP ROLE drr_default;
+
+
+statement ok
+DROP ROLE drr_group;
+
+
+query
+SELECT count(*) AS n FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'drr_member';
+----
+n
+0
+
+
+statement ok
+DROP ROLE drr_member;
+
+
+statement ok
+DROP ROLE IF EXISTS drr_view_reader;
+
+
+statement ok
+CREATE ROLE drr_view_reader;
+
+
+statement ok
+GRANT SELECT ON drr_v TO drr_view_reader;
+
+
+statement error
+DROP ROLE drr_view_reader;
+----
+db error: ERROR: role "drr_view_reader" cannot be dropped because some objects depend on it
+DETAIL: privileges for view drr_v
+
+
+statement ok
+DROP OWNED BY drr_view_reader;
+
+
+query
+SELECT has_table_privilege('drr_view_reader', 'drr_v', 'SELECT') AS reads;
+----
+reads
+f
+
+
+statement ok
+DROP ROLE drr_view_reader;
+
+
+statement ok
+DROP VIEW drr_v;
+
+
+statement ok
+DROP TABLE drr_t;

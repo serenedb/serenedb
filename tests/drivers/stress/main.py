@@ -3,7 +3,6 @@ import os
 import pathlib
 import random
 import shlex
-import tempfile
 import sys
 import threading
 import time
@@ -15,8 +14,6 @@ for _p in (HERE, os.path.join(os.path.dirname(HERE), "harness")):
         sys.path.insert(0, _p)
 
 import psycopg
-
-import shutil
 
 import capture
 import chaos as chaos_mod
@@ -182,8 +179,6 @@ def main(argv=None):
         except Exception as exc:
             print(f"[stress] warning: could not reset fault points: {exc}")
 
-    attach_root = tempfile.mkdtemp(prefix="sdbstress-att-",
-                                   dir=profile.datadir_root)
     rest_fixture = None
     workload = None
     if profile.scenario in config.SCENARIOS_NEEDING_ICEBERG_REST:
@@ -204,7 +199,7 @@ def main(argv=None):
         print(f"[stress] workload backend={backend} table={workload.table} "
               f"index={workload.index} dim={profile.dim} seed_docs={profile.seed_docs}")
     env = {"iceberg_fixtures": fixtures, "host": "127.0.0.1",
-           "port": server.port, "attach_root": attach_root, "workload": workload}
+           "port": server.port, "workload": workload}
     workers = [
         Worker(i, dsn, profile, run_tag, seed, jrnl, broker, stop_event,
                pause_event, findings, findings_lock, planned_downtime, env)
@@ -517,7 +512,6 @@ def main(argv=None):
                   f"(containers {rest_fixture.minio}, {rest_fixture.rest})")
         else:
             rest_fixture.stop()
-    shutil.rmtree(attach_root, ignore_errors=True)
 
     if final_findings or verdict != ALIVE:
         print(f"[stress] FAIL verdict={verdict} findings={len(final_findings)}")

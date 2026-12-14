@@ -52,20 +52,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE s IN ('svc-1', 'svc-5', 'svc-16');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s IN ('svc-1', 'svc-5', 'svc-16');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────╮
-│ Aggregates: count_star()          │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: inl                        │
-│ Output: row-count only            │
-│ Column Filter:                    │
-│ s IN ('svc-1', 'svc-5', 'svc-16') │
-│ ~9,830 rows                       │
-╰───────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (s IN ('svc-1', 'svc-5', 'svc-16'))
 
 
 query
@@ -76,20 +67,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE l IN ('svc-1', 'svc-5', 'svc-16');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE l IN ('svc-1', 'svc-5', 'svc-16');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────╮
-│ Aggregates: count_star()          │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: inl                        │
-│ Output: row-count only            │
-│ Column Filter:                    │
-│ l IN ('svc-1', 'svc-5', 'svc-16') │
-│ ~9,830 rows                       │
-╰───────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (l IN ('svc-1', 'svc-5', 'svc-16'))
 
 
 query
@@ -100,20 +82,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE p IN ('svc-1', 'svc-5', 'svc-16');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE p IN ('svc-1', 'svc-5', 'svc-16');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────╮
-│ Aggregates: count_star()          │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: inl                        │
-│ Output: row-count only            │
-│ Column Filter:                    │
-│ p IN ('svc-1', 'svc-5', 'svc-16') │
-│ ~9,830 rows                       │
-╰───────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (p IN ('svc-1', 'svc-5', 'svc-16'))
 
 
 query
@@ -131,20 +104,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE s NOT IN ('svc-1', 'svc-5', 'svc-16');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s NOT IN ('svc-1', 'svc-5', 'svc-16');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────────────╮
-│ Aggregates: count_star()                │
-│ ~1 row                                  │
-╰────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ───┴────────────────────╮
-│ Table: inl                              │
-│ Output: row-count only                  │
-│ Column Filter:                          │
-│ NOT (s IN ('svc-1', 'svc-5', 'svc-16')) │
-│ ~9,830 rows                             │
-╰─────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (NOT (s IN ('svc-1', 'svc-5', 'svc-16')))
 
 
 query
@@ -155,19 +119,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE s IN ('svc-1');
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s IN ('svc-1');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────╮
-│ Aggregates: count_star()   │
-│ ~1 row                     │
-╰──────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ───────────╮
-│ Table: inl                 │
-│ Output: row-count only     │
-│ Column Filter: s = 'svc-1' │
-│ ~9,830 rows                │
-╰────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (s = 'svc-1')
 
 
 query
@@ -194,22 +150,13 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9',
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9',
   'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7',
   'y-8', 'y-9', 'z-0', 'z-1');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Aggregates: count_star()                                                                                                                                                                                                                                  │
-│ ~1 row                                                                                                                                                                                                                                                    │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: inl                                                                                                                                                                                                                                                │
-│ Output: row-count only                                                                                                                                                                                                                                    │
-│ Column Filter:                                                                                                                                                                                                                                            │
-│ s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9', 'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7', 'y-8', 'y-9', 'z-0', 'z-1') │
-│ ~9,830 rows                                                                                                                                                                                                                                               │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9', 'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7', 'y-8', 'y-9', 'z-0', 'z-1'))
 
 
 query
@@ -222,32 +169,16 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9',
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9',
   'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7',
   'y-8', 'y-9', 'z-0', 'z-1', 'z-2');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Aggregates: count_star()                                                                                                                                                                                                                                                     │
-│ ~1 row                                                                                                                                                                                                                                                                       │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Expression: IN (...)                                                                                                                                                                                                                                                         │
-│ ~9,830 rows                                                                                                                                                                                                                                                                  │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ HASH_JOIN ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Join Type: MARK                                                                                                                                                                                                                                                              │
-│ Conditions: s = #0                                                                                                                                                                                                                                                           │
-│ ~49,152 rows                                                                                                                                                                                                                                                                 │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-                                                                                                                                        ├────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  ╭─ COLUMN_DATA_SCAN ─╮
-│ Table: inl                                                                                                                                                                                                                                                                   │  │ ~33 rows           │
-│ Projections: s                                                                                                                                                                                                                                                               │  ╰────────────────────╯
-│ Column Filter:                                                                                                                                                                                                                                                               │
-│ optional: (s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9', 'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7', 'y-8', 'y-9', 'z-0', 'z-1', 'z-2')) │
-│ ~49,152 rows                                                                                                                                                                                                                                                                 │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=9830) Expression: IN (...)
+    HASH_JOIN (est=49152) Join Type: MARK; Conditions: s = #0
+      IRESEARCH_SCAN (est=49152) Table: inl; Projections: s; Column Filter: optional: (s IN ('svc-0', 'svc-1', 'svc-2', 'svc-3', 'svc-4', 'svc-5', 'svc-6', 'svc-7', 'svc-8', 'svc-9', 'x-0', 'x-1', 'x-2', 'x-3', 'x-4', 'x-5', 'x-6', 'x-7', 'x-8', 'x-9', 'y-0', 'y-1', 'y-2', 'y-3', 'y-4', 'y-5', 'y-6', 'y-7', 'y-8', 'y-9', 'z-0', 'z-1', 'z-2'))
+      COLUMN_DATA_SCAN (est=33)
 
 
 query
@@ -258,19 +189,11 @@ count
 
 
 query
-EXPLAIN SELECT count(*) FROM inl WHERE r IN (3, 17, 41);
+EXPLAIN (FORMAT compact) SELECT count(*) FROM inl WHERE r IN (3, 17, 41);
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: count_star()        │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: inl                      │
-│ Output: row-count only          │
-│ Column Filter: r IN (3, 17, 41) │
-│ ~9,830 rows                     │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=9830) Table: inl; Output: row-count only; Column Filter: (r IN (3, 17, 41))
 
 
 query

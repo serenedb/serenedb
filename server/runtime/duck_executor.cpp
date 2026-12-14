@@ -20,7 +20,7 @@
 
 #include "runtime/duck_executor.h"
 
-#include <duckdb/parallel/task.hpp>
+#include <iresearch/parallel/task.hpp>
 
 namespace sdb {
 

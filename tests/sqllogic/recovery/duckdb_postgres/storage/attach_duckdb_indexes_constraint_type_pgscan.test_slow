@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: duckdb_indexes() must not crash scanning Postgres indexes (constraint_type uninitialized read)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s.constraint_type_tbl
+
+statement ok
+CREATE TABLE s.constraint_type_tbl(i INTEGER)
+
+statement ok
+CREATE INDEX constraint_type_idx ON s.constraint_type_tbl(i)
+
+query
+SELECT count(*) FROM sdb_indexes() WHERE database_name = 's' AND index_name = 'constraint_type_idx'
+----
+1
+
+query
+SELECT is_unique, is_primary FROM sdb_indexes() WHERE database_name = 's' AND index_name = 'constraint_type_idx'
+----
+f	f
+
+statement ok
+DROP INDEX s.constraint_type_idx
+
+statement ok
+DROP TABLE s.constraint_type_tbl

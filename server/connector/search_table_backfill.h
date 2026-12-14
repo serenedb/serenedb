@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <vector>
 

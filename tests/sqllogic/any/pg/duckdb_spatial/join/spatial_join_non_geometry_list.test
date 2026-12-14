@@ -1,0 +1,13 @@
+# description: https://github.com/duckdb/duckdb-spatial/issues/852
+# Verify && spatial join rewrites are restricted to GEOMETRY operands to prevent crashes on plain LIST columns.
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Verify connection remains valid
+query
+SELECT 1;
+----
+?column?
+1

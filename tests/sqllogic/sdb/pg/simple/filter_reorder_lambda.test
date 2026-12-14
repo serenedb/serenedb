@@ -7,25 +7,14 @@ INSERT INTO frl SELECT i, ['company ' || (i % 50), 'x' || i] FROM range(1000) r(
 
 
 query
-EXPLAIN SELECT count(*) FROM frl
+EXPLAIN (FORMAT compact) SELECT count(*) FROM frl
 WHERE ((NOT (len(list_filter(items, lambda x: coalesce(regexp_matches(x, '(?i)^(the\s+)?company 1[0-9]\b'), FALSE))) > 0)) OR id IS NULL)
   AND ((len(list_filter(items, lambda x: x = 'x7')) > 0) OR id IS NULL);
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Aggregates: count_star()                                                                                                                                               │
-│ ~1 row                                                                                                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ───────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────╮
-│ Expression:                                                                                                                                                            │
-│ (len(list_filter(items, lambda x: (x = 'x7'))) > 0) AND (len(list_filter(items, lambda x: COALESCE(regexp_matches(x, '(?i)^(the\\s+)?company 1[0-9]\\b'), false))) <= 0) │
-│ ~200 rows                                                                                                                                                              │
-╰────────────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────╮
-│ Table: frl                                                                                                                                                             │
-│ Projections: items                                                                                                                                                     │
-│ ~1,000 rows                                                                                                                                                            │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=200) Expression: ((len(list_filter(items, lambda x: (x = 'x7'))) > 0) AND (len(list_filter(items, lambda x: COALESCE(regexp_matches(x, '(?i)^(the\\s+)?company 1[0-9]\\b'), false))) <= 0))
+    IRESEARCH_SCAN (est=1000) Table: frl; Projections: items
 
 
 query

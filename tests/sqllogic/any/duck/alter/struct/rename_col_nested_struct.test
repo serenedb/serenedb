@@ -1,0 +1,72 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+
+# description: Test ALTER TABLE RENAME COLUMN: rename column of a nested struct
+
+statement ok
+CREATE TABLE test(s STRUCT(s2 STRUCT(v1 INT, v2 INT)))
+
+statement ok
+INSERT INTO test VALUES (ROW(ROW(1, 1))), (ROW(ROW(2, 2)))
+
+# rename a column of a nested struct
+statement ok
+ALTER TABLE test RENAME s.s2.v1 TO i
+
+query rowsort
+SELECT * FROM test
+----
+("(1,1)")
+("(2,2)")
+
+# already exists
+statement error already exists
+ALTER TABLE test RENAME COLUMN s.s2.v2 TO i
+
+# rename the entire struct
+statement ok
+ALTER TABLE test RENAME COLUMN s.s2 TO x
+
+query rowsort
+SELECT * FROM test
+----
+("(1,1)")
+("(2,2)")
+
+# rename updates nested struct default field names
+statement ok
+CREATE TABLE test_default(s STRUCT(s2 STRUCT(a INTEGER, b INTEGER)) DEFAULT {'s2': {'a': 1, 'b': 2}})
+
+statement ok
+INSERT INTO test_default DEFAULT VALUES
+
+statement ok
+ALTER TABLE test_default RENAME s.s2.a TO c
+
+statement ok
+INSERT INTO test_default DEFAULT VALUES
+
+query rowsort
+SELECT s FROM test_default
+----
+("(1,2)")
+("(1,2)")
+
+# rename updates intermediate struct default field names
+statement ok
+CREATE TABLE test_default_parent(s STRUCT(s2 STRUCT(a INTEGER, b INTEGER)) DEFAULT {'s2': {'a': 1, 'b': 2}})
+
+statement ok
+INSERT INTO test_default_parent DEFAULT VALUES
+
+statement ok
+ALTER TABLE test_default_parent RENAME s.s2 TO x
+
+statement ok
+INSERT INTO test_default_parent DEFAULT VALUES
+
+query rowsort
+SELECT s FROM test_default_parent
+----
+("(1,2)")
+("(1,2)")

@@ -1,0 +1,213 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Regression for non-flat vector in ManifestListReader when manifest_list has many entries
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl(
+	col STRUCT(
+		a VARCHAR,
+		b INTEGER,
+		c BLOB
+	) DEFAULT {'a': 'test', 'b': NULL},
+	col2 BLOB
+) WITH (
+	'format-version'= 3
+);
+
+# in: - (col not provided)
+# col.default: {}
+# col.a.default: 'test'
+# col.b.default: NULL
+# col.c.default: -
+# result: {'a': test, 'b': NULL, 'c': NULL}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl (col2) VALUES ('\xaa\xff\xaa'), ('\xAA\xFF\xAA\xAA\xFF\xAA')
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by all;
+----
+(test,,)	\\xAA\\xFF\\xAA
+(test,,)	\\xAA\\xFF\\xAA\\xAA\\xFF\\xAA
+
+# in: {'b': 42}
+# col.default: {}
+# col.a.default: 'test'
+# col.b.default: NULL
+# col.c.default: -
+# result: {'a': test, 'b': 42, 'c': NULL}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl 
+	VALUES ({'b': 42}, NULL)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by all;
+----
+(test,42,)	NULL
+(test,,)	\\xAA\\xFF\\xAA
+(test,,)	\\xAA\\xFF\\xAA\\xAA\\xFF\\xAA
+
+# in: {'c': '\xaa\xff\xaa'}
+# col.default: {}
+# col.a.default: 'test'
+# col.b.default: NULL
+# col.c.default: -
+# result: {'a': test, 'b': NULL, 'c': '\xaa\xff\xaa'}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl 
+	VALUES ({'c': '\xaa\xff\xaa'}, NULL)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by all;
+----
+(test,42,)	NULL
+(test,,"\\\\xAA\\\\xFF\\\\xAA")	NULL
+(test,,)	\\xAA\\xFF\\xAA
+(test,,)	\\xAA\\xFF\\xAA\\xAA\\xFF\\xAA
+
+# Struct nested within another struct
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.nested_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.nested_tbl(
+	col STRUCT(
+		a VARCHAR,
+		b STRUCT(
+			v1 BIGINT,
+			v2 BIGINT,
+			v3 BIGINT
+		),
+		e BOOLEAN
+	) DEFAULT {
+		'a': 'test',
+		'b': {
+			'v1': 1000,
+			'v3': -500
+		},
+		'e': NULL
+	},
+	col2 INTEGER
+) WITH (
+	'format-version'= 3
+);
+
+# col.b.in: -
+# col.b.default: {}
+# col.b.v1.default: 1000
+# col.b.v2.default: -
+# col.b.v3.default: -500
+# col.b.result: {'v1': 1000, 'v2': NULL, 'v3': -500}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.nested_tbl (col2) VALUES (12)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_tbl order by all;
+----
+(test,"(1000,,-500)",)	12
+
+# Only supply b.v3, which has a default of -500
+
+# col.b.in: {'v3': NULL}
+# col.b.default: {}
+# col.b.v1.default: 1000
+# col.b.v2.default: -
+# col.b.v3.default: -500
+# col.b.result: {'v1': 1000, 'v2': NULL, 'v3': NULL}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.nested_tbl 
+	VALUES (
+		{
+			'b': {
+				'v3': NULL
+			}
+		},
+		24
+	)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_tbl order by all;
+----
+(test,"(1000,,-500)",)	12
+(test,"(1000,,)",)	24
+
+# Only supply b.v2, which has no default
+
+# col.b.in: {'v3': 42}
+# col.b.default: {}
+# col.b.v1.default: 1000
+# col.b.v2.default: -
+# col.b.v3.default: -500
+# col.b.result: {'v1': 1000, 'v2': NULL, 'v3': 42}
+statement ok
+insert into my_datalake.default_${__DATABASE__}.nested_tbl 
+	VALUES (
+		{
+			'b': {
+				'v2': 250
+			}
+		},
+		24
+	)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_tbl order by all;
+----
+(test,"(1000,250,-500)",)	24
+(test,"(1000,,-500)",)	12
+(test,"(1000,,)",)	24
+
+statement ok
+RESET __iceberg_unsafe_struct_null_default_interp;
+
+# In the default safe mode, DEFAULT NULL on a STRUCT remains NULL.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl_default_null_struct;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl_default_null_struct(
+	id INTEGER,
+	col STRUCT(
+		a VARCHAR,
+		b INTEGER,
+		c STRUCT(
+			x BIGINT
+		)
+	) DEFAULT NULL
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl_default_null_struct values
+	(1, DEFAULT),
+	(2, DEFAULT),
+	(3, NULL);
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl_default_null_struct order by id;
+----
+1	NULL
+2	NULL
+3	NULL

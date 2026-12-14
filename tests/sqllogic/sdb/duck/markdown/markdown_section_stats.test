@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: include_stats gives every section of read_markdown_sections the statistics of its content
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_stats := true)) WHERE column_name IN ('end_line', 'stats');
+----
+end_line	BIGINT
+stats	STRUCT(word_count BIGINT, char_count BIGINT, line_count BIGINT, heading_count BIGINT, code_block_count BIGINT, link_count BIGINT, reading_time_minutes DOUBLE)
+
+query
+SELECT section_id, stats.word_count, stats.code_block_count, stats = md_stats(content) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_stats := true) ORDER BY start_line;
+----
+frontmatter	4	0	t
+head	1	0	t
+sub	4	1	t
+empty	0	0	t
+child	1	0	t
+
+query
+SELECT stats.word_count, stats.line_count, filename FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_stats := true, filename := true, content_mode := 'full') WHERE section_id = 'head';
+----
+7	9	<slt:ignore>data/markdown/data/sections_frontmatter.md
+
+query
+SELECT stats.line_count, stats.word_count FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_stats := true) WHERE section_id = 'empty';
+----
+0	0
+
+query
+SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md') WHERE section_id = 'head';
+----
+1

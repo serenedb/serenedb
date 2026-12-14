@@ -23,16 +23,19 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
@@ -41,10 +44,9 @@
 #include "backup/pg_control.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/role.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
-#include "network/pg/hba.h"
+#include "network/pg/login.h"
 #include "network/tls_context.h"
 
 ABSL_FLAG(
@@ -86,19 +88,14 @@ ABSL_FLAG(uint64_t, max_connections, 0,
 namespace sdb {
 namespace {
 
-// Per-role credential source: looks the connecting user up in the catalog and,
-// if the role carries a stored SCRAM verifier (rolpassword), returns it so the
-// connection must authenticate. A role with no stored password returns nullopt
-// -> the pg-wire/http layer treats that as trust (logs in without a password),
-// matching PostgreSQL's "no password set" behaviour.
 class CatalogCredentialProvider final : public network::CredentialProvider {
  public:
   std::optional<network::Credential> LookupCredential(
     std::string_view username) const final {
     std::string stored;
-    catalog::ReadEntry<catalog::RoleCatalogEntry>(
+    catalog::ReadEntry<duckdb::RoleEntry>(
       username,
-      [&](const catalog::RoleCatalogEntry& role) { stored = role.Password(); });
+      [&](const duckdb::RoleEntry& role) { stored = role.Password(); });
     if (stored.empty()) {
       return std::nullopt;
     }
@@ -106,7 +103,7 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
     if (auto verifier = network::ParseScramVerifier(stored)) {
       credential.scram = std::move(*verifier);
     } else if (network::IsMd5Verifier(stored)) {
-      credential.md5.emplace(stored);
+      credential.md5 = std::move(stored);
     } else {
       return std::nullopt;
     }
@@ -115,7 +112,7 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
 
   network::ScramVerifier MockScram(std::string_view username) const final {
     return network::MockScramVerifier(
-      username, backup::PositionSource::Instance().MockNonce());
+      username, backup::PositionSource::Instance().GetMockNonce());
   }
 };
 
@@ -171,9 +168,9 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
-  if (auto text = network::pg::hba::LoadPersistedHba(); !text.empty()) {
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance())
-      .SetOptionByName("hba", duckdb::Value{std::move(text)});
+  if (const auto errors = network::pg::ReloadAuthConfig(); !errors.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(absl::StrJoin(errors, "; ")));
   }
 }
 

@@ -1,0 +1,10 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+create table t1 as select * from values ('1-2', '3-4', 'a-z', NULL) as r(v);
+
+query
+SELECT list_extract(string_split(v, '-'), 1) FROM t1;
+----
+1

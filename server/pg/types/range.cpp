@@ -25,8 +25,8 @@
 #include <absl/strings/match.h>
 
 #include <array>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 
 #include "connector/common.h"
 #include "pg/types/cast.h"

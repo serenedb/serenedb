@@ -21,15 +21,15 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
@@ -62,7 +62,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
     for (duckdb::idx_t i = 0; i < count; ++i) {
       values[i] = _next_row++;
     }
-    chunk.SetCardinality(count);
+    chunk.SetCardinalityUnsafe(count);
     auto rows = std::make_unique<duckdb::ColumnDataCollection>(
       duckdb::BufferManager::GetBufferManager(EngineDb()), _types);
     rows->Append(chunk);

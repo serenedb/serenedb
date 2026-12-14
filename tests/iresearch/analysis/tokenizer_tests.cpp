@@ -26,9 +26,12 @@
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -170,7 +173,7 @@ TEST(string_token_stream_tests, native_column_fill) {
     validity.SetInvalid(i);
   }
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(5, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   size_t flushes = 0;
   const auto check = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
@@ -209,7 +212,7 @@ TEST(string_token_stream_tests, native_column_fill_dictionary) {
   sel.set_index(3, 0);
   vec.Slice(sel, 4);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(4, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const std::string_view expected[] = {"aa", "bb", "bb", "aa"};
   size_t flushes = 0;
@@ -273,17 +276,12 @@ TEST(string_token_stream_tests, column_suspension) {
 namespace {
 
 class BulkMockTokenizer final
-  : public irs::analysis::TypedTokenizer<BulkMockTokenizer> {
+  : public tests::MockTokenizer<BulkMockTokenizer,
+                                irs::TokenTraits{.explicit_pos = true,
+                                                 .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "bulk_mock_tokenizer";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<irs::TokenLayout Layout>
@@ -429,7 +427,7 @@ TEST(token_sink_tests, value_run_sink) {
 namespace {
 
 class SynthTermTokenizer final
-  : public irs::analysis::TypedTokenizer<SynthTermTokenizer> {
+  : public tests::MockTokenizer<SynthTermTokenizer> {
  public:
   static constexpr uint32_t kCount = 1500;
 
@@ -440,8 +438,6 @@ class SynthTermTokenizer final
   static constexpr std::string_view type_name() noexcept {
     return "synth_term_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
@@ -500,13 +496,12 @@ TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
 namespace {
 
 class OneTokenMockTokenizer final
-  : public irs::analysis::TypedTokenizer<OneTokenMockTokenizer> {
+  : public tests::MockTokenizer<OneTokenMockTokenizer,
+                                irs::TokenTraits{.unique = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "one_token_mock_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {.unique = true}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {

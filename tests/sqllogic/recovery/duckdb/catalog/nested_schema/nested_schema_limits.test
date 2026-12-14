@@ -1,0 +1,179 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: Behaviour of nested schemas in areas that do not (yet) support them
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE SCHEMA s1.s2;
+
+statement ok
+CREATE TABLE s1.s2.t(i INTEGER);
+
+statement ok
+INSERT INTO s1.s2.t VALUES (1);
+
+# nested schemas cannot be used in the search path - the error says so explicitly
+
+statement error
+USE s1.s2;
+----
+<REGEX>:.*nested schema.*cannot be used in the search path.*
+
+
+statement ok
+SET search_path='s1.s2';
+
+statement ok
+RESET search_path;
+
+# a path that is neither a catalog+schema nor a nested schema still reports "not found"
+
+statement error
+USE s1.nope;
+----
+<REGEX>:.*No catalog \+ schema named.*
+
+
+# "a.b.x" is ambiguous: "a" can be an attached catalog (with schema "b") or a schema (with nested schema "b").
+
+statement ok
+CREATE DATABASE shadow;
+
+statement ok
+CREATE SCHEMA shadow.inner_schema;
+
+# the catalog wins for tables ...
+statement ok
+CREATE TABLE shadow.inner_schema.tbl(i INTEGER);
+
+query
+SELECT database_name, schema_name, table_name FROM sdb_tables() WHERE table_name = 'tbl';
+----
+shadow	inner_schema	tbl
+
+# ... for types ...
+statement ok
+CREATE TYPE shadow.inner_schema.ty AS ENUM ('from_catalog');
+
+query
+SELECT 'from_catalog'::shadow.inner_schema.ty;
+----
+from_catalog
+
+query
+SELECT database_name, schema_name FROM sdb_types() WHERE type_name = 'ty';
+----
+shadow	inner_schema
+
+# ... and for views
+statement ok
+CREATE VIEW shadow.inner_schema.v AS SELECT 1 AS x;
+
+query
+SELECT database_name, schema_name FROM sdb_views() WHERE view_name = 'v';
+----
+shadow	inner_schema
+
+# a nested schema shadowed by an attached catalog of the same name cannot be created
+statement ok
+CREATE SCHEMA shadow;
+
+statement error
+CREATE SCHEMA shadow.inner_schema;
+----
+<REGEX>:.*Ambiguous reference to catalog or schema "shadow".*
+
+
+statement ok
+DROP DATABASE shadow;
+
+statement ok
+CREATE SCHEMA amb;
+
+statement ok
+CREATE SCHEMA amb.inner_schema;
+
+statement ok
+CREATE TABLE amb.inner_schema.tbl(i INTEGER);
+
+statement ok
+CREATE DATABASE amb;
+
+statement error
+SELECT * FROM amb.inner_schema.tbl;
+----
+<REGEX>:.*Ambiguous reference to catalog or schema "amb".*
+
+
+statement ok
+DROP DATABASE amb;
+
+query
+SELECT count(*) FROM amb.inner_schema.tbl;
+----
+0
+
+# an explicitly qualified type that is not in that schema is an error - it does not fall back to the search path.
+# A nested qualification behaves exactly like a single-level one here.
+statement ok
+CREATE TYPE fallback_ty AS ENUM ('q');
+
+statement error
+SELECT 'q'::s1.fallback_ty;
+----
+<REGEX>:.*Type with name fallback_ty does not exist.*
+
+
+statement error
+SELECT 'q'::s1.s2.fallback_ty;
+----
+<REGEX>:.*Type with name fallback_ty does not exist.*
+
+
+# an unqualified reference does resolve through the search path
+query
+SELECT 'q'::fallback_ty;
+----
+q
+
+# SHOW TABLES FROM resolves nested schemas
+
+query
+SHOW TABLES FROM s1.s2;
+----
+t
+
+statement error
+SHOW TABLES FROM s1.nope;
+----
+<REGEX>:.*No catalog \+ schema named.*
+
+
+# the metadata functions report the innermost schema name; the parent is available via duckdb_schemas()
+
+query
+SELECT schema_name, table_name FROM sdb_tables() WHERE table_name = 't';
+----
+s2	t
+
+query
+SELECT s.parent_schema FROM sdb_tables() t JOIN sdb_schemas() s ON t.schema_oid = s.oid
+WHERE t.table_name = 't';
+----
+s1
+
+# information_schema and pg_catalog also report the innermost schema name
+
+query
+SELECT table_schema, table_name FROM information_schema.tables WHERE table_name = 't';
+----
+s2	t
+
+query
+SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname = 's2';
+----
+s2

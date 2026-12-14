@@ -1,0 +1,108 @@
+show-column-names false
+
+# description: Test collation on ORDER BY with column number
+
+query
+SELECT 'a' AS c1 ORDER BY 1 COLLATE NOCASE;
+----
+a
+
+query
+SELECT 'a' ORDER BY 1 COLLATE NOCASE;
+----
+a
+
+query
+SELECT 'A', 'B' ORDER BY 2 COLLATE NOCASE;
+----
+A	B
+
+query
+SELECT 999::VARCHAR ORDER BY 1 COLLATE NOCASE;
+----
+999
+
+statement error syntax error at or near "ORDER"
+SELECT 999 FROM ORDER BY 1 COLLATE NOCASE;
+
+statement error syntax error at or near "ORDER"
+SELECT 'a' FROM ORDER BY -1 COLLATE NOCASE;
+
+statement error syntax error at or near "ORDER"
+SELECT 'a' FROM ORDER BY 0 COLLATE NOCASE;
+
+statement error syntax error at or near "ORDER"
+SELECT 'a' FROM ORDER BY -0 COLLATE NOCASE;
+
+statement ok
+CREATE TABLE collate_test(s VARCHAR);
+
+statement ok
+INSERT INTO collate_test VALUES ('ã'),('B'),('a'),('A');
+
+query
+SELECT s FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+a
+A
+B
+ã
+
+query
+SELECT s FROM collate_test ORDER BY s COLLATE NOCASE;
+----
+a
+A
+B
+ã
+
+query
+SELECT CONCAT(s, s) FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+aa
+AA
+BB
+ãã
+
+query
+SELECT CONCAT(s, s) AS concat, concat FROM collate_test ORDER BY 2 COLLATE NOCASE;
+----
+aa	aa
+AA	AA
+BB	BB
+ãã	ãã
+
+query
+SELECT collate_test.s FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+a
+A
+B
+ã
+
+query
+SELECT CASE WHEN s[1]='a' THEN s ELSE NULL END FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+a
+NULL
+NULL
+NULL
+
+query
+SELECT (SELECT s) FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+a
+A
+B
+ã
+
+statement error
+SELECT (SELECT s) AS c1 FROM collate_test ORDER BY c11 COLLATE NOCASE;
+
+query
+SELECT concat('a', (SELECT s)) FROM collate_test ORDER BY 1 COLLATE NOCASE;
+----
+aa
+aA
+aB
+aã

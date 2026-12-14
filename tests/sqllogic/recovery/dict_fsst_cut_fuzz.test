@@ -18,13 +18,45 @@ control substitution on
 
 
 statement ok
+SET compaction_interval = 0;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
 CREATE DATABASE dfz WITH (ROW_GROUP_SIZE = 1048576);
 
 
 statement ok
 CREATE TABLE dfz.ramp_card AS
   SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR AS s
-  FROM range(500000) t(ord) ORDER BY ord;
+  FROM range(0, 100000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO dfz.ramp_card
+  SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
+  FROM range(100000, 200000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO dfz.ramp_card
+  SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
+  FROM range(200000, 300000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO dfz.ramp_card
+  SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
+  FROM range(300000, 400000) t(ord) ORDER BY ord;
+
+
+statement ok
+INSERT INTO dfz.ramp_card
+  SELECT ord, 'r' || (hash(ord) % (4 * (1 << LEAST(ord // 60000, 7)::INT)))::VARCHAR
+  FROM range(400000, 500000) t(ord) ORDER BY ord;
 
 
 statement ok

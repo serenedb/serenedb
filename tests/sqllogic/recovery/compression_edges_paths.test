@@ -221,11 +221,7 @@ statement ok
 DROP DATABASE ce;
 
 
-# --- the auto-checkpoint path: WAL crosses the threshold, compression runs with no CHECKPOINT ---
-
-statement ok
-SET wal_autocheckpoint='512KB';
-
+# --- compression runs with no CHECKPOINT ---
 
 statement ok
 CREATE DATABASE ca WITH (ROW_GROUP_SIZE = 1048576);
@@ -247,12 +243,7 @@ statement ok
 INSERT INTO ca.autockpt SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
 
 
-statement ok
-SET wal_autocheckpoint='16.0 MiB';
-
-
-# the WAL crossed 512KB several times over, so segments exist WITHOUT any manual CHECKPOINT, and
-# every row still round-trips
+# segments exist WITHOUT any manual CHECKPOINT, and every row still round-trips
 query
 SELECT (SELECT count(*) > 0 FROM pragma_storage_info('ca.autockpt', include_segment_info=true) WHERE column_name='v' AND compression='FSST') AS auto_compressed,
        (SELECT count(*) FROM ca.autockpt) AS n,

@@ -1,0 +1,90 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS esdc_hr;
+
+
+statement ok
+DROP ROLE IF EXISTS esdc_analyst;
+
+
+statement ok
+CREATE ROLE esdc_analyst LOGIN PASSWORD 'esdc_pw';
+
+
+statement ok
+CREATE DATABASE esdc_hr;
+
+
+statement ok
+REVOKE CONNECT ON DATABASE esdc_hr FROM PUBLIC;
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+CREATE SERVER esdc_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+DROP SCHEMA IF EXISTS esdc_srv.esdc_hr_${__DATABASE__} CASCADE;
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+CREATE SCHEMA esdc_srv.esdc_hr_${__DATABASE__};
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+CREATE TABLE esdc_srv.esdc_hr_${__DATABASE__}.payroll (x TEXT);
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+INSERT INTO esdc_srv.esdc_hr_${__DATABASE__}.payroll VALUES ('hr server data');
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+GRANT USAGE ON FOREIGN SERVER esdc_srv TO esdc_analyst;
+
+
+connection c_esdc_analyst user=esdc_analyst password=esdc_pw
+statement error Table with name "esdc_srv\.esdc_hr_\w+\.payroll" does not exist because schema "esdc_srv\.esdc_hr_\w+" does not exist\.
+SELECT x FROM esdc_srv.esdc_hr_${__DATABASE__}.payroll;
+
+
+statement ok
+GRANT CONNECT ON DATABASE esdc_hr TO esdc_analyst;
+
+
+connection c_esdc_analyst user=esdc_analyst password=esdc_pw
+query
+SELECT x FROM esdc_srv.esdc_hr_${__DATABASE__}.payroll;
+----
+x
+hr server data
+
+
+connection c_esdc_hr database=esdc_hr
+statement ok
+DROP SCHEMA esdc_srv.esdc_hr_${__DATABASE__} CASCADE;
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname = 'esdc_hr' AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE esdc_hr;
+
+
+statement ok
+DROP ROLE esdc_analyst;

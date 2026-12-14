@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3069
+show-column-names false
+control comparemode duckdb
+
+statement error CREATE DATABASE is not supported by a duckdb catalog
+CREATE DATABASE mydb;
+
+statement error syntax error at or near "FROM"
+CREATE DATABASE mydb FROM './path';
+
+statement error DROP DATABASE is not supported by a duckdb catalog
+DROP DATABASE mydb

@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (a int NOT NULL);
+
+statement error
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
+----
+<slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>
+
+
+query
+FROM my_datalake.default_${__DATABASE__}.my_table;
+----
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.my_table ALTER COLUMN a DROP NOT NULL;
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
+
+query
+FROM my_datalake.default_${__DATABASE__}.my_table;
+----
+NULL

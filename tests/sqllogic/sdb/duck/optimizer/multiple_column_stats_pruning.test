@@ -1,0 +1,29 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Use row-group statistics for direct column comparisons
+
+statement ok
+CREATE TABLE xy AS
+SELECT CASE WHEN range % 2 = 0 THEN NULL ELSE range END::BIGINT AS i, (range + 200000)::BIGINT AS j
+FROM range(400000);
+
+statement ok
+CHECKPOINT;
+
+# Multi-column filters survive common-subplan canonicalization alongside regular filters
+statement ok
+PRAGMA explain_output='optimized_only';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM xy WHERE i > j AND i >= 0
+UNION ALL
+SELECT count(*) FROM xy WHERE i > j AND i >= 0;
+----
+logical_opt	<REGEX>:.*CTE.*
+
+statement ok
+PRAGMA explain_output='all';

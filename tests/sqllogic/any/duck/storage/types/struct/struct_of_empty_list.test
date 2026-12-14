@@ -1,0 +1,7 @@
+show-column-names false
+
+statement ok
+create table tbl (col STRUCT(a VARCHAR[]))
+
+statement ok
+insert into tbl SELECT {'a': []} from range(122881)

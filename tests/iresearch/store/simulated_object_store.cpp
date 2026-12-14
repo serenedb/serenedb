@@ -29,12 +29,12 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/virtual_file_system.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/virtual_file_system.hpp>
+#include <iresearch/main/database.hpp>
 #include <thread>
 #include <vector>
 

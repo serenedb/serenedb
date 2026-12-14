@@ -1,0 +1,93 @@
+show-column-names false
+
+control substitution on
+
+# description: Test basic globbing of parquet files
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob*/t?.parquet') order by i
+----
+1	\\x61
+2	\\x62
+3	\\x63
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t[0-9].parquet') order by i
+----
+1	\\x61
+2	\\x62
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*') order by i
+----
+1	\\x61
+2	\\x62
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*.parquet') order by i
+----
+1	\\x61
+2	\\x62
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/*.parquet') order by i
+----
+1	\\x61
+2	\\x62
+3	\\x63
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/t1.parquet') order by i
+----
+1	\\x61
+3	\\x63
+
+# abs path
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/t1.parquet') order by i
+----
+1	\\x61
+3	\\x63
+
+# forward slashes
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/\parquet-testing\g*\t1.parquet') order by i
+----
+1	\\x61
+3	\\x63
+
+# Double partial matches
+query rowsort
+FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob3/*/dir/*.parquet');
+----
+1	\\x61
+3	\\x63
+
+# schema mismatch in parquet glob
+statement error
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/*.parquet')
+----
+<REGEX>:.*Failed to read file.*
+
+
+# parquet glob with COPY FROM
+statement ok
+CREATE TABLE vals (i INTEGER, j BLOB)
+
+statement ok
+COPY vals FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t?.parquet' (FORMAT PARQUET);
+
+query
+SELECT * FROM vals ORDER BY 1
+----
+1	\\x61
+2	\\x62
+
+# failed to copy: incorrect types found in parquet file
+statement ok
+CREATE TABLE vals2 (i INTEGER, j INTEGER)
+
+statement error
+COPY vals2 FROM '*/sql/*/parquet/*/glob/t?.parquet' (FORMAT PARQUET);
+----
+<REGEX>:.*No files found that match the pattern.*

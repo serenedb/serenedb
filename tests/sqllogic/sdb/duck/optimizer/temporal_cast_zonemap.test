@@ -1,0 +1,188 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Temporal cast filters fold into exact bounds, or an OptionalFilter for zonemap pruning
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# ---------------------------------------------------------------------------
+# Setup tables
+# ---------------------------------------------------------------------------
+statement ok
+CREATE TABLE ts_table AS SELECT '2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute') AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE date_table AS SELECT ('2020-01-01'::DATE + (i * INTERVAL '1 day'))::DATE AS col FROM range(100000) d(i);
+
+statement ok
+CREATE TABLE tsns_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_NS AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE tsms_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_MS AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE tss_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_S AS col FROM range(1000000) t(i);
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP <-> TIMESTAMPTZ (margin = 2h for DST ambiguity)
+# ---------------------------------------------------------------------------
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM ts_table WHERE CAST(col AS TIMESTAMPTZ) > TIMESTAMPTZ '2020-06-01 00:00:00+00';
+----
+physical_plan	<REGEX>:.*optional.*col.*
+
+query
+EXPLAIN SELECT * FROM ts_table WHERE CAST(col AS TIMESTAMPTZ) <= TIMESTAMPTZ '2020-06-01 00:00:00+00';
+----
+physical_plan	<REGEX>:.*optional.*col.*
+
+# ---------------------------------------------------------------------------
+# DATE -> TIMESTAMP: midnight timestamps are rewritten to direct DATE filters
+# (comparison simplification removes the cast via value-level round-trip check)
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) > '2024-01-01'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) < '2021-01-01'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) >= '2022-06-15'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) = '2022-06-15'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+# ---------------------------------------------------------------------------
+# DATE -> TIMESTAMP: non-midnight comparisons no longer need the zone map —
+# ordering ops rewrite to direct DATE filters, = becomes an empty DATE range.
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) > '2024-01-01 12:00:00'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) = '2024-01-01 12:00:00'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP -> DATE: exact bound on the next day
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM ts_table WHERE CAST(col AS DATE) > '2020-06-01'::DATE;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-02 00:00:00'::TIMESTAMP.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP_NS -> TIMESTAMP: exact bound at the rounding point
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM tsns_table WHERE CAST(col AS TIMESTAMP) > '2020-06-01'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-01 00:00:00.0000005'::TIMESTAMP_NS.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP -> TIMESTAMP_MS: exact bound at the rounding point
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM ts_table WHERE CAST(col AS TIMESTAMP_MS) > '2020-06-01'::TIMESTAMP_MS;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-01 00:00:00.0005'::TIMESTAMP.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP -> TIMESTAMP_S: exact bound at the rounding point
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM ts_table WHERE CAST(col AS TIMESTAMP_S) > '2020-06-01'::TIMESTAMP_S;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-01 00:00:00.5'::TIMESTAMP.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP_MS -> DATE: exact bound on the next day
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM tsms_table WHERE CAST(col AS DATE) > '2020-06-01'::DATE;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-02 00:00:00'::TIMESTAMP_MS.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP_S -> DATE: exact bound on the next day
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM tss_table WHERE CAST(col AS DATE) > '2020-06-01'::DATE;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-02 00:00:00'::TIMESTAMP_S.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP_NS -> TIMESTAMP_MS: exact bound at the rounding point
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM tsns_table WHERE CAST(col AS TIMESTAMP_MS) > '2020-06-01'::TIMESTAMP_MS;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-01 00:00:00.0005'::TIMESTAMP_NS.*
+
+# ---------------------------------------------------------------------------
+# TIMESTAMP_MS -> TIMESTAMP_S: exact bound at the rounding point
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM tsms_table WHERE CAST(col AS TIMESTAMP_S) > '2020-06-01'::TIMESTAMP_S;
+----
+physical_plan	<REGEX>:.*col >= '2020-06-01 00:00:00.5'::TIMESTAMP_MS.*
+
+# ---------------------------------------------------------------------------
+# DATE -> TIMESTAMPTZ (margin = 2h) - requires ICU for TIMESTAMPTZ->DATE cast
+# so we skip this test here; it would work with LOAD icu
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Constant on left side (inverted comparison) — midnight, rewritten to DATE
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM date_table WHERE '2024-01-01'::TIMESTAMP < CAST(col AS TIMESTAMP);
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+query
+EXPLAIN SELECT * FROM date_table WHERE '2021-01-01'::TIMESTAMP > CAST(col AS TIMESTAMP);
+----
+physical_plan	<REGEX>:.*col.*DATE.*
+
+# ---------------------------------------------------------------------------
+# Negative: != should NOT produce an optional filter
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) != '2024-01-01'::TIMESTAMP;
+----
+physical_plan	<!REGEX>:.*optional.*
+
+# ---------------------------------------------------------------------------
+# Negative: non-temporal cast should NOT produce an optional filter
+# ---------------------------------------------------------------------------
+statement ok
+CREATE TABLE int_table AS SELECT i AS col FROM range(100000) t(i);
+
+query
+EXPLAIN SELECT * FROM int_table WHERE CAST(col AS VARCHAR) > '50000';
+----
+physical_plan	<!REGEX>:.*optional.*
+
+# ---------------------------------------------------------------------------
+# Midnight: cast is eliminated, direct DATE filter remains
+# ---------------------------------------------------------------------------
+query
+EXPLAIN SELECT * FROM date_table WHERE CAST(col AS TIMESTAMP) > '2024-01-01'::TIMESTAMP;
+----
+physical_plan	<REGEX>:.*col (> '2024-01-01'|>= '2024-01-02')::DATE.*

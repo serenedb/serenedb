@@ -34,15 +34,14 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     using Owner = HtmlStripTokenizer;
     bool join_inline_tags{false};
   };
-  static ptr Make(Options opts);
+
+  static constexpr TokenTraits kTraits{.offsets = true};
 
   static constexpr std::string_view type_name() noexcept {
     return "strip_html";
   }
 
-  explicit HtmlStripTokenizer(Options opts) noexcept : _options{opts} {}
-
-  TokenTraits Traits() const noexcept final { return {.offsets = true}; }
+  explicit HtmlStripTokenizer(Options opts) noexcept;
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 
@@ -53,5 +52,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
   Options _options;
   std::string _word;
 };
+
+extern template class TypedTokenizer<HtmlStripTokenizer>;
 
 }  // namespace irs::analysis

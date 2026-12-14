@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
 namespace {
@@ -41,7 +42,7 @@ using Toks = std::vector<Tok>;
 using Terms = std::vector<std::string>;
 
 Toks Strip(std::string_view value) {
-  auto stream = irs::analysis::HtmlStripTokenizer::Make({});
+  auto stream = irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx());
   EXPECT_NE(nullptr, stream);
   const auto tokens = tests::Analyze(*stream, value);
   EXPECT_TRUE(tokens.has_value());
@@ -65,7 +66,7 @@ Terms StripTerms(std::string_view value) {
 
 Toks Decode(std::string_view value,
             irs::analysis::HtmlStripTokenizer::Options opts = {}) {
-  auto stream = irs::analysis::HtmlStripTokenizer::Make(opts);
+  auto stream = irs::analysis::HtmlStripTokenizer::Make(opts, tests::MakeCtx());
   EXPECT_NE(nullptr, stream);
   const auto tokens = tests::Analyze(*stream, value);
   EXPECT_TRUE(tokens.has_value());
@@ -91,7 +92,7 @@ TEST(html_strip_tokenizer_test, consts) {
 }
 
 TEST(html_strip_tokenizer_test, traits) {
-  auto stream = irs::analysis::HtmlStripTokenizer::Make({});
+  auto stream = irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<irs::analysis::HtmlStripTokenizer>::id(), stream->type());
   ASSERT_TRUE(stream->Traits().offsets);
@@ -235,9 +236,11 @@ TEST(html_strip_tokenizer_test, join_inline_tags) {
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
   std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(irs::analysis::HtmlStripTokenizer::Make({}));
+  stages.emplace_back(
+    irs::analysis::HtmlStripTokenizer::Make({}, tests::MakeCtx()));
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "}));
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    tests::MakeCtx()));
   irs::analysis::PipelineTokenizer pipe(std::move(stages));
   ASSERT_TRUE(pipe.Traits().offsets);
   const std::string data = "<p>Hello <b>big world</b></p>";
@@ -250,10 +253,11 @@ TEST(html_strip_tokenizer_test, pipeline_offsets_point_into_markup) {
 
 TEST(html_strip_tokenizer_test, pipeline_offsets_cover_decoded_words) {
   std::vector<irs::analysis::Tokenizer::ptr> stages;
-  stages.emplace_back(
-    irs::analysis::HtmlStripTokenizer::Make({.join_inline_tags = true}));
+  stages.emplace_back(irs::analysis::HtmlStripTokenizer::Make(
+    {.join_inline_tags = true}, tests::MakeCtx()));
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "}));
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    tests::MakeCtx()));
   irs::analysis::PipelineTokenizer pipe(std::move(stages));
   const std::string data = "<p>Fish &amp; chips, caf&eacute; Hel<b>lo</b></p>";
   const auto tokens = tests::Analyze(pipe, data);

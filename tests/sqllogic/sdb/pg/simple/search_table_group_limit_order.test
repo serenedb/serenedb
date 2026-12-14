@@ -64,26 +64,12 @@ VACUUM (FLUSH_TABLE) gls
 
 
 query
-EXPLAIN SELECT k, count(*) FROM gls GROUP BY k LIMIT 10
+EXPLAIN (FORMAT compact) SELECT k, count(*) FROM gls GROUP BY k LIMIT 10
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ─────────────────╮
-│ Limit: 10                         │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Aggregates: count_star()          │
-│ Group Limit: 10                   │
-│ ~25,891 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: gls                        │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k >= ?) │
-│ ~40,960 rows                      │
-╰───────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 10
+  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
+    IRESEARCH_SCAN (est=40960) Table: gls; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query
@@ -95,26 +81,12 @@ groups	exact
 
 
 query
-EXPLAIN SELECT k, count(*) FROM glo GROUP BY k LIMIT 10
+EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 10
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ─────────────────╮
-│ Limit: 10                         │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Aggregates: count_star()          │
-│ Group Limit: 10                   │
-│ ~25,891 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: glo                        │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k <= ?) │
-│ ~40,960 rows                      │
-╰───────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 10
+  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 
 query
@@ -142,26 +114,12 @@ groups	exact
 
 
 query
-EXPLAIN SELECT DISTINCT k FROM glo ORDER BY k LIMIT 10
+EXPLAIN (FORMAT compact) SELECT DISTINCT k FROM glo ORDER BY k LIMIT 10
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────╮
-│ Top: 10                           │
-│ Order By: k ASC                   │
-│ ~10 rows                          │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Group Limit: 10                   │
-│ ~40,960 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: glo                        │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k <= ?) │
-│ ~40,960 rows                      │
-╰───────────────────────────────────╯
+TOP_N (est=10) Top: 10; Order By: k ASC
+  HASH_GROUP_BY (est=40960) Groups: #0; Group Limit: 10
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 
 query
@@ -173,26 +131,12 @@ groups	first	last
 
 
 query
-EXPLAIN SELECT k FROM glo GROUP BY k ORDER BY k DESC LIMIT 5000
+EXPLAIN (FORMAT compact) SELECT k FROM glo GROUP BY k ORDER BY k DESC LIMIT 5000
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────╮
-│ Top: 5000                         │
-│ Order By: k DESC                  │
-│ ~5,000 rows                       │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Group Limit: 5000                 │
-│ ~25,891 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: glo                        │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k >= ?) │
-│ ~40,960 rows                      │
-╰───────────────────────────────────╯
+TOP_N (est=5000) Top: 5000; Order By: k DESC
+  HASH_GROUP_BY (est=25891) Groups: #0; Group Limit: 5000
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query
@@ -204,26 +148,12 @@ groups	last
 
 
 query
-EXPLAIN SELECT k, count(*) FROM glo GROUP BY k LIMIT 5000
+EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 5000
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ─────────────────╮
-│ Limit: 5000                       │
-│ ~0 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ─┴─────────────────╮
-│ Groups: #0                        │
-│ Aggregates: count_star()          │
-│ Group Limit: 5000                 │
-│ ~25,891 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: glo                        │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k <= ?) │
-│ ~40,960 rows                      │
-╰───────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 5000
+  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 5000
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 
 query

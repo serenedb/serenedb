@@ -1,0 +1,130 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test round even
+
+query
+SELECT roundBankers(45, -1)
+----
+40
+
+query rowsort
+select i, round_even(i + 0.5, 0) from generate_series(-2,4) tbl(i);
+----
+-1	0
+-2	-2
+0	0
+1	2
+2	2
+3	4
+4	4
+
+query rowsort
+select i, round_even(i + 0.55, 0) from generate_series(-2,4) tbl(i);
+----
+-1	0
+-2	-1
+0	1
+1	2
+2	3
+3	4
+4	5
+
+query rowsort
+select i, roundBankers(i + 0.55, 0) from generate_series(-2,4) tbl(i);
+----
+-1	0
+-2	-1
+0	1
+1	2
+2	3
+3	4
+4	5
+
+# decimals
+query
+SELECT roundBankers(45, -1), roundBankers(35, -1)
+----
+40	40
+
+query
+SELECT roundBankers(45.5, 0), roundBankers(44.5, 0)
+----
+46	44
+
+query
+SELECT roundBankers(45.55, 1), roundBankers(45.45, 1)
+----
+45.6	45.4
+
+query
+SELECT round_even(128.045, 2), round_even(1.005, 2)
+----
+128.04	1.00
+
+# negative values
+query
+SELECT roundBankers(-45, -1), roundBankers(-35, -1)
+----
+-40	-40
+
+query
+SELECT roundBankers(-45.5, 0), roundBankers(-44.5, 0)
+----
+-46	-44
+
+query
+SELECT roundBankers(-45.55, 1), roundBankers(-45.45, 1)
+----
+-45.6	-45.4
+
+query
+SELECT round_even(-128.045, 2)
+----
+-128.04
+
+# doubles
+query
+SELECT roundBankers(45::DOUBLE, -1), roundBankers(35::DOUBLE, -1)
+----
+40	40
+
+query
+SELECT roundBankers(45.5::DOUBLE, 0), roundBankers(44.5::DOUBLE, 0)
+----
+46	44
+
+query
+SELECT roundBankers(45.55::DOUBLE, 1), roundBankers(45.45::DOUBLE, 1)
+----
+45.5	45.5
+
+query
+SELECT roundBankers(NULL, 1), roundBankers(45, NULL), roundBankers(NULL, NULL)
+----
+NULL	NULL	NULL
+
+# rounding at the scale is no-op
+query
+SELECT round_even(1.125, 3)
+----
+1.125
+
+# rounding up at a negative precision can widen
+query
+SELECT round_even(9999::DECIMAL(4,0), -1), typeof(round_even(9999::DECIMAL(4,0), -1))
+----
+10000	DECIMAL(5,0)
+
+# at the maximum width overflows
+statement error
+SELECT round_even(99999999999999999999999999999999999995::DECIMAL(38,0), -1)
+----
+<slt:ignore>Overflow in ROUND_EVEN of DECIMAL(38)<slt:ignore>
+
+
+# hugeint-backed DECIMAL
+query
+SELECT round_even(12345678901234567890123456789012344.5::DECIMAL(38,1), 0), round_even(-12345678901234567890123456789012344.5::DECIMAL(38,1), 0)
+----
+12345678901234567890123456789012344	-12345678901234567890123456789012344

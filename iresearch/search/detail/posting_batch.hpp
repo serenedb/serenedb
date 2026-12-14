@@ -38,76 +38,53 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
+template<uint32_t N>
 inline IRS_FORCE_INLINE uint32_t
-CopyBelow8(const doc_id_t* IRS_RESTRICT first, doc_id_t max,
-           doc_id_t* IRS_RESTRICT out) noexcept {
-#ifdef __AVX2__
-  const auto ids = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), ids);
-  const auto below =
-    static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(
-      _mm256_cmpgt_epi32(_mm256_set1_epi32(static_cast<int32_t>(max)), ids))));
-  return static_cast<uint32_t>(std::countr_one(below));
-#else
-  uint32_t n = 0;
-  while (n != 8 && first[n] < max) {
-    out[n] = first[n];
-    ++n;
+CopyBelow(const doc_id_t* IRS_RESTRICT first, doc_id_t max,
+          doc_id_t* IRS_RESTRICT out) noexcept {
+  static_assert(N == 8 || N == 16);
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    const auto lo = simd::Load<simd::I32x8>(first);
+    simd::Store(out, lo);
+    uint32_t below = simd::MoveMask(lo < edge);
+    if constexpr (N == 16) {
+      const auto hi = simd::Load<simd::I32x8>(first + 8);
+      simd::Store(out + 8, hi);
+      below |= uint32_t{simd::MoveMask(hi < edge)} << 8;
+    }
+    return static_cast<uint32_t>(std::countr_one(below));
+  } else {
+    uint32_t n = 0;
+    while (n != N && first[n] < max) {
+      out[n] = first[n];
+      ++n;
+    }
+    return n;
   }
-  return n;
-#endif
-}
-
-inline IRS_FORCE_INLINE uint32_t
-CopyBelow16(const doc_id_t* IRS_RESTRICT first, doc_id_t max,
-            doc_id_t* IRS_RESTRICT out) noexcept {
-#ifdef __AVX2__
-  const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-  const auto hi =
-    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first + 8));
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), lo);
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + 8), hi);
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  const auto mask =
-    static_cast<uint32_t>(
-      _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(edge, lo)))) |
-    (static_cast<uint32_t>(
-       _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(edge, hi))))
-     << 8);
-  return static_cast<uint32_t>(std::countr_zero(~mask));
-#else
-  uint32_t n = 0;
-  while (n != 16 && first[n] < max) {
-    out[n] = first[n];
-    ++n;
-  }
-  return n;
-#endif
 }
 
 inline IRS_FORCE_INLINE uint32_t
 CopyBelow(const doc_id_t* IRS_RESTRICT first, const doc_id_t* IRS_RESTRICT last,
           doc_id_t max, doc_id_t* IRS_RESTRICT out) noexcept {
   uint32_t n = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  for (; first + 8 <= last; first += 8) {
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + n), ids);
-    const auto keep = _mm256_cmpgt_epi32(edge, ids);
-    const auto mask =
-      static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(keep)));
-    n += static_cast<uint32_t>(std::popcount(mask));
-    if (mask != 0xFF) {
-      return n;
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    for (; first + 8 <= last; first += 8) {
+      const auto ids = simd::Load<simd::I32x8>(first);
+      simd::Store(out + n, ids);
+      const uint32_t mask = simd::MoveMask(ids < edge);
+      n += static_cast<uint32_t>(std::popcount(mask));
+      if (mask != 0xFF) {
+        return n;
+      }
     }
   }
-#endif
   while (first != last && *first < max) {
     out[n++] = *first++;
   }
@@ -121,22 +98,19 @@ inline IRS_FORCE_INLINE uint32_t CopyBelow(const doc_id_t* IRS_RESTRICT first,
                                            const score_t* IRS_RESTRICT src,
                                            score_t* IRS_RESTRICT dst) noexcept {
   uint32_t n = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  for (; first + 8 <= last; first += 8, src += 8) {
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + n), ids);
-    _mm256_storeu_ps(dst + n, _mm256_loadu_ps(src));
-    const auto keep = _mm256_cmpgt_epi32(edge, ids);
-    const auto mask =
-      static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(keep)));
-    n += static_cast<uint32_t>(std::popcount(mask));
-    if (mask != 0xFF) {
-      return n;
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    for (; first + 8 <= last; first += 8, src += 8) {
+      const auto ids = simd::Load<simd::I32x8>(first);
+      simd::Store(out + n, ids);
+      simd::Store(dst + n, simd::Load<simd::F32x8>(src));
+      const uint32_t mask = simd::MoveMask(ids < edge);
+      n += static_cast<uint32_t>(std::popcount(mask));
+      if (mask != 0xFF) {
+        return n;
+      }
     }
   }
-#endif
   while (first != last && *first < max) {
     out[n] = *first++;
     dst[n] = *src++;

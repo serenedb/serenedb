@@ -1,0 +1,297 @@
+show-column-names false
+
+# description: Test JSON merge patch diff (compute RFC 7396 merge patch from two documents)
+
+# Scalar value change
+query
+SELECT json_merge_patch_diff('{"a":1}', '{"a":2}')
+----
+{"a":2}
+
+# Added key
+query
+SELECT json_merge_patch_diff('{"a":1}', '{"a":1,"b":2}')
+----
+{"b":2}
+
+# Removed key (null = remove in RFC 7396)
+query
+SELECT json_merge_patch_diff('{"a":1,"b":2}', '{"a":1}')
+----
+{"b":null}
+
+# No changes
+query
+SELECT json_merge_patch_diff('{"a":1}', '{"a":1}')
+----
+{}
+
+# Multiple changes: added, removed, changed, unchanged
+query
+SELECT json_merge_patch_diff('{"a":1,"b":2,"c":3}', '{"a":1,"b":99,"d":4}')
+----
+{"c":null,"b":99,"d":4}
+
+# Nested object diff (recursive)
+query
+SELECT json_merge_patch_diff('{"user":{"name":"Alice","age":30}}', '{"user":{"name":"Alice","age":31}}')
+----
+{"user":{"age":31}}
+
+# Nested object: key removed inside nested
+query
+SELECT json_merge_patch_diff('{"a":{"x":1,"y":2}}', '{"a":{"x":1}}')
+----
+{"a":{"y":null}}
+
+# Nested object: key added inside nested
+query
+SELECT json_merge_patch_diff('{"a":{"x":1}}', '{"a":{"x":1,"y":2}}')
+----
+{"a":{"y":2}}
+
+# Deeply nested (3 levels)
+query
+SELECT json_merge_patch_diff('{"a":{"b":{"c":1,"d":2}}}', '{"a":{"b":{"c":1,"d":3}}}')
+----
+{"a":{"b":{"d":3}}}
+
+# Nested object entirely removed
+query
+SELECT json_merge_patch_diff('{"a":{"x":1},"b":2}', '{"b":2}')
+----
+{"a":null}
+
+# Nested object entirely added
+query
+SELECT json_merge_patch_diff('{"b":2}', '{"a":{"x":1},"b":2}')
+----
+{"a":{"x":1}}
+
+# Array replaces entirely (RFC 7396 semantics)
+query
+SELECT json_merge_patch_diff('{"tags":[1,2]}', '{"tags":[3]}')
+----
+{"tags":[3]}
+
+# Identical arrays produce no diff
+query
+SELECT json_merge_patch_diff('{"tags":[1,2]}', '{"tags":[1,2]}')
+----
+{}
+
+# Non-objects: return new value
+query
+SELECT json_merge_patch_diff('"hello"', '"world"')
+----
+"world"
+
+query
+SELECT json_merge_patch_diff('42', '99')
+----
+99
+
+query
+SELECT json_merge_patch_diff('true', 'false')
+----
+false
+
+# Type change: object to scalar
+query
+SELECT json_merge_patch_diff('{"a":1}', '42')
+----
+42
+
+# Type change: scalar to object
+query
+SELECT json_merge_patch_diff('42', '{"a":1}')
+----
+{"a":1}
+
+# Identical non-objects: return new value (for round-trip correctness)
+query
+SELECT json_merge_patch_diff('"hello"', '"hello"')
+----
+"hello"
+
+query
+SELECT json_merge_patch_diff('42', '42')
+----
+42
+
+query
+SELECT json_merge_patch_diff('true', 'true')
+----
+true
+
+query
+SELECT json_merge_patch_diff('null', 'null')
+----
+null
+
+query
+SELECT json_merge_patch_diff('[1,2,3]', '[1,2,3]')
+----
+[1,2,3]
+
+# Type change: object to array
+query
+SELECT json_merge_patch_diff('{"a":1}', '[1,2]')
+----
+[1,2]
+
+# NULL handling (SQL NULL)
+query
+SELECT json_merge_patch_diff(NULL, '{"a":1}')
+----
+{"a":1}
+
+query
+SELECT json_merge_patch_diff('{"a":1}', NULL)
+----
+NULL
+
+query
+SELECT json_merge_patch_diff(NULL, NULL)
+----
+NULL
+
+# Empty objects
+query
+SELECT json_merge_patch_diff('{}', '{}')
+----
+{}
+
+query
+SELECT json_merge_patch_diff('{}', '{"a":1}')
+----
+{"a":1}
+
+query
+SELECT json_merge_patch_diff('{"a":1}', '{}')
+----
+{"a":null}
+
+# Value changed from non-null to JSON null
+query
+SELECT json_merge_patch_diff('{"a":1}', '{"a":null}')
+----
+{"a":null}
+
+# Value changed from JSON null to non-null
+query
+SELECT json_merge_patch_diff('{"a":null}', '{"a":1}')
+----
+{"a":1}
+
+# Both JSON null (no change)
+query
+SELECT json_merge_patch_diff('{"a":null}', '{"a":null}')
+----
+{}
+
+# Boolean changes
+query
+SELECT json_merge_patch_diff('{"active":true}', '{"active":false}')
+----
+{"active":false}
+
+# String value changes
+query
+SELECT json_merge_patch_diff('{"name":"Alice"}', '{"name":"Bob"}')
+----
+{"name":"Bob"}
+
+# Round-trip property: json_merge_patch(old, json_merge_patch_diff(old, new)) = new
+query
+SELECT json_merge_patch('{"a":1,"b":2,"c":3}', json_merge_patch_diff('{"a":1,"b":2,"c":3}', '{"a":1,"b":99,"d":4}')) = '{"a":1,"b":99,"d":4}'
+----
+t
+
+# Round-trip with nested objects
+query
+SELECT json_merge_patch('{"user":{"name":"Alice","age":30}}', json_merge_patch_diff('{"user":{"name":"Alice","age":30}}', '{"user":{"name":"Alice","age":31}}')) = '{"user":{"name":"Alice","age":31}}'
+----
+t
+
+# Round-trip with removals
+query
+SELECT json_merge_patch('{"a":1,"b":2}', json_merge_patch_diff('{"a":1,"b":2}', '{"a":1}')) = '{"a":1}'
+----
+t
+
+# Constant vector test
+query rowsort
+SELECT json_merge_patch_diff('{"a":1}', '{"a":2}') FROM range(3)
+----
+{"a":2}
+{"a":2}
+{"a":2}
+
+# Table-based test
+statement ok
+CREATE TABLE versions (id INTEGER, old_state JSON, new_state JSON);
+
+statement ok
+INSERT INTO versions VALUES
+    (1, '{"name":"Alice","age":30}', '{"name":"Alice","age":31}'),
+    (2, '{"a":1,"b":2}', '{"a":1}'),
+    (3, NULL, '{"new":true}');
+
+query
+SELECT id, json_merge_patch_diff(old_state, new_state) FROM versions ORDER BY id
+----
+1	{"age":31}
+2	{"b":null}
+3	{"new":true}
+
+# Nested type change: object to scalar at nested level
+query
+SELECT json_merge_patch_diff('{"a":{"x":1}}', '{"a":42}')
+----
+{"a":42}
+
+# Nested type change: scalar to object at nested level
+query
+SELECT json_merge_patch_diff('{"a":42}', '{"a":{"x":1}}')
+----
+{"a":{"x":1}}
+
+# Deeply nested with no changes (4 levels, nullptr propagation)
+query
+SELECT json_merge_patch_diff('{"a":{"b":{"c":{"d":1}}}}', '{"a":{"b":{"c":{"d":1}}}}')
+----
+{}
+
+# Array of objects with element changes (whole array replaces)
+query
+SELECT json_merge_patch_diff('{"items":[{"a":1}]}', '{"items":[{"a":2}]}')
+----
+{"items":[{"a":2}]}
+
+# Same-length array with different last element
+query
+SELECT json_merge_patch_diff('{"arr":[1,2,3]}', '{"arr":[1,2,4]}')
+----
+{"arr":[1,2,4]}
+
+# Round-trip: complex nested with add+remove+change+nested change
+query
+SELECT json_merge_patch(
+    '{"a":1,"b":{"x":1,"y":2},"c":3,"d":{"e":5}}',
+    json_merge_patch_diff(
+        '{"a":1,"b":{"x":1,"y":2},"c":3,"d":{"e":5}}',
+        '{"a":1,"b":{"x":1,"z":3},"d":{"e":5,"f":6},"g":7}'
+    )
+) = '{"a":1,"b":{"x":1,"z":3},"d":{"e":5,"f":6},"g":7}'
+----
+t
+
+# Large real-world example
+query
+SELECT json_merge_patch_diff(
+    '{"name":"Alice","age":30,"city":"NYC","score":100}',
+    '{"name":"Alice","age":31,"city":"SF","verified":true}'
+)
+----
+{"score":null,"age":31,"city":"SF","verified":true}

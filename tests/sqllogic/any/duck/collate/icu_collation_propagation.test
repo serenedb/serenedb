@@ -1,0 +1,103 @@
+show-column-names false
+
+# description: Test collations with string functions
+
+statement ok
+create table tbl (a varchar, b varchar);
+
+statement ok
+insert into tbl values ('ö', '>>>>>ö<<<<<'), ('o', '>>>>>o<<<<<'), ('p', '>>>>>p<<<<<');
+
+# test propagation of collation through string functions
+query
+select concat(a collate de, a) from tbl order by all;
+----
+oo
+öö
+pp
+
+query
+select lower(a collate de) from tbl order by all;
+----
+o
+ö
+p
+
+query
+select upper(a collate de) from tbl order by all;
+----
+O
+Ö
+P
+
+query
+select trim(b collate de, '<>') from tbl order by all
+----
+o
+ö
+p
+
+query
+select ltrim(b collate de, '<>') from tbl order by all
+----
+o<<<<<
+ö<<<<<
+p<<<<<
+
+query
+select rtrim(b collate de, '<>') from tbl order by all
+----
+>>>>>o
+>>>>>ö
+>>>>>p
+
+query
+select repeat(a collate de, 10) from tbl order by all;
+----
+oooooooooo
+öööööööööö
+pppppppppp
+
+query
+select left(b collate de, 6) from tbl order by all;
+----
+>>>>>o
+>>>>>ö
+>>>>>p
+
+query
+select right(b collate de, 6) from tbl order by all;
+----
+o<<<<<
+ö<<<<<
+p<<<<<
+
+query
+select right(left(b collate de, 6), 1) from tbl order by all;
+----
+o
+ö
+p
+
+query
+select reverse(a collate de) from tbl order by all;
+----
+o
+ö
+p
+
+# test application of collation
+query
+select a from tbl where contains(b collate de, 'o') order by all
+----
+o
+
+query
+select a from tbl where starts_with(b collate de, '>>>>>o') order by all
+----
+o
+
+query
+select a from tbl where b collate de like '%>o<%' order by all
+----
+o

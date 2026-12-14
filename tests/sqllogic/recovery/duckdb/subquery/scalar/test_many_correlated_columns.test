@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test multiple correlated columns and strings
+
+statement ok
+SET default_null_order='nulls_first';
+
+# multiple correlated columns and strings
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, str VARCHAR);
+
+statement ok
+INSERT INTO test VALUES (11, 1, 'a'), (12, 2, 'b'), (13, 3, 'c')
+
+statement ok
+CREATE TABLE test2 (a INTEGER, c INTEGER, str2 VARCHAR);
+
+statement ok
+INSERT INTO test2 VALUES (11, 1, 'a'), (12, 1, 'b'), (13, 4, 'b')
+
+query
+SELECT a, SUM(a), (SELECT SUM(a)+SUM(t1.b) FROM test) FROM test t1 GROUP BY a ORDER BY a;
+----
+11	11	37
+12	12	38
+13	13	39
+
+# scalar query with multiple correlated columns
+query
+SELECT (SELECT test.a+test.b+SUM(test2.a) FROM test2 WHERE str=str2) FROM test ORDER BY 1;
+----
+NULL
+23
+39
+
+# exists with multiple correlated columns
+query
+SELECT * FROM test WHERE EXISTS(SELECT * FROM test2 WHERE test.a=test2.a AND test.b<>test2.c) order by b;
+----
+12	2	b
+13	3	c
+
+# ANY with multiple correlated columns
+query
+SELECT a, a>=ANY(SELECT test2.a+c-b FROM test2 WHERE c>=b AND str=str2) FROM test ORDER BY 1;
+----
+11	t
+12	f
+13	f
+
+# string comparison
+query
+SELECT str, str=ANY(SELECT str2 FROM test2) FROM test ORDER BY ALL
+----
+a	t
+b	t
+c	f
+
+query
+SELECT str, str=ANY(SELECT str2 FROM test2 WHERE test.a<>test2.a) FROM test ORDER BY ALL
+----
+a	f
+b	t
+c	f

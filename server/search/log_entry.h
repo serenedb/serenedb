@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/main/client_context.hpp>
 
 #include "catalog/log.h"
 #include "search/store_commit.h"
@@ -45,6 +45,7 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
 void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
                       duckdb::Catalog* catalog,
                       duckdb::BinaryDeserializer& object,
-                      duckdb::MemoryStream& stream);
+                      duckdb::MemoryStream& stream,
+                      duckdb::StorageVersion version);
 
 }  // namespace sdb::search

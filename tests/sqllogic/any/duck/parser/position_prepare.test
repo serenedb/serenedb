@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test prepared statement parameters in POSITION
+
+statement ok
+PREPARE v1 AS SELECT POSITION(? in ?)
+
+query
+EXECUTE v1('e', 'hello world')
+----
+2

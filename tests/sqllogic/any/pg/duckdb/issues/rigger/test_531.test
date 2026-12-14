@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
+# description: Issue 531
+
+# SELECT on DATE column with a large negative value results in a 'double free or corruption'
+statement ok
+CREATE TABLE t0(c0 DATE);
+
+statement error
+INSERT INTO t0 VALUES (-10000000);
+----
+db error: ERROR: column "c0" is of type date but expression is of type integer
+HINT: You will need to rewrite or cast the expression.
+
+
+statement error
+SELECT (-10000000)::DATE;
+----
+db error: ERROR: cannot cast type integer to date

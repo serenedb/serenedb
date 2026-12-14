@@ -19,6 +19,4 @@ target_sources(sereneserver PRIVATE mapper.cpp protobuf.cpp protojson.cpp)
 
 target_include_directories(sereneserver PUBLIC ${SDB_OTEL_GENERATED_DIR})
 
-target_link_libraries(sereneserver PUBLIC protozero)
-
 add_dependencies(sereneserver serene_otel_schema)

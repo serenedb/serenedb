@@ -26,15 +26,16 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -111,6 +112,7 @@ struct StoreWrites {
   struct VerifiedKey {
     KeySpec spec;
     std::shared_ptr<const StoreVersion> state;
+    const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
   // The unique keys of the rows this transaction removed, for every unique
@@ -128,6 +130,7 @@ struct StoreWrites {
   bool removed_rows = false;
   std::vector<std::vector<duckdb::string_t>> statement_references;
   duckdb::StringHeap statement_heap;
+  std::optional<duckdb::idx_t> writer;
   // The committed rows of a referenced or referencing table the first check
   // against it saw, by store.
   irs::containers::FlatHashMap<duckdb::idx_t,
@@ -258,10 +261,11 @@ class Writes {
                   absl::FunctionRef<void(const irs::SegmentView&,
                                          connector::SearchSinkInsertBaseImpl&)>
                     feed);
-  void TakeIndexedPatches(duckdb::ClientContext& context, Store& store,
-                          absl::FunctionRef<void(const StoreVersion&, size_t,
-                                                 const irs::DocumentMask&)>
-                            feed);
+  void TakePatches(duckdb::ClientContext& context, Store& store,
+                   absl::FunctionRef<bool(const SegmentPatch&)> take,
+                   absl::FunctionRef<void(const StoreVersion&, size_t,
+                                          const irs::DocumentMask&)>
+                     feed);
 
   void Adopting(const std::shared_ptr<Store>& store);
   void Rebuilt(const std::shared_ptr<Store>& store,
@@ -326,7 +330,7 @@ class Writes {
                         const KeySpec& spec);
 
   void VerifyUniqueKey(duckdb::ClientContext& context,
-                       const std::shared_ptr<Store>& store,
+                       const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
   void PrepareCommit(duckdb::ClientContext& context);
@@ -363,23 +367,27 @@ class Writes {
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);
   [[noreturn]] void ThrowDuplicateOrConflict(duckdb::ClientContext& context,
+                                             const duckdb::RoleAccess& role,
                                              const StoreWrites& w,
                                              const KeySpec& spec,
                                              std::string_view key, bool upsert);
-  void CheckReferences(duckdb::ClientContext& context, StoreWrites& w,
+  void CheckReferences(duckdb::ClientContext& context,
+                       const duckdb::RoleAccess& role, StoreWrites& w,
                        const KeySpec& spec,
                        std::span<const duckdb::string_t> keys);
-  void CheckRemovedKeys(duckdb::ClientContext& context, StoreWrites& w,
+  void CheckRemovedKeys(duckdb::ClientContext& context,
+                        const duckdb::RoleAccess& role, StoreWrites& w,
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
-    duckdb::ClientContext& context, const catalog::SearchTableEntry& table,
-    const KeySpec& spec);
+    duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+    const catalog::SearchTableEntry& table, const KeySpec& spec);
 
   struct ReferenceCheck {
     const catalog::SearchTableEntry* table = nullptr;
     KeySpec spec;
     std::shared_ptr<const StoreVersion> referenced;
+    duckdb::idx_t role = 0;
   };
 
   duckdb::transaction_t _session;

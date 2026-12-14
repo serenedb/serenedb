@@ -1,0 +1,103 @@
+statement ok
+DROP ROLE IF EXISTS edrh_creator;
+
+
+statement ok
+DROP ROLE IF EXISTS edrh_victim;
+
+
+statement ok
+CREATE ROLE edrh_creator LOGIN PASSWORD 'edrh_pw' CREATEROLE;
+
+
+statement ok
+CREATE SCHEMA edrh_hidden;
+
+
+statement ok
+CREATE SCHEMA edrh_shown;
+
+
+statement ok
+GRANT USAGE ON SCHEMA edrh_shown TO edrh_creator;
+
+
+connection c_edrh user=edrh_creator password=edrh_pw
+statement ok
+CREATE ROLE edrh_victim;
+
+
+statement ok
+CREATE TABLE edrh_hidden.edrh_payroll (x int);
+
+
+statement ok
+GRANT SELECT ON edrh_hidden.edrh_payroll TO edrh_victim;
+
+
+statement ok
+CREATE TABLE edrh_hidden.edrh_owned (x int);
+
+
+statement ok
+ALTER TABLE edrh_hidden.edrh_owned OWNER TO edrh_victim;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA edrh_hidden GRANT SELECT ON TABLES TO edrh_victim;
+
+
+statement ok
+CREATE FUNCTION edrh_hidden.edrh_f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION edrh_hidden.edrh_f() TO edrh_victim;
+
+
+statement ok
+CREATE TABLE edrh_shown.edrh_listed (x int);
+
+
+statement ok
+GRANT SELECT ON edrh_shown.edrh_listed TO edrh_victim, edrh_creator;
+
+
+connection c_edrh user=edrh_creator password=edrh_pw
+statement error
+DROP ROLE edrh_victim;
+----
+db error: ERROR: role "edrh_victim" cannot be dropped because some objects depend on it
+DETAIL: privileges for table edrh_shown.edrh_listed
+4 other objects
+
+
+statement error
+DROP ROLE edrh_victim;
+----
+db error: ERROR: role "edrh_victim" cannot be dropped because some objects depend on it
+DETAIL: owner of table edrh_hidden.edrh_owned
+privileges for table edrh_hidden.edrh_payroll
+privileges for function edrh_hidden.edrh_f()
+privileges for table edrh_shown.edrh_listed
+privileges for default privileges on new relations belonging to role postgres in schema edrh_hidden
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA edrh_hidden REVOKE SELECT ON TABLES FROM edrh_victim;
+
+
+statement ok
+DROP SCHEMA edrh_hidden CASCADE;
+
+
+statement ok
+DROP SCHEMA edrh_shown CASCADE;
+
+
+statement ok
+DROP ROLE edrh_victim;
+
+
+statement ok
+DROP ROLE edrh_creator;

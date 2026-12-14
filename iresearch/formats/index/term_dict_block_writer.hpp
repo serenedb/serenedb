@@ -24,7 +24,7 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <memory>
 #include <string>

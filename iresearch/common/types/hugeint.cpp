@@ -148,11 +148,11 @@ hugeint_t::operator uhugeint_t() const {
 	return {static_cast<uint64_t>(this->upper), this->lower};
 }
 
-[[noreturn]] void Hugeint::ThrowNegateOutOfRange() {
+[[noreturn, gnu::noinline]] void Hugeint::ThrowNegateOutOfRange() {
 	throw OutOfRangeException("Negation of HUGEINT is out of range!");
 }
 
-[[noreturn]] void Hugeint::ThrowOutOfRange(const char *format, hugeint_t lhs, hugeint_t rhs) {
+[[noreturn, gnu::noinline]] void Hugeint::ThrowOutOfRange(const char *format, hugeint_t lhs, hugeint_t rhs) {
 	throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
 }
 

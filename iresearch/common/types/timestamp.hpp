@@ -95,7 +95,7 @@ public:
 		}
 		return dtime_ns_t(nanos);
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInfiniteTime(const char *type);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInfiniteTime(const char *type);
 	//! Create a Timestamp object from a specified (date, time) combination
 	static timestamp_t FromDatetime(date_t date, dtime_t time) {
 		timestamp_t result;
@@ -109,7 +109,7 @@ public:
 		       !__builtin_add_overflow(result.value, time.value, &result.value) && result.IsFinite();
 	}
 	DUCKDB_API static bool TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result);
-	[[noreturn]] DUCKDB_API static void ThrowDatetimeRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowDatetimeRange();
 	//! Scale up to ns
 	DUCKDB_API static bool TryFromTimestampNanos(timestamp_t ts, int32_t nanos, timestamp_ns_t &result);
 
@@ -158,7 +158,7 @@ public:
 		D_ASSERT(timestamp_ms_t(ms).IsFinite());
 		return FromEpochMsPossiblyInfinite(ms);
 	}
-	[[noreturn]] DUCKDB_API static void ThrowEpochRange(const char *unit);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowEpochRange(const char *unit);
 	//! Convert the epoch (in microseconds) to a timestamp
 	DUCKDB_API static timestamp_t FromEpochMicroSeconds(int64_t micros);
 	//! Convert the epoch (in nanoseconds) to a timestamp

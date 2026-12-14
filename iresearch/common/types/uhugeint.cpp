@@ -127,7 +127,7 @@ uhugeint_t::operator hugeint_t() const {
 	return {static_cast<int64_t>(this->upper), this->lower};
 }
 
-[[noreturn]] void Uhugeint::ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs) {
+[[noreturn, gnu::noinline]] void Uhugeint::ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs) {
 	throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
 }
 

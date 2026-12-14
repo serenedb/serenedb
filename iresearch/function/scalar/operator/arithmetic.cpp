@@ -1179,7 +1179,7 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 
 namespace {
 
-[[noreturn]] void ThrowDivisionByZero(ExpressionState &state) {
+[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState &state) {
 	auto message = absl::StrCat("Division by zero in expression ", state.expr.ToString(),
 	                            ". Use TRY(...) to return NULL for this expression.");
 	if (state.HasContext() && Catalog::DefaultCompatibility(state.GetContext()) == SqlCompatibility::POSTGRES) {

@@ -57,7 +57,8 @@ public:
 			throw OutOfRangeException("UHUGEINT is out of range");
 		}
 	}
-	[[noreturn]] DUCKDB_API static void ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(const char *format, uhugeint_t lhs,
+	                                                                   uhugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Negate(uhugeint_t input) {

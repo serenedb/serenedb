@@ -441,7 +441,7 @@ date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
 	                                         (timestamp.value < 0)));
 }
 
-[[noreturn]] void Timestamp::ThrowInfiniteTime(const char *type) {
+[[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(const char *type) {
 	throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
 }
 
@@ -457,7 +457,7 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 	return result.IsFinite();
 }
 
-[[noreturn]] void Timestamp::ThrowDatetimeRange() {
+[[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
 	throw ConversionException("Date and time not in timestamp range");
 }
 
@@ -485,7 +485,7 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 	return FromEpochMicroSeconds(epoch_micros);
 }
 
-[[noreturn]] void Timestamp::ThrowEpochRange(const char *unit) {
+[[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char *unit) {
 	throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)", unit);
 }
 

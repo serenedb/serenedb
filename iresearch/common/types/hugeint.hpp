@@ -59,8 +59,9 @@ public:
 			ThrowNegateOutOfRange();
 		}
 	}
-	[[noreturn]] DUCKDB_API static void ThrowNegateOutOfRange();
-	[[noreturn]] DUCKDB_API static void ThrowOutOfRange(const char *format, hugeint_t lhs, hugeint_t rhs);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowNegateOutOfRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(const char *format, hugeint_t lhs,
+	                                                                   hugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Negate(hugeint_t input) {

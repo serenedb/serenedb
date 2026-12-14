@@ -579,37 +579,24 @@ void TupleDataCollection::AddSegment(unsafe_arena_ptr<TupleDataSegment> segment)
 void TupleDataCollection::Reset() {
 	count = 0;
 	data_size = 0;
-	// Find the first non-null segment.
-	// Segments may be null if they were moved out by a prior Combine() call.
-	idx_t live_idx = segments.size(); // sentinel: no live segment
-	for (idx_t i = 0; i < segments.size(); i++) {
-		if (segments[i]) {
-			live_idx = i;
-			break;
-		}
-	}
-
-	if (live_idx < segments.size()) {
-		// At least one live segment found. Keep exactly one live segment and make the collection-level allocator
-		// match that segment allocator before resetting to preserve segment/allocator consistency.
-		if (live_idx > 0) {
-			segments[0] = std::move(segments[live_idx]);
+	const auto own = absl::c_find_if(
+	    segments, [&](const auto &segment) { return segment && segment->allocator.get() == allocator.get(); });
+	if (own != segments.end()) {
+		if (own != segments.begin()) {
+			segments[0] = std::move(*own);
 		}
 		segments.resize(1);
-		allocator = segments[0]->allocator;
 		segments[0]->Reset();
 		allocator->Reset();
-		D_ASSERT(segments[0]->allocator.get() == allocator.get());
 		D_ASSERT(segments[0]->count == 0);
 		D_ASSERT(segments[0]->chunks.empty());
 		D_ASSERT(segments[0]->chunk_parts.empty());
 	} else {
-		// All segments were null (moved out by Combine).  The old allocator is still shared by
-		// those moved-out segments and must keep its row_blocks intact.  Create a fresh allocator.
 		segments.clear();
-
-		// Refreshes the TupleDataAllocator to prevent holding on to allocated data unnecessarily
 		allocator = make_shared_ptr<TupleDataAllocator>(*allocator);
+		if (partition_index.IsValid()) {
+			allocator->SetPartitionIndex(partition_index.GetIndex());
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
@@ -117,10 +118,10 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	auto &transaction = Transaction::Get(context, catalog).Cast<PostgresTransaction>();
 	auto sql = input.inputs[1].GetValue<string>();
 	// strip any trailing semicolons
-	StringUtil::RTrim(sql);
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
 		sql.pop_back();
-		StringUtil::RTrim(sql);
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 
 	bool use_transaction = ExtractFlag(input, "use_transaction", true);
@@ -153,10 +154,10 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 	    !lookup && param_values.empty() && schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
 	if (has_schema_query) {
 		schema_query = schema_it->second.GetValue<string>();
-		StringUtil::RTrim(schema_query);
+		absl::StripTrailingAsciiWhitespace(&schema_query);
 		while (!schema_query.empty() && schema_query.back() == ';') {
 			schema_query.pop_back();
-			StringUtil::RTrim(schema_query);
+			absl::StripTrailingAsciiWhitespace(&schema_query);
 		}
 	}
 	const string &schema_sql = has_schema_query ? schema_query : sql;

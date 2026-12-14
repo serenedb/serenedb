@@ -54,11 +54,6 @@ uint8_t StringUtil::GetHexValue(char c) {
 	return value;
 }
 
-bool StringUtil::CharacterIsHex(char c) {
-	auto index = static_cast<uint8_t>(c);
-	return index <= 102 && hex_lookup[index] != 255;
-}
-
 bool StringUtil::Equals(std::string_view s1, const char *s2) {
 	if (!s2) {
 		return false;
@@ -69,22 +64,6 @@ bool StringUtil::Equals(std::string_view s1, const char *s2) {
 		}
 	}
 	return s2[s1.size()] == '\0';
-}
-
-bool StringUtil::Contains(std::string_view haystack, std::string_view needle) {
-	return Find(haystack, needle).IsValid();
-}
-
-optional_idx StringUtil::Find(std::string_view haystack, std::string_view needle) {
-	auto index = haystack.find(needle);
-	if (index == string::npos) {
-		return optional_idx();
-	}
-	return optional_idx(index);
-}
-
-bool StringUtil::Contains(std::string_view haystack, char needle_char) {
-	return (haystack.find(needle_char) != string::npos);
 }
 
 idx_t StringUtil::ToUnsigned(std::string_view str) {
@@ -105,36 +84,11 @@ int64_t StringUtil::ToSigned(std::string_view str) {
 	return result;
 }
 
-void StringUtil::RTrim(string &str) {
-	absl::StripTrailingAsciiWhitespace(&str);
-}
-
 void StringUtil::RTrim(string &str, std::string_view chars_to_trim) {
 	str.erase(
 	    find_if(str.rbegin(), str.rend(), [&chars_to_trim](char ch) { return chars_to_trim.find(ch) == string::npos; })
 	        .base(),
 	    str.end());
-}
-
-void StringUtil::Trim(string &str) {
-	absl::StripAsciiWhitespace(&str);
-}
-
-bool StringUtil::StartsWith(std::string_view str, std::string_view prefix) {
-	return str.starts_with(prefix);
-}
-
-bool StringUtil::EndsWith(std::string_view str, std::string_view suffix) {
-	return str.ends_with(suffix);
-}
-
-idx_t StringUtil::GetCommonPrefixSize(std::string_view left, std::string_view right) {
-	auto common_size = MinValue<idx_t>(left.size(), right.size());
-	idx_t prefix_size = 0;
-	while (prefix_size < common_size && left[prefix_size] == right[prefix_size]) {
-		prefix_size++;
-	}
-	return prefix_size;
 }
 
 bool StringUtil::FindNextPrefix(string &prefix) {
@@ -157,7 +111,7 @@ string StringUtil::Repeat(std::string_view str, idx_t n) {
 namespace string_util_internal {
 
 inline void SkipSpaces(std::string_view str, idx_t &index) {
-	while (index < str.size() && StringUtil::CharacterIsSpace(str[index])) {
+	while (index < str.size() && absl::ascii_isspace(str[index])) {
 		index++;
 	}
 }
@@ -189,7 +143,7 @@ inline string TakePossiblyQuotedItem(std::string_view str, idx_t &index, char de
 	} else {
 		TakeWhile(
 		    str, index,
-		    [delimiter, quote](char c) { return c != delimiter && c != quote && !StringUtil::CharacterIsSpace(c); },
+		    [delimiter, quote](char c) { return c != delimiter && c != quote && !absl::ascii_isspace(c); },
 		    entry);
 	}
 
@@ -324,7 +278,7 @@ string StringUtil::StripOuterParens(string text) {
 string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	// split based on the number/non-number
 	idx_t idx = 0;
-	while (StringUtil::CharacterIsSpace(arg[idx])) {
+	while (absl::ascii_isspace(arg[idx])) {
 		idx++;
 	}
 	idx_t num_start = idx;
@@ -345,11 +299,11 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	}
 
 	// now parse the memory limit unit (e.g. bytes, gb, etc)
-	while (StringUtil::CharacterIsSpace(arg[idx])) {
+	while (absl::ascii_isspace(arg[idx])) {
 		idx++;
 	}
 	idx_t start = idx;
-	while (idx < arg.size() && !StringUtil::CharacterIsSpace(arg[idx])) {
+	while (idx < arg.size() && !absl::ascii_isspace(arg[idx])) {
 		idx++;
 	}
 
@@ -357,7 +311,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 		return "Memory cannot be negative";
 	}
 
-	string unit = StringUtil::Lower(std::string_view(arg).substr(start, idx - start));
+	string unit = absl::AsciiStrToLower(std::string_view(arg).substr(start, idx - start));
 	idx_t multiplier;
 	if (unit == "byte" || unit == "bytes" || unit == "b") {
 		multiplier = 1;
@@ -405,25 +359,17 @@ idx_t StringUtil::ParseFormattedBytes(const string &arg) {
 	return result;
 }
 
-string StringUtil::Upper(std::string_view str) {
-	return absl::AsciiStrToUpper(str);
-}
-
-string StringUtil::Lower(std::string_view str) {
-	return absl::AsciiStrToLower(str);
-}
-
 string StringUtil::Title(std::string_view str) {
 	string copy;
 	bool first_character = true;
 	for (auto c : str) {
-		bool is_alpha = StringUtil::CharacterIsAlpha(c);
+		bool is_alpha = absl::ascii_isalpha(c);
 		if (is_alpha) {
 			if (first_character) {
-				copy += StringUtil::CharacterToUpper(c);
+				copy += absl::ascii_toupper(c);
 				first_character = false;
 			} else {
-				copy += StringUtil::CharacterToLower(c);
+				copy += absl::ascii_tolower(c);
 			}
 		} else {
 			first_character = true;
@@ -471,42 +417,6 @@ vector<string> StringUtil::Split(std::string_view input, std::string_view split)
 	if (result.empty()) {
 		result.emplace_back(input);
 	}
-	return result;
-}
-
-string StringUtil::Replace(string source, std::string_view from, std::string_view to) {
-	if (from.empty()) {
-		throw InternalException("Invalid argument to StringUtil::Replace - empty FROM");
-	}
-	if (source.empty() || from == to) {
-		return source;
-	}
-
-	const auto from_length = from.length();
-	const auto to_length = to.length();
-
-	idx_t match_count = 0;
-	idx_t start_pos = 0;
-	while ((start_pos = source.find(from, start_pos)) != string::npos) {
-		match_count++;
-		start_pos += from_length;
-	}
-	if (match_count == 0) {
-		return source;
-	}
-
-	string result;
-	result.reserve(source.length() - match_count * from_length + match_count * to_length);
-
-	idx_t last_pos = 0;
-	start_pos = 0;
-	while ((start_pos = source.find(from, start_pos)) != string::npos) {
-		result.append(source, last_pos, start_pos - last_pos);
-		result += to;
-		start_pos += from_length;
-		last_pos = start_pos;
-	}
-	result.append(source, last_pos, string::npos);
 	return result;
 }
 
@@ -572,8 +482,8 @@ private:
 
 // adapted from https://en.wikibooks.org/wiki/Algorithm_Implementation/Strings/Levenshtein_distance#C++
 idx_t StringUtil::LevenshteinDistance(std::string_view s1_p, std::string_view s2_p, idx_t not_equal_penalty) {
-	auto s1 = StringUtil::Lower(s1_p);
-	auto s2 = StringUtil::Lower(s2_p);
+	auto s1 = absl::AsciiStrToLower(s1_p);
+	auto s2 = absl::AsciiStrToLower(s2_p);
 	idx_t len1 = s1.size();
 	idx_t len2 = s2.size();
 	if (len1 == 0) {
@@ -628,7 +538,7 @@ vector<string> StringUtil::TopNLevenshtein(const vector<string> &strings, std::s
 
 vector<string> StringUtil::TopNJaroWinkler(const vector<string> &strings, const Identifier &target, idx_t n,
                                            double threshold) {
-	return TopNJaroWinkler(strings, StringUtil::Lower(target.GetIdentifierName()), n, threshold);
+	return TopNJaroWinkler(strings, absl::AsciiStrToLower(target.GetIdentifierName()), n, threshold);
 }
 
 vector<string> StringUtil::TopNJaroWinkler(const vector<string> &strings, std::string_view target, idx_t n,
@@ -858,8 +768,8 @@ void URLDecodeInternal(const char *input, idx_t input_size, typename OP::RESULT_
 		char ch = input[i];
 		if (plus_to_space && ch == '+') {
 			OP::ProcessCharacter(result, ' ');
-		} else if (ch == '%' && i + 2 < input_size && StringUtil::CharacterIsHex(input[i + 1]) &&
-		           StringUtil::CharacterIsHex(input[i + 2])) {
+		} else if (ch == '%' && i + 2 < input_size && absl::ascii_isxdigit(input[i + 1]) &&
+		           absl::ascii_isxdigit(input[i + 2])) {
 			OP::ProcessHex(result, input, i);
 			i += 2;
 		} else {

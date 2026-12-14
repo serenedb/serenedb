@@ -11,6 +11,8 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -92,7 +94,7 @@ string HivePartitioning::EscapeValue(std::string_view input) {
 	auto result = Escape(input);
 	// the comparison is case-insensitive because on a case-insensitive file system a value that differs only in
 	// case still lands in the directory that is reserved for NULL values
-	if (!StringUtil::CIEquals(result, DEFAULT_PARTITION_NAME)) {
+	if (!absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
 		return result;
 	}
 	// percent-encode the first character so the value gets its own directory while still unescaping back to the
@@ -108,7 +110,7 @@ string HivePartitioning::Unescape(std::string_view input) {
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {
-	return StringUtil::CIEquals(input, "NULL") || input == DEFAULT_PARTITION_NAME;
+	return absl::EqualsIgnoreCase(input, "NULL") || input == DEFAULT_PARTITION_NAME;
 }
 
 // matches hive partitions in file name. For example:
@@ -157,7 +159,7 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 		return Value(Unescape(str_val));
 	}
 	// Handle Hive NULL markers for non-string partition types
-	if (StringUtil::CIEquals(str_val, "NULL")) {
+	if (absl::EqualsIgnoreCase(str_val, "NULL")) {
 		return Value(type);
 	}
 	if (str_val.empty()) {
@@ -170,7 +172,7 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 	auto cast = value.TryCastAs(context, type);
 	if (!cast) {
 		throw InvalidInputException("Unable to cast '%s' (from hive partition column '%s') to: '%s'", value.ToString(),
-		                            StringUtil::Upper(key), type.ToString());
+		                            absl::AsciiStrToUpper(key), type.ToString());
 	}
 	return std::move(*cast);
 }

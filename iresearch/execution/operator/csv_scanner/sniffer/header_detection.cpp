@@ -71,7 +71,7 @@ static string NormalizeColumnName(const string &col_name) {
 		    (col_name_nfkd[i] >= 'A' && col_name_nfkd[i] <= 'Z') ||
 		    (col_name_nfkd[i] >= 'a' && col_name_nfkd[i] <= 'z')) {
 			col_name_ascii += col_name_nfkd[i];
-		} else if (StringUtil::CharacterIsSpace(col_name_nfkd[i])) {
+		} else if (absl::ascii_isspace(col_name_nfkd[i])) {
 			col_name_ascii += " ";
 		}
 	}
@@ -214,7 +214,7 @@ bool EmptyHeader(const string &col_name, bool is_null, bool normalize) {
 	}
 	// check if it's all white spaces
 	for (auto &c : col_name) {
-		if (!StringUtil::CharacterIsSpace(c)) {
+		if (!absl::ascii_isspace(c)) {
 			return false;
 		}
 	}

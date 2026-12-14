@@ -10,6 +10,7 @@
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/shell/linenoise/shortcuts.hpp"
@@ -1029,10 +1030,10 @@ void Linenoise::PerformSearch() {
 		return;
 	}
 	duckdb::unordered_set<std::string> matches;
-	auto lsearch = duckdb::StringUtil::Lower(search_buf);
+	auto lsearch = absl::AsciiStrToLower(search_buf);
 	for (size_t i = History::GetLength(); i > 0; i--) {
 		size_t history_index = i - 1;
-		auto lhistory = duckdb::StringUtil::Lower(History::GetEntry(history_index));
+		auto lhistory = absl::AsciiStrToLower(History::GetEntry(history_index));
 		if (matches.find(lhistory) != matches.end()) {
 			continue;
 		}
@@ -1172,7 +1173,7 @@ KeyPress Linenoise::Search(KeyPress key_press) {
 
 bool Linenoise::AllWhitespace(const char *z) {
 	for (; *z; z++) {
-		if (StringUtil::CharacterIsSpace((unsigned char)z[0]))
+		if (absl::ascii_isspace((unsigned char)z[0]))
 			continue;
 		if (*z == '/' && z[1] == '*') {
 			z += 2;

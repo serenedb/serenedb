@@ -4,6 +4,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <climits>
@@ -449,7 +451,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	static constexpr int32_t MAX_MINUTE = 59;
 	static constexpr int32_t MAX_SECOND = 59;
 
-	if (id.size() < GMT_LENGTH + 2 || !StringUtil::CIEquals(id.substr(0, GMT_LENGTH), "GMT")) {
+	if (id.size() < GMT_LENGTH + 2 || !absl::EqualsIgnoreCase(id.substr(0, GMT_LENGTH), "GMT")) {
 		return false;
 	}
 	int32_t sign;
@@ -465,7 +467,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	auto read_number = [&](idx_t &pos, int32_t &result) {
 		const auto start = pos;
 		result = 0;
-		while (pos < id.size() && StringUtil::CharacterIsDigit(id[pos])) {
+		while (pos < id.size() && absl::ascii_isdigit(id[pos])) {
 			result = result * 10 + (id[pos] - '0');
 			++pos;
 			if (pos - start > 6) {

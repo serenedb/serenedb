@@ -1,3 +1,5 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/tableref/showref.hpp"
@@ -95,7 +97,7 @@ static bool TrySetSpecialShowForm(ShowRef &showref, const BaseTableRef &relation
 		return false;
 	}
 
-	auto name = StringUtil::Lower(relation.Table().GetIdentifierName());
+	auto name = absl::AsciiStrToLower(relation.Table().GetIdentifierName());
 	if (name != "databases" && name != "tables" && name != "schemas" && name != "variables") {
 		return false;
 	}
@@ -210,9 +212,9 @@ unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PEGTran
 	// in PG; timezone is the rare CamelCase outlier (TimeZone). Drivers compare the
 	// result column header case-sensitively, so emit the canonical case verbatim.
 	string setting_name;
-	if (StringUtil::CIEquals(first_kw, "TRANSACTION")) {
+	if (absl::EqualsIgnoreCase(first_kw, "TRANSACTION")) {
 		setting_name = "transaction_isolation";
-	} else if (StringUtil::CIEquals(first_kw, "SESSION")) {
+	} else if (absl::EqualsIgnoreCase(first_kw, "SESSION")) {
 		setting_name = "session_authorization";
 	} else {
 		setting_name = "TimeZone";

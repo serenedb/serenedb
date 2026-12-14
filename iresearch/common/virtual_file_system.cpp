@@ -13,6 +13,8 @@
 #include "iresearch/main/database.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -62,8 +64,8 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 	auto resolved = compression;
 	// For auto-detection, check whether any registered compression filesystem can handle this file.
 	if (resolved.IsAutoDetect()) {
-		auto lower_path = StringUtil::Lower(filepath);
-		if (StringUtil::EndsWith(lower_path, ".tmp")) {
+		auto lower_path = absl::AsciiStrToLower(filepath);
+		if (absl::EndsWith(lower_path, ".tmp")) {
 			// strip .tmp
 			lower_path = lower_path.substr(0, lower_path.length() - 4);
 		}

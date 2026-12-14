@@ -5,6 +5,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -41,7 +42,7 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 	}
 
 	for (const auto &val : values) {
-		if (StringUtil::Contains(val.str_val, error)) {
+		if (absl::StrContains(val.str_val, error)) {
 			error = "%s";
 			return ExceptionFormatValue::Format(error, values);
 		}

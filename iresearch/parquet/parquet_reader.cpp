@@ -1,6 +1,7 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <string.h>
@@ -98,10 +99,10 @@ const char *ParquetPrefetchStrategyToString(ParquetPrefetchStrategy strategy) {
 }
 
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const string &value) {
-	if (StringUtil::CIEquals(value, "auto")) {
+	if (absl::EqualsIgnoreCase(value, "auto")) {
 		return ParquetPrefetchStrategyOption::AUTO;
 	}
-	if (StringUtil::CIEquals(value, "whole_group")) {
+	if (absl::EqualsIgnoreCase(value, "whole_group")) {
 		return ParquetPrefetchStrategyOption::WHOLE_GROUP;
 	}
 	throw BinderException("Unrecognized prefetch_strategy '%s' (supported: 'auto', 'whole_group')", value);

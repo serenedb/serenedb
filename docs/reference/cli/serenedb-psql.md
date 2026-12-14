@@ -38,6 +38,8 @@ The first two positional arguments are taken as `DBNAME` and `USERNAME` when the
 serenedb psql -h localhost -p 7890 postgres alice
 ```
 
+`serenedb psql` takes no connection string: `serenedb psql "postgresql://postgres@127.0.0.1:7890/postgres"` reads the whole string as a database name and connects to `localhost:5432`. Give the host, port, user and database as flags, as [Connect](../../get-started/connect.md) shows for `psql`.
+
 The bootstrap superuser `postgres` connects locally without a password; other roles (and remote connections) authenticate with their [role password](../../operate/security/client-authentication.md). `serenedb psql` does not prompt for it: the password comes from the `PGPASSWORD` environment variable or the `~/.pgpass` file, and `-w` and `-W` are accepted and change nothing.
 
 ## Running a single command

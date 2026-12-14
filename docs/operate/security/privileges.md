@@ -155,7 +155,7 @@ Every cluster has the predefined roles of PostgreSQL. A superuser, or a role wit
 | `pg_read_all_stats` | The queries and details, in `pg_stat_activity`, `pg_stat_get_activity()` and `sdb_progress`, of the sessions of roles that are not superusers in the databases the role has `CONNECT` on, and `pg_database_size` and `pg_tablespace_size` on every database and tablespace. |
 | `pg_monitor` | Membership in `pg_read_all_settings`, `pg_read_all_stats` and `pg_stat_scan_tables`. |
 | `pg_signal_backend` | `pg_cancel_backend` and `pg_terminate_backend` on the sessions of roles that are not superusers. |
-| `pg_checkpoint` | `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint`. |
+| `pg_checkpoint` | [`CHECKPOINT`](../../reference/sql/statements/checkpoint.md), `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint`. |
 | `pg_create_subscription` | `CREATE SUBSCRIPTION`, together with `CREATE` on the database. |
 | `pg_read_server_files` | Reading [server files and URLs](#server-files-and-urls). |
 | `pg_write_server_files` | Writing [server files and URLs](#server-files-and-urls). |

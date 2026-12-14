@@ -72,13 +72,13 @@ A request body is at most 100 MiB, and a larger one answers `413`. The limit app
 
 ### Batching
 
-Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, and a large export is parsed and inserted on several threads, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB: the SDKs send to the collector, and it merges their exports into batches of 50000 to 100000 log records, spans or metric data points. Keep a batch small enough that its request stays under 100 MiB after decompression.
+Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB: the SDKs send to the collector, and it merges their exports into batches of 50000 to 100000 log records, spans or metric data points. Keep a batch small enough that its request stays under 100 MiB after decompression.
 
 The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. [Batching](../integrations/opentelemetry-collector.md#batching) on the collector page shows both settings.
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 
-Every request logs in as a role, and the [client authentication rules](../operate/security/client-authentication.md) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`.
+Every request logs in as a role, and the [client authentication rules](../operate/security/client-authentication.md#logins-to-the-http-apis) decide as they do for a `psql` login. The `Authorization` header takes `Basic`, `Bearer` or `ApiKey`, each followed by the base64 encoding of `role:password`.
 
 ### Mapping
 

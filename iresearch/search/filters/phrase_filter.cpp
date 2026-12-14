@@ -57,6 +57,7 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/type_limits.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 
@@ -375,15 +376,6 @@ class PhraseTermVisitor final : public FilterVisitor,
   bool _has_boosts = false;
 };
 
-bool HasIntervalOffsets(const ByPhraseOptions& options) noexcept {
-  for (const auto& info : options) {
-    if (info.offs_min != info.offs_max) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool IsEmpty(irs::field_id field, const ByPhraseOptions& options) noexcept {
   return !irs::field_limits::valid(field) || options.empty();
 }
@@ -422,7 +414,8 @@ PhraseQuery::Positions MakePositions(QueryMemory& memory,
   for (const auto& word : options) {
     position->offs_max = word.offs_max;
     position->offs_min = word.offs_min;
-    position->lead_offset = look_back += word.offs_max;
+    position->lead_offset = look_back += ByPhraseOptions::WidthOf(word);
+    SDB_ASSERT(look_back <= pos_limits::max());
     ++position;
   }
   return positions;
@@ -719,6 +712,20 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
 }  // namespace
 
+void ByPhraseOptions::CheckWidth() const {
+  uint64_t width = 0;
+  for (const auto& info : _phrase) {
+    width += WidthOf(info);
+  }
+  if (width > pos_limits::max()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("phrase is too wide: its gaps add up to ", width,
+                            " positions (at most ", pos_limits::max(), ")"),
+                    ERR_HINT("Narrow the gaps: a column value holds at most ",
+                             pos_limits::max(), " token positions."));
+  }
+}
+
 QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -726,7 +733,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   if (IsEmpty(field_id(), options())) {
     return QueryBuilder::Empty(ctx.memory);
   }
-  SDB_ENSURE(options().slop() == 0 || !HasIntervalOffsets(options()),
+  SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }

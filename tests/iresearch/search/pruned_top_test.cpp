@@ -356,16 +356,17 @@ irs::Filter::ptr PrefixOf(std::string_view prefix) {
   return filter;
 }
 
-irs::Filter::ptr PhraseOf(std::span<const std::string_view> parts) {
+irs::Filter::ptr PhraseOf(std::span<const std::string_view> parts,
+                          irs::PosAttr::value_t offs_max = 1) {
   auto filter = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
+  auto& options = *filter->mutable_options();
   for (const auto part : parts) {
     if (part.ends_with('*')) {
-      filter->mutable_options()->push_back<irs::ByPrefixOptions>().term =
-        irs::bstring{
-          irs::ViewCast<irs::byte_type>(part.substr(0, part.size() - 1))};
+      options.push_back<irs::ByPrefixOptions>(1, offs_max).term = irs::bstring{
+        irs::ViewCast<irs::byte_type>(part.substr(0, part.size() - 1))};
     } else {
-      filter->mutable_options()->push_back<irs::ByTermOptions>().term =
+      options.push_back<irs::ByTermOptions>(1, offs_max).term =
         irs::bstring{irs::ViewCast<irs::byte_type>(part)};
     }
   }
@@ -642,13 +643,14 @@ class PrunedTopTest : public tests::IndexTestBase {
     std::vector<std::vector<std::string_view>> phrases;
     std::vector<std::string_view> terms;
     std::vector<std::string_view> excluded;
+    irs::PosAttr::value_t offs_max = 1;
   };
 
   void CheckMixed(const Mixed& shape, irs::Occur occur) {
     irs::BooleanFilter filter{TestAccount()};
     std::vector<std::string> trace;
     for (const auto& parts : shape.phrases) {
-      filter.Add(PhraseOf(parts), occur);
+      filter.Add(PhraseOf(parts, shape.offs_max), occur);
       trace.push_back(absl::StrCat("\"", absl::StrJoin(parts, " "), "\""));
     }
     for (const auto term : shape.terms) {
@@ -1513,6 +1515,33 @@ TEST_P(PrunedTopTest, conjunctions_with_phrases) {
          {{{"medal", "of", "honor"}}, {"town"}, {}},
        }) {
     CheckMixed(shape, irs::Occur::Must);
+  }
+}
+
+TEST_P(PrunedTopTest, phrases_with_open_gaps) {
+  constexpr auto kOpen = irs::pos_limits::kOpenGap;
+  Build(PhrasesText);
+  for (const auto& parts : std::vector<std::vector<std::string_view>>{
+         {"harbor", "town"},
+         {"town", "of"},
+         {"medal", "of", "honor"},
+         {"brass", "brass", "band"},
+         {"visit", "port*"},
+         {"harb*", "o*"},
+       }) {
+    SCOPED_TRACE(absl::StrJoin(parts, " ... "));
+    CheckRanking(*PhraseOf(parts, kOpen));
+  }
+  for (const auto occur : {irs::Occur::Should, irs::Occur::Must}) {
+    for (const auto& shape : std::vector<Mixed>{
+           {{{"town", "of"}}, {"club"}, {}, kOpen},
+           {{{"harbor", "band"}}, {"of", "medal"}, {}, kOpen},
+           {{{"brass", "band"}, {"medal", "honor"}}, {"club"}, {}, kOpen},
+           {{{"town", "port*"}}, {"club"}, {}, kOpen},
+           {{{"town", "of"}}, {"club"}, {"harbor"}, kOpen},
+         }) {
+      CheckMixed(shape, occur);
+    }
   }
 }
 

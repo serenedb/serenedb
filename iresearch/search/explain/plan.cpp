@@ -55,6 +55,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
 namespace {
@@ -108,8 +109,12 @@ std::span<const PhrasePosition> WordsOf(ArenaAllocator& arena,
                                                      .terms = terms,
                                                    });
     if (i != 0) {
-      position.gap_min = query.positions[i].offs_min - 1;
-      position.gap_max = query.positions[i].offs_max - 1;
+      const auto& gap = query.positions[i];
+      position.gap_min = int64_t{gap.offs_min} - 1;
+      position.gap_max = int64_t{gap.offs_max} - 1;
+      if (pos_limits::IsOpenGap(gap.offs_max)) {
+        position.gap_max.reset();
+      }
     }
   }
   return words;

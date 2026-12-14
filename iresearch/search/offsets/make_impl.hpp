@@ -48,7 +48,7 @@ Root::ptr PhraseMaker<M, Query>::Make(PlanMemory& memory, const Query& query) {
   if (!query.state.handles.HasOffsets()) {
     return {};
   }
-  static constexpr bool kCount = M == detail::PhraseMatch::Slop;
+  static constexpr bool kCount = detail::IsScaled(M);
   return detail::BuildPhrase<M, kCount, true, false>(
     memory, query, [&]<typename Slots>(auto&&... args) -> Root::ptr {
       return MakeArenaUnique<Impl<Phrase<Slots>>>(

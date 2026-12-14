@@ -4,11 +4,11 @@
 
 namespace duckdb {
 
-unique_ptr<AlterInfo> AlterTablespaceInfo::Copy() const {
-	return make_uniq_base<AlterInfo, AlterTablespaceInfo>(GetAlterEntryData(), new_name);
+std::unique_ptr<AlterInfo> AlterTablespaceInfo::Copy() const {
+	return std::make_unique<AlterTablespaceInfo>(GetAlterEntryData(), new_name);
 }
 
-string AlterTablespaceInfo::ToString() const {
+std::string AlterTablespaceInfo::ToString() const {
 	return RenameEntryToString(GetCatalogType(), SQLIdentifier::ToString(GetQualifiedName().Name()), if_not_found,
 	                           new_name);
 }

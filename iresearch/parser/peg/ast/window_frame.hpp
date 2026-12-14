@@ -8,13 +8,13 @@ struct WindowFrame {
 	WindowBoundary end;
 	WindowExcludeMode exclude_clause = WindowExcludeMode::NO_OTHER;
 
-	unique_ptr<ParsedExpression> start_expr;
-	unique_ptr<ParsedExpression> end_expr;
+	std::unique_ptr<ParsedExpression> start_expr;
+	std::unique_ptr<ParsedExpression> end_expr;
 };
 
 struct WindowBoundaryExpression {
 	WindowBoundary boundary;
-	unique_ptr<ParsedExpression> expr;
+	std::unique_ptr<ParsedExpression> expr;
 };
 
 } // namespace duckdb

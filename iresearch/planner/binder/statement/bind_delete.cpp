@@ -20,8 +20,8 @@ BoundStatement Binder::Bind(DeleteStatement &stmt) {
 	return Bind(*stmt.node);
 }
 
-vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table) {
-	vector<QualifiedName> result;
+std::vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table) {
+	std::vector<QualifiedName> result;
 	auto &catalog = table.ParentCatalog();
 	auto transaction = catalog.GetCatalogTransaction(context);
 	for (auto &owned : catalog.OwnedEntries(transaction, table)) {
@@ -33,7 +33,7 @@ vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &context, 
 }
 
 void Binder::VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table) {
-	vector<idx_t> group {table.oid};
+	std::vector<idx_t> group {table.oid};
 	for (auto &target : node.truncate_group) {
 		auto name = BindTableName(entry_retriever, target->Cast<BaseTableRef>().GetQualifiedName());
 		group.push_back(entry_retriever.GetEntry<TableCatalogEntry>(AclMode::NoRights, name).oid);
@@ -90,7 +90,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 
 	// plan any tables from the various using clauses
 	if (!node.using_clauses.empty()) {
-		unique_ptr<LogicalOperator> child_operator;
+		std::unique_ptr<LogicalOperator> child_operator;
 		for (auto &using_clause : node.using_clauses) {
 			// bind the using clause
 			auto using_binder = Binder::CreateBinder(context, this);
@@ -109,18 +109,18 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 	}
 
 	// project any additional columns required for the condition
-	unique_ptr<Expression> condition;
+	std::unique_ptr<Expression> condition;
 	if (node.condition) {
 		WhereBinder binder(*this, context);
 		condition = binder.Bind(node.condition);
 
 		PlanSubqueries(condition, root);
-		auto filter = make_uniq<LogicalFilter>(std::move(condition));
+		auto filter = std::make_unique<LogicalFilter>(std::move(condition));
 		filter->AddChild(std::move(root));
 		root = std::move(filter);
 	}
 	// create the delete node
-	auto del = make_uniq<LogicalDelete>(table, GenerateTableIndex());
+	auto del = std::make_unique<LogicalDelete>(table, GenerateTableIndex());
 	del->bound_constraints = BindConstraints(table);
 	del->row_id_handling = node.using_clauses.empty() ? RowIdHandling::ASSUME_UNIQUE : RowIdHandling::KEEP_FIRST;
 	del->is_truncate = node.is_truncate;
@@ -157,7 +157,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 		del->table_index = update_table_index;
 
 		auto &returned_virtual_columns = del->returning_virtual_columns;
-		unique_ptr<LogicalOperator> del_as_logicaloperator = std::move(del);
+		std::unique_ptr<LogicalOperator> del_as_logicaloperator = std::move(del);
 		// Include virtual columns (like rowid) so they can be referenced in RETURNING
 		auto virtual_columns = table.GetVirtualColumns();
 		return BindReturning(node, std::move(node.returning_list), table, target, node.table->alias, update_table_index,

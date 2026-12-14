@@ -11,8 +11,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/map.hpp"
+#include <utility>
+#include <map>
 #include "iresearch/storage/arena_allocator.hpp"
 #include <cstring>
 
@@ -40,11 +40,11 @@ public:
 		Destroy();
 	}
 
-	pair<iterator, bool> insert(value_type entry) { // NOLINT: match std style
+	std::pair<iterator, bool> insert(value_type entry) { // NOLINT: match std style
 		if (entry.first.IsInlined()) {
 			return map.insert(std::move(entry));
 		} else {
-			return map.insert(make_pair(CopyString(entry.first), std::move(entry.second)));
+			return map.insert(std::make_pair(CopyString(entry.first), std::move(entry.second)));
 		}
 	}
 	std::pair<iterator, bool> emplace(value_type &&entry) { // NOLINT: match std style
@@ -128,7 +128,7 @@ private:
 		if (entry != map.end()) {
 			return entry->second;
 		}
-		auto result = insert(make_pair(k, mapped_type()));
+		auto result = insert(std::make_pair(k, mapped_type()));
 		return result.first->second;
 	}
 
@@ -158,6 +158,6 @@ private:
 };
 
 template <class T>
-using OrderedOwningStringMap = OwningStringMap<T, map<string_t, T>>;
+using OrderedOwningStringMap = OwningStringMap<T, std::map<string_t, T>>;
 
 } // namespace duckdb

@@ -34,15 +34,15 @@ public:
 		qualified_name = qualified_name.WithName(std::move(name));
 	}
 	//! Aliases of the view
-	vector<Identifier> aliases;
+	std::vector<Identifier> aliases;
 	//! Return types
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! Names of the query
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	//! Comments on columns of the query. Note: vector can be empty when no comments are set
 	identifier_map_t<Value> column_comments_map;
 	//! The SelectStatement of the view
-	unique_ptr<SelectStatement> query;
+	std::unique_ptr<SelectStatement> query;
 	//! Whether or not to bind the view on create
 	CreateViewBindingMode binding_mode = CreateViewBindingMode::BIND_ON_CREATE;
 	//! Whether this is a secure view - secure views act as an optimization barrier
@@ -52,27 +52,22 @@ public:
 	bool security_invoker = false;
 	idx_t rule_oid = 0;
 	idx_t row_type_oid = 0;
-	vector<ColumnAcl> column_acls;
+	std::vector<ColumnAcl> column_acls;
 	bool immutable_indexes = false;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
-	unique_ptr<AlterInfo> GetAlterInfo() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<AlterInfo> GetAlterInfo() const override;
 
 	//! Gets a bound CreateViewInfo object from a SELECT statement and a view name, schema name, etc
-	DUCKDB_API static unique_ptr<CreateViewInfo> FromSelect(Parser &parser, unique_ptr<CreateViewInfo> info);
+	DUCKDB_API static std::unique_ptr<CreateViewInfo> FromSelect(Parser &parser, std::unique_ptr<CreateViewInfo> info);
 	//! Parse a SELECT statement from a SQL string
-	DUCKDB_API static unique_ptr<SelectStatement> ParseSelect(Parser &parser, std::string_view sql);
+	DUCKDB_API static std::unique_ptr<SelectStatement> ParseSelect(Parser &parser, std::string_view sql);
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	string ToString() const override;
-
-private:
-	CreateViewInfo(vector<Identifier> names, vector<Value> comments, identifier_map_t<Value> column_comments);
-
-	vector<Value> GetColumnCommentsList() const;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

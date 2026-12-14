@@ -14,9 +14,9 @@
 
 namespace duckdb {
 
-PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &ids,
+PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &ids,
                                        PhysicalTableScan &source, TableFunction lookup_p,
-                                       vector<idx_t> row_id_columns_p, vector<string> key_names_p,
+                                       std::vector<idx_t> row_id_columns_p, std::vector<std::string> key_names_p,
                                        idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LOOKUP_JOIN, std::move(types), estimated_cardinality),
       lookup(std::move(lookup_p)), row_id_columns(std::move(row_id_columns_p)), key_names(std::move(key_names_p)),
@@ -32,22 +32,22 @@ const PhysicalTableScan &PhysicalLookupJoin::Source() const {
 
 class LookupJoinGlobalSinkState : public GlobalSinkState {
 public:
-	vector<unique_ptr<DataChunk>> input;
+	std::vector<std::unique_ptr<DataChunk>> input;
 	idx_t count = 0;
-	unique_ptr<GlobalTableFunctionState> lookup_state;
+	std::unique_ptr<GlobalTableFunctionState> lookup_state;
 	DataChunk ids;
-	vector<sel_t> order;
+	std::vector<sel_t> order;
 	idx_t batch_size = 0;
 	idx_t batch_count = 0;
-	atomic<idx_t> next_batch {0};
-	mutex lock;
+	std::atomic<idx_t> next_batch {0};
+	absl::Mutex lock;
 	DataChunk fetched;
 	idx_t found = 0;
-	vector<idx_t> fetched_row;
+	std::vector<idx_t> fetched_row;
 };
 
-unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(ClientContext &context) const {
-	auto result = make_uniq<LookupJoinGlobalSinkState>();
+std::unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(ClientContext &context) const {
+	auto result = std::make_unique<LookupJoinGlobalSinkState>();
 	if (lookup.init_global) {
 		auto &source = Source();
 		TableFunctionInitInput input(source.bind_data.get(), source.column_ids, source.projection_ids, nullptr, nullptr,
@@ -60,7 +60,7 @@ unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(ClientContext
 
 SinkResultType PhysicalLookupJoin::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
-	auto copy = make_uniq<DataChunk>();
+	auto copy = std::make_unique<DataChunk>();
 	copy->Initialize(context.client, chunk.GetTypes(), chunk.size());
 	chunk.Copy(*copy);
 	sink.count += copy->size();
@@ -70,7 +70,7 @@ SinkResultType PhysicalLookupJoin::Sink(ExecutionContext &context, DataChunk &ch
 
 class LookupJoinFetchTask : public ExecutorTask {
 public:
-	LookupJoinFetchTask(shared_ptr<Event> event_p, ClientContext &context, const PhysicalLookupJoin &op_p,
+	LookupJoinFetchTask(std::shared_ptr<Event> event_p, ClientContext &context, const PhysicalLookupJoin &op_p,
 	                    LookupJoinGlobalSinkState &sink_p, Pipeline &pipeline_p)
 	    : ExecutorTask(context, std::move(event_p), op_p), lookup_join(op_p), sink(sink_p), pipeline(pipeline_p) {
 	}
@@ -82,7 +82,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "LookupJoinFetchTask";
 	}
 
@@ -104,10 +104,10 @@ public:
 		if (sink.lookup_state) {
 			tasks = MinValue<idx_t>(tasks, sink.lookup_state->MaxThreads());
 		}
-		vector<shared_ptr<Task>> fetch_tasks;
+		std::vector<std::shared_ptr<Task>> fetch_tasks;
 		for (idx_t t = 0; t < MaxValue<idx_t>(tasks, 1); t++) {
 			fetch_tasks.push_back(
-			    make_uniq<LookupJoinFetchTask>(shared_from_this(), context, lookup_join, sink, *pipeline));
+			    std::make_unique<LookupJoinFetchTask>(shared_from_this(), context, lookup_join, sink, *pipeline));
 		}
 		SetTasks(std::move(fetch_tasks));
 	}
@@ -127,8 +127,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 	if (sink.count == 0) {
 		return SinkFinalizeType::READY;
 	}
-	vector<LogicalType> id_types;
-	vector<OrderModifiers> modifiers;
+	std::vector<LogicalType> id_types;
+	std::vector<OrderModifiers> modifiers;
 	for (auto column : row_id_columns) {
 		id_types.push_back(children[0].get().GetTypes()[column]);
 		modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
@@ -153,14 +153,14 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 	sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;
 	sink.fetched.Initialize(context, Source().GetTypes(), sink.count);
 	sink.fetched_row.assign(sink.count, DConstants::INVALID_INDEX);
-	event.InsertEvent(make_shared_ptr<LookupJoinFetchEvent>(*this, sink, pipeline));
+	event.InsertEvent(std::make_shared<LookupJoinFetchEvent>(*this, sink, pipeline));
 	return SinkFinalizeType::READY;
 }
 
 void PhysicalLookupJoin::FetchBatches(ExecutionContext &context, GlobalSinkState &sink_p) const {
 	auto &sink = sink_p.Cast<LookupJoinGlobalSinkState>();
 	auto &source = Source();
-	unique_ptr<LocalTableFunctionState> local_state;
+	std::unique_ptr<LocalTableFunctionState> local_state;
 	if (lookup.init_local) {
 		TableFunctionInitInput input(source.bind_data.get(), source.column_ids, source.projection_ids, nullptr, nullptr,
 		                             this);
@@ -171,7 +171,7 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext &context, GlobalSinkState
 	ids.InitializeEmpty(sink.ids.GetTypes());
 	DataChunk fetched;
 	fetched.Initialize(context.client, source.GetTypes());
-	auto survivors = make_unsafe_uniq_array_uninitialized<idx_t>(STANDARD_VECTOR_SIZE);
+	auto survivors = std::make_unique_for_overwrite<idx_t[]>(STANDARD_VECTOR_SIZE);
 	for (auto batch = sink.next_batch++; batch < sink.batch_count; batch = sink.next_batch++) {
 		const auto begin = batch * sink.batch_size;
 		const auto count = MinValue<idx_t>(sink.batch_size, sink.count - begin);
@@ -185,7 +185,7 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext &context, GlobalSinkState
 		if (context.thread.profiler.IsEnabled()) {
 			context.thread.profiler.GetOperatorMetrics(source).elements_returned += found;
 		}
-		lock_guard<mutex> guard(sink.lock);
+		absl::MutexLock guard(sink.lock);
 		for (idx_t c = 0; c < fetched.ColumnCount(); c++) {
 			VectorOperations::Copy(fetched.data[c], sink.fetched.data[c], found, 0, sink.found);
 		}
@@ -204,8 +204,8 @@ public:
 	SelectionVector fetched_sel {STANDARD_VECTOR_SIZE};
 };
 
-unique_ptr<GlobalSourceState> PhysicalLookupJoin::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<LookupJoinGlobalSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalLookupJoin::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<LookupJoinGlobalSourceState>();
 }
 
 SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -242,8 +242,8 @@ SourceResultType PhysicalLookupJoin::GetDataInternal(ExecutionContext &context, 
 	return SourceResultType::FINISHED;
 }
 
-InsertionOrderPreservingMap<string> PhysicalLookupJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalLookupJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Key"] = absl::StrJoin(key_names, ", ");
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
@@ -257,7 +257,7 @@ void PhysicalLookupJoin::BuildPipelines(Pipeline &current, MetaPipeline &meta_pi
 	child_meta_pipeline.Build(children[0].get());
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalLookupJoin::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalLookupJoin::GetSources() const {
 	return {*this};
 }
 

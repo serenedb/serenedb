@@ -126,6 +126,12 @@ bool SystemTable::DefaultsHold(uint64_t provided) const {
 std::strong_ordering operator<=>(const SystemConcatText& text,
                                  std::string_view other) {
   for (const auto part : text.parts) {
+    if (part.empty()) {
+      continue;
+    }
+    if (other.empty()) {
+      return std::strong_ordering::greater;
+    }
     const auto common = std::min(part.size(), other.size());
     if (const auto order = part.substr(0, common) <=> other.substr(0, common);
         order != 0) {

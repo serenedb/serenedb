@@ -72,10 +72,10 @@ class ReadContext final : public BlockManager {
     duckdb::ObjectCache* cache = nullptr;
   };
 
-  duckdb::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
-                                                           uint64_t size);
+  std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
+                                                        uint64_t size);
 
-  duckdb::unique_ptr<duckdb::Block> CreateBlock(
+  std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
 
   void Read(duckdb::QueryContext context, duckdb::Block& block) final;

@@ -200,7 +200,7 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics &stats, array_ptr<co
 	    range >= NumericCast<int64_t>(constants.size())) {
 		return false;
 	}
-	vector<hugeint_t> values;
+	std::vector<hugeint_t> values;
 	values.reserve(constants.size());
 	for (auto &constant_value : constants) {
 		if (constant_value.type() != type) {
@@ -511,10 +511,6 @@ static void DeserializeNumericStatsValue(const LogicalType &type, NumericValueUn
 
 void NumericStats::Serialize(const BaseStatistics &stats, Serializer &serializer) {
 	auto &numeric_stats = NumericStats::GetDataUnsafe(stats);
-	// INTERVAL stats are only serialized in V2.0.0 and later.
-	if (stats.GetType().id() == LogicalTypeId::INTERVAL && !serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		return;
-	}
 	serializer.WriteObject(200, "min", [&](Serializer &object) {
 		SerializeNumericStatsValue(stats.GetType(), numeric_stats.min, numeric_stats.has_min, object);
 	});
@@ -525,9 +521,6 @@ void NumericStats::Serialize(const BaseStatistics &stats, Serializer &serializer
 
 void NumericStats::Deserialize(Deserializer &deserializer, BaseStatistics &result) {
 	auto &numeric_stats = NumericStats::GetDataUnsafe(result);
-	if (!deserializer.CanDeserializeProperty(200, "min")) {
-		return;
-	}
 	deserializer.ReadObject(200, "min", [&](Deserializer &object) {
 		DeserializeNumericStatsValue(result.GetType(), numeric_stats.min, numeric_stats.has_min, object);
 	});

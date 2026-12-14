@@ -52,7 +52,7 @@ class StoreReplay {
 
   struct Chunk {
     uint64_t first = 0;
-    duckdb::unique_ptr<duckdb::DataChunk> rows;
+    std::unique_ptr<duckdb::DataChunk> rows;
     std::shared_ptr<const std::vector<connector::ColumnId>> columns;
     irs::DocumentMaskBuilder deleted;
   };
@@ -67,7 +67,7 @@ class StoreReplay {
   void Add(const irs::SegmentEntry& segment);
   void Append(duckdb::Catalog& catalog, uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
-              duckdb::unique_ptr<duckdb::DataChunk> rows);
+              std::unique_ptr<duckdb::DataChunk> rows);
   void Delete(uint64_t segment, const irs::DocumentMask& docs);
   void DeleteMemory(uint64_t base, const irs::DocumentMask& docs);
   void Update(uint64_t segment, std::span<const irs::FieldPatch> patches);

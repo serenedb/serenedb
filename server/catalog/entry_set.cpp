@@ -35,6 +35,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
 #include <vector>
 
 #include "catalog/base_catalog.h"
@@ -45,6 +46,26 @@
 
 namespace sdb::catalog {
 namespace {
+
+const duckdb::CatalogEntry* SkipOthersPending(duckdb::CatalogEntry* head,
+                                              duckdb::transaction_t own) {
+  while (head && head->timestamp >= duckdb::TRANSACTION_ID_START &&
+         head->timestamp != own) {
+    head = head->HasChild() ? &head->Child() : nullptr;
+  }
+  return head;
+}
+
+void ThrowIfDeleted(const duckdb::CatalogEntry* head,
+                    const duckdb::Identifier& name) {
+  if (!head || head->deleted) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
+              "subject \"",
+              name.GetIdentifierName(), "\" has been deleted"));
+  }
+}
 
 bool Dropped(duckdb::AttachedDatabase& database) {
   auto& catalog = database.GetCatalog();
@@ -275,7 +296,7 @@ void DependentIndex::Forget(const OidIndex& index) {
   });
 }
 
-duckdb::weak_ptr<duckdb::AttachedDatabase> OidIndex::Database() const {
+std::weak_ptr<duckdb::AttachedDatabase> OidIndex::Database() const {
   return _database.weak_from_this();
 }
 
@@ -392,7 +413,7 @@ void OidIndex::ForEachDependent(
   duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   for (const auto& dependent : _dependents->Of(subject)) {
-    duckdb::shared_ptr<duckdb::AttachedDatabase> pinned;
+    std::shared_ptr<duckdb::AttachedDatabase> pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
       if (!pinned || Dropped(*pinned)) {
@@ -445,13 +466,30 @@ void OidIndex::VisitNewest(
   }
 }
 
+void OidIndex::VisitSettled(
+  duckdb::transaction_t own, duckdb::idx_t oid,
+  absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _slots.find(oid);
+  if (it == _slots.end()) {
+    return;
+  }
+  for (const auto& slot : it->second | std::views::reverse) {
+    if (slot.set->Settles(own, slot.name, oid)) {
+      visit(*slot.set, slot.name);
+      return;
+    }
+  }
+  visit(*it->second.back().set, it->second.back().name);
+}
+
 void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
                             const duckdb::CatalogEntry& version) {
   const bool columns = ReadsColumns(version);
   ForEachSubject(version, [&](duckdb::idx_t subject,
                               const duckdb::LogicalDependency* dependency) {
     auto* index = this;
-    duckdb::shared_ptr<duckdb::AttachedDatabase> database;
+    std::shared_ptr<duckdb::AttachedDatabase> database;
     if (auto& cluster = ClusterOf();
         dependency && dependency->catalog.GetIdentifierName() ==
                         cluster.GetName().GetIdentifierName()) {
@@ -501,19 +539,27 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
 void OidIndex::CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
                          bool columns) {
   bool indexed = false;
-  VisitNewest(oid, [&](EntrySet& set, const duckdb::Identifier& name) {
-    indexed = true;
-    set.CheckSubjectLive(view, name, oid, 0, columns);
-  });
+  VisitSettled(view.transaction_id, oid,
+               [&](EntrySet& set, const duckdb::Identifier& name) {
+                 indexed = true;
+                 set.CheckSubjectLive(view, name, oid, 0, columns);
+               });
   if (indexed) {
     return;
   }
   if (const auto owners = OwnersOf(oid); !owners.empty()) {
     const auto owner = owners.back();
-    VisitNewest(owner, [&](EntrySet& set, const duckdb::Identifier& name) {
-      set.CheckSubjectLive(view, name, owner, oid, false);
-    });
+    VisitSettled(view.transaction_id, owner,
+                 [&](EntrySet& set, const duckdb::Identifier& name) {
+                   set.CheckSubjectLive(view, name, owner, oid, false);
+                 });
   }
+}
+
+void OidIndex::CheckExists(duckdb::transaction_t own, duckdb::idx_t oid) {
+  VisitSettled(own, oid, [&](EntrySet& set, const duckdb::Identifier& name) {
+    set.CheckSubjectExists(own, name, oid);
+  });
 }
 
 void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
@@ -545,7 +591,7 @@ void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
 void OidIndex::CheckDropped(const duckdb::SnapshotView& view,
                             const DroppedSubject& dropped) {
   for (const auto& dependent : _dependents->Of(dropped.oid)) {
-    duckdb::shared_ptr<duckdb::AttachedDatabase> pinned;
+    std::shared_ptr<duckdb::AttachedDatabase> pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
       if (!pinned) {
@@ -578,23 +624,42 @@ EntrySet::~EntrySet() {
   _oids.Forget(*this, indexed);
 }
 
+bool EntrySet::Settles(duckdb::transaction_t own,
+                       const duckdb::Identifier& name, duckdb::idx_t oid) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _entries.find(name);
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), own);
+  return head && head->oid == oid;
+}
+
+void EntrySet::CheckSubjectExists(duckdb::transaction_t own,
+                                  const duckdb::Identifier& name,
+                                  duckdb::idx_t oid) {
+  absl::ReaderMutexLock lock{&_mutex};
+  const auto it = _entries.find(name);
+  const auto* head =
+    it == _entries.end() ? nullptr : SkipOthersPending(it->second.get(), own);
+  if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
+    return;
+  }
+  ThrowIfDeleted(head && head->oid == oid ? head : nullptr, name);
+}
+
 void EntrySet::CheckSubjectLive(const duckdb::SnapshotView& view,
                                 const duckdb::Identifier& name,
                                 duckdb::idx_t oid, duckdb::idx_t part,
                                 bool columns) {
   absl::ReaderMutexLock lock{&_mutex};
   const auto it = _entries.find(name);
-  const auto* head = it == _entries.end() ? nullptr : it->second.get();
+  const auto* head =
+    it == _entries.end()
+      ? nullptr
+      : SkipOthersPending(it->second.get(), view.transaction_id);
   if (head && head->timestamp >= duckdb::TRANSACTION_ID_START) {
     return;
   }
-  if (!head || head->deleted) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-      ERR_MSG("Failed to commit: Could not commit creation of dependency, "
-              "subject \"",
-              name.GetIdentifierName(), "\" has been deleted"));
-  }
+  ThrowIfDeleted(head, name);
   if (head->oid != oid) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -804,7 +869,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> EntrySet::GetCommitted(
 
 duckdb::CatalogEntry& EntrySet::Push(
   duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry, ChangeKind kind,
+  std::unique_ptr<duckdb::CatalogEntry> entry, ChangeKind kind,
   std::string alter) {
   auto& head = _entries.find(entry->name)->second;
   entry->timestamp = transaction.view.transaction_id;
@@ -826,12 +891,12 @@ duckdb::CatalogEntry& EntrySet::Push(
 
 duckdb::CatalogEntry* EntrySet::PushNew(
   duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry>& entry, ChangeKind kind,
+  std::unique_ptr<duckdb::CatalogEntry>& entry, ChangeKind kind,
   std::string alter) {
   auto& head = _entries[entry->name];
   if (!head) {
-    head = duckdb::make_uniq<duckdb::CatalogEntry>(duckdb::CatalogType::INVALID,
-                                                   entry->name, 0);
+    head = std::make_unique<duckdb::CatalogEntry>(duckdb::CatalogType::INVALID,
+                                                  entry->name, 0);
     head->timestamp = 0;
     head->deleted = true;
   } else {
@@ -853,7 +918,7 @@ bool EntrySet::PushTombstone(duckdb::CatalogTransaction transaction,
   if (it->second->deleted) {
     return false;
   }
-  auto tombstone = duckdb::make_uniq<duckdb::CatalogEntry>(
+  auto tombstone = std::make_unique<duckdb::CatalogEntry>(
     duckdb::CatalogType::DELETED_ENTRY, name, 0);
   tombstone->deleted = true;
   Push(transaction, std::move(tombstone), kind, {});
@@ -869,7 +934,7 @@ void EntrySet::CheckNameWritable(duckdb::CatalogTransaction transaction,
 }
 
 bool EntrySet::Create(duckdb::CatalogTransaction transaction,
-                      duckdb::unique_ptr<duckdb::CatalogEntry> entry) {
+                      std::unique_ptr<duckdb::CatalogEntry> entry) {
   duckdb::CatalogEntry* created = nullptr;
   {
     absl::MutexLock lock{&_mutex};
@@ -883,7 +948,7 @@ bool EntrySet::Create(duckdb::CatalogTransaction transaction,
 }
 
 void EntrySet::Alter(duckdb::CatalogTransaction transaction,
-                     duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                     std::unique_ptr<duckdb::CatalogEntry> entry,
                      std::string alter) {
   absl::MutexLock lock{&_mutex};
   const auto it = _entries.find(entry->name);
@@ -895,7 +960,7 @@ void EntrySet::Alter(duckdb::CatalogTransaction transaction,
 
 bool EntrySet::Rename(duckdb::CatalogTransaction transaction,
                       const duckdb::Identifier& name,
-                      duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                      std::unique_ptr<duckdb::CatalogEntry> entry,
                       std::string alter) {
   duckdb::CatalogEntry* renamed = nullptr;
   {
@@ -919,7 +984,7 @@ bool EntrySet::Rename(duckdb::CatalogTransaction transaction,
 
 bool EntrySet::Move(duckdb::CatalogTransaction transaction,
                     const duckdb::Identifier& name, EntrySet& target,
-                    duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                    std::unique_ptr<duckdb::CatalogEntry> entry,
                     std::string alter) {
   SDB_ASSERT(&target != this);
   duckdb::CatalogEntry* moved = nullptr;
@@ -998,9 +1063,9 @@ void EntrySet::Commit(duckdb::CatalogEntry& version) {
   }
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> EntrySet::Trim(
+std::unique_ptr<duckdb::CatalogEntry> EntrySet::Trim(
   duckdb::CatalogEntry& version) {
-  duckdb::unique_ptr<duckdb::CatalogEntry> trimmed;
+  std::unique_ptr<duckdb::CatalogEntry> trimmed;
   std::vector<duckdb::idx_t> gone;
   {
     absl::MutexLock lock{&_mutex};
@@ -1046,7 +1111,7 @@ void EntrySet::Undo(duckdb::CatalogEntry& version, ChangeKind kind) {
       !duckdb::CatalogEntry::CreatedObject(version.Child())) {
     version.Rollback(version.Child());
   }
-  duckdb::unique_ptr<duckdb::CatalogEntry> removed;
+  std::unique_ptr<duckdb::CatalogEntry> removed;
   bool unindex = false;
   {
     absl::MutexLock lock{&_mutex};

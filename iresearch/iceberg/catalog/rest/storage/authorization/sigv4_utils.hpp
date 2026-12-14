@@ -1,12 +1,13 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/exception.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -18,7 +19,7 @@ namespace duckdb {
 
 struct HostDecompositionResult {
 	std::string_view authority;
-	vector<std::string_view> path_components;
+	std::vector<std::string_view> path_components;
 };
 
 inline HostDecompositionResult DecomposeHost(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -40,7 +41,7 @@ inline bool IsAwsRegion(std::string_view token) {
 	static constexpr std::array<std::string_view, 9> PREFIXES = {"us-", "eu-", "ap-", "sa-", "ca-",
 	                                                             "me-", "af-", "il-", "mx-"};
 	return absl::c_any_of(PREFIXES, [token](std::string_view prefix) { return token.starts_with(prefix); }) &&
-	       StringUtil::CharacterIsDigit(token.back());
+	       absl::ascii_isdigit(token.back());
 }
 
 inline std::string_view GetAwsRegion(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -64,13 +65,13 @@ inline std::string_view GetAwsService(std::string_view host ABSL_ATTRIBUTE_LIFET
 }
 
 //! Detect storage type from a location URL.
-inline string DetectStorageType(const string &location) {
-	if (StringUtil::StartsWith(location, "gs://") || StringUtil::Contains(location, "storage.googleapis.com")) {
+inline std::string DetectStorageType(const std::string &location) {
+	if (absl::StartsWith(location, "gs://") || absl::StrContains(location, "storage.googleapis.com")) {
 		return "gcs";
-	} else if (StringUtil::StartsWith(location, "s3://") || StringUtil::StartsWith(location, "s3a://")) {
+	} else if (absl::StartsWith(location, "s3://") || absl::StartsWith(location, "s3a://")) {
 		return "s3";
-	} else if (StringUtil::StartsWith(location, "abfs://") || StringUtil::StartsWith(location, "abfss://") ||
-	           StringUtil::StartsWith(location, "az://")) {
+	} else if (absl::StartsWith(location, "abfs://") || absl::StartsWith(location, "abfss://") ||
+	           absl::StartsWith(location, "az://")) {
 		return "azure";
 	}
 	// Default to s3 for backward compatibility
@@ -99,7 +100,7 @@ inline bool CredentialMatchesStorageType(std::string_view credential_prefix, std
 		return is("abfs") || is("abfss") || is("az");
 	}
 	// Unknown storage type — accept the credential to be safe
-	return StringUtil::StartsWith(credential_prefix, storage_type);
+	return absl::StartsWith(credential_prefix, storage_type);
 }
 
 } // namespace duckdb

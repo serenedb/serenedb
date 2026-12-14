@@ -20,8 +20,8 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // PivotColumn
 //===--------------------------------------------------------------------===//
-string PivotColumn::ToString() const {
-	string result;
+std::string PivotColumn::ToString() const {
+	std::string result;
 	if (!unpivot_names.empty()) {
 		D_ASSERT(pivot_expressions.empty());
 		// unpivot
@@ -118,96 +118,10 @@ PivotColumnEntry PivotColumnEntry::Copy() const {
 	return result;
 }
 
-static bool TryFoldForBackwardsCompatibility(const unique_ptr<ParsedExpression> &expr, vector<Value> &values) {
-	if (!expr) {
-		return true;
-	}
-
-	switch (expr->GetExpressionType()) {
-	case ExpressionType::COLUMN_REF: {
-		auto &colref = expr->Cast<ColumnRefExpression>();
-		if (colref.IsQualified()) {
-			return false;
-		}
-		values.emplace_back(colref.GetColumnName());
-		return true;
-	}
-	case ExpressionType::FUNCTION: {
-		auto &function = expr->Cast<FunctionExpression>();
-		if (function.FunctionName() != "row") {
-			return false;
-		}
-		for (auto &child : function.GetArgumentsMutable()) {
-			if (!TryFoldForBackwardsCompatibility(child.GetExpressionMutable(), values)) {
-				return false;
-			}
-		}
-		return true;
-	}
-	case ExpressionType::VALUE_CONSTANT: {
-		values.push_back(expr->Cast<ConstantExpression>().GetLiteral().ToValue());
-		return true;
-	}
-	default:
-		return false;
-	}
-}
-
-vector<PivotColumnEntry> PivotColumn::GetEntriesForSerialization(Serializer &serializer) const {
-	vector<PivotColumnEntry> result;
-
-	if (serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		// Latest version, serialize as is.
-		// Unfortunately, we have to make a deep copy to return vector by value.
-		for (auto &entry : entries) {
-			result.push_back(entry.Copy());
-		}
-		return result;
-	}
-
-	// For PIVOT, We need to potentially transform entries to deal with older serialization versions.
-	const auto is_unpivot = !unpivot_names.empty();
-
-	for (auto &entry : entries) {
-		auto result_entry = entry.Copy();
-		if (!entry.expr) {
-			// No expression, just values, so we can serialize as-is
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// Try to constant-fold the expression back into values
-		vector<Value> folded_values;
-		if (TryFoldForBackwardsCompatibility(result_entry.expr, folded_values)) {
-			// Set the folded values and clear the expression for serialization
-			result_entry.values = std::move(folded_values);
-			result_entry.expr.reset();
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// UNPIVOT always supported expressions, so if we didn't fold, that's fine, we can serialize the expr as-is
-		if (is_unpivot) {
-			result.push_back(std::move(result_entry));
-			continue;
-		}
-
-		// Otherwise this is a PIVOT with an expression we could not fold.
-		// Older versions of DuckDB do not support this, so throw an exception.
-		const auto target_version = serializer.GetOptions().storage_compatibility.duckdb_version;
-
-		throw SerializationException(
-		    "Cannot serialize non-constant expression '%s' in pivot list when targeting database storage version '%s'",
-		    entry.expr->ToString(), target_version);
-	}
-
-	return result;
-}
-
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
-string PivotRef::ToString() const {
+std::string PivotRef::ToString() const {
 	auto result = source->ToString();
 	if (!aggregates.empty()) {
 		// pivot
@@ -223,9 +137,9 @@ string PivotRef::ToString() const {
 	const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
 	absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ", absl::StrJoin(pivots, " ", ToStringFormatter()),
 	                groups.empty() ? "" : " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
-	                alias.empty() ? "" : " AS ", alias.empty() ? string() : SQLIdentifier::ToString(alias),
+	                alias.empty() ? "" : " AS ", alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
 	                has_column_aliases ? "(" : "",
-	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : string(),
+	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : std::string(),
 	                has_column_aliases ? ")" : "");
 	return result;
 }
@@ -264,8 +178,8 @@ bool PivotRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-unique_ptr<TableRef> PivotRef::Copy() {
-	auto copy = make_uniq<PivotRef>();
+std::unique_ptr<TableRef> PivotRef::Copy() {
+	auto copy = std::make_unique<PivotRef>();
 	copy->source = source->Copy();
 	for (auto &aggr : aggregates) {
 		copy->aggregates.push_back(aggr->Copy());

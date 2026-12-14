@@ -5,8 +5,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -82,25 +81,25 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 //===--------------------------------------------------------------------===//
 LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type) noexcept : type(type) {
 }
-LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type, string alias) : type(type), alias(std::move(alias)) {
+LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type, std::string alias) : type(type), alias(std::move(alias)) {
 }
 LogicalTypeInfo::~LogicalTypeInfo() {
 }
 
 LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo &other) : type(other.type), alias(other.alias) {
 	if (other.extension_info) {
-		extension_info = make_uniq<ExtensionTypeInfo>(*other.extension_info);
+		extension_info = std::make_unique<ExtensionTypeInfo>(*other.extension_info);
 	}
 }
 
-unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
-	return unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
+std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
+	return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
 }
 
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
 	target.alias = alias;
 	if (extension_info) {
-		target.extension_info = make_uniq<ExtensionTypeInfo>(*extension_info);
+		target.extension_info = std::make_unique<ExtensionTypeInfo>(*extension_info);
 	}
 }
 
@@ -147,8 +146,8 @@ bool DecimalTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return width == other.width && scale == other.scale;
 }
 
-unique_ptr<LogicalTypeInfo> DecimalTypeInfo::Copy() const {
-	return make_uniq<DecimalTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> DecimalTypeInfo::Copy() const {
+	return std::make_unique<DecimalTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -157,7 +156,7 @@ unique_ptr<LogicalTypeInfo> DecimalTypeInfo::Copy() const {
 StringTypeInfo::StringTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO) {
 }
 
-StringTypeInfo::StringTypeInfo(string collation_p)
+StringTypeInfo::StringTypeInfo(std::string collation_p)
     : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO), collation(std::move(collation_p)) {
 }
 
@@ -166,8 +165,8 @@ bool StringTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return true;
 }
 
-unique_ptr<LogicalTypeInfo> StringTypeInfo::Copy() const {
-	return make_uniq<StringTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> StringTypeInfo::Copy() const {
+	return std::make_unique<StringTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -185,8 +184,8 @@ bool ListTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return child_type == other.child_type;
 }
 
-unique_ptr<LogicalTypeInfo> ListTypeInfo::Copy() const {
-	return make_uniq<ListTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> ListTypeInfo::Copy() const {
+	return std::make_unique<ListTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -204,8 +203,8 @@ bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return child_types == other.child_types;
 }
 
-unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
-	return make_uniq<StructTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
+	return std::make_unique<StructTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -213,81 +212,14 @@ unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
 //===--------------------------------------------------------------------===//
 void UnboundTypeInfo::Serialize(Serializer &serializer) const {
 	LogicalTypeInfo::Serialize(serializer);
-
-	if (serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-		serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(204, "expr", expr);
-		return;
-	}
-
-	// Try to write this as an old "USER" type, if possible
-	if (expr->GetExpressionType() != ExpressionType::TYPE) {
-		throw SerializationException(
-		    "Cannot serialize non-type type expression when targeting database storage version '%s'",
-		    serializer.GetOptions().storage_compatibility.duckdb_version);
-	}
-
-	auto &type_expr = expr->Cast<TypeExpression>();
-	serializer.WritePropertyWithDefault<string>(200, "name", type_expr.GetTypeName().GetIdentifierName());
-	serializer.WritePropertyWithDefault<string>(201, "catalog", type_expr.GetCatalog().GetIdentifierName());
-	serializer.WritePropertyWithDefault<string>(202, "schema", type_expr.GetSchema().GetIdentifierName());
-
-	// Try to write the user type mods too
-	vector<Value> user_type_mods;
-	for (auto &param : type_expr.GetChildren()) {
-		if (param->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw SerializationException(
-			    "Cannot serialize non-constant type parameter when targeting serialization version %s",
-			    serializer.GetOptions().storage_compatibility.duckdb_version);
-		}
-
-		auto &const_expr = param->Cast<ConstantExpression>();
-		user_type_mods.push_back(const_expr.GetLiteral().ToValue());
-	}
-
-	serializer.WritePropertyWithDefault<vector<Value>>(203, "user_type_modifiers", user_type_mods);
+	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(204, "expr", expr);
 }
 
-unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &deserializer) {
-	auto result = duckdb::unique_ptr<UnboundTypeInfo>(new UnboundTypeInfo());
+std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &deserializer) {
+	auto result = std::unique_ptr<UnboundTypeInfo>(new UnboundTypeInfo());
 
-	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(204, "expr", result->expr);
-
-	if (!result->expr) {
-		// This is a legacy "USER" type
-		string name;
-		deserializer.ReadPropertyWithDefault<string>(200, "name", name);
-		string catalog;
-		deserializer.ReadPropertyWithDefault<string>(201, "catalog", catalog);
-		string schema;
-		deserializer.ReadPropertyWithDefault<string>(202, "schema", schema);
-
-		vector<unique_ptr<ParsedExpression>> user_type_mods;
-		auto mods = deserializer.ReadPropertyWithDefault<vector<Value>>(203, "user_type_modifiers");
-		for (auto &mod : mods) {
-			user_type_mods.push_back(ConstantExpression::FromValue(mod));
-		}
-
-		result->expr = make_uniq<TypeExpression>(
-		    QualifiedName(Identifier(catalog), Identifier(schema), Identifier(name)), std::move(user_type_mods));
-	}
-
+	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(204, "expr", result->expr);
 	return std::move(result);
-}
-
-//===--------------------------------------------------------------------===//
-// Legacy Aggregate State Type Info
-//===--------------------------------------------------------------------===//
-LegacyAggregateStateTypeInfo::LegacyAggregateStateTypeInfo()
-    : LogicalTypeInfo(LogicalTypeInfoType::LEGACY_AGGREGATE_STATE_TYPE_INFO) {
-	throw InternalException("LegacyAggregateStateTypeInfo should no longer be getting constructed");
-}
-
-bool LegacyAggregateStateTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
-	throw InternalException("LegacyAggregateStateTypeInfo should no longer be getting constructed");
-}
-
-unique_ptr<LogicalTypeInfo> LegacyAggregateStateTypeInfo::LegacyDeserialize() {
-	return make_uniq<LogicalTypeInfo>(LogicalTypeInfoType::GENERIC_TYPE_INFO);
 }
 
 //===--------------------------------------------------------------------===//
@@ -322,15 +254,15 @@ const idx_t &EnumTypeInfo::GetDictSize() const {
 	return dict_size;
 }
 
-unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(const Vector &ordered_data, idx_t size) {
+std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(const Vector &ordered_data, idx_t size) {
 	auto enum_internal_type = EnumTypeInfo::DictType(size);
 	switch (enum_internal_type) {
 	case PhysicalType::UINT8:
-		return make_uniq<EnumTypeInfoTemplated<uint8_t>>(ordered_data, size);
+		return std::make_unique<EnumTypeInfoTemplated<uint8_t>>(ordered_data, size);
 	case PhysicalType::UINT16:
-		return make_uniq<EnumTypeInfoTemplated<uint16_t>>(ordered_data, size);
+		return std::make_unique<EnumTypeInfoTemplated<uint16_t>>(ordered_data, size);
 	case PhysicalType::UINT32:
-		return make_uniq<EnumTypeInfoTemplated<uint32_t>>(ordered_data, size);
+		return std::make_unique<EnumTypeInfoTemplated<uint32_t>>(ordered_data, size);
 	default:
 		throw InternalException("Invalid Physical Type for ENUMs");
 	}
@@ -368,7 +300,7 @@ string_t EnumType::GetString(const LogicalType &type, idx_t pos) {
 	return FlatVector::GetData<string_t>(EnumType::GetValuesInsertOrder(type))[pos];
 }
 
-unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer) {
+std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer) {
 	auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
 	if (values_count > NumericLimits<uint32_t>::Maximum()) {
 		throw SerializationException("Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
@@ -420,7 +352,7 @@ void EnumTypeInfo::Serialize(Serializer &serializer) const {
 	                     [&](Serializer::List &list, idx_t i) { list.WriteElement(strings[i]); });
 }
 
-unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
+std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
 	// create a templated copy so that the value lookup map is rebuilt - the dictionary itself is shared
 	auto result = CreateTypeInfo(values_insert_order, dict_size);
 	CopyBaseInfo(*result);
@@ -440,8 +372,8 @@ bool ArrayTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return child_type == other.child_type && size == other.size;
 }
 
-unique_ptr<LogicalTypeInfo> ArrayTypeInfo::Copy() const {
-	return make_uniq<ArrayTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> ArrayTypeInfo::Copy() const {
+	return std::make_unique<ArrayTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -460,8 +392,8 @@ bool AnyTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return target_type == other.target_type && cast_score == other.cast_score;
 }
 
-unique_ptr<LogicalTypeInfo> AnyTypeInfo::Copy() const {
-	return make_uniq<AnyTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> AnyTypeInfo::Copy() const {
+	return std::make_unique<AnyTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -482,8 +414,8 @@ bool IntegerLiteralTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) cons
 	return constant_value == other.constant_value;
 }
 
-unique_ptr<LogicalTypeInfo> IntegerLiteralTypeInfo::Copy() const {
-	return make_uniq<IntegerLiteralTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> IntegerLiteralTypeInfo::Copy() const {
+	return std::make_unique<IntegerLiteralTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -492,7 +424,7 @@ unique_ptr<LogicalTypeInfo> IntegerLiteralTypeInfo::Copy() const {
 TemplateTypeInfo::TemplateTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO) {
 }
 
-TemplateTypeInfo::TemplateTypeInfo(string name_p)
+TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
     : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO), name(std::move(name_p)) {
 }
 
@@ -501,8 +433,8 @@ bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return name == other.name;
 }
 
-unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {
-	return make_uniq<TemplateTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {
+	return std::make_unique<TemplateTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -517,8 +449,8 @@ bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return other.crs.Equals(crs);
 }
 
-unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
-	return make_uniq<GeoTypeInfo>(*this);
+std::unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
+	return std::make_unique<GeoTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -527,7 +459,7 @@ unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
 UnboundTypeInfo::UnboundTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO) {
 }
 
-UnboundTypeInfo::UnboundTypeInfo(unique_ptr<ParsedExpression> expr_p)
+UnboundTypeInfo::UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p)
     : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO), expr(std::move(expr_p)) {
 }
 
@@ -539,8 +471,8 @@ bool UnboundTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	return true;
 }
 
-unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Copy() const {
-	auto result = make_uniq<UnboundTypeInfo>(expr->Copy());
+std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Copy() const {
+	auto result = std::make_unique<UnboundTypeInfo>(expr->Copy());
 	CopyBaseInfo(*result);
 	return std::move(result);
 }

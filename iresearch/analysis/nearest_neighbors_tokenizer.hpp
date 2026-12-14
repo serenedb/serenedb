@@ -39,7 +39,7 @@ class NearestNeighborsTokenizer final
   : public TypedTokenizer<NearestNeighborsTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::ImmutableFastText>;
+  using model_ptr = std::shared_ptr<const fasttext::ImmutableFastText>;
 
   struct Options {
     using Owner = NearestNeighborsTokenizer;

@@ -8,8 +8,8 @@
 
 namespace duckdb {
 
-static vector<LogicalType> GetPreviousStateTypes(const PhysicalRecursiveCTE &op) {
-	vector<LogicalType> types {LogicalType::POINTER};
+static std::vector<LogicalType> GetPreviousStateTypes(const PhysicalRecursiveCTE &op) {
+	std::vector<LogicalType> types {LogicalType::POINTER};
 	types.insert(types.end(), op.payload_types.begin(), op.payload_types.end());
 	return types;
 }
@@ -92,7 +92,7 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(ClientContext &context, con
 	changed_rows.Initialize(Allocator::Get(context), op.GetTypes());
 	previous_scan_rows.Initialize(Allocator::Get(context), GetPreviousStateTypes(op));
 	key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
-	vector<LogicalType> comparison_types;
+	std::vector<LogicalType> comparison_types;
 	comparison_types.reserve(op.payload_types.size() * 2);
 	comparison_types.insert(comparison_types.end(), op.payload_types.begin(), op.payload_types.end());
 	comparison_types.insert(comparison_types.end(), op.payload_types.begin(), op.payload_types.end());

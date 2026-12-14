@@ -76,7 +76,7 @@ static FilterPropagateResult ListContainsFilterPrune(const FunctionStatisticsPru
 	return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL : FilterPropagateResult::FILTER_ALWAYS_FALSE;
 }
 
-static unique_ptr<BaseStatistics> ListPositionPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> ListPositionPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
 	if (input.child_stats.size() != 2) {
 		return nullptr;
 	}

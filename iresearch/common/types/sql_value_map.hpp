@@ -8,10 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -38,9 +38,9 @@ struct SQLValueLessThan {
 };
 
 template <class KEY, class VALUE>
-using sql_value_map_t = unordered_map<KEY, VALUE, SQLValueHashFunction<KEY>, SQLValueEquality<KEY>>;
+using sql_value_map_t = irs::containers::NodeHashMap<KEY, VALUE, SQLValueHashFunction<KEY>, SQLValueEquality<KEY>>;
 
 template <class KEY, class VALUE>
-using sql_value_ordered_map_t = map<KEY, VALUE, SQLValueLessThan<KEY>>;
+using sql_value_ordered_map_t = std::map<KEY, VALUE, SQLValueLessThan<KEY>>;
 
 } // namespace duckdb

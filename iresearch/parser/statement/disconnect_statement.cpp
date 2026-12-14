@@ -9,11 +9,11 @@ DisconnectStatement::DisconnectStatement(const DisconnectStatement &other)
     : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> DisconnectStatement::Copy() const {
-	return unique_ptr<DisconnectStatement>(new DisconnectStatement(*this));
+std::unique_ptr<SQLStatement> DisconnectStatement::Copy() const {
+	return std::unique_ptr<DisconnectStatement>(new DisconnectStatement(*this));
 }
 
-string DisconnectStatement::ToString() const {
+std::string DisconnectStatement::ToString() const {
 	return info->ToString();
 }
 

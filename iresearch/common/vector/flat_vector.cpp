@@ -101,7 +101,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &
 	auto offset_ptr = data_ptr + type_size * offset;
 	auto result = make_buffer<StandardVectorBuffer>(offset_ptr, count, type_size);
 	result->GetValidityMask().Slice(validity, offset, count);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -109,7 +109,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::ConstantSliceInternal(const Logic
 	auto result = make_buffer<StandardVectorBuffer>(data_ptr, count, type_size);
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -121,7 +121,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &
 		return SliceInternal(type, idx_t(0), count);
 	}
 	Vector child_vector(type, shared_from_this());
-	auto entry = make_shared_ptr<DictionaryEntry>(std::move(child_vector));
+	auto entry = std::make_shared<DictionaryEntry>(std::move(child_vector));
 	return make_buffer<DictionaryBuffer>(sel, count, std::move(entry));
 }
 
@@ -452,10 +452,6 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 			return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize(), GeoType::GetCRS(type));
 		}
 		return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());
-	}
-	case LogicalTypeId::LEGACY_AGGREGATE_STATE: {
-		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];
-		return Value::LEGACY_AGGREGATE_STATE(type, const_data_ptr_cast(str.GetData()), str.GetSize());
 	}
 	case LogicalTypeId::BIT: {
 		auto str = reinterpret_cast<const string_t *>(data_ptr)[index];

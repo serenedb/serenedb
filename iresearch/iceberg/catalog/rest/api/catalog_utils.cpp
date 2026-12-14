@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_builder, const string &body) {
+void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_builder, const std::string &body) {
 	if (!Logger::Get(context).ShouldLog(IcebergLogType::NAME, IcebergLogType::LEVEL)) {
 		return;
 	}
@@ -17,7 +17,7 @@ void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_
 	if (context.TryGetCurrentSetting("iceberg_logging_post_body_truncate_limit", limit_value)) {
 		truncate_limit = limit_value.GetValue<idx_t>();
 	}
-	string truncated_body;
+	std::string truncated_body;
 	std::string_view body_to_log = body;
 	if (truncate_limit == 0) {
 		body_to_log = "<body omitted>";
@@ -28,7 +28,7 @@ void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_
 	DUCKDB_LOG(context, IcebergLogType, "POST %s body=%s", url_builder.GetURLEncoded(), body_to_log);
 }
 
-JSONValue ICUtils::GetErrorMessage(const string &api_result, unique_ptr<JSONDocument> &out_doc) {
+JSONValue ICUtils::GetErrorMessage(const std::string &api_result, std::unique_ptr<JSONDocument> &out_doc) {
 	JSONParseError parse_error;
 	out_doc = JSONDocument::TryParse(api_result.c_str(), api_result.size(), parse_error);
 	if (!out_doc) {
@@ -50,7 +50,7 @@ JSONValue ICUtils::GetErrorMessage(const string &api_result, unique_ptr<JSONDocu
 	return JSONValue();
 }
 
-unique_ptr<JSONDocument> ICUtils::APIResultToDoc(const string &api_result) {
+std::unique_ptr<JSONDocument> ICUtils::APIResultToDoc(const std::string &api_result) {
 	auto doc = JSONDocument::Parse(api_result.c_str(), api_result.size());
 	auto root = doc->GetRoot();
 	auto error = root.GetMember("error");

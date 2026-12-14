@@ -13,8 +13,8 @@ CopyInfo::CopyInfo()
       qualified_name({Identifier::DefaultSchema()}, Identifier()) {
 }
 
-unique_ptr<CopyInfo> CopyInfo::Copy() const {
-	auto result = make_uniq<CopyInfo>();
+std::unique_ptr<CopyInfo> CopyInfo::Copy() const {
+	auto result = std::make_unique<CopyInfo>();
 	result->qualified_name = qualified_name;
 	result->select_list = select_list;
 	result->file_path_expression = file_path_expression ? file_path_expression->Copy() : nullptr;
@@ -61,32 +61,32 @@ bool CopyInfo::Equals(const CopyInfo &other) const {
 	return !select_statement && !other.select_statement;
 }
 
-string CopyInfo::CopyOptionsToString() const {
+std::string CopyInfo::CopyOptionsToString() const {
 	// We only output the format if there is a format, and it was manually set.
 	const bool output_format = !format.empty() && !is_format_auto_detected;
 	if (!output_format && options.empty() && parsed_options.empty()) {
 		return {};
 	}
-	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
+	auto parsed = absl::StrJoin(parsed_options, ", ", [](std::string *out, const auto &opt) {
 		auto &expr = opt.second;
 		absl::StrAppend(out, SQLQuotedIdentifier::ToString(opt.first), expr ? " " : "",
-		                expr ? expr->ToString() : string());
+		                expr ? expr->ToString() : std::string());
 	});
-	auto bound = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+	auto bound = absl::StrJoin(options, ", ", [](std::string *out, const auto &opt) {
 		auto &values = opt.second;
 		const bool list = values.size() > 1;
-		auto sql_values = absl::StrJoin(values, ", ", [](string *out, const Value &value) {
+		auto sql_values = absl::StrJoin(values, ", ", [](std::string *out, const Value &value) {
 			absl::StrAppend(out, value.ToSQLString());
 		});
 		absl::StrAppend(out, SQLQuotedIdentifier::ToString(opt.first), " ", list ? "( " : "", sql_values,
 		                list ? " )" : "");
 	});
-	return absl::StrCat(" (", output_format ? " FORMAT " : "", output_format ? SQLString::ToString(format) : string(),
+	return absl::StrCat(" (", output_format ? " FORMAT " : "", output_format ? SQLString::ToString(format) : std::string(),
 	                    output_format && !parsed_options.empty() ? ", " : "", parsed,
 	                    (output_format || !parsed_options.empty()) && !options.empty() ? ", " : "", bound, " )");
 }
 
-string CopyInfo::TablePartToString() const {
+std::string CopyInfo::TablePartToString() const {
 	D_ASSERT(!GetQualifiedName().Name().empty());
 	auto result = qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 
@@ -97,7 +97,7 @@ string CopyInfo::TablePartToString() const {
 	return result;
 }
 
-string CopyInfo::ToString() const {
+std::string CopyInfo::ToString() const {
 	D_ASSERT(!is_from || !select_statement);
 	// COPY (select-node) TO ...
 	const bool from_select = !is_from && select_statement;
@@ -107,7 +107,7 @@ string CopyInfo::ToString() const {
 	                    is_from ? " FROM" : " TO ", path_expression ? "(" : " ",
 	                    path_expression ? file_path_expression->ToString() : SQLString::ToString(file_path),
 	                    path_expression ? ")" : "", CopyOptionsToString(), where_clause ? " WHERE " : "",
-	                    where_clause ? where_clause->ToString() : string(), ";");
+	                    where_clause ? where_clause->ToString() : std::string(), ";");
 }
 
 } // namespace duckdb

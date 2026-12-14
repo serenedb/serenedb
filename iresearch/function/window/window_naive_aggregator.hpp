@@ -20,7 +20,7 @@ public:
 	WindowNaiveAggregator(const WindowAggregateExecutor &executor, WindowSharedExpressions &shared);
 	~WindowNaiveAggregator() override;
 
-	unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
+	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
 	void Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count, idx_t row_idx,
 	              OperatorSinkInput &sink) const override;
 
@@ -29,7 +29,7 @@ public:
 	//! The parent executor
 	const WindowAggregateExecutor &executor;
 	//! The column indices of any ORDER BY argument expressions
-	vector<column_t> arg_order_idx;
+	std::vector<column_t> arg_order_idx;
 };
 
 } // namespace duckdb

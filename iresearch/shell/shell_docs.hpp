@@ -8,8 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include <string>
+#include <vector>
 
 #include <functional>
 
@@ -20,7 +21,7 @@ class DatabaseInstance;
 namespace duckdb_shell {
 
 struct DocsRequest {
-	duckdb::vector<duckdb::string> args;
+	std::vector<std::string> args;
 	duckdb::idx_t width = 80;
 	bool color = false;
 	bool interactive = false;
@@ -28,14 +29,14 @@ struct DocsRequest {
 };
 
 struct DocsCompletion {
-	duckdb::string text;
-	duckdb::string label;
+	std::string text;
+	std::string label;
 	bool selected = false;
 };
 
 struct DocsBackend {
-	std::function<bool(const DocsRequest &request, duckdb::string &out)> run;
-	std::function<duckdb::vector<DocsCompletion>(duckdb::DatabaseInstance *instance, const duckdb::string &argument)>
+	std::function<bool(const DocsRequest &request, std::string &out)> run;
+	std::function<std::vector<DocsCompletion>(duckdb::DatabaseInstance *instance, const std::string &argument)>
 	    complete;
 	std::function<bool()> offered;
 };
@@ -43,6 +44,6 @@ struct DocsBackend {
 void RegisterDocsBackend(DocsBackend backend);
 
 bool DocsCompletions(const char *line, duckdb::idx_t length, duckdb::idx_t &argument_start,
-                     duckdb::vector<DocsCompletion> &completions);
+                     std::vector<DocsCompletion> &completions);
 
 } // namespace duckdb_shell

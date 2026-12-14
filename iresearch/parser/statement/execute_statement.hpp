@@ -22,7 +22,7 @@ public:
 	ExecuteStatement();
 
 	Identifier name;
-	identifier_map_t<unique_ptr<ParsedExpression>> named_values;
+	identifier_map_t<std::unique_ptr<ParsedExpression>> named_values;
 	//! Parameter values that are already typed - set when executing a prepared statement through the C/C++ API
 	//! instead of through SQL, where the values would have to be bound as literals first
 	identifier_map_t<BoundParameterData> bound_values;
@@ -31,7 +31,7 @@ protected:
 	ExecuteStatement(const ExecuteStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 } // namespace duckdb

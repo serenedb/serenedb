@@ -27,7 +27,7 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
 	}
 }
 
-string JoinRef::ToString() const {
+std::string JoinRef::ToString() const {
 	const auto type_name = magic_enum::enum_name(type);
 	const auto [join_prefix, join_type, join_suffix] = [&]() -> std::array<std::string_view, 3> {
 		switch (ref_type) {
@@ -64,8 +64,8 @@ string JoinRef::ToString() const {
 	                    condition   ? " ON ("
 	                    : has_using ? " USING ("
 	                                : "",
-	                    condition ? condition->ToString() : string(),
-	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : string(),
+	                    condition ? condition->ToString() : std::string(),
+	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : std::string(),
 	                    condition || has_using ? ")" : "", is_implicit ? "" : ")");
 }
 
@@ -91,9 +91,9 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type;
 }
 
-unique_ptr<TableRef> JoinRef::Copy() {
+std::unique_ptr<TableRef> JoinRef::Copy() {
 	StackDepth::Check();
-	auto copy = make_uniq<JoinRef>(ref_type);
+	auto copy = std::make_unique<JoinRef>(ref_type);
 	copy->left = left->Copy();
 	copy->right = right->Copy();
 	if (condition) {
@@ -115,18 +115,6 @@ unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
 	return std::move(copy);
-}
-
-JoinRefType JoinRef::SerializedRefType(Serializer &serializer) const {
-	// The NEAREST properties are only written from v2.0.0 onwards - rather than silently dropping them (and turning
-	// the join into something else entirely), refuse to serialize to an older storage version
-	if (ref_type == JoinRefType::NEAREST && !serializer.ShouldSerialize(StorageVersion::V2_0_0)) {
-		throw SerializationException(
-		    "Cannot serialize a NEAREST BY join to storage version \"%s\" - NEAREST BY requires storage version "
-		    "\"v2.0.0\" or newer",
-		    serializer.GetOptions().storage_compatibility.duckdb_version);
-	}
-	return ref_type;
 }
 
 } // namespace duckdb

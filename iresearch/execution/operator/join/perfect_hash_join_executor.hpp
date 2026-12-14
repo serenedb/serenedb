@@ -29,7 +29,7 @@ struct PerfectHashJoinStats {
 
 //! PhysicalHashJoin represents a hash loop join between two tables
 class PerfectHashJoinExecutor {
-	using PerfectHashTable = vector<buffer_ptr<DictionaryEntry>>;
+	using PerfectHashTable = std::vector<buffer_ptr<DictionaryEntry>>;
 
 public:
 	PerfectHashJoinExecutor(const PhysicalHashJoin &join, JoinHashTable &ht);
@@ -40,7 +40,7 @@ public:
 	const LogicalType &GetKeyType() const;
 	bool BuildPerfectHashTable();
 
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context);
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context);
 	OperatorResultType ProbePerfectHashTable(ExecutionContext &context, DataChunk &input, DataChunk &lhs_output_columns,
 	                                         DataChunk &chunk, OperatorState &state);
 

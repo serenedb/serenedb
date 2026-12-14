@@ -26,14 +26,14 @@ public:
 
 private:
 	enum class Type : uint8_t { FINISH, RETRY, THROTTLED };
-	explicit HTTPRetryDecision(Type type_p, string retry_after_p = {})
+	explicit HTTPRetryDecision(Type type_p, std::string retry_after_p = {})
 	    : type(type_p), retry_after(std::move(retry_after_p)) {
 	}
-	static HTTPRetryDecision Throttled(const string &retry_after);
+	static HTTPRetryDecision Throttled(const std::string &retry_after);
 
 private:
 	Type type;
-	string retry_after;
+	std::string retry_after;
 };
 
 //! Operation-local budget shared by synchronous nested retry loops, never concurrent loops.

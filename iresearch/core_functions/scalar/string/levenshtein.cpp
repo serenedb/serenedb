@@ -39,7 +39,7 @@ static idx_t LevenshteinDistance(ExpressionState &state, const string_t &txt, co
 
 	// Create two working vectors
 	const idx_t row_size = tgt_len + 1;
-	vector<idx_t> small_rows;
+	std::vector<idx_t> small_rows;
 	AllocatedData large_rows;
 	idx_t *distances0;
 	if (2 * row_size * sizeof(idx_t) <= LEVENSHTEIN_UNTRACKED_BYTES) {

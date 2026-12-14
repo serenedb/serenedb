@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 
@@ -20,20 +20,20 @@ class ClientContext;
 class BlockHandle;
 class ColumnDataAllocator;
 
-class ManagedResultSet : public enable_shared_from_this<ManagedResultSet> {
+class ManagedResultSet : public std::enable_shared_from_this<ManagedResultSet> {
 public:
 	ManagedResultSet();
-	ManagedResultSet(const weak_ptr<DatabaseInstance> &db, vector<shared_ptr<BlockHandle>> &handles);
+	ManagedResultSet(const std::weak_ptr<DatabaseInstance> &db, std::vector<std::shared_ptr<BlockHandle>> &handles);
 
 public:
 	bool IsValid() const;
-	shared_ptr<DatabaseInstance> GetDatabase() const;
-	vector<shared_ptr<BlockHandle>> &GetHandles();
+	std::shared_ptr<DatabaseInstance> GetDatabase() const;
+	std::vector<std::shared_ptr<BlockHandle>> &GetHandles();
 
 private:
 	bool valid;
-	weak_ptr<DatabaseInstance> db;
-	optional_ptr<vector<shared_ptr<BlockHandle>>> handles;
+	std::weak_ptr<DatabaseInstance> db;
+	optional_ptr<std::vector<std::shared_ptr<BlockHandle>>> handles;
 };
 
 class ResultSetManager {
@@ -47,9 +47,9 @@ public:
 	void Remove(ColumnDataAllocator &allocator);
 
 private:
-	mutex lock;
-	weak_ptr<DatabaseInstance> db;
-	reference_map_t<ColumnDataAllocator, unique_ptr<vector<shared_ptr<BlockHandle>>>> open_results;
+	absl::Mutex lock;
+	std::weak_ptr<DatabaseInstance> db;
+	reference_map_t<ColumnDataAllocator, std::unique_ptr<std::vector<std::shared_ptr<BlockHandle>>>> open_results;
 };
 
 } // namespace duckdb

@@ -11,7 +11,7 @@ namespace duckdb {
 
 namespace {
 
-string StringCompressFunctionName(const LogicalType &result_type) {
+std::string StringCompressFunctionName(const LogicalType &result_type) {
 	auto name = absl::StrCat("__internal_compress_string_", magic_enum::enum_name(result_type.id()));
 	absl::AsciiStrToLower(&name);
 	return name;
@@ -104,15 +104,12 @@ scalar_function_t GetStringCompressFunctionSwitch(const LogicalType &result_type
 		return GetStringCompressFunction<uint64_t>(result_type);
 	case LogicalTypeId::UHUGEINT:
 		return GetStringCompressFunction<uhugeint_t>(result_type);
-	case LogicalTypeId::HUGEINT:
-		// Never generated, only for backwards compatibility
-		return GetStringCompressFunction<hugeint_t>(result_type);
 	default:
 		throw InternalException("Unexpected type in GetStringCompressFunctionSwitch");
 	}
 }
 
-string StringDecompressFunctionName() {
+std::string StringDecompressFunctionName() {
 	return "__internal_decompress_string";
 }
 
@@ -121,9 +118,9 @@ public:
 	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::Get(context)) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<StringDecompressLocalState>(state.GetContext());
+		return std::make_unique<StringDecompressLocalState>(state.GetContext());
 	}
 
 public:
@@ -204,8 +201,6 @@ scalar_function_t GetStringDecompressFunctionSwitch(const LogicalType &input_typ
 		return GetStringDecompressFunction<uint64_t>(input_type);
 	case LogicalTypeId::UHUGEINT:
 		return GetStringDecompressFunction<uhugeint_t>(input_type);
-	case LogicalTypeId::HUGEINT:
-		return GetStringDecompressFunction<hugeint_t>(input_type);
 	default:
 		throw InternalException("Unexpected type in GetStringDecompressFunctionSwitch");
 	}
@@ -217,8 +212,8 @@ void CMStringCompressSerialize(Serializer &serializer, const optional_ptr<Functi
 	serializer.WriteProperty(101, "return_type", function.GetReturnType());
 }
 
-unique_ptr<FunctionData> CMStringCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMStringCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
 	function.SetFunctionCallback(GetStringCompressFunctionSwitch(return_type));
 	return nullptr;
@@ -229,8 +224,8 @@ void CMStringDecompressSerialize(Serializer &serializer, const optional_ptr<Func
 	serializer.WriteProperty(100, "arguments", function.GetArguments());
 }
 
-unique_ptr<FunctionData> CMStringDecompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMStringDecompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	function.SetFunctionCallback(GetStringDecompressFunctionSwitch(function.GetArguments()[0]));
 	function.SetReturnType(deserializer.Get<const LogicalType &>());
 	return nullptr;
@@ -238,10 +233,7 @@ unique_ptr<FunctionData> CMStringDecompressDeserialize(Deserializer &deserialize
 
 ScalarFunctionSet GetStringDecompressFunctionSet() {
 	ScalarFunctionSet set {Identifier(StringDecompressFunctionName())};
-	auto string_types = CMUtils::StringTypes();
-	// For backwards compatibility, see internal issue 5306
-	string_types.push_back(LogicalType::HUGEINT);
-	for (const auto &input_type : string_types) {
+	for (const auto &input_type : CMUtils::StringTypes()) {
 		set.AddFunction(CMStringDecompressFun::GetFunction(input_type));
 	}
 	return set;
@@ -287,11 +279,6 @@ ScalarFunction InternalCompressStringUintegerFun::GetFunction() {
 
 ScalarFunction InternalCompressStringUbigintFun::GetFunction() {
 	return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::UBIGINT));
-}
-
-ScalarFunction InternalCompressStringHugeintFun::GetFunction() {
-	// We never generate this, but it's needed for backwards compatibility
-	return CMStringCompressFun::GetFunction(LogicalType(LogicalTypeId::HUGEINT));
 }
 
 ScalarFunction InternalCompressStringUhugeintFun::GetFunction() {

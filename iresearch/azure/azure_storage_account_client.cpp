@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/shared_ptr.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -93,14 +92,14 @@ private:
 	std::string user_agent;
 };
 
-static shared_ptr<AzureHTTPState> GetHttpState(optional_ptr<FileOpener> opener) {
+static std::shared_ptr<AzureHTTPState> GetHttpState(optional_ptr<FileOpener> opener) {
 	Value value;
 	bool enable_http_stats = false;
 	if (FileOpener::TryGetCurrentSetting(opener, "azure_http_stats", value)) {
 		enable_http_stats = value.GetValue<bool>();
 	}
 
-	shared_ptr<AzureHTTPState> http_state;
+	std::shared_ptr<AzureHTTPState> http_state;
 	if (enable_http_stats) {
 		http_state = AzureHTTPState::TryGetState(opener);
 	}

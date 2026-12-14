@@ -47,12 +47,12 @@ class DuckDBEngine {
   void Shutdown();
 
   duckdb::DatabaseInstance& instance();
-  duckdb::unique_ptr<duckdb::Connection> CreateConnection();
+  std::unique_ptr<duckdb::Connection> CreateConnection();
 
  private:
   DuckDBEngine() = default;
 
-  duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
+  std::shared_ptr<duckdb::DatabaseInstance> _instance;
 };
 
 }  // namespace irs

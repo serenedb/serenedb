@@ -68,7 +68,7 @@ public:
 
 class AESStateMBEDTLS : public duckdb::EncryptionState {
 	public:
-		DUCKDB_API explicit AESStateMBEDTLS(duckdb::unique_ptr<duckdb::EncryptionStateMetadata> metadata);
+		DUCKDB_API explicit AESStateMBEDTLS(std::unique_ptr<duckdb::EncryptionStateMetadata> metadata);
 		DUCKDB_API ~AESStateMBEDTLS() override;
 
 	public:
@@ -101,15 +101,15 @@ class AESStateMBEDTLS : public duckdb::EncryptionState {
 
 	private:
 		duckdb::EncryptionTypes::Mode mode;
-		duckdb::unique_ptr<mbedtls_cipher_context_t> context;
+		std::unique_ptr<mbedtls_cipher_context_t> context;
 		bool force_mbedtls = false;
 	};
 
 	class AESStateMBEDTLSFactory : public duckdb::EncryptionUtil {
 
 	public:
-		duckdb::shared_ptr<duckdb::EncryptionState> CreateEncryptionState(duckdb::unique_ptr<duckdb::EncryptionStateMetadata> metadata_p) const override {
-			auto mbedtls_state = duckdb::make_shared_ptr<MbedTlsWrapper::AESStateMBEDTLS>(std::move(metadata_p));
+		std::shared_ptr<duckdb::EncryptionState> CreateEncryptionState(std::unique_ptr<duckdb::EncryptionStateMetadata> metadata_p) const override {
+			auto mbedtls_state = std::make_shared<MbedTlsWrapper::AESStateMBEDTLS>(std::move(metadata_p));
 
 			if (force_mbedtls_factory) {
 				mbedtls_state->ForceMbedTLSUnsafe();
@@ -120,7 +120,7 @@ class AESStateMBEDTLS : public duckdb::EncryptionState {
 
 		DUCKDB_API void Hash(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t input,
 		                     duckdb::idx_t input_len, duckdb::data_ptr_t output) const override;
-		DUCKDB_API duckdb::unique_ptr<duckdb::CryptoHashState>
+		DUCKDB_API std::unique_ptr<duckdb::CryptoHashState>
 		CreateHashState(duckdb::CryptoHashFunction function) const override;
 		DUCKDB_API void Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key, duckdb::idx_t key_len,
 		                     duckdb::const_data_ptr_t input, duckdb::idx_t input_len,

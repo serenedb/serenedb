@@ -230,8 +230,8 @@ void Linenoise::RefreshSearch() {
 	plen = clone.plen;
 }
 
-string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
-                                         vector<highlightToken> &tokens, RenderTruncation truncation) const {
+std::string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
+                                         std::vector<highlightToken> &tokens, RenderTruncation truncation) const {
 	std::string result;
 	int rows = 1;
 	int cols = plen;
@@ -239,7 +239,7 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 	size_t prev_pos = 0;
 	size_t extra_bytes = 0;    // extra bytes introduced
 	size_t token_position = 0; // token position
-	vector<highlightToken> new_tokens;
+	std::vector<highlightToken> new_tokens;
 	new_tokens.reserve(tokens.size());
 	bool truncate_top = truncation == RenderTruncation::TRUNCATE_TOP || truncation == RenderTruncation::TRUNCATE_BOTH;
 	bool truncate_bottom =
@@ -268,7 +268,7 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 			size_t continuationRender = ComputeRenderWidth(prompt, continuationLen);
 			// pad with spaces prior to prompt
 			const int padding = plen - int(continuationRender);
-			absl::StrAppend(&result, string(padding > 0 ? static_cast<size_t>(padding) : 0, ' '), prompt);
+			absl::StrAppend(&result, std::string(padding > 0 ? static_cast<size_t>(padding) : 0, ' '), prompt);
 			size_t continuationBytes = plen - continuationRender + continuationLen;
 			if (token_position < tokens.size()) {
 				for (; token_position < tokens.size(); token_position++) {
@@ -305,8 +305,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 }
 
 // insert a token of length 1 of the specified type
-static void InsertToken(tokenType insert_type, idx_t insert_pos, vector<highlightToken> &tokens) {
-	vector<highlightToken> new_tokens;
+static void InsertToken(tokenType insert_type, idx_t insert_pos, std::vector<highlightToken> &tokens) {
+	std::vector<highlightToken> new_tokens;
 	new_tokens.reserve(tokens.size() + 1);
 	idx_t i;
 	bool found = false;
@@ -364,7 +364,7 @@ static void InsertToken(tokenType insert_type, idx_t insert_pos, vector<highligh
 
 enum class ScanState { STANDARD, IN_SINGLE_QUOTE, IN_DOUBLE_QUOTE, IN_COMMENT, DOLLAR_QUOTED_STRING };
 
-static void OpenBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets, idx_t pos, idx_t i) {
+static void OpenBracket(std::vector<idx_t> &brackets, std::vector<idx_t> &cursor_brackets, idx_t pos, idx_t i) {
 	// check if the cursor is at this position
 	if (pos == i) {
 		// cursor is exactly on this position - always highlight this bracket
@@ -381,8 +381,8 @@ static void OpenBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets,
 	brackets.push_back(i);
 }
 
-static void CloseBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets, idx_t pos, idx_t i,
-                         vector<idx_t> &errors) {
+static void CloseBracket(std::vector<idx_t> &brackets, std::vector<idx_t> &cursor_brackets, idx_t pos, idx_t i,
+                         std::vector<idx_t> &errors) {
 	if (pos == i) {
 		// cursor is on this closing bracket
 		// clear any selected brackets - we always select this one
@@ -407,7 +407,7 @@ static void CloseBracket(vector<idx_t> &brackets, vector<idx_t> &cursor_brackets
 	}
 }
 
-static void HandleBracketErrors(const vector<idx_t> &brackets, vector<idx_t> &errors) {
+static void HandleBracketErrors(const std::vector<idx_t> &brackets, std::vector<idx_t> &errors) {
 	if (brackets.empty()) {
 		return;
 	}
@@ -417,7 +417,7 @@ static void HandleBracketErrors(const vector<idx_t> &brackets, vector<idx_t> &er
 	}
 }
 
-void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vector<highlightToken> &tokens) const {
+void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, std::vector<highlightToken> &tokens) const {
 	static constexpr const idx_t MAX_ERROR_LENGTH = 2000;
 	if (!enableErrorRendering) {
 		return;
@@ -430,14 +430,14 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 	// * single quotes without matching closing single quote
 	// * double quote without matching double quote
 	ScanState state = ScanState::STANDARD;
-	vector<idx_t> brackets;        // ()
-	vector<idx_t> square_brackets; // []
-	vector<idx_t> curly_brackets;  // {}
-	vector<idx_t> errors;
-	vector<idx_t> cursor_brackets;
-	vector<idx_t> comment_start;
-	vector<idx_t> comment_end;
-	string dollar_quote_marker;
+	std::vector<idx_t> brackets;        // ()
+	std::vector<idx_t> square_brackets; // []
+	std::vector<idx_t> curly_brackets;  // {}
+	std::vector<idx_t> errors;
+	std::vector<idx_t> cursor_brackets;
+	std::vector<idx_t> comment_start;
+	std::vector<idx_t> comment_end;
+	std::string dollar_quote_marker;
 	idx_t quote_pos = 0;
 	for (idx_t i = 0; i < len; i++) {
 		auto c = buf[i];
@@ -643,7 +643,7 @@ void Linenoise::AddErrorHighlighting(idx_t render_start, idx_t render_end, vecto
 	}
 	// insert comments
 	if (!comment_start.empty()) {
-		vector<highlightToken> new_tokens;
+		std::vector<highlightToken> new_tokens;
 		new_tokens.reserve(tokens.size());
 		idx_t token_idx = 0;
 		for (idx_t c = 0; c < comment_start.size(); c++) {
@@ -701,8 +701,8 @@ static bool IsCompletionCharacter(char c) {
 	return false;
 }
 
-bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, string &result_buffer,
-                                    vector<highlightToken> &tokens) const {
+bool Linenoise::AddCompletionMarker(const char *buf, idx_t len, std::string &result_buffer,
+                                    std::vector<highlightToken> &tokens) const {
 	if (!enableCompletionRendering) {
 		return false;
 	}
@@ -845,7 +845,7 @@ void Linenoise::RefreshMultiLine() {
 		maxrows = rows;
 	}
 
-	vector<highlightToken> tokens;
+	std::vector<highlightToken> tokens;
 	if (Highlighting::IsEnabled()) {
 		bool is_dot_command = buf[0] == '.' || buf[0] == '\\';
 		tokens = Highlighting::Tokenize(render_buf, render_len, is_dot_command);
@@ -963,7 +963,7 @@ void Linenoise::RefreshMultiLine() {
 		// now based on the max width determine the column count
 		// we need at least one space between each entry
 		max_length++;
-		string completion_text;
+		std::string completion_text;
 		idx_t column_count = ws.ws_col / max_length;
 		completion_columns = oversized ? 1 : column_count;
 		idx_t first = 0;

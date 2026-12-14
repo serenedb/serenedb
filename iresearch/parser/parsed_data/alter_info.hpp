@@ -76,7 +76,7 @@ public:
 	//! Determine whether to skip Bind
 	AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER;
 	//! New dependencies for the altered entry (set during binding)
-	unique_ptr<LogicalDependencyList> new_dependencies;
+	std::unique_ptr<LogicalDependencyList> new_dependencies;
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -97,11 +97,11 @@ public:
 
 public:
 	virtual CatalogType GetCatalogType() const = 0;
-	virtual unique_ptr<AlterInfo> Copy() const = 0;
-	virtual string ToString() const = 0;
+	virtual std::unique_ptr<AlterInfo> Copy() const = 0;
+	virtual std::string ToString() const = 0;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 
 	virtual Identifier GetColumnName() const {
 		return Identifier();
@@ -123,7 +123,7 @@ protected:
 	QualifiedName qualified_name;
 };
 
-string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
+std::string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
                            const Identifier &new_name);
 
 template <class DERIVED, class BASE, auto RENAME_TYPE>
@@ -138,10 +138,10 @@ public:
 	optional_ptr<const Identifier> GetNewName() const override {
 		return &new_name;
 	}
-	unique_ptr<AlterInfo> Copy() const override {
-		return make_uniq_base<AlterInfo, DERIVED>(this->GetAlterEntryData(), new_name);
+	std::unique_ptr<AlterInfo> Copy() const override {
+		return std::make_unique<DERIVED>(this->GetAlterEntryData(), new_name);
 	}
-	string ToString() const override {
+	std::string ToString() const override {
 		return RenameEntryToString(this->GetCatalogType(),
 		                           this->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 		                           this->if_not_found, new_name);

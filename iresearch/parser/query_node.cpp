@@ -8,7 +8,6 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/parser/query_node/cte_node.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/stack_depth.hpp"
 namespace duckdb {
@@ -16,7 +15,7 @@ namespace duckdb {
 CommonTableExpressionMap::CommonTableExpressionMap() {
 }
 
-string CommonTableExpressionMap::ToString() const {
+std::string CommonTableExpressionMap::ToString() const {
 	if (map.empty()) {
 		return {};
 	}
@@ -45,8 +44,8 @@ string CommonTableExpressionMap::ToString() const {
 	return absl::StrCat(has_recursive ? "WITH RECURSIVE " : "WITH ", result, " ");
 }
 
-string QueryNode::SelectListToString(const vector<unique_ptr<ParsedExpression>> &select_list) {
-	return absl::StrJoin(select_list, ", ", [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
+std::string QueryNode::SelectListToString(const std::vector<std::unique_ptr<ParsedExpression>> &select_list) {
+	return absl::StrJoin(select_list, ", ", [](std::string *out, const std::unique_ptr<ParsedExpression> &expression) {
 		out->append(expression->ToString());
 		if (expression->HasAlias()) {
 			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(expression->GetAlias()));
@@ -54,8 +53,8 @@ string QueryNode::SelectListToString(const vector<unique_ptr<ParsedExpression>> 
 	});
 }
 
-string QueryNode::ResultModifiersToString() const {
-	string result;
+std::string QueryNode::ResultModifiersToString() const {
+	std::string result;
 	for (idx_t modifier_idx = 0; modifier_idx < modifiers.size(); modifier_idx++) {
 		auto &modifier = *modifiers[modifier_idx];
 		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {

@@ -26,8 +26,8 @@ bool LimitModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-unique_ptr<ResultModifier> LimitModifier::Copy() const {
-	auto copy = make_uniq<LimitModifier>();
+std::unique_ptr<ResultModifier> LimitModifier::Copy() const {
+	auto copy = std::make_unique<LimitModifier>();
 	copy->limit_type = limit_type;
 	if (limit) {
 		copy->limit = limit->Copy();
@@ -36,21 +36,6 @@ unique_ptr<ResultModifier> LimitModifier::Copy() const {
 		copy->offset = offset->Copy();
 	}
 	return std::move(copy);
-}
-
-bool LimitModifier::UseLegacySerialization() const {
-	return limit_type == LimitValueType::PERCENTAGE;
-}
-
-void LimitModifier::LegacySerialize(Serializer &serializer) const {
-	LegacyLimitPercentModifier legacy_serialization;
-	if (limit) {
-		legacy_serialization.limit = limit->Copy();
-	}
-	if (offset) {
-		legacy_serialization.offset = offset->Copy();
-	}
-	legacy_serialization.Serialize(serializer);
 }
 
 bool DistinctModifier::Equals(const ResultModifier &other_p) const {
@@ -64,8 +49,8 @@ bool DistinctModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-unique_ptr<ResultModifier> DistinctModifier::Copy() const {
-	auto copy = make_uniq<DistinctModifier>();
+std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
+	auto copy = std::make_unique<DistinctModifier>();
 	for (auto &expr : distinct_on_targets) {
 		copy->distinct_on_targets.push_back(expr->Copy());
 	}
@@ -91,7 +76,7 @@ bool OrderModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-bool OrderModifier::Equals(const unique_ptr<OrderModifier> &left, const unique_ptr<OrderModifier> &right) {
+bool OrderModifier::Equals(const std::unique_ptr<OrderModifier> &left, const std::unique_ptr<OrderModifier> &right) {
 	if (left.get() == right.get()) {
 		return true;
 	}
@@ -101,15 +86,15 @@ bool OrderModifier::Equals(const unique_ptr<OrderModifier> &left, const unique_p
 	return left->Equals(*right);
 }
 
-unique_ptr<ResultModifier> OrderModifier::Copy() const {
-	auto copy = make_uniq<OrderModifier>();
+std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
+	auto copy = std::make_unique<OrderModifier>();
 	for (auto &order : orders) {
 		copy->orders.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	return std::move(copy);
 }
 
-string OrderByNode::ToString() const {
+std::string OrderByNode::ToString() const {
 	const auto direction = [&]() -> std::string_view {
 		switch (type) {
 		case OrderType::ASCENDING:
@@ -131,24 +116,6 @@ string OrderByNode::ToString() const {
 		}
 	}();
 	return absl::StrCat(expression->ToString(), direction, nulls);
-}
-
-bool LegacyLimitPercentModifier::Equals(const ResultModifier &other) const {
-	throw InternalException("Legacy Limit Percent modifier should not be used anymore");
-}
-
-unique_ptr<ResultModifier> LegacyLimitPercentModifier::Copy() const {
-	throw InternalException("Legacy Limit Percent modifier should not be used anymore");
-}
-
-unique_ptr<ResultModifier>
-LegacyLimitPercentModifier::DeserializeLegacyLimitPercentModifier(unique_ptr<ParsedExpression> limit_p,
-                                                                  unique_ptr<ParsedExpression> offset_p) {
-	auto result = make_uniq<LimitModifier>();
-	result->limit = std::move(limit_p);
-	result->offset = std::move(offset_p);
-	result->limit_type = LimitValueType::PERCENTAGE;
-	return std::move(result);
 }
 
 } // namespace duckdb

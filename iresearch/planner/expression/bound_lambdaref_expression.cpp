@@ -18,8 +18,8 @@ BoundLambdaRefExpression::BoundLambdaRefExpression(LogicalType type, ColumnBindi
     : BoundLambdaRefExpression(Identifier(), std::move(type), binding, lambda_idx, depth) {
 }
 
-unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
-	return make_uniq<BoundLambdaRefExpression>(alias, return_type, binding, lambda_idx, depth);
+std::unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
+	return std::make_unique<BoundLambdaRefExpression>(alias, return_type, binding, lambda_idx, depth);
 }
 
 hash_t BoundLambdaRefExpression::NodeHash() const {
@@ -38,7 +38,7 @@ bool BoundLambdaRefExpression::Equals(const BaseExpression &other_p) const {
 	return other.binding == binding && other.lambda_idx == lambda_idx && other.depth == depth;
 }
 
-string BoundLambdaRefExpression::ToString() const {
+std::string BoundLambdaRefExpression::ToString() const {
 	if (!alias.empty()) {
 		return alias.GetIdentifierName();
 	}

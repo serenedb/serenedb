@@ -12,8 +12,8 @@ namespace duckdb {
 CreateDatabaseInfo::CreateDatabaseInfo() : CreateInfo(CatalogType::DATABASE_ENTRY, Identifier::InvalidSchema()) {
 }
 
-unique_ptr<CreateInfo> CreateDatabaseInfo::Copy() const {
-	auto result = make_uniq<CreateDatabaseInfo>();
+std::unique_ptr<CreateInfo> CreateDatabaseInfo::Copy() const {
+	auto result = std::make_unique<CreateDatabaseInfo>();
 	CopyProperties(*result);
 	result->options = options;
 	result->settings = settings;
@@ -23,8 +23,8 @@ unique_ptr<CreateInfo> CreateDatabaseInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateDatabaseInfo::ToString() const {
-	vector<string> options_sql;
+std::string CreateDatabaseInfo::ToString() const {
+	std::vector<std::string> options_sql;
 	options_sql.reserve(options.size());
 	for (auto &option : options) {
 		options_sql.push_back(absl::StrCat(absl::AsciiStrToUpper(option.first), " = ", option.second.ToSQLString()));
@@ -34,9 +34,9 @@ string CreateDatabaseInfo::ToString() const {
 	const bool has_options = !options.empty();
 	auto result = GetCreatePrefix("DATABASE");
 	absl::StrAppend(&result, SQLIdentifier::ToString(GetQualifiedName().Name()), owner.empty() ? "" : " OWNER ",
-	                owner.empty() ? string() : SQLIdentifier::ToString(owner),
+	                owner.empty() ? std::string() : SQLIdentifier::ToString(owner),
 	                allow_connections ? "" : " ALLOW_CONNECTIONS FALSE", has_limit ? " CONNECTION LIMIT " : "",
-	                has_limit ? absl::StrCat(connection_limit) : string(), has_options ? " WITH (" : "",
+	                has_limit ? absl::StrCat(connection_limit) : std::string(), has_options ? " WITH (" : "",
 	                absl::StrJoin(options_sql, ", "), has_options ? ")" : "", ";");
 	return result;
 }

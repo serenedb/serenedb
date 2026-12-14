@@ -47,7 +47,7 @@ irs::byte_type ExpectedByte(uint64_t offset) {
   return static_cast<irs::byte_type>(offset * 31 + offset / kBlock * 7);
 }
 
-void AppendBlocks(const duckdb::shared_ptr<duckdb::InputFile>& file,
+void AppendBlocks(const std::shared_ptr<duckdb::InputFile>& file,
                   uint64_t blocks, bool expected = true) {
   std::vector<irs::byte_type> bytes(blocks * kBlock);
   if (expected) {

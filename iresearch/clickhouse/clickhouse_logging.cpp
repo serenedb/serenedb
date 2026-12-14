@@ -6,7 +6,7 @@ namespace duckdb {
 
 constexpr LogLevel ClickHouseQueryLogType::LEVEL;
 
-string ClickHouseQueryLogType::ConstructLogMessage(const string &query, int64_t duration) {
+std::string ClickHouseQueryLogType::ConstructLogMessage(const std::string &query, int64_t duration) {
 	child_list_t<Value> child_list = {
 	    {"query", query},
 	    {"duration_ms", duration},

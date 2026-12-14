@@ -12,6 +12,8 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
+#include <simdjson.h>
+
 #include <bit>
 #include <cstring>
 
@@ -36,9 +38,12 @@ inline idx_t JsonEscapeExtra(char byte) {
 	}
 }
 
-struct JsonBlock : CsvEscapedBlock {
-	uint64_t quotes = 0;
-	uint64_t strings = 0;
+struct JsonBlock {
+	idx_t offset;
+	CsvVector vector;
+	uint64_t valid;
+	uint64_t quotes;
+	uint64_t strings;
 
 	template <class... BYTES>
 	uint64_t Marks(BYTES... bytes) const {
@@ -54,13 +59,21 @@ struct JsonBlock : CsvEscapedBlock {
 
 template <class VISIT>
 void ScanJsonBlocks(const char *data, idx_t size, uint64_t &escape_carry, uint64_t &in_string, VISIT &&visit) {
-	CsvScanEscapedBlocks(data, size, '\\', escape_carry, [&](const CsvEscapedBlock &escaped_block) {
-		JsonBlock block {escaped_block};
-		block.quotes = block.Marks('"') & ~block.escaped;
-		block.strings = CsvPrefixXor(block.quotes) ^ in_string;
-		in_string = CsvSpread(block.strings >> 63);
-		return visit(static_cast<const JsonBlock &>(block));
-	});
+	simdjson::builtin::json_string_scanner scanner {{escape_carry}, in_string};
+	for (idx_t offset = 0; offset < size; offset += CSV_BLOCK_BYTES) {
+		const idx_t available = MinValue<idx_t>(size - offset, CSV_BLOCK_BYTES);
+		const uint64_t valid = BlockMask(available);
+		const CsvVector vector = LoadBlock(data + offset, available);
+		const auto strings = scanner.next(vector.Equal('\\') & valid, vector.Equal('"') & valid);
+		if (available < CSV_BLOCK_BYTES) {
+			scanner.escape_scanner.next_is_escaped = (strings.escaped() >> available) & 1;
+		}
+		if (!visit(JsonBlock {offset, vector, valid, strings.quote(), strings.in_string()})) {
+			break;
+		}
+	}
+	escape_carry = scanner.escape_scanner.next_is_escaped;
+	in_string = scanner.prev_in_string;
 }
 
 inline idx_t JsonContainerEnd(const char *data, idx_t size) {

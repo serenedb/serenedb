@@ -24,9 +24,9 @@ static string_t ASCIICaseConvert(StringHeap &heap, const char *input_data, idx_t
 	auto result_str = heap.EmptyString(output_length);
 	auto result_data = result_str.GetDataWriteable();
 	if constexpr (IS_UPPER) {
-		absl::ascii_internal::AsciiStrToUpper(result_data, input_data, input_length);
+		absl::ascii_internal::AsciiStrToUpper(result_data, {input_data, input_length});
 	} else {
-		absl::ascii_internal::AsciiStrToLower(result_data, input_data, input_length);
+		absl::ascii_internal::AsciiStrToLower(result_data, {input_data, input_length});
 	}
 	result_str.Finalize();
 	return result_str;

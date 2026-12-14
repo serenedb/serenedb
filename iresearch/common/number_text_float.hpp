@@ -2,10 +2,7 @@
 
 #include "iresearch/common/number_text.hpp"
 
-#ifndef FMT_ZMIJ_ONLY
-#define FMT_ZMIJ_ONLY
-#endif
-#include "fmt/format-inl.h"
+#include "zmij-inl.h"
 
 #include <bit>
 #include <cstdint>
@@ -89,7 +86,7 @@ struct Layout<NumberText::Json, T> {
 };
 
 struct Digits {
-#if FMT_ZMIJ_USE_SSE4_1
+#if ZMIJ_USE_SSE4_1
 	__m128i text;
 #else
 	char text[16];
@@ -101,11 +98,11 @@ struct Digits {
 
 template <class ARCH, class T>
 [[gnu::always_inline]] inline Digits ShortestDigits(T value) {
-	const auto decimal = fmt::detail::to_decimal_digits(value);
+	const auto decimal = zmij::detail::to_decimal_digits(value);
 	int counted;
 	const NumberText::Text16 text = ARCH::SixteenDigits(decimal.hi, decimal.lo, counted);
 	Digits digits;
-#if FMT_ZMIJ_USE_SSE4_1
+#if ZMIJ_USE_SSE4_1
 	digits.text = __m128i(text);
 #else
 	memcpy(digits.text, &text, 16);
@@ -119,7 +116,7 @@ template <class ARCH, class T>
 }
 
 [[gnu::always_inline]] inline void Store17(char *out, const Digits &digits) {
-#if FMT_ZMIJ_USE_SSE4_1
+#if ZMIJ_USE_SSE4_1
 	_mm_storeu_si128(reinterpret_cast<__m128i *>(out), digits.text);
 #else
 	memcpy(out, digits.text, 16);
@@ -128,7 +125,7 @@ template <class ARCH, class T>
 }
 
 [[gnu::always_inline]] inline void WriteWithPoint(char *out, const Digits &digits, int point) {
-#if FMT_ZMIJ_USE_SSE4_1
+#if ZMIJ_USE_SSE4_1
 	const __m128i shuffle = _mm_load_si128(reinterpret_cast<const __m128i *>(TABLES.point_shuffle[point]));
 	_mm_storeu_si128(reinterpret_cast<__m128i *>(out), _mm_shuffle_epi8(digits.text, shuffle));
 	out[16] = static_cast<char>(_mm_extract_epi8(digits.text, 15));
@@ -252,12 +249,12 @@ template <class FORM, class ARCH, class T>
 		return WriteFloat<FORM, ARCH, double>(static_cast<double>(value), out);
 	}
 	using TRAITS = Traits<T>;
-	using FMT_TRAITS = fmt::zmij::detail::float_traits<T>;
+	using ZMIJ_TRAITS = zmij::detail::float_traits<T>;
 	using LAYOUT = Layout<FORM, T>;
 	const auto bits = std::bit_cast<typename TRAITS::Bits>(value);
 	const bool negative = (bits >> (sizeof(bits) * 8 - 1)) != 0;
 	const auto magnitude = static_cast<typename TRAITS::Bits>(bits << 1);
-	const auto raw_exponent = static_cast<int>(FMT_TRAITS::get_exp(bits));
+	const auto raw_exponent = static_cast<int>(ZMIJ_TRAITS::get_exp(bits));
 	if (raw_exponent == TRAITS::EXP_MASK || magnitude == 0) [[unlikely]] {
 		const bool nan = raw_exponent == TRAITS::EXP_MASK && (bits << (sizeof(bits) * 8 - TRAITS::SIG_BITS)) != 0;
 		return WriteSpecial<FORM>(negative, nan, magnitude == 0, out);
@@ -282,7 +279,7 @@ template <class FORM, class ARCH, class T>
 			return WriteWhole<FORM, ARCH>(integer, negative, out);
 		}
 	}
-	if (FMT_TRAITS::get_exp(FMT_TRAITS::to_bits(value)) == 0) [[unlikely]] {
+	if (ZMIJ_TRAITS::get_exp(ZMIJ_TRAITS::to_bits(value)) == 0) [[unlikely]] {
 		return WriteSubnormal<FORM, ARCH>(value, negative, out);
 	}
 	return WriteShortest<FORM, ARCH>(value, negative, out);

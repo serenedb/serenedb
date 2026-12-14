@@ -55,7 +55,7 @@ public:
 		const auto magnitude = static_cast<uint64_t>(value);
 		const auto digits = NumberText::Digits(magnitude);
 		ptr -= digits;
-		NumberText::Portable::WriteUnsignedExact(magnitude, digits, ptr);
+		NumberText::Default::WriteUnsignedExact(magnitude, digits, ptr);
 		return ptr;
 	}
 

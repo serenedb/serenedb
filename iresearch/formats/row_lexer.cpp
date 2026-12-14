@@ -4,8 +4,10 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/csv_simd.hpp"
 #include "iresearch/formats/row_run.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 
 #include <absl/algorithm/container.h>
+#include <simdjson.h>
 
 #include <algorithm>
 #include <atomic>
@@ -17,7 +19,7 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t FIELD_SLACK = 8;
+constexpr idx_t FIELD_SLACK = 16;
 constexpr idx_t ROW_BASE_LIMIT = idx_t(1) << 20;
 constexpr idx_t PREFETCH_BYTES = 1024;
 static_assert(ROW_RUN_BLOCK == CSV_BLOCK_BYTES);
@@ -45,7 +47,7 @@ struct QuotedBlockMasks {
                                                            uint64_t in_quotes, uint64_t after_delimiter,
                                                            uint64_t after_term) {
 	QuotedBlockMasks masks;
-	masks.in = (raw_quote ? CsvPrefixXor(raw_quote) : 0) ^ CsvSpread(in_quotes);
+	masks.in = (raw_quote ? simdjson::builtin::prefix_xor(raw_quote) : 0) ^ CsvSpread(in_quotes);
 	masks.terms = line_feed & ~masks.in;
 	masks.delims = delimiter & ~masks.in;
 	masks.from_delims = (masks.delims << 1) | after_delimiter;
@@ -62,10 +64,22 @@ struct QuotedBlockMasks {
 }
 
 struct GenericRunSimd {
+	template <int FIRST>
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits) {
+		return simdjson::builtin::write_bit_indexes<FIRST>(out, base, bits);
+	}
+
+	[[gnu::always_inline]] static uint32_t *WriteFieldEnds(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                       uint64_t quotes, uint64_t &pending) {
+		const uint64_t flagged = quotes | pending ? FlagFields(quotes, bits, pending) : 0;
+		return flagged ? simdjson::builtin::write_bit_indexes<8>(out, base, bits, flagged)
+		               : simdjson::builtin::write_bit_indexes<8>(out, base, bits);
+	}
+
 	using Vector = CsvVector;
 
 	static uint64_t PrefixXor(uint64_t bits) {
-		return CsvPrefixXor(bits);
+		return simdjson::builtin::prefix_xor(bits);
 	}
 
 	template <bool STRICT_ROWS>
@@ -89,10 +103,11 @@ struct GenericRunSimd {
 				count += mask != 0;
 			}
 		}
+		template <bool FIELD_START>
 		idx_t Fix(uint64_t *terms, uint64_t *delims, uint64_t *quotes, idx_t blocks, uint64_t in_quotes,
 		          uint64_t after_closer, uint64_t after_term, uint64_t after_delimiter, uint64_t &carries) const {
 			uint64_t carry = in_quotes;
-			uint64_t closer = after_closer;
+			uint64_t closer = FIELD_START ? after_closer : 0;
 			carries = 0;
 			idx_t next = 0;
 			for (idx_t k = 0; k <= count; k++) {
@@ -118,14 +133,14 @@ struct GenericRunSimd {
 				const auto masks = QuotedMasks(quotes[block], line_feed, delimiter, carry,
 				                               block ? delims[block - 1] >> (CSV_BLOCK_BYTES - 1) : after_delimiter,
 				                               block ? terms[block - 1] >> (CSV_BLOCK_BYTES - 1) : after_term);
-				if (MisplacedQuotes(masks, line_feed | delimiter, closer)) {
+				if (FIELD_START && MisplacedQuotes(masks, line_feed | delimiter, closer)) {
 					return block;
 				}
 				terms[block] = masks.terms;
 				delims[block] = masks.delims;
 				carries |= carry << block;
 				carry = masks.in >> (CSV_BLOCK_BYTES - 1);
-				closer = masks.closers >> (CSV_BLOCK_BYTES - 1);
+				closer = FIELD_START ? masks.closers >> (CSV_BLOCK_BYTES - 1) : 0;
 				next = block + 1;
 			}
 			return blocks;
@@ -139,26 +154,33 @@ struct GenericRunSimd {
 
 std::atomic<bool> portable_runs {false};
 
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE = false>
+template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE = false, bool BACKSLASH = false>
 void RunBlocks(const RowRunArgs &args, RowRunState &state) {
 #ifdef DUCKDB_ROW_RUN_AVX512
 	if (!portable_runs.load(std::memory_order_relaxed) && RowRunAvx512Supported()) {
-		RowRunAvx512<EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+		RowRunAvx512<EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 		return;
 	}
 #endif
-	RowRunBlocks<GenericRunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+	RowRunBlocks<GenericRunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 }
 
 template <bool EXTRACT, bool STRICT_ROWS>
-void RunBlocks(bool quotes, bool escape, const RowRunArgs &args, RowRunState &state) {
-	if (quotes) {
+void RunBlocks(bool quotes, bool escape, bool backslash, const RowRunArgs &args, RowRunState &state) {
+	if (!STRICT_ROWS && quotes && escape) {
+		RunBlocks<EXTRACT, false, true, true>(args, state);
+	} else if (quotes) {
 		RunBlocks<EXTRACT, STRICT_ROWS, true, false>(args, state);
-	} else if (!STRICT_ROWS && escape) {
-		RunBlocks<EXTRACT, false, false, true>(args, state);
+	} else if (backslash) {
+		RunBlocks<EXTRACT, STRICT_ROWS, false, false, false, true>(args, state);
 	} else {
 		RunBlocks<EXTRACT, STRICT_ROWS, false, false>(args, state);
 	}
+}
+
+[[gnu::noinline]] void FlagQuotedEnds(uint64_t quotes, uint64_t boundaries, uint64_t &pending, uint32_t *ends) {
+	static_assert(ROW_FIELD_FLAG == uint32_t(1) << 31);
+	simdjson::builtin::mark_bit_indexes(ends, boundaries, FlagFields(quotes, boundaries, pending));
 }
 
 bool EmitShape(void *shapes, const RowCount &row) {
@@ -171,15 +193,7 @@ bool EmitShape(void *shapes, const RowCount &row) {
 
 #ifdef DUCKDB_ROW_RUN_AVX512
 bool RowRunAvx512Supported() {
-	static const bool supported = [] {
-		__builtin_cpu_init();
-		return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-		       __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl") &&
-		       __builtin_cpu_supports("avx512vbmi2") && __builtin_cpu_supports("avx512vpopcntdq") &&
-		       __builtin_cpu_supports("vpclmulqdq") && __builtin_cpu_supports("pclmul") &&
-		       __builtin_cpu_supports("bmi2");
-	}();
-	return supported;
+	return irs::HasAvx512Vbmi2() && irs::HasAvx512Vpopcntdq() && irs::HasAvx512Vpclmulqdq();
 }
 #endif
 
@@ -489,6 +503,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 	uint64_t start_space = cursor.start_space;
 	uint64_t non_ascii = cursor.non_ascii;
 	uint64_t pending_flag = cursor.pending_flag;
+	uint64_t escape_carry = 0;
 	idx_t phase = cursor.phase;
 	idx_t rows = cursor.rows;
 	idx_t lines = cursor.lines;
@@ -563,6 +578,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			run.after_closer = after_closer;
 			run.after_opener = after_opener;
 			run.pending_flag = pending_flag;
+			run.escape_carry = escape_carry;
 			run.start_space = start_space;
 			run.non_ascii = non_ascii;
 			run.rows_out = rows_out;
@@ -582,11 +598,11 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 					RunBlocks<false, false, false, false, true>(args, run);
 				}
 			} else {
-				const bool quotes_inline = d.quote && (d.duckdb || !distinct_escape);
+				const bool quotes = d.quote != '\0';
 				if (check_arity && track_fields && args.merge_lines && !distinct_escape) {
-					RunBlocks<EXTRACT, true>(quotes_inline, distinct_escape, args, run);
+					RunBlocks<EXTRACT, true>(quotes, distinct_escape, d.backslash, args, run);
 				} else {
-					RunBlocks<EXTRACT, false>(quotes_inline, distinct_escape, args, run);
+					RunBlocks<EXTRACT, false>(quotes, distinct_escape, d.backslash, args, run);
 				}
 			}
 			pos = run.pos;
@@ -602,6 +618,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			after_closer = run.after_closer;
 			after_opener = run.after_opener;
 			pending_flag = run.pending_flag;
+			escape_carry = run.escape_carry;
 			start_space = run.start_space;
 			non_ascii = run.non_ascii;
 			rows_out = run.rows_out;
@@ -749,11 +766,11 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		}
 		if (EXTRACT) {
 			const uint32_t offset = static_cast<uint32_t>(pos - anchor);
-			rows_out = WritePositions<4>(row_starts, offset, rows_out);
-			uint32_t *block_ends = ends_out;
-			ends_out = WritePositions<8>(boundaries, offset, ends_out);
+			rows_out = simdjson::builtin::write_bit_indexes<4>(rows_out, offset, row_starts);
+			uint32_t *const block_ends = ends_out;
+			ends_out = simdjson::builtin::write_bit_indexes<8>(ends_out, offset, boundaries);
 			if (raw_quote | pending_flag) {
-				FlagFields(raw_quote, boundaries, pending_flag, block_ends);
+				FlagQuotedEnds(raw_quote, boundaries, pending_flag, block_ends);
 			}
 			open_rows += std::popcount(row_starts);
 			open_rows -= std::popcount(row_ends);
@@ -785,6 +802,7 @@ bool RowLexer::LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 	cursor.start_space = start_space;
 	cursor.non_ascii = non_ascii;
 	cursor.pending_flag = pending_flag;
+	cursor.escape_carry = escape_carry;
 	cursor.phase = phase;
 	cursor.rows = rows;
 	cursor.lines = lines;
@@ -987,16 +1005,19 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		while (true) {
 			escape_carry = c.escape_carry;
 			const uint64_t active_escapes = escape_bits & ~drop_e;
-			escaped = escapes ? CsvFindEscaped(active_escapes, escape_carry) : 0;
-			if (escapes && size < CSV_BLOCK_BYTES) {
-				escape_carry = ((active_escapes & ~escaped) >> (size - 1)) & 1;
+			escaped = 0;
+			if (escapes) {
+				simdjson::builtin::json_escape_scanner scanner {escape_carry};
+				escaped = scanner.next(active_escapes).escaped;
+				escape_carry = size < CSV_BLOCK_BYTES ? ((active_escapes & ~escaped) >> (size - 1)) & 1
+				                                      : scanner.next_is_escaped;
 			}
 			if (d.carry_on && d.unquoted_escape) {
 				escaped |= (((escaped & carriage_return) << 1) | c.escaped_cr) & line_feed;
 			}
 			quote = raw_quote & ~drop_q & ~escaped;
 			const uint64_t toggles = quote ^ opens;
-			in = ((toggles ? CsvPrefixXor(toggles) : 0) ^ CsvSpread(c.in_quotes)) & valid;
+			in = ((toggles ? simdjson::builtin::prefix_xor(toggles) : 0) ^ CsvSpread(c.in_quotes)) & valid;
 			region = 0;
 			comment_starts = 0;
 			if (comment_bits | c.in_comment) {
@@ -1479,25 +1500,27 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 		}
 		if (EXTRACT) {
 			const uint32_t offset = static_cast<uint32_t>(c.pos - c.anchor);
-			rows_out = WritePositions<0>(row_starts, offset, rows_out);
+			rows_out = simdjson::builtin::write_bit_indexes<0>(rows_out, offset, row_starts);
 			c.open_rows += std::popcount(row_starts);
 			uint32_t *block_ends = ends_out;
+			const uint64_t specials = raw_quote | escape_bits;
+			const uint64_t flagged =
+			    specials | c.pending_flag ? FlagFields(specials, boundaries, c.pending_flag) : 0;
+			uint64_t bits = boundaries;
+			uint64_t flags = flagged;
 			if (d.strip_carriage) {
 				const uint64_t plain_carriage = carriage_return & ~hidden & valid;
 				const uint64_t stripped = row_ends & ((plain_carriage << 1) | c.after_plain_cr);
 				c.after_plain_cr = (plain_carriage >> (size - 1)) & 1;
 				if (stripped & 1) {
-					*ends_out++ = offset - 1;
+					*ends_out++ = (offset - 1) | static_cast<uint32_t>(flagged << 31);
 				}
-				ends_out =
-				    WritePositions<0>((boundaries & ~stripped) | ((stripped & ~uint64_t(1)) >> 1), offset, ends_out);
-			} else {
-				ends_out = WritePositions<0>(boundaries, offset, ends_out);
+				const uint64_t moved = stripped & ~uint64_t(1);
+				bits = (boundaries & ~stripped) | (moved >> 1);
+				flags = (flagged & ~stripped) | ((flagged & moved) >> 1);
 			}
-			const uint64_t specials = raw_quote | escape_bits;
-			if (specials | c.pending_flag) {
-				FlagFields(specials, boundaries, c.pending_flag, block_ends);
-			}
+			ends_out = flags ? simdjson::builtin::write_bit_indexes<0>(ends_out, offset, bits, flags)
+			                 : simdjson::builtin::write_bit_indexes<0>(ends_out, offset, bits);
 			if (irregular) {
 				const idx_t first_end = static_cast<idx_t>(block_ends - fields->ends);
 				const idx_t written = static_cast<idx_t>(ends_out - block_ends);

@@ -4,10 +4,14 @@
 
 #include <bit>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
 
 #include <immintrin.h>
+#include <simdjson.h>
+#include <simdjson/icelake.h>
 
 DUCKDB_AVX512_REGION_BEGIN
 
@@ -18,33 +22,27 @@ namespace duckdb {
 
 namespace {
 
+namespace avx512 {
+#include "iresearch/formats/block_vector.inl"
+} // namespace avx512
+
 struct Avx512RunSimd {
-	struct Vector {
-		Vector() : bytes(_mm512_setzero_si512()) {
-		}
-		explicit Vector(const char *block) : bytes(_mm512_loadu_si512(block)) {
-		}
+	using Vector = avx512::BlockVector<simdjson::icelake::simd::simd8, simdjson::icelake::simd::simd8x64>;
 
-		uint64_t Equal(char byte) const {
-			return _mm512_cmpeq_epi8_mask(bytes, _mm512_set1_epi8(byte));
-		}
-		template <class... BYTES>
-		bool ContainsAny(BYTES... needles) const {
-			return (Equal(needles) | ...) != 0;
-		}
-		void Merge(const Vector &other) {
-			bytes = _mm512_or_si512(bytes, other.bytes);
-		}
-		bool HasNonAscii() const {
-			return _mm512_movepi8_mask(bytes) != 0;
-		}
+	template <int FIRST>
+	[[gnu::always_inline]] static uint32_t *WriteBitIndexes(uint32_t *out, uint32_t base, uint64_t bits) {
+		return simdjson::icelake::write_bit_indexes<FIRST>(out, base, bits);
+	}
 
-		__m512i bytes;
-	};
+	[[gnu::always_inline]] static uint32_t *WriteFieldEnds(uint32_t *out, uint32_t base, uint64_t bits,
+	                                                       uint64_t quotes, uint64_t &pending) {
+		const uint64_t flagged = quotes | pending ? FlagFields(quotes, bits, pending) : 0;
+		return flagged ? simdjson::icelake::write_bit_indexes<8>(out, base, bits, flagged)
+		               : simdjson::icelake::write_bit_indexes<8>(out, base, bits);
+	}
 
 	static uint64_t PrefixXor(uint64_t bits) {
-		return static_cast<uint64_t>(_mm_cvtsi128_si64(
-		    _mm_clmulepi64_si128(_mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
+		return simdjson::icelake::prefix_xor(bits);
 	}
 
 	static __m512i Top(uint64_t bit) {
@@ -138,15 +136,16 @@ struct Avx512RunSimd {
 
 	struct QuoteScan {
 		void Note(const Vector &vector, char quote, uint64_t *masks, idx_t block) {
-			const __mmask64 mask = _mm512_cmpeq_epi8_mask(vector.bytes, _mm512_set1_epi8(quote));
-			_store_mask64(reinterpret_cast<__mmask64 *>(masks + block), mask);
-			found = _kor_mask64(found, mask);
+			const uint64_t mask = vector.Equal(quote);
+			masks[block] = mask;
+			found |= mask;
 		}
 		bool Any() const {
-			return !_kortestz_mask64_u8(found, found);
+			return found != 0;
 		}
 		void Load(const char *batch, idx_t blocks, char quote, uint64_t *masks) {
 		}
+		template <bool FIELD_START>
 		idx_t Fix(uint64_t *terms, uint64_t *delims, uint64_t *quotes, idx_t blocks, uint64_t in_quotes,
 		          uint64_t after_closer, uint64_t after_term, uint64_t after_delimiter, uint64_t &carries) const {
 			static constexpr idx_t GROUPS = ROW_RUN_BATCH / 8;
@@ -186,33 +185,37 @@ struct Avx512RunSimd {
 				previous_bounds = bounds;
 				previous_closers = closers;
 			}
-			const uint64_t misplaced = JoinMasks(wrong_blocks) & BitsBelow(blocks);
+			const uint64_t misplaced = FIELD_START ? JoinMasks(wrong_blocks) & BitsBelow(blocks) : 0;
 			return misplaced ? static_cast<idx_t>(std::countr_zero(misplaced)) : blocks;
 		}
 
-		__mmask64 found = 0;
+		uint64_t found = 0;
 	};
 };
 
 } // namespace
 
-template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>
+template <bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE, bool BACKSLASH>
 void RowRunAvx512(const RowRunArgs &args, RowRunState &state) {
-	RowRunBlocks<Avx512RunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE>(args, state);
+	RowRunBlocks<Avx512RunSimd, EXTRACT, STRICT_ROWS, QUOTES, ESCAPE, SHAPE, BACKSLASH>(args, state);
 }
 
 template void RowRunAvx512<false, true, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, true, false, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, false, false, false>(const RowRunArgs &args, RowRunState &state);
-template void RowRunAvx512<false, false, false, true, false>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, false, true, true, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, true, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, true, false, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, false, true, false, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<true, false, false, false, false>(const RowRunArgs &args, RowRunState &state);
-template void RowRunAvx512<true, false, false, true, false>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, false, true, true, false>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, true, false, true>(const RowRunArgs &args, RowRunState &state);
 template void RowRunAvx512<false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, true, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<false, false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, true, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
+template void RowRunAvx512<true, false, false, false, false, true>(const RowRunArgs &args, RowRunState &state);
 
 } // namespace duckdb
 

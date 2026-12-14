@@ -56,6 +56,7 @@ struct CpuFeatures {
   bool avx512_vbmi2 = false;
   bool avx512_vpopcntdq = false;
   bool avx512_vnni = false;
+  bool avx512_vpclmulqdq = false;
   bool dotprod = false;
   bool sve = false;
   bool sve2 = false;
@@ -78,6 +79,10 @@ inline bool HasAvx512Vpopcntdq() noexcept {
 }
 
 inline bool HasAvx512Vnni() noexcept { return GetCpuFeatures().avx512_vnni; }
+
+inline bool HasAvx512Vpclmulqdq() noexcept {
+  return GetCpuFeatures().avx512_vpclmulqdq;
+}
 
 inline bool HasDotprod() noexcept { return GetCpuFeatures().dotprod; }
 

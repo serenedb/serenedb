@@ -9,114 +9,6 @@
 
 namespace duckdb {
 
-// This function efficiently checks if a string is valid UTF8.
-// It was originally written by Sjoerd Mullender.
-
-// Here is the table that makes it work:
-
-// B 		= Number of Bytes in UTF8 encoding
-// C_MIN 	= First Unicode code point
-// C_MAX 	= Last Unicode code point
-// B1 		= First Byte Prefix
-
-// 	B	C_MIN		C_MAX		B1
-//	1	U+000000	U+00007F		0xxxxxxx
-//	2	U+000080	U+0007FF		110xxxxx
-//	3	U+000800	U+00FFFF		1110xxxx
-//	4	U+010000	U+10FFFF		11110xxx
-
-static void AssignInvalidUTF8Reason(UnicodeInvalidReason *invalid_reason, size_t *invalid_pos, size_t pos,
-                                    UnicodeInvalidReason reason) {
-	if (invalid_reason) {
-		*invalid_reason = reason;
-	}
-	if (invalid_pos) {
-		*invalid_pos = pos;
-	}
-}
-
-template <const int nextra_bytes, const int mask>
-static inline UnicodeType UTF8ExtraByteLoop(const int first_pos_seq, int utf8char, size_t &i, const char *s,
-                                            const size_t len, UnicodeInvalidReason *invalid_reason,
-                                            size_t *invalid_pos) {
-	if ((len - i) < (nextra_bytes + 1)) {
-		/* incomplete byte sequence */
-		AssignInvalidUTF8Reason(invalid_reason, invalid_pos, first_pos_seq, UnicodeInvalidReason::BYTE_MISMATCH);
-		return UnicodeType::INVALID;
-	}
-	for (size_t j = 0; j < nextra_bytes; j++) {
-		int c = (int)s[++i];
-		/* now validate the extra bytes */
-		if (!Utf8Proc::IsContinuation(static_cast<uint8_t>(c))) {
-			/* extra byte is not in the format 10xxxxxx */
-			AssignInvalidUTF8Reason(invalid_reason, invalid_pos, i, UnicodeInvalidReason::BYTE_MISMATCH);
-			return UnicodeType::INVALID;
-		}
-		utf8char = (utf8char << 6) | (c & 0x3F);
-	}
-	if ((utf8char & mask) == 0) {
-		/* invalid UTF-8 codepoint, not shortest possible */
-		AssignInvalidUTF8Reason(invalid_reason, invalid_pos, first_pos_seq, UnicodeInvalidReason::INVALID_UNICODE);
-		return UnicodeType::INVALID;
-	}
-	if (utf8char > 0x10FFFF) {
-		/* value not representable by Unicode */
-		AssignInvalidUTF8Reason(invalid_reason, invalid_pos, first_pos_seq, UnicodeInvalidReason::INVALID_UNICODE);
-		return UnicodeType::INVALID;
-	}
-	if ((utf8char & 0x1FFF800) == 0xD800) {
-		/* Unicode characters from U+D800 to U+DFFF are surrogate characters used by UTF-16 which are invalid in UTF-8
-		 */
-		AssignInvalidUTF8Reason(invalid_reason, invalid_pos, first_pos_seq, UnicodeInvalidReason::INVALID_UNICODE);
-		return UnicodeType::INVALID;
-	}
-	return UnicodeType::UTF8;
-}
-
-static UnicodeType AnalyzeScalar(const char *s, size_t len, size_t i, UnicodeInvalidReason *invalid_reason,
-                                 size_t *invalid_pos) {
-	UnicodeType type = UnicodeType::ASCII;
-
-	static constexpr uint64_t MASK = 0x8080808080808080U;
-	for (; i < len;) {
-		// Check 8 bytes at a time until we hit non-ASCII
-		for (; i + sizeof(uint64_t) <= len; i += sizeof(uint64_t)) {
-			if (Load<uint64_t>(const_data_ptr_cast(s + i)) & MASK) {
-				break; // Non-ASCII in the next 8 bytes
-			}
-		}
-		// Check 1 byte at a time for the next 8 bytes
-		const auto end = MinValue(i + sizeof(uint64_t), len);
-		for (; i < end; i++) {
-			int c = (int)s[i];
-			if ((c & 0x80) == 0) {
-				continue;
-			}
-			int first_pos_seq = i;
-
-			const auto lead = static_cast<uint8_t>(c);
-			switch (Utf8Proc::IsLead(lead) ? Utf8Proc::ClassifyLead(lead).claimed : 0) {
-			case 2:
-				type = UTF8ExtraByteLoop<1, 0x000780>(first_pos_seq, c & 0x1F, i, s, len, invalid_reason, invalid_pos);
-				break;
-			case 3:
-				type = UTF8ExtraByteLoop<2, 0x00F800>(first_pos_seq, c & 0x0F, i, s, len, invalid_reason, invalid_pos);
-				break;
-			case 4:
-				type = UTF8ExtraByteLoop<3, 0x1F0000>(first_pos_seq, c & 0x07, i, s, len, invalid_reason, invalid_pos);
-				break;
-			default:
-				AssignInvalidUTF8Reason(invalid_reason, invalid_pos, i, UnicodeInvalidReason::BYTE_MISMATCH);
-				return UnicodeType::INVALID;
-			}
-			if (type == UnicodeType::INVALID) {
-				return type;
-			}
-		}
-	}
-	return type;
-}
-
 UnicodeType Utf8Proc::Analyze(const char *s, size_t len, UnicodeInvalidReason *invalid_reason, size_t *invalid_pos) {
 	const size_t i = AsciiPrefix(s, len);
 	if (i == len) {
@@ -125,7 +17,19 @@ UnicodeType Utf8Proc::Analyze(const char *s, size_t len, UnicodeInvalidReason *i
 	if (simdutf::validate_utf8(s + i, len - i)) {
 		return UnicodeType::UTF8;
 	}
-	return AnalyzeScalar(s, len, i, invalid_reason, invalid_pos);
+	if (invalid_reason || invalid_pos) {
+		const auto error = simdutf::validate_utf8_with_errors(s + i, len - i);
+		if (invalid_reason) {
+			const bool unicode = error.error == simdutf::error_code::OVERLONG ||
+			                     error.error == simdutf::error_code::TOO_LARGE ||
+			                     error.error == simdutf::error_code::SURROGATE;
+			*invalid_reason = unicode ? UnicodeInvalidReason::INVALID_UNICODE : UnicodeInvalidReason::BYTE_MISMATCH;
+		}
+		if (invalid_pos) {
+			*invalid_pos = i + error.count;
+		}
+	}
+	return UnicodeType::INVALID;
 }
 
 size_t Utf8Proc::MakeValid(char *s, size_t len, char special_flag) {

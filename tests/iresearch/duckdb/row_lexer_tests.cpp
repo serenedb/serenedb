@@ -23,7 +23,9 @@
 #include <iresearch/formats/csv_grammar.hpp>
 #include <iresearch/formats/csv_simd.hpp>
 #include <iresearch/formats/row_lexer.hpp>
+#include <random>
 #include <string>
+#include <vector>
 
 #include "tests_shared.hpp"
 
@@ -99,6 +101,178 @@ TEST(RowLexerTest, MultiByteDelimiterNeverMatchesPastTheInputsEnd) {
       }
     }
   }
+}
+
+uint64_t ScalarEqual(const char* block, char byte) {
+  uint64_t mask = 0;
+  for (int i = 0; i < 64; ++i) {
+    mask |= uint64_t(block[i] == byte) << i;
+  }
+  return mask;
+}
+
+TEST(CsvVectorTest, MatchesScalarBytes) {
+  std::mt19937_64 rng(1);
+  const char specials[] = {',',    '"',    '\n',   '\r', '\\',  ' ',
+                           '\x80', '\xC3', '\xFF', '\0', '\x7F'};
+  uint8_t low[16];
+  uint8_t high[16];
+  for (int iter = 0; iter < 20000; ++iter) {
+    char block[64];
+    for (auto& byte : block) {
+      const uint64_t random = rng();
+      byte = random % 3 ? specials[(random >> 8) % sizeof(specials)]
+                        : static_cast<char>(random >> 16);
+    }
+    for (int i = 0; i < 16; ++i) {
+      low[i] = static_cast<uint8_t>(rng());
+      high[i] = static_cast<uint8_t>(rng());
+    }
+    const char a = specials[iter % sizeof(specials)];
+    const char b = specials[(iter / 5) % sizeof(specials)];
+    uint64_t non_ascii = 0;
+    uint64_t in_table = 0;
+    for (int i = 0; i < 64; ++i) {
+      const auto byte = static_cast<uint8_t>(block[i]);
+      non_ascii |= uint64_t(byte >> 7) << i;
+      in_table |= uint64_t((low[byte & 15] & high[byte >> 4]) != 0) << i;
+    }
+    const duckdb::CsvVector vector(block);
+    ASSERT_EQ(ScalarEqual(block, a), vector.Equal(a));
+    ASSERT_EQ(ScalarEqual(block, a) | ScalarEqual(block, b),
+              vector.EqualAny(a, b));
+    ASSERT_EQ((ScalarEqual(block, a) | ScalarEqual(block, b)) != 0,
+              vector.ContainsAny(a, b));
+    ASSERT_EQ(non_ascii, vector.NonAscii());
+    ASSERT_EQ(non_ascii != 0, vector.HasNonAscii());
+    ASSERT_EQ(in_table, vector.Lookup(low, high));
+    duckdb::CsvVector merged;
+    ASSERT_FALSE(merged.Any());
+    merged.MergeEqual(vector, a);
+    ASSERT_EQ(ScalarEqual(block, a) != 0, merged.Any());
+    ASSERT_EQ(ScalarEqual(block, a), merged.NonAscii());
+    merged.Merge(vector);
+    ASSERT_EQ(ScalarEqual(block, a) | non_ascii, merged.NonAscii());
+  }
+}
+
+TEST(RowLexerTest, FlagsQuotedFieldsAcrossBlocks) {
+  constexpr duckdb::idx_t kColumns = 4;
+  duckdb::CSVReaderOptions options;
+  duckdb::CSVStateMachineOptions machine_options(
+    ",", '"', '"', '\0', duckdb::NewLineIdentifier::SINGLE_N, true);
+  duckdb::CSVStateMachine machine(options, machine_options);
+  const auto grammar = duckdb::CsvGrammar::For(machine);
+  std::mt19937_64 rng(2);
+  for (int density = 0; density < 4; ++density) {
+    std::string input;
+    std::vector<bool> quoted;
+    for (int row = 0; row < 400; ++row) {
+      for (duckdb::idx_t column = 0; column < kColumns; ++column) {
+        const bool quote = rng() % 4 < static_cast<uint64_t>(density);
+        std::string value(rng() % 50, 'v');
+        if (quote && !value.empty() && rng() % 2) {
+          value.insert(rng() % value.size(), "\"\"");
+        }
+        input += quote ? "\"" + value + "\"" : value;
+        input += column + 1 == kColumns ? '\n' : ',';
+        quoted.push_back(quote);
+      }
+    }
+    SCOPED_TRACE(testing::Message() << "density=" << density);
+    const auto size = input.size();
+    input.append(duckdb::CSV_BLOCK_BYTES, '\0');
+    duckdb::RowLexer lexer(duckdb::RowDialect::DuckDB(grammar), kColumns,
+                           duckdb::idx_t{1} << 20, false);
+    duckdb::RowCursor cursor;
+    lexer.Start(cursor, 0, true);
+    duckdb::RowFields fields;
+    fields.Clear();
+    ASSERT_TRUE(lexer.Feed(cursor, input.data(), 0, size, true, &fields));
+    ASSERT_EQ(quoted.size(), fields.end_count);
+    for (duckdb::idx_t i = 0; i < fields.end_count; ++i) {
+      ASSERT_EQ(quoted[i], (fields.ends[i] & duckdb::ROW_FIELD_FLAG) != 0)
+        << "field " << i;
+    }
+  }
+}
+
+constexpr duckdb::idx_t kEscapeColumns = 4;
+
+template<typename Field>
+void ExpectEscapedFields(const duckdb::RowDialect& dialect, char delimiter,
+                         Field&& field) {
+  std::mt19937_64 rng(3);
+  for (int density = 0; density < 4; ++density) {
+    std::string input;
+    std::vector<duckdb::idx_t> ends;
+    std::vector<bool> flagged;
+    for (int row = 0; row < 500; ++row) {
+      for (duckdb::idx_t column = 0; column < kEscapeColumns; ++column) {
+        const auto start = input.size();
+        field(rng, density, input);
+        ends.push_back(input.size());
+        flagged.push_back(input.find_first_of("\"\\", start) !=
+                          std::string::npos);
+        input += column + 1 == kEscapeColumns ? '\n' : delimiter;
+      }
+    }
+    SCOPED_TRACE(testing::Message() << "density=" << density);
+    const auto size = input.size();
+    input.append(duckdb::CSV_BLOCK_BYTES, '\0');
+    duckdb::RowLexer lexer(dialect, kEscapeColumns, duckdb::idx_t{1} << 20,
+                           false);
+    duckdb::RowCursor cursor;
+    lexer.Start(cursor, 0, true);
+    duckdb::RowFields fields;
+    fields.Clear();
+    ASSERT_TRUE(lexer.Feed(cursor, input.data(), 0, size, true, &fields));
+    ASSERT_EQ(ends.size(), fields.end_count);
+    for (duckdb::idx_t i = 0; i < fields.end_count; ++i) {
+      ASSERT_EQ(ends[i], fields.ends[i] & duckdb::ROW_FIELD_MASK)
+        << "field " << i;
+      ASSERT_EQ(flagged[i], (fields.ends[i] & duckdb::ROW_FIELD_FLAG) != 0)
+        << "field " << i;
+    }
+  }
+}
+
+TEST(RowLexerTest, TextEscapesAcrossBlocks) {
+  const std::string pieces[] = {"\\\t",     "\\\n", "\\\\", "\\N", "\\.",
+                                "\\\\\\\t", "abc",  "",     "xyz "};
+  ExpectEscapedFields(duckdb::RowDialect::PostgresText('\t'), '\t',
+                      [&](std::mt19937_64& rng, int density, std::string& out) {
+                        for (uint64_t n = rng() % 8; n > 0; --n) {
+                          out += rng() % 4 < static_cast<uint64_t>(density)
+                                   ? pieces[rng() % 6]
+                                   : pieces[6 + rng() % 3];
+                        }
+                      });
+}
+
+TEST(RowLexerTest, PostgresCsvEscapesAcrossBlocks) {
+  const std::string quoted[] = {"\\\"", "\\\\", ",",  "\"\"",
+                                "\\a",  "\n",   "q,", "\\\\\\\""};
+  const std::string plain[] = {"abc", "", "xyz ", "\\", "a\\b"};
+  ExpectEscapedFields(duckdb::RowDialect::PostgresCsv(',', '"', '\\'), ',',
+                      [&](std::mt19937_64& rng, int density, std::string& out) {
+                        for (uint64_t n = rng() % 6; n > 0; --n) {
+                          if (rng() % 4 >= static_cast<uint64_t>(density)) {
+                            out += plain[rng() % 3];
+                          } else if (rng() % 8 == 0) {
+                            out += plain[3 + rng() % 2];
+                          } else {
+                            out += '"';
+                            for (uint64_t k = rng() % 6; k > 0; --k) {
+                              const auto& piece = quoted[rng() % 8];
+                              if (piece != "\n" || rng() % 16 == 0) {
+                                out += piece;
+                              }
+                            }
+                            out += '"';
+                          }
+                        }
+                      });
 }
 
 }  // namespace

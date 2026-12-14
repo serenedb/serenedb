@@ -654,6 +654,13 @@
       "paths": ["third_party/zlib-ng"]
     },
     {
+      "name": "zmij",
+      "url": "https://github.com/vitaut/zmij",
+      "license": "MIT",
+      "files": ["third_party/zmij/LICENSE"],
+      "paths": ["third_party/zmij"]
+    },
+    {
       "name": "Zstandard",
       "url": "https://facebook.github.io/zstd",
       "license": "BSD-3-Clause OR GPL-2.0-only",

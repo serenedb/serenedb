@@ -26,7 +26,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <charconv>
 #include <cmath>
 #include <exception>
 #include <iresearch/common/exception.hpp>
@@ -55,6 +54,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <span>
+#include <type_traits>
 
 #include "connector/functions/search.h"
 #include "connector/functions/ts_common.hpp"
@@ -325,9 +325,12 @@ void WriteDoubleSQL(TSQueryTextWrite write, double value) {
 
 template<typename T>
 void WriteIntSQL(TSQueryTextWrite write, T value) {
-  char buffer[std::numeric_limits<T>::digits10 + 2];
-  const auto result = std::to_chars(buffer, std::end(buffer), value);
-  write({buffer, static_cast<size_t>(result.ptr - buffer)});
+  char buffer[duckdb::NumberText::SLACK];
+  const auto* end =
+    std::is_signed_v<T>
+      ? duckdb::NumberText::WriteSigned(static_cast<int64_t>(value), buffer)
+      : duckdb::NumberText::WriteUnsigned(static_cast<uint64_t>(value), buffer);
+  write({buffer, static_cast<size_t>(end - buffer)});
 }
 
 void WriteTokenizeSQL(TSQueryTextWrite write, std::string_view tokenizer) {

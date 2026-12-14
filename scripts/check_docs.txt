@@ -19,7 +19,6 @@ reference/sql/select/grouping-sets.md copied
 reference/sql/select/joins.md copied
 reference/sql/select/set-operations.md copied
 reference/sql/select/with.md copied
-reference/sql/statements/attach.md copied
 reference/sql/statements/call.md unlinked
 reference/sql/statements/copy.md copied
 reference/sql/statements/create-sequence.md copied

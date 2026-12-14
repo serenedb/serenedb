@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/mutex.hpp"
+#include "iresearch/common/published_value.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -23,9 +24,12 @@ public:
 	                shared_ptr<DynamicFilterData> dynamic_filter);
 
 	idx_t Version() const {
-		return version.load(std::memory_order_acquire);
+		return key.Version();
 	}
-	bool Get(string &result) const;
+	template <class F>
+	idx_t Read(F &&f) const {
+		return key.Read(std::forward<F>(f));
+	}
 	bool Update(string_t key);
 	struct Quantile {
 		string key;
@@ -43,13 +47,11 @@ private:
 		idx_t rows;
 	};
 
-	mutable annotated_mutex lock;
-	string key DUCKDB_GUARDED_BY(lock);
-	bool is_set DUCKDB_GUARDED_BY(lock) = false;
+	PublishedValue<string> key;
+	annotated_mutex lock;
 	vector<vector<Quantile>> reports DUCKDB_GUARDED_BY(lock);
 	vector<Point> points DUCKDB_GUARDED_BY(lock);
 	atomic<idx_t> producers {0};
-	atomic<idx_t> version {0};
 	const shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
 	Vector first_value DUCKDB_GUARDED_BY(lock);

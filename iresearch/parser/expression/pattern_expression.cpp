@@ -67,8 +67,8 @@ std::unique_ptr<ParsedExpression> ConcatenationExpression::Deserialize(Deseriali
 //===--------------------------------------------------------------------===//
 QuantifiedExpression::QuantifiedExpression(std::unique_ptr<ParsedExpression> child_p, optional_idx min_count_p,
                                            optional_idx max_count_p, bool excluded_p, bool reluctant_p)
-    : PatternExpression(ExpressionType::QUANTIFIER), child(std::move(child_p)), min_count(min_count_p),
-      max_count(max_count_p), excluded(excluded_p), reluctant(reluctant_p) {
+    : PatternExpression(ExpressionType::QUANTIFIER), excluded(excluded_p), reluctant(reluctant_p),
+      child(std::move(child_p)), min_count(min_count_p), max_count(max_count_p) {
 	if (min_count.IsValid() && max_count.IsValid() && min_count.GetIndex() > max_count.GetIndex()) {
 		throw ParserException("Min count cannot be larger than max count");
 	}

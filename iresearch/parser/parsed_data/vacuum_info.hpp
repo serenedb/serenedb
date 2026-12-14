@@ -35,9 +35,9 @@ public:
 public:
 	explicit VacuumInfo(VacuumOptions options);
 
+	bool has_table;
 	const VacuumOptions options;
 	std::vector<Identifier> columns;
-	bool has_table;
 	std::unique_ptr<TableRef> ref;
 
 public:

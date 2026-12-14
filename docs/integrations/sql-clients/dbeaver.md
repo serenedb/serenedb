@@ -23,7 +23,7 @@ split: page
 | Host | `localhost` |
 | Port | `7890` |
 | Username | `postgres` |
-| Password | leave empty for a local server; otherwise the [role password](../../security/client_authentication.md) |
+| Password | leave empty for a local server; otherwise the [role password](../../operate/security/client-authentication.md) |
 
 5. Click **Test Connection** to verify, then **Finish**
 

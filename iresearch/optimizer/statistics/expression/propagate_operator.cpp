@@ -21,7 +21,7 @@ static bool ContainsThrowingVariantCast(const Expression &expr) {
 
 //! Folding a NULL check removes its child from the plan
 static bool CanDropNullCheckChild(const Expression &child, bool inside_try) {
-	return !child.IsVolatile() && !ContainsThrowingVariantCast(child) && !(inside_try && child.CanThrow());
+	return !ContainsThrowingVariantCast(child) && !(inside_try && child.CanThrow());
 }
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundOperatorExpression &expr,

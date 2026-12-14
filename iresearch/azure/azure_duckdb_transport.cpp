@@ -11,6 +11,7 @@
 #include <azure/core/http/raw_response.hpp>
 #include <azure/core/io/body_stream.hpp>
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
@@ -47,7 +48,7 @@ private:
 
 class DuckDBTransport final : public Azure::Core::Http::HttpTransport {
 public:
-	DuckDBTransport(HTTPUtil &http_util_p, unique_ptr<HTTPParams> params_p)
+	DuckDBTransport(HTTPUtil &http_util_p, std::unique_ptr<HTTPParams> params_p)
 	    : http_util(http_util_p), params(std::move(params_p)) {
 	}
 
@@ -59,7 +60,7 @@ private:
 	                                             Azure::Core::Context const &context);
 
 	HTTPUtil &http_util;
-	unique_ptr<HTTPParams> params;
+	std::unique_ptr<HTTPParams> params;
 };
 
 std::vector<uint8_t> DuckDBTransport::DrainRequestBody(Azure::Core::Http::Request &request,
@@ -98,7 +99,7 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 	HTTPHeaders headers;
 	std::string content_type;
 	for (const auto &header : request.GetHeaders()) {
-		if (sends_body && StringUtil::CIEquals(header.first, "content-type")) {
+		if (sends_body && absl::EqualsIgnoreCase(header.first, "content-type")) {
 			content_type = header.second;
 			continue;
 		}
@@ -107,11 +108,11 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 
 	auto run = [&](BaseRequest &info) {
 		info.try_request = true;
-		unique_ptr<HTTPClient> client;
+		std::unique_ptr<HTTPClient> client;
 		return http_util.SendRequest(info, client);
 	};
 
-	unique_ptr<HTTPResponse> response;
+	std::unique_ptr<HTTPResponse> response;
 	std::string body_out;
 	std::vector<uint8_t> body_in;
 

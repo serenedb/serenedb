@@ -72,7 +72,6 @@ add_library_unity(
   message_buffer.cpp
   string_util.cpp
   storage_compatibility.cpp
-  symbols.cpp
   render_tree.cpp
   thread_util.cpp
   time_point.cpp

@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/list.hpp"
+#include <list>
 #include "iresearch/common/column_data_collection_render_interface.hpp"
 
 #include "iresearch/common/box_renderer_context.hpp"
@@ -44,12 +44,12 @@ public:
 	BaseResultRenderer &operator<<(std::string_view val);
 
 	void Render(ResultRenderType render_mode, std::string_view val);
-	void SetResultTypes(vector<LogicalType> new_column_types);
+	void SetResultTypes(std::vector<LogicalType> new_column_types);
 	void SetValueColumn(optional_idx index);
 	const LogicalType &GetValueType();
 
 private:
-	vector<LogicalType> column_types;
+	std::vector<LogicalType> column_types;
 	LogicalType invalid_type;
 	optional_idx column_idx;
 };
@@ -74,7 +74,7 @@ struct BoxRendererConfig {
 	// note that the max col width is only used if the result does not fit on the screen
 	idx_t max_col_width = 20;
 	//! how to render NULL values
-	string null_value = "NULL";
+	std::string null_value = "NULL";
 	//! Decimal separator (if any)
 	char decimal_separator = '\0';
 	//! Thousand separator (if any)
@@ -84,7 +84,7 @@ struct BoxRendererConfig {
 	//! How to render large numbers
 	LargeNumberRendering large_number_rendering = LargeNumberRendering::NONE;
 	//! Hidden rows hint
-	string hidden_rows_hint;
+	std::string hidden_rows_hint;
 
 #ifndef DUCKDB_ASCII_TREE_RENDERER
 	const char *LTCORNER = "\342\224\214"; // NOLINT: "┌";
@@ -138,11 +138,11 @@ class BoxRenderer {
 public:
 	explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig());
 
-	unique_ptr<BoxRendererState> Prepare(BoxRendererContext &context, const vector<string> &names,
+	std::unique_ptr<BoxRendererState> Prepare(BoxRendererContext &context, const std::vector<std::string> &names,
 	                                     const ColumnDataCollectionRenderInterface &op);
 
-	static string TryFormatLargeNumber(std::string_view numeric, char decimal_sep);
-	static string TruncateValue(std::string_view value, idx_t column_width, idx_t &pos, idx_t &current_render_width);
+	static std::string TryFormatLargeNumber(std::string_view numeric, char decimal_sep);
+	static std::string TruncateValue(std::string_view value, idx_t column_width, idx_t &pos, idx_t &current_render_width);
 
 private:
 	//! The configuration used for rendering

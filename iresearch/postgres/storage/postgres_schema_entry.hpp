@@ -23,9 +23,9 @@ class PostgresTransaction;
 class PostgresSchemaEntry : public SchemaCatalogEntry {
 public:
 	PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &info);
-	PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, unique_ptr<PostgresResultSlice> tables,
-	                    unique_ptr<PostgresResultSlice> enums, unique_ptr<PostgresResultSlice> composite_types,
-	                    unique_ptr<PostgresResultSlice> indexes);
+	PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &info, std::unique_ptr<PostgresResultSlice> tables,
+	                    std::unique_ptr<PostgresResultSlice> enums, std::unique_ptr<PostgresResultSlice> composite_types,
+	                    std::unique_ptr<PostgresResultSlice> indexes);
 
 public:
 	optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, BoundCreateTableInfo &info) override;
@@ -48,7 +48,7 @@ public:
 	void DropEntry(ClientContext &context, DropInfo &info) override;
 	optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction, const EntryLookupInfo &lookup_info) override;
 
-	static bool SchemaIsInternal(const string &name);
+	static bool SchemaIsInternal(const std::string &name);
 
 	void MarkChildrenUnloaded();
 
@@ -58,7 +58,7 @@ private:
 	void AlterTable(PostgresTransaction &transaction, AddColumnInfo &info);
 	void AlterTable(PostgresTransaction &transaction, RemoveColumnInfo &info);
 
-	void TryDropEntry(ClientContext &context, CatalogType catalog_type, const string &name);
+	void TryDropEntry(ClientContext &context, CatalogType catalog_type, const std::string &name);
 
 	PostgresCatalogSet &GetCatalogSet(CatalogType type);
 

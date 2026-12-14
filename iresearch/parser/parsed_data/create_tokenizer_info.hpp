@@ -33,18 +33,18 @@ struct CreateTokenizerInfo : public CreateInfo {
 	CreateTokenizerInfo();
 
 	uint64_t features = 0;
-	string config;
-	string definition;
-	unique_ptr<ParsedExpression> parsed_definition;
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> parsed_options;
+	std::string config;
+	std::string definition;
+	std::unique_ptr<ParsedExpression> parsed_definition;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> parsed_options;
 	named_parameter_map_t options;
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

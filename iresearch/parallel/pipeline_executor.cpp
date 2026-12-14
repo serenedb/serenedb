@@ -1,7 +1,7 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/main/settings.hpp"
@@ -20,7 +20,7 @@ bool PipelineExecutor::TryDebugBlock(int &debug_counter, const InterruptState &i
 		return false;
 	}
 	debug_counter++;
-	std::thread rewake_thread([interrupt_state_p] {
+	thread rewake_thread([interrupt_state_p] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		interrupt_state_p.Callback();
 	});
@@ -56,7 +56,7 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 	}
 
 	if (!pipeline.operators.empty()) {
-		auto chunk = make_uniq<DataChunk>();
+		auto chunk = std::make_unique<DataChunk>();
 		chunk->Initialize(BufferAllocator::Get(context.client), pipeline.source->GetTypes());
 		intermediate_chunks.push_back(std::move(chunk));
 	}
@@ -80,7 +80,7 @@ void PipelineExecutor::InitializeOperators() {
 	for (idx_t i = 0; i < pipeline.operators.size(); i++) {
 		context.client.InterruptCheck();
 		if (i > 0) {
-			auto chunk = make_uniq<DataChunk>();
+			auto chunk = std::make_unique<DataChunk>();
 			chunk->Initialize(BufferAllocator::Get(context.client), pipeline.operators[i - 1].get().GetTypes());
 			intermediate_chunks.push_back(std::move(chunk));
 		}
@@ -551,7 +551,7 @@ bool PipelineExecutor::IsFinishedProcessing() const {
 
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
 	finished_processing_idx = operator_idx < 0 ? NumericLimits<int32_t>::Maximum() : operator_idx;
-	in_process_operators = stack<idx_t>();
+	in_process_operators = std::stack<idx_t>();
 
 	pipeline.PreventBlocking();
 }
@@ -831,7 +831,7 @@ OperatorResultType PipelineExecutor::Execute(DataChunk &input, DataChunk &result
 	return in_process_operators.empty() ? OperatorResultType::NEED_MORE_INPUT : OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-void PipelineExecutor::SetTaskForInterrupts(weak_ptr<Task> current_task) {
+void PipelineExecutor::SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
 	SetInterruptState(InterruptState(std::move(current_task)));
 }
 

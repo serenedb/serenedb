@@ -3,6 +3,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
@@ -44,7 +45,7 @@ char *Put(char *out, std::string_view text) {
 TextEscaping::TextEscaping() : TextEscaping("\"", 1, '\0', false) {
 }
 
-TextEscaping::TextEscaping(string quote_p, uint32_t backslashes_p, char delimiter_p, bool controls_p)
+TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p, char delimiter_p, bool controls_p)
     : quote(std::move(quote_p)), backslashes(backslashes_p), delimiter(delimiter_p), controls(controls_p) {
 	if (quote != "\"") {
 		specials.Add('"');
@@ -62,7 +63,7 @@ TextEscaping::TextEscaping(string quote_p, uint32_t backslashes_p, char delimite
 }
 
 TextEscaping TextEscaping::InArray() const {
-	return TextEscaping(absl::StrCat(string(backslashes, '\\'), quote), backslashes * 2, delimiter, controls);
+	return TextEscaping(absl::StrCat(std::string(backslashes, '\\'), quote), backslashes * 2, delimiter, controls);
 }
 
 TextEscaping TextEscaping::InRecord() const {
@@ -104,8 +105,8 @@ char *TextEscaping::Write(char *out, std::string_view raw) const {
 	return identity ? Put(out, raw) : EscapeTo(out, raw);
 }
 
-string TextEscaping::Escape(std::string_view raw) const {
-	string result;
+std::string TextEscaping::Escape(std::string_view raw) const {
+	std::string result;
 	const auto size = Size(raw);
 	result.resize_and_overwrite(size, [&](char *out, size_t) {
 		Write(out, raw);
@@ -268,7 +269,7 @@ void TextQuotedColumn::Size(const TextColumn &column, idx_t begin, idx_t count, 
 		} else {
 			bool quoted;
 			if constexpr (QUOTING == TextQuoting::Array) {
-				quoted = text.empty() || StringUtil::CIEquals(text, "null") || quotes.In(text);
+				quoted = text.empty() || absl::EqualsIgnoreCase(text, "null") || quotes.In(text);
 			} else {
 				quoted = text.empty() || quotes.In(text);
 			}

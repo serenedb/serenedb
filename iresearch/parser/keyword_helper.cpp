@@ -3,13 +3,15 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
 
 bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
 	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
-	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
+	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && absl::ascii_isdigit(text[1]);
 	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
 }
 
@@ -56,33 +58,33 @@ void KeywordHelper::AppendQuotedAndEscaped(std::string *out, std::string_view te
 	*out += quote;
 }
 
-string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
-	string result;
+std::string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
+	std::string result;
 	result.reserve(text.size() + 2);
 	AppendQuotedAndEscaped(&result, text, quote);
 	return result;
 }
 
-string SQLIdentifier::ToString(std::string_view identifier, bool allow_caps) {
+std::string SQLIdentifier::ToString(std::string_view identifier, bool allow_caps) {
 	if (!RequiresQuotesForPrinting(identifier, allow_caps)) {
-		return string(identifier);
+		return std::string(identifier);
 	}
 	return SQLQuotedIdentifier::ToString(identifier);
 }
 
-string SQLIdentifier::ToString(const Identifier &identifier) {
+std::string SQLIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
-string SQLQuotedIdentifier::ToString(std::string_view identifier) {
+std::string SQLQuotedIdentifier::ToString(std::string_view identifier) {
 	return KeywordHelper::WriteQuotedAndEscaped(identifier, '"');
 }
 
-string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
+std::string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
-string SQLString::ToString(std::string_view literal) {
+std::string SQLString::ToString(std::string_view literal) {
 	return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
 }
 

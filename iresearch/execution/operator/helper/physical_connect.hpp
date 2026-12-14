@@ -20,12 +20,12 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CONNECT;
 
 public:
-	PhysicalConnect(PhysicalPlan &physical_plan, unique_ptr<ConnectInfo> info, idx_t estimated_cardinality)
+	PhysicalConnect(PhysicalPlan &physical_plan, std::unique_ptr<ConnectInfo> info, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CONNECT, {LogicalType::BOOLEAN}, estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<ConnectInfo> info;
+	std::unique_ptr<ConnectInfo> info;
 
 public:
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,

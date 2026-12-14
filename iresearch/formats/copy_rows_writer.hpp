@@ -10,7 +10,6 @@
 
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/message_buffer.hpp"
-#include "iresearch/common/optional.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/encoding_function.hpp"
@@ -30,7 +29,7 @@ public:
 
 class CopyRowsBindData : public TableFunctionData {
 public:
-	virtual unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const = 0;
+	virtual std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const = 0;
 	virtual void WriteHeader(ClientContext &context, message::Buffer &out) const {
 	}
 	virtual void WriteHeaderRows(ClientContext &context, message::Buffer &out) const {
@@ -40,8 +39,8 @@ public:
 	virtual FileCompressionType Compression() const {
 		return FileCompressionType::AUTO_DETECT;
 	}
-	virtual optional<int64_t> CompressionLevel() const {
-		return nullopt;
+	virtual std::optional<int64_t> CompressionLevel() const {
+		return std::nullopt;
 	}
 	virtual std::string_view RowSeparator() const {
 		return {};

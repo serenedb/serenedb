@@ -2,7 +2,7 @@
 
 #include "iresearch/azure/azure_dfs_filesystem.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/main/secret/secret.hpp"
 
@@ -32,7 +32,7 @@ static void RedactCommonKeys(KeyValueSecret &result) {
 	result.redact_keys.insert("proxy_password");
 }
 
-static unique_ptr<BaseSecret> CreateAzureSecretFromConfig(ClientContext &context, CreateSecretInput &input) {
+static std::unique_ptr<BaseSecret> CreateAzureSecretFromConfig(ClientContext &context, CreateSecretInput &input) {
 	auto scope = input.scope;
 	if (scope.empty()) {
 		scope.push_back("azure://");
@@ -41,7 +41,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromConfig(ClientContext &context
 		scope.push_back(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX);
 	}
 
-	auto result = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto result = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	// Manage common option that all secret type share
 	for (const auto *key : COMMON_OPTIONS) {
@@ -58,7 +58,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromConfig(ClientContext &context
 	return std::move(result);
 }
 
-static unique_ptr<BaseSecret> CreateAzureSecretFromCredentialChain(ClientContext &context, CreateSecretInput &input) {
+static std::unique_ptr<BaseSecret> CreateAzureSecretFromCredentialChain(ClientContext &context, CreateSecretInput &input) {
 	auto scope = input.scope;
 	if (scope.empty()) {
 		scope.push_back("azure://");
@@ -67,7 +67,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromCredentialChain(ClientContext
 		scope.push_back(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX);
 	}
 
-	auto result = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto result = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	// Manage common option that all secret type share
 	for (const auto *key : COMMON_OPTIONS) {
@@ -83,7 +83,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromCredentialChain(ClientContext
 	return std::move(result);
 }
 
-static unique_ptr<BaseSecret> CreateAzureSecretFromManagedIdentity(ClientContext &context, CreateSecretInput &input) {
+static std::unique_ptr<BaseSecret> CreateAzureSecretFromManagedIdentity(ClientContext &context, CreateSecretInput &input) {
 	auto scope = input.scope;
 	if (scope.empty()) {
 		scope.push_back("azure://");
@@ -92,7 +92,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromManagedIdentity(ClientContext
 		scope.push_back(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX);
 	}
 
-	auto result = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto result = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	// Manage common option that all secret type share
 	for (const auto *key : COMMON_OPTIONS) {
@@ -110,7 +110,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromManagedIdentity(ClientContext
 	return std::move(result);
 }
 
-static unique_ptr<BaseSecret> CreateAzureSecretFromServicePrincipal(ClientContext &context, CreateSecretInput &input) {
+static std::unique_ptr<BaseSecret> CreateAzureSecretFromServicePrincipal(ClientContext &context, CreateSecretInput &input) {
 	auto scope = input.scope;
 	if (scope.empty()) {
 		scope.push_back("azure://");
@@ -119,7 +119,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromServicePrincipal(ClientContex
 		scope.push_back(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX);
 	}
 
-	auto result = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto result = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	// Manage common option that all secret type share
 	for (const auto *key : COMMON_OPTIONS) {
@@ -140,7 +140,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromServicePrincipal(ClientContex
 	return std::move(result);
 }
 
-static unique_ptr<BaseSecret> CreateAzureSecretFromAccessToken(ClientContext &context, CreateSecretInput &input) {
+static std::unique_ptr<BaseSecret> CreateAzureSecretFromAccessToken(ClientContext &context, CreateSecretInput &input) {
 	auto scope = input.scope;
 	if (scope.empty()) {
 		scope.push_back("azure://");
@@ -149,7 +149,7 @@ static unique_ptr<BaseSecret> CreateAzureSecretFromAccessToken(ClientContext &co
 		scope.push_back(AzureDfsStorageFileSystem::UNSECURE_PATH_PREFIX);
 	}
 
-	auto result = make_uniq<KeyValueSecret>(scope, input.type, input.provider, input.name);
+	auto result = std::make_unique<KeyValueSecret>(scope, input.type, input.provider, input.name);
 
 	// Manage common option that all secret type share
 	for (const auto *key : COMMON_OPTIONS) {
@@ -178,7 +178,7 @@ static void RegisterCommonSecretParameters(CreateSecretFunction &function) {
 }
 
 void CreateAzureSecretFunctions::Register(ExtensionLoader &loader) {
-	string type = "azure";
+	std::string type = "azure";
 
 	// Register the new type
 	SecretType secret_type;

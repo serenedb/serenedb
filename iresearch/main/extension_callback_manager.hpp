@@ -9,11 +9,10 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 namespace duckdb {
 
@@ -36,7 +35,7 @@ public:
 	~ExtensionCallbackManager();
 
 	void AddExtensionSchema(const Identifier &schema);
-	vector<string> GetExtensionSchemas() const;
+	std::vector<std::string> GetExtensionSchemas() const;
 
 	static ExtensionCallbackManager &Get(ClientContext &context);
 	static ExtensionCallbackManager &Get(DatabaseInstance &db);
@@ -44,43 +43,43 @@ public:
 
 	void Register(PlannerExtension extension);
 	void Register(OptimizerExtension extension);
-	void Register(shared_ptr<OperatorExtension> extension);
-	void Register(const string &name, shared_ptr<StorageExtension> extension);
-	void Register(shared_ptr<ExtensionCallback> extension);
-	void Register(const string &name, shared_ptr<ProfilerExtension> extension);
+	void Register(std::shared_ptr<OperatorExtension> extension);
+	void Register(const std::string &name, std::shared_ptr<StorageExtension> extension);
+	void Register(std::shared_ptr<ExtensionCallback> extension);
+	void Register(const std::string &name, std::shared_ptr<ProfilerExtension> extension);
 
-	ExtensionCallbackIteratorHelper<shared_ptr<OperatorExtension>> OperatorExtensions() const;
+	ExtensionCallbackIteratorHelper<std::shared_ptr<OperatorExtension>> OperatorExtensions() const;
 	ExtensionCallbackIteratorHelper<OptimizerExtension> OptimizerExtensions() const;
 	ExtensionCallbackIteratorHelper<PlannerExtension> PlannerExtensions() const;
-	ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> ExtensionCallbacks() const;
-	optional_ptr<StorageExtension> FindStorageExtension(const string &name) const;
-	optional_ptr<ProfilerExtension> FindProfilerExtension(const string &name) const;
+	ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> ExtensionCallbacks() const;
+	optional_ptr<StorageExtension> FindStorageExtension(const std::string &name) const;
+	optional_ptr<ProfilerExtension> FindProfilerExtension(const std::string &name) const;
 
 private:
 	ExtensionCallbackRegistry &NextVersion();
 	void Publish(ExtensionCallbackRegistry &registry);
 	const ExtensionCallbackRegistry &Current() const;
 
-	mutex registry_lock;
-	atomic<ExtensionCallbackRegistry *> callback_registry;
-	vector<unique_ptr<ExtensionCallbackRegistry>> registry_versions;
-	vector<string> extension_schemas;
+	absl::Mutex registry_lock;
+	std::atomic<ExtensionCallbackRegistry *> callback_registry;
+	std::vector<std::unique_ptr<ExtensionCallbackRegistry>> registry_versions;
+	std::vector<std::string> extension_schemas;
 };
 
 template <class T>
 class ExtensionCallbackIteratorHelper {
 public:
-	explicit ExtensionCallbackIteratorHelper(const vector<T> &vec);
+	explicit ExtensionCallbackIteratorHelper(const std::vector<T> &vec);
 	~ExtensionCallbackIteratorHelper();
 
 private:
-	const vector<T> &vec;
+	const std::vector<T> &vec;
 
 public:
-	typename vector<T>::const_iterator begin() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator begin() { // NOLINT: match stl API
 		return vec.cbegin();
 	}
-	typename vector<T>::const_iterator end() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator end() { // NOLINT: match stl API
 		return vec.cend();
 	}
 };

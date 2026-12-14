@@ -19,7 +19,7 @@ HTTPRequestSnapshot::HTTPRequestSnapshot(const HTTPFSParams &params, HTTPRequest
 HTTPRequestSnapshot::~HTTPRequestSnapshot() = default;
 
 HTTPSessionRequest HTTPRequestSnapshot::CreateRequest(HTTPHeaders headers) const {
-	auto request_params = make_uniq<HTTPFSParams>(params);
+	auto request_params = std::make_unique<HTTPFSParams>(params);
 	HTTPConfiguredHeaders configured_headers {std::move(request_params->user_agent),
 	                                          std::move(request_params->extra_headers)};
 	request_params->user_agent.clear();
@@ -33,41 +33,41 @@ HTTPSessionRequest HTTPRequestSnapshot::CreateRequest(HTTPHeaders headers) const
 	return {std::move(headers), std::move(request_params), std::move(configured_headers)};
 }
 
-HTTPRequestSession::HTTPRequestSession(shared_ptr<const HTTPRequestSnapshot> snapshot_p)
+HTTPRequestSession::HTTPRequestSession(std::shared_ptr<const HTTPRequestSnapshot> snapshot_p)
     : current_snapshot(std::move(snapshot_p)) {
 	D_ASSERT(current_snapshot);
 }
 
 HTTPRequestSession::HTTPRequestSession(HTTPTransportManager::Session transport_session_p,
-                                       shared_ptr<const HTTPRequestSnapshot> snapshot_p)
+                                       std::shared_ptr<const HTTPRequestSnapshot> snapshot_p)
     : current_snapshot(std::move(snapshot_p)),
-      transport_session(make_uniq<HTTPTransportManager::Session>(std::move(transport_session_p))) {
+      transport_session(std::make_unique<HTTPTransportManager::Session>(std::move(transport_session_p))) {
 	D_ASSERT(current_snapshot);
 }
 
-shared_ptr<HTTPRequestSession> HTTPRequestSession::Create(optional_ptr<FileOpener> opener,
+std::shared_ptr<HTTPRequestSession> HTTPRequestSession::Create(optional_ptr<FileOpener> opener,
                                                           optional_ptr<FileOpenerInfo> info) {
 	auto database = FileOpener::TryGetDatabase(opener);
 	if (database) {
 		auto transport_session = DBConfig::GetConfig(*database).GetHTTPTransportManager().CreateSession(opener, info);
-		auto snapshot = make_shared_ptr<HTTPRequestSnapshot>(transport_session.Parameters().Cast<HTTPFSParams>());
-		return make_shared_ptr<HTTPRequestSession>(std::move(transport_session), std::move(snapshot));
+		auto snapshot = std::make_shared<HTTPRequestSnapshot>(transport_session.Parameters().Cast<HTTPFSParams>());
+		return std::make_shared<HTTPRequestSession>(std::move(transport_session), std::move(snapshot));
 	}
 	auto &http_util = HTTPFSUtil::GetHTTPUtil(opener);
 	auto params = http_util.InitializeParameters(opener, info);
-	auto snapshot = make_shared_ptr<HTTPRequestSnapshot>(params->Cast<HTTPFSParams>());
-	return make_shared_ptr<HTTPRequestSession>(std::move(snapshot));
+	auto snapshot = std::make_shared<HTTPRequestSnapshot>(params->Cast<HTTPFSParams>());
+	return std::make_shared<HTTPRequestSession>(std::move(snapshot));
 }
 
 CapturedHTTPRequestSnapshot HTTPRequestSession::Capture() const {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return {current_snapshot};
 }
 
-HTTPRequestSnapshotPublication HTTPRequestSession::TryPublish(const shared_ptr<const HTTPRequestSnapshot> &expected,
-                                                              shared_ptr<const HTTPRequestSnapshot> replacement) {
+HTTPRequestSnapshotPublication HTTPRequestSession::TryPublish(const std::shared_ptr<const HTTPRequestSnapshot> &expected,
+                                                              std::shared_ptr<const HTTPRequestSnapshot> replacement) {
 	D_ASSERT(replacement);
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (current_snapshot != expected) {
 		return {{current_snapshot}, false};
 	}
@@ -75,7 +75,7 @@ HTTPRequestSnapshotPublication HTTPRequestSession::TryPublish(const shared_ptr<c
 	return {{current_snapshot}, true};
 }
 
-unique_ptr<HTTPResponse> HTTPRequestSession::Request(BaseRequest &request) {
+std::unique_ptr<HTTPResponse> HTTPRequestSession::Request(BaseRequest &request) {
 	if (transport_session) {
 		return transport_session->Request(request);
 	}

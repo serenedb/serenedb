@@ -34,12 +34,12 @@ public:
 	Value comment_value;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
 	CatalogType GetCatalogType() const override;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

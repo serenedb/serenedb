@@ -17,7 +17,7 @@ int32_t TerminalProgressBarDisplay::NormalizePercentage(double percentage) {
 	return int32_t(percentage);
 }
 
-string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
+std::string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	// for terminal rendering purposes, we need to make sure the length is always the same
 	// we pad the end with spaces if that is not the case
 	// the maximum length here is "(~10.35 minutes remaining)" (26 bytes)
@@ -26,12 +26,12 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 
 	if (seconds < 0 || seconds == 2147483647) {
 		// Invalid or unknown ETA, skip rendering estimate
-		return string(RENDER_SIZE, ' ');
+		return std::string(RENDER_SIZE, ' ');
 	}
 
 	if (!elapsed && seconds > 3600 * 99) {
 		// estimate larger than 99 hours remaining, treat this as invalid/unknown ETA
-		return string(RENDER_SIZE, ' ');
+		return std::string(RENDER_SIZE, ' ');
 	}
 
 	// Round to nearest centisecond as integer.
@@ -45,7 +45,7 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	uint64_t hours = total_seconds / 3600;
 	uint32_t minutes = static_cast<uint32_t>((total_seconds % 3600) / 60);
 	uint32_t secs = static_cast<uint32_t>(total_seconds % 60);
-	string result;
+	std::string result;
 	if (elapsed) {
 		result = absl::StrCat("(", absl::Dec(hours, absl::kZeroPad2), ":", absl::Dec(minutes, absl::kZeroPad2), ":",
 		                      absl::Dec(secs, absl::kZeroPad2), ".", absl::Dec(centiseconds, absl::kZeroPad2),
@@ -67,14 +67,14 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	return result;
 }
 
-string TerminalProgressBarDisplay::FormatProgressBar(const ProgressBarDisplayInfo &display, int32_t percentage) {
+std::string TerminalProgressBarDisplay::FormatProgressBar(const ProgressBarDisplayInfo &display, int32_t percentage) {
 	// we divide the number of blocks by the percentage
 	// 0%   = 0
 	// 100% = PROGRESS_BAR_WIDTH
 	// the percentage determines how many blocks we need to draw
 	double blocks_to_draw = static_cast<double>(display.width) * (percentage / 100.0);
 	// because of the power of unicode, we can also draw partial blocks
-	string result;
+	std::string result;
 	result += display.progress_start;
 	idx_t i;
 	for (i = 0; i < idx_t(blocks_to_draw); i++) {

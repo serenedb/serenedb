@@ -73,7 +73,7 @@ bool LsnToText(duckdb::Vector& source, duckdb::Vector& result,
   return true;
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindDecimalOperator(
+std::unique_ptr<duckdb::Expression> BindDecimalOperator(
   duckdb::FunctionBindExpressionInput& input, std::string_view name) {
   for (auto& child : input.children) {
     if (child->GetReturnType() == PG_LSN()) {
@@ -86,13 +86,13 @@ duckdb::unique_ptr<duckdb::Expression> BindDecimalOperator(
     std::move(input.children), true);
 }
 
-duckdb::unique_ptr<duckdb::Expression> LsnDifference(
+std::unique_ptr<duckdb::Expression> LsnDifference(
   duckdb::FunctionBindExpressionInput& input) {
   return BindDecimalOperator(input, "-");
 }
 
 template<char kOperator>
-duckdb::unique_ptr<duckdb::Expression> LsnOffset(
+std::unique_ptr<duckdb::Expression> LsnOffset(
   duckdb::FunctionBindExpressionInput& input) {
   static constexpr char kName[] = {kOperator, '\0'};
   return duckdb::BoundCastExpression::AddCastToType(
@@ -103,7 +103,7 @@ void RegisterFunctions(Functions& functions) {
   const auto lsn = PG_LSN();
   const duckdb::LogicalType offset{duckdb::LogicalType::BIGINT};
   const auto add = [&](std::string_view name,
-                       duckdb::vector<duckdb::LogicalType> arguments,
+                       std::vector<duckdb::LogicalType> arguments,
                        duckdb::LogicalType result,
                        duckdb::function_bind_expression_t rewrite) {
     duckdb::ScalarFunction function{std::move(arguments), std::move(result),

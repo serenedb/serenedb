@@ -49,6 +49,7 @@
 #include "connector/file_manifest.h"
 #include "connector/inverted_index_bind.h"
 #include "connector/view_fast_path.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/types/logical.h"
 #include "query/config_variable_names.h"
@@ -57,16 +58,14 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<SereneDBCreateIndexInfo> TakeInfo(
+std::unique_ptr<SereneDBCreateIndexInfo> TakeInfo(
   duckdb::CreateStatement& stmt) {
   auto info =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateIndexInfo>(
-      std::move(stmt.info));
+    irs::utils::downCast<duckdb::CreateIndexInfo>(std::move(stmt.info));
   if (dynamic_cast<SereneDBCreateIndexInfo*>(info.get())) {
-    return duckdb::unique_ptr_cast<duckdb::CreateIndexInfo,
-                                   SereneDBCreateIndexInfo>(std::move(info));
+    return irs::utils::downCast<SereneDBCreateIndexInfo>(std::move(info));
   }
-  return duckdb::make_uniq<SereneDBCreateIndexInfo>(std::move(*info));
+  return std::make_unique<SereneDBCreateIndexInfo>(std::move(*info));
 }
 
 duckdb::LogicalGet& LeafScan(duckdb::LogicalOperator& op) {
@@ -106,7 +105,7 @@ const duckdb::LogicalType& ColumnType(duckdb::LogicalGet& leaf,
 bool Consistent(duckdb::LogicalOperator& op) {
   bool consistent = true;
   duckdb::LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](duckdb::unique_ptr<duckdb::Expression>* expression) {
+    op, [&](std::unique_ptr<duckdb::Expression>* expression) {
       consistent = consistent && (*expression)->IsConsistent();
     });
   return consistent && absl::c_all_of(op.children, [](const auto& child) {
@@ -127,7 +126,7 @@ duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& op,
   }
   auto& projection = op.Cast<duckdb::LogicalProjection>();
   projection.expressions.emplace_back(
-    duckdb::make_uniq<duckdb::BoundColumnRefExpression>(type, below));
+    std::make_unique<duckdb::BoundColumnRefExpression>(type, below));
   return {projection.table_index,
           duckdb::ProjectionIndex(projection.expressions.size() - 1)};
 }
@@ -146,10 +145,10 @@ bool IndexNameTaken(duckdb::ClientContext& context,
                               info.GetIndexName()) != nullptr;
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
+std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
+  std::unique_ptr<duckdb::LogicalOperator> plan) {
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
   const bool taken = IndexNameTaken(context, *info, view);
@@ -176,7 +175,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
                                       view.BindsAsOwner(),
                                       catalog::ParseKeyColumns(info->options));
   duckdb::optional_ptr<duckdb::LogicalGet> leaf;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> pk_refs;
+  std::vector<std::unique_ptr<duckdb::Expression>> pk_refs;
   std::optional<std::pair<size_t, duckdb::ProjectionIndex>> file_index;
   if (fp) {
     leaf = &LeafScan(*plan);
@@ -190,7 +189,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
           vcols[i], duckdb::TableColumn("rowid", pg::CTID()));
       }
       const auto& type = ColumnType(*leaf, slot);
-      pk_refs.emplace_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+      pk_refs.emplace_back(std::make_unique<duckdb::BoundColumnRefExpression>(
         type,
         CarryUp(*plan, duckdb::ColumnBinding(leaf->table_index, slot), type)));
       if (vcols[i] == duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX) {
@@ -207,7 +206,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   }
 
   const auto kept_index = binder.GenerateTableIndex();
-  duckdb::vector<duckdb::ColumnIndex> kept;
+  std::vector<duckdb::ColumnIndex> kept;
   auto kept_binder = duckdb::Binder::CreateBinder(context, &binder);
   kept_binder->bind_context.AddTableFunction(
     kept_index, view.name, view_base.names, view_base.types, kept, nullptr,
@@ -223,12 +222,12 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     };
   duckdb::IndexBinder index_binder(*kept_binder, context);
   index_binder.SetCatalogLookupCallback(lookup_callback);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
   for (auto& expr : info->expressions) {
     expressions.emplace_back(index_binder.BindKey(expr));
   }
-  duckdb::unique_ptr<duckdb::Expression> bound_where;
+  std::unique_ptr<duckdb::Expression> bound_where;
   if (info->where_clause) {
     duckdb::IndexBinder where_binder(*kept_binder, context);
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
@@ -239,15 +238,14 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   }
 
   const auto top = plan->GetColumnBindings();
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> select_list;
+  std::vector<std::unique_ptr<duckdb::Expression>> select_list;
   select_list.reserve(kept.size() + pk_refs.size());
   for (const auto& column : kept) {
     const auto position = column.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
     info->scan_types.emplace_back(view_base.types[position]);
-    select_list.emplace_back(
-      duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
-        view_base.types[position], top[position]));
+    select_list.emplace_back(std::make_unique<duckdb::BoundColumnRefExpression>(
+      view_base.types[position], top[position]));
   }
   for (auto& ref : pk_refs) {
     select_list.emplace_back(std::move(ref));
@@ -260,7 +258,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   info->SetQualifiedName(
     info->GetQualifiedName().WithQualification(std::move(qualification)));
 
-  auto projection = duckdb::make_uniq<duckdb::LogicalProjection>(
+  auto projection = std::make_unique<duckdb::LogicalProjection>(
     kept_index, std::move(select_list));
   projection->AddChild(std::move(plan));
   if (info->Pass() == SereneDBCreateIndexInfo::ReindexPass::Delta) {
@@ -270,10 +268,10 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
                      duckdb::ProjectionIndex(kept.size() + file_index->first),
                      info->delta_file_base);
   }
-  duckdb::unique_ptr<duckdb::LogicalOperator> input = std::move(projection);
+  std::unique_ptr<duckdb::LogicalOperator> input = std::move(projection);
   if (bound_where) {
     auto filter =
-      duckdb::make_uniq<duckdb::LogicalFilter>(std::move(bound_where));
+      std::make_unique<duckdb::LogicalFilter>(std::move(bound_where));
     filter->AddChild(std::move(input));
     input = std::move(filter);
   }
@@ -290,16 +288,16 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
       });
   }
 
-  auto result = duckdb::make_uniq<duckdb::LogicalCreateIndex>(
+  auto result = std::make_unique<duckdb::LogicalCreateIndex>(
     std::move(info), std::move(expressions), view, nullptr);
   result->children.emplace_back(std::move(input));
   return std::move(result);
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
+std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   catalog::SearchTableEntry& table,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan, bool plain) {
+  std::unique_ptr<duckdb::LogicalOperator> plan, bool plain) {
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
   if (info->index_type != catalog::kInvertedIndexTypeName) {
@@ -339,7 +337,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
     };
   duckdb::IndexBinder index_binder(binder, context);
   index_binder.SetCatalogLookupCallback(lookup_callback);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
   for (auto& expr : info->expressions) {
     expressions.emplace_back(index_binder.BindKey(expr));
@@ -370,6 +368,12 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
 
   auto& get = plan->Cast<duckdb::LogicalGet>();
   for (const auto& column_id : get.GetColumnIds()) {
+    if (column_id.IsVirtualColumn()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot create an index on the virtual column \"",
+                get.GetColumnName(column_id).GetIdentifierName(), "\""));
+    }
     const auto position = column_id.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
     info->scan_types.emplace_back(get.returned_types[position]);
@@ -381,8 +385,8 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   qualification.insert(qualification.begin(), table.ParentCatalog().GetName());
   info->SetQualifiedName(
     info->GetQualifiedName().WithQualification(std::move(qualification)));
-  plan = duckdb::make_uniq<duckdb::LogicalEmptyResult>(std::move(plan));
-  auto result = duckdb::make_uniq<duckdb::LogicalCreateIndex>(
+  plan = std::make_unique<duckdb::LogicalEmptyResult>(std::move(plan));
+  auto result = std::make_unique<duckdb::LogicalCreateIndex>(
     std::move(info), std::move(expressions), table, nullptr);
   result->children.emplace_back(std::move(plan));
   return std::move(result);

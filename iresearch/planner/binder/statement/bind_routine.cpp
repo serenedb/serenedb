@@ -11,14 +11,15 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 template <class T>
-static bool AnyTakes(const FunctionSet<T> &functions, const vector<LogicalType> &types) {
-	return absl::c_any_of(functions.functions, [&](const shared_ptr<const T> &function) {
-		vector<LogicalType> parameters;
+static bool AnyTakes(const FunctionSet<T> &functions, const std::vector<LogicalType> &types) {
+	return absl::c_any_of(functions.functions, [&](const std::shared_ptr<const T> &function) {
+		std::vector<LogicalType> parameters;
 		for (auto &parameter : function->GetSignature().GetParameters()) {
 			if (!parameter.IsVariadic()) {
 				parameters.push_back(parameter.GetType());
@@ -28,7 +29,7 @@ static bool AnyTakes(const FunctionSet<T> &functions, const vector<LogicalType> 
 	});
 }
 
-static bool TakesParameterTypes(const CatalogEntry &entry, const vector<LogicalType> &types) {
+static bool TakesParameterTypes(const CatalogEntry &entry, const std::vector<LogicalType> &types) {
 	switch (entry.type) {
 	case CatalogType::SCALAR_FUNCTION_ENTRY:
 		return AnyTakes(entry.Cast<ScalarFunctionCatalogEntry>().functions, types);
@@ -39,7 +40,7 @@ static bool TakesParameterTypes(const CatalogEntry &entry, const vector<LogicalT
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY:
 		return absl::c_any_of(entry.Cast<MacroCatalogEntry>().macros,
-		                      [&](const unique_ptr<MacroFunction> &macro) { return macro->HasParameterTypes(types); });
+		                      [&](const std::unique_ptr<MacroFunction> &macro) { return macro->HasParameterTypes(types); });
 	default:
 		return false;
 	}
@@ -53,7 +54,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	}
 	auto &routine_name = name.Name().GetIdentifierName();
 	const auto kind_keyword = [&]() {
-		return StringUtil::Lower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
+		return absl::AsciiStrToLower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
 	};
 	optional_ptr<CatalogEntry> entry;
 	optional_ptr<CatalogEntry> shadowed;
@@ -85,7 +86,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	optional_ptr<MacroFunction> overload;
 	if (macro && !macro->internal && !every_overload) {
 		if (routine.has_func_args) {
-			auto found = absl::c_find_if(macro->macros, [&](const unique_ptr<MacroFunction> &candidate) {
+			auto found = absl::c_find_if(macro->macros, [&](const std::unique_ptr<MacroFunction> &candidate) {
 				return candidate->HasParameterTypes(routine.func_parameters) &&
 				       entry_retriever.ShowsOverload(*macro, *candidate);
 			});

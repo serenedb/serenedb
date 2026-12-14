@@ -33,7 +33,7 @@ public:
 	const idx_t payload_count;
 	const ValidityMask &partition_mask;
 	const ValidityMask &order_mask;
-	vector<LogicalType> arg_types;
+	std::vector<LogicalType> arg_types;
 };
 
 class WindowExecutorLocalState : public LocalSinkState {
@@ -57,10 +57,10 @@ public:
 	virtual ~WindowExecutor() {
 	}
 
-	virtual unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
+	virtual std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
 	                                                   const ValidityMask &partition_mask,
 	                                                   const ValidityMask &order_mask) const;
-	virtual unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const;
+	virtual std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const;
 
 	virtual void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, const idx_t input_idx,
 	                  OperatorSinkInput &sink) const;
@@ -82,13 +82,13 @@ public:
 	column_t range_idx = DConstants::INVALID_INDEX;
 
 	//! The column indices of any argument expressions
-	vector<column_t> child_idx;
+	std::vector<column_t> child_idx;
 
 	//! The column indices of any ORDER BY argument expressions
-	vector<column_t> arg_order_idx;
+	std::vector<column_t> arg_order_idx;
 
 	//! The column indices of any other expressions the function may need
-	vector<column_t> aux_idx;
+	std::vector<column_t> aux_idx;
 
 protected:
 	virtual void EvaluateInternal(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,

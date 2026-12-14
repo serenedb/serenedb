@@ -24,7 +24,7 @@ public:
 	}
 
 	template <class T>
-	unique_ptr<T> Deserialize() {
+	std::unique_ptr<T> Deserialize() {
 		OnObjectBegin();
 		auto result = T::Deserialize(*this);
 		OnObjectEnd();
@@ -33,13 +33,13 @@ public:
 	}
 
 	template <class T>
-	static unique_ptr<T> Deserialize(ReadStream &stream) {
+	static std::unique_ptr<T> Deserialize(ReadStream &stream) {
 		BinaryDeserializer deserializer(stream);
 		return deserializer.template Deserialize<T>();
 	}
 
 	template <class T>
-	static unique_ptr<T> Deserialize(ReadStream &stream, ClientContext &context, bound_parameter_map_t &parameters) {
+	static std::unique_ptr<T> Deserialize(ReadStream &stream, ClientContext &context, bound_parameter_map_t &parameters) {
 		BinaryDeserializer deserializer(stream);
 		deserializer.Set<ClientContext &>(context);
 		deserializer.Set<bound_parameter_map_t &>(parameters);
@@ -140,7 +140,7 @@ public:
 	uint64_t ReadUnsignedInt64() final;
 	float ReadFloat() final;
 	double ReadDouble() final;
-	string ReadString() final;
+	std::string ReadString() final;
 	hugeint_t ReadHugeInt() final;
 	uhugeint_t ReadUhugeInt() final;
 	void ReadDataPtr(data_ptr_t &ptr, idx_t count) final;

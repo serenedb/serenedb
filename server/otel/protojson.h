@@ -20,27 +20,20 @@
 
 #pragma once
 
-#include <simdjson.h>
-
-#include <cstddef>
 #include <string_view>
 
 #include "otel/model.h"
+#include "server/utils/simdjson_sink.h"
 
 namespace sdb::otel {
 
-// The JSON parser reads up to this many bytes past the end of its input.
-inline constexpr size_t kJsonPadding = 64;
-
-// `padded`: `json` is followed by kJsonPadding readable bytes, so it is parsed
-// in place; otherwise it is first copied into a padded buffer.
-void ParseLogsRequest(std::string_view json, simdjson::ondemand::parser& parser,
-                      ExportLogsRequest& out, bool padded = false);
-void ParseTracesRequest(std::string_view json,
-                        simdjson::ondemand::parser& parser,
-                        ExportTracesRequest& out, bool padded = false);
-void ParseMetricsRequest(std::string_view json,
-                         simdjson::ondemand::parser& parser,
-                         ExportMetricsRequest& out, bool padded = false);
+// `json` is followed by simdjson::SIMDJSON_PADDING readable bytes and is
+// parsed in place.
+void ParseLogsRequest(std::string_view json, utils::JsonParser& parser,
+                      ExportLogsRequest& out);
+void ParseTracesRequest(std::string_view json, utils::JsonParser& parser,
+                        ExportTracesRequest& out);
+void ParseMetricsRequest(std::string_view json, utils::JsonParser& parser,
+                         ExportMetricsRequest& out);
 
 }  // namespace sdb::otel

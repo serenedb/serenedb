@@ -1,10 +1,12 @@
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher/string_literal_matcher.hpp"
 #include "iresearch/parser/peg/special_string_utils.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -40,7 +42,7 @@ uint8_t MatcherToken::ComputeClasses() const {
 	return result;
 }
 
-TokenizerBehavior::TokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens) : sql(sql), tokens(tokens) {
+TokenizerBehavior::TokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens) : sql(sql), tokens(tokens) {
 }
 
 Tokenizer::Tokenizer(const PEGKeywordHelper &keyword_helper_p)
@@ -233,9 +235,9 @@ void Tokenizer::PushOperatorToken(TokenizerBehavior &behavior, idx_t start, idx_
 	}
 }
 
-static const array<bool, 256> &KeywordCharacters() {
+static const std::array<bool, 256> &KeywordCharacters() {
 	static const auto table = [] {
-		array<bool, 256> result {};
+		std::array<bool, 256> result {};
 		for (idx_t c = 0; c < result.size(); c++) {
 			result[c] = Tokenizer::CharacterIsKeyword(static_cast<char>(c));
 		}
@@ -259,7 +261,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 		auto c = sql[i];
 		switch (state) {
 		case TokenizeState::STANDARD:
-			if (StringUtil::CharacterIsSpace(c)) {
+			if (absl::ascii_isspace(c)) {
 				last_pos = i + 1;
 				break;
 			}
@@ -423,7 +425,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 					dot_is_part_of_number = false;
 				} else if (i + 1 >= sql.size()) {
 					dot_is_part_of_number = true;
-				} else if (StringUtil::CharacterIsDigit(sql[i + 1])) {
+				} else if (absl::ascii_isdigit(sql[i + 1])) {
 					dot_is_part_of_number = true;
 				} else if (CharacterIsScientific(sql[i + 1])) {
 					// Only when a real exponent follows, so `1.e5` is a number while
@@ -432,9 +434,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 					if (j < sql.size() && (sql[j] == '+' || sql[j] == '-')) {
 						j++;
 					}
-					dot_is_part_of_number = j < sql.size() && StringUtil::CharacterIsDigit(sql[j]);
+					dot_is_part_of_number = j < sql.size() && absl::ascii_isdigit(sql[j]);
 				} else {
-					dot_is_part_of_number = !StringUtil::CharacterIsAlpha(sql[i + 1]) && sql[i + 1] != '_';
+					dot_is_part_of_number = !absl::ascii_isalpha(sql[i + 1]) && sql[i + 1] != '_';
 				}
 				if (!dot_is_part_of_number) {
 					behavior.PushToken(last_pos, i, TokenType::NUMBER_LITERAL);
@@ -459,10 +461,10 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				// (e.g., "1ee5" is invalid)
 				if (!CharacterIsScientific(sql[i - 1])) {
 					// Require at least one digit before 'e'/'E' (e.g., ".e100" is not a number)
-					if (StringUtil::CharacterIsDigit(sql[last_pos])) {
+					if (absl::ascii_isdigit(sql[last_pos])) {
 						break; // Number starts with a digit (e.g., "1e5", "1.e5")
 					}
-					if (StringUtil::CharacterIsDigit(sql[i - 1])) {
+					if (absl::ascii_isdigit(sql[i - 1])) {
 						break; // Digit immediately before 'e' (e.g., ".1e5")
 					}
 				}

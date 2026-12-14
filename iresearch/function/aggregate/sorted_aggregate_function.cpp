@@ -27,10 +27,10 @@ namespace {
 
 //! Maps each ORDER BY key to a buffered column, reusing an argument column when the key matches one. Returns the
 //! buffered column types and fills `orders` with the (column, modifiers) per key.
-vector<LogicalType> MapSortedColumns(const vector<unique_ptr<Expression>> &children,
-                                     const vector<BoundOrderByNode> &order_bys,
-                                     vector<SortedAggregateStateOrder> &orders) {
-	vector<LogicalType> column_types;
+std::vector<LogicalType> MapSortedColumns(const std::vector<std::unique_ptr<Expression>> &children,
+                                     const std::vector<BoundOrderByNode> &order_bys,
+                                     std::vector<SortedAggregateStateOrder> &orders) {
+	std::vector<LogicalType> column_types;
 	for (const auto &child : children) {
 		column_types.emplace_back(child->GetReturnType());
 	}
@@ -52,7 +52,7 @@ vector<LogicalType> MapSortedColumns(const vector<unique_ptr<Expression>> &child
 }
 
 //! The struct type of a buffered row: the buffered columns named v0, v1, ...
-LogicalType BufferStructType(const vector<LogicalType> &column_types) {
+LogicalType BufferStructType(const std::vector<LogicalType> &column_types) {
 	child_list_t<LogicalType> children;
 	children.reserve(column_types.size());
 	for (idx_t i = 0; i < column_types.size(); i++) {
@@ -62,15 +62,15 @@ LogicalType BufferStructType(const vector<LogicalType> &column_types) {
 }
 
 struct SortedAggregateBindData : public FunctionData {
-	using Expressions = vector<unique_ptr<Expression>>;
-	using BindInfoPtr = unique_ptr<FunctionData>;
-	using OrderBys = vector<BoundOrderByNode>;
+	using Expressions = std::vector<std::unique_ptr<Expression>>;
+	using BindInfoPtr = std::unique_ptr<FunctionData>;
+	using OrderBys = std::vector<BoundOrderByNode>;
 
 	SortedAggregateBindData(ClientContext &context, Expressions &children, BoundAggregateFunction &aggregate,
 	                        BindInfoPtr &bind_info, OrderBys &order_bys)
 	    : context(context), function(aggregate), bind_info(std::move(bind_info)),
 	      threshold(Settings::Get<OrderedAggregateThresholdSetting>(context)) {
-		vector<SortedAggregateStateOrder> order_spec;
+		std::vector<SortedAggregateStateOrder> order_spec;
 		buffered_types = MapSortedColumns(children, order_bys, order_spec);
 		const idx_t argument_count = children.size();
 		for (idx_t i = 0; i < argument_count; i++) {
@@ -98,8 +98,8 @@ struct SortedAggregateBindData : public FunctionData {
 	//! Reconstruct from an exported buffer state - the buffer struct, the per-key (column, modifiers) and the leading
 	//! argument count fully describe the layout, no original expressions are needed.
 	SortedAggregateBindData(ClientContext &context, const BoundAggregateFunction &inner_function,
-	                        unique_ptr<FunctionData> inner_bind_info, const LogicalType &buffer_struct,
-	                        const vector<SortedAggregateStateOrder> &order_spec, idx_t argument_count)
+	                        std::unique_ptr<FunctionData> inner_bind_info, const LogicalType &buffer_struct,
+	                        const std::vector<SortedAggregateStateOrder> &order_spec, idx_t argument_count)
 	    : context(context), function(inner_function), bind_info(std::move(inner_bind_info)),
 	      threshold(Settings::Get<OrderedAggregateThresholdSetting>(context)) {
 		for (auto &child : StructType::GetChildTypes(buffer_struct)) {
@@ -114,10 +114,10 @@ struct SortedAggregateBindData : public FunctionData {
 
 	//! Builds the sort once the buffered columns and per-key (column, modifiers) are known: prefixes the group number,
 	//! lays out the buffered struct and creates the sort. Sort keys reference buffered columns, offset by the prefix.
-	void BuildSort(const vector<SortedAggregateStateOrder> &order_spec) {
+	void BuildSort(const std::vector<SortedAggregateStateOrder> &order_spec) {
 		sort_types.emplace_back(LogicalType::USMALLINT);
 		orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST,
-		                    make_uniq<BoundReferenceExpression>(LogicalType::USMALLINT, 0U));
+		                    std::make_unique<BoundReferenceExpression>(LogicalType::USMALLINT, 0U));
 		for (const auto &buffered_type : buffered_types) {
 			sort_types.emplace_back(buffered_type);
 		}
@@ -125,10 +125,10 @@ struct SortedAggregateBindData : public FunctionData {
 		GetSegmentDataFunctions(buffered_funcs, buffered_struct_type);
 		for (const auto &entry : order_spec) {
 			orders.emplace_back(entry.order_type, entry.null_order,
-			                    make_uniq<BoundReferenceExpression>(buffered_types[entry.column],
+			                    std::make_unique<BoundReferenceExpression>(buffered_types[entry.column],
 			                                                        UnsafeNumericCast<idx_t>(entry.column + 1)));
 		}
-		sort = make_shared_ptr<Sort>(context, orders, sort_types, scan_cols);
+		sort = std::make_shared<Sort>(context, orders, sort_types, scan_cols);
 	}
 
 	SortedAggregateBindData(const SortedAggregateBindData &other)
@@ -144,8 +144,8 @@ struct SortedAggregateBindData : public FunctionData {
 		}
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<SortedAggregateBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<SortedAggregateBindData>(*this);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -173,21 +173,21 @@ struct SortedAggregateBindData : public FunctionData {
 
 	ClientContext &context;
 	BoundAggregateFunction function;
-	unique_ptr<FunctionData> bind_info;
+	std::unique_ptr<FunctionData> bind_info;
 
 	//! The sort expressions (all references as the expressions have been computed)
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 	//! The types of the sunk columns
-	vector<LogicalType> sort_types;
+	std::vector<LogicalType> sort_types;
 	//! The sorted columns that have the arguments
-	vector<column_t> scan_cols;
+	std::vector<column_t> scan_cols;
 	//! The types of the sunk columns
-	vector<LogicalType> scan_types;
+	std::vector<LogicalType> scan_types;
 	//! The immutable shared sort specification
-	shared_ptr<const Sort> sort;
+	std::shared_ptr<const Sort> sort;
 
 	//! The schema of the buffered data
-	vector<LogicalType> buffered_types;
+	std::vector<LogicalType> buffered_types;
 	//! The struct type holding one buffered row
 	LogicalType buffered_struct_type;
 	//! The linked list functions for the buffered rows
@@ -226,8 +226,8 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		}
 	}
 
-	static unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &, optional_ptr<FunctionData> bind_data) {
-		return make_uniq<SortedAggregateFinalizeState>(bind_data->Cast<SortedAggregateBindData>());
+	static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &, optional_ptr<FunctionData> bind_data) {
+		return std::make_unique<SortedAggregateFinalizeState>(bind_data->Cast<SortedAggregateBindData>());
 	}
 
 	//! The execution context for the sort operator
@@ -243,11 +243,11 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 	//! The sink chunk holding the buffered rows prefixed with the group number
 	DataChunk prefixed;
 	//! The state of the inner aggregate
-	vector<data_t> agg_state;
+	std::vector<data_t> agg_state;
 	//! A vector pointing to the inner aggregate state
 	Vector agg_state_vec;
 	//! The local state used by the inner aggregate's finalize (may be null)
-	unique_ptr<FunctionLocalState> inner_local_state;
+	std::unique_ptr<FunctionLocalState> inner_local_state;
 };
 
 struct SortedAggregateFunction {
@@ -263,7 +263,7 @@ struct SortedAggregateFunction {
 		// Pack the buffered columns into a single struct vector and append the rows through the list update
 		const auto &order_bind = aggr_input_data.bind_data->Cast<SortedAggregateBindData>();
 		D_ASSERT(input_count == StructType::GetChildCount(order_bind.buffered_struct_type));
-		vector<Vector> entries;
+		std::vector<Vector> entries;
 		entries.reserve(input_count);
 		for (idx_t col = 0; col < input_count; col++) {
 			entries.emplace_back(Vector::Ref(inputs[col]));
@@ -383,7 +383,7 @@ struct SortedAggregateFunction {
 
 		auto sdata = states.Values<SortedAggregateState *>();
 
-		vector<idx_t> state_unprocessed(count, 0);
+		std::vector<idx_t> state_unprocessed(count, 0);
 		for (idx_t i = 0; i < count; ++i) {
 			state_unprocessed[i] = sdata[i].GetValueUnsafe()->linked_list.total_capacity;
 		}
@@ -523,7 +523,7 @@ AggregateStateLayout SortedAggregateGetStateType(AggregateLayoutInput &input) {
 }
 
 //! Builds the sorted aggregate wrapper AggregateFunction (shared by the forward export path and the re-bind path).
-AggregateFunction CreateSortedAggregateWrapper(const Identifier &name, const vector<LogicalType> &arguments,
+AggregateFunction CreateSortedAggregateWrapper(const Identifier &name, const std::vector<LogicalType> &arguments,
                                                const LogicalType &return_type, FunctionNullHandling null_handling) {
 	AggregateFunction ordered_aggregate(
 	    name, arguments, return_type, AggregateFunction::StateSize<SortedAggregateState>,
@@ -538,16 +538,16 @@ AggregateFunction CreateSortedAggregateWrapper(const Identifier &name, const vec
 } // namespace
 
 void FunctionBinder::GetSortedAggregateStateLayout(const BoundAggregateExpression &expr, LogicalType &buffer_struct,
-                                                   vector<SortedAggregateStateOrder> &orders, idx_t &argument_count) {
+                                                   std::vector<SortedAggregateStateOrder> &orders, idx_t &argument_count) {
 	D_ASSERT(expr.GetOrderBys());
 	argument_count = expr.GetChildren().size();
 	buffer_struct = BufferStructType(MapSortedColumns(expr.GetChildren(), expr.GetOrderBys()->orders, orders));
 }
 
-pair<AggregateFunction, unique_ptr<FunctionData>>
+std::pair<AggregateFunction, std::unique_ptr<FunctionData>>
 FunctionBinder::BindSortedAggregateState(ClientContext &context, const BoundAggregateFunction &inner_function,
-                                         unique_ptr<FunctionData> inner_bind_info, const LogicalType &buffer_struct,
-                                         const vector<SortedAggregateStateOrder> &orders, idx_t argument_count) {
+                                         std::unique_ptr<FunctionData> inner_bind_info, const LogicalType &buffer_struct,
+                                         const std::vector<SortedAggregateStateOrder> &orders, idx_t argument_count) {
 	// the leading buffered columns are passed to the inner aggregate as-is - they must have its argument types
 	auto &buffer_columns = StructType::GetChildTypes(buffer_struct);
 	auto &inner_arguments = inner_function.GetArguments();
@@ -564,21 +564,21 @@ FunctionBinder::BindSortedAggregateState(ClientContext &context, const BoundAggr
 		}
 	}
 	const auto null_handling = inner_function.GetProperties().GetNullHandling();
-	auto bind_data = make_uniq<SortedAggregateBindData>(context, inner_function, std::move(inner_bind_info),
+	auto bind_data = std::make_unique<SortedAggregateBindData>(context, inner_function, std::move(inner_bind_info),
 	                                                    buffer_struct, orders, argument_count);
 	// the wrapper consumes the buffered columns (the struct fields)
-	vector<LogicalType> arguments;
+	std::vector<LogicalType> arguments;
 	for (const auto &child : StructType::GetChildTypes(buffer_struct)) {
 		arguments.emplace_back(child.second);
 	}
 	auto result_function = CreateSortedAggregateWrapper(inner_function.GetName(), arguments,
 	                                                    inner_function.GetReturnType(), null_handling);
-	return make_pair(std::move(result_function), std::move(bind_data));
+	return std::make_pair(std::move(result_function), std::move(bind_data));
 }
 
 void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundAggregateExpression &expr,
-                                         const vector<unique_ptr<Expression>> &groups,
-                                         optional_ptr<vector<GroupingSet>> grouping_sets) {
+                                         const std::vector<std::unique_ptr<Expression>> &groups,
+                                         optional_ptr<std::vector<GroupingSet>> grouping_sets) {
 	if (!expr.GetOrderBys() || expr.GetOrderBys()->orders.empty() || expr.GetChildren().empty()) {
 		// not a sorted aggregate: return
 		return;
@@ -600,11 +600,11 @@ void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundAggregateE
 		// bind time (e.g. a small-range group column INTEGER->TINYINT) - cast them back so the buffer matches its
 		// declared type. The widening preserves sort order; casting reused columns to the same type keeps matching.
 		LogicalType plan_struct;
-		vector<SortedAggregateStateOrder> order_columns;
+		std::vector<SortedAggregateStateOrder> order_columns;
 		idx_t argument_count;
 		GetSortedAggregateStateLayout(expr, plan_struct, order_columns, argument_count);
 		auto &logical_fields = StructType::GetChildTypes(ListType::GetChildType(expr.GetReturnType()));
-		auto cast_to = [&](unique_ptr<Expression> &e, const LogicalType &type) {
+		auto cast_to = [&](std::unique_ptr<Expression> &e, const LogicalType &type) {
 			if (e->GetReturnType() != type) {
 				e = BoundCastExpression::AddCastToType(context, std::move(e), type);
 			}
@@ -617,9 +617,9 @@ void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundAggregateE
 		}
 	}
 
-	auto sorted_bind = make_uniq<SortedAggregateBindData>(context, expr);
+	auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
 
-	vector<LogicalType> arguments;
+	std::vector<LogicalType> arguments;
 	arguments.reserve(children.size());
 	for (const auto &child : children) {
 		arguments.emplace_back(child->GetReturnType());
@@ -664,9 +664,9 @@ void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundWindowExpr
 		}
 	}
 	auto &children = expr.GetChildrenMutable();
-	auto sorted_bind = make_uniq<SortedAggregateBindData>(context, expr);
+	auto sorted_bind = std::make_unique<SortedAggregateBindData>(context, expr);
 
-	vector<LogicalType> arguments;
+	std::vector<LogicalType> arguments;
 	arguments.reserve(children.size());
 	for (const auto &child : children) {
 		arguments.emplace_back(child->GetReturnType());

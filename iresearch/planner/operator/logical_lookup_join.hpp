@@ -21,8 +21,8 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_LOOKUP_JOIN;
 
 public:
-	LogicalLookupJoin(unique_ptr<LogicalOperator> ids, unique_ptr<LogicalGet> source,
-	                  vector<unique_ptr<Expression>> row_ids);
+	LogicalLookupJoin(std::unique_ptr<LogicalOperator> ids, std::unique_ptr<LogicalGet> source,
+	                  std::vector<std::unique_ptr<Expression>> row_ids);
 
 public:
 	LogicalGet &GetSource() {
@@ -32,7 +32,7 @@ public:
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

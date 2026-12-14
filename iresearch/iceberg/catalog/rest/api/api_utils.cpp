@@ -10,11 +10,11 @@
 
 namespace duckdb {
 
-unique_ptr<HTTPResponse> APIUtils::Request(RequestType request_type, ClientContext &context,
+std::unique_ptr<HTTPResponse> APIUtils::Request(RequestType request_type, ClientContext &context,
                                            const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-                                           const string &data) {
+                                           const std::string &data) {
 	auto &db = DatabaseInstance::GetDatabase(context);
-	string request_url = AddHttpHostIfMissing(endpoint_builder.GetURLEncoded());
+	std::string request_url = AddHttpHostIfMissing(endpoint_builder.GetURLEncoded());
 
 	auto session = db.config.GetHTTPTransportManager().CreateSession(context, request_url);
 	auto &params = session.Parameters();

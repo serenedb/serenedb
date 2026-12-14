@@ -11,14 +11,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_TRIGGER;
 
 public:
-	explicit PhysicalCreateTrigger(PhysicalPlan &physical_plan, unique_ptr<CreateTriggerInfo> info,
+	explicit PhysicalCreateTrigger(PhysicalPlan &physical_plan, std::unique_ptr<CreateTriggerInfo> info,
 	                               idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_TRIGGER, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateTriggerInfo> info;
+	std::unique_ptr<CreateTriggerInfo> info;
 
 public:
 	// Source interface

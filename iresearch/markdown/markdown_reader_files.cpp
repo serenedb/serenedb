@@ -13,6 +13,8 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -24,16 +26,16 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 
 //! The final component of a path, i.e. everything after the last separator.
-static string PathFileName(const string &path) {
+static std::string PathFileName(const std::string &path) {
 	auto sep_pos = path.find_last_of("/\\");
-	return sep_pos == string::npos ? path : path.substr(sep_pos + 1);
+	return sep_pos == std::string::npos ? path : path.substr(sep_pos + 1);
 }
 
 //! Lowercased extension of a file name ("" when it has none), before a gzip or zstd suffix.
-static string LowerExtension(const string &file_name) {
+static std::string LowerExtension(const std::string &file_name) {
 	// ASCII-only: a path byte >= 0x80 is negative as a signed char, which ::tolower
 	// is not defined for.
-	auto name = StringUtil::Lower(file_name);
+	auto name = absl::AsciiStrToLower(file_name);
 	for (auto &compression : {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
 		if (IsFileCompressed(name, compression)) {
 			name.resize(name.size() - CompressionExtensionFromType(compression).size());
@@ -41,13 +43,13 @@ static string LowerExtension(const string &file_name) {
 		}
 	}
 	auto dot_pos = name.find_last_of('.');
-	if (dot_pos == string::npos) {
+	if (dot_pos == std::string::npos) {
 		return {};
 	}
 	return name.substr(dot_pos + 1);
 }
 
-static bool IsMarkdownExtension(const string &extension) {
+static bool IsMarkdownExtension(const std::string &extension) {
 	return extension == "md" || extension == "markdown";
 }
 
@@ -62,7 +64,7 @@ static bool IsMarkdownExtension(const string &extension) {
 //! test did -- a local file that genuinely contains '@', '?' or '#' in its name,
 //! such as `my@file.md`, is still matched on its literal name and is never newly
 //! rejected.
-static bool IsMarkdownFileName(const string &path) {
+static bool IsMarkdownFileName(const std::string &path) {
 	// 1. The literal file name.
 	if (IsMarkdownExtension(LowerExtension(PathFileName(path)))) {
 		return true;
@@ -75,9 +77,9 @@ static bool IsMarkdownFileName(const string &path) {
 	//    decoration. Only this recognition test sees the stripped name -- the file is
 	//    always opened under the original, fully decorated path.
 	auto query_pos = path.find_first_of("?#");
-	auto undecorated = PathFileName(query_pos == string::npos ? path : path.substr(0, query_pos));
+	auto undecorated = PathFileName(query_pos == std::string::npos ? path : path.substr(0, query_pos));
 	auto revision_pos = undecorated.find_last_of('@');
-	if (revision_pos != string::npos) {
+	if (revision_pos != std::string::npos) {
 		undecorated = undecorated.substr(0, revision_pos);
 	}
 	return IsMarkdownExtension(LowerExtension(undecorated));
@@ -87,31 +89,31 @@ static bool IsMarkdownFileName(const string &path) {
 // File Path Resolution
 //===--------------------------------------------------------------------===//
 
-static string ListedType(const OpenFileInfo &file) {
-	string type;
+static std::string ListedType(const OpenFileInfo &file) {
+	std::string type;
 	if (file.extended_info) {
 		file.extended_info->TryGetOption("type", type);
 	}
 	return type;
 }
 
-vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
+std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	vector<OpenFileInfo> result;
+	std::vector<OpenFileInfo> result;
 
 	// Helper lambda to handle individual file paths
-	auto addDirectory = [&](const string &directory) {
+	auto addDirectory = [&](const std::string &directory) {
 		auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
 		auto markdown_files = GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
 		files.insert(files.end(), markdown_files.begin(), markdown_files.end());
 		absl::c_sort(files);
 		result.insert(result.end(), files.begin(), files.end());
 	};
-	auto processPath = [&](const string &markdown_path) {
+	auto processPath = [&](const std::string &markdown_path) {
 		// First: check if we're dealing with just a single file that exists
 		if (fs.FileExists(markdown_path)) {
 			OpenFileInfo file(markdown_path);
-			file.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+			file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 			file.extended_info->options.emplace("type", Value("file"));
 			result.push_back(std::move(file));
 			return;
@@ -125,7 +127,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		}
 
 		// Third: if it looks like a directory, try to glob out all of the markdown children
-		if (StringUtil::EndsWith(markdown_path, "/")) {
+		if (absl::EndsWith(markdown_path, "/")) {
 			addDirectory(markdown_path);
 			return;
 		}
@@ -143,7 +145,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		if (ignore_errors) {
 			context.WarnUser(absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
 			return;
-		} else if (markdown_path.find("://") != string::npos && markdown_path.find("file://") != 0) {
+		} else if (markdown_path.find("://") != std::string::npos && markdown_path.find("file://") != 0) {
 			throw InvalidInputException("Remote file does not exist or is not accessible: %s", markdown_path);
 		} else {
 			throw InvalidInputException("File or directory does not exist: %s", markdown_path);
@@ -158,7 +160,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		}
 	}
 
-	vector<OpenFileInfo> markdown_files;
+	std::vector<OpenFileInfo> markdown_files;
 
 	for (auto &file : result) {
 		file.file_index = optional_idx();
@@ -194,9 +196,9 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 // Glob File Handling
 //===--------------------------------------------------------------------===//
 
-vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, const string &pattern) {
+std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, const std::string &pattern) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	vector<OpenFileInfo> result;
+	std::vector<OpenFileInfo> result;
 
 	// Don't bother if we can't identify a glob pattern
 	try {
@@ -234,7 +236,7 @@ vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, const 
 // File Reading
 //===--------------------------------------------------------------------===//
 
-MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &context, const string &file_path,
+MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &context, const std::string &file_path,
                                                               const MarkdownReadOptions &options) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
@@ -251,7 +253,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 
 	// Normalize content if requested
 	if (options.normalize_content && content.find('\r') != std::string_view::npos) {
-		auto normalized = make_shared_ptr<HeldRowBuffer<string>>(markdown_utils::NormalizeMarkdown(content));
+		auto normalized = std::make_shared<HeldRowBuffer<std::string>>(markdown_utils::NormalizeMarkdown(content));
 		const std::string_view text = normalized->held;
 		return {std::move(normalized), text};
 	}
@@ -263,7 +265,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 // Section Processing
 //===--------------------------------------------------------------------===//
 
-vector<markdown_utils::MarkdownSection>
+std::vector<markdown_utils::MarkdownSection>
 MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOptions &options, bool include_content) {
 	// Calculate effective max_level based on max_depth
 	// max_depth is relative to min_level (depth 1 = only min_level headings)
@@ -277,7 +279,7 @@ MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOpti
 // Replacement Scan Support
 //===--------------------------------------------------------------------===//
 
-unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
+std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
                                                              optional_ptr<ReplacementScanData> data) {
 	auto &table_name = input.table_name;
 	if (!IsMarkdownFileName(table_name)) {
@@ -290,10 +292,10 @@ unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &cont
 	} catch (const NotImplementedException &) {
 	}
 
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::FromValue(Value(table_name)));
-	auto result = make_uniq<TableFunctionRef>();
-	result->function = make_uniq<FunctionExpression>("read_markdown", std::move(children));
+	auto result = std::make_unique<TableFunctionRef>();
+	result->function = std::make_unique<FunctionExpression>("read_markdown", std::move(children));
 	if (!is_glob_pattern) {
 		result->alias = Identifier(fs.ExtractBaseName(table_name));
 	}

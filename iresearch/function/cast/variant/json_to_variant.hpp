@@ -58,7 +58,7 @@ public:
 	}
 
 public:
-	vector<Member> members;
+	std::vector<Member> members;
 	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
 };
 
@@ -79,7 +79,7 @@ struct JSONConversionFrame {
 };
 
 struct JSONConversionStack {
-	vector<JSONConversionFrame> frames;
+	std::vector<JSONConversionFrame> frames;
 	JSONObjectMembers object_members;
 };
 

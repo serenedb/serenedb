@@ -27,8 +27,8 @@ struct WindowRangeCast {
 	static WindowRangeCast Deserialize(Deserializer &deserializer);
 
 	static bool Capture(const Expression &expression, optional_ptr<const Expression> input,
-	                    vector<WindowRangeCast> &casts);
-	static optional_ptr<const Expression> Match(const Expression &expression, const vector<WindowRangeCast> &casts);
+	                    std::vector<WindowRangeCast> &casts);
+	static optional_ptr<const Expression> Match(const Expression &expression, const std::vector<WindowRangeCast> &casts);
 };
 
 //! Identifies the binder-produced call and its live operands; it owns no column bindings or expressions.
@@ -36,17 +36,17 @@ struct WindowRangeBoundary {
 	WindowBoundary boundary = WindowBoundary::INVALID;
 	OrderType direction = OrderType::INVALID;
 	QualifiedName function_name;
-	vector<LogicalType> arguments;
+	std::vector<LogicalType> arguments;
 	LogicalType return_type;
 	LogicalType order_type;
 	LogicalType offset_type;
-	vector<WindowRangeCast> order_casts;
-	vector<WindowRangeCast> result_casts;
+	std::vector<WindowRangeCast> order_casts;
+	std::vector<WindowRangeCast> result_casts;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<WindowRangeBoundary> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<WindowRangeBoundary> Deserialize(Deserializer &deserializer);
 
-	static unique_ptr<WindowRangeBoundary> Capture(const Expression &expression, optional_ptr<const Expression> order,
+	static std::unique_ptr<WindowRangeBoundary> Capture(const Expression &expression, optional_ptr<const Expression> order,
 	                                               optional_ptr<const Expression> offset);
 	optional_ptr<const Expression> Match(const Expression &expression, const Expression &order) const;
 };

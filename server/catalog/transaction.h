@@ -30,11 +30,12 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/enums/checkpoint_abort.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/transaction/transaction.hpp>
-#include <duckdb/transaction/transaction_manager.hpp>
+#include <iresearch/common/enums/checkpoint_abort.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/transaction.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <memory>
@@ -157,7 +158,7 @@ class SessionTransaction final {
 
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
-  void Rollback() noexcept;
+  void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
   void Release() noexcept;
@@ -193,6 +194,14 @@ class Transactions final {
     return _catalog_version.load(std::memory_order_acquire);
   }
 
+  uint64_t AuthEpoch() const noexcept {
+    return _auth_epoch.load(std::memory_order_acquire);
+  }
+
+  void AdvanceAuthEpoch() noexcept {
+    _auth_epoch.fetch_add(1, std::memory_order_release);
+  }
+
   duckdb::idx_t CatalogEpoch(duckdb::transaction_t snapshot) const noexcept {
     const auto version = CatalogVersion();
     return version <= snapshot ? version : snapshot;
@@ -207,6 +216,7 @@ class Transactions final {
   Log* GetLog() noexcept { return _log.get(); }
 
   void SetReplaying(bool replaying) noexcept { _replaying = replaying; }
+  bool Replaying() const noexcept { return _replaying; }
   std::optional<Lsn> CommitEnd(duckdb::transaction_t commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
@@ -222,10 +232,25 @@ class Transactions final {
     _max_log_bytes.store(bytes, std::memory_order_relaxed);
   }
 
+  using Pinned = absl::FunctionRef<void(std::span<const uint64_t> segments)>;
+
   absl::Status TruncateLog(
     duckdb::CheckpointAbort abort = duckdb::CheckpointAbort::NO_ABORT,
     duckdb::ClientContext* context = nullptr);
+  absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
+                           Pinned pinned);
   void SettleLog();
+
+  struct Checkpoint {
+    Lsn covered = 0;
+    uint64_t oids = 0;
+    std::vector<uint64_t> file_ids;
+    std::vector<RecordBuffer> records;
+    bool unchanged = false;
+  };
+
+  std::optional<Checkpoint> CaptureFinalCheckpoint();
+  bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
     duckdb::ClientContext& context) {
     return _checkpoints.Close(context);
@@ -285,6 +310,12 @@ class Transactions final {
   static constexpr uint64_t kPublishRing = uint64_t{1} << 16;
 
   Lsn ReservedEnd() const;
+  std::optional<Checkpoint> Capture(std::vector<search::TableSnapshot>& tables,
+                                    bool changed_only,
+                                    duckdb::ClientContext* context)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
+  absl::Status Truncate(duckdb::CheckpointAbort abort,
+                        duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
   void MaintainInBackground(bool snapshot_due);
@@ -327,6 +358,7 @@ class Transactions final {
   std::atomic<duckdb::transaction_t> _next_id{duckdb::TRANSACTION_ID_START};
   std::atomic<duckdb::idx_t> _catalog_version{
     duckdb::SYSTEM_TRANSACTION_TIMESTAMP};
+  std::atomic<uint64_t> _auth_epoch{0};
   std::unique_ptr<Log> _log;
   bool _replaying = false;
   std::atomic<uint64_t> _max_log_bytes{kDefaultMaxLogBytes};

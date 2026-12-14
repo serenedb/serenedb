@@ -84,20 +84,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('chef x');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('chef x');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Table: docs                                    │
-│ Index Filter:                                  │
-│ ╭─ Term ─────────────────────────────────────╮ │
-│ │ Field:                                     │ │
-│ │ array_to_string(list_sort(v), ' ')(string) │ │
-│ │ Value: chef x                              │ │
-│ ╰────────────────────────────────────────────╯ │
-│ Projections: id                                │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: array_to_string(list_sort(v), ' ')(string); Value: chef x}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), '-') @@ ts_regexp('.*-.*') ORDER BY id;
@@ -107,20 +99,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE array_to_string(list_sort(v), '-') @@ ts_regexp('.*-.*');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v), '-') @@ ts_regexp('.*-.*');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Table: docs                                    │
-│ Index Filter:                                  │
-│ ╭─ Automaton ────────────────────────────────╮ │
-│ │ Field:                                     │ │
-│ │ array_to_string(list_sort(v), '-')(string) │ │
-│ │ Pattern: .*-.*                             │ │
-│ ╰────────────────────────────────────────────╯ │
-│ Projections: id                                │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Automaton {Field: array_to_string(list_sort(v), '-')(string); Pattern: .*-.*}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('.*-.*') ORDER BY id;
@@ -128,20 +112,12 @@ SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('.*-.*
 id
 
 query
-EXPLAIN SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('.*-.*');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v), ' ') @@ ts_regexp('.*-.*');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────╮
-│ Table: docs                                    │
-│ Index Filter:                                  │
-│ ╭─ Automaton ────────────────────────────────╮ │
-│ │ Field:                                     │ │
-│ │ array_to_string(list_sort(v), ' ')(string) │ │
-│ │ Pattern: .*-.*                             │ │
-│ ╰────────────────────────────────────────────╯ │
-│ Projections: id                                │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Automaton {Field: array_to_string(list_sort(v), ' ')(string); Pattern: .*-.*}
 
 query
 SELECT id FROM docs WHERE twice(lower(s)) @@ ts_regexp('data engineer') ORDER BY id;
@@ -150,19 +126,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE twice(lower(s)) @@ ts_regexp('data engineer');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE twice(lower(s)) @@ ts_regexp('data engineer');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────╮
-│ Table: docs                               │
-│ Index Filter:                             │
-│ ╭─ Term ────────────────────────────────╮ │
-│ │ Field: public.twice(lower(s))(string) │ │
-│ │ Value: data engineer                  │ │
-│ ╰───────────────────────────────────────╯ │
-│ Projections: id                           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.twice(lower(s))(string); Value: data engineer}
 
 statement ok
 CREATE MACRO both_match(x, a, b) AS x @@ ts_regexp(a) AND x @@ ts_regexp(b);
@@ -174,22 +143,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE both_match(twice(lower(s)), 'data.*', '.*engineer');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE both_match(twice(lower(s)), 'data.*', '.*engineer');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                          │
-│ Index Filter:                                                                        │
-│ ╭─ And ─────────────────────────────────╮                                            │
-│ ╰───────────────────┬───────────────────╯                                            │
-│                     ├──────────────────────────────────────────╮                     │
-│ ╭─ Automaton ───────┴───────────────────╮  ╭─ Automaton ───────┴───────────────────╮ │
-│ │ Field: public.twice(lower(s))(string) │  │ Field: public.twice(lower(s))(string) │ │
-│ │ Pattern: data.*                       │  │ Pattern: .*engineer                   │ │
-│ ╰───────────────────────────────────────╯  ╰───────────────────────────────────────╯ │
-│ Projections: id                                                                      │
-│ ~1 row                                                                               │
-╰──────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    And
+      Automaton {Field: public.twice(lower(s))(string); Pattern: data.*}
+      Automaton {Field: public.twice(lower(s))(string); Pattern: .*engineer}
 
 query
 SELECT id FROM docs WHERE joined(l) @@ ts_regexp('chef sous') ORDER BY id;
@@ -198,19 +159,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE joined(l) @@ ts_regexp('chef sous');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE joined(l) @@ ts_regexp('chef sous');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Table: docs                         │
-│ Index Filter:                       │
-│ ╭─ Term ──────────────────────────╮ │
-│ │ Field: public.joined(l)(string) │ │
-│ │ Value: chef sous                │ │
-│ ╰─────────────────────────────────╯ │
-│ Projections: id                     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.joined(l)(string); Value: chef sous}
 
 query
 SELECT id FROM docs WHERE lower(array_to_string(list_transform(l, lambda x: x.a), ' ')) @@ ts_regexp('data') ORDER BY id;
@@ -219,19 +173,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE lower(array_to_string(list_transform(l, lambda x: x.a), ' ')) @@ ts_regexp('data');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE lower(array_to_string(list_transform(l, lambda x: x.a), ' ')) @@ ts_regexp('data');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Table: docs                         │
-│ Index Filter:                       │
-│ ╭─ Term ──────────────────────────╮ │
-│ │ Field: public.joined(l)(string) │ │
-│ │ Value: data                     │ │
-│ ╰─────────────────────────────────╯ │
-│ Projections: id                     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.joined(l)(string); Value: data}
 
 query
 SELECT id FROM docs WHERE edu(l) @@ ts_regexp('data.engineer') ORDER BY id;
@@ -240,20 +187,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE edu(l) @@ ts_regexp('data.engineer');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE edu(l) @@ ts_regexp('data.engineer');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                                               │
-│ Index Filter:                                                                                             │
-│ ╭─ Automaton ───────────────────────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                                                │ │
-│ │ lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string) │ │
-│ │ Pattern: data.engineer                                                                                │ │
-│ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                                           │
-│ ~1 row                                                                                                    │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string); Pattern: data.engineer}
 
 query
 SELECT id FROM docs WHERE lower(array_to_string(flatten(list_transform(l, lambda x: [x.a, x.b])), chr(30))) @@ ts_regexp('chef.cook.sous.chef') ORDER BY id;
@@ -262,20 +201,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE lower(array_to_string(flatten(list_transform(l, lambda x: [x.a, x.b])), chr(30))) @@ ts_regexp('chef.cook.sous.chef');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE lower(array_to_string(flatten(list_transform(l, lambda x: [x.a, x.b])), chr(30))) @@ ts_regexp('chef.cook.sous.chef');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                                               │
-│ Index Filter:                                                                                             │
-│ ╭─ Automaton ───────────────────────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                                                │ │
-│ │ lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string) │ │
-│ │ Pattern: chef.cook.sous.chef                                                                          │ │
-│ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                                           │
-│ ~1 row                                                                                                    │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string); Pattern: chef.cook.sous.chef}
 
 query
 SELECT id FROM docs WHERE suffixes(l) @@ ts_regexp('Sous ous us s') ORDER BY id;
@@ -284,19 +215,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE suffixes(l) @@ ts_regexp('Sous ous us s');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE suffixes(l) @@ ts_regexp('Sous ous us s');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Table: docs                   │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: public.suffixes(l) │ │
-│ │ Value: Sous ous us s      │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~1 row                        │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.suffixes(l); Value: Sous ous us s}
 
 query
 SELECT id FROM docs WHERE tails(l, s) @@ ts_regexp('Data Engineer:x') ORDER BY id;
@@ -305,19 +229,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE tails(l, s) @@ ts_regexp('Data Engineer:x');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE tails(l, s) @@ ts_regexp('Data Engineer:x');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Table: docs                   │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: public.tails(l, s) │ │
-│ │ Value: Data Engineer:x    │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~1 row                        │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.tails(l, s); Value: Data Engineer:x}
 
 query
 SELECT id FROM docs
@@ -330,23 +247,16 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs
+EXPLAIN (FORMAT compact) SELECT id FROM docs
 WHERE flatten(list_transform(l, lambda x: list_transform(
     list_transform([x.t], lambda tok: list_transform(list_filter(range(1, len(tok) + 1), lambda i: len(tok[i]) > 0),
                                                 lambda i: array_to_string(tok[i:], ' ')))[1],
     lambda sx: s || ':' || sx))) @@ ts_regexp('Chef:p');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Table: docs                   │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: public.tails(l, s) │ │
-│ │ Value: Chef:p             │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~1 row                        │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.tails(l, s); Value: Chef:p}
 
 query
 SELECT id FROM docs
@@ -357,21 +267,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs
+EXPLAIN (FORMAT compact) SELECT id FROM docs
 WHERE list_transform(l, lambda x: array_to_string(list_transform(range(1, len(x.a) + 1), lambda i: substr(x.a, i)), ' '))
   @@ ts_regexp('Data ata ta a');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Table: docs                   │
-│ Index Filter:                 │
-│ ╭─ Term ────────────────────╮ │
-│ │ Field: public.suffixes(l) │ │
-│ │ Value: Data ata ta a      │ │
-│ ╰───────────────────────────╯ │
-│ Projections: id               │
-│ ~1 row                        │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.suffixes(l); Value: Data ata ta a}
 
 query
 SELECT id FROM docs WHERE tagged(l, v) @@ ts_regexp('Sous:chef x') ORDER BY id;
@@ -380,19 +283,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE tagged(l, v) @@ ts_regexp('Sous:chef x');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE tagged(l, v) @@ ts_regexp('Sous:chef x');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: docs                    │
-│ Index Filter:                  │
-│ ╭─ Term ─────────────────────╮ │
-│ │ Field: public.tagged(l, v) │ │
-│ │ Value: Sous:chef x         │ │
-│ ╰────────────────────────────╯ │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.tagged(l, v); Value: Sous:chef x}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: x.a || ':' || array_to_string(list_sort(v), ' ')) @@ ts_regexp('Data:data eng') ORDER BY id;
@@ -401,19 +297,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE list_transform(l, lambda x: x.a || ':' || array_to_string(list_sort(v), ' ')) @@ ts_regexp('Data:data eng');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: x.a || ':' || array_to_string(list_sort(v), ' ')) @@ ts_regexp('Data:data eng');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Table: docs                    │
-│ Index Filter:                  │
-│ ╭─ Term ─────────────────────╮ │
-│ │ Field: public.tagged(l, v) │ │
-│ │ Value: Data:data eng       │ │
-│ ╰────────────────────────────╯ │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.tagged(l, v); Value: Data:data eng}
 
 query
 SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('eng/2') ORDER BY id;
@@ -422,19 +311,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('eng/2');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('eng/2');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────╮
-│ Table: docs                               │
-│ Index Filter:                             │
-│ ╭─ Term ────────────────────────────────╮ │
-│ │ Field: public.annotated(list_sort(v)) │ │
-│ │ Value: eng/2                          │ │
-│ ╰───────────────────────────────────────╯ │
-│ Projections: id                           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.annotated(list_sort(v)); Value: eng/2}
 
 query
 SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('x/2') ORDER BY id;
@@ -443,19 +325,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('x/2');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE annotated(list_sort(v)) @@ ts_regexp('x/2');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────╮
-│ Table: docs                               │
-│ Index Filter:                             │
-│ ╭─ Term ────────────────────────────────╮ │
-│ │ Field: public.annotated(list_sort(v)) │ │
-│ │ Value: x/2                            │ │
-│ ╰───────────────────────────────────────╯ │
-│ Projections: id                           │
-│ ~1 row                                    │
-╰───────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.annotated(list_sort(v)); Value: x/2}
 
 query
 SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('Chef Sous\|2') ORDER BY id;
@@ -464,20 +339,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('Chef Sous\|2');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('Chef Sous\|2');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────╮
-│ Table: docs                                                    │
-│ Index Filter:                                                  │
-│ ╭─ Term ─────────────────────────────────────────────────────╮ │
-│ │ Field:                                                     │ │
-│ │ public.counted(list_transform(l, (lambda x: x.a)))(string) │ │
-│ │ Value: Chef Sous|2                                         │ │
-│ ╰────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                │
-│ ~1 row                                                         │
-╰────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: Chef Sous|2}
 
 query
 SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('\|0') ORDER BY id;
@@ -486,20 +353,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('\|0');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('\|0');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────╮
-│ Table: docs                                                    │
-│ Index Filter:                                                  │
-│ ╭─ Term ─────────────────────────────────────────────────────╮ │
-│ │ Field:                                                     │ │
-│ │ public.counted(list_transform(l, (lambda x: x.a)))(string) │ │
-│ │ Value: |0                                                  │ │
-│ ╰────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                │
-│ ~1 row                                                         │
-╰────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: |0}
 
 query
 SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('\+data\+eng#2') ORDER BY id;
@@ -508,20 +367,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('\+data\+eng#2');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('\+data\+eng#2');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: docs                              │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field:                               │ │
-│ │ public.reduced(list_sort(v))(string) │ │
-│ │ Value: +data+eng#2                   │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.reduced(list_sort(v))(string); Value: +data+eng#2}
 
 query
 SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('#0') ORDER BY id;
@@ -530,20 +381,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('#0');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('#0');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: docs                              │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field:                               │ │
-│ │ public.reduced(list_sort(v))(string) │ │
-│ │ Value: #0                            │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.reduced(list_sort(v))(string); Value: #0}
 
 query
 SELECT id FROM docs WHERE typed_join(list_sort(v)) @@ ts_regexp('chef;x') ORDER BY id;
@@ -552,20 +395,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE typed_join(list_sort(v)) @@ ts_regexp('chef;x');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE typed_join(list_sort(v)) @@ ts_regexp('chef;x');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Table: docs                                 │
-│ Index Filter:                               │
-│ ╭─ Term ──────────────────────────────────╮ │
-│ │ Field:                                  │ │
-│ │ public.typed_join(list_sort(v))(string) │ │
-│ │ Value: chef;x                           │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Projections: id                             │
-│ ~1 row                                      │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.typed_join(list_sort(v))(string); Value: "chef;x"}
 
 query
 SELECT id FROM docs WHERE array_to_string(list_sort(v), ';') @@ ts_regexp('data;eng') ORDER BY id;
@@ -574,20 +409,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE array_to_string(list_sort(v), ';') @@ ts_regexp('data;eng');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE array_to_string(list_sort(v), ';') @@ ts_regexp('data;eng');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Table: docs                                 │
-│ Index Filter:                               │
-│ ╭─ Term ──────────────────────────────────╮ │
-│ │ Field:                                  │ │
-│ │ public.typed_join(list_sort(v))(string) │ │
-│ │ Value: data;eng                         │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Projections: id                             │
-│ ~1 row                                      │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.typed_join(list_sort(v))(string); Value: "data;eng"}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(list_sort(x.t), ' ')) @@ ts_regexp('x y') ORDER BY id;
@@ -596,20 +423,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(list_sort(x.t), ' ')) @@ ts_regexp('x y');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(list_sort(x.t), ' ')) @@ ts_regexp('x y');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────╮
-│ Table: docs                                                             │
-│ Index Filter:                                                           │
-│ ╭─ Term ──────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                              │ │
-│ │ list_transform(l, (lambda x: array_to_string(list_sort(x.t), ' '))) │ │
-│ │ Value: x y                                                          │ │
-│ ╰─────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                         │
-│ ~1 row                                                                  │
-╰─────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: list_transform(l, (lambda x: array_to_string(list_sort(x.t), ' '))); Value: x y}
 
 query
 SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef') ORDER BY id;
@@ -618,19 +437,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: docs                              │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: public.dup0(lower(s))(string) │ │
-│ │ Value: chefchef                      │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.dup0(lower(s))(string); Value: chefchef}
 
 statement ok
 SET disabled_optimizers = 'expression_rewriter';
@@ -642,19 +454,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: docs                              │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: public.dup0(lower(s))(string) │ │
-│ │ Value: chefchef                      │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.dup0(lower(s))(string); Value: chefchef}
 
 statement ok
 SET disabled_optimizers = '';
@@ -673,20 +478,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE flatten(list_transform(l, lambda x: list_transform(range(1, len(x.a) + 1), lambda i: substr(x.a, i)))) @@ ts_regexp('ous');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE flatten(list_transform(l, lambda x: list_transform(range(1, len(x.a) + 1), lambda i: substr(x.a, i)))) @@ ts_regexp('ous');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                                                        │
-│ Index Filter:                                                                                                      │
-│ ╭─ Term ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                                                         │ │
-│ │ flatten(list_transform(l, (lambda x: list_transform("range"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i)))))) │ │
-│ │ Value: ous                                                                                                     │ │
-│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                                                    │
-│ ~1 row                                                                                                             │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: "flatten(list_transform(l, (lambda x: list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))))))"; Value: ous}
 
 query
 SELECT id FROM docs
@@ -697,22 +494,14 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs
+EXPLAIN (FORMAT compact) SELECT id FROM docs
 WHERE list_transform(l, lambda x: list_aggr(list_transform(range(1, len(x.a) + 1), lambda i: substr(x.a, i)), 'string_agg', ' '))
   @@ ts_regexp('Data ata ta a');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                                                                             │
-│ Index Filter:                                                                                                                           │
-│ ╭─ Term ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                                                                              │ │
-│ │ list_transform(l, (lambda x: list_aggr(list_transform("range"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))), 'string_agg', ' '))) │ │
-│ │ Value: Data ata ta a                                                                                                                │ │
-│ ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                                                                         │
-│ ~1 row                                                                                                                                  │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: "list_transform(l, (lambda x: list_aggr(list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))), 'string_agg', ' ')))"; Value: Data ata ta a}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(['p', 'q'], ' ')) @@ ts_regexp('p q') ORDER BY id;
@@ -722,20 +511,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(['p', 'q'], ' ')) @@ ts_regexp('p q');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(['p', 'q'], ' ')) @@ ts_regexp('p q');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────╮
-│ Table: docs                                                                   │
-│ Index Filter:                                                                 │
-│ ╭─ Term ────────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                    │ │
-│ │ list_transform(l, (lambda x: array_to_string(list_value('p', 'q'), ' '))) │ │
-│ │ Value: p q                                                                │ │
-│ ╰───────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                               │
-│ ~1 row                                                                        │
-╰───────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: list_transform(l, (lambda x: array_to_string(list_value('p', 'q'), ' '))); Value: p q}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(x.t, ' ')) @@ ts_regexp('y x') ORDER BY id;
@@ -744,20 +525,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(x.t, ' ')) @@ ts_regexp('y x');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(x.t, ' ')) @@ ts_regexp('y x');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────╮
-│ Table: docs                                                  │
-│ Index Filter:                                                │
-│ ╭─ Term ───────────────────────────────────────────────────╮ │
-│ │ Field:                                                   │ │
-│ │ list_transform(l, (lambda x: array_to_string(x.t, ' '))) │ │
-│ │ Value: y x                                               │ │
-│ ╰──────────────────────────────────────────────────────────╯ │
-│ Projections: id                                              │
-│ ~1 row                                                       │
-╰──────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: list_transform(l, (lambda x: array_to_string(x.t, ' '))); Value: y x}
 
 query
 SELECT id FROM docs WHERE once(list_transform(l, lambda y: y.a)) @@ ts_regexp('Chef Sous') ORDER BY id;
@@ -766,20 +539,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE once(list_transform(l, lambda y: y.a)) @@ ts_regexp('Chef Sous');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE once(list_transform(l, lambda y: y.a)) @@ ts_regexp('Chef Sous');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────╮
-│ Table: docs                                                 │
-│ Index Filter:                                               │
-│ ╭─ Term ──────────────────────────────────────────────────╮ │
-│ │ Field:                                                  │ │
-│ │ public.once(list_transform(l, (lambda y: y.a)))(string) │ │
-│ │ Value: Chef Sous                                        │ │
-│ ╰─────────────────────────────────────────────────────────╯ │
-│ Projections: id                                             │
-│ ~1 row                                                      │
-╰─────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.once(list_transform(l, (lambda y: y.a)))(string); Value: Chef Sous}
 
 query
 SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef') ORDER BY id;
@@ -788,19 +553,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef');
+EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: docs                 │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: public.either(v) │ │
-│ │ Value: chef             │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: docs; Projections: id
+  Index Filter:
+    Term {Field: public.either(v); Value: chef}
 
 # A shared argument that the optimizer rewrites, a || chain or a cast of a
 # constant, matches too, also where the body uses it inside its own lambda.
@@ -823,20 +581,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM rewritten WHERE annotated(string_split(s || '-' || s || '-x', '-')) @@ ts_regexp('x/3');
+EXPLAIN (FORMAT compact) SELECT id FROM rewritten WHERE annotated(string_split(s || '-' || s || '-x', '-')) @@ ts_regexp('x/3');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────╮
-│ Table: rewritten                                                     │
-│ Index Filter:                                                        │
-│ ╭─ Term ───────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                           │ │
-│ │ public.annotated(string_split((((s || '-') || s) || '-x'), '-')) │ │
-│ │ Value: x/3                                                       │ │
-│ ╰──────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                      │
-│ ~1 row                                                               │
-╰──────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: rewritten; Projections: id
+  Index Filter:
+    Term {Field: public.annotated(string_split((((s || '-') || s) || '-x'), '-')); Value: x/3}
 
 query
 SELECT id FROM rewritten WHERE twice(s || '-' || CAST(1 AS VARCHAR) || '-' || s) @@ ts_regexp('b-1-b') ORDER BY id;
@@ -845,20 +595,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM rewritten WHERE twice(s || '-' || CAST(1 AS VARCHAR) || '-' || s) @@ ts_regexp('b-1-b');
+EXPLAIN (FORMAT compact) SELECT id FROM rewritten WHERE twice(s || '-' || CAST(1 AS VARCHAR) || '-' || s) @@ ts_regexp('b-1-b');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────╮
-│ Table: rewritten                                                             │
-│ Index Filter:                                                                │
-│ ╭─ Term ───────────────────────────────────────────────────────────────────╮ │
-│ │ Field:                                                                   │ │
-│ │ public.twice(((((s || '-') || CAST(1 AS VARCHAR)) || '-') || s))(string) │ │
-│ │ Value: b-1-b                                                             │ │
-│ ╰──────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                              │
-│ ~1 row                                                                       │
-╰──────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: rewritten; Projections: id
+  Index Filter:
+    Term {Field: public.twice(((((s || '-') || CAST(1 AS VARCHAR)) || '-') || s))(string); Value: b-1-b}
 
 statement ok
 CREATE TABLE checked (id BIGINT, s VARCHAR);
@@ -910,16 +652,8 @@ s
 2026-01-02 00:30:00+09 / 2026-01-02 00:30:00
 
 query
-EXPLAIN SELECT local_stamp(plain + INTERVAL 1 HOUR) AS s FROM stamped_idx;
+EXPLAIN (FORMAT compact) SELECT local_stamp(plain + INTERVAL 1 HOUR) AS s FROM stamped_idx;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────╮
-│ Projections: s     │
-│ ~1 row             │
-╰──────────┬─────────╯
-╭─ IRESEARCH_SCAN ───╮
-│ Index: stamped_idx │
-│ Lookup: search     │
-│ Projections: plain │
-│ ~1 row             │
-╰────────────────────╯
+PROJECTION (est=1) Projections: s
+  IRESEARCH_SCAN (est=1) Index: stamped_idx; Lookup: search; Projections: plain

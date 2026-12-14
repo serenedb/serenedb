@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/string.hpp>
 
 namespace tests {

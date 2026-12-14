@@ -1,0 +1,131 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the binding of the concat function
+
+statement ok
+SET default_null_order='nulls_first';
+
+query
+select [1] || [2];
+----
+{1,2}
+
+query
+select [1] || NULL;
+----
+{1}
+
+query
+select list_concat([1], NULL);
+----
+{1}
+
+query
+SELECT CONCAT('hello')
+----
+hello
+
+query
+select array[1] || array[2];
+----
+{1,2}
+
+query
+select array[1] || array[NULL];
+----
+{1,NULL}
+
+query
+select list_concat(array[1], array[NULL]);
+----
+{1,NULL}
+
+query
+select array[1] || cast(NULL as int array);
+----
+{1}
+
+statement error
+select concat([1], 'hello');
+----
+<slt:ignore>Cannot concatenate types INTEGER[] and VARCHAR<slt:ignore>
+
+
+statement error
+SELECT list_concat([1, 2], ['3', '4'])
+----
+<slt:ignore>Cannot concatenate lists of types INTEGER[] and VARCHAR[]<slt:ignore>
+
+
+statement error
+SELECT list_concat([1, 2], 4)
+----
+<slt:ignore>No function matches the given name and argument types 'list_concat(INTEGER[], INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
+
+
+query
+select 'hi' || NULL;
+----
+NULL
+
+query
+select list_concat([1], [2], [3]);
+----
+{1,2,3}
+
+query
+select [1] || [2] || [3];
+----
+{1,2,3}
+
+statement ok
+CREATE TABLE concat_null_operands(s VARCHAR, l INTEGER[]);
+
+statement ok
+INSERT INTO concat_null_operands VALUES ('a', [1]), (NULL, NULL);
+
+query rowsort
+SELECT NULL || s AS a, s || NULL::VARCHAR || s AS b, typeof(NULL || s) AS c FROM concat_null_operands;
+----
+NULL	NULL	VARCHAR
+NULL	NULL	VARCHAR
+
+query
+SELECT NULL || l AS a FROM concat_null_operands ORDER BY a NULLS LAST;
+----
+{1}
+NULL
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT NULL || s AS a, s || NULL::VARCHAR || s AS b FROM concat_null_operands;
+----
+sql	<!REGEX>:.*[|][|].*
+
+query
+EXPLAIN (SQL) SELECT NULL || l AS a FROM concat_null_operands;
+----
+sql	<REGEX>:.*[|][|].*
+
+statement ok
+CREATE TABLE concat_outer AS SELECT range AS k FROM range(5);
+
+statement ok
+CREATE TABLE concat_inner AS SELECT range % 3 AS k, 'v' || range AS s FROM range(10);
+
+query
+SELECT o.k, (SELECT max(i.s) || 'x' FROM concat_inner i WHERE i.k = o.k) FROM concat_outer o ORDER BY o.k;
+----
+0	v9x
+1	v7x
+2	v8x
+3	NULL
+4	NULL
+
+query
+EXPLAIN SELECT o.k, (SELECT max(i.s) || 'x' FROM concat_inner i WHERE i.k = o.k) FROM concat_outer o;
+----
+physical_plan	<!REGEX>:.*SINGLE.*

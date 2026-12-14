@@ -1,0 +1,48 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: A checkpoint failure on the default database is instance-wide, even with another database attached
+
+foreach abort_mode before_header before_header_non_fatal
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CREATE DATABASE sib;
+
+statement ok
+CREATE TABLE sib.t(i INTEGER);
+
+statement ok
+INSERT INTO sib.t VALUES (100);
+
+statement ok
+INSERT INTO t VALUES (2);
+
+statement error
+CHECKPOINT;
+----
+<REGEX>:.*Checkpoint aborted before header write.*
+
+
+statement error
+SELECT 42;
+----
+<REGEX>:.*database has been invalidated.*
+
+
+statement error
+SELECT COUNT(*) FROM sib.t;
+----
+<REGEX>:.*database has been invalidated.*
+
+
+endloop

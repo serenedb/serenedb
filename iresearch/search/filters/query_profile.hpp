@@ -24,7 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/time_point.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <list>
 #include <memory>
 #include <random>
@@ -166,7 +166,7 @@ class QueryProfile {
 
   QueryProfile(std::span<const Filter* const> filters, bool nested);
 
-  QueryBuilder::ptr Prepare(const Filter& filter, const SubReader& segment,
+  QueryBuilder::ptr Prepare(const Filter& filter, const SegmentView& segment,
                             const PrepareContext& ctx);
 
   const Prepared& Node(uint32_t node) const noexcept { return _nodes[node]; }
@@ -238,7 +238,7 @@ class QueryProfile {
 };
 
 inline QueryBuilder::ptr PrepareFilter(const Filter& filter,
-                                       const SubReader& segment,
+                                       const SegmentView& segment,
                                        const PrepareContext& ctx) {
   if (!ctx.profile) [[likely]] {
     return filter.PrepareSegment(segment, ctx);

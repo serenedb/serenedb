@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Regex optimizations preserve collation-independent matching
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+statement ok
+CREATE TABLE nocase_strings(s VARCHAR COLLATE NOCASE)
+
+statement ok
+INSERT INTO nocase_strings VALUES ('Abc'), ('abc'), ('xA'), ('xa'), ('Axxc')
+
+# Regex case-insensitivity remains controlled by regex options, not SQL collations
+query
+SELECT string_agg(s, ',' ORDER BY s COLLATE C)
+FROM nocase_strings
+WHERE regexp_matches(s, 'a', 'i')
+----
+Abc,Axxc,abc,xA,xa
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT s FROM nocase_strings WHERE regexp_matches(s, 'A')
+----
+logical_opt	<REGEX>:.*regexp_matches\(s, 'A'\).*
+
+# A collation attached to the pattern is likewise irrelevant to regex matching
+statement ok
+CREATE TABLE plain_strings(s VARCHAR)
+
+statement ok
+INSERT INTO plain_strings VALUES ('A'), ('a'), ('É'), ('é'), ('e')
+
+statement ok
+CREATE TABLE noaccent_strings(s VARCHAR COLLATE NOACCENT)
+
+statement ok
+INSERT INTO noaccent_strings VALUES ('resume'), ('résumé'), ('é'), ('e')
+
+# Keep optimizing ordinary uncollated inputs
+query
+EXPLAIN SELECT s FROM plain_strings WHERE regexp_matches(s, 'A')
+----
+logical_opt	<REGEX>:.*contains\(s, 'A'\).*

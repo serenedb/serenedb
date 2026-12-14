@@ -32,8 +32,8 @@ namespace irs {
 
 class AllQuery : public QueryBuilderImpl<AllQuery> {
  public:
-  explicit AllQuery(const SubReader& segment, score_t boost)
-    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.docs_count()),
+  explicit AllQuery(const SegmentView& segment, score_t boost)
+    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                        QueryKind::All},
       _boost{boost} {}
 
@@ -49,7 +49,7 @@ extern template class QueryBuilderImpl<AllQuery>;
 
 class All : public Filter {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -65,7 +65,7 @@ class All : public Filter {
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 };
 
-QueryBuilder::ptr MakeAllQuery(const SubReader& segment,
+QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,
                                const PrepareContext& ctx, score_t boost);
 
 }  // namespace irs

@@ -1,0 +1,11 @@
+control substitution on
+
+# description: test ROW_GROUPS_PER_FILE parameter for parquet COPY
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# doesn't work in combination with certain params
+statement error
+COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file_error' (FORMAT PARQUET, ROW_GROUPS_PER_FILE 1, USE_TMP_FILE TRUE);

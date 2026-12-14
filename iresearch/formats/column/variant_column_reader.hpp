@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 
@@ -49,7 +51,7 @@ class VariantColumnReader final : public ColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type,
                       std::unique_ptr<ColumnReader> validity,
-                      std::vector<VariantRgMeta>&& rgs, uint64_t file_id);
+                      std::span<const VariantRgMeta> rgs, uint64_t cache_id);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
     return s.variant ? s.variant->cursor : 0;
@@ -92,8 +94,8 @@ class VariantColumnReader final : public ColumnReader {
     return VariantRgSpan(row).end;
   }
 
-  void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final;
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         std::vector<duckdb::FileRange>& out) const final;
 
   BlockWindow VariantRgSpan(uint64_t row) const {
     const auto it = absl::c_upper_bound(_variant_offsets, row);

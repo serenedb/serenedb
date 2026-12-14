@@ -1,0 +1,78 @@
+show-column-names false
+
+# description: Test abort of update/delete
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY, j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# insert the value "4" for both transactions
+connection con1
+statement ok
+INSERT INTO integers VALUES (4, 4)
+
+connection con2
+statement ok
+INSERT INTO integers VALUES (4, 4)
+
+# perform some other operations
+connection con2
+statement ok
+UPDATE integers SET j=j+1
+
+connection con2
+statement ok
+DELETE FROM integers WHERE i=2
+
+connection con2
+statement ok
+CREATE TABLE test(i INTEGER)
+
+# commit both transactions, con2 should now fail
+connection con1
+statement ok
+COMMIT
+
+onlyif duckdb
+connection con2
+statement error
+COMMIT
+----
+<REGEX>:.*Failed to commit.*duplicate key.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Failed to commit.*duplicate key.*
+skipif duckdb
+connection con2
+statement error
+COMMIT
+
+
+# verify that the data is (1, 1), (...), (4, 4)
+connection con1
+query
+SELECT * FROM integers ORDER BY i
+----
+1	1
+2	2
+3	3
+4	4
+
+# table test should not exist
+connection con1
+statement error
+SELECT * FROM test
+----
+<REGEX>:.*does not exist.*

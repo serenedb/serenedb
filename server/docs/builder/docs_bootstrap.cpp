@@ -22,10 +22,10 @@
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/main/database.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>

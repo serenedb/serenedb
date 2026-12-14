@@ -1,0 +1,79 @@
+# description: Test simple projection statements
+
+# create table
+statement ok
+CREATE TABLE a (i integer, j integer);
+
+# scan empty table
+query
+SELECT i, j FROM a;
+----
+i	j
+
+query
+SELECT * FROM a;
+----
+i	j
+
+# insertion: 1 affected row
+statement count 1
+INSERT INTO a VALUES (42, 84);
+
+query
+SELECT * FROM a;
+----
+i	j
+42	84
+
+# name alias
+query
+SELECT x, y FROM a i1(x, y);
+----
+x	y
+42	84
+
+# multiple insertions
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22)
+
+# multiple projections
+query rowsort
+SELECT a, b FROM test;
+----
+a	b
+11	22
+12	21
+13	22
+
+# basic expressions and filters
+query
+SELECT a + 2, b FROM test WHERE a = 11;
+----
+?column?	b
+13	22
+
+query
+SELECT a + 2, b FROM test WHERE a = 12;
+----
+?column?	b
+14	21
+
+# casts
+query rowsort
+SELECT cast(a AS VARCHAR) FROM test;
+----
+a
+11
+12
+13
+
+query rowsort
+SELECT cast(cast(a AS VARCHAR) as INTEGER) FROM test;
+----
+a
+11
+12
+13

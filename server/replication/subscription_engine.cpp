@@ -25,11 +25,11 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -38,9 +38,9 @@
 #include <yaclib/async/contract.hpp>
 #include <yaclib/coro/on.hpp>
 
-#include "auth/role_closure.h"
 #include "backup/restore.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
 #include "network/io_context.h"
 #include "pg/connection_context.h"
@@ -110,7 +110,10 @@ ReplicationTarget MakeReplicationTarget(
   const duckdb::CreateSubscriptionInfo& config, duckdb::idx_t subscription,
   std::string_view database) {
   ReplicationTarget target;
-  target.conninfo = ParseConnInfo(config.conninfo);
+  auto roles = catalog::RolesOf(nullptr);
+  const auto owner = roles->Access(config.permissions.owner);
+  const bool superuser = owner && owner->is_superuser;
+  target.conninfo = ParseConnInfo(config.conninfo, superuser);
   target.subscription_oid = subscription;
   target.database_name.assign(database);
   target.subscription_name =
@@ -126,11 +129,8 @@ ReplicationTarget MakeReplicationTarget(
   target.skip_lsn = config.skip_lsn;
   target.relations.assign(config.relations.begin(), config.relations.end());
   target.owner_id = config.permissions.owner;
-  auto roles = auth::RolesOf(nullptr);
   target.owner_name = roles->NameOf(target.owner_id);
-  const auto* owner = roles->Find(target.owner_id);
-  target.require_password =
-    config.password_required && !(owner && owner->is_superuser);
+  target.require_password = config.password_required && !superuser;
   if (target.conninfo.user.empty()) {
     target.conninfo.user = target.owner_name;
   }

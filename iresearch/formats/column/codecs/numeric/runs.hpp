@@ -38,14 +38,15 @@
 
 namespace irs::codecs::numeric {
 
-inline constexpr uint32_t kSparseRunRows = 16;
+template<typename U>
+inline constexpr uint32_t kSparseRunRows = sizeof(U) >= 4 ? 64 : 16;
+inline constexpr uint32_t kRunSlack = 8;
 inline constexpr double kMostRunsPerRow = 0.5;
 
-template<typename T>
+template<typename T, typename U = Bits<sizeof(T)>>
 bool EveryRowDiffers(std::span<const WriteChunk> chunks) {
-  using U = Bits<sizeof(T)>;
   bool any = false;
-  U last = 0;
+  U last{};
   for (const auto& chunk : chunks) {
     const auto& input = chunk.data;
     const size_t count = input.size();
@@ -77,9 +78,9 @@ void LocateRuns(const Values<T>& values, uint32_t count, Runs<T>& runs) {
   const auto n = static_cast<uint32_t>(values.Size());
   const auto rows = values.Raw();
   const auto bounds = values.RawBounds();
-  const bool dense = uint64_t{count} * kSparseRunRows >= n;
-  runs.values.resize(size_t{count} + 1);
-  runs.rows.resize(size_t{count} + 1);
+  const bool dense = uint64_t{count} * kSparseRunRows<U> >= n;
+  runs.values.resize(size_t{count} + kRunSlack);
+  runs.rows.resize(size_t{count} + kRunSlack);
   auto* run_values = runs.values.data();
   auto* run_rows = runs.rows.data();
   uint8_t changed[kBlockValues + sizeof(uint64_t)];
@@ -93,13 +94,20 @@ void LocateRuns(const Values<T>& values, uint32_t count, Runs<T>& runs) {
     const auto first = static_cast<uint32_t>(b * kBlockValues);
     const auto size = static_cast<uint32_t>(rows.BlockSize(b));
     if (dense) {
-      for (uint32_t i = 0; i < size; ++i) {
+      run_values[run] = block[0];
+      run_rows[run] = first;
+      run += block[0] != previous;
+      size_t i = 1;
+      if constexpr (sizeof(U) == 4 || sizeof(U) == 8) {
+        i = LocateChangesLanes(block, size, first, run_values, run_rows, run);
+      }
+      for (; i < size; ++i) {
         const U value = block[i];
         run_values[run] = value;
-        run_rows[run] = first + i;
-        run += value != previous;
-        previous = value;
+        run_rows[run] = first + static_cast<uint32_t>(i);
+        run += value != block[i - 1];
       }
+      previous = block[size - 1];
       continue;
     }
     changed[0] = block[0] != previous;
@@ -323,7 +331,8 @@ class RunsReader final : public FrameReader<T> {
 
  public:
   RunsReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-             CodecType codec, const ReadContext::CacheSlot& slot = {})
+             duckdb::CompressionType codec,
+             const ReadContext::CacheSlot& slot = {})
     : Base{base, frames, codec, slot},
       _own{this->Packed()
              ? RunsHeader{}
@@ -366,7 +375,7 @@ class RunsReader final : public FrameReader<T> {
       ExpandRuns(pos, count, out);
       return;
     }
-    if constexpr (kExpandsRuns && kExpandedRunRows >= kBurst) {
+    if constexpr (kExpandedRunRows >= kBurst) {
       SDB_ASSERT(_long_runs);
       CopyRuns<kLongBurst>(pos, count, out);
     } else {
@@ -554,9 +563,7 @@ class RunsReader final : public FrameReader<T> {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
     _long_runs = ends.total >= uint64_t{kBurst} * _ends.size();
-    if constexpr (kExpandsRuns) {
-      _short_runs = ends.total < uint64_t{kExpandedRunRows} * _ends.size();
-    }
+    _short_runs = ends.total < uint64_t{kExpandedRunRows} * _ends.size();
     _hint = 0;
   }
 

@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+statement ok
+create table tbl(a varchar default 'abc');
+
+statement ok
+insert into tbl values(DEFAULT);
+
+statement ok
+create view vw as select * from tbl;
+
+query
+select * from vw;
+----
+a
+abc
+
+statement ok
+alter table tbl add column b integer default 5;
+
+query
+select * from vw;
+----
+a
+abc

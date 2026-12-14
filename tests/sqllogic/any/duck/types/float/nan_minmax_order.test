@@ -1,0 +1,41 @@
+show-column-names false
+
+control substitution on
+
+# description: MIN/MAX on floating point rank NaN as the largest value in any arrival order
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT MIN(f), MAX(f) FROM (VALUES ('nan'::${type}), (1::${type}), (2::${type})) t(f)
+----
+1	NaN
+
+query
+SELECT MIN(f), MAX(f) FROM (VALUES (1::${type}), (2::${type}), ('nan'::${type})) t(f)
+----
+1	NaN
+
+query
+SELECT MIN(f), MAX(f) FROM (VALUES ('nan'::${type}), ('nan'::${type})) t(f)
+----
+NaN	NaN
+
+statement ok
+CREATE TABLE fl AS SELECT i, CASE WHEN i = 1 OR i = 9999 THEN 'nan'::${type} ELSE i::${type} END AS f FROM range(1, 10001) t(i)
+
+query
+SELECT MIN(f), MAX(f) FROM fl
+----
+2	NaN
+
+query
+SELECT (i = 1 OR i = 9999) AS nan_group, MIN(f), MAX(f) FROM fl GROUP BY 1 ORDER BY 1
+----
+f	2	10000
+t	NaN	NaN
+
+statement ok
+DROP TABLE fl
+
+endloop

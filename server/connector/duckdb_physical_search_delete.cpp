@@ -23,11 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/parallel_for.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -39,7 +40,6 @@
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/search_sink_writer.hpp"
-#include "search/parallel.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -113,7 +113,7 @@ duckdb::InsertionOrderPreservingMap<std::string>
 SereneDBSearchDelete::ParamsToString() const {
   duckdb::InsertionOrderPreservingMap<std::string> result;
   result["Table"] = _table->name.GetIdentifierName();
-  result["Row Ids"] = duckdb::EnumUtil::ToString(_row_id_handling);
+  result["Row Ids"] = magic_enum::enum_name(_row_id_handling);
   return result;
 }
 
@@ -125,8 +125,9 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   transaction.SearchTxn().RegisterWriter(state->search_table, *_table);
 
   if (_row_id_handling != duckdb::RowIdHandling::ASSUME_UNIQUE) {
-    state->deleted_rows.emplace(
-      transaction.SearchTxn().PinnedReader(context, *state->search_table));
+    state->deleted_rows.emplace(transaction.SearchTxn()
+                                  .PinnedVersion(context, *state->search_table)
+                                  .Segments());
   }
 
   state->sdb_txn = &transaction;
@@ -177,7 +178,7 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
           duckdb::count_t(num_rows));
       }
     }
-    row.SetCardinality(num_rows);
+    row.SetCardinalityUnsafe(num_rows);
     lstate.returned->Append(row);
   }
 
@@ -206,10 +207,10 @@ duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   duckdb::OperatorSinkFinalizeInput& input) const {
   auto& gstate = input.global_state.Cast<SearchTableDeleteState>();
   auto& search_txn = gstate.sdb_txn->SearchTxn();
-  auto positions = gstate.deleted_rows
-                     ? std::move(*gstate.deleted_rows).Positions()
-                     : irs::DocRemovalBuilder::Union(
-                         gstate.positions, search::ParallelOn(context));
+  auto positions =
+    gstate.deleted_rows
+      ? std::move(*gstate.deleted_rows).Positions()
+      : irs::DocRemovalBuilder::Union(gstate.positions, irs::On(context));
   if (!positions.Empty()) {
     search_txn.AddRemoval(context, gstate.search_table, std::move(positions));
   }
@@ -240,8 +241,8 @@ duckdb::SourceResultType SereneDBSearchDelete::GetDataInternal(
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
 
-  chunk.SetCardinality(1);
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(gstate.delete_count));
+  chunk.SetCardinalityUnsafe(1);
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(gstate.delete_count));
   return duckdb::SourceResultType::FINISHED;
 }
 

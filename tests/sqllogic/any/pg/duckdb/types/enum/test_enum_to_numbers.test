@@ -1,0 +1,66 @@
+# description: ENUM types used in table tests
+
+statement ok
+create type enum_numstrings as enum ('1', '2', '3', '4');
+
+statement ok
+create table t2 (a enum_numstrings);
+
+statement ok
+insert into t2 values ('1'), ('2'), ('3');
+
+statement ok
+insert into t2 values ('1'), ('2');
+
+# null enum types cast to null varcahr
+statement ok
+delete from t2 where 1=1;
+
+statement ok
+insert into t2 values (NULL), ('1');
+
+statement ok
+insert into t2 values  ('2'), ('3'), ('4');
+
+statement ok
+insert into t2 values ('1'), ('2'), ('3');
+
+statement ok
+drop table t2
+
+statement ok
+create type enum_strings as enum ('hello', 'goodbye', 'mr duck');
+
+statement ok
+create table t2 (a enum_strings);
+
+statement ok
+insert into t2 values ('hello'), ('goodbye'), ('mr duck'),  ('mr duck'), ('hello'), ('goodbye');
+
+statement ok
+drop table t2; 
+
+foreach type varchar tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint
+
+statement ok
+create type new_type as enum ('1', '2', '3', '4', '5');
+
+statement ok
+drop type new_type;
+
+endloop
+
+statement ok
+create type new_type as enum ('294247-01-10 04:00:54.775806', '83 years 3 months 999 days 00:16:39.999999', '1677-09-21 00:12:43.145225', 'other enum type', 'another 1', '~~~');
+
+# in types.hpp logical type of timestamp_tz, time_tz, interval, and blob are all higher 
+# than varchar, causing a direct cast from varchar to the type to happen. 
+
+statement error
+select count(*) from t1, t2 where t1.time_tz = t2.b;
+
+statement error
+select count(*) from t1, t2 where t1.timestamp_tz = t2.b;
+
+statement error
+select count(*) from t1, t2 where t1.interval = t2.b;

@@ -397,7 +397,7 @@ void BooleanFilter::ExplainStats(const PrepareCollector* collector,
     });
 }
 
-void BooleanFilter::ExplainTerms(const SubReader& segment,
+void BooleanFilter::ExplainTerms(const SegmentView& segment,
                                  explain::TermNames& out) const {
   WalkClauses(
     *this,
@@ -406,7 +406,7 @@ void BooleanFilter::ExplainTerms(const SubReader& segment,
         return;
       }
       const auto& front = run.front();
-      if (const auto* reader = segment.field(front.field, front.dict)) {
+      if (const auto* reader = segment.Field(front.field, front.dict)) {
         TermsIterator terms{*reader, run};
         out.AddAll(*reader, terms);
       }
@@ -418,12 +418,12 @@ void BooleanFilter::ExplainTerms(const SubReader& segment,
     });
 }
 
-bool BooleanFilter::Prefetch(const SubReader& segment) const {
+bool BooleanFilter::Prefetch(const SegmentView& segment) const {
   bool fetching = false;
   for (const auto occur : kAllOccur) {
     const auto& bucket = Bucket(occur);
     for (const auto& clause : bucket.terms) {
-      if (const auto* reader = segment.field(clause.field)) {
+      if (const auto* reader = segment.Field(clause.field)) {
         fetching |= reader->Prefetch(clause.term);
       }
     }
@@ -435,7 +435,7 @@ bool BooleanFilter::Prefetch(const SubReader& segment) const {
 }
 
 QueryBuilder::ptr BooleanFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(Valid());
   auto* compound = ctx.collector
                      ? &irs::utils::downCast<CompoundCollector>(*ctx.collector)
@@ -459,7 +459,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
       advance();
       if (!opened || !SameField(*opened, run.front())) {
         opened = &run.front();
-        reader = segment.field(opened->field, opened->dict);
+        reader = segment.Field(opened->field, opened->dict);
       }
       if (!reader) {
         for (size_t i = 0; i != run.size(); ++i) {
@@ -527,7 +527,7 @@ bool ContainsNegation(Filter& filter) {
   return found;
 }
 
-void PreparePositiveLeaves(const Filter& filter, const SubReader& segment,
+void PreparePositiveLeaves(const Filter& filter, const SegmentView& segment,
                            const PrepareContext& ctx,
                            absl::FunctionRef<void(QueryBuilder::ptr)> sink) {
   SDB_ASSERT(!ctx.collector);
@@ -541,7 +541,7 @@ void PreparePositiveLeaves(const Filter& filter, const SubReader& segment,
   for (const auto occur : {Occur::Must, Occur::Should}) {
     for (const auto& term : boolean.Terms(occur)) {
       if (auto query = ByTerm::PrepareSegment(
-            segment, ctx, segment.field(term.field, term.dict), term.term)) {
+            segment, ctx, segment.Field(term.field, term.dict), term.term)) {
         sink(std::move(query));
       }
     }

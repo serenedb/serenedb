@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+
+# description: Test SEM operator
+
+#Corner cases
+statement error
+select sem()
+
+query
+select sem(NULL)
+----
+NULL
+
+query
+select sem(1)
+----
+0
+
+statement error
+select sem(*)
+
+statement ok
+create table aggr(k int, v decimal(10,2), v2 decimal(10, 2));
+
+statement ok
+insert into aggr values(1, 10, null),(2, 10, 11), (2, 20, 22), (2, 25, null), (2, 30, 35);
+
+query
+select k, sem(v),sem(v2)  from aggr group by k ORDER BY ALL;
+----
+1	0	NULL
+2	3.6975498644372604	5.663397749944292
+
+query
+select  sem(v),sem(v2) from aggr
+----
+3.5777087639996634	5.663397749944292
+
+# Window Function
+query
+select k, sem(v) over (partition by k)
+from aggr
+order by all
+----
+1	0
+2	3.6975498644372604
+2	3.6975498644372604
+2	3.6975498644372604
+2	3.6975498644372604

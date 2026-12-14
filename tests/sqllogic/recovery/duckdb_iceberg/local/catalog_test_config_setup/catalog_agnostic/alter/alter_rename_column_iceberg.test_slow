@@ -1,0 +1,207 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl(
+	a VARCHAR,
+	b BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl VALUES ('hello world', true);
+
+# 'b' already exists
+statement error Column with name 'b' already exists on the table 'tbl', RENAME COLUMN failed
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO b;
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Rename to same name (second alter before commit)
+
+connection con1
+statement ok
+begin transaction
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection con2
+statement ok
+begin transaction
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO c;
+
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl VALUES
+	('second insert', false);
+
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by all
+----
+hello world	t
+second insert	f
+
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+c	b
+
+connection con2
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME b TO c;
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl VALUES ('third insert', NULL);
+
+connection con2
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by all
+----
+hello world	t
+third insert	NULL
+
+connection con2
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+a	c
+
+connection con1
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+c	b
+
+connection con1
+statement ok
+commit
+
+connection con2
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+a	c
+
+connection con2
+statement error
+commit
+----
+<REGEX>:.*Failed to commit:.*
+
+
+# Rename to same name (second alter after commit)
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl(
+	a VARCHAR,
+	b BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl VALUES
+	('hello world', true);
+
+connection con1
+statement ok
+begin transaction
+
+connection con2
+statement ok
+begin transaction
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO c;
+
+connection con1
+statement ok
+commit
+
+connection con2
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+a	b
+
+connection con2
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME b TO c;
+
+connection con2
+query
+select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
+----
+a	c
+
+connection con2
+statement error
+commit
+----
+<REGEX>:.*Failed to commit.*
+
+
+# Rename to previously existing name
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl(
+	a VARCHAR,
+	b BOOLEAN
+);
+
+statement ok
+begin transaction
+
+# a -> d
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO d;
+
+# b -> a
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME b TO a;

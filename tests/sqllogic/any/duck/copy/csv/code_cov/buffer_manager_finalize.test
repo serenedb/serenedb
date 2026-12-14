@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Test to reach Finalize call in the csv buffer manager for codecov
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE t1 AS select i, (i+1) as j from range(0,3000) tbl(i)
+
+statement ok
+COPY t1 TO '${__TEST_DIR__}/t1.csv' (FORMAT CSV, DELIMITER '|', HEADER);
+
+query
+select count(*) from '${__TEST_DIR__}/t1.csv'
+----
+3000
+
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/empty.csv', columns=STRUCT_PACK(d := 'BIGINT'), header=0, auto_detect = false)
+----
+0

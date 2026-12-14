@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: length counts code points for short and long, ASCII and multi-byte strings
+
+query
+SELECT length(''), length('a'), length('ü'), length('😀')
+----
+0	1	1	1
+
+query
+SELECT length('héllo wörld'), length('привет'), length('日本語テキスト'), length('a😀b')
+----
+11	6	7	3
+
+statement ok
+CREATE TABLE strs AS SELECT i, repeat('ab', i) || repeat('я', i) || repeat('😀', i % 7) AS s FROM range(0, 300) t(i);
+
+query
+SELECT COUNT(*) FROM strs WHERE length(s) <> 2 * i + i + i % 7
+----
+0
+
+query
+SELECT SUM(length(s)) = SUM(2 * i + i + i % 7) FROM strs
+----
+t
+
+query
+SELECT length(repeat('x', 1000)), length(repeat('xé', 1000))
+----
+1000	2000

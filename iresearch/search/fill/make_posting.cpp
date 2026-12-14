@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fill_posting_scored.hpp"
 #include "iresearch/search/detail/posting_fill.hpp"
@@ -32,12 +32,12 @@
 namespace irs::fill {
 
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
-                          const SubReader&) {
+                          const SegmentView&) {
   SDB_ASSERT(posting.state.cookie.docs_count != 0);
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  const auto& doc = *detail::DocOf(own);
-  return Resolve(doc, [&]<typename Input> -> Node::ptr {
+  const auto* const doc = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     return memory::make_managed<Impl<detail::PostingFill<Input>>>(
       posting.state.cookie, doc, detail::LayoutOf(own), detail::BoundsOf(own),
       detail::FreqOf(own));
@@ -51,19 +51,19 @@ Node::ptr MakeSinglePostingDocs(const detail::PostingClause& posting) {
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoredCtx& ctx,
                             ScoreMergeType merge) {
   SDB_ASSERT(posting.state.cookie.docs_count != 0);
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
   const auto& meta = posting.state.cookie;
-  const auto& doc = *detail::DocOf(own);
+  const auto* const doc = detail::DocOf(own);
   const auto bounds = detail::BoundsOf(own);
   const auto freq = detail::FreqOf(own);
 
   if (posting.stats.stats == nullptr) {
-    return Resolve(doc, [&]<typename Input> -> Node::ptr {
+    return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Leaf = detail::PlainFillScored<Input>;
       return memory::make_managed<Impl<Leaf>>(meta, doc, detail::LayoutOf(own),
                                               bounds, freq);
@@ -73,7 +73,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   if (const auto constant =
         detail::ConstantOf(segment, own, posting.Args(ctx.fetcher))) {
     const auto value = *constant;
-    return Resolve(doc, [&]<typename Input> -> Node::ptr {
+    return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
       using Approx = detail::PostingFill<Input>;
       using Node = ConstantScored<Approx>;
       return memory::make_managed<Impl<Node>>(
@@ -90,7 +90,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
 }
 
 Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const detail::ScoredCtx& ctx,
                                   ScoreMergeType merge) {
   SDB_ASSERT(posting.state.cookie.docs_count == 1);

@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+# description: current_schemas null input
+
+statement ok
+CREATE TABLE booleans(bool BOOLEAN);
+
+statement ok
+INSERT INTO booleans VALUES(NULL);
+
+query
+SELECT current_schemas(false);
+----
+{}
+
+query
+SELECT current_schemas(NULL);
+----
+NULL
+
+statement error
+SELECT current_schemas(ref_0.bool) AS c4 FROM booleans AS ref_0;
+----
+<REGEX>:.*current_schemas.*must be a constant expression.*

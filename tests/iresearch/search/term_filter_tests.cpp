@@ -592,7 +592,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
         resource("Northwnd.json"), &tests::GenericJsonFieldFactory));
       gens.emplace_back(new tests::JsonDocGenerator(
         resource("NorthwndEdges.json"), &tests::GenericJsonFieldFactory));
-      add_segments(*writer, gens);
+      add_segments(writer, gens);
     }
 
     auto rdr = open_reader();
@@ -670,7 +670,7 @@ TEST_P(TermFilterTestCase, visit) {
   auto& segment = index[0];
 
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
   tests::VisitTerm(segment, *reader, term, visitor);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -711,7 +711,7 @@ TEST(by_term_test, boost) {
     irs::ByTerm q = MakeFilter(kField, "term");
     ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -728,7 +728,7 @@ TEST(by_term_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());

@@ -1,0 +1,102 @@
+#include "iresearch/execution/operator/schema/physical_attach.hpp"
+
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/execution/operator/helper/launch_external_resource.hpp"
+#include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/database.hpp"
+#include "iresearch/main/database_manager.hpp"
+#include "iresearch/main/external_resources_manager.hpp"
+#include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "iresearch/storage/storage_extension.hpp"
+#include "iresearch/main/database_path_and_type.hpp"
+
+namespace duckdb {
+
+//===--------------------------------------------------------------------===//
+// Source
+//===--------------------------------------------------------------------===//
+SourceResultType PhysicalAttach::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
+                                                 OperatorSourceInput &input) const {
+	auto &config = DBConfig::GetConfig(context.client);
+
+	// Attach mutates the info (name resolution, path prefix stripping) and the external-resource path
+	// writes the provisioned endpoint into it, so work on a copy and leave the plan-owned info pristine.
+	auto attach_info = info->Copy();
+
+	// `NEW TEMPORARY` provisions a resource this attachment OWNS: a deleter is bound and DETACH reaps it.
+	// A bare identifier BORROWS a registered one -- no deleter, and DETACH leaves it for DESTROY.
+	LaunchedResource launched;
+	string resource_type, resource_name, borrowed_resource_name;
+	bool owns_resource = false;
+	if (attach_info->external_resource) {
+		auto &external_resource = *attach_info->external_resource;
+		if (!external_resource.reference_name.empty()) {
+			auto instance = ExternalResourcesManager::Get(context.client).Lookup(external_resource.reference_name);
+			if (!instance) {
+				throw InvalidInputException("no external resource named \"%s\" is registered",
+				                            external_resource.reference_name);
+			}
+			// Resolve the current endpoint from the registered handle (status); bind no deleter. Record the
+			// borrow so DESTROY refuses while this attachment is still pointing at the resource.
+			launched = ProvisionExternalResource(context.client, instance->type, {}, instance->name, instance->handle);
+			borrowed_resource_name = instance->name;
+		} else {
+			resource_type = external_resource.provider;
+			// The scoped resource is anonymous; label its log entries with the database it backs.
+			resource_name = attach_info->name.GetIdentifierName();
+			launched = ProvisionExternalResource(context.client, external_resource.provider, external_resource.params,
+			                                     resource_name);
+			owns_resource = true;
+		}
+	}
+
+	// Applying the resource, parsing its options, deriving the name and the attach can all throw, and by
+	// now the resource exists with nothing owning it. One guard covers the lot; a narrower one strands it.
+	auto reap_if_owned = [&]() {
+		if (owns_resource) {
+			ResourceDeleter(DatabaseInstance::GetDatabase(context.client), launched.deleter_function,
+			                launched.deleter_payload, resource_type, resource_name)
+			    .TryDelete();
+		}
+	};
+	try {
+		if (attach_info->external_resource) {
+			ApplyLaunchedResource(launched, *attach_info);
+		}
+
+		// construct the options
+		AttachOptions options(attach_info->options, config.options.access_mode);
+		if (owns_resource) {
+			options.deleter_function = launched.deleter_function;
+			options.deleter_payload = launched.deleter_payload;
+			options.deleter_resource_type = resource_type;
+			options.deleter_resource_name = resource_name;
+		}
+		options.borrowed_resource_name = borrowed_resource_name;
+
+		// get the name and path of the database
+		auto &name = attach_info->name;
+		auto &path = attach_info->path;
+		// preserve the verbatim path before extension-prefix stripping
+		options.original_path = path;
+		if (options.db_type.empty()) {
+			DBPathAndType::ExtractExtensionPrefix(path, options.db_type);
+		}
+		if (name.empty()) {
+			name = AttachedDatabase::ExtractDatabaseName(DatabaseInstance::GetDatabase(context.client), path);
+		}
+
+		// check ATTACH IF NOT EXISTS
+		auto &db_manager = DatabaseManager::Get(context.client);
+		db_manager.AttachDatabase(context.client, *attach_info, options);
+	} catch (...) {
+		// Compensating teardown (best-effort): a resource we just PROVISIONED has nothing owning it yet.
+		// A borrowed (referenced) resource is never torn down here.
+		reap_if_owned();
+		throw;
+	}
+	return SourceResultType::FINISHED;
+}
+
+} // namespace duckdb

@@ -41,6 +41,10 @@ struct FrameMeta {
 
 inline constexpr size_t kFrameMetaSize = 16;
 static_assert(sizeof(FrameMeta) == kFrameMetaSize);
+
+inline uint64_t CompEnd(const FrameMeta& m) noexcept {
+  return uint64_t{m.comp_off} + m.comp_len;
+}
 static_assert(offsetof(FrameMeta, first_entry) == 0);
 static_assert(offsetof(FrameMeta, raw_len) == 4);
 static_assert(offsetof(FrameMeta, comp_off) == 8);

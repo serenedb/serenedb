@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Alter type of virtual column crashes
+
+statement ok
+CREATE TABLE t1(c2 AS (1) VIRTUAL, c1 TIME WITH TIME ZONE);
+
+statement error generated columns
+ALTER TABLE t1 ALTER c1 TYPE TIME USING(c2);

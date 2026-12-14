@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: SQL export restores offsets reduced by physical row group pruning
+
+statement ok
+CREATE TABLE offset_rows AS SELECT i::INTEGER AS i FROM range(245760) t(i)
+
+statement ok
+CHECKPOINT
+
+statement ok
+INSERT INTO offset_rows VALUES (-1)
+
+statement ok
+SET disabled_optimizers='statistics_propagation'
+
+query
+SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 122880
+----
+122879
+
+query
+SELECT count(*) FROM (SELECT i FROM offset_rows ORDER BY i OFFSET 200000)
+----
+45761

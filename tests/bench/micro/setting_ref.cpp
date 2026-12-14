@@ -20,7 +20,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <string_view>
 
@@ -76,15 +76,14 @@ BENCHMARK(TryGetCurrentSetting);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize(
-    &sdb::connector::RegisterConfigVariables);
+  sdb::bench::InitEngine();
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
     return 1;
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

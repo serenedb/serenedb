@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test RLE with booleans
+
+# load the DB from disk
+# simple RLE with few values
+statement ok
+CREATE TABLE test (a BOOLEAN);
+
+statement ok
+INSERT INTO test select false from range(2048);
+
+statement ok
+INSERT INTO test select true from range(2048);
+
+query
+SELECT COUNT(*) FROM test WHERE a=false
+----
+2048
+
+query
+SELECT COUNT(*) FROM test WHERE a=false
+----
+2048

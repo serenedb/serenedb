@@ -67,6 +67,15 @@ bool RandomBytes(std::span<uint8_t> out) {
   return RAND_bytes(out.data(), static_cast<int>(out.size())) == 1;
 }
 
+Sha256Digest Sha256(std::string_view data) {
+  Sha256Digest digest{};
+  SHA256_CTX sha{};
+  SHA256_Init(&sha);
+  SHA256_Update(&sha, data.data(), data.size());
+  SHA256_Final(digest.data(), &sha);
+  return digest;
+}
+
 std::string SaslPrep(std::string_view password) {
   // ASCII passthrough; full RFC 4013 NFKC normalization is a follow-up.
   return std::string{password};
@@ -182,9 +191,19 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
   if (a.size() != b.size()) {
     return false;
   }
-  uint8_t diff = 0;
-  for (size_t i = 0; i < a.size(); ++i) {
+  uint64_t diff = 0;
+  size_t i = 0;
+  for (; i + sizeof(diff) <= a.size(); i += sizeof(diff)) {
+    uint64_t x;
+    uint64_t y;
+    std::memcpy(&x, a.data() + i, sizeof(x));
+    std::memcpy(&y, b.data() + i, sizeof(y));
+    diff |= x ^ y;
+    asm volatile("" : "+r"(diff));
+  }
+  for (; i < a.size(); ++i) {
     diff |= a[i] ^ b[i];
+    asm volatile("" : "+r"(diff));
   }
   return diff == 0;
 }
@@ -297,18 +316,11 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
                      std::string_view password) {
-  if (stored.cleartext) {
-    const std::string given = SaslPrep(password);
-    const std::string want = SaslPrep(*stored.cleartext);
-    return ConstantTimeEqual(
-      {reinterpret_cast<const uint8_t*>(given.data()), given.size()},
-      {reinterpret_cast<const uint8_t*>(want.data()), want.size()});
-  }
   if (stored.scram) {
     return VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  return stored.md5 &&
-         VerifyCleartextAgainstMd5(*stored.md5, username, password);
+  return !stored.md5.empty() &&
+         VerifyCleartextAgainstMd5(stored.md5, username, password);
 }
 
 }  // namespace sdb::network

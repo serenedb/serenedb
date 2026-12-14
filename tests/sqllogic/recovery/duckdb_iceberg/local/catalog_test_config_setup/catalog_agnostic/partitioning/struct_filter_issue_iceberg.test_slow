@@ -1,0 +1,127 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.struct_filter_issue;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.struct_filter_issue (
+	redpanda STRUCT(
+		"partition" INTEGER,
+		"offset" BIGINT,
+		"timestamp" TIMESTAMP,
+		headers STRUCT(
+			"key" BLOB,
+			"value" BLOB
+		)[],
+		"key" BLOB
+	),
+	"value" BLOB
+) PARTITIONED BY (
+	hour(redpanda.timestamp)
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.struct_filter_issue VALUES (
+	{
+		'partition': 0,
+		'offset': 0,
+		'timestamp': '2025-06-26 19:45:32.478'::TIMESTAMP,
+		'headers': null::STRUCT("key" BLOB, "value" BLOB)[],
+		'key': null,
+	},
+	'hello world'
+)
+
+# FIXME: this becomes a ConjunctionAndFilter on 'partition', with the 2 children being StructExtract
+# Which we don't enter yet
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.struct_filter_issue WHERE redpanda.partition = 0 AND redpanda.timestamp = '2025-06-26 19:45:32.478';
+----
+(0,0,"2025-06-26 19:45:32.478",,)	hello world
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg'
+) logs
+JOIN ICEBERG_METADATA('my_datalake.default_${__DATABASE__}.struct_filter_issue') meta
+ON logs.msg = meta.file_path;
+----
+NULL
+
+statement ok
+CALL truncate_sdb_logs();
+
+# The issue here was that we expected to find redpanda.timestamp (that's where the partition is on),
+# now we correctly return nullptr instead of error
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.struct_filter_issue WHERE redpanda.partition = 0;
+----
+(0,0,"2025-06-26 19:45:32.478",,)	hello world
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg'
+) logs
+JOIN ICEBERG_METADATA('my_datalake.default_${__DATABASE__}.struct_filter_issue') meta
+ON logs.msg = meta.file_path;
+----
+NULL
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.struct_filter_issue WHERE redpanda.timestamp = '2026-06-26 19:45:32.478';
+----
+
+query
+SELECT SUM(meta.record_count) AS total_record_count
+FROM (
+	SELECT message.split(': ')[2].split('''')[2] AS msg
+	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
+) logs
+JOIN ICEBERG_METADATA('my_datalake.default_${__DATABASE__}.struct_filter_issue') meta
+ON logs.msg = meta.manifest_path;
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.struct_filter_issue WHERE redpanda.timestamp = '2025-06-26 19:45:32.478';
+----
+(0,0,"2025-06-26 19:45:32.478",,)	hello world

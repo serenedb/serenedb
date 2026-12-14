@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/collect.hpp"
@@ -63,7 +63,7 @@ struct RequiredMaker {
                              std::span<const PostingClause> should,
                              std::span<const QueryBuilder::ptr> should_filters,
                              Terms uniformity, uint32_t min_match,
-                             const SubReader& segment, const Ctx& ctx,
+                             const SegmentView& segment, const Ctx& ctx,
                              ScoreMergeType merge, score_t absorbed);
 };
 
@@ -84,7 +84,7 @@ template<typename Family, typename Ctx>
 struct NegationMaker {
   static Result<Family> Make(std::span<const PostingClause> excludes,
                              std::span<const QueryBuilder::ptr> exclude_filters,
-                             const SubReader& segment, uint64_t candidates,
+                             const SegmentView& segment, uint64_t candidates,
                              const Ctx& ctx);
 };
 

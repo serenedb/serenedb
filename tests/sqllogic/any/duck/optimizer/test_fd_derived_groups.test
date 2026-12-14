@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: GROUP BY collapses derived FD groups into a post-aggregate projection
+
+statement ok
+CREATE TABLE t(x INTEGER);
+
+statement ok
+INSERT INTO t SELECT range FROM range(0, 100);
+
+statement ok
+CREATE TABLE f(x DOUBLE);
+
+statement ok
+INSERT INTO f VALUES (1.5), (1.7), (2.3);
+
+query
+SELECT x, (x-1)*2, count(*) FROM t WHERE x < 4 GROUP BY x, (x-1)*2 ORDER BY x;
+----
+0	-2	1
+1	0	1
+2	2	1
+3	4	1
+
+# x=1.5, 1.7 both have floor=1 → one group with count=2. Verification confirms the un-collapsed
+# plan produces the same answer.
+query
+SELECT floor(x), floor(x)+1, count(*) FROM f GROUP BY floor(x), floor(x)+1 ORDER BY floor(x);
+----
+1	2	2
+2	3	1
+
+# Float base: 0e0 == -0e0 but signbit distinguishes them — must not collapse.
+# Project signbit only; -0.0 renders as 0.0 under --verify-vector sequence_operator.
+query
+SELECT signbit(x), count(*) FROM (VALUES (0e0::DOUBLE), (-0e0::DOUBLE)) t(x) GROUP BY x, signbit(x) ORDER BY signbit(x);
+----
+f	1
+t	1
+
+query
+SELECT signbit(x), count(*) FROM (VALUES (0e0::FLOAT), (-0e0::FLOAT)) t(x) GROUP BY x, signbit(x) ORDER BY signbit(x);
+----
+f	1
+t	1
+
+# Nested float (STRUCT containing DOUBLE) is also unsafe.
+query
+SELECT signbit(s.b), count(*) FROM (VALUES ({'a': 1::INTEGER, 'b': 0e0::DOUBLE}), ({'a': 1::INTEGER, 'b': -0e0::DOUBLE})) t(s) GROUP BY s, signbit(s.b) ORDER BY signbit(s.b);
+----
+f	1
+t	1
+
+# INTERVAL: '1 day' == '24 hour' but datepart('day', ...) distinguishes them. The binder
+# currently wraps INTERVAL groups in normalized_interval(...) so a bare colref shouldn't
+# reach the optimizer, but BaseTypeAllowsCollapse rejects INTERVAL defensively.
+statement ok
+CREATE TABLE iv(i INTERVAL);
+
+statement ok
+INSERT INTO iv VALUES (INTERVAL '1' DAY), (INTERVAL '24' HOUR);
+
+query
+SELECT i, datepart('day', i), count(*) FROM iv GROUP BY i, datepart('day', i) ORDER BY datepart('day', i);
+----
+24:00:00	0	1
+1 day	1	1
+
+# Plan-shape assertions: EXPLAIN output differs between optimized and unoptimized, so verification
+# must be off here.
+statement ok
+PRAGMA explain_output='optimized_only';
+
+# ----- Negatives (Groups array must keep two entries) ---------------------
+
+statement ok
+CREATE TABLE u(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO u VALUES (1, 10), (2, 20), (3, 30);

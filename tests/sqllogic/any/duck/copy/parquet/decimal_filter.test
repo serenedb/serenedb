@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: Decimal filter pushdown into Parquet
+
+query rowsort
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimals.parquet'
+----
+-0.10	-0.10	-0.10	-0.10
+0.10	0.10	0.10	0.10
+
+loop i 1 5
+
+query
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimals.parquet' WHERE l${i}=0.1
+----
+0.10	0.10	0.10	0.10
+
+query
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimals.parquet' WHERE l${i}=-0.1
+----
+-0.10	-0.10	-0.10	-0.10
+
+endloop

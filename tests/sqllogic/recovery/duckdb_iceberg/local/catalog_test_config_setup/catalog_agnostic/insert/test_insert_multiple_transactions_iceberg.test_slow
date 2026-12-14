@@ -1,0 +1,81 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+set threads=1;
+
+# Perform an INSERT and COMMIT it
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_insert;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_insert (
+	a int,
+	b int
+);
+
+# make sure the table has a snapshot id to start
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(0, 0);
+
+# Perform an insert into the same table from two separate transactions
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(1, 1);
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(2, 2);
+
+connection con1
+statement ok
+commit
+
+# con2 should not see con1 data
+connection con2
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all;
+----
+0	0
+2	2
+
+# The second commit refreshes and retries against the newer snapshot
+connection con2
+statement ok
+commit
+
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all;
+----
+0	0
+1	1
+2	2

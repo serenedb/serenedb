@@ -73,7 +73,7 @@ bool Unique(Clauses& clauses, Same same, ScoreMergeType merge) {
 }
 
 score_t AbsorbedOf(const BooleanQuery::Clauses& clauses,
-                   const SubReader& segment, ScoreMergeType merge,
+                   const SegmentView& segment, ScoreMergeType merge,
                    ColumnArgsFetcher& fetcher) {
   score_t out = 0;
   bool any = false;
@@ -202,7 +202,7 @@ void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
-  const auto docs = _segment.docs_count();
+  const auto docs = _segment.Docs();
   const auto keeps = KeepsTerms();
   const auto kind = meta.docs_count == 0                ? QueryKind::Empty
                     : meta.docs_count == docs && !keeps ? QueryKind::All
@@ -305,6 +305,10 @@ void BooleanBuilder::FlattenAll() {
 }
 
 void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to) {
+  if (to == Occur::MustNot && !from.all_docs.empty()) {
+    _empty = true;
+    return;
+  }
   auto& bucket = _clauses[OccurIndex(to)];
   const uint32_t base = _groups;
   for (auto& clause : from.postings) {
@@ -493,7 +497,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     msm - std::min<uint32_t>(
             msm, static_cast<uint32_t>(should.size()) - matching_should);
 
-  const auto docs = static_cast<uint32_t>(_segment.docs_count());
+  const auto docs = static_cast<uint32_t>(_segment.Docs());
 
   const auto threshold_estimate = [&] {
     return ClampEstimate(SumEstimate(should) / matching_msm, _segment);

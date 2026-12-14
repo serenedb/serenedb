@@ -1,0 +1,146 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	select {
+		'a': 21,
+		'b': NULL,
+		'c': 'test'
+	} field1
+) TO '${__TEST_DIR__}/field_ids.avro' (
+	FIELD_IDS {
+		'field1': {
+			'a': 100,
+			'b': 200,
+			'c': 300,
+			'__duckdb_field_id': 301
+		}
+	},
+	ROOT_NAME 'test'
+);
+
+# Struct record names are inferred from their field IDs, following the naming
+# convention used by Apache Iceberg's Avro writer.
+statement ok
+COPY (
+	SELECT {
+		'partition': {
+			'partition_value': 42
+		}
+	} data_file
+) TO '${__TEST_DIR__}/field_id_record_names.avro' (
+	FIELD_IDS {
+		'data_file': {
+			'__duckdb_field_id': 2,
+			'partition': {
+				'__duckdb_field_id': 102,
+				'partition_value': 1000
+			}
+		}
+	},
+	ROOT_NAME 'manifest_entry'
+);
+
+query
+SELECT
+	regexp_extract_all(decode(value), '"type":"record","name":"([^"]+)"', 1)[2],
+	regexp_extract_all(decode(value), '"type":"record","name":"([^"]+)"', 1)[3]
+FROM avro_metadata('${__TEST_DIR__}/field_id_record_names.avro')
+WHERE key = 'avro.schema';
+----
+r2	r102
+
+# A root record can collide with the Iceberg-style name of a nested record that
+# has a field ID. Reject the collision before producing an invalid Avro schema:
+# named types must be unique across the entire schema.
+statement error Avro schema by the name of 'r2' already exists, names of 'record', 'enum' and 'fixed' types have to be distinct
+COPY (
+	SELECT {'value': 84} data_file
+) TO '${__TEST_DIR__}/field_id_record_name_collision.avro' (
+	FIELD_IDS {
+		'data_file': {
+			'__duckdb_field_id': 2,
+			'value': 3
+		}
+	},
+	ROOT_NAME 'r2'
+);
+
+statement ok
+COPY (
+	select [
+		{
+			'contains_null': true,
+			'contains_nan': true,
+			'lower_bound': 'blob blob',
+			'upper_bound': 'blob blob blob'
+		}
+	] partitions
+) TO '${__TEST_DIR__}/partitions.avro' (
+	FIELD_IDS {
+		'partitions': {
+			'list': {
+				'contains_null': 509,
+				'contains_nan': 518,
+				'lower_bound': 510,
+				'upper_bound': 511,
+				'__duckdb_field_id': 508
+			},
+			'__duckdb_field_id': 507
+		}
+	},
+	ROOT_NAME 'manifest_file'
+);
+
+# a struct entry may give ids only to its children: the struct field itself then has no field-id
+statement ok
+COPY (SELECT {'a': 42, 'b': 'x'} AS s) TO '${__TEST_DIR__}/field_ids_children_only.avro' (FIELD_IDS {'s': {'a': 1}});
+
+query
+SELECT regexp_extract_all(decode(value), '"field-id":([0-9]+)', 1) FROM avro_metadata('${__TEST_DIR__}/field_ids_children_only.avro') WHERE key = 'avro.schema';
+----
+{1}
+
+query
+SELECT s FROM read_avro('${__TEST_DIR__}/field_ids_children_only.avro');
+----
+(42,x)
+
+statement ok
+COPY (SELECT [{'a': 1}] AS l, MAP {'k': 2} AS m) TO '${__TEST_DIR__}/field_ids_children_only_nested.avro' (FIELD_IDS {'l': {'list': {'a': 3}}, 'm': {'key': 4}});
+
+query
+SELECT l, m FROM read_avro('${__TEST_DIR__}/field_ids_children_only_nested.avro');
+----
+{(1)}	{"(k,2)"}
+
+# a map whose key has no id names its entry record like any other record, not after its key and value ids
+statement ok
+COPY (SELECT MAP {'k': 2} AS m) TO '${__TEST_DIR__}/field_ids_map_value_only.avro' (FIELD_IDS {'m': {'__duckdb_field_id': 1, 'value': 2}});
+
+query
+SELECT regexp_extract_all(decode(value), '"field-id":([0-9]+)', 1), regexp_extract(decode(value), '"items":\{"type":"record","name":"([^"]+)"', 1)
+FROM avro_metadata('${__TEST_DIR__}/field_ids_map_value_only.avro') WHERE key = 'avro.schema';
+----
+{2,1}	record0
+
+query
+SELECT m FROM read_avro('${__TEST_DIR__}/field_ids_map_value_only.avro');
+----
+{"(k,2)"}
+
+# FIELD_IDS 'auto' numbers the columns and their nested fields in order, as it does for Parquet
+statement ok
+COPY (SELECT 1 AS i, {'a': 2} AS s, [3] AS l) TO '${__TEST_DIR__}/field_ids_auto.avro' (FIELD_IDS 'auto');
+
+query
+SELECT regexp_extract_all(decode(value), '"(?:field|element)-id":([0-9]+)', 1) FROM avro_metadata('${__TEST_DIR__}/field_ids_auto.avro') WHERE key = 'avro.schema';
+----
+{0,2,1,4,3}

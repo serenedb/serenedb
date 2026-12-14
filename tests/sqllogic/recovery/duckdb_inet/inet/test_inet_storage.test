@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inet table
+
+# FIXME: Make inet properly autoloadable
+# load the DB from disk
+statement ok
+CREATE TABLE tbl(id INTEGER, i INET);
+
+query rowsort
+DESCRIBE tbl
+----
+i	INET	YES	NULL	NULL	NULL
+id	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+CREATE VIEW iview AS SELECT INET '127.0.0000.1'
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+DESCRIBE tbl
+----
+i	INET	YES	NULL	NULL	NULL
+id	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+INSERT INTO tbl VALUES (1, '127.0.0.1'), (2, NULL), (3, '255.255.255.255/31'), (4, '0.0.0.0/0')
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT i FROM tbl ORDER BY id
+----
+127.0.0.1
+NULL
+255.255.255.255/31
+0.0.0.0/0
+
+query
+SELECT i FROM tbl WHERE id%2=1 ORDER BY id
+----
+127.0.0.1
+255.255.255.255/31
+
+query
+SELECT * FROM iview
+----
+127.0.0.1

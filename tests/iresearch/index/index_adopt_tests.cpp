@@ -24,8 +24,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/utils/async.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iterator>
@@ -43,47 +42,34 @@
 
 namespace {
 
-uint64_t IdOf(std::string_view name) {
-  uint64_t id = 0;
-  EXPECT_TRUE(irs::ParseSegmentId(name, id)) << name;
-  return id;
-}
-
 class IndexAdoptTest : public TestBase {
  protected:
   void SetUp() override {
     TestBase::SetUp();
     _path = test_dir() / "adopt";
     std::filesystem::create_directories(_path);
-    Open(tests::kOmCreate);
+    _dir.emplace(irs::DuckDBEngine::Instance().instance(), _path.string());
   }
 
   void TearDown() override {
-    _writer.reset();
     _dir.reset();
     TestBase::TearDown();
     std::filesystem::remove_all(_path);
   }
 
-  void Open(tests::OpenMode mode, uint32_t segment_docs_max = 0) {
-    _dir.emplace(irs::DuckDBEngine::Instance().instance(), _path.string());
-    auto options = tests::EnsureNormColumnId(tests::CsDefaultWriterOptions());
-    options.segment_docs_max = segment_docs_max;
-    _writer = tests::IndexWriter::Make(*_dir, mode, std::move(options));
-  }
-
-  void Restart(uint32_t segment_docs_max = 0) {
-    _writer.reset();
-    _dir.reset();
-    Open(tests::kOmAppend | tests::kOmCreate, segment_docs_max);
+  irs::SegmentSession Session(uint32_t segment_docs_max = 0) const {
+    tests::IndexOptions options;
+    if (segment_docs_max != 0) {
+      options.limits.docs = segment_docs_max;
+    }
+    return _dir->Session(options);
   }
 
   static constexpr irs::field_id kNameFieldId = tests::FieldIdFor("name");
 
   // field.id has to be set: StringField's ctor leaves it invalid and the writer
   // indexes by field id, so a removal by name would match nothing.
-  static bool InsertDoc(tests::IndexWriter::Transaction& trx,
-                        std::string_view value) {
+  static bool InsertDoc(irs::SegmentSession& trx, std::string_view value) {
     tests::StringField field{"name", value};
     field.id = kNameFieldId;
     return tests::InsertFields(trx.Insert(), &field, &field + 1);
@@ -92,38 +78,43 @@ class IndexAdoptTest : public TestBase {
   bool Exists(std::string_view name) const { return _dir->Has(name); }
 
   static std::vector<std::string> FilesOf(
-    std::span<const irs::IndexWriter::FlushedSegment> flushed) {
+    std::span<const irs::WrittenSegment> flushed) {
     std::vector<std::string> out;
-    for (const auto& segment : flushed) {
-      absl::c_move(irs::SegmentFiles(segment.meta.name, segment.meta.kinds),
+    for (const auto& written : flushed) {
+      absl::c_move(irs::SegmentFileNames(written.segment->Files()),
                    std::back_inserter(out));
     }
     return out;
   }
 
+  std::vector<uint64_t> CommittedIds() const {
+    std::vector<uint64_t> out;
+    for (const auto& segment : _dir->Read()) {
+      out.push_back(segment.Id());
+    }
+    std::ranges::sort(out);
+    return out;
+  }
+
   std::filesystem::path _path;
   std::optional<tests::IndexDir> _dir;
-  tests::IndexWriter::ptr _writer;
 };
 
-TEST_F(IndexAdoptTest, FlushAndFsyncReportsEveryFlushedSegment) {
-  Restart(/*segment_docs_max=*/1);
-
-  auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
+TEST_F(IndexAdoptTest, FlushReportsEveryFlushedSegment) {
+  auto trx = Session(/*segment_docs_max=*/1);
   for (size_t i = 0; i < 3; ++i) {
     ASSERT_TRUE(InsertDoc(trx, "value" + std::to_string(i)));
   }
 
-  const auto flushed = trx.FlushAndFsync();
+  const auto flushed = trx.Flush(true);
   // 3 docs at 1 doc per segment: two auto-flushes during Insert, plus the tail.
   ASSERT_EQ(3, flushed.size());
   size_t docs = 0;
-  for (const auto& segment : flushed) {
-    EXPECT_FALSE(segment.meta.name.empty());
-    EXPECT_NE(0, segment.meta.kinds);
-    docs += segment.meta.docs_count;
-    for (const auto& file :
-         irs::SegmentFiles(segment.meta.name, segment.meta.kinds)) {
+  for (const auto& [segment, deleted] : flushed) {
+    EXPECT_NE(0, segment->Id());
+    EXPECT_NE(0, segment->Files().kinds);
+    docs += segment->Docs();
+    for (const auto& file : irs::SegmentFileNames(segment->Files())) {
       EXPECT_TRUE(Exists(file)) << file << " reported but absent";
     }
   }
@@ -131,80 +122,14 @@ TEST_F(IndexAdoptTest, FlushAndFsyncReportsEveryFlushedSegment) {
   trx.Abort();
 }
 
-TEST_F(IndexAdoptTest, ExclusiveSegmentDoesNotResumeAPooledOne) {
-  {
-    auto pooled = _writer->GetBatch();
-    ASSERT_TRUE(InsertDoc(pooled, "pooled"));
-    ASSERT_TRUE(pooled.Commit());
-  }
-  // That segment is back on the free-list, still holding `pooled` unflushed.
-  auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-  ASSERT_TRUE(InsertDoc(trx, "mine"));
-
-  const auto flushed = trx.FlushAndFsync();
-  ASSERT_EQ(1, flushed.size());
-  EXPECT_EQ(1, flushed.front().meta.docs_count) << "resumed a pooled segment";
-  trx.Abort();
-}
-
-TEST_F(IndexAdoptTest, LaterTransactionReusingTheContextLeavesOurSegmentAlone) {
-  {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, "mine"));
-    const auto flushed = trx.FlushAndFsync();
-    ASSERT_EQ(1, flushed.size());
-    ASSERT_TRUE(trx.Commit());
-  }
-  // Non-exclusive, so it pops the context we just released.
-  {
-    auto later = _writer->GetBatch();
-    ASSERT_TRUE(InsertDoc(later, "theirs"));
-    ASSERT_TRUE(later.Commit());
-  }
-  ASSERT_TRUE(_writer->RefreshCommit());
-
-  auto reader = _writer->GetSnapshot();
-  EXPECT_EQ(2, reader.live_docs_count());
-  // Two separate segments: the later transaction could not append to ours.
-  ASSERT_EQ(2, reader.size());
-  for (const auto& segment : reader) {
-    EXPECT_EQ(1, segment.docs_count())
-      << "a segment absorbed both transactions";
-  }
-}
-
-TEST_F(IndexAdoptTest, LaterTransactionAbortKeepsOurFlushedSegment) {
-  std::vector<std::string> ours;
-  {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, "mine"));
-    const auto flushed = trx.FlushAndFsync();
-    ASSERT_EQ(1, flushed.size());
-    ours = FilesOf(flushed);
-    ASSERT_TRUE(trx.Commit());
-  }
-  {
-    auto later = _writer->GetBatch();
-    ASSERT_TRUE(InsertDoc(later, "theirs"));
-    later.Abort();
-  }
-  ASSERT_TRUE(_writer->RefreshCommit());
-
-  auto reader = _writer->GetSnapshot();
-  EXPECT_EQ(1, reader.live_docs_count()) << "our committed document was lost";
-  for (const auto& file : ours) {
-    EXPECT_TRUE(Exists(file)) << file << " was reclaimed";
-  }
-}
-
 // Eligibility, not promptness: reclaiming is the host's background cleanup, but
 // a file still holding a ref is invisible to it.
 TEST_F(IndexAdoptTest, AbortLeavesFlushedFilesUnreferenced) {
   std::vector<std::string> files;
   {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
+    auto trx = Session();
     ASSERT_TRUE(InsertDoc(trx, "rolled back"));
-    files = FilesOf(trx.FlushAndFsync());
+    files = FilesOf(trx.Flush(true));
     trx.Abort();
   }
   ASSERT_FALSE(files.empty());
@@ -214,20 +139,6 @@ TEST_F(IndexAdoptTest, AbortLeavesFlushedFilesUnreferenced) {
     EXPECT_FALSE(Exists(file)) << file << " is still pinned after Abort";
   }
 }
-
-}  // namespace
-namespace {
-
-std::vector<std::string> CommittedNames(tests::IndexWriter& writer) {
-  std::vector<std::string> out;
-  for (const auto& segment : writer.GetSnapshot()) {
-    out.emplace_back(segment.Meta().name);
-  }
-  std::ranges::sort(out);
-  return out;
-}
-
-}  // namespace
 
 // --- segment homogeneity ---------------------------------------------------
 
@@ -248,12 +159,12 @@ class FixedFieldOptions final : public irs::IndexFieldOptions {
 // A segment must never hold documents written under two different field
 // configs. The search-table index backfill decides *which segments still lack a
 // term field* by asking each segment what fields it carries
-// (SubReader::field_ids), and that answer is only sound if a segment is
+// (SegmentView::FieldIds), and that answer is only sound if a segment is
 // homogeneous: a half-indexed segment would report the field present while
 // missing postings for the documents written before the config changed, which
 // is a silently partial index.
 //
-// What enforces it is the options gate in UpdateSegment, via
+// What enforces it is the options gate in SegmentSession::Insert, via
 // CompatibleFieldOptions -> IndexFieldOptions::EqualOptions, whose default is
 // pointer identity. So a freshly allocated config forces a cut, even in the
 // middle of one transaction.
@@ -267,43 +178,37 @@ class FixedFieldOptions final : public irs::IndexFieldOptions {
 // EqualOptions to compare that, so "equal options" keeps implying "same config"
 // for the property the backfill depends on.
 TEST_F(IndexAdoptTest, ADifferentFieldConfigCutsANewSegment) {
-  Restart();
-
   const auto first = std::make_shared<const FixedFieldOptions>();
   const auto second = std::make_shared<const FixedFieldOptions>();
 
-  auto trx = _writer->GetBatch();
+  auto trx = Session();
   trx.SetFieldOptions(first);
   ASSERT_TRUE(InsertDoc(trx, "under_first"));
   trx.SetFieldOptions(second);
   ASSERT_TRUE(InsertDoc(trx, "under_second"));
-  ASSERT_TRUE(trx.Commit());
-  ASSERT_TRUE(_writer->RefreshCommit());
+  _dir->Commit(trx);
 
-  EXPECT_EQ(2, CommittedNames(*_writer).size())
+  EXPECT_EQ(2, CommittedIds().size())
     << "docs written under two configs shared one segment, so a segment's "
        "field list no longer describes every doc in it";
-  EXPECT_EQ(2, _writer->GetSnapshot().live_docs_count());
+  EXPECT_EQ(2, _dir->Read().LiveDocs());
 }
 
 // The companion: the discriminator really is the config, not merely "two
 // inserts". Reusing one config keeps them in a single segment, so the cut above
 // is attributable to the options change.
 TEST_F(IndexAdoptTest, TheSameFieldConfigKeepsOneSegment) {
-  Restart();
-
   const auto options = std::make_shared<const FixedFieldOptions>();
 
-  auto trx = _writer->GetBatch();
+  auto trx = Session();
   trx.SetFieldOptions(options);
   ASSERT_TRUE(InsertDoc(trx, "one"));
   trx.SetFieldOptions(options);
   ASSERT_TRUE(InsertDoc(trx, "two"));
-  ASSERT_TRUE(trx.Commit());
-  ASSERT_TRUE(_writer->RefreshCommit());
+  _dir->Commit(trx);
 
-  EXPECT_EQ(1, CommittedNames(*_writer).size());
-  EXPECT_EQ(2, _writer->GetSnapshot().live_docs_count());
+  EXPECT_EQ(1, CommittedIds().size());
+  EXPECT_EQ(2, _dir->Read().LiveDocs());
 }
 
 // --- segment id as a config boundary ---------------------------------------
@@ -335,21 +240,19 @@ class SecondFieldOptions final : public irs::IndexFieldOptions {
 // land either side of the boundary read at publish time, so the old one is
 // classifiable as stale before anyone can observe it.
 TEST_F(IndexAdoptTest, SegmentIdSeparatesConfigsAcrossAStraddlingWrite) {
-  Restart();
-
   static constexpr irs::field_id kExtraFieldId = tests::FieldIdFor("extra");
   const auto before_config = std::make_shared<const FixedFieldOptions>();
   const auto after_config = std::make_shared<const SecondFieldOptions>();
 
-  auto trx = _writer->GetBatch();
+  auto trx = Session();
   trx.SetFieldOptions(before_config);
   ASSERT_TRUE(InsertDoc(trx, "under_old_config"));
 
   // The publish point. The segment above is already allocated but uncommitted,
   // so it is below the boundary while being invisible to any reader.
-  const auto boundary = _writer->CurrentSegmentId();
+  const auto boundary = _dir->SegmentIds().load();
   ASSERT_GT(boundary, 0);
-  ASSERT_EQ(0, _writer->GetSnapshot().live_docs_count())
+  ASSERT_EQ(0, _dir->Read().LiveDocs())
     << "the straddler's first segment must still be invisible here";
 
   trx.SetFieldOptions(after_config);
@@ -362,18 +265,17 @@ TEST_F(IndexAdoptTest, SegmentIdSeparatesConfigsAcrossAStraddlingWrite) {
     ASSERT_TRUE(tests::InsertFields(doc, &name, &name + 1));
     ASSERT_TRUE(tests::InsertFields(doc, &extra, &extra + 1));
   }
-  ASSERT_TRUE(trx.Commit());
-  ASSERT_TRUE(_writer->RefreshCommit());
+  _dir->Commit(trx);
 
-  auto reader = _writer->GetSnapshot();
+  auto reader = _dir->Read();
   ASSERT_EQ(2, reader.size()) << "the config change must have cut a segment";
-  ASSERT_EQ(2, reader.live_docs_count());
+  ASSERT_EQ(2, reader.LiveDocs());
 
   size_t stale = 0;
   size_t fresh = 0;
   for (const auto& segment : reader) {
-    const auto id = IdOf(segment.Meta().name);
-    const bool has_extra = segment.field(kExtraFieldId) != nullptr;
+    const auto id = segment.Id();
+    const bool has_extra = segment.Field(kExtraFieldId) != nullptr;
     if (id <= boundary) {
       ++stale;
       EXPECT_FALSE(has_extra)
@@ -395,243 +297,26 @@ TEST_F(IndexAdoptTest, SegmentIdSeparatesConfigsAcrossAStraddlingWrite) {
 // new field. Detection alone cannot recover from that -- hence a floor, not
 // just a per-segment reservation.
 TEST_F(IndexAdoptTest, MergingStaleSegmentsProducesAFreshId) {
-  Restart();
-
   for (const auto* value : {"a", "b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
+    auto trx = Session();
     ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
+    _dir->Commit(trx);
   }
 
-  const auto boundary = _writer->CurrentSegmentId();
-  for (const auto& segment : _writer->GetSnapshot()) {
-    ASSERT_LE(IdOf(segment.Meta().name), boundary);
+  const auto boundary = _dir->SegmentIds().load();
+  for (const auto& segment : _dir->Read()) {
+    ASSERT_LE(segment.Id(), boundary);
   }
 
   static const auto kFullMerge = irs::index_utils::MakePolicy(
     irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  ASSERT_TRUE(_writer->Compact(kFullMerge));
-  ASSERT_TRUE(_writer->RefreshCommit());
+  _dir->Merge(kFullMerge);
 
-  auto reader = _writer->GetSnapshot();
+  auto reader = _dir->Read();
   ASSERT_EQ(1, reader.size());
-  EXPECT_GT(IdOf((*reader.begin()).Meta().name), boundary)
+  EXPECT_GT(reader[0].Id(), boundary)
     << "if a merge kept an input's id, stale segments could be consolidated "
        "during a build and still classify correctly";
 }
 
-// --- the compaction floor --------------------------------------------------
-
-TEST_F(IndexAdoptTest, CompactionFloorProtectsStaleAndFreesFresh) {
-  Restart();
-
-  // Two segments below the boundary: what a build is going to rewrite.
-  for (const auto* value : {"stale_a", "stale_b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-
-  auto guard = _writer->ClaimCompactionFloor();
-  ASSERT_TRUE(guard.Arm());
-  const auto floor = guard.Floor();
-  ASSERT_GT(floor, 0);
-
-  // Two more above it: what concurrent inserts produce during the build.
-  for (const auto* value : {"fresh_a", "fresh_b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-  ASSERT_EQ(4, _writer->GetSnapshot().size());
-
-  static const auto kFullMerge = irs::index_utils::MakePolicy(
-    irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  ASSERT_TRUE(_writer->Compact(kFullMerge));
-  ASSERT_TRUE(_writer->RefreshCommit());
-
-  // The fresh pair merged; the stale pair is untouched. This is the point of a
-  // floor over a blanket stop: a long build must not stop the index from
-  // consolidating what is written during it.
-  size_t stale = 0;
-  size_t fresh = 0;
-  for (const auto& segment : _writer->GetSnapshot()) {
-    if (IdOf(segment.Meta().name) <= floor) {
-      ++stale;
-    } else {
-      ++fresh;
-    }
-  }
-  EXPECT_EQ(2, stale) << "segments below the floor were consolidated";
-  EXPECT_EQ(1, fresh) << "segments above the floor were not consolidated";
-  EXPECT_EQ(4, _writer->GetSnapshot().live_docs_count());
-
-  // Released, the stale pair becomes eligible again.
-  guard = {};
-  ASSERT_TRUE(_writer->Compact(kFullMerge));
-  ASSERT_TRUE(_writer->RefreshCommit());
-  EXPECT_EQ(1, _writer->GetSnapshot().size());
-  EXPECT_EQ(4, _writer->GetSnapshot().live_docs_count());
-}
-
-namespace {
-
-// Shaped like the tiered policy the search table actually runs during a build:
-// scan every segment, skip the ones it is told are unavailable, stop when its
-// budget is full. The budget is what makes this different from the full merge
-// above -- a policy that takes everything cannot starve.
-irs::CompactionPolicy BudgetedPolicy(size_t budget) {
-  return [budget](irs::Compaction& candidates, const irs::IndexReader& reader,
-                  const irs::CompactingSegments& unavailable) {
-    for (const auto& segment : reader) {
-      if (candidates.size() >= budget) {
-        break;
-      }
-      if (unavailable.contains(segment.Meta().name)) {
-        continue;
-      }
-      candidates.emplace_back(&segment);
-    }
-  };
-}
-
 }  // namespace
-
-// The floor hides protected segments from the policy rather than filtering its
-// choice afterwards. Filtering afterwards starves a budgeted policy: the
-// segments below the floor come first in reader order, so the policy spends
-// its whole budget on them, every candidate is vetoed, and the segments
-// written during the build never consolidate however long it runs.
-TEST_F(IndexAdoptTest, ABudgetedPolicySpendsItsBudgetAboveTheFloor) {
-  Restart();
-
-  for (const auto* value : {"stale_a", "stale_b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-
-  auto guard = _writer->ClaimCompactionFloor();
-  ASSERT_TRUE(guard.Arm());
-  const auto floor = guard.Floor();
-
-  for (const auto* value : {"fresh_a", "fresh_b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-
-  // The premise: the protected segments are the ones the policy reaches first,
-  // so a budget of 2 is entirely consumed by them unless they are hidden.
-  {
-    auto snapshot = _writer->GetSnapshot();
-    ASSERT_EQ(4, snapshot.size());
-    ASSERT_LE(IdOf(snapshot[0].Meta().name), floor);
-    ASSERT_LE(IdOf(snapshot[1].Meta().name), floor);
-  }
-
-  ASSERT_TRUE(_writer->Compact(BudgetedPolicy(2)));
-  // Starvation shows up here first: with the protected segments merely vetoed
-  // after selection there are no candidates left, so the compaction queues
-  // nothing and there is nothing to publish.
-  ASSERT_TRUE(_writer->RefreshCommit())
-    << "nothing merged at all: the policy spent its budget below the floor";
-
-  size_t stale = 0;
-  size_t fresh = 0;
-  for (const auto& segment : _writer->GetSnapshot()) {
-    if (IdOf(segment.Meta().name) <= floor) {
-      ++stale;
-    } else {
-      ++fresh;
-    }
-  }
-  EXPECT_EQ(2, stale) << "segments below the floor were consolidated";
-  EXPECT_EQ(1, fresh) << "the segments above the floor did not consolidate";
-  EXPECT_EQ(4, _writer->GetSnapshot().live_docs_count());
-}
-
-TEST_F(IndexAdoptTest, AClaimedFloorStopsNewMergesUntilTheRunningOnesFinish) {
-  Restart();
-
-  for (const auto* value : {"running_a", "running_b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-
-  static const auto kFullMerge = irs::index_utils::MakePolicy(
-    irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  const irs::MergeWriter::FlushProgress progress = [] { return true; };
-  irs::IndexWriter::CompactionFloorGuard guard;
-  {
-    auto running = irs::GetBlocking(_writer->MergeAsync(
-      kFullMerge, _writer->GetSnapshot(), nullptr, progress, nullptr));
-    ASSERT_TRUE(running.reader);
-
-    guard = _writer->ClaimCompactionFloor();
-    EXPECT_FALSE(guard.Arm()) << "armed under a merge that holds segments";
-
-    for (const auto* value : {"later_a", "later_b"}) {
-      auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-      ASSERT_TRUE(InsertDoc(trx, value));
-      ASSERT_TRUE(trx.Commit());
-      ASSERT_TRUE(_writer->RefreshCommit());
-    }
-    const auto later = irs::GetBlocking(_writer->MergeAsync(
-      kFullMerge, _writer->GetSnapshot(), nullptr, progress, nullptr));
-    EXPECT_FALSE(later.reader) << "a merge started while the floor was claimed";
-    EXPECT_FALSE(guard.Arm());
-  }
-
-  ASSERT_TRUE(guard.Arm()) << "the floor did not arm once the merge finished";
-  const auto snapshot = _writer->GetSnapshot();
-  ASSERT_EQ(4, snapshot.size());
-  for (const auto& segment : snapshot) {
-    EXPECT_LE(IdOf(segment.Meta().name), guard.Floor());
-  }
-}
-
-TEST_F(IndexAdoptTest, CompactionFloorRefusesWhileAMergeIsRunning) {
-  Restart();
-
-  for (const auto* value : {"a", "b"}) {
-    auto trx = _writer->GetBatch(/*exclusive_segment=*/true);
-    ASSERT_TRUE(InsertDoc(trx, value));
-    ASSERT_TRUE(trx.Commit());
-    ASSERT_TRUE(_writer->RefreshCommit());
-  }
-
-  static const auto kFullMerge = irs::index_utils::MakePolicy(
-    irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-
-  // Arm from inside the merge's progress callback. By then the candidates are
-  // registered and the output id has been minted, which is the state that must
-  // refuse: a floor set now would sit below that output while the segments it
-  // consumed sit below it too, so their contents would hide behind an id that
-  // says "written later".
-  bool attempted = false;
-  bool held = true;
-  const irs::MergeWriter::FlushProgress progress = [&] {
-    if (!attempted) {
-      attempted = true;
-      held = _writer->ClaimCompactionFloor().Arm();
-    }
-    return true;
-  };
-  ASSERT_TRUE(_writer->Compact(kFullMerge, nullptr, progress));
-  ASSERT_TRUE(attempted) << "the progress callback never ran";
-  EXPECT_FALSE(held) << "armed a floor while a merge was in flight";
-
-  ASSERT_TRUE(_writer->RefreshCommit());
-
-  // Idle again, it arms -- so the refusal above was the in-flight merge.
-  auto guard = _writer->ClaimCompactionFloor();
-  EXPECT_TRUE(guard.Arm());
-}

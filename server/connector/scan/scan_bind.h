@@ -21,16 +21,16 @@
 #pragma once
 
 #include <array>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/storage/storage_info.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -178,6 +178,7 @@ struct TsDictRequest {
   TsDictTermUses term_uses = TsDictTermUses::None;
   irs::DictLayout layout = irs::DictLayout::String;
   bool nulls = false;
+  bool bytes = false;
 };
 
 struct TsDictSpec {
@@ -255,7 +256,7 @@ struct RelationSpec {
     duckdb::ClientContext& context) const {
     return {context,
             inverted_index ? inverted_index->catalog : table_entry->catalog,
-            *inverted_config};
+            inverted_config};
   }
 };
 
@@ -376,9 +377,9 @@ struct DeferredBuild {
 
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
-                                  const irs::CompositeReader& reader);
+                                  const search::StoreVersion& reader);
 
-bool RowsOnlySegment(const irs::SubReader& segment);
+bool RowsOnlySegment(const irs::SegmentView& segment);
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
                                          const irs::Filter& filter);

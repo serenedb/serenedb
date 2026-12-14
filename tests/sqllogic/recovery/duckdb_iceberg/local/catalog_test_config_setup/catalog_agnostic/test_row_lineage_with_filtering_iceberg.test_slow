@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl (
+	part INTEGER,
+	k VARCHAR,
+	v INTEGER
+) PARTITIONED BY (
+	part
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.tbl VALUES
+	(0, 'a', 10),
+	(1, 'x', 1000);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.tbl VALUES
+	(0, 'b', 20),
+	(1, 'y', 2000);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.tbl VALUES
+	(0, 'c', 30);
+
+query
+select v, _row_id from my_datalake.default_${__DATABASE__}.tbl order by v;
+----
+10	0
+20	2
+30	4
+1000	1
+2000	3
+
+query
+SELECT k, _row_id FROM my_datalake.default_${__DATABASE__}.tbl ORDER BY k;
+----
+a	0
+b	2
+c	4
+x	1
+y	3
+
+query
+SELECT k, _row_id FROM my_datalake.default_${__DATABASE__}.tbl WHERE part = 1 ORDER BY k;
+----
+x	1
+y	3
+
+query
+SELECT k, _row_id FROM my_datalake.default_${__DATABASE__}.tbl WHERE part >= 1 ORDER BY k;
+----
+x	1
+y	3
+
+query
+SELECT k, _row_id FROM my_datalake.default_${__DATABASE__}.tbl WHERE k >= 'x' ORDER BY k;
+----
+x	1
+y	3
+
+query
+SELECT k, _row_id FROM my_datalake.default_${__DATABASE__}.tbl WHERE v IS NOT NULL ORDER BY k;
+----
+a	0
+b	2
+c	4
+x	1
+y	3

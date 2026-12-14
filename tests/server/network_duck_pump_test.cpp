@@ -21,11 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/query_parameters.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/query_parameters.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
 #include <yaclib/async/future.hpp>

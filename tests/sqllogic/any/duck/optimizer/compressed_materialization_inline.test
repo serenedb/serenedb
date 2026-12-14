@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+
+# description: Compressed materialization compresses in the projection below the operator or in the aggregate's own input projection, writes a cast-back into the projection above, and does not restore a value it compresses again; restores through functions keep the rule's own projection above
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE cm AS SELECT (i % 7)::BIGINT AS k, (1000 + i % 7)::BIGINT AS o, 'v' || (i % 5) AS s, i AS v FROM range(1000) r(i)
+
+# an aggregate's ORDER BY on a group compressed inside its child projection reads the compressed column too
+statement ok
+CREATE TABLE ob AS SELECT (i % 7)::BIGINT AS k, 'v' || (i % 5) AS s, i AS v FROM range(14) r(i)
+
+query
+SELECT x, string_agg(s, ',' ORDER BY x, v) OVER (PARTITION BY x) AS l FROM (SELECT k + 1 AS x, s, v FROM ob) ORDER BY x, l LIMIT 3
+----
+1	v0,v2
+1	v0,v2
+2	v1,v3
+
+query
+SELECT x, string_agg(s, ',' ORDER BY x, s) FROM (SELECT 1 AS x, 'a' AS s) GROUP BY ROLLUP(x) ORDER BY x
+----
+1	a
+NULL	a
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter'
+
+query
+SELECT x, string_agg(s, ',' ORDER BY x, v) FROM (SELECT k + 1 AS x, s, v FROM ob) GROUP BY x ORDER BY x LIMIT 2
+----
+1	v0,v2
+2	v1,v3
+
+statement ok
+RESET disabled_optimizers
+
+# a key that is a group compressed inside its group expression sorts by that expression
+query
+SELECT k, string_agg(s, ',' ORDER BY k, v) FROM ob GROUP BY ROLLUP(k) ORDER BY k NULLS FIRST LIMIT 2
+----
+NULL	v0,v2,v1,v3,v2,v4,v3,v0,v4,v1,v0,v2,v1,v3
+0	v0,v2
+
+# an exported state buffers its ORDER BY keys in their declared types, so they stay uncompressed
+statement ok
+CREATE TABLE es AS SELECT * FROM (VALUES (1, 'a', 1), (2, 'c', 1)) t(i, s, g)
+
+query
+SELECT g, finalize(first(i ORDER BY s DESC) EXPORT_STATE) FROM es GROUP BY g
+----
+1	1
+
+query
+SELECT g, finalize(first(i ORDER BY s DESC) EXPORT_STATE) FROM (SELECT i, s, g FROM es) GROUP BY g
+----
+1	1
+
+statement ok
+CREATE TABLE eo AS SELECT * FROM (VALUES (1, 1000::BIGINT, 1), (2, 1002::BIGINT, 1)) t(i, o, g)
+
+query
+SELECT g, first(i ORDER BY o) EXPORT_STATE FROM eo GROUP BY g
+----
+1	{"(1,0)","(2,2)"}
+
+query
+SELECT go, first(i ORDER BY go) EXPORT_STATE FROM (SELECT g + 1000 AS go, i FROM eo) GROUP BY go
+----
+1001	{"(1,0)","(2,0)"}

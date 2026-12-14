@@ -66,6 +66,18 @@ a	b
 
 
 statement ok
+INSERT INTO oca_two VALUES (11, NULL), (12, NULL), (11, 40) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT a, b FROM oca_two WHERE a > 10 ORDER BY a;
+----
+a	b
+11	NULL
+12	NULL
+
+
+statement ok
 CREATE TABLE oca_expr (id INT PRIMARY KEY, team INT, email TEXT);
 
 

@@ -23,7 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 

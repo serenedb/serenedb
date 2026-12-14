@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: Prepare dependencies and transactions
+
+# case one: prepared statement is created outside of transaction and committed
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5)
+
+connection con2
+statement ok
+PREPARE v AS SELECT SUM(i) FROM integers
+
+# begin a transaction in con2
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# now drop the table in con, with a cascading drop
+connection con1
+statement ok
+DROP TABLE integers CASCADE
+
+# we can still execute v in con2
+connection con2
+statement ok
+EXECUTE v
+
+# if we try to drop integers we get a conflict though
+connection con2
+statement error
+DROP TABLE integers CASCADE
+----
+<REGEX>:.*Catalog write-write conflict on alter.*

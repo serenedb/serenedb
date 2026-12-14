@@ -172,12 +172,13 @@ std::optional<std::vector<irs::bstring>> LongField::BlockTerms() const {
   return NumericBlockTerms(_value);
 }
 
-bool LongField::InsertBlockInto(const irs::IndexWriter::Document& doc) const {
-  return doc.WithField(id, irs::NumericLayout::kNumbers, index_features,
-                       [&](irs::FieldInverter& fld) {
-                         return fld.InvertNumerics<int64_t>(
-                           [&](auto&& emit) { emit(_value, doc.DocId()); });
-                       });
+bool LongField::InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                                irs::doc_id_t doc) const {
+  return batch.WithField(id, irs::NumericLayout::kNumbers, index_features,
+                         [&](irs::FieldInverter& fld) {
+                           return fld.InvertNumerics<int64_t>(
+                             [&](auto&& emit) { emit(_value, doc); });
+                         });
 }
 
 bool LongField::Write(duckdb::WriteStream& out) const {
@@ -189,12 +190,13 @@ std::optional<std::vector<irs::bstring>> IntField::BlockTerms() const {
   return NumericBlockTerms(_value);
 }
 
-bool IntField::InsertBlockInto(const irs::IndexWriter::Document& doc) const {
-  return doc.WithField(id, irs::NumericLayout::kNumbers, index_features,
-                       [&](irs::FieldInverter& fld) {
-                         return fld.InvertNumerics<int32_t>(
-                           [&](auto&& emit) { emit(_value, doc.DocId()); });
-                       });
+bool IntField::InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                               irs::doc_id_t doc) const {
+  return batch.WithField(id, irs::NumericLayout::kNumbers, index_features,
+                         [&](irs::FieldInverter& fld) {
+                           return fld.InvertNumerics<int32_t>(
+                             [&](auto&& emit) { emit(_value, doc); });
+                         });
 }
 
 bool IntField::Write(duckdb::WriteStream& out) const {
@@ -206,12 +208,13 @@ std::optional<std::vector<irs::bstring>> DoubleField::BlockTerms() const {
   return NumericBlockTerms(_value);
 }
 
-bool DoubleField::InsertBlockInto(const irs::IndexWriter::Document& doc) const {
-  return doc.WithField(id, irs::NumericLayout::kNumbers, index_features,
-                       [&](irs::FieldInverter& fld) {
-                         return fld.InvertNumerics<double>(
-                           [&](auto&& emit) { emit(_value, doc.DocId()); });
-                       });
+bool DoubleField::InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                                  irs::doc_id_t doc) const {
+  return batch.WithField(id, irs::NumericLayout::kNumbers, index_features,
+                         [&](irs::FieldInverter& fld) {
+                           return fld.InvertNumerics<double>(
+                             [&](auto&& emit) { emit(_value, doc); });
+                         });
 }
 
 bool DoubleField::Write(duckdb::WriteStream& out) const {
@@ -223,12 +226,13 @@ std::optional<std::vector<irs::bstring>> FloatField::BlockTerms() const {
   return NumericBlockTerms(_value);
 }
 
-bool FloatField::InsertBlockInto(const irs::IndexWriter::Document& doc) const {
-  return doc.WithField(id, irs::NumericLayout::kNumbers, index_features,
-                       [&](irs::FieldInverter& fld) {
-                         return fld.InvertNumerics<float>(
-                           [&](auto&& emit) { emit(_value, doc.DocId()); });
-                       });
+bool FloatField::InsertBlockInto(const irs::SegmentWriter::Batch& batch,
+                                 irs::doc_id_t doc) const {
+  return batch.WithField(
+    id, irs::NumericLayout::kNumbers, index_features,
+    [&](irs::FieldInverter& fld) {
+      return fld.InvertNumerics<float>([&](auto&& emit) { emit(_value, doc); });
+    });
 }
 
 bool FloatField::Write(duckdb::WriteStream& out) const {
@@ -752,15 +756,15 @@ void NormStringJsonFieldFactory(Document& doc, const std::string& name,
 }
 
 std::shared_ptr<const irs::DocRemoval> RemovalOf(
-  const irs::CompositeReader& reader, const Terms& terms) {
+  std::span<const irs::SegmentView> reader, const Terms& terms) {
   irs::DocRemovalBuilder removal;
   for (uint32_t index = 0; index != reader.size(); ++index) {
     const auto& segment = reader[index];
-    const auto* field = segment.field(terms.field);
+    const auto* field = segment.Field(terms.field);
     if (!field) {
       continue;
     }
-    const auto* masked = segment.docs_mask();
+    const auto* masked = segment.Deleted();
     for (const auto& value : terms.values) {
       field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{value}),
                       [&](irs::doc_id_t doc) {

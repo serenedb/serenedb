@@ -1,0 +1,5 @@
+CreateSchemaStmt <- 'SCHEMA' IfNotExists? QualifiedName? SchemaAuthorization? WithOptionList?
+
+SchemaAuthorization <- 'AUTHORIZATION' OwnerRoleSpec
+
+WithOptionList <- 'WITH' RelOptionList

@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/function/table_function.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <span>
 #include <string>
 #include <vector>

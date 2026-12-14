@@ -1,0 +1,54 @@
+[
+    {
+        "name": "constant_or_null",
+        "parameters": "arg1,arg2",
+        "description": "If arg2 is NULL, return NULL. Otherwise, return arg1.",
+        "example": "constant_or_null(42, NULL)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "getvariable",
+        "parameters": "variable_name",
+        "description": "",
+        "example": "",
+        "type": "scalar_function",
+        "struct": "GetVariableFun"
+    },
+    {
+        "name": "error",
+        "parameters": "message",
+        "description": "Throws the given error message",
+        "example": "error('access_mode')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "nullif",
+        "struct": "NullIfFun",
+        "parameters": "a,b",
+        "description": "Returns NULL if a equals b, otherwise a, in the type the two are compared in",
+        "example": "nullif(53, 1.5)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "__internal_barrier",
+        "struct": "BarrierFun",
+        "parameters": "arg",
+        "description": "Returns arg unchanged, and marks it as an optimizer barrier: the expression is never evaluated on rows removed by the operators around it",
+        "example": "__internal_barrier(s::INTEGER = 42)",
+        "type": "scalar_function"
+    },
+    {
+        "name": "create_sort_key",
+        "parameters": "key1,...",
+        "description": "Constructs a binary-comparable sort key based on a set of input parameters and sort qualifiers",
+        "example": "create_sort_key('A', 'DESC')",
+        "type": "scalar_function"
+    },
+    {
+        "name": "invoke",
+        "parameters": "lambda,arg1,...",
+        "description": "Invokes a lambda function with the given arguments",
+        "example": "invoke(x -> x + 1, 5)",
+        "type": "scalar_function"
+    }
+]

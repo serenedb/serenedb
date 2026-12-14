@@ -1,0 +1,50 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Unit tests taken from: https://github.com/libgeos/geos/blob/main/tests/unit/geom/Geometry/coversTest.cpp
+
+# 1 - Boundaries touch, still g1 covers g2
+query
+SELECT ST_Covers(a, b) AND ST_CoveredBy(b, a)
+FROM VALUES (
+    ST_GeomFromText('POLYGON ((0 0, 0 100, 100 100, 100 0, 0 0))'),
+    ST_GeomFromText('POLYGON ((0 0, 0 100, 90 90, 90 0, 0 0))')
+) AS x(a, b);
+----
+t
+
+# 2 - Polygon covers line (lying on it's boundary), but polygons do not contain their boundary so it should not contain the line
+query
+SELECT ST_Covers(a, b) AND ST_CoveredBy(b, a) AND NOT ST_Contains(a, b)
+FROM VALUES (
+    ST_GeomFromText('POLYGON ((0 0, 0 100, 100 100, 100 0, 0 0))'),
+    ST_GeomFromText('LINESTRING (0 0, 0 100)')
+) AS x(a, b);
+----
+t
+
+# 3 - Line covers point (laying on it's boundary or interior)
+query
+SELECT
+    ST_Covers(a, b) AND ST_CoveredBy(b, a) AND NOT ST_Contains(a, b) AND
+    ST_Covers(a, c) AND ST_CoveredBy(c, a) AND ST_Contains(a, c)
+FROM VALUES (
+    ST_GeomFromText('LINESTRING (0 0, 0 100)'),
+    ST_GeomFromText('POINT (0 0)'),
+    ST_GeomFromText('POINT (0 2)')
+) AS x(a, b, c);
+----
+t
+
+# 4 - Advanced case http://trac.osgeo.org/geos/ticket/580
+query
+SELECT ST_Covers(a, b) AND ST_CoveredBy(b, a) AND ST_Contains(a, b)
+FROM VALUES (
+    ST_GeomFromText('POLYGON ((-1.183864 52.951915, -1.183862 52.951903, -1.183890 52.951900, -1.183924 52.951897, -1.183958 52.951894, -1.183954 52.951880, -1.183954 52.951878, -1.183932 52.951841, -1.183904 52.951844, -1.183870 52.951847, -1.183832 52.951852, -1.183824 52.951838, -1.183820 52.951830, -1.183870 52.951819, -1.183886 52.951815, -1.183890 52.951819, -1.183929 52.951810, -1.183909 52.951776, -1.183861 52.951787, -1.183853 52.951788, -1.183842 52.951770, -1.183970 52.951742, -1.183983 52.951763, -1.183963 52.951768, -1.183975 52.951788, -1.183994 52.951785, -1.184009 52.951807, -1.184002 52.951808, -1.184009 52.951835, -1.183990 52.951836, -1.183990 52.951836, -1.183990 52.951838, -1.184001 52.951880, -1.184018 52.951954, -1.184020 52.951956, -1.183998 52.951957, -1.183998 52.951956, -1.183996 52.951948, -1.183970 52.951906, -1.183936 52.951909, -1.183864 52.951915))'),
+    ST_GeomFromText('POINT (-1.183972 52.951871)')
+) AS x(a, b);
+----
+t

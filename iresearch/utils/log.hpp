@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/logging/logging.hpp>
+#include <iresearch/logging/logging.hpp>
 #include <string>
 #include <string_view>
 

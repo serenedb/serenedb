@@ -30,22 +30,15 @@ a	b
 1	5
 
 query
-EXPLAIN SELECT x.s AS a, y.s AS b
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
 FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_b.t) y;
 ----
 QUERY PLAN
-╭─ CROSS_PRODUCT ─────────────────╮
-╰────────────────┬────────────────╯
-                 ├────────────────────────────────────╮
-╭─ UNGROUPED_AGGREGATE ───────────╮  ╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: sum_no_overflow(#0) │  │ Aggregates: sum_no_overflow(#0) │
-│ ~1 row                          │  │ ~1 row                          │
-╰────────────────┬────────────────╯  ╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮  ╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: t                        │  │ Table: t                        │
-│ Projections: id                 │  │ Projections: id                 │
-│ ~1 row                          │  │ ~2 rows                         │
-╰─────────────────────────────────╯  ╰─────────────────────────────────╯
+CROSS_PRODUCT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=2) Table: t; Projections: id
 
 query
 SELECT x.s AS a, y.s AS b
@@ -55,26 +48,16 @@ a	b
 1	1
 
 query
-EXPLAIN SELECT x.s AS a, y.s AS b
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
 FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_a.t) y;
 ----
 QUERY PLAN
-╭─ CTE ──────────────────────────────╮
-│ CTE Name: __common_subplan_1       │
-│ Table Index: 20                    │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├─────────────────────────────╮
-╭─ UNGROUPED_AGGREGATE ──────────────╮  ╭─ CROSS_PRODUCT ─╮
-│ Aggregates: sum_no_overflow(#0)    │  ╰────────┬────────╯
-│ ~1 row                             │           ├───────────────────╮
-╰──────────────────┬─────────────────╯  ╭─ CTE_SCAN ──────╮  ╭─ CTE_SCAN ────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  │ CTE Index: 20   │  │ CTE Index: 20 │
-│ Table: t                           │  │ ~1 row          │  │ ~1 row        │
-│ Projections: id                    │  ╰─────────────────╯  ╰───────────────╯
-│ ~1 row                             │
-╰────────────────────────────────────╯
+CTE (est=1) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+  CROSS_PRODUCT
+    CTE_SCAN (est=1) CTE Index: 20
+    CTE_SCAN (est=1) CTE Index: 20
 
 statement ok
 INSERT INTO css_a.t VALUES (2, 1.0000002), (3, 1.0000002);
@@ -96,27 +79,19 @@ a	b
 1	5
 
 query
-EXPLAIN SELECT x.s AS a, y.s AS b
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
 FROM (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000001) x, (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000002) y;
 ----
 QUERY PLAN
-╭─ CROSS_PRODUCT ─────────────────╮
-╰────────────────┬────────────────╯
-                 ├────────────────────────────────────╮
-╭─ UNGROUPED_AGGREGATE ───────────╮  ╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: sum_no_overflow(#0) │  │ Aggregates: sum_no_overflow(#0) │
-│ ~1 row                          │  │ ~1 row                          │
-╰────────────────┬────────────────╯  ╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮  ╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: t                        │  │ Table: t                        │
-│ Index Filter:                   │  │ Index Filter:                   │
-│ ╭─ Term ────────────╮           │  │ ╭─ Term ────────────╮           │
-│ │ Field: d(numeric) │           │  │ │ Field: d(numeric) │           │
-│ │ Value: 1          │           │  │ │ Value: 1          │           │
-│ ╰───────────────────╯           │  │ ╰───────────────────╯           │
-│ Projections: id                 │  │ Projections: id                 │
-│ ~1 row                          │  │ ~1 row                          │
-╰─────────────────────────────────╯  ╰─────────────────────────────────╯
+CROSS_PRODUCT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+      Index Filter:
+        Term {Field: d(numeric); Value: 1}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+      Index Filter:
+        Term {Field: d(numeric); Value: 1}
 
 query
 SELECT json_serialize_plan('SELECT sum(id) FROM css_a.t WHERE d = 1.0000001', optimize := true)::VARCHAR LIKE '%"error":true%' AS pushed_search_refused,

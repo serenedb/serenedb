@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/planner/bound_constraint.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/planner/bound_constraint.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <memory>
 #include <vector>
 

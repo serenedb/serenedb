@@ -1,0 +1,228 @@
+# description: Complex Expressions
+
+statement ok
+CREATE TABLE exprtest (a INTEGER, b INTEGER)
+
+statement ok
+INSERT INTO exprtest VALUES (42, 10), (43, 100), (NULL, 1), (45, -1)
+
+query rowsort
+SELECT * FROM exprtest
+----
+a	b
+42	10
+43	100
+45	-1
+NULL	1
+
+# BETWEEN
+query
+SELECT a FROM exprtest WHERE a BETWEEN 43 AND 44
+----
+a
+43
+
+query rowsort
+SELECT a FROM exprtest WHERE a NOT BETWEEN 43 AND 44
+----
+a
+42
+45
+
+query
+SELECT a FROM exprtest WHERE a BETWEEN b AND 44
+----
+a
+42
+
+# CASE
+query rowsort
+SELECT CASE a WHEN 42 THEN 100 WHEN 43 THEN 200 ELSE 300 END FROM exprtest
+----
+case
+100
+200
+300
+300
+
+query rowsort
+SELECT CASE WHEN a = 42 THEN 100 WHEN a = 43 THEN 200 ELSE 300 END FROM exprtest
+----
+case
+100
+200
+300
+300
+
+query rowsort
+SELECT CASE WHEN a = 42 THEN 100 WHEN a = 43 THEN 200 END FROM exprtest
+----
+case
+100
+200
+NULL
+NULL
+
+# ABS
+query
+SELECT ABS(1), ABS(-1), ABS(NULL)
+----
+abs	abs	abs
+1	1	NULL
+
+query rowsort
+SELECT ABS(b) FROM exprtest
+----
+abs
+1
+1
+10
+100
+
+# IN
+statement ok
+CREATE TABLE intest (a INTEGER, b INTEGER, c INTEGER)
+
+statement ok
+INSERT INTO intest VALUES (42, 42, 42), (43, 42, 42), (44, 41, 44);
+
+query rowsort
+SELECT * FROM intest WHERE a IN (42, 43)
+----
+a	b	c
+42	42	42
+43	42	42
+
+query rowsort
+SELECT a IN (42, 43) FROM intest
+----
+?column?
+f
+t
+t
+
+query
+SELECT * FROM intest WHERE a IN (86, 103, 162)
+----
+a	b	c
+
+query
+SELECT * FROM intest WHERE a IN (NULL, NULL, NULL, NULL)
+----
+a	b	c
+
+query
+SELECT * FROM intest WHERE a IN (b)
+----
+a	b	c
+42	42	42
+
+query rowsort
+SELECT * FROM intest WHERE a IN (b, c)
+----
+a	b	c
+42	42	42
+44	41	44
+
+query
+SELECT * FROM intest WHERE a IN (43, b) ORDER BY 1
+----
+a	b	c
+42	42	42
+43	42	42
+
+query
+SELECT * FROM intest WHERE a NOT IN (42, 43)
+----
+a	b	c
+44	41	44
+
+query
+SELECT * FROM intest WHERE a NOT IN (86, 103, 162) ORDER BY 1
+----
+a	b	c
+42	42	42
+43	42	42
+44	41	44
+
+query
+SELECT * FROM intest WHERE a NOT IN (NULL, NULL)
+----
+a	b	c
+
+query
+SELECT * FROM intest WHERE a NOT IN (b) ORDER BY 1
+----
+a	b	c
+43	42	42
+44	41	44
+
+query
+SELECT * FROM intest WHERE a NOT IN (b, c)
+----
+a	b	c
+43	42	42
+
+query
+SELECT * FROM intest WHERE a NOT IN (43, b)
+----
+a	b	c
+44	41	44
+
+query
+SELECT * FROM intest WHERE NULL IN ('a', 'b')
+----
+a	b	c
+
+query
+SELECT * FROM intest WHERE NULL NOT IN ('a', 'b')
+----
+a	b	c
+
+statement ok
+CREATE TABLE strtest (a INTEGER, b VARCHAR)
+
+statement ok
+INSERT INTO strtest VALUES (1, 'a'), (2, 'h'), (3, 'd')
+
+statement ok
+INSERT INTO strtest VALUES (4, NULL)
+
+query
+SELECT a FROM strtest WHERE b = 'a'
+----
+a
+1
+
+query rowsort
+SELECT a FROM strtest WHERE b <> 'a'
+----
+a
+2
+3
+
+query rowsort
+SELECT a FROM strtest WHERE b < 'h'
+----
+a
+1
+3
+
+query rowsort
+SELECT a FROM strtest WHERE b <= 'h'
+----
+a
+1
+2
+3
+
+query
+SELECT a FROM strtest WHERE b > 'h'
+----
+a
+
+query
+SELECT a FROM strtest WHERE b >= 'h'
+----
+a
+2

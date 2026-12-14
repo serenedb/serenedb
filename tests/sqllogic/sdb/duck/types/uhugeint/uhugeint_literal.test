@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test uhugeint literals
+
+query
+select 340282366920938463463374607431768211455
+----
+340282366920938463463374607431768211455
+
+query
+select typeof(340282366920938463463374607431768211455)
+----
+UHUGEINT
+
+query
+select 340282366920938463463374607431768211456
+----
+340282366920938463463374607431768211456
+
+query
+select typeof(340282366920938463463374607431768211456)
+----
+BIGNUM

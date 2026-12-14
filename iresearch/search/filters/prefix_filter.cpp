@@ -29,8 +29,8 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -121,15 +121,15 @@ void ByPrefixesFilterOptions::SetPrefixes(std::vector<bstring> prefixes) {
   _prefixes = std::move(prefixes);
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
                         options());
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const TermReader* reader,
                                            const ByPrefixOptions& options) {
@@ -153,7 +153,7 @@ PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
   return MakeMultiTermCollector(scorer, stats, threads);
 }
 
-void ByPrefix::visit(const SubReader& segment, const TermReader& reader,
+void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
                      const ByPrefixOptions& options, FilterVisitor& visitor) {
   ByPrefixIterator terms{reader, options.term};
   if (!terms.next()) {
@@ -172,9 +172,9 @@ TermIterator::ptr ByPrefix::CompileTermIterator(
   return memory::make_managed<ByPrefixIterator>(reader, options().term);
 }
 
-QueryBuilder::ptr ByPrefixes::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto* reader = segment.field(field_id(), dict());
+  const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }

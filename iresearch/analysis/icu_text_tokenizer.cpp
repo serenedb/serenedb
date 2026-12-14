@@ -20,11 +20,12 @@
 
 #include "icu_text_tokenizer.hpp"
 
+#include <iresearch/icu/text/text_break_iterator.hpp>
 #include <string_view>
-#include <text_break_iterator.hpp>
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -36,10 +37,11 @@ using Accept = Options::Accept;
 
 template<Options::Separate S>
 class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
-                                  public IcuTextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit IcuTextAnalyzerImpl(const Options& opts)
-    : _accept{opts.accept},
+    : TypedTokenizer<IcuTextAnalyzerImpl>{IcuTextTokenizer::kTraits},
+      _accept{opts.accept},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,
              opts.locale, duckdb::text::BreakUnits::UTF16},
@@ -55,10 +57,6 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
 
   auto PrepareBatch(BlockTraits traits) const noexcept {
     return std::tuple{_accept, traits.ascii};
-  }
-
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = true};
   }
 
   size_t MemoryUsage() const noexcept final { return 0; }
@@ -132,7 +130,8 @@ struct Type<analysis::IcuTextAnalyzerImpl<S>>
 }  // namespace irs
 namespace irs::analysis {
 
-Tokenizer::ptr IcuTextTokenizer::Make(Options options) {
+Tokenizer::ptr IcuTextTokenizer::Make(const Options& options,
+                                      const MakeContext& /*ctx*/) {
   if (options.locale.IsBogus()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("split_text_icu: locale is required"));

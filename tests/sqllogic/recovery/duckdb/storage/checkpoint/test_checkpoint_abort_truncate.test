@@ -1,0 +1,31 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that physical file size is truncated to match database size + headers after checkpoint abort
+
+statement ok
+CREATE TABLE t AS SELECT repeat('a', 100) FROM range(50000);
+
+statement error
+CHECKPOINT;
+----
+<REGEX>:.*Checkpoint aborted after free list write.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+DROP TABLE t;
+
+statement ok
+CHECKPOINT;

@@ -65,8 +65,7 @@ bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters&) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     source, result, count, [](duckdb::string_t text) {
-      return static_cast<int32_t>(static_cast<int8_t>(
-        CharIn(std::string_view{text.GetData(), text.GetSize()})));
+      return static_cast<int32_t>(static_cast<int8_t>(CharIn(text.AsView())));
     });
   return true;
 }

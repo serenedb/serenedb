@@ -1,0 +1,170 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test casts between JSON and VARIANT
+
+# ---------- JSON -> VARIANT ----------
+
+query
+select '"test"'::JSON::VARIANT;
+----
+test
+
+query
+select ['"test"'::JSON for _ in range(10)]::JSON::VARIANT;
+----
+{test,test,test,test,test,test,test,test,test,test}
+
+query
+select '{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT;
+----
+("{1,2,t,f,NULL}","{1,(f),""{blob,\\\\""this is a long string\\\\"",123}""}")
+
+query
+WITH src(j) AS (
+    VALUES ('{"n":123456789012345678901234567890}'::JSON)
+)
+SELECT
+    (j::VARIANT).n as value, variant_typeof(value) as variant_type
+FROM src;
+----
+1.2345678901234568e+29	DOUBLE
+
+# Duplicate object keys use the last value
+query
+SELECT (v).a, variant_keys(v), v::JSON
+FROM (SELECT '{"a":1,"a":2}'::JSON::VARIANT AS v);
+----
+2	{a}	{"a":2}
+
+query
+SELECT (v.outer).a, variant_keys(v, 'outer'), v::JSON
+FROM (SELECT '{"outer":{"a":1,"b":2,"a":3}}'::JSON::VARIANT AS v);
+----
+3	{a,b}	{"outer":{"a":3,"b":2}}
+
+query rowsort
+SELECT (v).a, variant_keys(v), v::JSON
+FROM (
+	VALUES
+		('{"a":null,"a":[1,2]}'::JSON::VARIANT),
+		('{"a":[1,2],"a":null}'::JSON::VARIANT)
+) t(v);
+----
+NULL	{a}	{"a":null}
+{1,2}	{a}	{"a":[1,2]}
+
+query rowsort
+SELECT (v).a, variant_keys(v)
+FROM (
+	SELECT j::VARIANT AS v
+	FROM (VALUES ('{"a":1,"a":2}'::JSON), ('{"a":3,"b":4,"a":5}'::JSON)) t(j)
+);
+----
+2	{a}
+5	{a,b}
+
+query
+SELECT (v).k01, (v).k05, variant_keys(v)
+FROM (SELECT '{"k01":1,"k02":2,"k03":3,"k04":4,"k05":5,"k06":6,"k07":7,"k08":8,"k09":9,"k10":10,"k11":11,"k12":12,"k13":13,"k14":14,"k15":15,"k16":16,"k17":17,"k01":18,"k05":19}'::JSON::VARIANT AS v);
+----
+18	19	{k01,k02,k03,k04,k05,k06,k07,k08,k09,k10,k11,k12,k13,k14,k15,k16,k17}
+
+query
+SELECT '{"a":{"x":1,"x":2},"b":[{"k01":1,"k02":2,"k03":3,"k04":4,"k05":5,"k06":6,"k07":7,"k08":8,"k09":9,"k10":10,"k11":11,"k12":12,"k13":13,"k14":14,"k15":15,"k16":16,"k17":17,"k01":{"y":1,"y":2}},{"z":1,"z":2}],"a":{"x":3}}'::JSON::VARIANT::JSON;
+----
+{"a":{"x":3},"b":[{"k01":{"y":2},"k02":2,"k03":3,"k04":4,"k05":5,"k06":6,"k07":7,"k08":8,"k09":9,"k10":10,"k11":11,"k12":12,"k13":13,"k14":14,"k15":15,"k16":16,"k17":17},{"z":2}]}
+
+query
+SELECT union_value(j := '{"a":[1,{"b":2,"b":3}],"a":[4,{"c":5}]}'::JSON)::VARIANT::JSON;
+----
+{"a":[4,{"c":5}]}
+
+statement ok
+create table tbl(var JSON);
+
+statement ok
+insert into tbl select '{"test":123,"hello":[1,2,3],"world":{"test":true}}';
+
+statement ok
+insert into tbl select '{"test":123,"hello":[4,5,6],"world":{"test":true}}';
+
+statement ok
+insert into tbl select '{"test":123,"hello":[],"world":{"test":true}}';
+
+query rowsort
+select var::VARIANT from tbl;
+----
+("{1,2,3}",123,"(t)")
+("{4,5,6}",123,"(t)")
+({},123,"(t)")
+
+query rowsort
+select var::VARIANT::JSON from tbl;
+----
+{"hello":[1,2,3],"test":123,"world":{"test":true}}
+{"hello":[4,5,6],"test":123,"world":{"test":true}}
+{"hello":[],"test":123,"world":{"test":true}}
+
+query rowsort
+with base as (
+	from (VALUES
+		(
+			'NULL'
+		),
+		(
+			'{"b": [1,2,true, "hello"], "a": NULL}'
+		),
+		(
+			'true'
+		)
+	) t(a)
+)
+select a::VARIANT from base;
+----
+NULL
+t
+{"b": [1,2,true, "hello"], "a": NULL}
+
+query rowsort
+with base as (
+	from (VALUES
+		(
+			'null'
+		),
+		(
+			'{"b": [1,2,true, "hello"], "a": null}'
+		),
+		(
+			'true'
+		)
+	) t(a)
+)
+select {'var': a::JSON}::VARIANT from base;
+----
+()
+(t)
+("(,""{1,2,t,hello}"")")
+
+statement ok
+CREATE TABLE union_json(u UNION(j JSON, i INTEGER));
+
+statement ok
+INSERT INTO union_json VALUES (union_value(j := '{"b": [1, 2, "x"], "a": {"c": true}}'::JSON)), (union_value(i := 42));
+
+query rowsort
+SELECT u::VARIANT FROM union_json;
+----
+42
+("(t)","{1,2,x}")
+
+query
+SELECT union_value(j := '[1, null, 2]'::JSON)::VARIANT;
+----
+{1,NULL,2}
+
+query
+SELECT union_value(j := '{"a": null, "b": 1}'::JSON)::VARIANT;
+----
+(,1)

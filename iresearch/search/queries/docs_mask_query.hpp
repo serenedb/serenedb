@@ -27,11 +27,11 @@
 namespace irs {
 
 QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
-                               const SubReader& segment,
+                               const SegmentView& segment,
                                const PrepareContext& ctx);
 
 inline QueryBuilder::ptr PrepareMasked(const Filter& filter,
-                                       const SubReader& segment,
+                                       const SegmentView& segment,
                                        const PrepareContext& ctx) {
   return WithDocsMask(PrepareFilter(filter, segment, ctx), segment, ctx);
 }

@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/hits/root.hpp"

@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# description: Strings selected from vectors whose rows span several parquet pages
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+    SELECT i AS id,
+           i % 97 AS k,
+           CASE WHEN i % 13 = 0 THEN NULL ELSE repeat(md5(i::VARCHAR), 4) END AS body,
+           CASE WHEN i % 11 = 0 THEN NULL ELSE 'tag-' || (i % 5)::VARCHAR || '-long-enough-to-not-inline' END AS tag
+    FROM range(30000) t(i)
+) TO '${__TEST_DIR__}/select_across_pages.parquet' (FORMAT parquet, DATA_PAGE_SIZE_LIMIT 4096, ROW_GROUP_SIZE 10240);
+
+query
+SELECT path_in_schema, bool_and(encodings ILIKE '%DICTIONARY%') FROM parquet_metadata('${__TEST_DIR__}/select_across_pages.parquet') WHERE path_in_schema IN ('body', 'tag') GROUP BY ALL ORDER BY ALL;
+----
+body	f
+tag	t

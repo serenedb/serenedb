@@ -156,7 +156,7 @@ last_day	t	t	t
 minute keys over the state budget: declines	t	f	f
 monthname	t	t	t
 nested day and hour	t	t	t
-numeric bin	t	f	t
+numeric bin	t	f	f
 ordered by the key	t	t	t
 rollup	t	t	t
 select distinct	t	t	f

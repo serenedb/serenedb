@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Verifies that DuckDB writes Iceberg v3 geometry lower_bounds / upper_bounds
+# as a packed little-endian sequence of f64 doubles (16/24/32 bytes for
+# XY/XYZ-or-XYM/XYZM), per Iceberg spec Appendix D.
+
+# --- XY ------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xy;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_xy (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
+    ('POINT(1 2)'::GEOMETRY),
+    ('POINT(5 7)'::GEOMETRY),
+    ('LINESTRING(-3 -4, 10 10)'::GEOMETRY);
+
+# insert only geometry points outside of filter in the above query
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
+    ('POINT(100 100)'::GEOMETRY),
+    ('LINESTRING(100 100, 120 120)'::GEOMETRY);
+
+# result is the same
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.geom_bounds_xy where g && 'LINESTRING(5 5, 10 10)';
+----
+LINESTRING (-3 -4, 10 10)
+POINT (5 7)

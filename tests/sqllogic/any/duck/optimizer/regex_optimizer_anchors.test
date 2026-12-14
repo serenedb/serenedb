@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+
+# description: Regex optimizations must preserve the anchors and the back-references of the pattern
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES ('ab'), ('a'), ('b'), ('xab')) t(s);
+
+# anchors in the middle of the pattern can never match here
+query
+SELECT s, regexp_matches(s, 'a^b'), regexp_matches(s, 'a$b'), regexp_matches(s, 'a\Ab') FROM t ORDER BY s
+----
+a	f	f	f
+ab	f	f	f
+b	f	f	f
+xab	f	f	f
+
+query
+SELECT s, regexp_matches(s, '^ab$'), regexp_matches(s, '^a'), regexp_matches(s, 'b$') FROM t ORDER BY s
+----
+a	f	t	f
+ab	t	t	t
+b	f	f	t
+xab	f	f	t
+
+statement error Invalid replacement string for regexp_replace
+SELECT regexp_replace('aaa', '^(a+)$', '\2')
+
+query
+SELECT regexp_replace('aaa', '^(a+)$', '\1'), regexp_replace('aaa', '^(a+)$', '\0')
+----
+aaa	aaa

@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent reads during index creation
+
+statement ok
+CREATE TABLE integers AS SELECT range AS i FROM range (1_000_000)
+
+concurrentloop threadid 0 11
+
+onlyif threadid=0
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+loop x 0 100
+
+onlyif threadid<>0
+query
+SELECT COUNT(*) FROM integers WHERE i = (${threadid} * 10000 + ${x})
+----
+1
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*) FROM integers WHERE i=500000
+----
+1

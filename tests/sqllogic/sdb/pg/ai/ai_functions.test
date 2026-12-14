@@ -578,40 +578,19 @@ statement ok
 RESET sdb_ai_max_concurrent_requests;
 
 query
-EXPLAIN SELECT id, ai_generate(body) FROM ai_rows;
+EXPLAIN (FORMAT compact) SELECT id, ai_generate(body) FROM ai_rows;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                 │
-│ id,                                                                                          │
-│ ai_generate(body, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)  │
-│ ~3 rows                                                                                      │
-╰───────────────────────────────────────────────┬──────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────┴──────────────────────────────────────────────╮
-│ Table: ai_rows                                                                               │
-│ Projections: id, body                                                                        │
-│ ~3 rows                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: id, ai_generate(body, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)
+  IRESEARCH_SCAN (est=3) Table: ai_rows; Projections: id, body
 
 query
-EXPLAIN SELECT id FROM ai_rows WHERE body <> 'c' AND ai_filter(body, 'x');
+EXPLAIN (FORMAT compact) SELECT id FROM ai_rows WHERE body <> 'c' AND ai_filter(body, 'x');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────────────────────────╮
-│ Projections: #1                                                                 │
-│ ~1 row                                                                          │
-╰────────────────────────────────────────┬────────────────────────────────────────╯
-╭─ FILTER ───────────────────────────────┴────────────────────────────────────────╮
-│ Expression:                                                                     │
-│ ai_filter(body, 'x', NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER) │
-│ ~1 row                                                                          │
-╰────────────────────────────────────────┬────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────────────────┴────────────────────────────────────────╮
-│ Table: ai_rows                                                                  │
-│ Projections: body, id                                                           │
-│ Column Filter: body != 'c'                                                      │
-│ ~1 row                                                                          │
-╰─────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: ai_filter(body, 'x', NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)
+    IRESEARCH_SCAN (est=1) Table: ai_rows; Projections: body, id; Column Filter: (body != 'c')
 
 query
 SELECT id, ai_generate(body) IS NULL AS g FROM ai_rows ORDER BY id LIMIT 2;
@@ -621,39 +600,16 @@ id	g
 2	t
 
 query
-EXPLAIN SELECT id, CASE WHEN id = 1 THEN ai_generate(body) END FROM ai_rows;
+EXPLAIN (FORMAT compact) SELECT id, CASE WHEN id = 1 THEN ai_generate(body) END FROM ai_rows;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                                                     │
-│ id,                                                                                                                                              │
-│ CASE  WHEN ((id = 1)) THEN (ai_generate(body, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)) ELSE NULL::VARCHAR END  │
-│ ~3 rows                                                                                                                                          │
-╰─────────────────────────────────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────┴────────────────────────────────────────────────────────────────────────╮
-│ Table: ai_rows                                                                                                                                   │
-│ Projections: id, body                                                                                                                            │
-│ ~3 rows                                                                                                                                          │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: id, CASE  WHEN ((id = 1)) THEN (ai_generate(body, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DOUBLE, NULL::INTEGER)) ELSE NULL::VARCHAR END
+  IRESEARCH_SCAN (est=3) Table: ai_rows; Projections: id, body
 
 query
-EXPLAIN SELECT ai_agg(body, 'q') FROM ai_rows;
+EXPLAIN (FORMAT compact) SELECT ai_agg(body, 'q') FROM ai_rows;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────╮
-│ Aggregates:                        │
-│ ai_agg(#0, #1, #2, #2, #3, #4, #5) │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ PROJECTION ─────┴─────────────────╮
-│ Projections: body, 'q', model,     │
-│              temperature,          │
-│              max_tokens,           │
-│              max_context_chars     │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Table: ai_rows                     │
-│ Projections: body                  │
-│ ~3 rows                            │
-╰────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: ai_agg(#0, #1, #2, #2, #3, #4, #5)
+  PROJECTION (est=3) Projections: body, 'q', model, temperature, max_tokens, max_context_chars
+    IRESEARCH_SCAN (est=3) Table: ai_rows; Projections: body

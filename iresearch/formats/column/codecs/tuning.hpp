@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <magic_enum/magic_enum.hpp>
-
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/hint.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
@@ -34,7 +32,7 @@ inline constexpr uint8_t kLongRuns = 1;
 }  // namespace numeric
 
 struct ColumnTuning {
-  Hint hints[magic_enum::enum_count<CodecType>()];
+  Hint hints[kCodecCount];
   StringTuning strings;
   uint32_t dictionary_entries = 0;
   uint32_t row_group = 0;

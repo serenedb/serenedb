@@ -46,14 +46,16 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
   using Base::SeekToLeaf;
 
  public:
+  using Base::HintSpans;
+
   PostingProbe() = default;
 
-  PostingProbe(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingProbe(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds) {
     Prepare(meta, doc_in, layout, bounds);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {

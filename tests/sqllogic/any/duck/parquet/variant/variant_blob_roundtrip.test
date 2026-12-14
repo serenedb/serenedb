@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+
+control substitution on
+
+# description: Test that writing a BLOB inside a VARIANT to parquet preserves the type when reading it back
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT from_hex('0001414243')::BLOB::VARIANT AS v) TO '${__TEST_DIR__}/variant_blob.parquet' (FORMAT PARQUET);
+
+query
+SELECT
+    variant_typeof(v) AS reread_type,
+    v::VARCHAR AS reread_text,
+    hex(v::BLOB) AS reread_blob_hex,
+    v = from_hex('0001414243')::BLOB::VARIANT AS roundtrips
+FROM read_parquet('${__TEST_DIR__}/variant_blob.parquet');
+----
+BLOB	\\x00\\x01ABC	0001414243	t

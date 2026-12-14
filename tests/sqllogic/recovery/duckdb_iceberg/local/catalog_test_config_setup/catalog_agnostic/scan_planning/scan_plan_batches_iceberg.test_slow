@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Scan-plan chunk boundaries and fresh execution state
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.scan_plan_batches;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_plan_batches(id integer) partitioned by (id);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_plan_batches select range from range(2050);
+
+statement ok
+prepare scan_plan_batches_query as select count(*), count(distinct file_path), sum(record_count),
+    count(distinct partition_constants."1"), bool_and(metadata."current-schema-id"::integer = schema_id)
+from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_batches');
+
+query
+execute scan_plan_batches_query;
+----
+2050	2050	2050	2050	t
+
+query
+execute scan_plan_batches_query;
+----
+2050	2050	2050	2050	t
+
+# Keep planning credentials alive until the task list has been consumed.
+statement ok
+begin;
+
+statement ok
+set variable scan_task_list_1 = (select list(task) from (select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_batches')) task);
+
+query
+select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_1'));
+----
+2050	2100225
+
+statement ok
+commit;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.scan_plan_batches;

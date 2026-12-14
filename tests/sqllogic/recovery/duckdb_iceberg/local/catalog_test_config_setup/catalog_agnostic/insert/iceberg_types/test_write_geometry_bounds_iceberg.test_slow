@@ -1,0 +1,333 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Verifies that DuckDB writes Iceberg v3 geometry lower_bounds / upper_bounds
+# as a packed little-endian sequence of f64 doubles (16/24/32 bytes for
+# XY/XYZ-or-XYM/XYZM), per Iceberg spec Appendix D.
+
+# --- XY ------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xy;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_xy (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
+    ('POINT(1 2)'::GEOMETRY),
+    ('POINT(5 7)'::GEOMETRY),
+    ('LINESTRING(-3 -4, 10 10)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_xy = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_xy') order by manifest_sequence_number desc limit 1);
+
+# 16-byte bounds: [xmin, ymin] / [xmax, ymax]
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xy')));
+----
+16	16
+
+# Exact byte assertion: across all inserted geometries
+#   xmin = -3.0 -> 00 00 00 00 00 00 08 c0
+#   ymin = -4.0 -> 00 00 00 00 00 00 10 c0
+#   xmax = 10.0 -> 00 00 00 00 00 00 24 40
+#   ymax = 10.0 -> 00 00 00 00 00 00 24 40
+query
+select map_extract(lower_bounds, 1)[1] = from_hex('00000000000008C000000000000010C0')::BLOB,
+       map_extract(upper_bounds, 1)[1] = from_hex('00000000000024400000000000002440')::BLOB
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xy')));
+----
+t	t
+
+statement ok
+commit
+
+# --- XYZ -----------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xyz;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_xyz (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xyz VALUES
+    ('POINT Z (1 2 3)'::GEOMETRY),
+    ('POINT Z (5 7 9)'::GEOMETRY),
+    ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_xyz = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_xyz') order by manifest_sequence_number desc limit 1);
+
+# 24-byte bounds: [xmin, ymin, zmin] / [xmax, ymax, zmax]
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xyz')));
+----
+24	24
+
+statement ok
+commit
+
+# --- XYM -----------------------------------------------------------------
+#
+# Spark interprets a 3-double bound as XYZ, so we pad the Z slot with
+# DBL_MAX in both lower and upper bounds. Result is unambiguously 32 bytes.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xym;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_xym (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xym VALUES
+    ('POINT M (1 2 3)'::GEOMETRY),
+    ('POINT M (5 7 9)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_xym = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_xym') order by manifest_sequence_number desc limit 1);
+
+# 32-byte bounds: [xmin, ymin, DBL_MIN, mmin] / [xmax, ymax, DBL_MAX, mmax]
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xym')));
+----
+32	32
+
+# Verify the Z slot holds UNKNOWN_MAX (+infinity) in the z slot and UNKNOWN_MIN (-infinity)
+# The Z slot occupies bytes 17..24 (1-indexed) after [xmin, ymin].
+query
+select map_extract(lower_bounds, 1)[1][17:24] = from_hex('000000000000F0FF')::BLOB,
+       map_extract(upper_bounds, 1)[1][17:24] = from_hex('000000000000F07F')::BLOB
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xym')));
+----
+t	t
+
+statement ok
+commit
+
+# --- XYZM ----------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xyzm;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_xyzm (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_xyzm VALUES
+    ('POINT ZM (1 2 3 4)'::GEOMETRY),
+    ('POINT ZM (5 7 9 11)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_xyzm = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_xyzm') order by manifest_sequence_number desc limit 1);
+
+# 32-byte bounds: [xmin, ymin, zmin, mmin] / [xmax, ymax, zmax, mmax]
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_xyzm')));
+----
+32	32
+
+statement ok
+commit
+
+# --- All-NULL ------------------------------------------------------------
+#
+# When the column has only NULL values the writer doesn't emit bbox_* keys,
+# so no lower/upper bound should be written.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_null;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geom_bounds_null (g GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geom_bounds_null VALUES (NULL), (NULL), (NULL);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_null = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.geom_bounds_null') order by manifest_sequence_number desc limit 1);
+
+query
+select len(map_extract(lower_bounds, 1)), len(map_extract(upper_bounds, 1))
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_null')));
+----
+0	0
+
+# null_value_counts is still emitted for the geometry column
+query
+select map_extract(null_value_counts, 1)[1]
+from (select unnest(data_file) from read_avro(getvariable('manifest_path_null')));
+----
+3
+
+statement ok
+commit
+
+# --- Read with a predicate on the geometry column -----------------------
+#
+# Before geometry bounds deserialization was implemented, any predicate on
+# a geometry column would cause the read to fail with
+# "geometry bound deserialization failed". Now the bound deserializes into
+# a WKB POINT so the pruning path can evaluate the filter.
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_bounds_xy where g is not null;
+----
+3
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.geom_bounds_null where g is null;
+----
+3
+
+# --- write.metadata.metrics.* gates the geometry bbox bounds -----------------
+
+# full: bbox lower/upper bounds are written (16 bytes for XY)
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_geom_full;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_geom_full (g GEOMETRY)
+with ('format-version'='3', 'write.metadata.metrics.default'='full');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_geom_full VALUES ('POINT(1 2)'::GEOMETRY), ('POINT(5 7)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable geom_full_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_geom_full') order by manifest_sequence_number desc limit 1);
+
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('geom_full_mp')));
+----
+16	16
+
+statement ok
+commit
+
+# truncate(16): bbox bounds are still written (truncation only affects string/binary)
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_geom_trunc;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_geom_trunc (g GEOMETRY)
+with ('format-version'='3', 'write.metadata.metrics.default'='truncate(16)');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_geom_trunc VALUES ('POINT(1 2)'::GEOMETRY), ('POINT(5 7)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable geom_trunc_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_geom_trunc') order by manifest_sequence_number desc limit 1);
+
+query
+select octet_length(map_extract(lower_bounds, 1)[1]), octet_length(map_extract(upper_bounds, 1)[1])
+from (select unnest(data_file) from read_avro(getvariable('geom_trunc_mp')));
+----
+16	16
+
+statement ok
+commit
+
+# counts: no bbox bounds, but null_value_counts still written
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_geom_counts;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_geom_counts (g GEOMETRY)
+with ('format-version'='3', 'write.metadata.metrics.default'='counts');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_geom_counts VALUES ('POINT(1 2)'::GEOMETRY), ('POINT(5 7)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable geom_counts_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_geom_counts') order by manifest_sequence_number desc limit 1);
+
+query
+select len(map_extract(lower_bounds, 1)), len(map_extract(upper_bounds, 1)), map_extract(null_value_counts, 1)[1]
+from (select unnest(data_file) from read_avro(getvariable('geom_counts_mp')));
+----
+0	0	0
+
+statement ok
+commit
+
+# none: no bbox bounds and no counts
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.mm_geom_none;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.mm_geom_none (g GEOMETRY)
+with ('format-version'='3', 'write.metadata.metrics.default'='none');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.mm_geom_none VALUES ('POINT(1 2)'::GEOMETRY), ('POINT(5 7)'::GEOMETRY);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable geom_none_mp = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.mm_geom_none') order by manifest_sequence_number desc limit 1);
+
+query
+select len(map_extract(lower_bounds, 1)), len(map_extract(upper_bounds, 1)), len(map_extract(value_counts, 1))
+from (select unnest(data_file) from read_avro(getvariable('geom_none_mp')));
+----
+0	0	0
+
+statement ok
+commit

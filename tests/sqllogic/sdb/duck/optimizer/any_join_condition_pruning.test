@@ -1,0 +1,44 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: ANY join conditions that fold to a constant are pruned
+
+statement ok
+CREATE TABLE t(a FLOAT[3], b FLOAT[3]);
+
+statement ok
+INSERT INTO t VALUES ([1,2,3],[4,5,6]), ([0,1,0],[1,0,0]);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY
+
+# an inner ANY join whose condition is always true becomes a cross product
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (FORMAT yaml) SELECT * FROM t t1 JOIN t t2 ON array_cosine_similarity(t1.a, t2.a) IS NOT NULL
+----
+logical_opt	<REGEX>:.*CROSS_PRODUCT.*
+
+query
+EXPLAIN (FORMAT yaml) SELECT * FROM t t1 JOIN t t2 ON array_cosine_similarity(t1.a, t2.a) IS NOT NULL
+----
+logical_opt	<!REGEX>:.*ANY_JOIN.*
+
+query
+SELECT count(*) FROM t t1 JOIN t t2 ON array_cosine_similarity(t1.a, t2.a) IS NOT NULL
+----
+4
+
+# ... and one that can never match is pruned entirely
+query
+EXPLAIN (FORMAT yaml) SELECT * FROM t t1 JOIN t t2 ON array_cosine_similarity(t1.a, t2.a) IS NULL
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM t t1 JOIN t t2 ON array_cosine_similarity(t1.a, t2.a) IS NULL
+----
+0

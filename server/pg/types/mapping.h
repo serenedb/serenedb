@@ -23,8 +23,8 @@
 #include <absl/time/civil_time.h>
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <span>
 
@@ -127,6 +127,8 @@ duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type);
 ColumnType DescribeColumnType(const duckdb::LogicalType& type);
 
 bool IsAliasedListDimension(const duckdb::LogicalType& type);
+
+duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type);
 
 inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   const auto id = type.id();

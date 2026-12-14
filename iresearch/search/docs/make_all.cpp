@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/docs/all.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/plan.hpp"
@@ -26,9 +26,9 @@
 
 namespace irs::docs {
 
-Root::ptr Family::MakeAll(const SubReader& segment, const Context&,
+Root::ptr Family::MakeAll(const SegmentView& segment, const Context&,
                           ScoreMergeType, score_t) {
-  return memory::make_managed<All>(static_cast<doc_id_t>(segment.docs_count()));
+  return memory::make_managed<All>(static_cast<doc_id_t>(segment.Docs()));
 }
 
 }  // namespace irs::docs

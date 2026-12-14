@@ -33,6 +33,7 @@
 #include "iresearch/search/docs/emit.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::docs {
@@ -64,7 +65,7 @@ class BooleanWindow : public Root,
           return 0;
         }
         if (*found >= begin) [[likely]] {
-          const auto n = detail::CopyBelow8(found, end, out);
+          const auto n = detail::CopyBelow<8>(found, end, out);
           if (n < std::min(left, 8U)) [[likely]] {
             _at = at + n;
             return n;
@@ -107,10 +108,10 @@ class BooleanWindow : public Root,
       auto at = _at;
       if (at != size && found[at] < begin) [[unlikely]] {
         at = static_cast<uint32_t>(
-          std::lower_bound(found + at, found + size, begin) - found);
+          ScanNotBelow(found + at, found + size, begin) - found);
       }
       auto copied =
-        std::min(detail::CopyBelow16(found + at, end, out + n), size - at);
+        std::min(detail::CopyBelow<16>(found + at, end, out + n), size - at);
       if (copied == 16) [[unlikely]] {
         copied +=
           detail::CopyBelow(found + at + 16, found + size, end, out + n + 16);

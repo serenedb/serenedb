@@ -1,0 +1,40 @@
+control substitution on
+
+
+query
+SELECT count(*) AS rows FROM (PIVOT (SELECT i FROM range(32768) t(i)) ON i USING count(*))
+----
+rows
+1
+
+
+statement error row exceeds maximum allowed number of columns \(32767\)
+PIVOT (SELECT i FROM range(32768) t(i)) ON i USING count(*)
+
+
+statement error row exceeds maximum allowed number of columns \(32767\)
+PIVOT (SELECT i FROM range(65537) t(i)) ON i USING count(*)
+
+
+statement error row exceeds maximum allowed number of columns \(32767\)
+COPY (PIVOT (SELECT i FROM range(32768) t(i)) ON i USING count(*)) TO '${__TEST_DIR__}/wide_columns.bin' (FORMAT binary)
+
+
+statement ok
+COPY (PIVOT (SELECT i FROM range(65537) t(i)) ON i USING count(*)) TO '${__TEST_DIR__}/wide_columns.txt' (FORMAT text)
+
+
+query
+SELECT len(string_split(content, chr(9))) AS fields FROM read_text('${__TEST_DIR__}/wide_columns.txt')
+----
+fields
+65537
+
+
+hash-threshold 10
+
+
+query
+PIVOT (SELECT i FROM range(32767) t(i)) ON i USING count(*)
+----
+65534 values hashing to 0d88cbac83ded466d970b167c97cd77d

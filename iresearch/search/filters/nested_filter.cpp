@@ -74,7 +74,7 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
 }
 
 QueryBuilder::ptr ByNestedFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   auto& [parent, child, match, merge_type] = options();
 
   if (!parent || !child || !IsValidMatch(match)) {

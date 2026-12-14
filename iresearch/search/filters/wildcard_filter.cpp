@@ -29,7 +29,7 @@
 
 namespace irs {
 
-QueryBuilder::ptr ByWildcard::PrepareSegment(const SubReader&,
+QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
                                              const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));

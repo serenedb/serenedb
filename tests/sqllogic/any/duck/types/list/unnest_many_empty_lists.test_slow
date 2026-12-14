@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test unnest with many empty lists
+
+statement ok
+CREATE TABLE t1 AS SELECT []::INT[] i FROM range(10000)
+
+statement ok
+INSERT INTO t1 SELECT [range] i FROM range(10)
+
+query rowsort
+SELECT UNNEST(i) FROM t1
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9

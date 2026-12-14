@@ -22,12 +22,17 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database_file_opener.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/format_utils.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
+#include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iterator>
+#include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {
 namespace {
@@ -42,8 +47,176 @@ StorageKind KindOf(std::string_view root) {
 
 }  // namespace
 
+std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
+  irs::ColumnOptionsProvider columns, uint32_t row_group_size,
+  irs::AnnFieldsByColumn anns, irs::NormColumnIdProvider norms) {
+  if (!norms) {
+    norms = [next =
+               std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
+      return next->fetch_add(1, std::memory_order_relaxed);
+    };
+  }
+  return std::make_shared<const irs::FunctionFieldOptions>(
+    std::move(columns), std::move(norms), row_group_size, std::move(anns));
+}
+
+irs::WrittenSegment MakeSegment(
+  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  std::unique_ptr<const irs::SegmentReader> columns) {
+  SDB_ASSERT(live <= docs);
+  if (!columns) {
+    columns = std::make_unique<const irs::SegmentReader>(
+      irs::DuckDBEngine::Instance().instance(),
+      std::vector<std::unique_ptr<irs::ColumnReader>>{});
+  }
+  irs::WrittenSegment written{
+    .segment =
+      std::make_shared<const irs::Segment>(id, docs, bytes, std::move(columns)),
+  };
+  if (live != docs) {
+    irs::DocumentMaskBuilder deleted;
+    deleted.AddRange(irs::doc_limits::min(),
+                     irs::doc_limits::min() + (docs - live));
+    written.deleted =
+      std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
+  }
+  return written;
+}
+
+EmptySegment::EmptySegment(irs::doc_id_t docs)
+  : irs::WrittenSegment{MakeSegment(0, docs, docs, 0)},
+    irs::SegmentView{*segment, nullptr, nullptr, 0} {}
+
+std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds) {
+  auto files = segment.Base().Files();
+  files.kinds = kinds;
+  auto names = irs::SegmentFileNames(files);
+  return {std::make_move_iterator(names.begin()),
+          std::make_move_iterator(names.end())};
+}
+
+uint64_t Reader::Docs() const noexcept {
+  uint64_t docs = 0;
+  for (const auto& view : _views) {
+    docs += view.Docs();
+  }
+  return docs;
+}
+
+uint64_t Reader::LiveDocs() const noexcept {
+  uint64_t docs = 0;
+  for (const auto& view : _views) {
+    docs += view.LiveDocs();
+  }
+  return docs;
+}
+
+void Reader::Open() const {
+  for (const auto& view : _views) {
+    view.Base().Reader();
+  }
+}
+
+void Reader::Rebuild() {
+  _views.clear();
+  _views.reserve(_segments.size());
+  for (const auto& segment : _segments) {
+    _views.push_back(segment.View());
+  }
+}
+
+void Reader::Add(std::span<const irs::WrittenSegment> segments) {
+  for (const auto& segment : segments) {
+    if (segment.segment) {
+      _segments.push_back(segment);
+    }
+  }
+  Rebuild();
+}
+
+void Reader::Remove(const irs::DocRemoval& removal) {
+  for (const auto& group : removal.groups) {
+    const auto it =
+      absl::c_find_if(_segments, [&](const irs::WrittenSegment& segment) {
+        return segment.segment->Id() == group.segment;
+      });
+    if (it == _segments.end()) {
+      continue;
+    }
+    irs::DocumentMaskBuilder deleted{group.docs};
+    if (it->deleted) {
+      deleted.Merge(*it->deleted);
+    }
+    if (deleted.Count() >= it->segment->Docs()) {
+      _segments.erase(it);
+      continue;
+    }
+    it->deleted =
+      std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
+  }
+  Rebuild();
+}
+
+size_t Reader::Merge(
+  const std::shared_ptr<const irs::SegmentDirectory>& directory,
+  const irs::SegmentWriterOptions& options, uint64_t id,
+  std::span<const irs::SegmentView* const> candidates,
+  const irs::MergeWriter::FlushProgress& progress) {
+  if (candidates.empty()) {
+    return 0;
+  }
+  std::vector<irs::SegmentView> sources;
+  sources.reserve(candidates.size());
+  for (const auto* candidate : candidates) {
+    sources.push_back(*candidate);
+  }
+  irs::MergeWriter merger{directory, options};
+  merger.Reset(sources);
+  auto merged = merger.Flush(id, progress);
+  if (!merged.segment) {
+    return 0;
+  }
+  std::erase_if(_segments, [&](const irs::WrittenSegment& segment) {
+    return absl::c_any_of(sources, [&](const irs::SegmentView& source) {
+      return source.Id() == segment.segment->Id();
+    });
+  });
+  _segments.push_back(std::move(merged));
+  Rebuild();
+  return candidates.size();
+}
+
+Reader Reader::Reopen(
+  const std::shared_ptr<const irs::SegmentDirectory>& directory) const {
+  Reader reopened;
+  reopened._segments.reserve(_segments.size());
+  for (const auto& [segment, deleted] : _segments) {
+    SDB_ASSERT(!segment->InMemory());
+    reopened._segments.push_back({
+      .segment =
+        std::make_shared<const irs::Segment>(directory, segment->Entry()),
+      .deleted = deleted,
+    });
+  }
+  reopened.Rebuild();
+  return reopened;
+}
+
+IndexDir::State::State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                       std::string root, StorageKind kind,
+                       std::shared_ptr<Segments> segments, bool owner)
+  : db{db},
+    fs{fs},
+    root{std::move(root)},
+    kind{kind},
+    owner{owner},
+    segments{std::move(segments)},
+    directory{std::make_shared<const irs::SegmentDirectory>(
+      db, fs, this->root, this->segments->released,
+      std::make_shared<irs::HnswBases>(), kind == StorageKind::Memory)} {}
+
 IndexDir::State::~State() {
-  if (kind != StorageKind::Memory) {
+  if (kind != StorageKind::Memory || !owner) {
     return;
   }
   try {
@@ -58,7 +231,7 @@ IndexDir::IndexDir(duckdb::DatabaseInstance& db, std::string_view root)
 IndexDir::IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                    std::string_view root)
   : _state{std::make_shared<State>(db, fs, std::string{root}, KindOf(root),
-                                   std::make_shared<Segments>())} {}
+                                   std::make_shared<Segments>(), true)} {}
 
 std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   std::string_view name) const {
@@ -120,56 +293,86 @@ irs::FileTracker& IndexDir::Tracker(std::string_view segment) const {
   return *tracker;
 }
 
-std::shared_ptr<const irs::FileTracker> IndexDir::Files(
-  const irs::SegmentMeta& meta) const {
-  absl::MutexLock lock{&_state->segments->mutex};
-  for (const auto& segment : _state->segments->committed) {
-    if (segment.meta.name == meta.name) {
-      return segment.files;
+irs::SegmentFiles IndexDir::Written(std::string_view segment) const {
+  irs::SegmentFiles files;
+  for (size_t i = 0; i != irs::kFileKinds; ++i) {
+    const auto kind = static_cast<uint8_t>(1U << i);
+    if (const auto name = irs::FileName(segment, kind); Has(name)) {
+      files.Add(kind, 0,
+                Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize());
     }
-  }
-  return nullptr;
-}
-
-std::vector<irs::SegmentMeta> IndexDir::Committed() const {
-  std::vector<irs::SegmentMeta> metas;
-  absl::MutexLock lock{&_state->segments->mutex};
-  for (const auto& segment : _state->segments->committed) {
-    metas.push_back(segment.meta);
-  }
-  return metas;
-}
-
-std::vector<CommittedSegment> IndexDir::CommittedSegments() const {
-  absl::MutexLock lock{&_state->segments->mutex};
-  return _state->segments->committed;
-}
-
-void IndexDir::Publish(std::vector<CommittedSegment> segments) const {
-  absl::MutexLock lock{&_state->segments->mutex};
-  auto& published = _state->segments->published;
-  for (const auto& [meta, files] : segments) {
-    if (files && absl::c_none_of(published, [&](const Published& known) {
-          return known.segment.name == meta.name;
-        })) {
-      published.push_back(
-        {.segment = {.name = meta.name, .kinds = meta.kinds}, .files = files});
-    }
-  }
-  _state->segments->committed.swap(segments);
-}
-
-std::vector<std::string> IndexDir::HeldFiles() const {
-  std::vector<std::string> files;
-  absl::MutexLock lock{&_state->segments->mutex};
-  auto& published = _state->segments->published;
-  std::erase_if(published,
-                [](const Published& known) { return known.files.expired(); });
-  for (const auto& known : published) {
-    absl::c_move(irs::SegmentFiles(known.segment.name, known.segment.kinds),
-                 std::back_inserter(files));
   }
   return files;
+}
+
+void IndexDir::Seal(std::string_view segment,
+                    irs::format_utils::MetaWriter parts) const {
+  irs::WriteSegment(Tracker(segment), parts);
+}
+
+void IndexDir::Seal(std::string_view segment, const irs::SegmentReader& columns,
+                    const irs::SegmentMeta& index) const {
+  Seal(segment, [&](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, columns);
+    irs::WriteSegmentIndex(out, index);
+  });
+}
+
+void IndexDir::Seal(std::string_view segment,
+                    const irs::SegmentMeta& meta) const {
+  Seal(segment, [&](duckdb::BinarySerializer& out) {
+    out.WriteOptionalList(
+      irs::kSegColumns, "columns", meta.columns.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteObject([&](duckdb::BinarySerializer& obj) {
+          irs::SerializeColumnMeta(obj, meta.columns[i]);
+        });
+      });
+    out.WriteOptionalList(
+      irs::kSegRowGroupStarts, "row_group_starts", meta.row_group_starts.size(),
+      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+        list.WriteElement(meta.row_group_starts[i]);
+      });
+    irs::WriteSegmentIndex(out, meta);
+  });
+}
+
+irs::SegmentMeta IndexDir::ReadMeta(std::string_view segment) const {
+  const auto bytes = ReadWhole(irs::FileName(segment, irs::kSegFile));
+  return irs::ParseSegmentMeta(Db(), Written(segment),
+                               irs::ViewCast<char>(irs::bytes_view{bytes}));
+}
+
+std::unique_ptr<irs::SegmentReader> IndexDir::OpenIndex(
+  std::string_view segment) const {
+  const auto files = Written(segment);
+  const auto open = [&](uint8_t kind) {
+    return irs::format_utils::OpenInput(
+      Fs(), Root(), irs::FileName(segment, kind), files.Size(kind),
+      duckdb::MappedFileAccess::RANDOM);
+  };
+  irs::IndexInputs inputs{
+    .file = open(irs::kIdxFile),
+    .meta = ReadMeta(segment),
+    .postings =
+      {
+        .doc = open(irs::kDocFile),
+        .pos = open(irs::kPosFile),
+        .pay = open(irs::kPayFile),
+      },
+  };
+  inputs.norms = irs::SegmentNorms{open(irs::kNrmFile), inputs.meta.norms};
+  auto reader = std::make_unique<irs::SegmentReader>(
+    Db(), std::vector<std::unique_ptr<irs::ColumnReader>>{});
+  reader->OpenIndex(std::move(inputs), Directory()->Hnsw());
+  return reader;
+}
+
+std::unique_ptr<irs::SegmentReader> IndexDir::CommitNorms(
+  std::string_view segment, irs::WrittenNorms norms) const {
+  irs::IndexWriter idx{Tracker(segment)};
+  Seal(segment, idx.Commit({}, std::move(norms)).meta);
+  return OpenIndex(segment);
 }
 
 size_t IndexDir::RemoveReleased() const {
@@ -182,36 +385,87 @@ size_t IndexDir::RemoveReleased() const {
     before, [&](const std::string& name) { return !kept.contains(name); }));
 }
 
-uint64_t IndexDir::TopSegmentId() const {
-  absl::MutexLock lock{&_state->segments->mutex};
-  return _state->segments->top_segment_id;
+irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
+  irs::SegmentSession session{
+    Directory(),
+    {.scorer = options.scorer, .workers = options.workers},
+    SegmentIds(),
+    options.limits};
+  session.SetFieldOptions(options.fields);
+  return session;
 }
 
-void IndexDir::RaiseTopSegmentId(uint64_t id) const {
+void IndexDir::Commit(irs::SegmentSession& session) const {
+  Add(session.Flush(true));
+  session.Abort();
+}
+
+void IndexDir::Add(std::span<const irs::WrittenSegment> segments) const {
   absl::MutexLock lock{&_state->segments->mutex};
-  auto& top = _state->segments->top_segment_id;
-  top = std::max(top, id);
+  _state->segments->committed.Add(segments);
+}
+
+void IndexDir::Remove(const irs::DocRemoval& removal) const {
+  absl::MutexLock lock{&_state->segments->mutex};
+  _state->segments->committed.Remove(removal);
+}
+
+size_t IndexDir::Merge(const irs::CompactionPolicy& policy,
+                       const IndexOptions& options,
+                       const irs::MergeWriter::FlushProgress& progress) const {
+  absl::MutexLock lock{&_state->segments->mutex};
+  auto& committed = _state->segments->committed;
+  irs::Compaction candidates;
+  policy(candidates, committed, {});
+  return committed.Merge(Directory(), options.Writer(),
+                         irs::NextSegmentId(SegmentIds()), candidates,
+                         progress);
+}
+
+size_t IndexDir::Merge(std::span<const irs::SegmentView* const> candidates,
+                       const IndexOptions& options,
+                       const irs::MergeWriter::FlushProgress& progress) const {
+  absl::MutexLock lock{&_state->segments->mutex};
+  return _state->segments->committed.Merge(Directory(), options.Writer(),
+                                           irs::NextSegmentId(SegmentIds()),
+                                           candidates, progress);
+}
+
+void IndexDir::Clear() const {
+  absl::MutexLock lock{&_state->segments->mutex};
+  _state->segments->committed = {};
+}
+
+Reader IndexDir::Read() const {
+  absl::MutexLock lock{&_state->segments->mutex};
+  return _state->segments->committed;
 }
 
 IndexDir IndexDir::Over(duckdb::FileSystem& fs) const {
-  SDB_ASSERT(Kind() != StorageKind::Memory);
   auto result = *this;
   result._state =
-    std::make_shared<State>(Db(), fs, Root(), Kind(), _state->segments);
+    std::make_shared<State>(Db(), fs, Root(), Kind(), _state->segments, false);
   return result;
 }
 
-IndexDir IndexDir::Reopened() const {
-  SDB_ASSERT(Kind() != StorageKind::Memory);
+IndexDir IndexDir::Reopen() const {
   IndexDir reopened{Db(), Fs(), Root()};
-  std::vector<CommittedSegment> segments;
-  for (auto& meta : Committed()) {
-    auto files = std::make_shared<const irs::FileTracker>(
-      Fs(), Root(), meta.name, meta.kinds, reopened.Released());
-    segments.push_back({.meta = std::move(meta), .files = std::move(files)});
+  reopened._state->owner = false;
+
+  auto committed = Read().Reopen(reopened.Directory());
+  for (const auto& segment : committed) {
+    irs::ReserveSegmentId(reopened.SegmentIds(), segment.Id());
   }
-  reopened.Publish(std::move(segments));
+  irs::ReserveSegmentId(reopened.SegmentIds(),
+                        SegmentIds().load(std::memory_order_relaxed));
+  absl::MutexLock lock{&reopened._state->segments->mutex};
+  reopened._state->segments->committed = std::move(committed);
   return reopened;
+}
+
+WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
+  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(_dir.Tracker("scratch"));
 }
 
 }  // namespace tests

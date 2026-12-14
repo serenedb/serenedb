@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test modifying an upper-case table
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+USE s1
+
+statement ok
+DROP SCHEMA IF EXISTS SCHEM01 CASCADE
+
+statement ok
+CREATE SCHEMA SCHEM01
+
+statement ok
+create or replace table SCHEM01.TAB01(COL01 VARCHAR);
+
+statement ok
+insert into SCHEM01.TAB01 values ('abc')
+
+statement ok
+update SCHEM01.TAB01 set COL01='zxcv'
+
+query
+SELECT COL01 FROM SCHEM01.TAB01
+----
+zxcv
+
+statement ok
+truncate SCHEM01.tab01

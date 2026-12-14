@@ -1,0 +1,28 @@
+# description: Multi-column PRIMARY KEY constraint
+
+statement ok
+CREATE TABLE integers(i INTEGER, j VARCHAR, PRIMARY KEY(i, j))
+
+statement ok
+INSERT INTO integers VALUES (3, 'hello'), (3, 'world')
+
+query rowsort
+SELECT * FROM integers
+----
+i	j
+3	hello
+3	world
+
+statement error
+INSERT INTO integers VALUES (6, 'bla'), (3, 'hello');
+
+statement ok
+INSERT INTO integers VALUES (6, 'bla');
+
+query rowsort
+SELECT * FROM integers
+----
+i	j
+3	hello
+3	world
+6	bla

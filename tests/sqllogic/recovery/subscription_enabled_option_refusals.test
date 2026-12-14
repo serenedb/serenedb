@@ -1,0 +1,51 @@
+statement ok
+CREATE SUBSCRIPTION seor_sub CONNECTION 'host=127.0.0.1 port=1 dbname=seor' PUBLICATION seor_pub WITH (connect = false, slot_name = 'seor_slot');
+
+
+statement ok
+ALTER SUBSCRIPTION seor_sub ENABLE;
+
+
+statement error
+ALTER SUBSCRIPTION seor_sub SET (slot_name = NONE);
+----
+db error: ERROR: cannot set slot_name = NONE for enabled subscription
+
+
+statement error
+ALTER SUBSCRIPTION seor_sub SET (failover = true);
+----
+db error: ERROR: cannot set option "failover" for enabled subscription
+
+
+statement ok
+BEGIN;
+
+
+statement error
+ALTER SUBSCRIPTION seor_sub SET PUBLICATION seor_pub2;
+----
+db error: ERROR: ALTER SUBSCRIPTION with refresh cannot run inside a transaction block
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+ALTER SUBSCRIPTION seor_sub DISABLE;
+
+
+statement ok
+ALTER SUBSCRIPTION seor_sub SET (slot_name = NONE);
+
+
+statement ok
+DROP SUBSCRIPTION seor_sub;
+
+
+query
+SELECT count(*) AS n FROM pg_subscription WHERE subname = 'seor_sub';
+----
+n
+0

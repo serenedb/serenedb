@@ -23,9 +23,12 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cfloat>  // for FLT_EVAL_METHOD
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
 #ifndef __cplusplus
 #error C++ is required

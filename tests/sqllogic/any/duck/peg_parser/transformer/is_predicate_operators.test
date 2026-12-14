@@ -1,0 +1,89 @@
+show-column-names false
+
+# description: IS predicates can be followed by comparisons and other operators
+
+query
+SELECT 1 IS NULL = FALSE;
+----
+t
+
+query
+SELECT 1 IS NOT NULL = TRUE;
+----
+t
+
+query
+SELECT NULL ISNULL = TRUE;
+----
+t
+
+query
+SELECT NULL NOTNULL = FALSE;
+----
+t
+
+query
+SELECT 1 IS UNKNOWN = FALSE;
+----
+t
+
+query
+SELECT 1 IS NULL || '';
+----
+false
+
+query
+SELECT 1 IS DISTINCT FROM 2;
+----
+t
+
+query
+SELECT 1 IS NOT DISTINCT FROM 1;
+----
+t
+
+query
+SELECT 1 = 1 IS DISTINCT FROM FALSE;
+----
+t
+
+query
+SELECT 1 IS NULL IS DISTINCT FROM TRUE;
+----
+t
+
+query
+SELECT 1 IS NOT NULL IS NOT DISTINCT FROM TRUE;
+----
+t
+
+query
+SELECT (1 + 2) IS NULL = FALSE;
+----
+t
+
+query
+SELECT (1 IS NULL) = FALSE;
+----
+t
+
+query
+SELECT 1 = 1 IS NULL;
+----
+f
+
+query
+SELECT (NULL, 1, NULL) <> (5, 6, 7) IS NULL;
+----
+f
+
+query
+SELECT 'abc' ~ ANY(['z', NULL]) IS NULL;
+----
+t
+
+statement error Chained comparisons are not supported, use AND to combine comparisons
+SELECT 1 IS NULL = FALSE = TRUE;
+
+statement error Chained comparisons are not supported, use AND to combine comparisons
+SELECT 1 IS NULL IS DISTINCT FROM FALSE IS DISTINCT FROM TRUE;

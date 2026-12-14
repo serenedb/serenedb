@@ -1,0 +1,47 @@
+# description: Delete from altered table triggers assertion
+
+statement ok
+CREATE TABLE t1 AS SELECT 1 c1;
+
+statement ok
+ALTER TABLE t1 ADD c0 INT;
+
+query
+SELECT * FROM t1
+----
+c1	c0
+1	NULL
+
+statement ok
+TRUNCATE t1;
+
+query
+SELECT * FROM t1
+----
+c1	c0
+
+statement ok
+DROP TABLE t1
+
+statement ok
+CREATE TABLE t1(c0 VARCHAR);
+
+statement ok
+ALTER TABLE t1 ADD c1 INT;
+
+statement ok
+INSERT INTO t1 AS t0(c0) VALUES(4);
+
+query
+SELECT * FROM t1
+----
+c0	c1
+4	NULL
+
+statement ok
+DELETE FROM t1;
+
+query
+SELECT * FROM t1
+----
+c0	c1

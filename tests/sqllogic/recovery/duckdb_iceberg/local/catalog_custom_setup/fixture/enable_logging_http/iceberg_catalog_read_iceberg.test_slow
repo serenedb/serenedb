@@ -1,0 +1,94 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test integration with iceberg catalog read
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement error
+select * from table_unpartitioned
+----
+<REGEX>:.*table_unpartitioned does not exist.*
+
+
+statement error
+select * from table_unpartitioned;
+----
+<REGEX>:.*table_unpartitioned does not exist.*
+
+
+query
+SELECT request.url, response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='POST' AND (request.url).starts_with('${ICEBERG_REST_URL}/v1/') order by timestamp
+----
+http://127.0.0.1:8181/v1/oauth/tokens	OK
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
+----
+2023-03-01	1	a
+2023-03-02	2	b
+2023-03-03	3	c
+2023-03-04	4	d
+2023-03-05	5	e
+2023-03-06	6	f
+2023-03-07	7	g
+2023-03-08	8	h
+2023-03-09	9	i
+2023-03-10	10	j
+2023-03-11	11	k
+2023-03-12	12	l
+
+# test deletes (see generate_iceberg_spark_rest.py for where deletes occur)
+query
+select * from my_datalake.default_${__DATABASE__}.table_more_deletes order by all;
+----
+2023-03-01	1	a
+2023-03-02	2	b
+2023-03-03	3	c
+2023-03-10	10	j
+2023-03-11	11	k
+2023-03-12	12	l
+
+query
+SELECT request.url, response.reason FROM sdb_logs_parsed('HTTP') WHERE request.type='GET' AND (request.url).starts_with('${ICEBERG_REST_URL}/v1/') order by timestamp
+----
+http://127.0.0.1:8181/v1/namespaces/default/tables/table_unpartitioned	OK
+http://127.0.0.1:8181/v1/namespaces/default/tables/table_more_deletes	OK
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2;
+----
+6592
+
+statement error non-null DEFAULT values are not supported for <V3 tables
+Alter table my_datalake.default_${__DATABASE__}.table_more_deletes add column new_column INTEGER default 10;

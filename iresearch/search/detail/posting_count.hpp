@@ -43,12 +43,12 @@ class PostingCount : public PostingLeaf<InputType, kCountShape> {
  public:
   PostingCount() = default;
 
-  PostingCount(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  PostingCount(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     this->SetFreqLen(has_freq);
     if (!this->OpenList(meta, doc_in, layout, has_score_bounds)) {

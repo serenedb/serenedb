@@ -63,6 +63,11 @@
 	url = https://github.com/serenedb/sqllogictest.git
 	shallow = true
 	update = none
+[submodule "tests/resources"]
+	path = tests/resources
+	url = https://github.com/serenedb/serenedb-resources.git
+	shallow = true
+	update = none
 [submodule "third_party/zstd"]
 	path = third_party/zstd
 	url = https://github.com/serenedb/zstd.git
@@ -83,41 +88,9 @@
 	path = third_party/curl
 	url = https://github.com/serenedb/curl.git
 	shallow = true
-[submodule "third_party/jansson"]
-	path = third_party/jansson
-	url = https://github.com/serenedb/jansson.git
-	shallow = true
-[submodule "third_party/avro"]
-	path = third_party/avro
-	url = https://github.com/serenedb/avro.git
-	shallow = true
-[submodule "third_party/duckdb"]
-	path = third_party/duckdb
-	url = https://github.com/serenedb/duckdb.git
-	shallow = true
-[submodule "third_party/duckdb_httpfs"]
-	path = third_party/duckdb_httpfs
-	url = https://github.com/serenedb/duckdb-httpfs.git
-	shallow = true
-[submodule "third_party/duckdb_avro"]
-	path = third_party/duckdb_avro
-	url = https://github.com/serenedb/duckdb-avro.git
-	shallow = true
-[submodule "third_party/duckdb_iceberg"]
-	path = third_party/duckdb_iceberg
-	url = https://github.com/serenedb/duckdb-iceberg.git
-	shallow = true
-[submodule "third_party/duckdb_postgres"]
-	path = third_party/duckdb_postgres
-	url = https://github.com/serenedb/duckdb-postgres.git
-	shallow = true
 [submodule "third_party/postgres"]
 	path = third_party/postgres
 	url = https://github.com/serenedb/postgres.git
-	shallow = true
-[submodule "third_party/database-connector"]
-	path = third_party/database-connector
-	url = https://github.com/serenedb/database-connector.git
 	shallow = true
 [submodule "third_party/simdutf"]
 	path = third_party/simdutf
@@ -126,10 +99,6 @@
 [submodule "third_party/ada"]
 	path = third_party/ada
 	url = https://github.com/serenedb/ada.git
-	shallow = true
-[submodule "third_party/duckdb_inet"]
-	path = third_party/duckdb_inet
-	url = https://github.com/serenedb/duckdb-inet.git
 	shallow = true
 [submodule "third_party/clickhouse-cpp"]
 	path = third_party/clickhouse-cpp
@@ -151,10 +120,6 @@
 	path = third_party/brotli
 	url = https://github.com/serenedb/brotli.git
 	shallow = true
-[submodule "third_party/duckdb_azure"]
-	path = third_party/duckdb_azure
-	url = https://github.com/serenedb/duckdb-azure.git
-	shallow = true
 [submodule "third_party/azure-sdk-for-cpp"]
 	path = third_party/azure-sdk-for-cpp
 	url = https://github.com/serenedb/azure-sdk-for-cpp.git
@@ -162,14 +127,6 @@
 [submodule "third_party/libxml2"]
 	path = third_party/libxml2
 	url = https://github.com/serenedb/libxml2.git
-	shallow = true
-[submodule "third_party/duckdb_spatial"]
-	path = third_party/duckdb_spatial
-	url = https://github.com/serenedb/duckdb-spatial.git
-	shallow = true
-[submodule "third_party/duckdb_markdown"]
-	path = third_party/duckdb_markdown
-	url = https://github.com/serenedb/duckdb_markdown.git
 	shallow = true
 [submodule "third_party/cmark-gfm"]
 	path = third_party/cmark-gfm
@@ -182,14 +139,6 @@
 [submodule "third_party/libstemmer_c"]
 	path = third_party/libstemmer_c
 	url = https://github.com/serenedb/libstemmer_c.git
-	shallow = true
-[submodule "third_party/protozero"]
-	path = third_party/protozero
-	url = https://github.com/serenedb/protozero.git
-	shallow = true
-[submodule "third_party/zxc"]
-	path = third_party/zxc
-	url = https://github.com/serenedb/zxc.git
 	shallow = true
 [submodule "third_party/geographiclib-c"]
 	path = third_party/geographiclib-c

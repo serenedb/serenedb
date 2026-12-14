@@ -20,8 +20,8 @@
 
 #include "hook_file_system.hpp"
 
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/query_context.hpp>
 
 namespace tests {
 namespace {

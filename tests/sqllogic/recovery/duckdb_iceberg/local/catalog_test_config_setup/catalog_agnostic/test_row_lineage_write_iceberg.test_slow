@@ -1,0 +1,210 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.duckdb_row_lineage;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.duckdb_row_lineage (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.duckdb_row_lineage values
+	(1, 'a'),
+	(2, 'b'),
+	(3, 'c'),
+	(4, 'd'),
+	(5, 'e');
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE row_lineage_manifest = (
+	SELECT manifest_path FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.duckdb_row_lineage')
+	ORDER BY manifest_sequence_number DESC LIMIT 1
+);
+
+query
+SELECT
+	first_row_id IS NULL, -- Left NULL for inheritance purposes (OCC reasons)
+	referenced_data_file IS NULL,
+	content_offset IS NULL,
+	content_size_in_bytes IS NULL
+FROM (SELECT unnest(data_file) FROM read_avro(getvariable('row_lineage_manifest')));
+----
+t	t	t	t
+
+statement ok
+commit
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+1	0	1	a
+1	1	2	b
+1	2	3	c
+1	3	4	d
+1	4	5	e
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.duckdb_row_lineage
+SET data = data || '_u1'
+WHERE id IN (2, 4);
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+1	0	1	a
+2	1	2	b_u1
+1	2	3	c
+2	3	4	d_u1
+1	4	5	e
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.duckdb_row_lineage
+WHERE id IN (3, 5);
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+1	0	1	a
+2	1	2	b_u1
+2	3	4	d_u1
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.duckdb_row_lineage values
+	(6, 'f'),
+	(7, 'g');
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+1	0	1	a
+2	1	2	b_u1
+2	3	4	d_u1
+4	7	6	f
+4	8	7	g
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.duckdb_row_lineage
+SET data = 'replaced'
+WHERE id IN (1, 6);
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+5	0	1	replaced
+2	1	2	b_u1
+2	3	4	d_u1
+5	7	6	replaced
+4	8	7	g
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.duckdb_row_lineage
+WHERE id = 7;
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+5	0	1	replaced
+2	1	2	b_u1
+2	3	4	d_u1
+5	7	6	replaced
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.duckdb_row_lineage values
+	(7, 'g_new');
+
+query
+select _last_updated_sequence_number, _row_id, id, data from my_datalake.default_${__DATABASE__}.duckdb_row_lineage order by _row_id;
+----
+5	0	1	replaced
+2	1	2	b_u1
+2	3	4	d_u1
+5	7	6	replaced
+7	11	7	g_new
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# The manifest list only assigns 'first_row_id' to data manifests, deletes manifests leave it null
+statement ok
+SET VARIABLE row_lineage_manifest_list = (
+	SELECT manifest_list FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.duckdb_row_lineage')
+	ORDER BY sequence_number DESC LIMIT 1
+);
+
+query
+SELECT
+	count(*) FILTER (WHERE content = 1) > 0,
+	count(*) FILTER (WHERE content = 1 AND first_row_id IS NOT NULL),
+	count(*) FILTER (WHERE content = 0 AND first_row_id IS NULL)
+FROM read_avro(getvariable('row_lineage_manifest_list'));
+----
+t	0	0
+
+statement ok
+commit
+
+# Scalar subqueries are still separate bound plans when scan restrictions are applied.
+# Keep this regression separate from duckdb_row_lineage, which Spark reads afterward.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery values (1, 'source'), (2, 'target');
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery
+SET data = (SELECT data FROM my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery WHERE id = 1)
+WHERE id = 2;
+
+query
+SELECT id, data, _row_id, _last_updated_sequence_number
+FROM my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery ORDER BY id;
+----
+1	source	0	1
+2	source	1	2
+
+query
+SELECT (SELECT _last_updated_sequence_number
+        FROM my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery WHERE id = 2);
+----
+2
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.row_lineage_scalar_subquery;

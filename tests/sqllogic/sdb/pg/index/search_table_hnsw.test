@@ -38,18 +38,11 @@ id
 # The distance + top-k are pushed into the scan: Score + Top, no distance
 # projection over all rows.
 query
-EXPLAIN SELECT id FROM h_idx
+EXPLAIN (FORMAT compact) SELECT id FROM h_idx
 ORDER BY vec <-> array_value(1::FLOAT, 2::FLOAT, 3::FLOAT) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: h_idx                      │
-│ Lookup: search                    │
-│ Score: l2_distance(vec, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: h_idx; Lookup: search; Score: l2_distance(vec, FLOAT[3]); Top: 2; Projections: id
 
 # Every column of a search table has a term dictionary, so the WHERE is
 # claimed into the scan and the graph walk admits only rows it passes.

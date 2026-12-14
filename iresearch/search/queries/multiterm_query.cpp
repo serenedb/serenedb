@@ -33,7 +33,7 @@
 
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
@@ -92,7 +92,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(
   if (terms.size() == 1) {
     const auto& entry = terms.front();
     if (!ctx.KeepsTerms() &&
-        entry.cookie.docs_count == query->_segment.docs_count()) {
+        entry.cookie.docs_count == query->_segment.Docs()) {
       return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
                                             entry.boost * query->_boost);
     }

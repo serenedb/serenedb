@@ -25,9 +25,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -227,12 +227,13 @@ uint64_t MacaddrFromMacaddr8(uint64_t mac) {
 template<bool kMac8>
 bool MacToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
     source, result, count, [&](uint64_t mac) {
       char buffer[kMacaddr8Text];
       const auto size =
         kMac8 ? WriteMacaddr8(mac, buffer) : WriteMacaddr(mac, buffer);
-      return duckdb::StringVector::AddString(result, buffer, size);
+      return heap.AddString(buffer, size);
     });
   return true;
 }

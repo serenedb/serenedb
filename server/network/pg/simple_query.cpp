@@ -20,8 +20,8 @@
 
 #include "network/pg/simple_query.h"
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/parse_iterator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/parse_iterator.hpp>
 #include <utility>
 
 #include "network/pg/protocol_state.h"
@@ -52,16 +52,19 @@ bool SimpleQuery::Next(Step& step) {
     }
     _peel.clear();
     _peeled = 0;
+    const auto command = sdb::pg::BuildCommandTag(*raw, _context);
     _peel.push_back(std::move(raw));
     _context.PreprocessStatements(_peel, nullptr, false);
     if (_peel.empty()) {
-      step = {};
+      step = {.tag = command};
       return true;
     }
+    _tag = sdb::pg::ExpandedCommandTag(command, _peel, _context);
     _implicit = _implicit || _peel.size() > 1;
   }
   auto& statement = _peel[_peeled++];
   step.type = statement->type;
+  step.tag = _tag;
   step.ends_raw = _peeled == _peel.size();
   step.last = step.ends_raw && _raw == _parsed.size();
   _connection.SetInTransactionBlock(_implicit ||

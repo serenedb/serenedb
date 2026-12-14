@@ -57,10 +57,12 @@ class Subtract : public Root {
 
 Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
                                   std::span<const QueryBuilder::ptr> filters,
-                                  const SubReader& segment, const Context& ctx);
+                                  const SegmentView& segment,
+                                  const Context& ctx);
 Root::ptr MakeSubtractDisjunction(const detail::PostingClause& first,
                                   const detail::PostingClause& second,
-                                  const SubReader& segment, const Context& ctx);
+                                  const SegmentView& segment,
+                                  const Context& ctx);
 
 template<typename Term>
 doc_id_t RarestOf(std::span<const Term> terms) noexcept {

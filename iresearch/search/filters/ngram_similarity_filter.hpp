@@ -45,11 +45,11 @@ struct ByNGramSimilarityOptions {
 class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
  public:
   static QueryBuilder::ptr PrepareSegment(
-    const SubReader& segment, const PrepareContext& ctx,
+    const SegmentView& segment, const PrepareContext& ctx,
     irs::field_id field_name, DictRef dict,
     const std::vector<irs::bstring>& ngrams, float threshold, score_t boost);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
     return PrepareSegment(segment, ctx, field_id(), dict(), options().ngrams,
                           options().threshold, GetBoost());

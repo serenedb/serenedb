@@ -75,10 +75,10 @@ struct Family : detail::RootFamily<Context> {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType);
 
-  static Result MakeAll(const SubReader& segment, const Context& ctx,
+  static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
 
   static detail::TableFilter* BitsetTable(const Context&) noexcept {

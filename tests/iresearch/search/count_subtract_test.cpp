@@ -144,9 +144,9 @@ class CountSubtractTest : public tests::IndexTestBase {
         }
       }
       body->value(text);
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   void CheckCount(const irs::Filter& filter, uint64_t expected) {

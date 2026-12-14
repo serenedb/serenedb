@@ -21,22 +21,21 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/uhugeint.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/compression/roaring/roaring.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/uhugeint.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs::codecs {
@@ -74,8 +73,8 @@ void FillValidity(const ColumnSegment& segment, duckdb::Vector& result,
                   idx_t start, idx_t count) {
   SDB_ASSERT(segment.stats.CanHaveNull());
   SDB_ASSERT(count != 0);
-  duckdb::roaring::SetInvalidRange(duckdb::FlatVector::ValidityMutable(result),
-                                   start, start + count);
+  SetInvalidRange(duckdb::FlatVector::ValidityMutable(result), start,
+                  start + count);
 }
 
 void ScanValidity(const ColumnSegment& segment, ColumnScanState&,
@@ -213,8 +212,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   if (!scanned.filtered) {
     duckdb::SelectionVector accepted;
     idx_t accepted_count = 1;
-    duckdb::ColumnSegment::FilterSelection(accepted, result, filter_state, 1,
-                                           accepted_count);
+    FilterSelection(accepted, result, filter_state, 1, accepted_count);
     scanned.filtered = true;
     scanned.accepted = accepted_count != 0;
   }
@@ -254,7 +252,7 @@ bool CompressValidity(const Codec& codec, ColumnDataCheckpointData& data) {
 constexpr CompressionFunction kValidityFunction{.compress = CompressValidity};
 
 constexpr Codec kValidity{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kValidityFunction, 1},
   .decompression = kValidityDecompression,
 };
@@ -287,7 +285,7 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     }
     SDB_ASSERT(first);
     writer.Merge(stats);
-    bytes = {first->GetData(), first->GetSize()};
+    bytes = first->AsView();
     return true;
   } else {
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
@@ -334,7 +332,7 @@ constexpr CompressionFunction kFunction{.compress = CompressRows};
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Constant,
+  .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
 };

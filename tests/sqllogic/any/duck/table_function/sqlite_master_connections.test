@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Use the internal sqlite_master view from different tables
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+SELECT * FROM sqlite_master;
+
+connection con2
+statement ok
+SELECT * FROM sqlite_master;
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+ROLLBACK
+
+statement ok
+SELECT * FROM sqlite_master;
+
+statement error
+DROP VIEW sqlite_master
+----
+<REGEX>:.*Cannot drop internal catalog entry.*

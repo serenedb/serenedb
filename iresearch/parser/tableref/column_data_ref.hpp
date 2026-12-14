@@ -1,0 +1,43 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/tableref/column_data_ref.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/parser/tableref.hpp"
+#include "iresearch/common/optionally_owned_ptr.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
+
+namespace duckdb {
+
+//! Represents a TableReference to a materialized result
+class ColumnDataRef : public TableRef {
+public:
+	static constexpr const TableReferenceType TYPE = TableReferenceType::COLUMN_DATA;
+
+public:
+	explicit ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collection_p,
+	                       vector<Identifier> expected_names = vector<Identifier>());
+
+public:
+	//! The set of expected names
+	vector<Identifier> expected_names;
+	//! (Optionally) the owned collection
+	optionally_owned_ptr<ColumnDataCollection> collection;
+
+public:
+	string ToString() const override;
+	bool Equals(const TableRef &other_p) const override;
+
+	unique_ptr<TableRef> Copy() override;
+
+	//! Deserializes a blob back into a ColumnDataRef
+	void Serialize(Serializer &serializer) const override;
+	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+};
+
+} // namespace duckdb

@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test concurrent attaching
+
+concurrentloop x 0 10
+
+foreach name db1 db2 db3 db4 db5
+
+statement maybe detach
+CREATE DATABASE IF NOT EXISTS ${name};
+
+endloop
+
+endloop

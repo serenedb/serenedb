@@ -27,7 +27,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/common/string_format.hpp>
+#include <iresearch/common/string_format.hpp>
 #include <iterator>
 #include <string>
 #include <utility>

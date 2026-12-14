@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ST_DWithin, including bind-data (constant distance) serialization round-trip
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Constant distance (folded into bind data)
+query
+SELECT ST_DWithin(ST_Point(0, 0), ST_Point(3, 4), 5.0);
+----
+t
+
+query
+SELECT ST_DWithin(ST_Point(0, 0), ST_Point(3, 4), 4.0);
+----
+f
+
+# Exact boundary
+query
+SELECT ST_DWithin(ST_Point(0, 0), ST_Point(3, 4), 5.0) AND NOT ST_DWithin(ST_Point(0, 0), ST_Point(3, 4), 4.999);
+----
+t
+
+# Constant distance over a table (the bind-data path that previously crashed under verification)
+statement ok
+CREATE TABLE pts AS SELECT ST_Point(x, 0) AS geom, x AS d FROM range(0, 10) t(x);
+
+query
+SELECT count(*) FROM pts WHERE ST_DWithin(geom, ST_Point(0, 0), 3.0);
+----
+4
+
+# Non-constant distance (references a column -> no bind data, distance read at execution)
+query
+SELECT count(*) FROM pts WHERE ST_DWithin(geom, ST_Point(0, 0), d::DOUBLE);
+----
+10
+
+# NULL handling
+query
+SELECT ST_DWithin(NULL::GEOMETRY, ST_Point(0, 0), 5.0);
+----
+NULL
+
+query
+SELECT TRY(ST_DWithin(ST_Point(0, 0), ST_Point(0, 0), ('x' || '')::DOUBLE));
+----
+NULL
+
+query
+SELECT CASE WHEN false THEN ST_DWithin(ST_Point(0, 0), ST_Point(0, 0), ('x' || '')::DOUBLE) ELSE true END;
+----
+t
+
+statement error Could not convert string 'x' to DOUBLE
+SELECT ST_DWithin(ST_Point(0, 0), ST_Point(0, 0), ('x' || '')::DOUBLE);

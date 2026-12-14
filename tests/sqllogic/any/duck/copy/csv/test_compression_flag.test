@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test compression flag for read_csv and copy
+
+statement ok
+CREATE TABLE lineitem(a INT NOT NULL,
+                      b INT NOT NULL,
+                      c INT NOT NULL);
+
+statement ok
+COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gzz' (COMPRESSION 'gzip', AUTO_DETECT 1);
+
+query
+SELECT COUNT(*) FROM lineitem
+----
+2
+
+query
+SELECT a, b, c FROM lineitem ORDER BY a
+----
+1	2	3
+2	3	4
+
+statement ok
+DROP TABLE lineitem
+
+statement ok
+CREATE TABLE lineitem(a INT NOT NULL,
+                      b INT NOT NULL,
+                      c INT NOT NULL);
+
+statement ok
+COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gz' (COMPRESSION 'infer', AUTO_DETECT 1);
+
+query
+SELECT COUNT(*) FROM lineitem
+----
+2
+
+query
+SELECT a, b, c FROM lineitem ORDER BY a
+----
+1	2	3
+2	3	4
+
+statement ok
+DROP TABLE lineitem
+
+statement error syntax error at or near "COMPRESSION"
+COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gz' COMPRESSION 'none';
+
+statement ok
+CREATE TABLE lineitem AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gzz', compression='gzip');
+
+query
+SELECT COUNT(*) FROM lineitem
+----
+2
+
+query
+SELECT a, b, c FROM lineitem ORDER BY a
+----
+1	2	3
+2	3	4
+
+statement ok
+DROP TABLE lineitem
+
+statement ok
+CREATE TABLE lineitem AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gzz', compression='gzip', AUTO_DETECT=TRUE);
+
+query
+SELECT COUNT(*) FROM lineitem
+----
+2
+
+query
+SELECT a, b, c FROM lineitem ORDER BY a
+----
+1	2	3
+2	3	4
+
+statement ok
+DROP TABLE lineitem

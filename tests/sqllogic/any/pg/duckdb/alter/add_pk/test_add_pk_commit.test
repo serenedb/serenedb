@@ -1,0 +1,22 @@
+# description: Test committing the transaction-local ADD PRIMARY KEY command.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test VALUES (1, 1)
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+statement ok
+COMMIT
+
+statement error
+INSERT INTO test VALUES (2, 1)
+----
+db error: ERROR: duplicate key value violates unique constraint "test_pkey"
+DETAIL: Key (j)=(1) already exists.

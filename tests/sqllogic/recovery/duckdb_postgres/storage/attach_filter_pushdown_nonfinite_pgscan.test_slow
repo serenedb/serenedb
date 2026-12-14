@@ -1,0 +1,297 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test filter pushdown with non-finite input for expressions when remote execute is not supported
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.filter_pushdown_test_infinite(col1 FLOAT, col2 DOUBLE, col3 DATE, col4 TIMESTAMP)
+
+statement ok
+INSERT INTO s.filter_pushdown_test_infinite values (41.0, 42.0, '2020-12-31', '2020-12-31 23:59:59')
+
+# ExpressionType::COMPARE_IN:
+
+# FLOAT
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT, 41.0::FLOAT)
+----
+1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT, 41.0::FLOAT)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 IN \('inf'::FLOAT, 'nan'::FLOAT, 41\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT)
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 IN ('inf'::FLOAT, 'nan'::FLOAT)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col1 IN \('inf'::FLOAT, 'nan'::FLOAT\).*
+
+# DOUBLE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE, 42.0::DOUBLE)
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE, 42.0::DOUBLE)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IN \(1e1000, 'nan'::DOUBLE, 42\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE)
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 IN ('inf'::DOUBLE, 'nan'::DOUBLE)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col2 IN \(1e1000, 'nan'::DOUBLE\).*
+
+# DATE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE, '2020-12-31'::DATE)
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE, '2020-12-31'::DATE)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col3 IN \('infinity'::DATE, '2020-12-31'::DATE\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE)
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 IN ('inf'::DATE)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col3 = 'infinity'::DATE.*
+
+# TIMESTAMP
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP)
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col4 IN \('infinity'::TIMESTAMP, '2020-12-31 23:59:59'::TIMESTAMP\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP)
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 IN ('inf'::TIMESTAMP)
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col4 = 'infinity'::TIMESTAMP.*
+
+# ExpressionType::COMPARE_EQUAL
+
+# FLOAT
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 = 'inf'::FLOAT OR col1 = 'nan'::FLOAT OR col1 = 41.0::FLOAT
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 = 'inf'::FLOAT OR col1 = 'nan'::FLOAT OR col1 = 41.0::FLOAT
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col1 = 'inf'::FLOAT\) OR \(col1 = 'nan'::FLOAT\) OR \(col1 = 41\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 = 'inf'::FLOAT OR col1 = 'nan'::FLOAT
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 = 'inf'::FLOAT OR col1 = 'nan'::FLOAT
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col1 = 'inf'::FLOAT\) OR \(col1 = 'nan'::FLOAT\)\).*
+
+# DOUBLE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 = 'inf'::DOUBLE OR col2 = 'nan'::DOUBLE OR col2 = 42.0::DOUBLE
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 = 'inf'::DOUBLE OR col2 = 'nan'::DOUBLE OR col2 = 42.0::DOUBLE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col2 = 1e1000\) OR \(col2 = 'nan'::DOUBLE\) OR \(col2 = 42\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 = 'inf'::DOUBLE OR col2 = 'nan'::DOUBLE
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 = 'inf'::DOUBLE OR col2 = 'nan'::DOUBLE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col2 = 1e1000\) OR \(col2 = 'nan'::DOUBLE\)\).*
+
+# DATE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 = 'inf'::DATE OR col3 = '2020-12-31'::DATE
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 = 'inf'::DATE OR col3 = '2020-12-31'::DATE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col3 = 'infinity'::DATE\) OR \(col3 = '2020-12-31'::DATE\)\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 = 'inf'::DATE
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 = 'inf'::DATE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col3 = 'infinity'::DATE.*
+
+# TIMESTAMP
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 = 'inf'::TIMESTAMP OR col4 = '2020-12-31 23:59:59'::TIMESTAMP
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 = 'inf'::TIMESTAMP OR col4 = '2020-12-31 23:59:59'::TIMESTAMP
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col4 = 'infinity'::TIMESTAMP\) OR \(col4 = '2020-12-31 23:59:59'::TIMESTAMP\)\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 = 'inf'::TIMESTAMP
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 = 'inf'::TIMESTAMP
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col4 = 'infinity'::TIMESTAMP.*
+
+# ExpressionType::COMPARE_GREATERTHAN
+
+# FLOAT
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 > 'inf'::FLOAT OR col1 > 'nan'::FLOAT OR col1 > 40.0::FLOAT
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 > 'inf'::FLOAT OR col1 > 'nan'::FLOAT OR col1 > 40.0::FLOAT
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col1 > 'inf'::FLOAT\) OR \(col1 > 'nan'::FLOAT\) OR \(col1 > 40\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 > 'inf'::FLOAT OR col1 > 'nan'::FLOAT
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col1 > 'inf'::FLOAT OR col1 > 'nan'::FLOAT
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col1 > 'inf'::FLOAT\) OR \(col1 > 'nan'::FLOAT\)\).*
+
+# DOUBLE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 > 'inf'::DOUBLE OR col2 > 'nan'::DOUBLE OR col2 > 40.0::DOUBLE
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 > 'inf'::DOUBLE OR col2 > 'nan'::DOUBLE OR col2 > 40.0::DOUBLE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(col2 > 1e1000\) OR \(col2 > 'nan'::DOUBLE\) OR \(col2 > 40\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 > 'inf'::DOUBLE OR col2 > 'nan'::DOUBLE
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col2 > 'inf'::DOUBLE OR col2 > 'nan'::DOUBLE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col2 > 1e1000\) OR \(col2 > 'nan'::DOUBLE\)\).*
+
+# DATE
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 > 'inf'::DATE OR col3 > '2020-12-30'::DATE
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 > 'inf'::DATE OR col3 > '2020-12-30'::DATE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col3 > 'infinity'::DATE\) OR \(col3 > '2020-12-30'::DATE\)\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 > 'inf'::DATE
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col3 > 'inf'::DATE
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col3 > 'infinity'::DATE.*
+
+# TIMESTAMP
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 > 'inf'::TIMESTAMP OR col4 > '2020-12-31 23:59:58'::TIMESTAMP
+----
+1
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 > 'inf'::TIMESTAMP OR col4 > '2020-12-31 23:59:58'::TIMESTAMP
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*\(\(col4 > 'infinity'::TIMESTAMP\) OR \(col4 > '2020-12-31 23:59:58'::TIMESTAMP\)\).*
+
+query
+SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 > 'inf'::TIMESTAMP
+----
+0
+
+query
+EXPLAIN SELECT divide(COUNT(*), 1) FROM s.filter_pushdown_test_infinite WHERE col4 > 'inf'::TIMESTAMP
+----
+physical_plan	<REGEX>:.*POSTGRES_SCAN.*Column Filter:.*col4 > 'infinity'::TIMESTAMP.*

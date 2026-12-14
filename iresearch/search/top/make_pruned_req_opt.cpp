@@ -20,7 +20,7 @@
 
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
@@ -32,23 +32,22 @@ namespace irs::top {
 
 Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
                            std::span<const irs::detail::PostingClause> optional,
-                           const SubReader& segment, const Context& ctx,
+                           const SegmentView& segment, const Context& ctx,
                            ScoreMergeType merge) {
   if (merge != ScoreMergeType::Sum || optional.empty()) {
     return {};
   }
-  const auto* const doc =
-    irs::detail::DocOf(irs::detail::FieldOf(required, nullptr));
-  SDB_ASSERT(doc != nullptr);
+  const auto& lead = irs::detail::FieldOf(required, nullptr);
+  const auto* const doc = irs::detail::DocOf(lead);
   const auto size = optional.size() + 1;
-  return Resolve(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve(irs::detail::DocOf(lead), [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
     const auto init = [&](auto& leaf, size_t i) {
       const auto& posting = i == 0 ? required : optional[i - 1];
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, *doc, irs::detail::LayoutOf(own),
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
     if (size == 2) {

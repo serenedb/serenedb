@@ -1,0 +1,65 @@
+# description: Test the DATESUB function
+
+#
+# DATE
+#
+
+statement ok
+CREATE TABLE date1 AS
+SELECT '2004-01-31'::DATE AS startdate, '2004-02-29'::DATE AS enddate;
+
+# Sub-month
+foreach datepart day doy dow isodow julian
+
+endloop
+
+foreach datepart week yearweek
+
+endloop
+
+# Negation
+foreach datepart year quarter month day dayofyear hour minute second millisecond microsecond decade century millennium week yearweek isoyear
+
+endloop
+
+# Table
+foreach datepart year month day hour minute second millisecond microsecond
+
+endloop
+
+#
+# TIMESTAMP
+#
+
+statement ok
+CREATE TABLE datetime1 AS
+SELECT '2004-01-31 12:00:00'::TIMESTAMP AS startdate, '2004-02-29 13:05:00'::TIMESTAMP AS enddate;
+
+# Sub-month
+foreach datepart day doy dow isodow julian
+
+endloop
+
+foreach datepart week yearweek
+
+endloop
+
+# Negation
+foreach datepart year quarter month day dayofyear hour minute second millisecond microsecond decade century millennium week yearweek isoyear
+
+endloop
+
+# Table
+foreach datepart year month day hour minute second millisecond microsecond
+
+endloop
+
+# Overflow
+statement error
+SELECT datesub('week',TIMESTAMP '-214169-1-18 21:29:6',TIMESTAMP '93495-11-19 13:3:22');
+
+statement error
+SELECT datesub('dayofyear',TIMESTAMP '-109502-12-4 20:26:13',TIMESTAMP '252823-4-6 9:56:28');
+
+statement error
+SELECT datesub('epoch',TIMESTAMP '153520-4-1 20:33:43',TIMESTAMP '-269898-3-29 12:9:14');

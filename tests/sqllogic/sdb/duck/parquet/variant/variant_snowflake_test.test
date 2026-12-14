@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query rowsort
+select payload, id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
+----
+42	4
+NULL	7
+{1,2,3}	2
+hello	3
+t	5
+(30,alice)	1
+("(""{1,2}"")")	6

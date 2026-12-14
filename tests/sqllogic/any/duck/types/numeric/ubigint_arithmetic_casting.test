@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: UBIGINT arithmetic
+
+# ubigint casts
+query
+SELECT typeof(1::UBIGINT + 1::TINYINT)
+----
+HUGEINT
+
+query
+SELECT typeof(1::UBIGINT + 1)
+----
+UBIGINT
+
+query
+SELECT typeof(1::UBIGINT + 10000)
+----
+UBIGINT

@@ -839,30 +839,22 @@ INSERT INTO explain_t VALUES (1, 'a'), (2, 'b'), (3, 'c');
 
 
 query
-EXPLAIN DELETE FROM explain_t;
+EXPLAIN (FORMAT compact) DELETE FROM explain_t;
 ----
 QUERY PLAN
-╭─ DELETE ───────────────╮
-│ Table: explain_t       │
-│ Row Ids: ASSUME_UNIQUE │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: explain_t       │
-│ ~3 rows                │
-╰────────────────────────╯
+DELETE Table: explain_t; Row Ids: ASSUME_UNIQUE
+  IRESEARCH_SCAN (est=3) Table: explain_t
 
 
 query
-EXPLAIN TRUNCATE explain_t;
+EXPLAIN (FORMAT compact) TRUNCATE explain_t;
 ----
 QUERY PLAN
-╭─ TRUNCATE ─╮
-╰────────────╯
+TRUNCATE
 
 
 query
-EXPLAIN TRUNCATE TABLE explain_t;
+EXPLAIN (FORMAT compact) TRUNCATE TABLE explain_t;
 ----
 QUERY PLAN
-╭─ TRUNCATE ─╮
-╰────────────╯
+TRUNCATE

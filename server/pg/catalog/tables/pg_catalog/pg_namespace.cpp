@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
@@ -45,9 +45,8 @@ class PgNamespace final : public SystemTableScan<kPgNamespaceSql> {
     Col<"nspname">(&duckdb::CatalogEntry::name),
     Col<"nspowner">(
       [](const auto& schema) { return schema.permissions.owner; }),
-    Col<"nspacl">([](const auto& schema) -> const auto& {
-      return schema.permissions.acl;
-    }));
+    Col<"nspacl">(
+      [](const auto& schema) { return AclOf(schema.permissions); }));
 
   void Row(const duckdb::SchemaCatalogEntry& schema) { Emit<kSchema>(schema); }
 };

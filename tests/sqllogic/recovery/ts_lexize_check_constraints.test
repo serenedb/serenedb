@@ -1,0 +1,139 @@
+control substitution on
+
+statement ok
+CREATE TYPE lxc_mood AS ENUM ('happy', 'sad');
+
+
+statement ok
+CREATE SCHEMA lxc_local;
+
+
+statement ok
+CREATE TYPE lxc_local.lxc_mood AS ENUM ('ok', 'fine');
+
+
+statement ok
+CREATE DATABASE lxc_other_${__DATABASE__};
+
+
+statement ok
+CREATE TYPE lxc_other_${__DATABASE__}.public.lxc_mood AS ENUM ('ok', 'fine');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lxc_upper AS split_text(case := 'upper');
+
+
+statement ok
+CREATE TABLE lxc_checked (id INT, mood VARCHAR CHECK (len(ts_lexize((lambda x: (x::lxc_mood)::text), mood)) = 1), tag VARCHAR CHECK (len(ts_lexize(split_text() | 'lxc_upper', tag)) = 1));
+
+
+statement ok
+INSERT INTO lxc_checked VALUES (1, 'happy', 'one');
+
+
+statement ok
+ALTER TABLE lxc_checked ADD COLUMN extra INT;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, mood, tag, extra FROM lxc_checked ORDER BY id;
+----
+id	mood	tag	extra
+1	happy	one	NULL
+
+
+connection after_crash
+statement ok
+INSERT INTO lxc_checked VALUES (2, 'sad', 'two', 2);
+
+
+connection after_crash
+statement error
+INSERT INTO lxc_checked VALUES (3, 'ok', 'three', 3);
+----
+db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)
+
+
+connection after_crash
+statement error
+INSERT INTO lxc_checked VALUES (3, 'sad', 'three words', 3);
+----
+db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, tag)) = 1))
+
+
+connection after_crash
+statement ok
+SET search_path TO lxc_local, lxc_other_${__DATABASE__}.public;
+
+
+connection after_crash
+statement ok
+INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (3, 'sad', 'three', 3);
+
+
+connection after_crash
+statement error
+INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (4, 'ok', 'four', 4);
+----
+db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)
+
+
+connection after_crash
+statement ok
+SET search_path TO '';
+
+
+connection after_crash
+query
+SELECT ts_lexize(split_text() | 'public.lxc_upper', 'four') AS tokens;
+----
+tokens
+{FOUR}
+
+
+connection after_crash
+statement ok
+RESET search_path;
+
+
+connection after_crash
+statement ok
+USE lxc_other_${__DATABASE__};
+
+
+connection after_crash
+statement ok
+INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (4, 'sad', 'four', 4);
+
+
+connection after_crash
+statement error
+INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (5, 'ok', 'five', 5);
+----
+db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)
+
+
+connection after_crash
+statement ok
+USE ${__DATABASE__};
+
+
+connection after_crash
+query
+SELECT id, mood, tag, extra FROM lxc_checked ORDER BY id;
+----
+id	mood	tag	extra
+1	happy	one	NULL
+2	sad	two	2
+3	sad	three	3
+4	sad	four	4

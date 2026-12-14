@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -69,7 +69,7 @@ class SpaceField : public tests::FieldBase {
 class BoostQueryTestCase : public tests::IndexTestBase {
  protected:
   // Collect all (score, doc_id) results sorted by score descending.
-  std::vector<irs::ScoreDoc> CollectAll(const irs::CompositeReader& reader,
+  std::vector<irs::ScoreDoc> CollectAll(const tests::Reader& reader,
                                         const irs::Filter& filter) {
     constexpr size_t kK = 1024;
     irs::TFIDF scorer{/*normalize=*/false};
@@ -139,18 +139,17 @@ class BoostQueryTestCase : public tests::IndexTestBase {
   //   doc B - "open source"           (required + 1 optional)
   //   doc C - "open source software"  (required + 2 optionals)
   //   doc D - "source software"       (no required term -> must be excluded)
-  irs::CompositeReader CreateIndex() {
+  tests::Reader CreateIndex() {
     auto writer = open_writer(tests::kOmCreate);
 
     auto insert = [&](std::string_view content) {
       SpaceField f{kContentFieldId};
       f.value(content);
-      auto batch = writer->GetBatch();
+      auto& batch = writer;
       {
         auto d = batch.Insert();
         EXPECT_TRUE(tests::InsertField(d, f));
       }
-      batch.Commit();
     };
 
     insert("open");
@@ -158,9 +157,9 @@ class BoostQueryTestCase : public tests::IndexTestBase {
     insert("open source software");
     insert("source software");
 
-    writer->RefreshCommit();
+    dir().Commit(writer);
 
-    auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+    auto reader = dir().Read();
     EXPECT_EQ(1, reader.size());
     return reader;
   }
@@ -289,20 +288,19 @@ TEST_P(BoostQueryTestCase, OptimizerPreservesMixedDistinct) {
   auto insert = [&](std::string_view content) {
     SpaceField f{kContentFieldId};
     f.value(content);
-    auto batch = writer->GetBatch();
+    auto& batch = writer;
     {
       auto d = batch.Insert();
       EXPECT_TRUE(tests::InsertField(d, f));
     }
-    batch.Commit();
   };
   insert("alpha gamma");
   insert("alpha beta gamma delta");
   insert("beta delta");
   insert("alpha beta");
   insert("gamma delta epsilon");
-  writer->RefreshCommit();
-  auto reader = tests::OpenReader(dir(), irs::tests::DefaultReaderOptions());
+  dir().Commit(writer);
+  auto reader = dir().Read();
 
   auto build = [] {
     auto root = std::make_unique<irs::BooleanFilter>();

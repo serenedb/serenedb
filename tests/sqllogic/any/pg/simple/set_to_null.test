@@ -1,0 +1,33 @@
+statement error (syntax error at or near "NULL"|timezone setting cannot be NULL)
+SET TimeZone = NULL
+
+
+query
+SELECT 1 AS alive;
+----
+alive
+1
+
+
+statement error (syntax error at or near "NULL"|datestyle setting cannot be NULL)
+SET DateStyle = NULL
+
+
+statement error (syntax error at or near "NULL"|extra_float_digits setting cannot be NULL)
+SET extra_float_digits = NULL
+
+
+statement error (syntax error at or near "NULL"|application_name setting cannot be NULL)
+SET application_name TO NULL
+
+
+statement error (syntax error at or near "NULL"|search_path setting cannot be NULL)
+SET search_path = NULL
+
+
+query
+SELECT current_setting('DateStyle') IS NOT NULL AS datestyle, current_setting('extra_float_digits') AS digits,
+       current_setting('search_path') <> 'NULL' AS search_path;
+----
+datestyle	digits	search_path
+t	1	t

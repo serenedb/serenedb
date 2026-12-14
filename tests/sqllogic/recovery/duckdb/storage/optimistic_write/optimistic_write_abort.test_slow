@@ -1,0 +1,75 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test abort of append within individual transaction
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+query
+SELECT SUM(a) FROM test
+----
+999999000000
+
+# verify in a loop that the size of the system does not increase in case of rollbacks
+loop i 0 10
+
+statement error
+INSERT INTO test SELECT * FROM range(1000000) UNION ALL SELECT concat('hello', i)::INTEGER FROM range(10)
+
+statement error
+INSERT INTO test SELECT * FROM range(1000000) UNION ALL SELECT concat('hello', i)::INTEGER FROM range(10)
+
+query
+SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
+----
+t
+
+statement ok
+DROP TABLE blocks;
+
+statement ok
+CREATE TEMPORARY TABLE blocks AS SELECT * FROM new_blocks;
+
+statement ok
+DROP TABLE new_blocks
+
+statement ok
+CHECKPOINT;
+
+endloop
+
+statement ok
+INSERT INTO test VALUES (42);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
+----
+t

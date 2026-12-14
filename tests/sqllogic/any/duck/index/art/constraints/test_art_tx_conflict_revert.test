@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+
+# description: Test reverting of a commit that has removed from indexes
+
+foreach mode with_open_transaction without_open_transaction
+
+statement ok
+CREATE TABLE tbl(i INT PRIMARY KEY);
+
+connection con1
+statement ok
+INSERT INTO tbl FROM range(100_000);
+
+statement ok
+CREATE TABLE tbl2(i INT);
+
+statement ok
+INSERT INTO tbl2 VALUES (42);
+
+onlyif mode=with_open_transaction
+connection read_con
+statement ok
+BEGIN
+
+connection con1
+statement ok
+BEGIN
+
+connection con2
+statement ok
+BEGIN
+
+# con2 deletes rows 0M...1M
+connection con2
+statement ok
+DELETE FROM tbl;
+
+# and inserts into tbl2
+connection con2
+statement ok
+DELETE FROM tbl2
+
+# con1 now alters tbl2
+connection con1
+statement ok
+ALTER TABLE tbl2 ADD COLUMN j INTEGER
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement error another transaction has altered this table
+COMMIT
+
+query
+FROM tbl WHERE i=50_000
+----
+50000
+
+connection read_con
+query
+FROM tbl WHERE i=50_000
+----
+50000
+
+onlyif mode=with_open_transaction
+connection read_con
+statement ok
+COMMIT
+
+query
+FROM tbl WHERE i=50_000
+----
+50000
+
+statement error violates primary key constraint
+INSERT INTO tbl VALUES (50_000)
+
+statement ok
+DROP TABLE tbl
+
+statement ok
+DROP TABLE tbl2
+
+endloop

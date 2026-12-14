@@ -34,6 +34,7 @@
 #include <type_traits>
 
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs {
 
@@ -66,14 +67,10 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint32_t* begin,
   }
   return count;
 #else
-  using U32x8 = uint32_t __attribute__((vector_size(32)));
-  using I32x8 = int32_t __attribute__((vector_size(32)));
-  const U32x8 target = U32x8{} + value;
-  I32x8 acc{};
+  const simd::U32x8 target = simd::U32x8{} + value;
+  simd::I32x8 acc{};
   for (size_t j = 0; j != W; j += 8) {
-    U32x8 v;
-    std::memcpy(&v, begin + j, sizeof(v));
-    acc += (I32x8)(v < target);
+    acc += (simd::I32x8)(simd::Load<simd::U32x8>(begin + j) < target);
   }
   int32_t sum = 0;
   for (size_t lane = 0; lane != 8; ++lane) {
@@ -116,9 +113,14 @@ IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
   }
 }
 
+inline IRS_FORCE_INLINE uint32_t NotBelowLanes(const uint32_t* begin,
+                                               uint32_t key) noexcept {
+  return simd::MoveMask(simd::Load<simd::U32x8>(begin) >= key);
+}
+
 template<typename T>
-IRS_FORCE_INLINE const T* ScanNotBelow(const T* begin, const T* end,
-                                       const T& value) noexcept {
+IRS_FORCE_INLINE T* ScanNotBelow(T* begin, T* end,
+                                 const std::remove_const_t<T>& value) noexcept {
   while (begin != end && *begin < value) {
     ++begin;
   }
@@ -126,22 +128,12 @@ IRS_FORCE_INLINE const T* ScanNotBelow(const T* begin, const T* end,
 }
 
 template<typename T>
-IRS_FORCE_INLINE const T* ScanNotBelow(const T* begin,
-                                       const T& value) noexcept {
+IRS_FORCE_INLINE T* ScanNotBelow(T* begin,
+                                 const std::remove_const_t<T>& value) noexcept {
   while (*begin < value) {
     ++begin;
   }
   return begin;
-}
-
-template<size_t N, typename T>
-IRS_FORCE_INLINE const T* LeafLowerBound(const T* block, size_t len,
-                                         const T* from,
-                                         const T& value) noexcept {
-  if (len == N) [[likely]] {
-    return BranchlessLowerBound<N>(block, value);
-  }
-  return ScanNotBelow(from, block + N, value);
 }
 
 template<typename It, typename Pred>
@@ -215,6 +207,27 @@ IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred) {
     step *= 2;
   }
   return PartitionIndex(lo, std::min(lo + step - 1, hi), pred);
+}
+
+template<size_t N, typename T>
+IRS_FORCE_INLINE T* LeafLowerBound(
+  T* first, T* last, const std::remove_const_t<T>& value) noexcept {
+  const auto len = static_cast<size_t>(last - first);
+  if (len == N) [[likely]] {
+    return BranchlessLowerBound<N>(first, value);
+  }
+  return first + PartitionIndex(0, len, [&](size_t i) IRS_FORCE_INLINE {
+           return first[i] < value;
+         });
+}
+
+template<size_t N, typename T>
+IRS_FORCE_INLINE T* LeafLowerBound(
+  T* first, T* last, T* from, const std::remove_const_t<T>& value) noexcept {
+  if (static_cast<size_t>(last - first) == N) [[likely]] {
+    return BranchlessLowerBound<N>(first, value);
+  }
+  return ScanNotBelow(from, last, value);
 }
 
 }  // namespace irs

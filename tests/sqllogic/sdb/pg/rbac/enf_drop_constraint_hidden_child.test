@@ -1,0 +1,78 @@
+statement ok
+DROP ROLE IF EXISTS edch_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS edch_child;
+
+
+statement ok
+CREATE ROLE edch_owner LOGIN PASSWORD 'edch_pw';
+
+
+statement ok
+CREATE ROLE edch_child LOGIN PASSWORD 'edch_pw';
+
+
+statement ok
+CREATE SCHEMA edch;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA edch TO edch_owner, edch_child;
+
+
+connection c_owner user=edch_owner password=edch_pw
+statement ok
+CREATE TABLE edch.lookup (id int PRIMARY KEY, label text);
+
+
+connection c_owner user=edch_owner password=edch_pw
+statement ok
+GRANT REFERENCES ON edch.lookup TO edch_child;
+
+
+connection c_child user=edch_child password=edch_pw
+statement ok
+CREATE TABLE edch.payroll_private (id int, lk int CONSTRAINT payroll_fk REFERENCES edch.lookup (id));
+
+
+connection c_child user=edch_child password=edch_pw
+statement ok
+CREATE TABLE edch.shared_child (id int, lk int CONSTRAINT shared_fk REFERENCES edch.lookup (id));
+
+
+connection c_child user=edch_child password=edch_pw
+statement ok
+GRANT SELECT ON edch.shared_child TO edch_owner;
+
+
+connection c_owner user=edch_owner password=edch_pw
+statement error
+ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
+----
+db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it
+DETAIL: constraint shared_fk on table shared_child depends on index lookup_pkey
+1 other object depends on index lookup_pkey
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER TABLE edch.lookup DROP CONSTRAINT lookup_pkey;
+----
+db error: ERROR: cannot drop constraint lookup_pkey on table lookup because other objects depend on it
+DETAIL: constraint payroll_fk on table payroll_private depends on index lookup_pkey
+constraint shared_fk on table shared_child depends on index lookup_pkey
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP SCHEMA edch CASCADE;
+
+
+statement ok
+DROP ROLE edch_owner;
+
+
+statement ok
+DROP ROLE edch_child;

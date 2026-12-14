@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <span>
@@ -70,9 +72,14 @@ const byte_type* NormColumnReader::Map(const duckdb::InputFile& file,
 }
 
 NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
-                                   const duckdb::InputFile& file)
-  : _file{&file}, _id{id}, _row_count{meta.row_count}, _paged{file.IsPaged()} {
-  const bool blocks = !file.IsMapped();
+                                   const duckdb::InputFile* file)
+  : _file{file},
+    _id{id},
+    _row_count{meta.row_count},
+    _paged{file && file->IsPaged()} {
+  SDB_ASSERT(file || absl::c_all_of(meta.regions,
+                                    [](const auto& m) { return m.bits == 0; }));
+  const bool blocks = file && !file->IsMapped();
   containers::SmallVector<duckdb::FileRange, 16> ranges;
   for (const auto& m : meta.regions) {
     if (m.bits == 0) {
@@ -89,7 +96,9 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
                                       sizeof(uint32_t)});
     }
   }
-  file.Prefetch(std::span{ranges.data(), ranges.size()});
+  if (!ranges.empty()) {
+    file->Prefetch(std::span{ranges.data(), ranges.size()});
+  }
   _regions.reserve(meta.regions.size());
   _stats.reserve(meta.regions.size());
   auto first = doc_limits::min();
@@ -108,7 +117,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     }
     const uint64_t bytes = m.bits / 8;
     const uint64_t size = NormSlotsSize(m);
-    const auto* slots = Map(file, m.file_offset, size);
+    const auto* slots = Map(*file, m.file_offset, size);
     r.base = slots - uint64_t{r.first_doc} * bytes;
     r.window = _windows.size();
     const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
@@ -124,7 +133,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
       continue;
     }
     const auto buckets = NormBuckets(m);
-    const auto* table = Map(file, m.table_offset, NormTableSize(m));
+    const auto* table = Map(*file, m.table_offset, NormTableSize(m));
     r.exceptions = true;
     r.first_code = NormFirstCode(m.bits);
     r.shift = m.shift;
@@ -161,8 +170,8 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
 const NormRegion& NormColumnReader::Locate(doc_id_t doc) const noexcept {
   SDB_ASSERT(doc >= doc_limits::min());
   SDB_ASSERT(doc - doc_limits::min() < _row_count);
-  const auto it = std::upper_bound(
-    _regions.begin(), _regions.end(), doc,
+  const auto it = absl::c_upper_bound(
+    _regions, doc,
     [](doc_id_t d, const NormRegion& r) { return d < r.end_doc; });
   SDB_ASSERT(it != _regions.end());
   return *it;

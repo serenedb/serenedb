@@ -24,11 +24,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <duckdb.hpp>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <span>
 #include <vector>
 
@@ -106,7 +106,7 @@ struct ScanRowGroup {
 
 struct SegmentRowGroups {
   SegmentRowGroups() = default;
-  SegmentRowGroups(const irs::SubReader& segment, uint64_t row_group_size);
+  SegmentRowGroups(const irs::SegmentView& segment, uint64_t row_group_size);
 
   uint32_t Count() const noexcept {
     return starts.empty() ? static_cast<uint32_t>(std::max<uint64_t>(
@@ -131,9 +131,12 @@ struct SegmentRowGroups {
   uint64_t docs = 0;
 };
 
+uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
+                     uint64_t end);
+
 void SelectScannedRowGroups(const ScanBindData& bind,
-                            const irs::IndexReader& reader, bool order_prunes,
-                            bool limit_prunes,
+                            std::span<const irs::SegmentView> reader,
+                            bool order_prunes, bool limit_prunes,
                             absl::FunctionRef<void(ScanRowGroup)> scan);
 
 duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(

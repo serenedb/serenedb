@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/top/family.hpp"
 
 namespace irs::top {
 
-Root::ptr Family::MakeAll(const SubReader& segment, const Context& ctx,
+Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t score) {
   return Constant<lead::AllDocs>(ctx, score, segment);
 }

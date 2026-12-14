@@ -24,8 +24,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>

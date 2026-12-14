@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test PRAGMA force_compression
+
+foreach compression rle dictionary bitpacking fsst
+
+statement ok
+PRAGMA disabled_compression_methods='${compression}'
+
+endloop
+
+statement error cannot be disabled
+PRAGMA disabled_compression_methods='uncompressed,rle'
+
+statement ok
+PRAGMA disabled_compression_methods='dictionary,rle'
+
+statement error unrecognized value
+PRAGMA disabled_compression_methods='xzx'
+
+statement error unrecognized value
+SET disabled_compression_methods='ENUM_SIZE'
+
+statement error unrecognized value
+SET disabled_compression_methods='COMPRESSION_COUNT'

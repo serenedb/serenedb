@@ -26,6 +26,7 @@
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
+#include <optional>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/index_tests.hpp"
@@ -54,61 +55,56 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
   FieldT field;
 
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   {
-    irs::SegmentMeta segment;
-    segment.name = "tmp";
-
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      ASSERT_TRUE(tests::InsertField(*writer, writer->LastDocId(), field));
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_TRUE(tests::InsertField(*writer, batch.DocId(), field));
+      ASSERT_TRUE(writer->Valid());
     }
 
-    ASSERT_LT(0, writer->memory_active());
+    ASSERT_LT(0, writer->MemoryActive());
 
-    writer->reset();
+    writer->Clear();
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
   }
   // write as batch
   {
-    irs::SegmentMeta segment;
-    segment.name = "tmp";
-
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       ASSERT_TRUE(
         tests::InsertField(*writer, i + irs::doc_limits::min(), field));
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0, writer->memory_active());
+    batch.reset();
+    ASSERT_LT(0, writer->MemoryActive());
 
-    writer->reset();
+    writer->Clear();
 
-    ASSERT_EQ(0, writer->memory_active());
+    ASSERT_EQ(0, writer->MemoryActive());
   }
 }
 
@@ -141,7 +137,7 @@ struct StoredField {
 }  // namespace
 
 TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   StoredField field{.name_ = "test_field", .value_ = "hello"};
 
@@ -150,24 +146,21 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
-    ASSERT_EQ(0u, writer->memory_active());
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0,
-                               writer->LastDocId(), field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
+                               field);
+      ASSERT_TRUE(writer->Valid());
     }
     ASSERT_LT(0u, writer->StagedColumnBytes());
-    ASSERT_EQ(100u, writer->buffered_docs());
-    writer->reset();
+    ASSERT_EQ(100u, writer->Docs());
+    writer->Clear();
     ASSERT_EQ(0u, writer->StagedColumnBytes());
   }
 
@@ -176,23 +169,23 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    ASSERT_EQ(0u, writer->memory_active());
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100u, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i + irs::doc_limits::min();
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0, doc, field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      ASSERT_TRUE(writer->Valid());
     }
+    batch.reset();
     ASSERT_LT(0u, writer->StagedColumnBytes());
-    writer->reset();
+    writer->Clear();
     ASSERT_EQ(0u, writer->StagedColumnBytes());
   }
 }
@@ -201,7 +194,7 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
   // Index + store: indexed field uses insert(field), stored bytes go to
   // the cs blob column. Same setup as memory_store_field_unsorted but
   // with a real tokenizer-bearing field driven through insert().
-  const irs::SegmentWriterOptions options;
+  const irs::SegmentWriterOptions options{};
 
   struct IndexedField {
     irs::IndexFeatures GetIndexFeatures() const {
@@ -225,24 +218,21 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
     for (size_t i = 0; i < 100; ++i) {
-      writer->begin();
-      ASSERT_TRUE(writer->valid());
-      ASSERT_TRUE(::tests::InsertField(*writer, writer->LastDocId(), field));
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0,
-                               writer->LastDocId(), field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::SegmentWriter::Batch batch{*writer};
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_TRUE(::tests::InsertField(*writer, batch.DocId(), field));
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, batch.DocId(),
+                               field);
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0u, writer->memory_active());
-    ASSERT_EQ(100u, writer->buffered_docs());
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    ASSERT_LT(0u, writer->MemoryActive());
+    ASSERT_EQ(100u, writer->Docs());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 
   // --- (2) Batched: one begin(ctx, 100), per-doc insert+store+commit -----
@@ -250,24 +240,24 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     auto writer =
-      irs::SegmentWriter::make(dir.Db(), dir.Fs(), dir.Root(), options);
-    irs::SegmentMeta segment;
-    segment.name = "foo";
-    writer->reset(segment);
+      std::make_unique<irs::SegmentWriter>(dir.Directory(), options);
+    writer->Start(1);
 
-    ASSERT_EQ(irs::doc_limits::min(), writer->begin(100));
-    ASSERT_TRUE(writer->valid());
-    ASSERT_EQ(100u, writer->buffered_docs());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    batch.emplace(*writer, 100);
+    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_TRUE(writer->Valid());
+    ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
       const auto doc = i + irs::doc_limits::min();
       ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
-      irs::tests::StoreFieldAt(*writer->GetColWriter(), /*id=*/0, doc, field);
-      ASSERT_TRUE(writer->valid());
-      writer->commit();
+      irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
+      ASSERT_TRUE(writer->Valid());
     }
-    ASSERT_LT(0u, writer->memory_active());
-    writer->reset();
-    ASSERT_EQ(0u, writer->memory_active());
+    batch.reset();
+    ASSERT_LT(0u, writer->MemoryActive());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
   }
 }
 

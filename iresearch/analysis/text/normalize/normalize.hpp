@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/text/sz/stringzilla.hpp"
@@ -171,7 +172,7 @@ inline size_t ContextStart(const char* data, size_t i) noexcept {
     return 0;
   }
   --i;
-  while (i > 0 && (static_cast<uint8_t>(data[i]) & 0xC0) == 0x80) {
+  while (i > 0 && duckdb::Utf8Proc::IsContinuation(data[i])) {
     --i;
   }
   return i;
@@ -244,7 +245,8 @@ inline size_t SafeStarterAfter(const char* data, size_t n,
     }
   }
   for (; pos < n; ++pos) {
-    if ((bytes[pos] & 0xC0) != 0x80 && !SuspiciousLead<Form>(data, n, pos)) {
+    if (!duckdb::Utf8Proc::IsContinuation(bytes[pos]) &&
+        !SuspiciousLead<Form>(data, n, pos)) {
       return pos;
     }
   }

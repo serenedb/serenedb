@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -51,20 +52,16 @@ Kernel KernelFor(const Options& options) noexcept {
 
 }  // namespace
 
-NGramTokenizer::NGramTokenizer(Options&& options)
-  : _options(std::move(options)) {
+NGramTokenizer::NGramTokenizer(Options options)
+  : TypedTokenizer{ResolveTraits(options)}, _options(std::move(options)) {
   _options.min_gram = std::max<size_t>(_options.min_gram, 1);
   _options.max_gram = std::max(_options.max_gram, _options.min_gram);
   _kernel = KernelFor(_options);
 }
 
-Tokenizer::ptr NGramTokenizer::Make(Options opts) {
-  return std::make_unique<NGramTokenizer>(std::move(opts));
-}
-
 std::tuple<bool, NGramTokenizer::Kernel, bool> NGramTokenizer::PrepareBatch(
   BlockTraits traits) const {
-  return {PlainFill(), _kernel,
+  return {PlainFill(_options), _kernel,
           _options.stream_bytes_type == InputType::Binary || traits.ascii};
 }
 

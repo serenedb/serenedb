@@ -7,13 +7,11 @@ INSERT INTO cisp_t VALUES (1, 'alpha'), (2, 'beta'), (3, 'gamma');
 
 
 query
-EXPLAIN CREATE INDEX cisp_idx ON cisp_t USING inverted (body);
+EXPLAIN (FORMAT compact) CREATE INDEX cisp_idx ON cisp_t USING inverted (body);
 ----
 QUERY PLAN
-╭─ EXTENSION ────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 statement ok

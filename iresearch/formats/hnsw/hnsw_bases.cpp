@@ -27,14 +27,9 @@
 #include <cmath>
 #include <utility>
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#elif defined(__aarch64__)
-#include <arm_neon.h>
-#endif
-
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs {
 namespace {
@@ -62,40 +57,24 @@ float NarrowQuery(std::span<const float> query, std::vector<int16_t>& out) {
 
 float ByteDot(const int8_t* row, const int16_t* q, uint32_t d) noexcept {
   SDB_ASSERT(d <= kHnswPanoramaMaxDim);
+  const auto lanes = [&](uint32_t at) IRS_FORCE_INLINE {
+    return __builtin_convertvector(simd::Load<simd::I8x16>(row + at),
+                                   simd::I16x16);
+  };
+  simd::I32x8 acc0{};
+  simd::I32x8 acc1{};
   uint32_t i = 0;
-  float sum = 0.f;
-#ifdef __AVX2__
-  __m256i acc0 = _mm256_setzero_si256();
-  __m256i acc1 = _mm256_setzero_si256();
   for (; i + 32 <= d; i += 32) {
-    const __m256i r0 = _mm256_cvtepi8_epi16(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + i)));
-    const __m256i r1 = _mm256_cvtepi8_epi16(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + i + 16)));
-    acc0 = _mm256_add_epi32(
-      acc0, _mm256_madd_epi16(
-              r0, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + i))));
-    acc1 = _mm256_add_epi32(
-      acc1,
-      _mm256_madd_epi16(
-        r1, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + i + 16))));
+    acc0 = simd::DotI16<16>(acc0, lanes(i), simd::Load<simd::I16x16>(q + i));
+    acc1 = simd::DotI16<16>(acc1, lanes(i + 16),
+                            simd::Load<simd::I16x16>(q + i + 16));
   }
-  const __m256 v = _mm256_cvtepi32_ps(_mm256_add_epi32(acc0, acc1));
-  __m128 h = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
-  h = _mm_add_ps(h, _mm_movehl_ps(h, h));
-  h = _mm_add_ss(h, _mm_movehdup_ps(h));
-  sum = _mm_cvtss_f32(h);
-#elif defined(__aarch64__)
-  int32x4_t acc0 = vdupq_n_s32(0);
-  int32x4_t acc1 = vdupq_n_s32(0);
-  for (; i + 8 <= d; i += 8) {
-    const int16x8_t r = vmovl_s8(vld1_s8(row + i));
-    const int16x8_t v = vld1q_s16(q + i);
-    acc0 = vmlal_s16(acc0, vget_low_s16(r), vget_low_s16(v));
-    acc1 = vmlal_high_s16(acc1, r, v);
+  if (i + 16 <= d) {
+    acc0 = simd::DotI16<16>(acc0, lanes(i), simd::Load<simd::I16x16>(q + i));
+    i += 16;
   }
-  sum = vaddvq_f32(vaddq_f32(vcvtq_f32_s32(acc0), vcvtq_f32_s32(acc1)));
-#endif
+  const float sum =
+    simd::ReduceAdd(__builtin_convertvector(acc0 + acc1, simd::F32x8));
   int32_t tail = 0;
   for (; i < d; ++i) {
     tail += int32_t{row[i]} * q[i];

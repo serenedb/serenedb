@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -30,7 +30,7 @@
 namespace irs::column_internal {
 
 inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment) {
-  return segment.codec == codecs::CodecType::Uncompressed &&
+  return segment.codec == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
          segment.type.InternalType() == duckdb::PhysicalType::VARCHAR;
 }
 

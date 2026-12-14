@@ -28,7 +28,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
@@ -36,6 +35,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
@@ -47,10 +47,9 @@ class Vector;
 
 namespace irs {
 
-class ColReader;
 class ColumnReader;
 class ReadContext;
-class IdxWriter;
+class IndexWriter;
 class IvfTermIterator;
 
 struct BuiltIvf {
@@ -126,25 +125,18 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   mutable std::unique_ptr<IvfTermIterator> _it;
 };
 
-class IvfWriter final : public AnnWriter {
+class IvfWriter final {
  public:
   explicit IvfWriter(AnnInfo info);
 
-  ~IvfWriter() final;
+  ~IvfWriter();
 
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
+  void Compute(const ColumnReader& col, ReadContext& ctx);
 
-  bool Empty() const noexcept final { return !_built; }
-
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
-
-  void Flush() final;
-
-  VectorMetric Metric() const noexcept { return _info.metric; }
+  void Flush(IndexWriter& index);
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const ColReader& col_reader) final;
+                                       const SegmentReader& col_reader);
 
  private:
   struct Result {

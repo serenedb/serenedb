@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test integration with iceberg catalog read
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# one for the token, one for config endpoint, one for use call
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+2
+
+# three previous
+# one to lookup schema main, and one to lookup schema 'default' again.
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+2
+
+statement ok
+use ${__DATABASE__};
+
+# namespace 'memory' is looked up in the iceberg catalog
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+2
+
+query
+select count(*) from sdb_logs_parsed('HTTP');
+----
+2

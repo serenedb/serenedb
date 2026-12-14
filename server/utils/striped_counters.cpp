@@ -20,7 +20,7 @@
 
 #include "server/utils/striped_counters.h"
 
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 
 #include "server/utils/number_of_cores.h"

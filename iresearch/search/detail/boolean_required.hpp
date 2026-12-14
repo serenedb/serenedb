@@ -39,8 +39,8 @@ Result<Family> ResolveBoostArity(size_t size, F&& f) {
 }
 
 template<typename Family, typename Ctx>
-auto ScoringFor(const SubReader& segment, const Ctx& ctx, ScoreMergeType merge,
-                Terms uniformity) {
+auto ScoringFor(const SegmentView& segment, const Ctx& ctx,
+                ScoreMergeType merge, Terms uniformity) {
   if constexpr (kScoredPlan<Family, Ctx>) {
     return ScoringOf<Family>(segment, ctx, merge, uniformity);
   } else {
@@ -63,7 +63,7 @@ Result<Family> MakeConjunction(
   std::span<const QueryBuilder::ptr> must_filters,
   std::span<const PostingClause> should,
   std::span<const QueryBuilder::ptr> should_filters, Terms uniformity,
-  uint32_t min_match, const SubReader& segment, const Ctx& ctx,
+  uint32_t min_match, const SegmentView& segment, const Ctx& ctx,
   ScoreMergeType merge, score_t absorbed) {
   const bool no_must = must.empty() && must_filters.empty();
   const bool optional = (!should.empty() || !should_filters.empty()) &&
@@ -198,7 +198,7 @@ Result<Family> RequiredMaker<Family, Ctx, P>::Make(
   std::span<const QueryBuilder::ptr> must_filters,
   std::span<const PostingClause> should,
   std::span<const QueryBuilder::ptr> should_filters, Terms uniformity,
-  uint32_t min_match, const SubReader& segment, const Ctx& ctx,
+  uint32_t min_match, const SegmentView& segment, const Ctx& ctx,
   ScoreMergeType merge, score_t absorbed) {
   const bool optional = (!should.empty() || !should_filters.empty()) &&
                         (kScoredPlan<Family, Ctx> || min_match != 0);

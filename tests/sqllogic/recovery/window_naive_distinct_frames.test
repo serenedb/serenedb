@@ -1,0 +1,15 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET debug_window_mode = 'separate';
+
+
+query
+SELECT count(*) AS n, sum(w) AS total
+FROM (
+  SELECT COUNT(DISTINCT v) OVER (ORDER BY i ROWS BETWEEN 25 PRECEDING AND 25 FOLLOWING) AS w
+  FROM (SELECT i, i % 29 AS v FROM range(10000) tbl(i)) c
+) s;
+----
+n	total
+10000	289988

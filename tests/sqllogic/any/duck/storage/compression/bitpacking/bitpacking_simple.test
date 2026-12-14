@@ -1,0 +1,55 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+
+# description: Test storage bitpacking, but simple
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
+foreach bitpacking_mode delta_for for constant_delta constant
+
+# simple compression with few values
+statement ok
+CREATE TABLE test (id VARCHAR, a BIGINT);
+
+# insert multiple ranges so that each method can be used on at least one the the ranges
+
+statement ok
+INSERT INTO test SELECT i::VARCHAR, -i FROM range(0,10000) tbl(i);
+
+statement ok
+INSERT INTO test SELECT i::VARCHAR, 13371337 FROM range(0,10000) tbl(i);
+
+statement ok
+checkpoint
+
+query rowsort
+select a from test limit 5;
+----
+-1
+-2
+-3
+-4
+0
+
+query rowsort
+select a from test limit 5 offset 12000;
+----
+13371337
+13371337
+13371337
+13371337
+13371337
+
+query
+select avg(a) from test;
+----
+6683168.75
+
+statement ok
+DROP TABLE test;
+
+endloop

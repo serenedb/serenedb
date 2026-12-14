@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a truncate-partitioned VARCHAR table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_truncate_varchar;
+
+# truncate(3, category): 'aardvark' -> 'aar', 'bear' -> 'bea', 'ant' -> 'ant'
+# 3 distinct partition values from 4 input strings
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_truncate_varchar (id int, category varchar)
+PARTITIONED BY (truncate(3, category));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_truncate_varchar values
+(1, 'aardvark'),
+(2, 'aardwolf'),
+(3, 'bear'),
+(4, 'beaver'),
+(5, 'ant'),
+(6, 'ape');
+
+statement ok
+create table local_truncate_varchar as
+select * from (values
+    (1, 'aardvark'),
+    (2, 'aardwolf'),
+    (3, 'bear'),
+    (4, 'beaver'),
+    (5, 'ant'),
+    (6, 'ape')
+) t(id, category);
+
+query nosort expected_result
+select * from local_truncate_varchar order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_truncate_varchar order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_truncate_varchar;
+----
+6
+
+# Strings shorter than the width are stored as-is and land in the same
+# partition as other strings with the same prefix (e.g. 'ant' and 'ape'
+# both truncate to 'ant'/'ape' respectively — no shared prefix here,
+# but 'aardvark' and 'aardwolf' both truncate to 'aar')
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_truncate_varchar
+where category in ('aardvark', 'aardwolf');
+----
+2

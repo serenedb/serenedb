@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -38,7 +38,7 @@ template<typename Leaf>
 class RecipeScored {
  public:
   template<typename... Args>
-  RecipeScored(const SubReader& segment, const TermReader& field,
+  RecipeScored(const SegmentView& segment, const TermReader& field,
                const detail::ScoreArgs& args, Args&&... leaf)
     : _leaf{std::forward<Args>(leaf)...},
       _segment{&segment},
@@ -48,7 +48,7 @@ class RecipeScored {
   }
 
   template<typename... Args>
-  RecipeScored(const SubReader& segment, const detail::ScoreArgs& args,
+  RecipeScored(const SegmentView& segment, const detail::ScoreArgs& args,
                Args&&... leaf)
     : _leaf{std::forward<Args>(leaf)...}, _segment{&segment}, _args{args} {
     SDB_ASSERT(_args.scorer != nullptr);
@@ -82,7 +82,7 @@ class RecipeScored {
 
  private:
   Leaf _leaf;
-  const SubReader* _segment;
+  const SegmentView* _segment;
   const TermReader* _field = nullptr;
   detail::ScoreArgs _args;
   doc_id_t _doc = doc_limits::invalid();

@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test THREADS setting
+
+foreach thread_type threads worker_threads
+
+statement ok
+SET ${thread_type} TO '3'
+
+statement error
+SET ${thread_type} TO '-1'
+----
+<REGEX>:.*Must have at least 1 thread.*
+
+
+statement error
+SET ${thread_type} TO 'blabla'
+----
+<REGEX>:.*Failed to cast value.*
+
+
+statement error
+SET GLOBAL ${thread_type} TO '1025'
+----
+<REGEX>:.*Number of threads can't be larger than 1024.*
+
+
+endloop
+
+statement error threads must be a positive integer
+SET threads = NULL;
+
+statement error parameter "external_threads" cannot be changed
+SET external_threads = NULL;
+
+statement error async_threads setting cannot be NULL
+SET async_threads = NULL;
+
+statement error ordered_aggregate_threshold must be a positive integer
+SET ordered_aggregate_threshold = NULL;
+
+statement error perfect_ht_threshold must be an integer
+SET perfect_ht_threshold = NULL;

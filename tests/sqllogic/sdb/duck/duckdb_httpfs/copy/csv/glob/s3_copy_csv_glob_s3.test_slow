@@ -1,0 +1,79 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test globbing CSVs on s3
+
+# Require that these environment variables are also set
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# copy files to S3 before beginning tests
+statement ok
+COPY (select * from '${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv') to 's3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/a1/a1.csv';
+
+statement ok
+COPY (select * from '${TEST_RESOURCES}/duckdb/data/csv/glob/a2/a2.csv') to 's3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/a2/a2.csv';
+
+statement ok
+COPY (select * from '${TEST_RESOURCES}/duckdb/data/csv/glob/a3/b1.csv') to 's3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/a3/b1.csv';
+
+statement ok
+COPY (select null) to 's3://test-bucket/${__DATABASE__}/glob/copy/empty/empty.csv';
+
+statement ok
+COPY (select * from '${TEST_RESOURCES}/duckdb/data/csv/glob/i1/integer.csv') to 's3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/empty/integer.csv';
+
+statement ok
+CREATE TABLE dates(d DATE);
+
+statement ok
+COPY dates FROM 's3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/a[123]/*.csv' (AUTO_DETECT 1);
+
+# simple globbing for both url styles
+foreach urlstyle path vhost
+
+statement ok
+SET s3_url_style='${urlstyle}'
+
+query
+SELECT * FROM dates ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+2019-08-05
+2019-08-15
+2019-08-25
+
+# nothing matches the glob
+statement error No files found that match the pattern
+INSERT INTO dates FROM read_csv('s3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/*/a*a.csv', auto_detect=1)
+
+endloop

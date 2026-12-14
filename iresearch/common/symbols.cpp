@@ -1,0 +1,214 @@
+// this file is used to instantiate symbols for LLDB so e.g.
+// vector and unique_ptr can be accessed from the debugger
+
+#ifdef DEBUG
+
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/list.hpp"
+#include "iresearch/common/types/column/column_data_allocator.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/common/vector.hpp"
+#include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/execution/column_binding_resolver.hpp"
+#include "iresearch/execution/join_hashtable.hpp"
+#include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/main/query_profiler.hpp"
+#include "iresearch/main/query_result.hpp"
+#include "iresearch/optimizer/join_order/join_order_optimizer.hpp"
+#include "iresearch/optimizer/rule.hpp"
+#include "iresearch/parallel/meta_pipeline.hpp"
+#include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/parser/constraint.hpp"
+#include "iresearch/parser/constraints/list.hpp"
+#include "iresearch/parser/expression/list.hpp"
+#include "iresearch/parser/query_node.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/query_node/set_operation_node.hpp"
+#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/parser/statement/list.hpp"
+#include "iresearch/parser/tableref/list.hpp"
+#include "iresearch/planner/expression/list.hpp"
+#include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/list.hpp"
+#include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/planner/query_node/bound_set_operation_node.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/transaction/transaction.hpp"
+
+namespace duckdb {
+
+template class unique_ptr<SQLStatement>;
+template class unique_ptr<AlterStatement>;
+template class unique_ptr<CopyStatement>;
+template class unique_ptr<CreateStatement>;
+template class unique_ptr<DeleteStatement>;
+template class unique_ptr<DropStatement>;
+template class unique_ptr<InsertStatement>;
+template class unique_ptr<SelectStatement>;
+template class unique_ptr<TransactionStatement>;
+template class unique_ptr<UpdateStatement>;
+template class unique_ptr<PrepareStatement>;
+template class unique_ptr<ExecuteStatement>;
+template class unique_ptr<VacuumStatement>;
+template class unique_ptr<QueryNode>;
+template class unique_ptr<SelectNode>;
+template class unique_ptr<SetOperationNode>;
+template class unique_ptr<UpdateQueryNode>;
+template class unique_ptr<DeleteQueryNode>;
+template class unique_ptr<InsertQueryNode>;
+template class unique_ptr<MergeQueryNode>;
+template class unique_ptr<ParsedExpression>;
+template class unique_ptr<CaseExpression>;
+template class unique_ptr<CastExpression>;
+template class unique_ptr<ColumnRefExpression>;
+template class unique_ptr<ComparisonExpression>;
+template class unique_ptr<ConjunctionExpression>;
+template class unique_ptr<ConstantExpression>;
+template class unique_ptr<DefaultExpression>;
+template class unique_ptr<FunctionExpression>;
+template class unique_ptr<OperatorExpression>;
+template class unique_ptr<ParameterExpression>;
+template class unique_ptr<StarExpression>;
+template class unique_ptr<SubqueryExpression>;
+template class unique_ptr<WindowExpression>;
+template class unique_ptr<Constraint>;
+template class unique_ptr<NotNullConstraint>;
+template class unique_ptr<CheckConstraint>;
+template class unique_ptr<UniqueConstraint>;
+template class unique_ptr<ForeignKeyConstraint>;
+// template class unique_ptr<TableRef>;
+template class unique_ptr<BaseTableRef>;
+template class unique_ptr<JoinRef>;
+template class unique_ptr<SubqueryRef>;
+template class unique_ptr<TableFunctionRef>;
+template class unique_ptr<Pipeline>;
+template class unique_ptr<ColumnDataCollection>;
+template class unique_ptr<PartitionedColumnData>;
+template class unique_ptr<VacuumInfo>;
+
+template class unique_ptr<Expression>;
+template class unique_ptr<BoundQueryNode>;
+template class unique_ptr<BoundSelectNode>;
+template class unique_ptr<BoundSetOperationNode>;
+template class unique_ptr<BoundAggregateExpression>;
+template class unique_ptr<BoundCaseExpression>;
+template class unique_ptr<BoundColumnRefExpression>;
+template class unique_ptr<BoundConjunctionExpression>;
+template class unique_ptr<BoundConstantExpression>;
+template class unique_ptr<BoundDefaultExpression>;
+template class unique_ptr<BoundFunctionExpression>;
+template class unique_ptr<BoundOperatorExpression>;
+template class unique_ptr<BoundParameterExpression>;
+template class unique_ptr<BoundReferenceExpression>;
+template class unique_ptr<BoundSubqueryExpression>;
+template class unique_ptr<BoundWindowExpression>;
+
+template class unique_ptr<CatalogEntry>;
+template class unique_ptr<BindContext>;
+template class unique_ptr<char[]>;
+template class unique_ptr<QueryResult>;
+template class unique_ptr<LogicalOperator>;
+template class unique_ptr<PhysicalOperator>;
+template class unique_ptr<OperatorState>;
+template class unique_ptr<sel_t[]>;
+template class unique_ptr<StringHeap>;
+template class unique_ptr<GroupedAggregateHashTable>;
+template class unique_ptr<TableRef>;
+template class unique_ptr<Transaction>;
+template class unique_ptr<uint64_t[]>;
+template class unique_ptr<data_t[]>;
+template class unique_ptr<Vector[]>;
+template class unique_ptr<DataChunk>;
+template class unique_ptr<JoinHashTable>;
+template class unique_ptr<JoinHashTable::ScanStructure>;
+template class unique_ptr<JoinHashTable::ProbeSpill>;
+template class unique_ptr<data_ptr_t[]>;
+template class unique_ptr<Rule>;
+template class unique_ptr<LogicalFilter>;
+template class unique_ptr<LogicalJoin>;
+template class unique_ptr<LogicalComparisonJoin>;
+template class unique_ptr<FilterInfo>;
+template class unique_ptr<SingleJoinRelation>;
+template class unique_ptr<Binder>;
+template class unique_ptr<PrivateAllocatorData>;
+template class unique_ptr<BaseStatistics>;
+
+template class shared_ptr<Event>;
+template class shared_ptr<Pipeline>;
+template class shared_ptr<MetaPipeline>;
+template class shared_ptr<ColumnDataAllocator>;
+template class shared_ptr<PreparedStatementData>;
+template class weak_ptr<Pipeline>;
+
+} // namespace duckdb
+
+#define INSTANTIATE_VECTOR(VECTOR_DEFINITION)                                                                          \
+	template duckdb::VECTOR_DEFINITION::size_type duckdb::VECTOR_DEFINITION::size() const;                             \
+	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::operator[](                         \
+	    duckdb::VECTOR_DEFINITION::size_type n) const;                                                                 \
+	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::operator[](                               \
+	    duckdb::VECTOR_DEFINITION::size_type n);                                                                       \
+	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::back() const;                       \
+	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::back();                                   \
+	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::front() const;                      \
+	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::front();
+
+INSTANTIATE_VECTOR(vector<duckdb::ColumnDefinition>)
+INSTANTIATE_VECTOR(vector<duckdb::JoinCondition>)
+INSTANTIATE_VECTOR(vector<duckdb::OrderByNode>)
+INSTANTIATE_VECTOR(vector<duckdb::Expression *>)
+INSTANTIATE_VECTOR(vector<duckdb::BoundParameterExpression *>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::Expression>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::DataChunk>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::SQLStatement>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::PhysicalOperator>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::LogicalOperator>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::Transaction>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::Rule>>)
+INSTANTIATE_VECTOR(vector<duckdb::shared_ptr<duckdb::Event>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::Pipeline>>)
+INSTANTIATE_VECTOR(vector<duckdb::shared_ptr<duckdb::Pipeline>>)
+INSTANTIATE_VECTOR(vector<duckdb::weak_ptr<duckdb::Pipeline>>)
+INSTANTIATE_VECTOR(vector<duckdb::shared_ptr<duckdb::MetaPipeline>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::JoinHashTable>>)
+INSTANTIATE_VECTOR(vector<duckdb::unique_ptr<duckdb::ColumnDataCollection>>)
+INSTANTIATE_VECTOR(vector<duckdb::shared_ptr<duckdb::ColumnDataAllocator>>)
+
+template class duckdb::vector<duckdb::ExpressionType>;
+template class duckdb::vector<uint64_t>;
+template class duckdb::vector<duckdb::string>;
+template class duckdb::vector<duckdb::PhysicalType>;
+template class duckdb::vector<duckdb::Value>;
+template class duckdb::vector<int>;
+template class duckdb::vector<duckdb::vector<duckdb::Expression *>>;
+template class duckdb::vector<duckdb::LogicalType>;
+
+#if !defined(__clang__)
+template struct std::atomic<uint64_t>;
+#endif
+
+template class std::bitset<STANDARD_VECTOR_SIZE>;
+// template class duckdb::unordered_map<duckdb::PhysicalOperator *, duckdb::ProfilingNode *>;
+template class std::stack<duckdb::PhysicalOperator *>;
+
+/* -pedantic does not like this
+#define INSTANTIATE_UNORDERED_MAP(MAP_DEFINITION)                                                                      \
+    template MAP_DEFINITION::mapped_type &MAP_DEFINITION::operator[](MAP_DEFINITION::key_type &&k);                    \
+    template MAP_DEFINITION::mapped_type &MAP_DEFINITION::operator[](const MAP_DEFINITION::key_type &k);
+
+using catalog_map = duckdb::unordered_map<duckdb::string, duckdb::unique_ptr<duckdb::CatalogEntry>>;
+INSTANTIATE_UNORDERED_MAP(catalog_map)
+*/
+
+// template class duckdb::unordered_map<duckdb::string, uint64_t>;
+// template class duckdb::unordered_map<duckdb::string, duckdb::vector<duckdb::string>>;
+// template class duckdb::unordered_map<duckdb::string, std::pair<uint64_t, duckdb::Expression *>>;
+// template class duckdb::unordered_map<duckdb::string, duckdb::TableBinding>;
+// template class duckdb::unordered_map<duckdb::string, duckdb::SelectStatement *>;
+// template class duckdb::unordered_map<uint64_t, uint64_t>;
+
+#endif

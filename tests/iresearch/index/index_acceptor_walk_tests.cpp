@@ -54,9 +54,9 @@ using PrefixConjunction =
 
 class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
  protected:
-  static const irs::TermReader* StringsOf(const irs::SubReader& segment,
+  static const irs::TermReader* StringsOf(const irs::SegmentView& segment,
                                           irs::field_id id) {
-    return segment.field(id, irs::StringLayout::kStrings);
+    return segment.Field(id, irs::StringLayout::kStrings);
   }
 
   template<typename Acceptor>
@@ -121,10 +121,10 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor>
-  void AssertWalk(const irs::IndexReader& reader, const Acceptor& acceptor,
-                  bool expect_payload) {
+  void AssertWalk(std::span<const irs::SegmentView> reader,
+                  const Acceptor& acceptor, bool expect_payload) {
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -140,13 +140,13 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor>
-  void AssertSourceMatchesWalk(const irs::IndexReader& reader,
+  void AssertSourceMatchesWalk(std::span<const irs::SegmentView> reader,
                                const Acceptor& acceptor,
                                const irs::TermAcceptorSource& source) {
     const auto predicate = source.Predicate();
     ASSERT_NE(nullptr, predicate);
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -242,13 +242,13 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
     return at(lhs.size(), rhs.size());
   }
 
-  void AssertEditDistanceOracle(const irs::IndexReader& reader,
+  void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
                                 std::string_view target) {
     AssertEditDistanceOracle(reader, description, false, {}, target);
   }
 
-  void AssertEditDistanceOracle(const irs::IndexReader& reader,
+  void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
                                 bool transpositions, std::string_view prefix,
                                 std::string_view target) {
@@ -271,7 +271,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor>
-  void AssertEditDistanceWalk(const irs::IndexReader& reader,
+  void AssertEditDistanceWalk(std::span<const irs::SegmentView> reader,
                               const Acceptor& acceptor,
                               const irs::ParametricDescription& description,
                               bool transpositions, std::string_view prefix,
@@ -283,7 +283,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                     std::back_inserter(target_chars));
 
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -377,7 +377,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
     return best;
   }
 
-  void AssertPrefixDistanceOracle(const irs::IndexReader& reader,
+  void AssertPrefixDistanceOracle(std::span<const irs::SegmentView> reader,
                                   const irs::ParametricDescription& description,
                                   bool transpositions, std::string_view prefix,
                                   std::string_view target, bool check_source) {
@@ -397,7 +397,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                     std::back_inserter(target_chars));
 
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -441,7 +441,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<bool kBytes, typename Oracle>
-  void AssertFuzzyOracle(const irs::IndexReader& reader,
+  void AssertFuzzyOracle(std::span<const irs::SegmentView> reader,
                          const irs::ParametricDescription& description,
                          std::string_view target, bool starts_with,
                          Oracle&& oracle) {
@@ -451,7 +451,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>(target));
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -543,10 +543,11 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   template<typename Acceptor, typename Covers, typename Oracle>
-  void AssertOracle(const irs::IndexReader& reader, const Acceptor& acceptor,
-                    Covers&& covers, Oracle&& oracle) {
+  void AssertOracle(std::span<const irs::SegmentView> reader,
+                    const Acceptor& acceptor, Covers&& covers,
+                    Oracle&& oracle) {
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -628,7 +629,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
 
   size_t checked = 0;
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -738,7 +739,7 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
       ASSERT_TRUE(bounded.ok());
       AssertWalk(reader, bounded, false);
       for (auto& segment : reader) {
-        for (auto field_id : segment.field_ids()) {
+        for (auto field_id : segment.FieldIds()) {
           const auto* field = StringsOf(segment, field_id);
           if (!field) {
             continue;
@@ -774,10 +775,10 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
     pattern(".*r.*", 1),
     pattern("b.*", irs::RegexpAcceptor::kDefaultMaxDfaMem),
   };
+  const auto description = irs::MakeParametricDescription(2, true);
   const auto fuzzy =
     std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      irs::MakeParametricDescription(2, true),
-      irs::kEmptyStringView<irs::byte_type>,
+      description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("burden"sv));
   const WholeConjunction conjunction{patterns, fuzzy};
   ASSERT_TRUE(irs::FuzzyConjunction::Unknown(conjunction.Start()));
@@ -880,7 +881,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
   constexpr std::string_view kResidual = "%n";
 
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -942,7 +943,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
             irs::bytes_view{bounds.upper});
 
   for (auto& segment : reader) {
-    for (auto field_id : segment.field_ids()) {
+    for (auto field_id : segment.FieldIds()) {
       const auto* field = StringsOf(segment, field_id);
       if (!field) {
         continue;
@@ -1118,7 +1119,7 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
     ASSERT_NE(nullptr, source);
     size_t total = 0;
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;
@@ -1181,7 +1182,7 @@ TEST_P(AcceptorWalkIndexTestCase,
     ASSERT_NE(nullptr, source);
     size_t total = 0;
     for (auto& segment : reader) {
-      for (auto field_id : segment.field_ids()) {
+      for (auto field_id : segment.FieldIds()) {
         const auto* field = StringsOf(segment, field_id);
         if (!field) {
           continue;

@@ -23,7 +23,7 @@
 #include "range_filter.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -72,15 +72,15 @@ class ByRangeIterator : public SeekFirstTermIterator<ByRangeIterator> {
 
 }  // namespace
 
-QueryBuilder::ptr ByRange::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
                         options());
 }
 
-QueryBuilder::ptr ByRange::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const options_type& options) {
@@ -104,7 +104,7 @@ PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
   return MakeMultiTermCollector(scorer, stats, threads);
 }
 
-void ByRange::visit(const SubReader& segment, const TermReader& reader,
+void ByRange::visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor) {
   ByRangeIterator terms{reader, options.range};
   if (!terms.next()) {

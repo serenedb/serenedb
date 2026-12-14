@@ -7,8 +7,8 @@ control substitution on
 # committing its transactions. A range entry sized that band to its widest
 # sub-range transaction, but a single-entry worker job left it at one tick --
 # while a tick-bound Remove bumps the transaction's query counter once per row
-# (irs::IndexWriter::Transaction::Remove) and Commit lays a transaction's
-# documents out below the tick it is handed. So one WAL entry deleting N rows
+# and Commit lays a transaction's documents out below the tick it is handed.
+# So one WAL entry deleting N rows
 # reserved one tick and wrote N-1 documents onto ticks already given to earlier
 # entries, which is exactly the last-op-wins ordering the feed relies on for
 # TRUNCATE and row id reuse. The band is now computed from the entry's own

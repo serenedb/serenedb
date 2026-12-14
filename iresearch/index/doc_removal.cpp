@@ -29,9 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/composite_reader.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_reader_impl.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -103,7 +101,7 @@ void DocRemovalBuilder::AddRange(uint32_t index, doc_id_t first,
 }
 
 DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
-                                           ParallelFor parallel) {
+                                           Parallel parallel) {
   absl::btree_map<uint32_t, std::vector<DocumentMaskBuilder>> indexed;
   for (auto& part : parts) {
     for (auto& [index, docs] : part._groups) {
@@ -130,7 +128,7 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
 }
 
 std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
-  const CompositeReader& reader, ParallelFor parallel) && {
+  std::span<const SegmentView> segments, Parallel parallel) && {
   std::erase_if(_groups,
                 [](const auto& group) { return group.second.Empty(); });
   std::vector<std::optional<DocumentMask>> masks(_groups.size());
@@ -142,9 +140,9 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   removal->groups.reserve(_groups.size());
   for (size_t i = 0; i != _groups.size(); ++i) {
     const auto index = _groups[i].first;
-    SDB_ASSERT(index < reader.size());
+    SDB_ASSERT(index < segments.size());
     removal->groups.push_back({
-      .segment = utils::downCast<SegmentReader>(reader[index]).GetImpl()->Id(),
+      .segment = segments[index].Id(),
       .docs = std::move(*masks[i]),
     });
   }

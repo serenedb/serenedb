@@ -25,13 +25,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,13 +39,12 @@
 #include <string>
 #include <string_view>
 
-#include "auth/enforce.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/replication_lsn.h"
-#include "pg/commands/create_subscription.h"
 #include "pg/connection_context.h"
 #include "pg/types/logical.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/origin_session.h"
 #include "replication/subscription_engine.h"
 
@@ -55,10 +54,6 @@ namespace {
 using duckdb::idx_t;
 
 constexpr size_t kMaxOriginName = 512;
-
-std::string_view View(const duckdb::string_t& text) {
-  return {text.GetData(), text.GetSize()};
-}
 
 void ReturnVoid(duckdb::Vector& result) {
   result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
@@ -233,7 +228,6 @@ void ValidateNewName(std::string_view name) {
 void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_create");
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
   for (auto value : names) {
@@ -241,7 +235,7 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    const auto name = View(value.GetValue());
+    const auto name = value.GetValue().AsView();
     ValidateNewName(name);
     if (FindOrigin(context, name)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
@@ -262,12 +256,11 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                 duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_drop");
   for (auto value : args.data[0].Values<duckdb::string_t>()) {
     if (!value.IsValid()) {
       continue;
     }
-    const auto name = View(value.GetValue());
+    const auto name = value.GetValue().AsView();
     const auto origin = RequireOrigin(context, name);
     if (origin.subscription) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -296,12 +289,11 @@ void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void OriginOid(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_oid");
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer = duckdb::FlatVector::Writer<int64_t>(result, args.size());
   for (auto value : names) {
     const auto origin = value.IsValid()
-                          ? FindOrigin(context, View(value.GetValue()))
+                          ? FindOrigin(context, value.GetValue().AsView())
                           : std::nullopt;
     if (!origin) {
       writer.WriteNull();
@@ -323,7 +315,6 @@ void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
 void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_progress");
   auto names = args.data[0].Values<duckdb::string_t>();
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
@@ -332,23 +323,23 @@ void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    WriteLsn(writer,
-             RequireOrigin(context, View(value.GetValue())).entry.RemoteLsn());
+    WriteLsn(
+      writer,
+      RequireOrigin(context, value.GetValue().AsView()).entry.RemoteLsn());
   }
 }
 
 void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_advance");
   auto names = args.data[0].Values<duckdb::string_t>();
   auto lsns = args.data[1].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
     if (!names[i].IsValid() || !lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(View(lsns[i].GetValue()));
-    const auto origin = RequireOrigin(context, View(names[i].GetValue()));
+    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
+    const auto origin = RequireOrigin(context, names[i].GetValue().AsView());
     RequireIdle(origin);
     Transaction(context, origin.catalog)
       .AssignReplicationLsn(origin.entry, lsn);
@@ -390,7 +381,6 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
 void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_session_setup");
   auto names = args.data[0].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
     if (!names[i].IsValid()) {
@@ -404,7 +394,7 @@ void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       acquired_by = pids[i].GetValue();
     }
-    SetupSession(context, View(names[i].GetValue()), acquired_by);
+    SetupSession(context, names[i].GetValue().AsView(), acquired_by);
   }
   ReturnVoid(result);
 }
@@ -423,7 +413,6 @@ void ForgetXactLsn(duckdb::ClientContext& context,
 void SessionReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_session_reset");
   ForgetXactLsn(context, RequireSession(context));
   ConnectionContext::Get(context).replication_origin.reset();
   ReturnVoid(result);
@@ -432,7 +421,6 @@ void SessionReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void SessionIsSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_session_is_setup");
   const bool is_setup = Session(context) != nullptr;
   auto writer = duckdb::FlatVector::Writer<bool>(result, args.size());
   for (idx_t i = 0; i < args.size(); ++i) {
@@ -443,7 +431,6 @@ void SessionIsSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_session_progress");
   const auto& session = RequireSession(context);
   const auto origin = FindOrigin(context, session.name);
   auto writer =
@@ -456,14 +443,13 @@ void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_xact_setup");
   const auto& session = RequireSession(context);
   auto lsns = args.data[0].Values<duckdb::string_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
     if (!lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(View(lsns[i].GetValue()));
+    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto origin = RequireOrigin(context, session.name);
     auto& transaction = Transaction(context, origin.catalog);
     transaction.ForgetReplicationLsn(origin.entry);
@@ -475,18 +461,14 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void XactReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, "pg_replication_origin_xact_reset");
   if (auto* session = Session(context)) {
     ForgetXactLsn(context, *session);
   }
   ReturnVoid(result);
 }
 
-void ResetSubscriptionStats(duckdb::DataChunk& args,
-                            duckdb::ExpressionState& state,
+void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
-  auth::RequireSuperuser(state.GetContext(),
-                         "pg_stat_reset_subscription_stats");
   auto ids = args.data[0].Values<int64_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
     std::optional<idx_t> subscription;
@@ -515,6 +497,7 @@ void Register(duckdb::ExtensionLoader& loader, const char* name,
   }
   scalar.SetVolatile();
   scalar.SetFallible();
+  scalar.required_capability = duckdb::RoleCapability::Superuser;
   loader.RegisterFunction(scalar);
 }
 

@@ -20,10 +20,6 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <absl/algorithm/container.h>
 
 #include <bit>
@@ -34,6 +30,7 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -42,25 +39,10 @@ inline constexpr size_t kMergeBlock = 8;
 
 inline IRS_FORCE_INLINE uint32_t CommonLanes(const doc_id_t* a,
                                              const doc_id_t* b) noexcept {
-#ifdef __AVX2__
-  const auto lanes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
-  auto common =
-    _mm256_cmpeq_epi32(lanes, _mm256_set1_epi32(static_cast<int32_t>(b[0])));
-  for (size_t k = 1; k != kMergeBlock; ++k) {
-    common = _mm256_or_si256(
-      common,
-      _mm256_cmpeq_epi32(lanes, _mm256_set1_epi32(static_cast<int32_t>(b[k]))));
-  }
-  return static_cast<uint32_t>(_mm256_movemask_epi8(common));
-#else
-  uint32_t common = 0;
-  for (size_t k = 0; k != kMergeBlock; ++k) {
-    for (size_t l = 0; l != kMergeBlock; ++l) {
-      common |= static_cast<uint32_t>(a[l] == b[k]) << (l * sizeof(doc_id_t));
-    }
-  }
-  return common;
-#endif
+  const auto lanes = simd::Load<simd::U32x8>(a);
+  return [&]<size_t... K>(std::index_sequence<K...>) IRS_FORCE_INLINE {
+    return simd::MoveMask(std::bit_cast<simd::I8x32>(((lanes == b[K]) | ...)));
+  }(std::make_index_sequence<kMergeBlock>{});
 }
 
 inline IRS_FORCE_INLINE bool WithinBlock(std::span<const doc_id_t> docs,
@@ -69,21 +51,13 @@ inline IRS_FORCE_INLINE bool WithinBlock(std::span<const doc_id_t> docs,
   if (docs.size() < kMergeBlock) {
     return docs.front() == doc;
   }
-#ifdef __AVX2__
-  const auto lanes =
-    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs.data()));
-  return _mm256_movemask_epi8(_mm256_cmpeq_epi32(
-           lanes, _mm256_set1_epi32(static_cast<int32_t>(doc)))) != 0;
-#else
-  return absl::c_linear_search(docs.first(kMergeBlock), doc);
-#endif
+  return simd::MoveMask(simd::Load<simd::U32x8>(docs.data()) == doc) != 0;
 }
 
 inline doc_id_t FirstCommon(std::span<const doc_id_t> a,
                             std::span<const doc_id_t> b) noexcept {
   SDB_ASSERT(!b.empty());
-  const auto* a_scalar = a.data();
-  asm("" : "+r"(a_scalar));
+  const auto* const a_scalar = Opaque(a.data());
   size_t i = 0;
   size_t j = 0;
   while (i + kMergeBlock <= a.size() && j + kMergeBlock <= b.size()) {
@@ -106,20 +80,17 @@ class ConjunctionLeaves {
  public:
   template<typename Estimate, typename Make, typename Emit>
   ConjunctionLeaves(size_t size, Estimate&& estimate, Make&& make, Emit&& emit)
-    : ConjunctionLeaves{SortBy(Order{size,
-                                     [](uint32_t& j, size_t i) noexcept {
-                                       j = static_cast<uint32_t>(i);
-                                     }},
-                               estimate),
-                        make, emit} {}
+    : ConjunctionLeaves{
+        size, [](size_t i) noexcept { return static_cast<uint32_t>(i); },
+        estimate, make, emit} {}
 
-  template<typename Estimate, typename Make, typename Emit>
-  ConjunctionLeaves(std::span<const uint32_t> indices, Estimate&& estimate,
+  template<typename Index, typename Estimate, typename Make, typename Emit>
+  ConjunctionLeaves(size_t size, Index&& index, Estimate&& estimate,
                     Make&& make, Emit&& emit)
     : ConjunctionLeaves{
-        SortBy(Order{indices.size(),
-                     [&](uint32_t& j, size_t i) noexcept { j = indices[i]; }},
-               estimate),
+        SortBy(
+          Order{size, [&](uint32_t& j, size_t i) noexcept { j = index(i); }},
+          estimate),
         make, emit} {}
 
   ConjunctionLeaves(ConjunctionLeaves&&) = delete;

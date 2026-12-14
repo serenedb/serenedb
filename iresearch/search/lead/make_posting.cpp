@@ -20,7 +20,7 @@
 
 #include <optional>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/plan.hpp"
@@ -30,7 +30,7 @@
 namespace irs::lead {
 
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
-                          const SubReader&) {
+                          const SegmentView&) {
   return ResolvePostingDocs<Node::ptr>(
     posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
       return memory::make_managed<Impl<Leaf>>(
@@ -39,7 +39,7 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
 }
 
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
@@ -74,8 +74,8 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
           segment, own, args, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
-  const auto& doc = *detail::DocOf(own);
-  return Resolve(doc, [&]<typename Input> -> Node::ptr {
+  const auto* const doc = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     using Leaf = detail::PostingLeadScored<Input>;
     return memory::make_managed<Impl<Leaf>>(meta, doc, segment, own, args);
   });

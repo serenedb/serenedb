@@ -29,10 +29,8 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/index/index_reader_options.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/detail/collectors.hpp"
@@ -49,15 +47,16 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
 
-struct IndexReader;
 struct PreparedStateVisitor;
 class QueryProfile;
 
@@ -69,7 +68,7 @@ struct PrepareContext {
   uint32_t thread = 0;
   bool needs_terms = false;
   QueryProfile* profile = nullptr;
-  ParallelFor parallel = SerialFor;
+  Parallel parallel = Serial;
 
   void Boost(score_t b) noexcept { boost *= b; }
 
@@ -99,23 +98,23 @@ class QueryBuilder : public memory::Managed {
  public:
   using ptr = memory::managed_ptr<const QueryBuilder>;
 
-  QueryBuilder(const SubReader& segment) noexcept
+  QueryBuilder(const SegmentView& segment) noexcept
     : _segment{segment},
-      _estimate_max{static_cast<uint32_t>(segment.docs_count())},
+      _estimate_max{static_cast<uint32_t>(segment.Docs())},
       _estimate_matches{_estimate_max},
       _postings{_estimate_max} {}
 
-  QueryBuilder(const SubReader& segment, uint32_t estimate,
+  QueryBuilder(const SegmentView& segment, uint32_t estimate,
                QueryKind kind) noexcept
     : _segment{segment},
       _estimate_max{estimate},
       _estimate_matches{estimate},
       _postings{estimate},
       _kind{kind} {
-    SDB_ASSERT(estimate <= segment.docs_count());
+    SDB_ASSERT(estimate <= segment.Docs());
   }
 
-  const SubReader& Segment() const noexcept { return _segment; }
+  const SegmentView& Segment() const noexcept { return _segment; }
   QueryKind Kind() const noexcept { return _kind; }
   uint32_t EstimateMin() const noexcept { return _estimate_min; }
   uint32_t EstimateMax() const noexcept { return _estimate_max; }
@@ -178,7 +177,7 @@ class QueryBuilder : public memory::Managed {
                                    ScoreMergeType merge) const = 0;
 
  protected:
-  const SubReader& _segment;
+  const SegmentView& _segment;
   uint32_t _estimate_min = 0;
   uint32_t _estimate_max = 0;
   uint32_t _estimate_matches = 0;
@@ -202,10 +201,10 @@ class Filter {
     return equals(rhs);
   }
 
-  virtual QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const = 0;
 
-  virtual bool Prefetch(const SubReader& segment) const { return false; }
+  virtual bool Prefetch(const SegmentView& segment) const { return false; }
 
   const Scorer* GetScorer() const noexcept { return _scorer; }
 
@@ -228,7 +227,7 @@ class Filter {
   virtual void ExplainStats(const PrepareCollector*,
                             explain::StatsIndex&) const {}
 
-  virtual void ExplainTerms(const SubReader&, explain::TermNames&) const {}
+  virtual void ExplainTerms(const SegmentView&, explain::TermNames&) const {}
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
@@ -326,9 +325,9 @@ class FilterWithField : public FilterWithOptions<Options> {
     }
   }
 
-  void ExplainTerms(const SubReader& segment,
+  void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const override {
-    const auto* reader = segment.field(_field_id, _dict);
+    const auto* reader = segment.Field(_field_id, _dict);
     if (!reader) {
       return;
     }
@@ -358,12 +357,12 @@ class Empty final : public FilterWithType<Empty> {
   }
 
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 };
 
 struct FilterVisitor;
-using field_visitor =
-  absl::AnyInvocable<void(const SubReader&, const TermReader&, FilterVisitor&)>;
+using field_visitor = absl::AnyInvocable<void(
+  const SegmentView&, const TermReader&, FilterVisitor&)>;
 
 }  // namespace irs

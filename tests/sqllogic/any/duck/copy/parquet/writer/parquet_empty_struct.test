@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Empty STRUCT columns cannot be written to Parquet
+
+# empty struct at the top level
+statement error Empty STRUCT columns are not supported in the Parquet format
+COPY (SELECT empty_struct FROM test_all_types()) TO '${__TEST_DIR__}/empty_struct.parquet' (FORMAT PARQUET);
+
+# empty struct nested inside another struct
+statement error Empty STRUCT columns are not supported in the Parquet format
+COPY (SELECT {'a': empty_struct} AS s FROM test_all_types()) TO '${__TEST_DIR__}/empty_struct.parquet' (FORMAT PARQUET);
+
+# empty struct nested inside a list
+statement error Empty STRUCT columns are not supported in the Parquet format
+COPY (SELECT [empty_struct] AS l FROM test_all_types()) TO '${__TEST_DIR__}/empty_struct.parquet' (FORMAT PARQUET);

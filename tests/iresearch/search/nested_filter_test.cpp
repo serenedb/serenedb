@@ -208,13 +208,13 @@ class ParentDocIterator : public irs::ParentDocs {
 };
 
 auto MakeParentProvider(irs::field_id id) {
-  return [id](const irs::SubReader& segment) -> irs::ParentDocs::ptr {
+  return [id](const irs::SegmentView& segment) -> irs::ParentDocs::ptr {
     const auto* col = segment.Column(id);
     if (col == nullptr) {
       return nullptr;
     }
     std::vector<irs::doc_id_t> parents;
-    irs::tests::VisitBlobColumn(*segment.GetColReader(), *col,
+    irs::tests::VisitBlobColumn(segment.Base().Reader(), *col,
                                 [&](irs::doc_id_t doc, irs::bytes_view) {
                                   parents.push_back(doc);
                                   return true;
@@ -369,7 +369,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     std::vector<Item> items;
   };
 
-  static void InsertItemDocument(tests::IndexWriter::Transaction& trx,
+  static void InsertItemDocument(irs::SegmentSession& trx,
                                  std::string_view item, int32_t price,
                                  int32_t count) {
     auto doc = trx.Insert();
@@ -385,7 +385,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     ASSERT_TRUE(doc);
   }
 
-  static void InsertOrderDocument(tests::IndexWriter::Transaction& trx,
+  static void InsertOrderDocument(irs::SegmentSession& trx,
                                   std::string_view customer,
                                   std::string_view date) {
     auto doc = trx.Insert();
@@ -393,7 +393,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
       tests::StringField customer_field{"customer", customer};
       customer_field.id = kCustomer;
       ASSERT_TRUE(tests::InsertField(doc, customer_field));
-      auto* cs = doc.GetColWriter();
+      auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
       irs::tests::StoreFieldAt(*cs, kParent, doc.DocId(), customer_field);
     }
@@ -403,65 +403,60 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
     ASSERT_TRUE(doc);
   }
 
-  static void InsertOrder(tests::IndexWriter& writer, const Order& order) {
-    auto trx = writer.GetBatch();
+  static void InsertOrder(irs::SegmentSession& writer, const Order& order) {
+    auto& trx = writer;
     for (const auto& [item, price, count] : order.items) {
       InsertItemDocument(trx, item, price, count);
     }
     InsertOrderDocument(trx, order.customer, order.date);
-    trx.Commit();
   }
 
   void InitDataSet();
 };
 
 void NestedFilterTestCase::InitDataSet() {
-  auto writer =
-    open_writer(tests::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
-
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
   // Parent document: 6
-  InsertOrder(*writer, {"SereneDB",
-                        "May",
-                        {{"Keyboard", 100, 1},
-                         {"Mouse", 50, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 5000, 1},
-                         {"RAM", 5000, 1}}});
+  InsertOrder(writer, {"SereneDB",
+                       "May",
+                       {{"Keyboard", 100, 1},
+                        {"Mouse", 50, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 5000, 1},
+                        {"RAM", 5000, 1}}});
 
   // Parent document: 8
-  InsertOrder(*writer, {"Quest", "June", {{"CPU", 1000, 3}}});
+  InsertOrder(writer, {"Quest", "June", {{"CPU", 1000, 3}}});
 
   // Parent document: 13
-  InsertOrder(*writer, {"Dell",
-                        "April",
-                        {{"Mouse", 10, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 1000, 2},
-                         {"RAM", 5000, 2}}});
+  InsertOrder(writer, {"Dell",
+                       "April",
+                       {{"Mouse", 10, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 1000, 2},
+                        {"RAM", 5000, 2}}});
 
   // Parent document: 15, missing "customer" field
   // 'Mouse' is treated as a part of the next order
-  InsertOrder(*writer, {"", "April", {{"Mouse", 10, 2}}});
+  InsertOrder(writer, {"", "April", {{"Mouse", 10, 2}}});
 
   // Parent document: 20
-  InsertOrder(*writer, {"BAE",
-                        "March",
-                        {{"Stand", 10, 2},
-                         {"Display", 1000, 2},
-                         {"CPU", 1000, 2},
-                         {"RAM", 5000, 2}}});
+  InsertOrder(writer, {"BAE",
+                       "March",
+                       {{"Stand", 10, 2},
+                        {"Display", 1000, 2},
+                        {"CPU", 1000, 2},
+                        {"RAM", 5000, 2}}});
 
-  ASSERT_TRUE(writer->RefreshCommit());
-  AssertSnapshotEquality(*writer);
+  dir().Commit(writer);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
 }
 
 TEST_P(NestedFilterTestCase, EmptyFilter) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   {
     irs::ByNestedFilter filter;
@@ -485,7 +480,7 @@ TEST_P(NestedFilterTestCase, EmptyFilter) {
 
 TEST_P(NestedFilterTestCase, JoinAny0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -497,7 +492,7 @@ TEST_P(NestedFilterTestCase, JoinAny0) {
 
 TEST_P(NestedFilterTestCase, JoinAny1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -579,7 +574,7 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
 
 TEST_P(NestedFilterTestCase, JoinAny2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -591,7 +586,7 @@ TEST_P(NestedFilterTestCase, JoinAny2) {
 
 TEST_P(NestedFilterTestCase, JoinAny3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -655,7 +650,7 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
 
 TEST_P(NestedFilterTestCase, JoinAll0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   MaxMemoryCounter counter;
 
@@ -663,7 +658,7 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
-  opts.match = [&](const irs::SubReader& segment) -> irs::lead::Node::ptr {
+  opts.match = [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
     const irs::All all;
     tests::PreparedFilter prepared{all, segment, nullptr, counter};
     return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
@@ -678,7 +673,7 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
   }
 
   auto make_match = [&]() -> irs::ByNestedOptions::MatchType {
-    return [&](const irs::SubReader& segment) -> irs::lead::Node::ptr {
+    return [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
       const irs::All all;
       tests::PreparedFilter prepared{all, segment, nullptr, counter};
       return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
@@ -747,7 +742,7 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
 
 TEST_P(NestedFilterTestCase, JoinMin0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -809,7 +804,7 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
 
 TEST_P(NestedFilterTestCase, JoinMin1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -868,7 +863,7 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
 
 TEST_P(NestedFilterTestCase, JoinMin2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -936,7 +931,7 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
 
 TEST_P(NestedFilterTestCase, JoinMin3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1004,7 +999,7 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
 
 TEST_P(NestedFilterTestCase, JoinRange0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1066,7 +1061,7 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
 
 TEST_P(NestedFilterTestCase, JoinRange1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1125,7 +1120,7 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
 
 TEST_P(NestedFilterTestCase, JoinRange2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1193,7 +1188,7 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
 
 TEST_P(NestedFilterTestCase, JoinNone0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1252,7 +1247,7 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
 
 TEST_P(NestedFilterTestCase, JoinNone1) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1312,7 +1307,7 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
 
 TEST_P(NestedFilterTestCase, JoinNone2) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1381,13 +1376,13 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
 
 TEST_P(NestedFilterTestCase, JoinNone3) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
   opts.child = std::make_unique<irs::Empty>();
 
-  opts.parent = [](const irs::SubReader&) -> irs::ParentDocs::ptr {
+  opts.parent = [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
     return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
       irs::memory::make_managed<irs::lead::Node, VectorDocs>(
         std::vector<irs::doc_id_t>{6, 8, 13, 20}));
@@ -1401,7 +1396,7 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
              reader, SOURCE_LOCATION);
 
   auto make_parent = []() -> irs::ParentProvider {
-    return [](const irs::SubReader&) -> irs::ParentDocs::ptr {
+    return [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
       return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
         irs::memory::make_managed<irs::lead::Node, VectorDocs>(
           std::vector<irs::doc_id_t>{6, 8, 13, 20}));
@@ -1479,7 +1474,7 @@ class NestedFilterFormatsTestCase : public NestedFilterTestCase {
 
 TEST_P(NestedFilterFormatsTestCase, JoinAny0) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1492,7 +1487,7 @@ TEST_P(NestedFilterFormatsTestCase, JoinAny0) {
 
 TEST_P(NestedFilterFormatsTestCase, JoinAnyAll) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();
@@ -1506,7 +1501,7 @@ TEST_P(NestedFilterFormatsTestCase, JoinAnyAll) {
 
 TEST_P(NestedFilterFormatsTestCase, JoinAnyParent) {
   InitDataSet();
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
 
   irs::ByNestedFilter filter;
   auto& opts = *filter.mutable_options();

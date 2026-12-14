@@ -23,7 +23,7 @@
 #include <optional>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -45,7 +45,7 @@ inline AttributeProvider& NoAttributes() noexcept {
 
 inline const FieldMeta& NoField() noexcept { return FieldMeta::kEmpty; }
 
-inline score_t AllDocsScore(const SubReader& segment,
+inline score_t AllDocsScore(const SegmentView& segment,
                             const AllDocsClause& clause,
                             ColumnArgsFetcher* fetcher) {
   const auto& record = clause.stats;
@@ -67,7 +67,7 @@ score_t AllDocsScoreOf(const Query& query, const ScoredCtx& ctx) {
                       ctx.fetcher);
 }
 
-inline score_t ConstantTermScore(const SubReader& segment,
+inline score_t ConstantTermScore(const SegmentView& segment,
                                  const TermReader& field,
                                  const ScoreArgs& args) {
   LeafProvider provider;
@@ -76,7 +76,7 @@ inline score_t ConstantTermScore(const SubReader& segment,
   return PrepareScore(args, segment, field.meta(), provider).Score();
 }
 
-inline std::optional<score_t> ConstantOf(const SubReader& segment,
+inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args) {
   if (args.scorer == nullptr || args.stats == nullptr) {
@@ -102,7 +102,7 @@ inline std::optional<score_t> ConstantOf(const SubReader& segment,
   return std::nullopt;
 }
 
-inline std::optional<score_t> ConstantOf(const SubReader& segment,
+inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args,
                                          bool row_scaled) {
@@ -112,8 +112,8 @@ inline std::optional<score_t> ConstantOf(const SubReader& segment,
   return ConstantOf(segment, field, args);
 }
 
-inline score_t ConstantTermOf(const SubReader& segment, const TermReader& field,
-                              const ScoreArgs& args) {
+inline score_t ConstantTermOf(const SegmentView& segment,
+                              const TermReader& field, const ScoreArgs& args) {
   if (args.scorer == nullptr || args.stats == nullptr) {
     return 0;
   }
@@ -130,9 +130,9 @@ inline score_t ConstantTermOf(const SubReader& segment, const TermReader& field,
   return ConstantTermScore(segment, field, args);
 }
 
-inline score_t SingleDocScore(const SubReader& segment, const TermReader& field,
-                              doc_id_t doc, uint32_t freq,
-                              const ScoreArgs& args) {
+inline score_t SingleDocScore(const SegmentView& segment,
+                              const TermReader& field, doc_id_t doc,
+                              uint32_t freq, const ScoreArgs& args) {
   if (args.stats == nullptr) {
     return 0;
   }

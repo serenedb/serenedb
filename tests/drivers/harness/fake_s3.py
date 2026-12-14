@@ -2,9 +2,10 @@
 
 Path-style buckets that exist on first use, single and multipart uploads,
 the x-amz-meta-* metadata a single upload sets, ranged reads, ListObjectsV2,
-single and batched deletes.
+single and batched deletes, and copies of an object within the store.
 Requests are not authenticated. It counts requests by kind, accepted
-connections and the most part uploads in flight at once, in all and in one upload; `latency` delays every request, `trickle`
+connections and the most part uploads in flight at once, in all and in one upload, a part
+counting until its reply starts; `latency` delays every request, `trickle`
 sends the bodies of reads at that many bytes a second, `hold_read` holds a ranged read in the
 middle of its body, the part numbers in `failing_parts` are refused with a 500, and while
 `put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, and the next
@@ -25,6 +26,11 @@ An upload whose X-Amz-Content-Sha256 is a SHA-256 must match its body, or
 it is refused with XAmzContentSHA256Mismatch; UNSIGNED_PAYLOAD counts the
 uploads sent with UNSIGNED-PAYLOAD and SIGNED_PAYLOAD those with a body hash.
 
+A request whose Host is storage.googleapis.com, which a client sends when the
+fake is its HTTP proxy, is answered as Google Cloud Storage answers it: the
+completion of a multipart upload whose parts carry a checksum element is
+refused with 400 MalformedCompleteMultipartUploadRequest.
+
 Run as a script, it serves until interrupted and answers on the `__admin`
 bucket: GET /__admin/stats returns the counters as JSON, POST /__admin/reset
 clears them, PUT /__admin/latency?seconds=S sets the latency, and after
@@ -42,8 +48,10 @@ import hashlib
 import json
 import threading
 import time
+import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape
 
@@ -52,6 +60,7 @@ from fake_store import FakeStore, Handler, byte_range, http_date, list_page
 NS = "http://s3.amazonaws.com/doc/2006-03-01/"
 CRC32C_POLY = 0x82F63B78
 CHECKSUM_LIMIT = 1 << 20
+GCS_HOST = "storage.googleapis.com"
 
 
 def _crc32c_table() -> list[int]:
@@ -184,6 +193,10 @@ class FakeS3(FakeStore):
     def replace(self, bucket: str, key: str, data: bytes) -> None:
         with self.lock:
             self.objects[(bucket, key)] = _Object(data)
+
+    def delete(self, bucket: str, key: str) -> None:
+        with self.lock:
+            del self.objects[(bucket, key)]
 
     def stall(self, kind: str, key: str) -> None:
         self.stalled.clear()
@@ -437,6 +450,9 @@ class _Handler(Handler):
             return
         if self._stalled("PUT", key):
             return
+        if "x-amz-copy-source" in self.headers:
+            self._copy(bucket, key)
+            return
         body = self._body()
         self.fake.count("PUT")
         began = time.monotonic()
@@ -464,6 +480,25 @@ class _Handler(Handler):
         self._traced("PUT", key, began)
         self._reply(200, headers={"ETag": obj.etag})
 
+    def _copy(self, bucket: str, key: str) -> None:
+        self._body()
+        self.fake.count("COPY")
+        self._wait()
+        source_bucket, _, source_key = urllib.parse.unquote(
+            self.headers["x-amz-copy-source"]).lstrip("/").partition("/")
+        source = self._find(source_bucket, source_key)
+        if source is None:
+            self._missing(source_key)
+            return
+        obj = _Object(source.data, dict(source.metadata))
+        if not self._store(bucket, key, obj):
+            self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
+            return
+        modified = datetime.fromtimestamp(obj.modified, timezone.utc)
+        self._xml(200, f'<CopyObjectResult xmlns="{NS}"><ETag>{escape(obj.etag)}</ETag>'
+                       f"<LastModified>{modified.strftime('%Y-%m-%dT%H:%M:%S.000Z')}"
+                       "</LastModified></CopyObjectResult>")
+
     def _put_part(self, number: int, upload_id: str) -> None:
         with self.fake.lock:
             self.fake.requests["PUT_PART"] += 1
@@ -475,33 +510,33 @@ class _Handler(Handler):
             self.fake.max_upload_parts_in_flight = max(self.fake.max_upload_parts_in_flight,
                                                        in_upload)
         try:
-            body = self._body()
-            self._wait()
-            if number in self.fake.failing_parts:
-                self._xml(500, "<Error><Code>InternalError</Code></Error>")
-                return
-            matches, checksum = self._checksum(body)
-            if not matches:
-                self._bad_digest()
-                return
-            if not self._payload_matches(body):
-                self._payload_mismatch()
-                return
-            with self.fake.lock:
-                upload = self.fake.uploads.get(upload_id)
-                if upload is not None:
-                    upload.parts[number] = (body, checksum)
-            if upload is None:
-                self._xml(404, "<Error><Code>NoSuchUpload</Code></Error>")
-                return
-            if upload.full_object_crc32c and checksum is None:
-                self._xml(400, "<Error><Code>InvalidRequest</Code></Error>")
-                return
-            self._reply(200, headers={"ETag": '"' + hashlib.md5(body).hexdigest() + '"'})
+            reply = self._take_part(number, upload_id)
         finally:
             with self.fake.lock:
                 self.fake.parts_in_flight -= 1
                 self.fake.upload_parts_in_flight[upload_id] -= 1
+        reply()
+
+    def _take_part(self, number: int, upload_id: str) -> Callable[[], None]:
+        body = self._body()
+        self._wait()
+        if number in self.fake.failing_parts:
+            return lambda: self._xml(500, "<Error><Code>InternalError</Code></Error>")
+        matches, checksum = self._checksum(body)
+        if not matches:
+            return self._bad_digest
+        if not self._payload_matches(body):
+            return self._payload_mismatch
+        with self.fake.lock:
+            upload = self.fake.uploads.get(upload_id)
+            if upload is not None:
+                upload.parts[number] = (body, checksum)
+        if upload is None:
+            return lambda: self._xml(404, "<Error><Code>NoSuchUpload</Code></Error>")
+        if upload.full_object_crc32c and checksum is None:
+            return lambda: self._xml(400, "<Error><Code>InvalidRequest</Code></Error>")
+        etag = '"' + hashlib.md5(body).hexdigest() + '"'
+        return lambda: self._reply(200, headers={"ETag": etag})
 
     def do_POST(self) -> None:
         bucket, key, query = self._target()
@@ -540,6 +575,12 @@ class _Handler(Handler):
 
     def _complete(self, bucket: str, key: str, upload_id: str, body: bytes) -> None:
         root = ET.fromstring(body)
+        if (self.headers.get("Host", "").split(":")[0] == GCS_HOST and
+                any("Checksum" in element.tag for element in root.iter())):
+            self._xml(400, "<Error><Code>MalformedCompleteMultipartUploadRequest</Code><Message>"
+                           "The complete multipart upload request XML you provided was not well-formed "
+                           "or did not validate against our published schema.</Message></Error>")
+            return
         numbers = [int(element.text or "0") for element in root.iter() if element.tag.endswith("PartNumber")]
         with self.fake.lock:
             upload = self.fake.uploads.pop(upload_id, None)

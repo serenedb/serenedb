@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Issue #4587: Alter table statements with rowid column
+
+statement ok
+CREATE TABLE t0(c0 INTEGER, c1 INTEGER);
+
+statement error
+ALTER TABLE t0 DROP COLUMN rowid;
+----
+<REGEX>:.*does not have a column with name.*
+
+
+statement error
+ALTER TABLE t0 RENAME rowid TO ups;
+----
+<REGEX>:.*does not have a column with name.*
+
+
+statement error
+ALTER TABLE t0 ALTER rowid TYPE VARCHAR;
+----
+<REGEX>:.*does not have a column with name.*
+
+
+statement error
+ALTER TABLE t0 ALTER rowidx SET DEFAULT 0;
+----
+<REGEX>:.*does not have a column with name.*

@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test COLUMNS regex in combination with the USING clause for a FULL join
+
+statement ok
+CREATE TABLE v00 (c01 INT);
+
+statement error No matching columns found
+SELECT COLUMNS('v00')
+FROM v00 AS t1 FULL JOIN v00 AS t2 USING (c01) ;
+
+query
+SELECT COLUMNS('c01')
+FROM v00 AS t1 FULL JOIN v00 AS t2 USING (c01) ;
+----

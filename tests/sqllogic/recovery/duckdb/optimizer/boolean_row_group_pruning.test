@@ -1,0 +1,17 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Row-group pruning on boolean columns via NumericStats zonemap
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+# 4096 rows -> 2 row groups of 2048 each. First group is all false, second is all true.
+statement ok
+CREATE TABLE bt AS SELECT (range >= 2048) AS b FROM range(4096);
+
+# b = false prunes the all-true row group
+# b IN (true) prunes symmetrically to equality

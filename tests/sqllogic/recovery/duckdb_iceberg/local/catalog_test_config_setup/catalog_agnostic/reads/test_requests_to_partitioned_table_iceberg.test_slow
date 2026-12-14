@@ -1,0 +1,135 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Preserve both partition specs and their data files.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.complicated_partitioned_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.complicated_partitioned_table (
+	id int,
+	ts TIMESTAMPTZ,
+	customer varchar(20),
+    amount long
+)
+PARTITIONED BY (year(ts))
+WITH ('format-version' = '2', 'write.object-storage.enabled' = 'false');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.complicated_partitioned_table values
+(1000,TIMESTAMPTZ '2020-01-01 00:00:00+00','C01-00',16),
+(1001,TIMESTAMPTZ '2020-01-01 00:00:00+00','C01-01',80),
+(1002,TIMESTAMPTZ '2020-01-01 00:00:00+00','C01-02',49),
+(1003,TIMESTAMPTZ '2020-01-01 00:00:00+00','C01-03',75),
+(1004,TIMESTAMPTZ '2021-01-02 00:00:00+00','C01-04',98),
+(2000,TIMESTAMPTZ '2021-01-02 00:00:00+00','C02-00',58),
+(2001,TIMESTAMPTZ '2021-01-02 00:00:00+00','C02-01',55),
+(2002,TIMESTAMPTZ '2021-01-02 00:00:00+00','C02-02',16),
+(2003,TIMESTAMPTZ '2021-01-02 00:00:00+00','C02-03',34),
+(2004,TIMESTAMPTZ '2022-01-03 00:00:00+00','C02-04',54),
+(3000,TIMESTAMPTZ '2022-01-03 00:00:00+00','C03-00',71),
+(3001,TIMESTAMPTZ '2022-01-03 00:00:00+00','C03-01',82),
+(3002,TIMESTAMPTZ '2022-01-04 00:00:00+00','C03-02',44),
+(3003,TIMESTAMPTZ '2022-01-04 00:00:00+00','C03-03',15),
+(3004,TIMESTAMPTZ '2023-01-04 00:00:00+00','C03-04',35);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.complicated_partitioned_table
+SET PARTITIONED BY (month(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.complicated_partitioned_table values
+(4000,TIMESTAMPTZ '2020-01-10 00:00:00+00','C01-00',16),
+(4001,TIMESTAMPTZ '2020-01-10 00:00:00+00','C01-01',80),
+(4002,TIMESTAMPTZ '2020-01-10 00:00:00+00','C01-02',49),
+(4003,TIMESTAMPTZ '2020-01-10 00:00:00+00','C01-03',75),
+(4004,TIMESTAMPTZ '2021-01-11 00:00:00+00','C01-04',98),
+(5000,TIMESTAMPTZ '2021-01-11 00:00:00+00','C02-00',58),
+(5001,TIMESTAMPTZ '2021-01-11 00:00:00+00','C02-01',55),
+(5002,TIMESTAMPTZ '2021-01-11 00:00:00+00','C02-02',16),
+(5003,TIMESTAMPTZ '2021-01-11 00:00:00+00','C02-03',34),
+(5004,TIMESTAMPTZ '2022-01-12 00:00:00+00','C02-04',54),
+(6000,TIMESTAMPTZ '2022-01-12 00:00:00+00','C03-00',71),
+(6001,TIMESTAMPTZ '2022-01-12 00:00:00+00','C03-01',82),
+(6002,TIMESTAMPTZ '2022-01-12 00:00:00+00','C03-02',44),
+(6003,TIMESTAMPTZ '2022-01-12 00:00:00+00','C03-03',15),
+(6004,TIMESTAMPTZ '2023-01-13 00:00:00+00','C03-04',35),
+(6005,NULL,'C06-04',40),
+(6006,NULL,'C06-04',41),
+(6007,NULL,'C06-04',42);
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+call enable_logging(level='debug');
+
+# partitioning was evolved, so make sure we get all tuples inserted in both partitioning schemes
+query
+select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts <= '2020-01-30 00:00:00'::TIMESTAMP and ts >= '2020-01-01 00:00:00'::TIMESTAMP order by all;
+----
+1000	2020-01-01 00:00:00+00	C01-00	16
+1001	2020-01-01 00:00:00+00	C01-01	80
+1002	2020-01-01 00:00:00+00	C01-02	49
+1003	2020-01-01 00:00:00+00	C01-03	75
+4000	2020-01-10 00:00:00+00	C01-00	16
+4001	2020-01-10 00:00:00+00	C01-01	80
+4002	2020-01-10 00:00:00+00	C01-02	49
+4003	2020-01-10 00:00:00+00	C01-03	75
+
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+2
+
+statement ok
+call truncate_sdb_logs();
+
+query
+select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts is null order by id;
+----
+6005	NULL	C06-04	40
+6006	NULL	C06-04	41
+6007	NULL	C06-04	42
+
+query
+select count(*) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+1
+
+statement ok
+call truncate_sdb_logs();
+
+query
+select id from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts >= '2021-01-25 00:00:00'::TIMESTAMP and ts <= '2021-01-30 00:00:00'::TIMESTAMP;
+----
+
+# skips the partitions/data files that match the partiition (2021 & 2021-01) but do not match on upper/lower bounds
+query
+select count(*) from sdb_logs where type = 'Iceberg'
+and message like '%skipped%data_file%column ''ts'' with bounds%2021-01%';
+----
+2

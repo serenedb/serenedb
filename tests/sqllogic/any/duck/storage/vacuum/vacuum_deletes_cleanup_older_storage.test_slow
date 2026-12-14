@@ -1,0 +1,95 @@
+show-column-names false
+
+# description: Verify that deleting rows and re-appending does not increase storage size on older storage
+
+foreach storage_mode no_index index
+
+onlyif storage_mode=no_index
+statement ok
+CREATE OR REPLACE TABLE integers(i INTEGER);
+
+onlyif storage_mode=index
+statement ok
+CREATE OR REPLACE TABLE integers(i INTEGER PRIMARY KEY);
+
+# verify that deleting an entire table in a loop doesn't increase database size (i.e. deletes are vacuumed correctly)
+
+loop i 0 10
+
+statement ok
+INSERT INTO integers SELECT * FROM range(1000000);
+
+query
+SELECT SUM(i) FROM integers;
+----
+499999500000
+
+statement ok
+DELETE FROM integers;
+
+statement ok
+CHECKPOINT
+
+query
+SELECT SUM(i) FROM integers;
+----
+NULL
+
+endloop
+
+loop i 0 10
+
+statement ok
+INSERT INTO integers SELECT * FROM range(1000000);
+
+query
+SELECT SUM(i) FROM integers;
+----
+499999500000
+
+statement ok
+DELETE FROM integers WHERE i < 200000;
+
+query
+SELECT SUM(i) FROM integers;
+----
+479999600000
+
+statement ok
+DELETE FROM integers WHERE i < 400000;
+
+query
+SELECT SUM(i) FROM integers;
+----
+419999700000
+
+statement ok
+DELETE FROM integers WHERE i < 600000;
+
+query
+SELECT SUM(i) FROM integers;
+----
+319999800000
+
+statement ok
+DELETE FROM integers WHERE i < 800000;
+
+query
+SELECT SUM(i) FROM integers;
+----
+179999900000
+
+statement ok
+DELETE FROM integers;
+
+statement ok
+CHECKPOINT
+
+query
+SELECT SUM(i) FROM integers;
+----
+NULL
+
+endloop
+
+endloop

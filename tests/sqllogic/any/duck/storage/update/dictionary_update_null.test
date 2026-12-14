@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test updating only the validity mask of a dictionary compressed column
+
+# load the DB from disk
+statement ok
+CREATE OR REPLACE TABLE 'everflow_daily' AS SELECT case when i%10=0 THEN uuid()::VARCHAR ELSE 'N/A' END sub4 FROM range(10000) t(i)
+
+statement ok
+UPDATE everflow_daily SET sub4 = NULL WHERE sub4 = 'N/A';
+
+query
+select count(*) from everflow_daily
+where sub4 = 'N/A'
+----
+0

@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+# description: bind-time validation for iceberg_rollback_to_snapshot parameters
+
+statement error
+SELECT * FROM iceberg_rollback_to_snapshot('bad', 1);
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_rollback_to_snapshot('a.b', 1);
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error
+SELECT * FROM iceberg_rollback_to_snapshot('a.b.c.d', 1);
+----
+<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+
+
+statement error has an empty component
+SELECT * FROM iceberg_rollback_to_snapshot('.b.c', 1);
+
+statement error has an empty component
+SELECT * FROM iceberg_rollback_to_snapshot('a..c', 1);
+
+statement error Catalog "cat" does not exist
+SELECT * FROM iceberg_rollback_to_snapshot('cat.sch.tbl', 1);
+
+statement error snapshot_id cannot be NULL
+SELECT * FROM iceberg_rollback_to_snapshot('cat.sch.tbl', NULL);

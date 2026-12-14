@@ -296,7 +296,7 @@ deadinside	Sad Guy	200
 
 skipif postgres
 query
-EXPLAIN
+EXPLAIN (FORMAT compact)
 WITH m(name, total) AS (
   VALUES
     ('pudge', 150),
@@ -314,30 +314,12 @@ WHERE total = (
 );
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: name, total           │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ HASH_JOIN ──────┴─────────────────╮
-│ Join Type: INNER                   │
-│ Conditions:                        │
-│ name IS NOT DISTINCT FROM name,    │
-│ CAST(total AS HUGEINT) = SUBQUERY  │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├────────────────────────────────────╮
-╭─ COLUMN_DATA_SCAN ─────────────────╮  ╭─ HASH_GROUP_BY ──────────────╮
-│ ~6 rows                            │  │ Groups: #0                   │
-╰────────────────────────────────────╯  │ Aggregates: sum(#1)          │
-                                        │ ~3 rows                      │
-                                        ╰───────────────┬──────────────╯
-                                        ╭─ FILTER ──────┴──────────────╮
-                                        │ Expression: name IS NOT NULL │
-                                        │ ~6 rows                      │
-                                        ╰───────────────┬──────────────╯
-                                        ╭─ COLUMN_DATA_SCAN ───────────╮
-                                        │ ~6 rows                      │
-                                        ╰──────────────────────────────╯
+PROJECTION (est=3) Projections: name, total
+  HASH_JOIN (est=3) Join Type: INNER; Conditions: name IS NOT DISTINCT FROM name, CAST(total AS HUGEINT) = SUBQUERY
+    COLUMN_DATA_SCAN (est=6)
+    HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1)
+      FILTER (est=6) Expression: (name IS NOT NULL)
+        COLUMN_DATA_SCAN (est=6)
 
 
 query
@@ -486,77 +468,32 @@ SELECT (SELECT 1 FROM t1 t2 WHERE t1.a = t2.a)
 
 skipif postgres
 query
-EXPLAIN SELECT 1+a
+EXPLAIN (FORMAT compact) SELECT 1+a
   FROM t1
  ORDER BY 1
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────╮
-│ Projections: CAST(#0 AS INTEGER) │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ ORDER_BY ──────┴────────────────╮
-│ Order By: ?column? ASC           │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: CAST(#0 AS TINYINT) │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ PROJECTION ────┴────────────────╮
-│ Projections: 1 + a               │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: t1                        │
-│ Projections: a                   │
-│ ~3 rows                          │
-╰──────────────────────────────────╯
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+  ORDER_BY (est=3) Order By: ?column? ASC
+    PROJECTION (est=3) Projections: CAST((1 + a) AS TINYINT)
+      IRESEARCH_SCAN (est=3) Table: t1; Projections: a
 
 
 skipif postgres
 query
-EXPLAIN SELECT CASE WHEN c>(SELECT avg(c) FROM t1) THEN a*2 ELSE b*10 END
+EXPLAIN (FORMAT compact) SELECT CASE WHEN c>(SELECT avg(c) FROM t1) THEN a*2 ELSE b*10 END
   FROM t1
  ORDER BY 1, a
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────╮
-│ Projections: CAST(#0 AS INTEGER)                                              │
-│ ~3 rows                                                                       │
-╰───────────────────────────────────────┬───────────────────────────────────────╯
-╭─ ORDER_BY ────────────────────────────┴───────────────────────────────────────╮
-│ Order By: case ASC, #1 ASC                                                    │
-│ ~3 rows                                                                       │
-╰───────────────────────────────────────┬───────────────────────────────────────╯
-╭─ PROJECTION ──────────────────────────┴───────────────────────────────────────╮
-│ Projections: CAST(#0 AS TINYINT), CAST(#1 AS TINYINT)                         │
-│ ~3 rows                                                                       │
-╰───────────────────────────────────────┬───────────────────────────────────────╯
-╭─ PROJECTION ──────────────────────────┴───────────────────────────────────────╮
-│ Projections:                                                                  │
-│ CASE  WHEN ((CAST(c AS DOUBLE) > SUBQUERY)) THEN ((a * 2)) ELSE (b * 10) END, │
-│ a                                                                             │
-│ ~3 rows                                                                       │
-╰───────────────────────────────────────┬───────────────────────────────────────╯
-╭─ CROSS_PRODUCT ───────────────────────┴───────────────────────────────────────╮
-╰───────────────────────────────────────┬───────────────────────────────────────╯
-                                        ├─────────────────────────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──────────────────────┴───────────────────────────────────────╮  ╭─ PROJECTION ─────────┴──────────────────────╮
-│ Table: t1                                                                     │  │ Projections:                                │
-│ Projections: c, a, b                                                          │  │ "/"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE)) │
-│ ~3 rows                                                                       │  │ ~1 row                                      │
-╰───────────────────────────────────────────────────────────────────────────────╯  ╰──────────────────────┬──────────────────────╯
-                                                                                   ╭─ UNGROUPED_AGGREGATE ┴──────────────────────╮
-                                                                                   │ Aggregates: sum_no_overflow(#0),            │
-                                                                                   │             count_star()                    │
-                                                                                   │ ~1 row                                      │
-                                                                                   ╰──────────────────────┬──────────────────────╯
-                                                                                   ╭─ IRESEARCH_SCAN ─────┴──────────────────────╮
-                                                                                   │ Table: t1                                   │
-                                                                                   │ Projections: c                              │
-                                                                                   │ ~3 rows                                     │
-                                                                                   ╰─────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+  ORDER_BY (est=3) Order By: case ASC, #1 ASC
+    PROJECTION (est=3) Projections: CAST(CASE  WHEN ((CAST(c AS DOUBLE) > SUBQUERY)) THEN ((a * 2)) ELSE (b * 10) END AS TINYINT), CAST(a AS TINYINT)
+      CROSS_PRODUCT
+        IRESEARCH_SCAN (est=3) Table: t1; Projections: c, a, b
+        PROJECTION (est=1) Projections: "\\"/\\"(CAST(#0 AS DOUBLE), CAST(#1 AS DOUBLE))"
+          UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count_star()
+            IRESEARCH_SCAN (est=3) Table: t1; Projections: c
 
 
 query

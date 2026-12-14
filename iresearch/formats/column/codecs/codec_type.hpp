@@ -20,120 +20,18 @@
 
 #pragma once
 
+#include <array>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/enums/compression_type.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
 namespace irs::codecs {
 
-enum class CodecType : uint8_t {
-  Auto,
-  Uncompressed,
-  Alp,
-  Alprd,
-  Roaring,
-  Constant,
-  Empty,
-  Bitpacking,
-  Lz4,
-  Zstd,
-  Fsst,
-  Zxc,
-  FsstPlus,
-  Onpair,
-  Fsst12,
-  Dict,
-  DictLz4,
-  DictZstd,
-  DictFsst,
-  DictZxc,
-  DictFsstPlus,
-  DictOnpair,
-  DictFsst12,
-  Delta,
-  DeltaLz4,
-  DeltaZstd,
-  Rle,
-  RleLz4,
-  RleZstd,
-};
-
-}  // namespace irs::codecs
-namespace magic_enum {
-
-template<>
-consteval customize::customize_t customize::enum_name<irs::codecs::CodecType>(
-  irs::codecs::CodecType value) noexcept {
-  using CodecType = irs::codecs::CodecType;
-  switch (value) {
-    case CodecType::Auto:
-      return "Auto";
-    case CodecType::Uncompressed:
-      return "Uncompressed";
-    case CodecType::Alp:
-      return "ALP";
-    case CodecType::Alprd:
-      return "ALPRD";
-    case CodecType::Roaring:
-      return "Roaring";
-    case CodecType::Constant:
-      return "Constant";
-    case CodecType::Empty:
-      return "Empty Validity";
-    case CodecType::Bitpacking:
-      return "BitPacking";
-    case CodecType::Lz4:
-      return "LZ4";
-    case CodecType::Zstd:
-      return "ZSTD";
-    case CodecType::Fsst:
-      return "FSST";
-    case CodecType::Zxc:
-      return "ZXC";
-    case CodecType::FsstPlus:
-      return "FSST_PLUS";
-    case CodecType::Onpair:
-      return "ONPAIR";
-    case CodecType::Fsst12:
-      return "FSST12";
-    case CodecType::Dict:
-      return "DICT";
-    case CodecType::DictLz4:
-      return "DICT_LZ4";
-    case CodecType::DictZstd:
-      return "DICT_ZSTD";
-    case CodecType::DictFsst:
-      return "DICT_FSST";
-    case CodecType::DictZxc:
-      return "DICT_ZXC";
-    case CodecType::DictFsstPlus:
-      return "DICT_FSST_PLUS";
-    case CodecType::DictOnpair:
-      return "DICT_ONPAIR";
-    case CodecType::DictFsst12:
-      return "DICT_FSST12";
-    case CodecType::Delta:
-      return "DELTA";
-    case CodecType::DeltaLz4:
-      return "DELTA_LZ4";
-    case CodecType::DeltaZstd:
-      return "DELTA_ZSTD";
-    case CodecType::Rle:
-      return "RLE";
-    case CodecType::RleLz4:
-      return "RLE_LZ4";
-    case CodecType::RleZstd:
-      return "RLE_ZSTD";
-  }
-  return invalid_tag;
-}
-
-}  // namespace magic_enum
-namespace irs::codecs {
-
-using CodecSet = std::bitset<magic_enum::enum_count<CodecType>()>;
+using CodecSet = std::bitset<std::to_underlying(
+  duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT)>;
 
 enum class Shape : uint8_t {
   Plain,
@@ -149,7 +47,6 @@ enum class ByteCodec : uint8_t {
   Lz4,
   Zstd,
   Fsst,
-  Zxc,
   FsstPlus,
   OnPair,
   Fsst12,
@@ -163,26 +60,80 @@ inline constexpr size_t kTextShapeForms = kTextShapeCount * kByteCodecCount;
 inline constexpr size_t kNumericLeafCount =
   std::to_underlying(ByteCodec::Zstd) + 1;
 
-constexpr bool IsForm(CodecType type) noexcept {
-  return type >= CodecType::Bitpacking;
+inline constexpr duckdb::CompressionType kCodecTypes[] = {
+  duckdb::CompressionType::COMPRESSION_AUTO,
+  duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
+  duckdb::CompressionType::COMPRESSION_ALP,
+  duckdb::CompressionType::COMPRESSION_ALPRD,
+  duckdb::CompressionType::COMPRESSION_ROARING,
+  duckdb::CompressionType::COMPRESSION_CONSTANT,
+  duckdb::CompressionType::COMPRESSION_EMPTY,
+  duckdb::CompressionType::COMPRESSION_BITPACKING,
+  duckdb::CompressionType::COMPRESSION_LZ4,
+  duckdb::CompressionType::COMPRESSION_ZSTD,
+  duckdb::CompressionType::COMPRESSION_FSST,
+  duckdb::CompressionType::COMPRESSION_COL_FSST_PLUS,
+  duckdb::CompressionType::COMPRESSION_COL_ONPAIR,
+  duckdb::CompressionType::COMPRESSION_COL_FSST12,
+  duckdb::CompressionType::COMPRESSION_COL_DICT,
+  duckdb::CompressionType::COMPRESSION_DICT_LZ4,
+  duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
+  duckdb::CompressionType::COMPRESSION_DICT_FSST,
+  duckdb::CompressionType::COMPRESSION_COL_DICT_FSST_PLUS,
+  duckdb::CompressionType::COMPRESSION_COL_DICT_ONPAIR,
+  duckdb::CompressionType::COMPRESSION_COL_DICT_FSST12,
+  duckdb::CompressionType::COMPRESSION_COL_DELTA,
+  duckdb::CompressionType::COMPRESSION_COL_DELTA_LZ4,
+  duckdb::CompressionType::COMPRESSION_COL_DELTA_ZSTD,
+  duckdb::CompressionType::COMPRESSION_RLE,
+  duckdb::CompressionType::COMPRESSION_COL_RLE_LZ4,
+  duckdb::CompressionType::COMPRESSION_COL_RLE_ZSTD,
+};
+
+inline constexpr size_t kCodecCount = std::size(kCodecTypes);
+
+inline constexpr auto kCodecIndex = [] {
+  std::array<uint8_t, size_t{1} << (8 * sizeof(duckdb::CompressionType))>
+    index{};
+  index.fill(static_cast<uint8_t>(kCodecCount));
+  for (size_t i = 0; i < kCodecCount; ++i) {
+    index[std::to_underlying(kCodecTypes[i])] = static_cast<uint8_t>(i);
+  }
+  return index;
+}();
+
+constexpr size_t CodecIndex(duckdb::CompressionType type) noexcept {
+  return kCodecIndex[std::to_underlying(type)];
 }
 
-constexpr size_t FormIndex(CodecType type) noexcept {
-  return std::to_underlying(type) - std::to_underlying(CodecType::Bitpacking);
+constexpr bool IsCodec(duckdb::CompressionType type) noexcept {
+  return CodecIndex(type) != kCodecCount;
 }
 
-constexpr CodecType CodecOf(Shape shape, ByteCodec leaf) noexcept {
+inline constexpr size_t kFirstForm =
+  CodecIndex(duckdb::CompressionType::COMPRESSION_BITPACKING);
+
+constexpr bool IsForm(duckdb::CompressionType type) noexcept {
+  const auto index = CodecIndex(type);
+  return index >= kFirstForm && index < kCodecCount;
+}
+
+constexpr size_t FormIndex(duckdb::CompressionType type) noexcept {
+  return CodecIndex(type) - kFirstForm;
+}
+
+constexpr duckdb::CompressionType CodecOf(Shape shape,
+                                          ByteCodec leaf) noexcept {
   const size_t s = std::to_underlying(shape);
   const size_t l = std::to_underlying(leaf);
   const size_t index =
     s < kTextShapeCount
       ? s * kByteCodecCount + l
       : kTextShapeForms + (s - kTextShapeCount) * kNumericLeafCount + l;
-  return static_cast<CodecType>(std::to_underlying(CodecType::Bitpacking) +
-                                index);
+  return kCodecTypes[kFirstForm + index];
 }
 
-constexpr Shape ShapeOf(CodecType type) noexcept {
+constexpr Shape ShapeOf(duckdb::CompressionType type) noexcept {
   const auto index = FormIndex(type);
   return static_cast<Shape>(index < kTextShapeForms
                               ? index / kByteCodecCount
@@ -190,21 +141,20 @@ constexpr Shape ShapeOf(CodecType type) noexcept {
                                                     kNumericLeafCount);
 }
 
-constexpr ByteCodec LeafOf(CodecType type) noexcept {
+constexpr ByteCodec LeafOf(duckdb::CompressionType type) noexcept {
   const auto index = FormIndex(type);
   return static_cast<ByteCodec>(
     index < kTextShapeForms ? index % kByteCodecCount
                             : (index - kTextShapeForms) % kNumericLeafCount);
 }
 
-constexpr bool IsText(CodecType type) noexcept {
+constexpr bool IsText(duckdb::CompressionType type) noexcept {
   return IsForm(type) && FormIndex(type) < kTextShapeForms &&
          LeafOf(type) != ByteCodec::None;
 }
 
-constexpr bool IsNumeric(CodecType type) noexcept {
-  return IsForm(type) && std::to_underlying(ShapeOf(type)) < kShapeCount &&
-         std::to_underlying(LeafOf(type)) < kNumericLeafCount;
+constexpr bool IsNumeric(duckdb::CompressionType type) noexcept {
+  return IsForm(type) && std::to_underlying(LeafOf(type)) < kNumericLeafCount;
 }
 
 constexpr bool Sorted(ByteCodec leaf) noexcept {
@@ -212,10 +162,19 @@ constexpr bool Sorted(ByteCodec leaf) noexcept {
          leaf == ByteCodec::OnPair || leaf == ByteCodec::Fsst12;
 }
 
+static_assert([] {
+  for (size_t i = 0; i < kCodecCount; ++i) {
+    if (CodecIndex(kCodecTypes[i]) != i) {
+      return false;
+    }
+  }
+  return true;
+}());
 static_assert(CodecOf(Shape::Dictionary, ByteCodec::Fsst12) ==
-              CodecType::DictFsst12);
-static_assert(CodecOf(Shape::Delta, ByteCodec::None) == CodecType::Delta);
-static_assert(std::to_underlying(CodecOf(Shape::Runs, ByteCodec::Zstd)) + 1 ==
-              magic_enum::enum_count<CodecType>());
+              duckdb::CompressionType::COMPRESSION_COL_DICT_FSST12);
+static_assert(CodecOf(Shape::Delta, ByteCodec::None) ==
+              duckdb::CompressionType::COMPRESSION_COL_DELTA);
+static_assert(CodecIndex(CodecOf(Shape::Runs, ByteCodec::Zstd)) + 1 ==
+              kCodecCount);
 
 }  // namespace irs::codecs

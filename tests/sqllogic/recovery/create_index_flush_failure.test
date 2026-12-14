@@ -15,7 +15,7 @@ FORCE CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'IndexWriter::Flush';
+SET sdb_faults = 'SegmentSession::Flush';
 
 
 statement error

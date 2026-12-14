@@ -22,8 +22,8 @@
 
 #include <cstdio>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -33,13 +33,14 @@
 #include <string>
 #include <vector>
 
+#include "index_dir.hpp"
+
 namespace bench {
 
 inline constexpr std::string_view kSegmentListFile = "segments";
 
-irs::CompositeReader OpenIndex(duckdb::DatabaseInstance& db,
-                               duckdb::FileSystem& fs, std::string_view root,
-                               const irs::IndexReaderOptions& options);
+tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+                        std::string_view root);
 
 struct BenchConfig {
   std::string_view scorer = "bm25";
@@ -90,7 +91,7 @@ struct EmitResult {
 class Executor {
  public:
   explicit Executor(std::string_view path);
-  explicit Executor(irs::CompositeReader reader);
+  explicit Executor(tests::Reader reader);
 
   size_t ExecuteTopK(size_t k, std::string_view query);
   size_t ExecuteTopKWithCount(size_t k, std::string_view query);
@@ -105,7 +106,7 @@ class Executor {
   EmitResult ExecuteEmitDocs(std::string_view query, Report report = {});
   EmitResult ExecuteEmitHits(std::string_view query, Report report = {});
 
-  const irs::CompositeReader& GetReader() const { return _reader; }
+  const tests::Reader& GetReader() const { return _reader; }
   auto GetResults(this auto& self) {
     return std::span{self._results.data(), self._result_count};
   }
@@ -131,7 +132,7 @@ class Executor {
   irs::Scorer::ptr _scorer;
   irs::Scorer* _scorer_ptr{_scorer.get()};
   irs::analysis::Tokenizer::ptr _tokenizer;
-  irs::CompositeReader _reader;
+  tests::Reader _reader;
 };
 
 }  // namespace bench

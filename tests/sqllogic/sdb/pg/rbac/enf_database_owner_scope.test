@@ -1,0 +1,120 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS edos_tenant_db;
+
+
+statement ok
+DROP DATABASE IF EXISTS edos_second_db;
+
+
+statement ok
+DROP ROLE IF EXISTS edos_tenant;
+
+
+statement ok
+CREATE ROLE edos_tenant LOGIN PASSWORD 'edos_pw' CREATEDB;
+
+
+statement ok
+CREATE TABLE public.edos_boss (x TEXT);
+
+
+statement ok
+INSERT INTO public.edos_boss VALUES ('confidential');
+
+
+connection c_edos user=edos_tenant password=edos_pw
+statement ok
+CREATE DATABASE edos_tenant_db;
+
+
+connection c_edos user=edos_tenant password=edos_pw
+statement ok
+CREATE DATABASE edos_second_db;
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement ok
+CREATE TABLE public.edos_own (x TEXT);
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement ok
+CREATE TABLE edos_second_db.public.edos_cross (x TEXT);
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement error
+DROP TABLE ${__DATABASE__}.public.edos_boss;
+----
+db error: ERROR: Table with name edos_boss does not exist!
+Did you mean "public.edos_own"?
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement error
+CREATE TABLE ${__DATABASE__}.public.edos_backdoor (x TEXT);
+----
+db error: ERROR: permission denied for schema public
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement ok
+GRANT CREATE ON SCHEMA ${__DATABASE__}.public TO PUBLIC;
+
+
+connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
+statement error
+CREATE TABLE ${__DATABASE__}.public.edos_backdoor (x TEXT);
+----
+db error: ERROR: permission denied for schema public
+
+
+connection default
+query
+SELECT has_schema_privilege('edos_tenant', 'public', 'CREATE') AS tenant_creates,
+       has_schema_privilege('public', 'public', 'CREATE') AS public_creates;
+----
+tenant_creates	public_creates
+f	f
+
+
+connection default
+query
+SELECT x FROM public.edos_boss;
+----
+x
+confidential
+
+
+query
+SELECT count(*) AS planted FROM information_schema.tables WHERE table_name = 'edos_backdoor';
+----
+planted
+0
+
+
+statement ok
+DROP TABLE public.edos_boss;
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname = 'edos_tenant_db' AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE edos_tenant_db;
+
+
+statement ok
+DROP DATABASE edos_second_db;
+
+
+statement ok
+DROP ROLE edos_tenant;

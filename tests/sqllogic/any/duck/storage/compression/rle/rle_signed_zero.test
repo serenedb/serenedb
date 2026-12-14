@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: RLE must not merge +0.0 and -0.0
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (-0e0::DOUBLE), (0e0::DOUBLE), (1.0)) tbl(x);
+
+statement ok
+CHECKPOINT
+
+query
+SELECT signbit(x) FROM t WHERE x = 0 ORDER BY signbit(x)
+----
+f
+t

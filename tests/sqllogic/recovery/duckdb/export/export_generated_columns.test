@@ -1,0 +1,74 @@
+mode skip https://github.com/serenedb/serenedb/issues/3074
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test export of generated columns
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+BEGIN TRANSACTION
+
+# Create a macro that the generated column uses
+statement ok
+CREATE MACRO my_macro(b) AS b + 5;
+
+statement ok
+CREATE TABLE tbl (
+	x INTEGER,
+	gen_x AS (my_macro(x))
+);
+
+statement ok
+INSERT INTO tbl VALUES(5);
+
+# Generated columns can not be inserted into directly
+statement error
+INSERT INTO tbl VALUES(2,3)
+----
+<REGEX>:.*table "tbl" has 1 columns.*
+
+
+# 'x' can not be removed, as 'gen_x' depends on it
+statement error
+ALTER TABLE tbl DROP COLUMN x;
+----
+<REGEX>:.*column is a dependency.*
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_generated_columns' (FORMAT CSV);
+
+statement ok
+ROLLBACK
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_generated_columns'
+
+# We can get the data we exported just now
+query
+SELECT * FROM tbl
+----
+5	10
+
+# Generated columns can not be inserted into directly
+statement error
+INSERT INTO tbl VALUES(2,3)
+----
+<REGEX>:.*table "tbl" has 1 columns.*
+
+
+statement error
+drop macro my_macro;
+----
+<REGEX>:.*Cannot drop entry.*
+
+
+# 'x' can not be removed, as 'gen_x' depends on it
+statement error
+ALTER TABLE tbl DROP COLUMN x;
+----
+<REGEX>:.*column is a dependency.*

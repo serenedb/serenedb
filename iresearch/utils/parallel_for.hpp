@@ -22,17 +22,96 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <string>
+#include <type_traits>
 
+namespace duckdb {
+
+class ClientContext;
+class DatabaseInstance;
+
+}  // namespace duckdb
 namespace irs {
 
-using ParallelFor =
+struct Workers {
+  duckdb::TaskScheduler& scheduler;
+  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  duckdb::TaskSchedulerType queue = duckdb::TaskSchedulerType::REGULAR;
+  size_t width = 1;
+};
+
+Workers QueryWorkers(duckdb::ClientContext& context);
+Workers IoWorkers(duckdb::DatabaseInstance& db);
+
+template<typename Body>
+class ParallelForTask final : public duckdb::BaseExecutorTask {
+ public:
+  ParallelForTask(duckdb::TaskExecutor& executor, std::atomic<size_t>& next,
+                  size_t count, Body& body)
+    : BaseExecutorTask{executor}, _next{next}, _count{count}, _body{body} {}
+
+  void ExecuteTask() final try {
+    for (size_t i;
+         (i = _next.fetch_add(1, std::memory_order_relaxed)) < _count;) {
+      _body(i);
+    }
+  } catch (...) {
+    _next.store(_count, std::memory_order_relaxed);
+    throw;
+  }
+
+  std::string TaskType() const final { return "ParallelFor"; }
+
+ private:
+  std::atomic<size_t>& _next;
+  size_t _count;
+  Body& _body;
+};
+
+template<typename Body>
+void ParallelFor(const Workers& workers, size_t count, Body&& body) {
+  const auto tasks = std::min(count, workers.width);
+  if (tasks < 2) {
+    for (size_t i = 0; i != count; ++i) {
+      body(i);
+    }
+    return;
+  }
+  using Task = ParallelForTask<std::remove_reference_t<Body>>;
+  std::atomic<size_t> next = 0;
+  duckdb::TaskExecutor executor{workers.scheduler, workers.account,
+                                workers.queue};
+  for (size_t task = 0; task != tasks; ++task) {
+    executor.ScheduleTask(duckdb::make_uniq<Task>(executor, next, count, body));
+  }
+  executor.WorkOnTasks();
+}
+
+using Parallel =
   absl::FunctionRef<void(size_t count, absl::FunctionRef<void(size_t)> body)>;
 
-inline void SerialFor(size_t count, absl::FunctionRef<void(size_t)> body) {
+inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
   for (size_t i = 0; i != count; ++i) {
     body(i);
   }
+}
+
+inline auto On(duckdb::ClientContext& context) {
+  return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
+    ParallelFor(QueryWorkers(context), count, body);
+  };
+}
+
+inline auto On(const Workers& workers) {
+  return [&workers](size_t count, absl::FunctionRef<void(size_t)> body) {
+    ParallelFor(workers, count, body);
+  };
 }
 
 }  // namespace irs

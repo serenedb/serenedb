@@ -1,0 +1,13 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement error
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	URI '${ICEBERG_REST_URL}',
+	SIGNER 'test'
+)
+----
+<slt:ignore>AUTHORIZATION_TYPE is 'oauth2', yet no 'secret' was provided, and no client_id+client_secret were provided. Please provide one of the listed options or change the 'authorization_type'.<slt:ignore>

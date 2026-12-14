@@ -1,0 +1,22 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+control comparemode duckdb
+
+# description: Test EXPORT_STATE for arg_min/arg_max - states are nullable on two levels
+
+# grouped aggregation matches the regular aggregate
+statement ok
+CREATE TABLE dummy AS SELECT range % 10 g, range d FROM range(100);
+
+# we can persist the state and finalize later
+statement ok
+CREATE TABLE argminmax_state AS SELECT g, arg_min(d, d % 7) EXPORT_STATE mn, arg_max(d, d % 7) EXPORT_STATE mx FROM dummy GROUP BY g;
+
+# stress test - arg_min export/import roundtrips for all types
+statement ok
+SELECT arg_min(COLUMNS(*), COLUMNS(*)) EXPORT_STATE FROM test_all_types();
+
+query
+SELECT list_bool_and([*COLUMNS(*)]) FROM (SELECT finalize(arg_min(COLUMNS(*), COLUMNS(*)) EXPORT_STATE) = min(COLUMNS(*)) FROM test_all_types());
+----
+t

@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test UNNEST of struct fields
+
+# duplicate names
+query
+SELECT a, "a:1", b FROM (SELECT UNNEST({'a': 42, 'b': {'a': 88, 'b': 99}}, recursive := true))
+----
+42	88	99
+
+query
+SELECT a, "b.a", "b.b" FROM (SELECT UNNEST({'a': 42, 'b': {'a': 88, 'b': 99}}, recursive := true, keep_parent_names := true))
+----
+42	88	99

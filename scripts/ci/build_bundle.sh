@@ -46,7 +46,7 @@ if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]]; then
 fi
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
 
-docker run --rm \
+./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
 	-e HOME=/serenedb/out/home \
@@ -61,7 +61,7 @@ docker run --rm \
 	-v "$CCACHE_HOST_DIR:/.ccache" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
 
-docker run --rm \
+./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
 	-e HOME=/serenedb/out/home \
@@ -70,7 +70,7 @@ docker run --rm \
 	-v "$CARGO_HOME_CACHE:/cargo-home" \
 	-v "$CARGO_TARGET_CACHE:/cargo-target" \
 	-w /serenedb \
-	"$BUILD_IMAGE" cargo build --release --quiet \
+	"$BUILD_IMAGE" cargo build --release --quiet --features duckdb \
 	--manifest-path third_party/sqllogictest-rs/sqllogictest-bin/Cargo.toml --target-dir /cargo-target
 
 python3 scripts/ci/ci.py stage --config "$CONFIG" --arch "$ARCH" --digest "$digest" \

@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Regression test for DETACH while the current transaction has outstanding work on the database
+
+statement ok
+CREATE DATABASE db1;
+
+# Write case: forbid DETACH after a write to db1 in the same transaction
+statement ok
+BEGIN
+
+statement ok
+CREATE TABLE db1.tbl(i INTEGER)
+
+# DUCKDB_ERROR: Cannot detach database "db1"
+statement error
+DROP DATABASE db1;
+
+statement ok
+ROLLBACK
+
+# Read case: forbid DETACH after a read from db1 in the same transaction
+statement ok
+CREATE TABLE db1.tbl(i INTEGER)
+
+statement ok
+BEGIN
+
+query
+SELECT * FROM db1.tbl
+----
+
+# DUCKDB_ERROR: Cannot detach database "db1"
+statement error
+DETACH db1
+
+statement ok
+ROLLBACK

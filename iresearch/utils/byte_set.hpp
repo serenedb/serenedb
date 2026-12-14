@@ -20,16 +20,14 @@
 
 #pragma once
 
-#if defined(__SSE4_1__)
-#include <smmintrin.h>
-#endif
-
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -76,26 +74,17 @@ inline void Join(KeyBytes& to, const KeyBytes& from) noexcept {
 
 IRS_FORCE_INLINE inline uint32_t ClassifyByteSet16(
   const byte_type* block, const ByteSet& set) noexcept {
-#if defined(__SSE4_1__)
-  const auto* table = reinterpret_cast<const __m128i*>(set.words.data());
-  const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(block));
-  const auto nibble = _mm_set1_epi8(0x0F);
-  const auto at = _mm_and_si128(_mm_srli_epi16(bytes, 3), nibble);
-  const auto rows =
-    _mm_blendv_epi8(_mm_shuffle_epi8(_mm_load_si128(table), at),
-                    _mm_shuffle_epi8(_mm_load_si128(table + 1), at), bytes);
-  const auto bits = _mm_shuffle_epi8(
-    _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, -128, 1, 2, 4, 8, 16, 32, 64, -128),
-    _mm_and_si128(bytes, nibble));
-  return static_cast<uint32_t>(
-    _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(rows, bits), bits)));
-#else
-  uint32_t found = 0;
-  for (size_t i = 0; i != 16; ++i) {
-    found |= uint32_t{set.Contains(block[i])} << i;
-  }
-  return found;
-#endif
+  constexpr simd::U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
+                                 1, 2, 4, 8, 16, 32, 64, 128};
+  const auto bytes = simd::Load<simd::U8x16>(block);
+  const auto table = std::bit_cast<std::array<simd::U8x16, 2>>(set.words);
+  const auto at = (bytes >> 3) & 0x0F;
+  const auto upper =
+    std::bit_cast<simd::U8x16>(std::bit_cast<simd::I8x16>(bytes) < 0);
+  const auto rows = (simd::Lookup16(table[1], at) & upper) |
+                    (simd::Lookup16(table[0], at) & ~upper);
+  const auto bits = simd::Lookup16(kBits, bytes & 0x0F);
+  return simd::MoveMask((rows & bits) == bits);
 }
 
 }  // namespace irs

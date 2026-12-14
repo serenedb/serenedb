@@ -20,7 +20,7 @@
 
 #include <span>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
@@ -104,8 +104,8 @@ Root::ptr MakeDenseConjunction(const BooleanQuery& query, const Context& ctx) {
       query.Absorbed(ctx.fetcher) != 0 || !must_filters.empty() ||
       !query.Terms(Occur::Should).empty() ||
       !query.Queries(Occur::Should).empty() ||
-      !irs::detail::DenseConjunction(
-        must, static_cast<doc_id_t>(segment.docs_count()))) {
+      !irs::detail::DenseConjunction(must,
+                                     static_cast<doc_id_t>(segment.Docs()))) {
     return {};
   }
   return PinnedConjunction(query, ctx);

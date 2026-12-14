@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/common/optional_ptr.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <span>
 #include <string_view>

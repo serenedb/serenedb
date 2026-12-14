@@ -1,0 +1,27 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test simplification of NOT-wrapped conjunctions
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+statement ok
+CREATE TABLE t AS SELECT range AS i FROM range(1000000);
+
+statement ok
+CHECKPOINT;
+
+# NOT BETWEEN is bound to a NOT-wrapped conjunction
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count() FROM t WHERE i NOT BETWEEN 10 AND 999989;
+----
+logical_opt	<REGEX>:.*OR.*
+
+query
+SELECT count() FROM t WHERE i NOT BETWEEN 10 AND 999989;
+----
+20

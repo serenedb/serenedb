@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/catalog/job_schedule.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/parser/parsed_data/create_job_info.hpp>
-#include <duckdb/parser/sql_statement.hpp>
 #include <functional>
+#include <iresearch/catalog/job_schedule.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <memory>
 #include <string>
 

@@ -23,25 +23,24 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_meta.hpp"
 
 namespace irs {
 
-struct SubReader;
+class SegmentView;
 
-class ColReader;
+class SegmentReader;
 class ColWriter;
 
 struct MergeSource {
-  const SubReader* reader;
-  const ColReader* col_reader;
+  const SegmentView* reader;
+  const SegmentReader* col_reader;
   uint64_t alive_count;
 };
 

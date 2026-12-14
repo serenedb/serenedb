@@ -759,3 +759,38 @@ ALTER TABLE acs_view ADD COLUMN id serial
 ----
 db error: ERROR: ALTER action ADD COLUMN cannot be performed on relation "acs_view"
 DETAIL: This operation is not supported for views.
+
+
+statement ok
+CREATE TABLE "Acs_Caps" (v int)
+
+
+statement count 1
+INSERT INTO "Acs_Caps" VALUES (1)
+
+
+statement ok
+ALTER TABLE "Acs_Caps" ADD COLUMN id serial
+
+
+statement ok
+ALTER TABLE "Acs_Caps" ADD COLUMN "Big" bigserial
+
+
+statement count 1
+INSERT INTO "Acs_Caps" (v) VALUES (2)
+
+
+query
+SELECT v, id, "Big" FROM "Acs_Caps" ORDER BY v
+----
+v	id	Big
+1	1	1
+2	2	2
+
+
+query
+SELECT pg_get_serial_sequence('"Acs_Caps"', 'id') AS id_seq, pg_get_serial_sequence('"Acs_Caps"', 'Big') AS big_seq
+----
+id_seq	big_seq
+public."Acs_Caps_id_seq"	public."Acs_Caps_Big_seq"

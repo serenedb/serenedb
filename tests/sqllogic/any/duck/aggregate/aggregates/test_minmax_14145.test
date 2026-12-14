@@ -1,0 +1,9 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+
+# description: Test minmax aggregation issue 14145
+
+query
+DESCRIBE SELECT max(l) from (select unnest( [{'a':1}::JSON, [2]::JSON ]) as l);
+----
+max(l)	JSON	YES	NULL	NULL	NULL

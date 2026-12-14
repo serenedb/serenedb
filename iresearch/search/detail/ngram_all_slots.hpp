@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -39,7 +39,7 @@ class NGramAllSlots {
   static_assert(!Offs || Leaf::kOffsets);
 
   NGramAllSlots(std::span<const PostingMeta> metas,
-                const duckdb::InputFile& doc_in, IndexFeatures layout,
+                const duckdb::InputFile* doc_in, IndexFeatures layout,
                 const duckdb::InputFile& pos_in,
                 const duckdb::InputFile* pay_in, size_t total_terms)
     : _matcher{metas.size(), total_terms, static_cast<uint32_t>(metas.size())},

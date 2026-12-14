@@ -28,9 +28,8 @@
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
@@ -54,25 +53,22 @@ constexpr uint32_t kSegments = 8;
 struct IndexOfSegments {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::CompositeReader reader = [this] {
-    auto writer = tests::IndexWriter::Make(
-      dir, tests::kOmCreate,
-      tests::EnsureNormColumnId(tests::CsDefaultWriterOptions()));
+  tests::Reader reader = [this] {
+    auto writer = dir.Session();
     for (uint32_t segment = 0; segment != kSegments; ++segment) {
       tests::StringField field{"name", "doc"};
       field.id = tests::FieldIdFor("name");
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       EXPECT_TRUE(tests::InsertFields(trx.Insert(), &field, &field + 1));
-      EXPECT_TRUE(trx.Commit());
-      EXPECT_TRUE(writer->RefreshCommit());
+      dir.Commit(writer);
     }
-    return writer->GetSnapshot();
+    return dir.Read();
   }();
 };
 
 std::unique_ptr<IndexOfSegments> gSegments;
 
-const irs::CompositeReader& Segments() { return gSegments->reader; }
+const tests::Reader& Segments() { return gSegments->reader; }
 
 class SegmentsTest : public testing::Test {
  protected:
@@ -85,11 +81,7 @@ class SegmentsTest : public testing::Test {
 class DocRemovalTest : public SegmentsTest {};
 class DocRemovalBuilderTest : public SegmentsTest {};
 
-uint64_t IdOf(uint32_t index) {
-  uint64_t id = 0;
-  EXPECT_TRUE(irs::ParseSegmentId(Segments()[index].Meta().name, id));
-  return id;
-}
+uint64_t IdOf(uint32_t index) { return Segments()[index].Id(); }
 
 std::vector<uint64_t> IdsOf(std::initializer_list<uint32_t> indexes) {
   std::vector<uint64_t> ids;

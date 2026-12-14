@@ -62,11 +62,11 @@ query
 SELECT rtrim(line, ';') AS line FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/inverted_index_export_import/schema.sql')) WHERE line LIKE 'CREATE SCHEMA%' OR line LIKE 'CREATE TEXT SEARCH DICTIONARY%' ORDER BY 1;
 ----
 line
-CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower') | remove_stopwords(stopwords := ['the']) | (lambda input: upper("input")) | (lambda input: ("input" || '!'))
-CREATE TEXT SEARCH DICTIONARY public.ie_filter AS split_text() | filter_tokens(predicate := lambda input: (length("input") > 2))
-CREATE TEXT SEARCH DICTIONARY public.ie_shingle AS generate_shingles(split_text_csv(delimiter := ' ') | normalize_tokens(case := 'lower'), min_gram := 2, max_gram := 3)
-CREATE TEXT SEARCH DICTIONARY public.ie_union AS [keyword(), generate_ngrams(min_gram := 2, max_gram := 3)]
-CREATE TEXT SEARCH DICTIONARY public.ie_words AS split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8') WITH (frequency, position)
+CREATE TEXT SEARCH DICTIONARY public.ie_derived AS split_text(case := 'lower', break := 'alpha') | remove_stopwords(stopwords := ['the'], stopwords_path := '', hex := false) | (lambda input: upper("input")) | (lambda x: (x || '!'))
+CREATE TEXT SEARCH DICTIONARY public.ie_filter AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (length(x) > 2), min_length := 0, max_length := 0)
+CREATE TEXT SEARCH DICTIONARY public.ie_shingle AS generate_shingles(split_text_csv(delimiter := ' ') | normalize_tokens(locale := '', case := 'lower', accent := true, form := 'nfc', keep_marks := []), min_gram := 2, max_gram := 3, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')
+CREATE TEXT SEARCH DICTIONARY public.ie_union AS [keyword(), generate_ngrams(min_gram := 2, max_gram := 3, preserve_original := false, input_type := 'utf8', start_marker := '', end_marker := '', mode := 'all')]
+CREATE TEXT SEARCH DICTIONARY public.ie_words AS split_text(case := 'lower', break := 'alpha') | stem_words(locale := 'en_US.UTF-8') WITH (frequency, position)
 
 query
 SELECT position('sdb_payload' IN content) AS payload, position('reindex_interval' IN content) AS reindex FROM read_text('${__TEST_DIR__}/inverted_index_export_import/schema.sql');

@@ -64,12 +64,12 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
   }
   const std::span metas{state.metas.data(), state.metas.size()};
   return Resolve<detail::BoundsAxis>(h.bounds, [&]<bool Bounds> -> Root::ptr {
-    return Resolve(*h.doc, [&]<typename Input> -> Root::ptr {
+    return Resolve(h.doc, [&]<typename Input> -> Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       if constexpr (M == detail::NGramMatch::All) {
         using Slots = detail::NGramAllSlots<Leaf, 0, false, true>;
         using Node = Impl<NGram<Slots>>;
-        return memory::make_managed<Node>(metas, *h.doc, h.Layout(), *h.pos,
+        return memory::make_managed<Node>(metas, h.doc, h.Layout(), *h.pos,
                                           h.pay, query.TotalTerms());
       } else {
         using Slots = detail::NGramSlots<Leaf, false, true>;
@@ -77,7 +77,7 @@ Root::ptr NGramMaker<M>::Make(const NGramSimilarityQuery& query) {
         return memory::make_managed<Node>(
           metas.size(),
           [&](Leaf& leaf, size_t i) {
-            leaf.Prepare(metas[i], *h.doc, h.Layout(), *h.pos, h.pay);
+            leaf.Prepare(metas[i], h.doc, h.Layout(), *h.pos, h.pay);
           },
           static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
       }
@@ -94,11 +94,10 @@ inline offsets::Root::ptr MakePostingOffsets(const PostingMeta& meta,
     return {};
   }
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> -> offsets::Root::ptr {
-    return Resolve(*h.doc, [&]<typename Input> -> offsets::Root::ptr {
+    return Resolve(h.doc, [&]<typename Input> -> offsets::Root::ptr {
       using Leaf = detail::PostingPos<Input, Bounds, true>;
       using Impl = offsets::Impl<offsets::Posting<Leaf>>;
-      return memory::make_managed<Impl>(meta, *h.doc, h.Layout(), *h.pos,
-                                        h.pay);
+      return memory::make_managed<Impl>(meta, h.doc, h.Layout(), *h.pos, h.pay);
     });
   });
 }

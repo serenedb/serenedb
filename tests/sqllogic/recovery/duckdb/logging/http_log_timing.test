@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3079
+show-column-names false
+control comparemode duckdb
+
+# description: Test basic logging functionality
+
+statement ok
+CALL enable_logging('HTTP')
+
+statement ok
+SET http_retries=2
+
+statement error
+FROM "http://localhost:2338/test.csv"
+
+# Confirm that our request timing returns something reasonable
+query rowsort
+SELECT 
+	request.type, 
+	request.duration_ms >= 0,
+	request.duration_ms <= 1000 * 1000,
+	request.request_body_length
+FROM 
+	sdb_logs_parsed('HTTP')
+WHERE 
+	request.type='HEAD'
+----
+HEAD	t	t	NULL
+HEAD	t	t	NULL
+HEAD	t	t	NULL
+
+query
+SELECT DISTINCT
+	response.status,
+	response.reason IS NOT NULL
+FROM
+	sdb_logs_parsed('HTTP')
+WHERE
+	request.type='HEAD'
+----
+INVALID	t

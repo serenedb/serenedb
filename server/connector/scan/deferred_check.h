@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/table_filter.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/deferral.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
@@ -76,7 +76,7 @@ DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
 
 DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
                               const duckdb::LogicalType& type,
-                              const irs::IndexReader& reader);
+                              std::span<const irs::SegmentView> reader);
 
 DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const irs::GeoFilterOptionsBase& options,

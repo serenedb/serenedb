@@ -1,0 +1,92 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: abs() propagates the range of its input's statistics, or drops itself where it changes no value
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE d AS SELECT * FROM (VALUES (-5.0::DOUBLE), (0.0::DOUBLE)) v(x);
+
+query
+SELECT stats(abs(x)) FROM d LIMIT 1
+----
+(t,f,5,0)
+
+query
+SELECT count(*) FROM d WHERE abs(x) >= 4
+----
+1
+
+statement ok
+CREATE TABLE dz AS SELECT * FROM (VALUES ('-0.0'::DOUBLE), (3.0::DOUBLE)) v(x);
+
+query
+SELECT stats(abs(x)) FROM dz LIMIT 1
+----
+(t,f,3,0)
+
+query
+SELECT signbit(x), signbit(abs(x)) FROM dz ORDER BY x
+----
+t	f
+f	f
+
+statement ok
+CREATE TABLE dn AS SELECT * FROM (VALUES (-7.5::FLOAT), (-2.5::FLOAT)) v(x);
+
+query
+SELECT stats(abs(x)) FROM dn LIMIT 1
+----
+(t,f,7.5,2.5)
+
+statement ok
+CREATE TABLE dp AS SELECT * FROM (VALUES (2.0::DOUBLE), (5.0::DOUBLE)) v(x);
+
+query
+SELECT stats(abs(x)) FROM dp LIMIT 1
+----
+(2,t,f,5,2)
+
+statement ok
+CREATE TABLE i AS SELECT * FROM (VALUES (-5::INTEGER), (3::INTEGER)) v(x);
+
+query
+SELECT stats(abs(x)) FROM i LIMIT 1
+----
+(t,f,5,0)
+
+statement ok
+CREATE TABLE ineg AS SELECT * FROM (VALUES (-7::BIGINT), (-2::BIGINT), (NULL)) v(x);
+
+query
+SELECT stats(abs(x)) FROM ineg LIMIT 1
+----
+(t,t,7,2)
+
+statement ok
+CREATE TABLE imin AS SELECT * FROM (VALUES ((-128)::TINYINT), (3::TINYINT)) v(x);
+
+statement ok
+CREATE TABLE h AS SELECT * FROM (VALUES (-5::HUGEINT), (3::HUGEINT)) v(x);
+
+query
+SELECT stats(abs(x)) FROM h LIMIT 1
+----
+(t,f,5,0)
+
+query
+SELECT sum(abs(x)) FROM h
+----
+8
+
+statement ok
+CREATE TABLE nan AS SELECT * FROM (VALUES ('nan'::DOUBLE), (1.0::DOUBLE)) v(x);
+
+query
+SELECT stats(abs(x)) FROM nan LIMIT 1
+----
+(t,t)

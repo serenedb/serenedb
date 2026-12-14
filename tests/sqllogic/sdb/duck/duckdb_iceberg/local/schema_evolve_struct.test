@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct') order by all;
+----
+1	(Alice,,)	{21,42}	{"(theme,131)","(language,115)"}
+2	(Bob,,)	{13,24}	{"(theme,1)","(language,1337)"}
+3	(Charlie,charlie@example.com,)	{34,65}	{"(theme,104)","(theme_importance,3)","(language,13)","(language_importance,2)"}
+4	(Diana,diana@example.com,)	{45,93}	{"(theme,12)","(theme_importance,1)","(language,213)","(language_importance,3)"}
+5	(Eve,eve@example.com,)	{200,300}	{"(setting,234)","(value,235)","(value_importance,2)"}
+6	(Frank,frank@example.com,42)	{500,501}	{"(setting,324)","(value,167)","(value_importance,2)","(value_updated_at,123213)"}
+7	(Grace,grace@example.com,9223372036854775806)	{300,9223372036854775806,1000}	{"(setting,9223372036854775806)","(negative,-9223372036854775807)"}
+8	(Heidi,heidi@example.com,30)	{1,2,3,4,5}	{"(setting,245)","(value,453)","(value_updated_at,3253)"}

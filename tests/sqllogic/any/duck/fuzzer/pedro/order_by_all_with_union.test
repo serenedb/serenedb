@@ -1,0 +1,7 @@
+show-column-names false
+
+query
+(SELECT 2 ORDER BY(SELECT 2)) UNION SELECT 1 ORDER BY ALL;
+----
+1
+2

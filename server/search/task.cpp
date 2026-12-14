@@ -32,15 +32,14 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/attached_database.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <vector>
-#include <yaclib/async/make.hpp>
 #include <yaclib/async/run.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/future.hpp>
@@ -97,9 +96,8 @@ irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings, bool small,
   return irs::index_utils::MakePolicy(tier);
 }
 
-auto DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
-                  SearchEngine& engine) -> yaclib::Future<bool> {
-  absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
+bool DoCompaction(const std::shared_ptr<Store>& idx,
+                  const irs::CompactionPolicy& policy) {
   SDB_IF_FAILURE("SearchCompactionTask::lockInvertedIndexStorage") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
@@ -110,28 +108,24 @@ auto DoCompaction(std::shared_ptr<Store> idx, irs::CompactionPolicy policy,
   // already dropped has nothing to merge.
   const auto options = idx->CompactionOptions();
   if (!options) {
-    co_return false;
+    return false;
   }
   metrics::Scoped guard{metrics::Gauge::CompactionActive};
 
   const auto progress = [] { return !ShouldStop(); };
 
   bool empty_compaction = false;
-  auto [res, time_ms] = co_await idx->CompactUnsafeAsync(
-    ClaimMaintenance(), policy, progress, empty_compaction, options.get(),
-    &AnnBuildEnv());
+  auto [res, time_ms] = idx->CompactUnsafe(policy, progress, empty_compaction,
+                                           options.get(), BuildWorkers());
   if (res.ok()) {
     SDB_TRACE(SEARCH, "successful compaction of Search index '", idx->GetId(),
               "', took: ", time_ms, "ms");
-  } else if (absl::IsUnavailable(res)) {
-    SDB_TRACE(SEARCH, "compaction of Search index '", idx->GetId(),
-              "' stopped by a backup");
   } else {
     SDB_WARN(SEARCH, "error after running for ", time_ms,
              "ms while compacting Search index '", idx->GetId(),
              "': ", res.message());
   }
-  co_return !empty_compaction;
+  return res.ok() && !empty_compaction;
 }
 
 // Fan out one CompactUnsafe per currently-free global slot. Each merge is
@@ -146,31 +140,35 @@ std::vector<yaclib::FutureOn<bool>> LaunchCompactionFanout(
   bool idle) noexcept {
   std::vector<yaclib::FutureOn<bool>> runs;
   for (auto free = engine.FreeCompactionSlots();
-       free > 0 && !ShouldStop() && !engine.IsBackupActive() &&
-       engine.TryAcquireCompaction();
-       --free) {
+       free > 0 && !ShouldStop() && engine.TryAcquireCompaction(); --free) {
     const bool small = engine.FreeCompactionSlots() == 0;
-    runs.push_back(
-      s.Run([&engine, weak, small, idle]() -> yaclib::Future<bool> {
-        if (ShouldStop() || engine.IsBackupActive()) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        auto idx = weak.lock();
-        if (!idx) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
-        SDB_WAIT_ON_FAILURE("pause_compaction_run");
-        const auto& settings = idx->GetTasksSettings();
-        if (settings.compaction_interval_msec == 0) {
-          engine.ReleaseCompaction();
-          return yaclib::MakeFuture(false);
-        }
-        auto policy = MakeTierPolicy(settings, small, idle);
-        return DoCompaction(std::move(idx), std::move(policy), engine);
-      }));
+    runs.push_back(s.Run([&engine, weak, small, idle] {
+      if (ShouldStop()) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      auto idx = weak.lock();
+      if (!idx) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      SDB_IF_FAILURE("slow_search_task") { absl::SleepFor(absl::Seconds(5)); }
+      SDB_WAIT_ON_FAILURE("pause_compaction_run");
+      const auto& settings = idx->GetTasksSettings();
+      if (settings.compaction_interval_msec == 0) {
+        engine.ReleaseCompaction();
+        return false;
+      }
+      absl::Cleanup release_slot = [&engine] { engine.ReleaseCompaction(); };
+      const auto policy = MakeTierPolicy(settings, small, idle);
+      bool produced = false;
+      while (!ShouldStop() && settings.compaction_interval_msec != 0 &&
+             DoCompaction(idx, policy)) {
+        produced = true;
+        idx->RequestCleanup();
+      }
+      return produced;
+    }));
   }
   return runs;
 }
@@ -224,17 +222,17 @@ yaclib::Future<> Compact(std::shared_ptr<Target> target) {
         co_await yaclib::Await(runs.begin(), runs.end());
         for (auto& run : runs) {
           const auto r = std::move(run).Touch();
-          produced |= r.State() == yaclib::ResultState::Value && r.Value();
+          produced |= r && r.Value();
         }
       }
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "background compaction stopped");
   } catch (const std::exception& e) {
     SDB_WARN(SEARCH, "background compaction failed: ",
              duckdb::ErrorData{e}.RawMessage());
   }
-  if (produced && !engine.IsBackupActive()) {
+  if (produced) {
     if (const auto live = target->store.lock()) {
       live->RequestCleanup();
     }
@@ -359,7 +357,7 @@ yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
       co_await s.Delay(std::clamp<Clock::duration>(
         next - Clock::now(), std::chrono::milliseconds{1}, kPoll));
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
     SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",

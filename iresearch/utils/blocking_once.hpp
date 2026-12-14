@@ -24,13 +24,17 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <utility>
 
 namespace irs {
 
 class BlockingOnce {
  public:
+  bool Done() const noexcept {
+    return _state.load(std::memory_order_acquire) == kDone;
+  }
+
   template<typename F>
   void Call(F&& f) {
     auto state = _state.load(std::memory_order_acquire);

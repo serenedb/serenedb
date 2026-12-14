@@ -20,8 +20,8 @@
 
 #include "connector/primary_key.h"
 
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -62,7 +62,7 @@ void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
   }
   duckdb::UnifiedVectorFormat format;
   for (const auto& slot : slots) {
-    chunk.data[slot.input_col_idx].ToUnifiedFormat(count, format);
+    chunk.data[slot.input_col_idx].ToUnifiedFormat(format);
     if (format.validity.CheckAllValid(count)) {
       continue;
     }

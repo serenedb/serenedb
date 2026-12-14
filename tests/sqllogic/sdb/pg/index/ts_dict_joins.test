@@ -55,30 +55,18 @@ banana	banana
 # sdb_inverted_index_term$cat -- the repeated name is standard self-join
 # rendering, disambiguated by the scan node / positional binding.
 query
-EXPLAIN SELECT a.t AS at, b.t AS bt
+EXPLAIN (FORMAT compact) SELECT a.t AS at, b.t AS bt
 FROM (SELECT unnest(ts_dict_agg(cat)) AS t FROM ja_idx) a
 CROSS JOIN (SELECT unnest(ts_dict_agg(cat)) AS t FROM ja_idx) b
 ORDER BY at, bt
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────╮
-│ Order By: at ASC, bt ASC                 │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ CROSS_PRODUCT ─────┴────────────────────╮
-╰─────────────────────┬────────────────────╯
-                      ├─────────────────────────────────────────────╮
-╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │  │ Groups: #0                               │
-│ ~1 row                                   │  │ ~1 row                                   │
-╰─────────────────────┬────────────────────╯  ╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: ja_idx                            │  │ Index: ja_idx                            │
-│ Lookup: search                           │  │ Lookup: search                           │
-│ TsDict: cat                              │  │ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │  │ Projections: sdb_inverted_index_term$cat │
-│ ~2 rows                                  │  │ ~2 rows                                  │
-╰──────────────────────────────────────────╯  ╰──────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: at ASC, bt ASC
+  CROSS_PRODUCT
+    HASH_GROUP_BY (est=1) Groups: #0
+      IRESEARCH_SCAN (est=2) Index: ja_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    HASH_GROUP_BY (est=1) Groups: #0
+      IRESEARCH_SCAN (est=2) Index: ja_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 # Each side of a self-join claims its own term filter independently.
 query TT
@@ -105,38 +93,19 @@ t
 apple
 
 query
-EXPLAIN SELECT a.t
+EXPLAIN (FORMAT compact) SELECT a.t
 FROM (SELECT unnest(ts_dict_agg(cat)) AS t FROM ja_idx) a
 JOIN (SELECT unnest(ts_dict_agg(kind)) AS t FROM jb_idx) b ON a.t = b.t
 ORDER BY a.t
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────╮
-│ Order By: t ASC                          │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections: t                           │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_JOIN ─────────┴────────────────────╮
-│ Join Type: INNER                         │
-│ Conditions: t = t                        │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-                      ├────────────────────────────────────────╮
-╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ HASH_GROUP_BY ┴───────────────╮
-│ Groups: #0                               │  │ Groups: #0                     │
-│ ~1 row                                   │  │ ~1 row                         │
-╰─────────────────────┬────────────────────╯  ╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: ja_idx                            │  │ Index: jb_idx                  │
-│ Lookup: search                           │  │ Lookup: search                 │
-│ TsDict: cat                              │  │ TsDict: kind                   │
-│ Projections: sdb_inverted_index_term$cat │  │ Projections:                   │
-│ ~2 rows                                  │  │ sdb_inverted_index_term$kind   │
-╰──────────────────────────────────────────╯  │ ~2 rows                        │
-                                              ╰────────────────────────────────╯
+ORDER_BY (est=0) Order By: t ASC
+  PROJECTION (est=0) Projections: t
+    HASH_JOIN (est=0) Join Type: INNER; Conditions: t = t
+      HASH_GROUP_BY (est=1) Groups: #0
+        IRESEARCH_SCAN (est=2) Index: ja_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+      HASH_GROUP_BY (est=1) Groups: #0
+        IRESEARCH_SCAN (est=2) Index: jb_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind
 
 # Enumerated terms joined against a plain table (dictionary filtered by an
 # allowlist relation).

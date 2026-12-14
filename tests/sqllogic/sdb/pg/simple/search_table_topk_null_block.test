@@ -1,0 +1,71 @@
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE stnb (id INT PRIMARY KEY, x INT, y INT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+INSERT INTO stnb SELECT i, i, i FROM range(0, 3000) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) stnb
+
+
+statement ok
+INSERT INTO stnb VALUES (5000, NULL, 0)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) stnb
+
+
+statement ok
+INSERT INTO stnb SELECT i, 100000 - (i - 10000), i FROM range(10000, 13000) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) stnb
+
+
+statement ok
+VACUUM (COMPACT_TABLE) stnb
+
+
+statement ok
+ALTER TABLE stnb ALTER COLUMN y TYPE BIGINT
+
+
+query
+SELECT x FROM stnb WHERE id >= 0 ORDER BY x DESC NULLS LAST LIMIT 3
+----
+x
+100000
+99999
+99998
+
+
+query
+SELECT x FROM stnb WHERE id >= 0 ORDER BY x ASC NULLS LAST LIMIT 2
+----
+x
+0
+1
+
+
+query
+SELECT x FROM stnb WHERE id >= 0 ORDER BY x DESC NULLS FIRST LIMIT 2
+----
+x
+NULL
+100000
+
+
+query
+SELECT count(*) AS n, max(x) AS top FROM (SELECT x FROM stnb ORDER BY x DESC NULLS LAST LIMIT 1500) q
+----
+n	top
+1500	100000

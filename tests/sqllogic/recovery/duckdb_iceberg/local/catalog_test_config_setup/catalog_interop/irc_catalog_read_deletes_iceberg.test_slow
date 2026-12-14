@@ -1,0 +1,95 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+# NOTE:
+# This test needs:
+# - lineitem_001_deletes
+# - lineitem_sf1_deletes
+# - lineitem_sf_01_no_deletes
+# - lineitem_sf_01_1_delete
+# - lineitem_partitioned_l_shipmode
+
+# TODO verify the catalog has deletes (rest catalog stores data differently from local catalog)
+query rowsort results_1
+select sum(l_suppkey), min(l_suppkey), max(l_suppkey) from my_datalake.default_${__DATABASE__}.lineitem_001_deletes;
+----
+
+query rowsort results_1
+select sum(l_suppkey), min(l_suppkey), max(l_suppkey) from read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_001_deletes/last/data.parquet/*.parquet');
+----
+
+# Verify Deletes
+# joins with a table that has deletes.
+query nosort results_2
+select l1_deletes.l_orderkey, count(*) count from
+  my_datalake.default_${__DATABASE__}.lineitem_sf1_deletes l1_deletes,
+  my_datalake.default_${__DATABASE__}.lineitem_sf_01_no_deletes l2_no_deletes
+where l1_deletes.l_partkey = l2_no_deletes.l_partkey
+group by l1_deletes.l_orderkey
+order by l1_deletes.l_orderkey, count
+limit 10;
+----
+
+query nosort results_2
+select l1_deletes.l_orderkey, count(*) count from
+    read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_sf1_deletes/last/data.parquet/*.parquet') l1_deletes,
+    read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_sf_01_no_deletes/last/data.parquet/*.parquet') l2_no_deletes
+where l1_deletes.l_partkey = l2_no_deletes.l_partkey
+group by l1_deletes.l_orderkey
+order by l1_deletes.l_orderkey, count
+limit 10
+;
+----
+
+# Verify a single delete
+query nosort result_3
+select l_orderkey, l_partkey, l_suppkey, l_quantity from my_datalake.default_${__DATABASE__}.lineitem_sf_01_1_delete order by l_partkey, l_orderkey limit 10;
+----
+
+query nosort result_3
+select l_orderkey, l_partkey, l_suppkey, l_quantity from read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_sf_01_1_delete/last/data.parquet/*.parquet') order by l_partkey, l_orderkey limit 10;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.lineitem_sf_01_1_delete where l_orderkey=10053 and l_partkey = 77;
+----
+0
+
+query
+select count(*) from read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_sf_01_1_delete/last/data.parquet/*.parquet') where l_orderkey=10053 and l_partkey = 77;
+----
+0
+
+# Verify reading from large partitioned table
+# add tests for partitioned tables.
+query nosort result_4
+select l_shipmode, count(*) count from my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode group by l_shipmode order by count;
+----
+
+query nosort result_4
+select l_shipmode, count(*) count from read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_partitioned_l_shipmode/last/data.parquet/*.parquet') group by l_shipmode order by count;
+----
+
+# Verify reading from large partitioned table with deletes
+query nosort result_5
+select l_shipmode, count(*) count from my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode_deletes group by l_shipmode order by count;
+----
+
+query nosort result_5
+select l_shipmode, count(*) count from read_parquet('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/fixture/default/lineitem_partitioned_l_shipmode_deletes/last/data.parquet/*.parquet') group by l_shipmode order by count;
+----

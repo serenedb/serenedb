@@ -1,0 +1,113 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test count star optimizer in an iceberg scan
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.count_star_optimizer;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.count_star_optimizer (
+    id INT,
+    name VARCHAR
+) WITH ('format-version' = '2');
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+0
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.count_star_optimizer VALUES  (1,'aaa'), (2,'bbb');
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Cardinality estimates and exact COUNT(*) statistics use the same data counts.
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain SELECT * FROM my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+physical_plan	<REGEX>:.*~2 rows.*
+
+# use statistics information.
+query
+explain SELECT count(*) FROM my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+physical_plan	<REGEX>:.*COLUMN_DATA_SCAN.*~1.*
+
+statement ok
+BEGIN;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+2
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.count_star_optimizer select 3,'ccc';
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+3
+
+query
+explain SELECT * FROM my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+physical_plan	<REGEX>:.*~3 rows.*
+
+statement ok
+ABORT;
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.count_star_optimizer where id = 1;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+1
+
+# Check both client manifests and the server plan's synthetic EXISTING entries.
+foreach server_scan true false
+
+statement ok
+SET iceberg_use_server_side_scan_planning = ${server_scan};
+
+# Deletes still contribute to the estimate even when an exact count is unavailable.
+query
+explain SELECT * FROM my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+physical_plan	<REGEX>:.*~1 row.*
+
+# contain delete file, do not use the statistics information.
+query
+explain SELECT count(*) FROM  my_datalake.default_${__DATABASE__}.count_star_optimizer;
+----
+physical_plan	<REGEX>:.*ICEBERG_SCAN.*row.*
+
+endloop
+
+statement ok
+RESET iceberg_use_server_side_scan_planning;

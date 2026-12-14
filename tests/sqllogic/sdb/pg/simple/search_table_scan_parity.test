@@ -100,50 +100,22 @@ n	lo	hi
 
 
 query
-EXPLAIN SELECT count(*), min(k), max(k) FROM ssp WHERE k > 20500;
+EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssp WHERE k > 20500;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ "+"(18432, #0),                       │
-│ COALESCE(least(21569, #1), 21569),    │
-│ COALESCE(greatest(40000, #2), 40000)  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────╮
-│ Aggregates: count_star(), min(#0),    │
-│             max(#0)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Table: ssp                            │
-│ Projections: k                        │
-│ Column Filter: k > 20500              │
-│ ~8,000 rows                           │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: "\\"+\\"(18432, #0), COALESCE(least(21569, #1), 21569), COALESCE(greatest(40000, #2), 40000)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+    IRESEARCH_SCAN (est=8000) Table: ssp; Projections: k; Column Filter: (k > 20500)
 
 
 query
-EXPLAIN SELECT id, k FROM ssp ORDER BY id, k LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id, k FROM ssp ORDER BY id, k LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~5 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├──────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 5                            │  │ Index: ssp       │
-│ Order By: id ASC                  │  │ Projections: k   │
-│ ~5 rows                           │  │ ~5 rows          │
-╰─────────────────┬─────────────────╯  ╰──────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: ssp                        │
-│ Projections: id, rowid            │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id < ?) │
-│ ~40,000 rows                      │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: rowid
+  TOP_N (est=5) Top: 5; Order By: id ASC
+    IRESEARCH_SCAN (est=40000) Table: ssp; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id < ?)
+  IRESEARCH_SCAN (est=5) Index: ssp; Projections: k
 
 
 query
@@ -258,7 +230,7 @@ SELECT count(*) AS n, sum(k) AS s, count(*) FILTER (WHERE (40000 - k) % 3 = 0) A
 FROM (SELECT k FROM ssp USING SAMPLE 400 ROWS (system, 7));
 ----
 n	s	deleted
-400	7994974	0
+400	7992061	0
 
 
 # A sample keeps the same rows whether the scan reads a column or only counts rows
@@ -324,14 +296,39 @@ query
 SELECT count(*) AS n, sum(rowid) AS r FROM ssr USING SAMPLE 400 ROWS (system, 7);
 ----
 n	r
-400	8005026
+400	8007939
 
 
 query
 SELECT count(k) AS n, sum(rowid) AS r FROM ssr USING SAMPLE 400 ROWS (system, 7);
 ----
 n	r
-400	8005026
+400	8007939
+
+
+# A row-count sample counts live rows, so deletes in step with it leave its rows
+statement ok
+CREATE TABLE ssa (id BIGINT PRIMARY KEY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssa SELECT i FROM range(10000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssa;
+
+
+statement ok
+DELETE FROM ssa WHERE id % 2 = 1;
+
+
+query
+SELECT (SELECT count(*) FROM ssa USING SAMPLE 10 ROWS (system, 1)) AS s1,
+       (SELECT count(*) FROM ssa USING SAMPLE 10 ROWS (system, 2)) AS s2;
+----
+s1	s2
+10	10
 
 
 # A scan that scores every row of an index keeps the rows the other scans keep
@@ -369,6 +366,18 @@ n	score	ids
 2048	0	52427776
 
 
+statement ok
+DELETE FROM ssx WHERE id % 2 = 1;
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT bm25(tableoid) FROM ssx_idx USING SAMPLE 10 ROWS (system, 1))) AS s1,
+       (SELECT count(*) FROM (SELECT bm25(tableoid) FROM ssx_idx USING SAMPLE 10 ROWS (system, 2))) AS s2;
+----
+s1	s2
+10	10
+
+
 # A row group whose rows are all deleted is no partition: the partitions precomputed from statistics and the row
 # groups a Top-N or an OFFSET skips are counted without it
 statement ok
@@ -399,27 +408,12 @@ n	lo	hi
 
 
 query
-EXPLAIN SELECT count(*), min(k), max(k) FROM ssd WHERE k >= 1000;
+EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssd WHERE k >= 1000;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────╮
-│ Projections:                          │
-│ "+"(6144, #0),                        │
-│ COALESCE(least(2048, #1), 2048),      │
-│ COALESCE(greatest(10239, #2), 10239)  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────╮
-│ Aggregates: count_star(), min(#0),    │
-│             max(#0)                   │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Table: ssd                            │
-│ Projections: k                        │
-│ Column Filter: k >= 1000              │
-│ ~1,638 rows                           │
-╰───────────────────────────────────────╯
+PROJECTION (est=1) Projections: "\\"+\\"(6144, #0), COALESCE(least(2048, #1), 2048), COALESCE(greatest(10239, #2), 10239)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+    IRESEARCH_SCAN (est=1638) Table: ssd; Projections: k; Column Filter: (k >= 1000)
 
 
 query
@@ -573,3 +567,122 @@ SELECT a FROM ssp_topn_upd ORDER BY a LIMIT 1;
 ----
 a
 5
+
+
+statement ok
+CREATE TABLE ssp_sample_segs (id BIGINT PRIMARY KEY, v INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(100, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(200, 300) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(300, 400) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(400, 500) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(500, 600) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(600, 700) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(700, 800) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(800, 900) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+statement ok
+INSERT INTO ssp_sample_segs SELECT i, i FROM range(900, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_sample_segs;
+
+
+query
+SELECT count(*) AS n FROM ssp_sample_segs USING SAMPLE 1 ROWS (system, 1);
+----
+n
+1
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TEMP TABLE ssp_sample_one_thread AS SELECT v FROM ssp_sample_segs USING SAMPLE 10 ROWS (system, 1);
+
+
+statement ok
+SET threads = 4
+
+
+statement ok
+CREATE TEMP TABLE ssp_sample_four_threads AS SELECT v FROM ssp_sample_segs USING SAMPLE 10 ROWS (system, 1);
+
+
+statement ok
+RESET threads
+
+
+query
+SELECT (SELECT count(*) FROM ssp_sample_one_thread) AS n,
+       (SELECT count(*) FROM (SELECT v FROM ssp_sample_one_thread EXCEPT SELECT v FROM ssp_sample_four_threads) d) AS differ;
+----
+n	differ
+10	0

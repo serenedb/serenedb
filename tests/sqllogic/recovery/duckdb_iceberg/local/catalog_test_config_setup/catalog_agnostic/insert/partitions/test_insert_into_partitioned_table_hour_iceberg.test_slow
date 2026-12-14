@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_hour;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_hour (a TIMESTAMP, b int)
+PARTITIONED BY (hour(a));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_hour select
+make_timestamp((1992 + (range/12)::INT), (range)%12+1, 20, 13, 34, 27.123456), range from range(100);
+
+statement ok
+create table local_table as select make_timestamp((1992 + (range/12)::INT), (range)%12+1, 20, 13, 34, 27.123456) a, range b from range(100)
+
+query nosort correct_result
+select * from local_table order by b;
+----
+
+query nosort correct_result
+select * from my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_hour order by b;
+----

@@ -23,12 +23,12 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -41,7 +41,7 @@
 #include "connector/column_id.h"
 #include "search/hot_keys.h"
 #include "search/key_spec.h"
-#include "search/table.h"
+#include "search/store_commit.h"
 
 namespace sdb::search {
 
@@ -98,22 +98,21 @@ struct RowMasks {
   }
 };
 
-// A row holding a key: its unit and its document there.
 struct KeyHolder {
-  uint64_t unit = 0;
+  uint64_t segment = 0;
   irs::doc_id_t doc = 0;
 };
 
 class KeyProbe {
  public:
   struct Segment {
-    uint64_t unit = 0;
-    const irs::SubReader* sub = nullptr;
+    uint64_t id = 0;
+    irs::SegmentView sub;
     const irs::DocumentMask* removed = nullptr;
   };
 
   struct Hot {
-    uint64_t unit = 0;
+    uint64_t id = 0;
     const HotKeys* keys = nullptr;
     irs::doc_id_t docs = 0;
     const irs::DocumentMask* removed = nullptr;
@@ -123,9 +122,9 @@ class KeyProbe {
 
   void Add(const Segment& segment);
   void Add(const Hot& hot) { _hots.push_back(hot); }
-  void AddLive(const LiveUnits& live, const LiveUnits* since = nullptr);
-  void AddLive(const LiveUnits& live,
-               absl::FunctionRef<bool(uint64_t unit)> skip);
+  void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
+  void AddLive(const LiveSegments& live,
+               absl::FunctionRef<bool(uint64_t id)> skip);
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
@@ -139,7 +138,7 @@ class KeyProbe {
 
  private:
   struct Source {
-    uint64_t unit = 0;
+    uint64_t id = 0;
     const irs::TermReader* field = nullptr;
     RowMasks masks;
   };

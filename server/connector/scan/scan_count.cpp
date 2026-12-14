@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <utility>
 
@@ -55,10 +55,10 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output) {
   while (NextLiveUnit(g, l)) {
     const auto& unit = l.unit;
-    const auto& sub = (*g.reader)[unit.seg];
+    const auto& sub = g.reader[unit.seg];
     if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&
         !g.vector_scorer) {
-      l.local_count += sub.live_docs_count();
+      l.local_count += sub.LiveDocs();
     } else {
       const auto range = g.RangeOf(unit);
       if (l.root_seg != unit.seg || range.begin < l.root_end) {

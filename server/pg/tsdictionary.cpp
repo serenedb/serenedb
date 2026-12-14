@@ -18,16 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "pg/tsdictionary.h"
+
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/main/database.hpp>
+#include <algorithm>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
@@ -54,7 +56,11 @@
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/index/index_features.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -66,19 +72,19 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
-#include <text_normalizer.hpp>
-#include <text_utf8.hpp>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "catalog/entry/tokenizer.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "pg/option_help.h"
 #include "pg/options_parser.h"
 #include "pg/tokenizer_options.h"
-#include "pg/tsdictionary_spec.h"
 #include "search/search_analyzer_impl.h"
 
 namespace sdb::pg {
@@ -142,7 +148,7 @@ constexpr OptionGroup kTSDictionaryGroup = {
   "Text Search Dictionary", kTSDictionaryRootOptions,
   tokenizer_options::kTokenizerSubgroups};
 
-std::string_view TypeNameOf(const irs::analysis::TokenizerConfig& cfg) {
+std::string_view TypeNameOf(const irs::analysis::TokenizerOptions& cfg) {
   return std::visit(
     [](const auto& opts) {
       using Options = std::decay_t<decltype(opts)>;
@@ -155,25 +161,20 @@ constexpr std::string_view kCreateOperation = "CREATE TEXT SEARCH DICTIONARY";
 
 class CreateTSDictionaryOptions : public OptionsParser {
  public:
-  CreateTSDictionaryOptions(duckdb::ClientContext& context,
-                            std::string_view type, Options options,
-                            TokenizerConfigs children,
-                            std::string_view operation = kCreateOperation)
+  CreateTSDictionaryOptions(std::string_view type, Options options,
+                            TokenizerOptionsList children,
+                            std::string_view operation)
     : OptionsParser{std::move(options),
                     kTSDictionaryGroup,
-                    {.operation = operation,
-                     .help_hint = operation == kCreateOperation
-                                    ? "Use WITH (HELP) to see available options"
-                                    : ""}},
-      _context{context},
+                    {.operation = operation}},
       _children{std::move(children)} {
-    ParseOptions([&] { BuildChild(type, _config); });
+    ParseOptions([&] { Dispatch(type, _config); });
   }
 
-  irs::analysis::TokenizerConfig Result() && { return std::move(_config); }
+  irs::analysis::TokenizerOptions Result() && { return std::move(_config); }
 
  private:
-  TokenizerConfigs TakeChildren() { return std::move(_children); }
+  TokenizerOptionsList TakeChildren() { return std::move(_children); }
 
   template<const OptionInfo& Info, typename T = OptionInfo::CppType<Info.type>>
   T Value() {
@@ -624,7 +625,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return Opts{.children = TakeChildren()};
   }
 
-  std::unique_ptr<irs::analysis::TokenizerConfig> TakeBaseAnalyzer() {
+  std::unique_ptr<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
     auto children = TakeChildren();
     SDB_ASSERT(children.size() == 1);
     return std::move(children.front());
@@ -668,24 +669,16 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
-  void BuildChild(std::string_view type, irs::analysis::TokenizerConfig& out) {
-    if (type == tokenizer_options::kDictionaryTemplate) {
-      BuildDictionary(out);
-      return;
-    }
-    Dispatch(type, out);
-  }
-
   template<auto Builder>
   static void Build(CreateTSDictionaryOptions& self,
-                    irs::analysis::TokenizerConfig& cfg) {
+                    irs::analysis::TokenizerOptions& cfg) {
     cfg.config = (self.*Builder)();
   }
 
-  void Dispatch(std::string_view type, irs::analysis::TokenizerConfig& out) {
+  void Dispatch(std::string_view type, irs::analysis::TokenizerOptions& out) {
     using namespace irs::analysis;
     using Self = CreateTSDictionaryOptions;
-    using Builder = void (*)(Self&, TokenizerConfig&);
+    using Builder = void (*)(Self&, TokenizerOptions&);
     static const irs::containers::FlatHashMap<std::string_view, Builder>
       kBuilders{
         {NGramTokenizer::type_name(), &Build<&Self::BuildNGram>},
@@ -729,22 +722,8 @@ class CreateTSDictionaryOptions : public OptionsParser {
     it->second(*this, out);
   }
 
-  void BuildDictionary(irs::analysis::TokenizerConfig& out) {
-    std::string from = Value<tokenizer_options::kFrom>();
-    auto tokenizer = duckdb::Catalog::GetEntry<catalog::TokenizerCatalogEntry>(
-      _context, duckdb::QualifiedName::Parse(from),
-      duckdb::OnEntryNotFound::RETURN_NULL);
-    if (!tokenizer) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("text search dictionary \"", from, "\" does not exist"));
-    }
-    out = irs::analysis::Clone(tokenizer->Config());
-  }
-
-  irs::analysis::TokenizerConfig _config;
-  duckdb::ClientContext& _context;
-  TokenizerConfigs _children;
+  irs::analysis::TokenizerOptions _config;
+  TokenizerOptionsList _children;
 };
 
 // The WITH clause carries the feature flags and nothing else.
@@ -778,6 +757,104 @@ search::Features ParseFeatures(const duckdb::named_parameter_map_t& with,
   return std::move(FeatureOptions{with}).Take(type);
 }
 
+std::vector<std::string> Parameters(const OptionGroup& group) {
+  std::vector<std::string> params;
+  for (const auto& info : group.FlatOptions()) {
+    if (info.type == OptionInfo::Type::Lambda) {
+      params.emplace_back("lambda x: <predicate>");
+      continue;
+    }
+    if (info.IsRequired()) {
+      params.emplace_back(info.name);
+      continue;
+    }
+    params.push_back(absl::StrCat(
+      info.name, " := ", connector::DefaultValue(info).ToSQLString()));
+  }
+  return params;
+}
+
+std::string Signature(const OptionGroup& group) {
+  auto params = Parameters(group);
+  if (group.kind == TemplateKind::Wrapper) {
+    params.insert(params.begin(), "<analyzer>");
+  }
+  const auto name = ConstructorName(group);
+  return absl::StrCat(name, "(", absl::StrJoin(params, ", "), ")");
+}
+
+std::string FunctionSignature(const OptionGroup& group) {
+  auto params = Parameters(group);
+  const auto lambda = absl::c_find(params, "lambda x: <predicate>");
+  if (lambda == params.end()) {
+    params.insert(params.begin(), "value");
+    return absl::StrCat(group.function, "(", absl::StrJoin(params, ", "), ")");
+  }
+  params.erase(lambda);
+  params.insert(params.begin(), "value");
+  return absl::StrCat(group.function, "(", absl::StrJoin(params, ", "), ") or ",
+                      group.function, "(value, lambda x: <predicate>)");
+}
+
+void AppendDescriptions(std::string& out, std::span<const OptionInfo> options) {
+  size_t width = 0;
+  for (const auto& info : options) {
+    width = std::max(width, info.name.size());
+  }
+  for (const auto& info : options) {
+    absl::StrAppend(&out, "  ", info.name,
+                    std::string(width - info.name.size() + 2, ' '),
+                    info.description, "\n");
+  }
+}
+
+std::string FormatTSDictionaryHelp() {
+  std::string out;
+  absl::StrAppend(&out,
+                  "CREATE TEXT SEARCH DICTIONARY <name> AS <analyzer> "
+                  "[WITH (frequency, position, norm, offset)]\n",
+                  "<analyzer> := <template>(<arguments>) | <analyzer> | "
+                  "<analyzer> | [<analyzer>, ...] | <function>(<arguments>) | "
+                  "(lambda <x>: <expression>) | <dictionary name>\n\n");
+  for (const auto& group : tokenizer_options::kTokenizerSubgroups) {
+    if (!IsUserTemplate(group)) {
+      continue;
+    }
+    if (group.name == tokenizer_options::kPipelineGroup.name) {
+      absl::StrAppend(&out, "<analyzer> | <analyzer>\n",
+                      "  chain: each stage re-analyzes the tokens of the "
+                      "previous one\n\n");
+      continue;
+    }
+    if (group.name == tokenizer_options::kUnionGroup.name) {
+      absl::StrAppend(&out, "[<analyzer>, <analyzer>, ...]\n",
+                      "  union: every branch analyzes the same input, the "
+                      "tokens are merged\n\n");
+      continue;
+    }
+    absl::StrAppend(&out, Signature(group), "\n");
+    if (!group.function.empty()) {
+      absl::StrAppend(&out, "  as a function: ", FunctionSignature(group),
+                      "\n");
+    }
+    AppendDescriptions(out, group.FlatOptions());
+    absl::StrAppend(&out, "\n");
+  }
+  absl::StrAppend(&out, "<function>(<arguments>)\n",
+                  "  an SQL stage: the value is passed as the first "
+                  "argument, so lower() folds case and string_split(',') "
+                  "fans a value out into tokens\n\n");
+  absl::StrAppend(&out, "(lambda <parameter>: <expression>)\n",
+                  "  a lambda stage, for an expression the value does not "
+                  "lead, as in (lambda x: x || '!')\n\n");
+  absl::StrAppend(&out, "<dictionary name>\n",
+                  "  a stored dictionary as a stage: its analyzer is copied "
+                  "as it stands when the new dictionary is created\n\n");
+  absl::StrAppend(&out, "WITH (frequency, position, norm, offset)\n");
+  AppendDescriptions(out, tokenizer_options::kFeaturesOptions);
+  return out;
+}
+
 void CheckWithClause(const duckdb::named_parameter_map_t& with) {
   auto options = OptionsParser::ConvertMap(with);
   if (options.contains("help")) {
@@ -802,51 +879,63 @@ void CheckWithClause(const duckdb::named_parameter_map_t& with) {
   }
 }
 
+irs::analysis::BoundTokenizerOptions BindAnyInput(
+  duckdb::ClientContext& context, const irs::analysis::TokenizerOptions& cfg,
+  const duckdb::SchemaCatalogEntry& schema) {
+  std::exception_ptr text_refusal;
+  for (const auto& input : {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
+                            duckdb::LogicalType{duckdb::LogicalType::BLOB},
+                            duckdb::LogicalType::GEOMETRY()}) {
+    try {
+      return connector::BindOptions(context, irs::analysis::Clone(cfg), input,
+                                    &schema);
+    } catch (const irs::SqlException&) {
+      if (!text_refusal) {
+        text_refusal = std::current_exception();
+      }
+    }
+  }
+  std::rethrow_exception(text_refusal);
+}
+
 }  // namespace
 
-irs::analysis::TokenizerConfig BuildStage(duckdb::ClientContext& context,
-                                          std::string_view type,
-                                          Options options,
-                                          TokenizerConfigs children,
-                                          std::string_view operation) {
-  return std::move(CreateTSDictionaryOptions{context, type, std::move(options),
+irs::analysis::TokenizerOptions BuildStage(std::string_view type,
+                                           Options options,
+                                           TokenizerOptionsList children,
+                                           std::string_view operation) {
+  return std::move(CreateTSDictionaryOptions{type, std::move(options),
                                              std::move(children), operation})
     .Result();
 }
 
 void CompileTokenizer(duckdb::ClientContext& context,
+                      const duckdb::SchemaCatalogEntry& schema,
                       duckdb::CreateTokenizerInfo& info) {
   CheckWithClause(info.options);
-  auto [cfg, definition] = CompileTSDictionarySpec(context, info.definition);
+  auto [cfg, definition] = connector::CompileTokenizerDefinition(
+    context, schema.ParentCatalog().GetName(), info.definition,
+    std::move(info.parsed_definition));
   auto features = ParseFeatures(info.options, TypeNameOf(cfg));
 
+  const auto bound = BindAnyInput(context, cfg, schema);
   auto test_analyzer = irs::analysis::CreateTokenizer(
-    irs::analysis::Clone(cfg),
+    bound,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
   irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };
+  const auto traits = irs::analysis::TraitsOf(bound);
 
-  if (features.HasFeatures(irs::IndexFeatures::Offs) &&
-      !test_analyzer->Traits().offsets) {
+  if (features.HasFeatures(irs::IndexFeatures::Offs) && !traits.offsets) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Unsupported index features are specified: offset"),
       ERR_HINT("A step of this dictionary produces no text offsets."));
   }
 
-  if (features.HasFeatures(irs::IndexFeatures::Norm) &&
-      test_analyzer->Traits().store) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("the 'norm' feature cannot be combined with an analyzer that "
-              "stores a per-document blob"),
-      ERR_HINT("norm and the stored blob share one synthetic column; drop "
-               "the 'norm' feature."));
-  }
-
   info.features = std::to_underlying(features.GetIndexFeatures());
-  info.config = catalog::PackTokenizerConfig(cfg);
+  info.config = catalog::PackTokenizerOptions(cfg);
   info.definition = std::move(definition);
 }
 

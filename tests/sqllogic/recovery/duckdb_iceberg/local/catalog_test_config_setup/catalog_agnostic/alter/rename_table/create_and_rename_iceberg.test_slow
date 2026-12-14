@@ -1,0 +1,151 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.renamed_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.renamed_table(b boolean);
+
+statement ok
+begin transaction
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rename_table(a varchar);
+
+statement error Table with name "rename_table" already exists!
+alter table my_datalake.default_${__DATABASE__}.renamed_table RENAME TO rename_table
+
+statement ok
+commit
+
+# Now create them offset by different transactions
+
+# First commit the RENAME first
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.renamed_table;
+
+# Create 'renamed' outside of con1 and con2
+statement ok
+create table my_datalake.default_${__DATABASE__}.renamed_table(b boolean);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.renamed_table VALUES (true)
+
+connection con1
+statement ok
+begin transaction
+
+connection con2
+statement ok
+begin transaction
+
+connection con1
+statement ok
+create table my_datalake.default_${__DATABASE__}.rename_table(
+	a varchar
+)
+
+# Can't be seen by con2
+connection con2
+statement error Table with name rename_table does not exist!
+select * from my_datalake.default_${__DATABASE__}.rename_table
+
+# RENAME doesn't fail, because 'rename' can't be seen by con2 yet
+connection con2
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.renamed_table RENAME TO rename_table
+
+connection con2
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (false)
+
+connection con2
+statement error current transaction is aborted, commands ignored until end of transaction block
+select * from my_datalake.default_${__DATABASE__}.rename_table;
+
+connection con2
+statement ok
+abort
+
+statement error Table with name rename_table does not exist!
+select * from my_datalake.default_${__DATABASE__}.rename_table order by all
+
+connection con1
+statement ok
+commit
+
+# Then do the same but commit the CREATE first
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.renamed_table;
+
+# Create 'renamed' outside of con1 and con2
+statement ok
+create table my_datalake.default_${__DATABASE__}.renamed_table(b boolean);
+
+connection con1
+statement ok
+begin transaction
+
+connection con2
+statement ok
+begin transaction
+
+connection con1
+statement ok
+create table my_datalake.default_${__DATABASE__}.rename_table(
+	a varchar
+)
+
+# Can't be seen by con2
+connection con2
+statement error Table with name rename_table does not exist!
+select * from my_datalake.default_${__DATABASE__}.rename_table
+
+# RENAME doesn't fail, because 'rename' can't be seen by con2 yet
+connection con2
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.renamed_table RENAME TO rename_table
+
+connection con1
+statement ok
+commit
+
+connection con2
+statement error
+commit
+----
+<REGEX>:.*Failed to commit:.*

@@ -1,0 +1,38 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Sniffer correctly sniffs doubles with special decimal seperators
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',') limit 1;
+----
+DOUBLE
+
+# Lets try sniffing float
+query
+SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',', auto_type_candidates = ['FLOAT']) limit 1;
+----
+FLOAT
+
+query
+SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',', auto_type_candidates = ['FLOAT', 'DOUBLE']) limit 1;
+----
+FLOAT
+
+query
+SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',', auto_type_candidates = ['DOUBLE', 'FLOAT']) limit 1;
+----
+FLOAT
+
+# Lets try sniffing DECIMAL
+
+query
+SELECT typeof(number) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/double_trouble.csv', decimal_separator=',', auto_type_candidates = ['DECIMAL']) limit 1;
+----
+DECIMAL(18,3)

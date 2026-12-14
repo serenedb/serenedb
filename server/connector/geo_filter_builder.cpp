@@ -22,10 +22,10 @@
 
 #include <simdjson.h>
 
-#include <duckdb/common/types/geometry_crs.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/common/types/geometry_crs.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/geo/coding.hpp>

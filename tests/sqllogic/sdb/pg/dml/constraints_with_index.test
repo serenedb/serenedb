@@ -195,3 +195,49 @@ a
 
 statement ok
 DROP TABLE cwi_oc;
+
+
+# --- a committed key inserted again by a statement that searches the rows its
+# transaction wrote before ---
+
+
+statement ok
+CREATE TABLE cwi_own(a INTEGER PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE INDEX cwi_own_inv ON cwi_own USING inverted(body cwi_dict);
+
+
+statement count 1
+INSERT INTO cwi_own VALUES (5, 'committed row');
+
+
+statement ok
+BEGIN
+
+
+statement count 2
+INSERT INTO cwi_own VALUES (100, 'first'), (200, 'second');
+
+
+statement error
+INSERT INTO cwi_own SELECT 5, body FROM cwi_own_inv WHERE body @@ ts_phrase('first');
+----
+db error: ERROR: duplicate key value violates unique constraint "cwi_own_pkey"
+DETAIL: Key (a)=(5) already exists.
+
+
+statement ok
+ROLLBACK
+
+
+query
+SELECT a, body FROM cwi_own ORDER BY a;
+----
+a	body
+5	committed row
+
+
+statement ok
+DROP TABLE cwi_own;

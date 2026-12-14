@@ -51,17 +51,15 @@ class ClassificationTokenizer final
     return "classify_text";
   }
 
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+  };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit ClassificationTokenizer(const Options& options,
                                    model_ptr model) noexcept;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
@@ -72,5 +70,7 @@ class ClassificationTokenizer final
   double _threshold;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<ClassificationTokenizer>;
 
 }  // namespace irs::analysis

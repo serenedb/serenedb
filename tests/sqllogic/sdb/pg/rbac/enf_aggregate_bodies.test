@@ -1,0 +1,149 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS eab_reader;
+
+
+statement ok
+CREATE ROLE eab_reader;
+
+
+statement ok
+CREATE TABLE eab_t (g INT, v BIGINT);
+
+
+statement ok
+INSERT INTO eab_t VALUES (1, 10), (1, 20), (2, 5), (2, 5);
+
+
+statement ok
+CREATE MACRO eab_msum(x) AS sum(x);
+
+
+statement ok
+CREATE FUNCTION eab_dsum(x bigint) RETURNS bigint LANGUAGE sql SECURITY DEFINER RETURN sum(x);
+
+
+statement ok
+CREATE FUNCTION eab_psum(x bigint) RETURNS bigint LANGUAGE sql SET search_path = public RETURN sum(x);
+
+
+statement ok
+CREATE VIEW eab_groups AS SELECT g, eab_msum(v) AS s FROM eab_t GROUP BY g;
+
+
+statement ok
+CREATE VIEW eab_total AS SELECT eab_msum(v) AS s, eab_dsum(v) AS d, eab_psum(v) AS p FROM eab_t;
+
+
+statement ok
+GRANT SELECT ON eab_groups, eab_total TO eab_reader;
+
+
+statement ok
+SET ROLE eab_reader;
+
+
+query
+SELECT g, s FROM eab_groups ORDER BY g;
+----
+g	s
+1	30
+2	10
+
+
+query
+SELECT s, d, p FROM eab_total;
+----
+s	d	p
+40	40	40
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT g, eab_dsum(v) AS d, eab_psum(v) AS p FROM eab_t GROUP BY g ORDER BY g;
+----
+g	d	p
+1	30	30
+2	10	10
+
+
+query
+SELECT eab_psum(DISTINCT v) AS distinct_sum, eab_psum(v) FILTER (WHERE g = 1) AS filtered,
+       eab_dsum(DISTINCT v) FILTER (WHERE g = 2) AS both
+FROM eab_t;
+----
+distinct_sum	filtered	both
+35	30	5
+
+
+query
+SELECT g, v, eab_dsum(v) OVER (PARTITION BY g) AS d, eab_psum(v) OVER (PARTITION BY g ORDER BY v
+       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS p
+FROM eab_t ORDER BY g, v;
+----
+g	v	d	p
+1	10	30	10
+1	20	30	30
+2	5	10	5
+2	5	10	10
+
+
+statement ok
+CREATE DATABASE eab_db_${__DATABASE__};
+
+
+statement ok
+CREATE MACRO eab_db_${__DATABASE__}.public.eab_xsum(x) AS sum(x);
+
+
+query
+SELECT eab_db_${__DATABASE__}.public.eab_xsum(v) AS s FROM eab_t;
+----
+s
+40
+
+
+query
+SELECT g, eab_db_${__DATABASE__}.public.eab_xsum(v) OVER (PARTITION BY g) AS s FROM eab_t ORDER BY g, s;
+----
+g	s
+1	30
+1	30
+2	10
+2	10
+
+
+statement ok
+DROP DATABASE eab_db_${__DATABASE__};
+
+
+statement ok
+DROP VIEW eab_groups;
+
+
+statement ok
+DROP VIEW eab_total;
+
+
+statement ok
+DROP MACRO eab_msum;
+
+
+statement ok
+DROP FUNCTION eab_dsum(bigint);
+
+
+statement ok
+DROP FUNCTION eab_psum(bigint);
+
+
+statement ok
+DROP TABLE eab_t;
+
+
+statement ok
+DROP ROLE eab_reader;

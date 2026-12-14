@@ -1,0 +1,10 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT ST_Area(ST_Buffer(ST_GeomFromText('POINT(0 0)'), 5, 1)) AS geom
+----
+50

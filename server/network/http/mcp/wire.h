@@ -79,10 +79,10 @@ using EmptyObject = std::map<std::string, bool>;
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb;
+  sdb::utils::JsonBuilder sb;
   utils::JsonSink sink{sb};
   irs::utils::WriteObject(sink, value);
-  return std::string{sb.view().value()};
+  return std::string{sb.View()};
 }
 
 }  // namespace sdb::network::http::mcp

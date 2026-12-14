@@ -20,10 +20,6 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -37,6 +33,7 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -74,20 +71,14 @@ IRS_NO_INLINE inline void PatchNormEscapes(const NormRegion& region,
                                            uint32_t* IRS_RESTRICT values,
                                            size_t n) {
   size_t i = 0;
-#ifdef __AVX2__
-  const __m256i limit =
-    _mm256_set1_epi32(static_cast<int>(region.first_code - 1));
+  const auto limit = static_cast<int32_t>(region.first_code - 1);
   for (; i + 8 <= n; i += 8) {
-    auto m = static_cast<uint32_t>(
-      _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i)),
-        limit))));
-    for (; m != 0; m &= m - 1) {
-      const auto j = i + static_cast<size_t>(std::countr_zero(m));
-      values[j] = region.Exception(docs[j], values[j]);
-    }
+    ForEachSetBit(simd::MoveMask(simd::Load<simd::I32x8>(values + i) > limit),
+                  [&](uint32_t bit) IRS_FORCE_INLINE {
+                    values[i + bit] =
+                      region.Exception(docs[i + bit], values[i + bit]);
+                  });
   }
-#endif
   for (; i != n; ++i) {
     if (values[i] >= region.first_code) {
       values[i] = region.Exception(docs[i], values[i]);
@@ -129,6 +120,7 @@ class NormReaderBase : public NormReader {
     1;
   static constexpr uint64_t kMaxSpanPerPage = 2;
   static constexpr uint64_t kMaxGapPages = 2;
+  static constexpr uint64_t kHintPages = 16;
   static constexpr uint64_t kDenseBytes =
     uint64_t{kPostingBlock} * ABSL_CACHELINE_SIZE;
   static constexpr size_t kBits = BitsRequired<uint64_t>();
@@ -154,6 +146,25 @@ class NormReaderBase : public NormReader {
 
   bool AllWarm(uint64_t first, uint64_t last) const noexcept {
     return _column->Residency().Test(first, last) > last - first;
+  }
+
+  IRS_NO_INLINE void HintPages(doc_id_t first, doc_id_t last) noexcept {
+    const auto* const from = At(first);
+    const auto* const to = End(last);
+    const auto begin = PageAt(from);
+    const auto end = PageAt(to - 1);
+    if (end - begin >= kHintPages) {
+      return;
+    }
+    const auto epoch = duckdb::PageResidency::Epoch();
+    const bool valid = _column->Residency().Valid(epoch);
+    if (valid && AllWarm(begin, end)) {
+      return;
+    }
+    _column->Prefetch(from, static_cast<size_t>(to - from));
+    if (valid || _column->Residency().Adopt(epoch)) {
+      _column->Residency().Set(begin, end);
+    }
   }
 
   IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) noexcept {
@@ -504,6 +515,19 @@ class PersistedNormReader : public NormReaderBase {
       }
     }
     Prefetch(docs.back(), next_last);
+  }
+
+  void Hint(doc_id_t first, doc_id_t last) noexcept final {
+    if constexpr (Paged) {
+      if constexpr (Multi) {
+        if (first < _region->first_doc || last >= _region->end_doc) {
+          return;
+        }
+      }
+      if (_bytes != 0) {
+        HintPages(first, last);
+      }
+    }
   }
 
  private:

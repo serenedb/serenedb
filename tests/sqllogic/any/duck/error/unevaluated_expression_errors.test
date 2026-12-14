@@ -1,0 +1,109 @@
+show-column-names false
+
+# description: Planning never raises the error of an expression that execution does not evaluate
+
+statement ok
+CREATE TABLE empty_ints(i INTEGER)
+
+query
+SELECT TRY(CASE WHEN 1 // 0 = 1 THEN 'a' ELSE 'b' END)
+----
+NULL
+
+query rowsort
+SELECT CASE WHEN i > 0 THEN 'pos' WHEN 1 // 0 = 1 THEN 'x' ELSE 'neg' END FROM (VALUES (1), (2)) t(i)
+----
+pos
+pos
+
+statement error Division by zero
+SELECT CASE WHEN i > 0 THEN 'pos' WHEN 1 // 0 = 1 THEN 'x' ELSE 'neg' END FROM (VALUES (1), (-1)) t(i)
+
+query
+SELECT COALESCE(3, -NULLIF(67, -48 // 0))
+----
+3
+
+query
+SELECT TRY(i::VARCHAR || (1 // 0)::VARCHAR) FROM (VALUES (1)) t(i)
+----
+NULL
+
+query
+SELECT TRY(prefix(s, (1 // 0)::VARCHAR)) FROM (VALUES ('a')) t(s)
+----
+NULL
+
+query
+SELECT TRY(contains(s, (1 // 0)::VARCHAR)) FROM (VALUES ('a')) t(s)
+----
+NULL
+
+query
+SELECT TRY(suffix(s, (1 // 0)::VARCHAR)) FROM (VALUES ('a')) t(s)
+----
+NULL
+
+query
+SELECT * FROM (VALUES (1)) a(i) LEFT JOIN (VALUES (1)) b(j) ON a.i = b.j WHERE COALESCE(b.j, 1 // 0) > 0
+----
+1	1
+
+statement error Division by zero
+SELECT * FROM (VALUES (1)) a(i) LEFT JOIN (VALUES (2)) b(j) ON a.i = b.j WHERE COALESCE(b.j, 1 // 0) > 0
+
+query
+SELECT TRY(i < 0 AND 1 // 0 = 1) FROM (VALUES (1)) t(i)
+----
+NULL
+
+query
+SELECT TRY(i > 0 OR 1 // 0 = 1) FROM (VALUES (1)) t(i)
+----
+NULL
+
+query
+SELECT TRY(substring('abc', 1 // 0, 1))
+----
+NULL
+
+query
+SELECT TRY(regexp_matches('abc', (1 // 0)::VARCHAR))
+----
+NULL
+
+query
+SELECT TRY('abc' LIKE (1 // 0)::VARCHAR)
+----
+NULL
+
+query
+SELECT TRY(date_part((1 // 0)::VARCHAR, DATE '2024-01-01'))
+----
+NULL
+
+query
+SELECT sum(i) OVER (ROWS BETWEEN ('x' || '')::INTEGER PRECEDING AND CURRENT ROW) FROM empty_ints
+----
+
+query
+SELECT sum(i) OVER (ROWS BETWEEN 0 PRECEDING AND ('x' || '')::INTEGER FOLLOWING) FROM empty_ints
+----
+
+statement error Could not convert string 'x' to INT32
+SELECT sum(i) OVER (ROWS BETWEEN ('x' || '')::INTEGER PRECEDING AND CURRENT ROW) FROM (VALUES (1)) t(i)
+
+query
+SELECT lead(i, 1 // 0) OVER () FROM empty_ints
+----
+
+query
+SELECT lag(i, 1, 1 // 0) OVER () FROM empty_ints
+----
+
+query
+SELECT nth_value(i, 1 // 0) OVER () FROM empty_ints
+----
+
+statement error Division by zero
+SELECT lead(i, 1 // 0) OVER () FROM (VALUES (1)) t(i)

@@ -125,6 +125,25 @@ SELECT (TIMESTAMPTZ    '2024-07-15 16:34:56.789+00')::TIME_NS        AS tstz_ny,
 tstz_ny	tstz_ns_ny	ttz_ny
 12:34:56.789	12:34:56.789123456	12:34:56.789123-04
 
+
+statement ok
+SET TIME ZONE 'GMT+18:00';
+
+
+statement error
+SELECT (TIMESTAMPTZ_NS '2024-07-15 16:34:56.789123456+00')::TIMETZ AS ttz;
+----
+db error: ERROR: Time zone offset 18:00:00 is out of range, expected a value between -15:59:59 and +15:59:59
+
+
+query
+SELECT TRY_CAST(TIMESTAMPTZ '2024-07-15 16:34:56.789+00' AS TIMETZ) AS tstz,
+       TRY_CAST(TIMESTAMPTZ_NS '2024-07-15 16:34:56.789123456+00' AS TIMETZ) AS tstz_ns;
+----
+tstz	tstz_ns
+NULL	NULL
+
+
 statement ok
 SET TIME ZONE 'UTC';
 

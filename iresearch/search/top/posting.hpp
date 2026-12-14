@@ -27,13 +27,14 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/search/top/term_block.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
@@ -54,8 +55,8 @@ class Posting : public Root {
   Posting(Posting&&) = delete;
   Posting& operator=(Posting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const duckdb::InputFile& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
     _block.Prepare(meta, doc_in, segment, field, args, layout, bounds);
@@ -87,15 +88,12 @@ class Posting : public Root {
     auto* first = _docs.data() + _at;
     auto* const last = _docs.data() + _len;
     if (*first < min) [[unlikely]] {
-      do {
-        ++first;
-      } while (first != last && *first < min);
+      first = ScanNotBelow(first, last, min);
     }
     auto* stop = last;
     if (last[-1] >= max) [[unlikely]] {
-      do {
-        --stop;
-      } while (stop != first && stop[-1] >= max);
+      stop =
+        LeafLowerBound<doc_limits::kBlockSize>(_docs.data(), last, first, max);
     }
     _at = static_cast<uint32_t>(stop - _docs.data());
     auto len = static_cast<uint32_t>(stop - first);

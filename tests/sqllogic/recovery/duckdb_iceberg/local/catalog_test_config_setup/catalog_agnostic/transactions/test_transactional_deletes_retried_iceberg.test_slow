@@ -1,0 +1,137 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_delete;
+
+# 'snapshot' isolation opts this table into re-applying a DELETE over concurrent appends;
+# the Iceberg default ('serializable') aborts such a commit instead.
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_delete (
+	a int,
+	b int
+) WITH ('write.delete.isolation-level' = 'snapshot');
+
+# Insert 0,0
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_delete VALUES
+	(0, 0);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# Insert 2,2
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_delete VALUES
+	(2, 2);
+
+connection con2
+statement ok
+commit
+
+# con1 doesn't see 2,2 yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_delete;
+----
+0	0
+
+# con1 constructs the delete against its reconstructed historical state.
+connection con1
+statement ok
+delete from my_datalake.default_${__DATABASE__}.multi_transaction_delete where a = 0;
+
+# The delete is visible locally and con2's row remains outside con1's view.
+connection con1
+query
+select count(*) from my_datalake.default_${__DATABASE__}.multi_transaction_delete;
+----
+0
+
+# con2's concurrent commit was an append that did not touch the data con1's
+# delete targets, so con1's commit is retried against the refreshed tip and
+# succeeds (previously deletes were never retried and this commit failed).
+connection con1
+statement ok
+commit;
+
+# The delete landed (a=0 removed) and con2's append is preserved — the
+# serially-correct outcome.
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_delete order by all
+----
+2	2
+
+# A delete whose target data was created in the same transaction has no base snapshot, even
+# when a concurrent transaction commits the table's first snapshot in the meantime.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.delete_no_base;
+
+# Empty table: no committed snapshot yet, so a transaction's delete has no base snapshot.
+statement ok
+create table my_datalake.default_${__DATABASE__}.delete_no_base (a int, b int);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# con1's own (uncommitted) rows
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.delete_no_base VALUES (1, 1), (2, 2);
+
+# con2 concurrently inserts and commits first, producing the table's first snapshot
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.delete_no_base VALUES (3, 3);
+
+connection con2
+statement ok
+commit
+
+# con1 deletes its own transactional row. con1 started against an empty table so it has no
+# base snapshot, while con2's concurrent commit set the current tip.
+connection con1
+statement ok
+delete from my_datalake.default_${__DATABASE__}.delete_no_base where a = 1;
+
+# Retried against con2's tip: the delete targets con1's own transactional data (no committed
+# base), so the retry-safety check is skipped and the commit succeeds rather than erroring on
+# a missing base snapshot.
+connection con1
+statement ok
+commit;
+
+# con1's (2,2) survives, (1,1) was deleted, con2's (3,3) is preserved.
+query
+select * from my_datalake.default_${__DATABASE__}.delete_no_base order by all
+----
+2	2
+3	3

@@ -173,7 +173,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-      tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                      counter};
       ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -1275,9 +1275,9 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         for (const auto v : rows[pk][3]) {
           add.template operator()<tests::DoubleField>(3, v);
         }
-        ASSERT_TRUE(Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
+        ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
       }
-      writer->RefreshCommit();
+      dir().Commit(writer);
     }
 
     std::vector<bool> live(kRows, true);
@@ -1286,14 +1286,14 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       std::vector<std::vector<int64_t>> pks;
       for (const auto& segment : reader) {
         auto& map =
-          pks.emplace_back(segment.docs_count() + irs::doc_limits::min(), -1);
+          pks.emplace_back(segment.Docs() + irs::doc_limits::min(), -1);
         for (const auto id : kFields) {
-          const auto* numeric = segment.field(id, irs::NumericLayout::kNumbers);
+          const auto* numeric = segment.Field(id, irs::NumericLayout::kNumbers);
           ASSERT_NE(nullptr, numeric);
           ASSERT_TRUE(irs::IsSubsetOf(irs::IndexFeatures::Ranges,
                                       numeric->meta().index_features));
         }
-        const auto* terms = segment.field(kPk, irs::NumericLayout::kNumbers);
+        const auto* terms = segment.Field(kPk, irs::NumericLayout::kNumbers);
         ASSERT_NE(nullptr, terms);
         auto it = terms->iterator();
         while (it->next()) {
@@ -1363,7 +1363,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         tests::PreparedFilter prepared{query, reader};
         std::vector<int64_t> actual;
         for (size_t i = 0; i != reader.size(); ++i) {
-          const auto* mask = reader[i].docs_mask();
+          const auto* mask = reader[i].Deleted();
           auto docs = prepared.Execute(i);
           while (!irs::doc_limits::eof(docs->Next())) {
             if (!(mask && mask->Contains(docs->Value()))) {
@@ -1386,11 +1386,11 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
                                   int64_t{4000});
       removal.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       removal.mutable_options()->range.max_type = irs::BoundType::Exclusive;
-      const auto snapshot = writer->GetSnapshot();
+      const auto snapshot = dir().Read();
       tests::PreparedFilter prepared{removal, snapshot};
       irs::DocRemovalBuilder builder;
       for (uint32_t i = 0; i != snapshot.size(); ++i) {
-        const auto* mask = snapshot[i].docs_mask();
+        const auto* mask = snapshot[i].Deleted();
         auto docs = prepared.Execute(i);
         while (!irs::doc_limits::eof(docs->Next())) {
           if (!(mask && mask->Contains(docs->Value()))) {
@@ -1398,16 +1398,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
           }
         }
       }
-      tests::Remove(*writer, std::move(builder).Finish(snapshot));
+      dir().Remove(*std::move(builder).Finish(snapshot));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
     for (size_t pk = 3000; pk != 4000; ++pk) {
       live[pk] = false;
     }
     check(2);
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    writer->RefreshCommit();
+    dir().Merge(
+      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
+    dir().Commit(writer);
     ASSERT_EQ(1, open_reader().size());
     check(2);
   }
@@ -1521,7 +1521,7 @@ TEST(by_granular_range_test, boost) {
     q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1541,7 +1541,7 @@ TEST(by_granular_range_test, boost) {
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
     q.SetBoost(boost);
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1708,8 +1708,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
   {
     auto writer = open_writer(tests::kOmCreate);
-    ASSERT_NE(nullptr, writer);
-
     // add segment
     index().emplace_back();
     auto& segment = index().back();
@@ -1726,7 +1724,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
          ]";
 
       tests::JsonDocGenerator gen(data, &ByRangeJsonFieldFactory);
-      write_segment(*writer, segment, gen);
+      write_segment(writer, segment, gen);
     }
 
     // add segment
@@ -1734,18 +1732,16 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
       tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                   &ByRangeJsonFieldFactory);
 
-      write_segment(*writer, segment, gen);
+      write_segment(writer, segment, gen);
     }
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   auto rdr = open_reader();
 
   // value = [...;...)
   const int seed = -6;
-  for (int begin = seed, end = begin + int(rdr.docs_count()); begin != end;
-       ++begin) {
+  for (int begin = seed, end = begin + int(rdr.Docs()); begin != end; ++begin) {
     Docs docs;
     docs.resize(size_t(end - begin));
     std::iota(docs.begin(), docs.end(),
@@ -1807,19 +1803,18 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     });
 
-  auto store_key = [](irs::IndexWriter::Document& doc,
+  auto store_key = [](irs::SegmentWriter::Batch& doc,
                       const tests::Document& src) {
     const auto* key =
       dynamic_cast<const tests::StringField*>(src.indexed.get_by_id(kKey));
     ASSERT_NE(nullptr, key);
-    auto* cs = doc.GetColWriter();
+    auto* cs = doc.Columns();
     ASSERT_NE(nullptr, cs);
     irs::tests::StoreFieldAt(*cs, kKey, doc.DocId(), *key);
   };
-  add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-              store_key);
+  add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, store_key);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
 

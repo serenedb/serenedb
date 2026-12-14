@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Nesting that alternatives used to re-parse at every level parses in linear time
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+statement error WITH clause containing a data-modifying statement must be at the top level
+FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t RETURNING i' || repeat(') DELETE FROM t RETURNING i', 39) || ') SELECT count(*) FROM a')
+
+statement error
+FROM query(repeat('WITH a AS (', 40))
+----
+<slt:ignore>syntax error at or near "("<slt:ignore>
+
+
+query
+FROM query('SELECT count(*) FROM ' || repeat('t JOIN (SELECT * FROM ', 30) || 't' || repeat(') NEAREST BY DISTANCE t.i', 30))
+----
+2
+
+statement error syntax error at or near "JOIN"
+FROM query('SELECT count(*) FROM t JOIN ' || repeat('(t JOIN ', 40))
+
+query
+FROM query('SELECT count(*) FROM ' || repeat('(', 2000) || 't' || repeat(')', 2000))
+----
+2
+
+statement error
+FROM query('SELECT ' || repeat('(', 1000))
+----
+<slt:ignore>syntax error at or near "("<slt:ignore>

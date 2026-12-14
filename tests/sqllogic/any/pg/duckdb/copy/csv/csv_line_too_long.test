@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+control substitution on
+
+# description: Test that verifies that the CSV has long lines and properly errors that
+
+statement ok
+CREATE TABLE T1 (name VARCHAR);
+
+foreach header true false
+
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+db error: ERROR: option "compression" not recognized
+
+
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long_with_newline.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+<slt:ignore>db error: ERROR: option "compression" not recognized<slt:ignore>
+
+
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/multiple_line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+<slt:ignore>db error: ERROR: option "compression" not recognized<slt:ignore>
+
+
+endloop

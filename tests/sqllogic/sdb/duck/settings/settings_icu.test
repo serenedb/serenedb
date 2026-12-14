@@ -1,0 +1,38 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
+show-column-names false
+control comparemode duckdb
+
+# description: Test ICU settings friendliness
+
+statement ok
+SET Calendar='gregorian';
+
+# Time Zones are CamelCase
+statement ok
+SET TimeZone='pacific/honolulu';
+
+query
+SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE name = 'TimeZone';
+----
+TimeZone	Pacific/Honolulu	The current time zone	VARCHAR	LOCAL
+
+statement error Pacific/Honolulu
+SET TimeZone='Pacific/Honolooloo';
+
+# Calendars are lowercase
+statement ok
+SET Calendar='Coptic';
+
+query
+SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE name = 'Calendar';
+----
+Calendar	coptic	The current calendar	VARCHAR	LOCAL
+
+statement error islamic
+SET Calendar='muslim';
+
+statement error TimeZone setting cannot be NULL
+SET TimeZone = NULL;
+
+statement error Calendar setting cannot be NULL
+SET Calendar = NULL;

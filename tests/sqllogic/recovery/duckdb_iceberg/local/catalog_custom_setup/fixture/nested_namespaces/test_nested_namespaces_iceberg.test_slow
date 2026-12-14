@@ -1,0 +1,71 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    SUPPORT_NESTED_NAMESPACES true
+);
+
+query rowsort
+select * from my_datalake."level1_${__DATABASE__}.level2.level3".nested_namespaces
+----
+more	2	data
+some	1	data
+yet	3	more data
+
+statement ok
+drop table if exists my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+
+statement ok
+drop schema if exists my_datalake."my_${__DATABASE__}.nested.namespace";
+
+statement ok
+create schema my_datalake."my_${__DATABASE__}.nested.namespace";
+
+statement ok
+create table my_datalake."my_${__DATABASE__}.nested.namespace".table1 as select range a from range(10);
+
+query rowsort
+select * from my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+drop table my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+
+statement ok
+drop schema my_datalake."my_${__DATABASE__}.nested.namespace";

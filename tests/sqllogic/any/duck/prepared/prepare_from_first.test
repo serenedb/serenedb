@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test IN with a single NULL element
+
+statement ok
+prepare fromFirst as from (select ? fromV) select ? selectV,*;
+
+query
+execute fromFirst('from', 'sel');
+----
+sel	from
+
+query
+from (select 'from' fromV) select 'sel' selectV,*;
+----
+sel	from

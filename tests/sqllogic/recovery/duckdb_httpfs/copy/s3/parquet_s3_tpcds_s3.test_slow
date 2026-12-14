@@ -1,0 +1,102 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test all tpcds queries on tpch sf0.01 over s3
+
+# Require that these environment variables are also set
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# answers are generated from postgres
+# hence check with NULLS LAST flag
+statement ok
+PRAGMA default_null_order='NULLS LAST'
+
+statement ok
+SET enable_http_metadata_cache=true;
+
+statement ok
+set http_timeout=120000;
+
+# More retries (longest wait will be 25600ms)
+statement ok
+set http_retries=6;
+
+statement ok
+CREATE SCHEMA tpcds;
+
+statement ok
+CALL dsdgen(sf=0.01, schema='tpcds');
+
+foreach tbl call_center catalog_page catalog_returns catalog_sales customer customer_demographics customer_address date_dim household_demographics inventory income_band item promotion reason ship_mode store store_returns store_sales time_dim warehouse web_page web_returns web_sales web_site
+
+statement ok
+COPY tpcds.${tbl} TO 's3://test-bucket/${__DATABASE__}/tpcds-sf0_01/${tbl}.parquet' (FORMAT 'PARQUET', COMPRESSION 'ZSTD');
+
+statement ok
+CREATE VIEW ${tbl} AS SELECT * FROM parquet_scan('s3://test-bucket/${__DATABASE__}/tpcds-sf0_01/${tbl}.parquet');
+
+endloop
+
+# too slow queries:
+# 64, 85
+
+loop i 1 9
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/0${i}.csv
+
+endloop
+
+loop i 10 64
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop
+
+loop i 65 85
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop
+
+loop i 86 99
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+
+endloop

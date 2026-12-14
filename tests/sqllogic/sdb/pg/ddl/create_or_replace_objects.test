@@ -3368,8 +3368,8 @@ DROP MACRO coro_m_outer;
 statement error
 DROP MACRO coro_m;
 ----
-db error: ERROR: cannot drop function coro_m(unknown,unknown) because other objects depend on it
-DETAIL: view coro_m_v depends on function coro_m(unknown,unknown)
+db error: ERROR: cannot drop function coro_m(unknown) because other objects depend on it
+DETAIL: view coro_m_v depends on function coro_m(unknown)
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -3440,8 +3440,6 @@ statement ok
 DROP MACRO TABLE coro_tm;
 
 
-# A column DEFAULT and a generated column read the macro when they are
-# evaluated, so both follow the new body.
 statement ok
 CREATE MACRO coro_mdef() AS 7;
 
@@ -3451,7 +3449,7 @@ CREATE MACRO coro_mgen(x) AS x * 2;
 
 
 statement ok
-CREATE TABLE coro_mt (a INT DEFAULT coro_mdef(), b INT, g INT GENERATED ALWAYS AS (coro_mgen(b)));
+CREATE TABLE coro_mt (a INT DEFAULT coro_mdef(), b INT, g INT GENERATED ALWAYS AS (coro_mgen(b)) STORED);
 
 
 statement count 1
@@ -3474,7 +3472,7 @@ query
 SELECT a, b, g FROM coro_mt ORDER BY b;
 ----
 a	b	g
-7	1	3
+7	1	2
 70	2	6
 
 

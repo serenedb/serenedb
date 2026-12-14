@@ -30,7 +30,6 @@
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -38,11 +37,11 @@
 
 namespace irs {
 
-class PieceFields;
+class SegmentReader;
 
 class PieceTermReader final : public TermReader {
  public:
-  PieceTermReader(const PieceFields& owner, FieldMeta meta,
+  PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                   uint32_t width) noexcept;
 
   void Add(bytes_view term, const PostingMeta& meta);
@@ -100,7 +99,7 @@ class PieceTermReader final : public TermReader {
     PostingMeta meta;
   };
 
-  const PieceFields* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
   std::vector<Entry> _entries;
@@ -108,37 +107,9 @@ class PieceTermReader final : public TermReader {
   FreqAttr _freq;
 };
 
-class PieceFields final {
- public:
-  PieceFields() = default;
-  PieceFields(const PieceFields&) = delete;
-  PieceFields& operator=(const PieceFields&) = delete;
-
-  std::span<const TermReader* const> fields(field_id id) const;
-  std::span<const field_id> field_ids() const noexcept { return _ids; }
-  const PostingsReader& Postings() const noexcept { return _pr; }
-
-  PieceTermReader& Add(FieldMeta meta, uint32_t width);
-  void Seal(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
-  void Open(const ReaderState& state, IndexFeatures features);
-  size_t Bytes() const noexcept;
-
- private:
-  struct Members {
-    uint32_t first = 0;
-    uint32_t count = 0;
-  };
-
-  PostingsReader _pr;
-  std::deque<PieceTermReader> _readers;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, Members> _by_id;
-  std::vector<field_id> _ids;
-};
-
 class PieceFieldWriter final : public FieldSink {
  public:
-  PieceFieldWriter(PieceFields& fields, bool compaction) noexcept
+  PieceFieldWriter(SegmentReader& fields, bool compaction) noexcept
     : _fields{&fields}, _compaction{compaction} {}
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
@@ -148,8 +119,6 @@ class PieceFieldWriter final : public FieldSink {
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 
-  IndexFeatures Features() const noexcept { return _features; }
-
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
@@ -157,8 +126,7 @@ class PieceFieldWriter final : public FieldSink {
   void EndSlot(PieceTermReader& field, const PostingMeta& posting);
 
   PostingsWriter _pw;
-  PieceFields* _fields;
-  IndexFeatures _features = IndexFeatures::None;
+  SegmentReader* _fields;
   const bool _compaction;
 };
 

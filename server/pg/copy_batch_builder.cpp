@@ -28,70 +28,56 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
+#include "pg/copy_binary.h"
+
 namespace sdb::pg {
-namespace {
 
-constexpr std::string_view kSignature{"PGCOPY\n\xFF\r\n\0", 11};
-constexpr size_t kHeaderBytes = 19;
-constexpr int16_t kTrailerFieldCount = -1;
-constexpr int32_t kNullFieldLength = -1;
-
-[[noreturn]] void ThrowFormat(std::string_view message) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                  ERR_MSG("COPY FROM: ", message));
+void ThrowCopyFormat(std::string_view message) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(message));
 }
 
-bool EndsRow(std::string_view bytes, size_t pos,
-             size_t backslashes_before) noexcept {
-  const auto run = TrailingBackslashes(bytes.substr(0, pos));
-  return (run == pos ? run + backslashes_before : run) % 2 == 0;
+void ThrowBinaryFieldCount(int16_t fields, size_t expected) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("row field count is ", fields, ", expected ", expected));
 }
 
-size_t BlankLines(std::string_view rows) noexcept {
-  size_t blank = 0;
-  for (;;) {
-    const auto rest = rows.substr(blank);
-    if (rest.starts_with('\n')) {
-      blank += 1;
-    } else if (rest.starts_with("\r\n")) {
-      blank += 2;
-    } else {
-      return blank;
+size_t BinaryCopyHeaderExtension(std::string_view header) {
+  constexpr size_t kLengthAt = kPgCopySignature.size() + sizeof(int32_t);
+  if (header.substr(0, kPgCopySignature.size()) != kPgCopySignature) {
+    ThrowCopyFormat("COPY file signature not recognized");
+  }
+  if (header.size() < kLengthAt) {
+    ThrowCopyFormat("invalid COPY file header (missing flags)");
+  }
+  const auto flags =
+    absl::big_endian::Load32(header.data() + kPgCopySignature.size());
+  if ((flags & (1U << 16)) != 0) {
+    ThrowCopyFormat("invalid COPY file header (WITH OIDS)");
+  }
+  if (((flags & ~(1U << 16)) >> 16) != 0) {
+    ThrowCopyFormat("unrecognized critical flags in COPY file header");
+  }
+  if (header.size() < kPgCopyHeader.size()) {
+    ThrowCopyFormat("invalid COPY file header (missing length)");
+  }
+  const auto ext =
+    static_cast<int32_t>(absl::big_endian::Load32(header.data() + kLengthAt));
+  if (ext < 0) {
+    ThrowCopyFormat("invalid COPY file header (missing length)");
+  }
+  return static_cast<size_t>(ext);
+}
+
+BinaryStop WalkBinaryRows(std::string_view bytes, size_t& pos,
+                          size_t limit) noexcept {
+  while (pos < limit) {
+    if (const auto stop = StepBinaryRow(bytes, pos, 0, {});
+        stop != BinaryStop::Row) {
+      return stop;
     }
   }
-}
-
-}  // namespace
-
-size_t TrailingBackslashes(std::string_view bytes) noexcept {
-  const auto last = bytes.find_last_not_of('\\');
-  return last == std::string_view::npos ? bytes.size()
-                                        : bytes.size() - last - 1;
-}
-
-size_t FindRowEnd(std::string_view bytes, size_t from,
-                  size_t backslashes_before) noexcept {
-  for (auto pos = bytes.find('\n', from); pos != std::string_view::npos;
-       pos = bytes.find('\n', pos + 1)) {
-    if (EndsRow(bytes, pos, backslashes_before)) {
-      return pos;
-    }
-  }
-  return std::string_view::npos;
-}
-
-size_t FindLastRowEnd(std::string_view bytes) noexcept {
-  for (auto end = bytes.size(); end != 0;) {
-    const auto pos = bytes.rfind('\n', end - 1);
-    if (pos == std::string_view::npos) {
-      break;
-    }
-    if (EndsRow(bytes, pos, 0)) {
-      return pos;
-    }
-    end = pos;
-  }
-  return std::string_view::npos;
+  return BinaryStop::More;
 }
 
 CopyBatch& CopyBatchBuilder::Current() {
@@ -102,254 +88,135 @@ CopyBatch& CopyBatchBuilder::Current() {
 }
 
 std::unique_ptr<CopyBatch> CopyBatchBuilder::Take() {
-  return std::move(_sealed ? _sealed : _batch);
+  return std::move(_batch);
 }
 
-void CopyBatchBuilder::AddRows(std::string_view rows, bool stable) {
+bool CopyBatchBuilder::AddRows(std::string_view rows, bool stable) {
   if (rows.empty()) {
-    return;
+    return false;
   }
-  const auto add = [stable](CopyBatch& batch, std::string_view part) {
-    if (stable) {
-      batch.AddView(part);
-    } else {
-      batch.AddOwned(std::string{part});
-    }
-  };
-  if (_join_blank_lines && !_sealed && Full()) {
-    const auto blank = BlankLines(rows);
-    if (blank != 0) {
-      add(*_batch, rows.substr(0, blank));
-      rows.remove_prefix(blank);
-      if (rows.empty()) {
-        return;
-      }
-    }
-    _sealed = std::move(_batch);
-  }
-  add(Current(), rows);
-}
-
-void CopyBatchBuilder::AddRow(std::string row) {
-  if (_join_blank_lines && !_sealed && Full()) {
-    if (BlankLines(row) == row.size()) {
-      _batch->AddOwned(std::move(row));
-      return;
-    }
-    _sealed = std::move(_batch);
-  }
-  Current().AddOwned(std::move(row));
-}
-
-void CopyBatchBuilder::Feed(std::string_view bytes, bool stable) {
-  switch (_format) {
-    case CopyBatchFormat::Text:
-      FeedText(bytes, stable);
-      break;
-    case CopyBatchFormat::Binary:
-      FeedBinary(bytes, stable);
-      break;
-    case CopyBatchFormat::Raw:
-      AddRows(bytes, stable);
-      break;
-  }
-}
-
-void CopyBatchBuilder::FeedText(std::string_view bytes, bool stable) {
-  while (!bytes.empty()) {
-    if (!_partial.empty()) {
-      const auto end = FindRowEnd(bytes, 0, TrailingBackslashes(_partial));
-      if (end == std::string_view::npos) {
-        _partial.append(bytes);
-        return;
-      }
-      _partial.append(bytes.data(), end + 1);
-      AddRow(std::exchange(_partial, {}));
-      bytes.remove_prefix(end + 1);
-      continue;
-    }
-    const auto last = FindLastRowEnd(bytes);
-    if (last == std::string_view::npos) {
-      _partial.assign(bytes);
-      return;
-    }
-    AddRows(bytes.substr(0, last + 1), stable);
-    _partial.assign(bytes.substr(last + 1));
-    return;
-  }
-}
-
-size_t CopyBatchBuilder::FeedHeader(std::string_view bytes) {
-  size_t pos = 0;
-  if (_header.size() < kHeaderBytes) {
-    pos = std::min(kHeaderBytes - _header.size(), bytes.size());
-    _header.append(bytes.data(), pos);
-    if (_header.size() < kHeaderBytes) {
-      return pos;
-    }
-    if (std::string_view{_header}.substr(0, kSignature.size()) != kSignature) {
-      ThrowFormat("invalid PGCOPY signature");
-    }
-    const auto flags = absl::big_endian::Load32(_header.data() + 11);
-    if ((flags & (1U << 16)) != 0) {
-      ThrowFormat("invalid COPY file header (WITH OIDS)");
-    }
-    if (((flags & ~(1U << 16)) >> 16) != 0) {
-      ThrowFormat("unrecognized critical flags in COPY file header");
-    }
-    const auto ext =
-      static_cast<int32_t>(absl::big_endian::Load32(_header.data() + 15));
-    if (ext < 0) {
-      ThrowFormat("invalid COPY file header (missing length)");
-    }
-    _skip = static_cast<size_t>(ext);
-  }
-  const auto take = std::min(_skip, bytes.size() - pos);
-  _skip -= take;
-  pos += take;
-  _header_done = _skip == 0;
-  return pos;
-}
-
-bool CopyBatchBuilder::Gather(std::string_view bytes, size_t& pos,
-                              size_t need) {
-  const auto take = std::min(need - _have, bytes.size() - pos);
-  std::memcpy(_scratch.data() + _have, bytes.data() + pos, take);
-  _have += take;
-  pos += take;
-  return _have == need;
-}
-
-void CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
-  size_t pos = 0;
-  if (!_header_done) {
-    pos = FeedHeader(bytes);
-    if (!_header_done) {
-      return;
-    }
-  }
-  if (_ended) {
-    if (pos != bytes.size()) {
-      ThrowFormat("received copy data after EOF marker");
-    }
-    return;
-  }
-  constexpr size_t kNone = std::string_view::npos;
-  size_t row_begin = _open ? kNone : pos;
-  size_t run_begin = kNone;
-  size_t run_end = kNone;
-  const auto complete = [&] {
-    if (row_begin == kNone) {
-      _partial.append(bytes.data(), pos);
-      Current().AddOwned(std::exchange(_partial, {}));
-    } else {
-      if (run_begin == kNone) {
-        run_begin = row_begin;
-      }
-      run_end = pos;
-    }
-    _open = false;
-    row_begin = pos;
-  };
-  while (pos < bytes.size()) {
-    if (!_open) {
-      _open = true;
-      _state = Field::Count;
-      _have = 0;
-      row_begin = pos;
-    }
-    switch (_state) {
-      case Field::Count: {
-        if (!Gather(bytes, pos, sizeof(int16_t))) {
-          break;
-        }
-        const auto fields =
-          static_cast<int16_t>(absl::big_endian::Load16(_scratch.data()));
-        if (fields == kTrailerFieldCount) {
-          if (pos != bytes.size()) {
-            ThrowFormat("received copy data after EOF marker");
-          }
-          _partial.clear();
-          _open = false;
-          _ended = true;
-          if (run_begin != kNone) {
-            AddRows(bytes.substr(run_begin, run_end - run_begin), stable);
-          }
-          return;
-        }
-        if (fields < 0) {
-          ThrowFormat("negative field count");
-        }
-        _fields = static_cast<size_t>(fields);
-        _field = 0;
-        _have = 0;
-        _state = Field::Length;
-        if (_fields == 0) {
-          complete();
-        }
-        break;
-      }
-      case Field::Length: {
-        if (!Gather(bytes, pos, sizeof(int32_t))) {
-          break;
-        }
-        const auto length =
-          static_cast<int32_t>(absl::big_endian::Load32(_scratch.data()));
-        _have = 0;
-        if (length == kNullFieldLength || length == 0) {
-          if (++_field == _fields) {
-            complete();
-          }
-          break;
-        }
-        if (length < 0) {
-          ThrowFormat("negative field length");
-        }
-        _skip = static_cast<size_t>(length);
-        _state = Field::Data;
-        break;
-      }
-      case Field::Data: {
-        const auto take = std::min(_skip, bytes.size() - pos);
-        _skip -= take;
-        pos += take;
-        if (_skip != 0) {
-          break;
-        }
-        _state = Field::Length;
-        if (++_field == _fields) {
-          complete();
-        }
-        break;
-      }
-    }
-  }
-  if (run_begin != kNone) {
-    AddRows(bytes.substr(run_begin, run_end - run_begin), stable);
-  }
-  if (!_open) {
-    return;
-  }
-  if (row_begin == kNone) {
-    _partial.append(bytes);
+  if (stable) {
+    Current().AddView(rows);
   } else {
-    _partial.assign(bytes.substr(row_begin));
+    Current().AddOwned(std::string{rows});
   }
+  return stable;
+}
+
+bool CopyBatchBuilder::Feed(std::string_view bytes, bool stable) {
+  if (_format == CopyBatchFormat::Binary) {
+    return FeedBinary(bytes, stable);
+  }
+  return AddRows(bytes, stable);
+}
+
+std::exception_ptr BinaryStopError(BinaryStop stop, std::string_view bytes,
+                                   size_t pos, size_t columns) {
+  const auto rest = bytes.size() - pos;
+  try {
+    switch (stop) {
+      case BinaryStop::Trailer:
+        if (rest != sizeof(int16_t)) {
+          ThrowCopyFormat("received copy data after EOF marker");
+        }
+        return nullptr;
+      case BinaryStop::NegativeCount:
+      case BinaryStop::FieldCount:
+        ThrowBinaryFieldCount(
+          static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos)),
+          columns);
+      case BinaryStop::NegativeLength:
+        ThrowCopyFormat("invalid field size");
+      case BinaryStop::More:
+        if (rest == 0) {
+          return nullptr;
+        }
+        if (rest >= sizeof(int16_t)) {
+          const auto fields =
+            static_cast<int16_t>(absl::big_endian::Load16(bytes.data() + pos));
+          if (static_cast<size_t>(fields) != columns) {
+            ThrowBinaryFieldCount(fields, columns);
+          }
+        }
+        ThrowCopyFormat("unexpected EOF in COPY data");
+      case BinaryStop::Row:
+      case BinaryStop::Width:
+        return nullptr;
+    }
+  } catch (...) {
+    return std::current_exception();
+  }
+  return nullptr;
+}
+
+void CopyBatchBuilder::EndAt(std::string_view bytes, size_t pos,
+                             BinaryStop stop) {
+  if (auto error = BinaryStopError(stop, bytes, pos, _expected_fields)) {
+    std::rethrow_exception(error);
+  }
+  if (stop == BinaryStop::Trailer) {
+    _partial.clear();
+    _open = false;
+    _ended = true;
+  }
+}
+
+size_t CopyBatchBuilder::FinishPartial(std::string_view bytes) {
+  const auto before = _partial.size();
+  _partial.reserve(before + bytes.size() + message::kChunkPadding);
+  _partial.append(bytes);
+  size_t end = 0;
+  const auto stop = StepBinaryRow(_partial, end, 0, {});
+  if (stop == BinaryStop::Row) {
+    _partial.resize(end);
+    Current().AddOwned(std::exchange(_partial, {}));
+    _open = false;
+    return end - before;
+  }
+  if (stop != BinaryStop::More) {
+    EndAt(_partial, 0, stop);
+  }
+  return bytes.size();
+}
+
+bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
+  if (_ended) {
+    if (!bytes.empty()) {
+      ThrowCopyFormat("received copy data after EOF marker");
+    }
+    return false;
+  }
+  size_t pos = 0;
+  if (_open) {
+    pos = FinishPartial(bytes);
+    if (_open || _ended) {
+      if (_ended && pos != bytes.size()) {
+        ThrowCopyFormat("received copy data after EOF marker");
+      }
+      return false;
+    }
+  }
+  const size_t from = pos;
+  const auto stop = WalkBinaryRows(bytes, pos, bytes.size());
+  const bool viewed =
+    pos != from && AddRows(bytes.substr(from, pos - from), stable);
+  if (stop == BinaryStop::More) {
+    if (pos != bytes.size()) {
+      _open = true;
+      _partial.assign(bytes.substr(pos));
+    }
+    return viewed;
+  }
+  EndAt(bytes, pos, stop);
+  return viewed;
 }
 
 void CopyBatchBuilder::Finish() {
-  if (_format == CopyBatchFormat::Binary) {
-    if (!_header_done && !_header.empty()) {
-      ThrowFormat("invalid PGCOPY signature");
-    }
-    if (_open) {
-      ThrowFormat("truncated row");
-    }
+  if (_format != CopyBatchFormat::Binary || !_open) {
     return;
   }
-  if (!_partial.empty()) {
-    AddRow(std::exchange(_partial, {}));
-  }
+  std::rethrow_exception(
+    BinaryStopError(BinaryStop::More, _partial, 0, _expected_fields));
 }
 
 }  // namespace sdb::pg

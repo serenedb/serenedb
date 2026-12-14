@@ -153,7 +153,7 @@ inline constexpr uint64_t kPhraseCandidateShare = 16;
 inline uint64_t ChildCandidates(const QueryBuilder& child) noexcept {
   const uint64_t docs = child.EstimateMax();
   if (child.Kind() != QueryKind::Phrase ||
-      docs * kPhraseCandidateShare >= child.Segment().docs_count()) {
+      docs * kPhraseCandidateShare >= child.Segment().Docs()) {
     return docs;
   }
   return std::max<uint64_t>(

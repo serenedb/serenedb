@@ -4,17 +4,17 @@
 #include "iresearch/parser/expression/comparison_expression.hpp"
 
 namespace duckdb {
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformPragmaStatement(PEGTransformer &transformer,
-                                                unique_ptr<SQLStatement> pragma_assign_or_function) {
+                                                std::unique_ptr<SQLStatement> pragma_assign_or_function) {
 	return pragma_assign_or_function;
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const Identifier &setting_name,
-                                             vector<unique_ptr<ParsedExpression>> variable_list) {
+                                             std::vector<std::unique_ptr<ParsedExpression>> variable_list) {
 	// Rule: PragmaAssign <- SettingName '=' Expression
-	auto result = make_uniq<PragmaStatement>();
+	auto result = std::make_unique<PragmaStatement>();
 	auto &info = *result->info;
 	info.name = setting_name;
 	if (variable_list.size() != 1) {
@@ -39,15 +39,15 @@ PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const 
 	if (sqlite_compat_pragmas.find(info.name) != sqlite_compat_pragmas.end()) {
 		return std::move(result);
 	}
-	auto set_statement = make_uniq<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);
+	auto set_statement = std::make_unique<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);
 	return std::move(set_statement);
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformPragmaFunction(PEGTransformer &transformer, const Identifier &pragma_name,
-                                               optional<vector<unique_ptr<ParsedExpression>>> pragma_parameters) {
+                                               std::optional<std::vector<std::unique_ptr<ParsedExpression>>> pragma_parameters) {
 	// Rule: PragmaFunction <- PragmaName PragmaParameters?
-	auto result = make_uniq<PragmaStatement>();
+	auto result = std::make_unique<PragmaStatement>();
 	result->info->name = pragma_name;
 	if (!pragma_parameters) {
 		return std::move(result);
@@ -60,7 +60,7 @@ PEGTransformerFactory::TransformPragmaFunction(PEGTransformer &transformer, cons
 			}
 			auto &columnref = comp.Left().Cast<ColumnRefExpression>();
 			result->info->named_parameters.insert(
-			    make_pair(columnref.GetName().GetIdentifierName(), std::move(comp.RightMutable())));
+			    std::make_pair(columnref.GetName().GetIdentifierName(), std::move(comp.RightMutable())));
 		} else if (parameter->GetExpressionType() == ExpressionType::COLUMN_REF) {
 			auto &colref = parameter->Cast<ColumnRefExpression>();
 			if (!colref.IsQualified()) {
@@ -76,9 +76,9 @@ PEGTransformerFactory::TransformPragmaFunction(PEGTransformer &transformer, cons
 	return std::move(result);
 }
 
-vector<unique_ptr<ParsedExpression>>
+std::vector<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformPragmaParameters(PEGTransformer &transformer,
-                                                 vector<unique_ptr<ParsedExpression>> expression) {
+                                                 std::vector<std::unique_ptr<ParsedExpression>> expression) {
 	return expression;
 }
 

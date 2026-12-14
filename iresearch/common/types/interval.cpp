@@ -13,24 +13,25 @@
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/limits.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 namespace {
-void AssignFieldOverflowErrorOrThrow(std::string_view input, string *error_message) {
+void AssignFieldOverflowErrorOrThrow(std::string_view input, std::string *error_message) {
 	HandleCastError::AssignError(absl::StrCat("interval field value out of range: \"", input, "\""),
 	                             error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
 }
 } // namespace
 
-bool Interval::FromString(const string &str, interval_t &result) {
-	string error_message;
+bool Interval::FromString(const std::string &str, interval_t &result) {
+	std::string error_message;
 	return Interval::FromCString(str.c_str(), str.size(), result, &error_message, false);
 }
 
 template <class T>
-bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64_t multiplier, string *error_message,
+bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64_t multiplier, std::string *error_message,
                          double fraction = 0) {
 	int64_t addition;
 	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition)) {
@@ -60,7 +61,7 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 	return true;
 }
 
-bool Interval::FromCString(const char *str, idx_t len, interval_t &result, string *error_message, bool strict) {
+bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict) {
 	const std::string_view input(str, len);
 	idx_t pos = 0;
 	idx_t start_pos;
@@ -140,7 +141,7 @@ interval_parse_number:
 		fraction = 0;
 		if (pos < len && str[pos] == '.') {
 			idx_t frac_start = 0;
-			for (++pos; pos < len && StringUtil::CharacterIsDigit(str[pos]); ++pos) {
+			for (++pos; pos < len && absl::ascii_isdigit(str[pos]); ++pos) {
 				if (frac_start == 0) {
 					frac_start = pos;
 				}
@@ -383,11 +384,11 @@ posix_interval:
 			} else if (c == '+') {
 				pos++;
 			}
-			if (pos >= len || !StringUtil::CharacterIsDigit(str[pos])) {
+			if (pos >= len || !absl::ascii_isdigit(str[pos])) {
 				return false;
 			}
 			int64_t num = 0;
-			while (pos < len && StringUtil::CharacterIsDigit(str[pos])) {
+			while (pos < len && absl::ascii_isdigit(str[pos])) {
 				const int64_t digit = str[pos] - '0';
 				if (DUCKDB_UNLIKELY(num > (NumericLimits<int64_t>::Maximum() - digit) / 10)) {
 					AssignFieldOverflowErrorOrThrow(input, error_message);
@@ -401,7 +402,7 @@ posix_interval:
 			if (pos < len && str[pos] == '.') {
 				pos++;
 				int32_t mult = 100000;
-				while (pos < len && StringUtil::CharacterIsDigit(str[pos])) {
+				while (pos < len && absl::ascii_isdigit(str[pos])) {
 					if (mult > 0) {
 						frac_micros += int64_t(str[pos] - '0') * mult;
 						mult /= 10;
@@ -473,10 +474,10 @@ posix_interval:
 	}
 }
 
-string Interval::ToString(const interval_t &interval) {
+std::string Interval::ToString(const interval_t &interval) {
 	char buffer[IntervalToStringCast::MAX_LENGTH];
 	idx_t length = IntervalToStringCast::Format(interval, buffer);
-	return string(buffer, length);
+	return std::string(buffer, length);
 }
 
 int64_t Interval::GetMilli(const interval_t &val) {
@@ -626,46 +627,26 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 	return Interval::GetAge(ts_component1, ts_component2, timestamp_1 < timestamp_2);
 }
 
-interval_t Interval::GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2) {
-	if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
-		throw InvalidInputException("Cannot subtract infinite timestamps");
-	}
-	const auto us_1 = Timestamp::GetEpochMicroSeconds(timestamp_1);
-	const auto us_2 = Timestamp::GetEpochMicroSeconds(timestamp_2);
-	int64_t delta_us;
-	if (!TrySubtractOperator::Operation(us_1, us_2, delta_us)) {
-		throw ConversionException("Timestamp difference is out of bounds");
-	}
-	return FromMicro(delta_us);
+void Interval::ThrowInfiniteDifference() {
+	throw InvalidInputException("Cannot subtract infinite timestamps");
+}
+
+void Interval::ThrowDifferenceRange() {
+	throw ConversionException("Timestamp difference is out of bounds");
 }
 
 void Interval::ThrowMonthDayMillisRange() {
 	throw InvalidInputException("a duration is out of range");
 }
 
-interval_t Interval::FromMicro(int64_t delta_us) {
-	interval_t result;
-	result.months = 0;
-	result.days = UnsafeNumericCast<int32_t>(delta_us / Interval::MICROS_PER_DAY);
-	result.micros = delta_us % Interval::MICROS_PER_DAY;
-
-	return result;
-}
-
-interval_t Interval::Invert(interval_t interval) {
+void Interval::ThrowInvertRange(interval_t interval) {
 	if (interval.days == NumericLimits<int32_t>::Minimum()) {
 		throw OutOfRangeException("Interval days value out of range");
 	}
 	if (interval.micros == NumericLimits<int64_t>::Minimum()) {
 		throw OutOfRangeException("Interval micros value out of range");
 	}
-	if (interval.months == NumericLimits<int32_t>::Minimum()) {
-		throw OutOfRangeException("Interval months value out of range");
-	}
-	interval.days = -interval.days;
-	interval.micros = -interval.micros;
-	interval.months = -interval.months;
-	return interval;
+	throw OutOfRangeException("Interval months value out of range");
 }
 
 date_t Interval::Add(date_t left, interval_t right) {
@@ -724,20 +705,7 @@ dtime_tz_t Interval::Add(dtime_tz_t left, interval_t right, date_t &date) {
 	return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
 }
 
-timestamp_t Interval::Add(timestamp_t left, interval_t right) {
-	if (!left.IsFinite()) {
-		return left;
-	}
-	if (right.months == 0) {
-		int64_t delta;
-		int64_t value;
-		if (TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(right.days, Interval::MICROS_PER_DAY, delta) &&
-		    TryAddOperator::Operation<int64_t, int64_t, int64_t>(delta, right.micros, delta) &&
-		    TryAddOperator::Operation<int64_t, int64_t, int64_t>(left.value, delta, value) &&
-		    value > -(int64_t(1) << 62) && value < (int64_t(1) << 62)) {
-			return timestamp_t(value);
-		}
-	}
+timestamp_t Interval::AddCalendar(timestamp_t left, interval_t right) {
 	date_t date;
 	dtime_t time;
 	Timestamp::Convert(left, date, time);

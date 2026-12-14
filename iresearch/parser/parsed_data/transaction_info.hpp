@@ -59,10 +59,10 @@ public:
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 
-	string ToString() const;
-	unique_ptr<TransactionInfo> Copy() const;
+	std::string ToString() const;
+	std::unique_ptr<TransactionInfo> Copy() const;
 
 private:
 	TransactionInfo();

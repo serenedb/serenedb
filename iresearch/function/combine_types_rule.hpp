@@ -34,6 +34,6 @@ struct CombineTypesRule {
 };
 
 //! The built-in combine rules, used to seed CastFunctionSet and as the fallback when no context is available
-const vector<CombineTypesRule> &DefaultCombineTypesRules();
+const std::vector<CombineTypesRule> &DefaultCombineTypesRules();
 
 } // namespace duckdb

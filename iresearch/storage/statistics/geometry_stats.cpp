@@ -9,8 +9,8 @@
 
 namespace duckdb {
 
-vector<string> GeometryTypeSet::ToString(bool snake_case) const {
-	vector<string> result;
+std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
+	std::vector<std::string> result;
 	for (auto d = 0; d < VERT_TYPES; d++) {
 		for (auto i = 0; i < PART_TYPES; i++) {
 			if (sets[d] & (1 << i)) {

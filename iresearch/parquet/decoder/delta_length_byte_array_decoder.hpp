@@ -13,7 +13,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_dbp_decoder.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -28,13 +28,13 @@ public:
 public:
 	void InitializePage();
 
-	void Read(shared_ptr<ResizeableBuffer> &block, uint8_t *defines, idx_t read_count, Vector &result,
+	void Read(std::shared_ptr<ResizeableBuffer> &block, uint8_t *defines, idx_t read_count, Vector &result,
 	          idx_t result_offset);
 	void Skip(uint8_t *defines, idx_t skip_count);
 
 private:
 	template <bool HAS_DEFINES>
-	void ReadInternal(shared_ptr<ResizeableBuffer> &block, uint8_t *defines, idx_t read_count, Vector &result,
+	void ReadInternal(std::shared_ptr<ResizeableBuffer> &block, uint8_t *defines, idx_t read_count, Vector &result,
 	                  idx_t result_offset);
 	template <bool HAS_DEFINES>
 	void SkipInternal(uint8_t *defines, idx_t skip_count);

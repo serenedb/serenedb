@@ -60,10 +60,9 @@ struct InputFailure {
 
 struct DeserializeContext {
   std::unique_ptr<RecordDeserializers> record_cache;
-  duckdb::unique_ptr<duckdb::Calendar> session_calendar;
-  duckdb::shared_ptr<const duckdb::ZoneLUT> session_lut;
-  irs::containers::FlatHashMap<std::string,
-                               duckdb::unique_ptr<duckdb::Calendar>>
+  std::unique_ptr<duckdb::Calendar> session_calendar;
+  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
+  irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::optional_ptr<duckdb::ClientContext> client;
   duckdb::timestamp_t today{0};

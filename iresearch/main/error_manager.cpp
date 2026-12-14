@@ -5,6 +5,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/string.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -21,12 +22,12 @@ static const DefaultError internal_errors[] = {
                                       "database must be restarted prior to being used again.\n"},
     {ErrorType::INVALID, nullptr}};
 
-string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<ExceptionFormatValue> &values) {
+std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values) {
 	if (error_type >= ErrorType::ERROR_COUNT) {
 		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
 	}
 	auto entry = custom_errors.find(error_type);
-	string error;
+	std::string error;
 	if (entry != custom_errors.end()) {
 		// Error was overwritten.
 		error = entry->second;
@@ -41,7 +42,7 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 	}
 
 	for (const auto &val : values) {
-		if (StringUtil::Contains(val.str_val, error)) {
+		if (absl::StrContains(val.str_val, error)) {
 			error = "%s";
 			return ExceptionFormatValue::Format(error, values);
 		}
@@ -71,7 +72,7 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const string &invalidated_msg) {
+FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
 	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
 }
 

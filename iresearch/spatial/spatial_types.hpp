@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 #include "iresearch/common/helper.hpp"
 
 namespace duckdb {
@@ -16,8 +16,8 @@ class Expression;
 class BindScalarFunctionInput;
 class BindAggregateFunctionInput;
 
-typedef unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
-typedef unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(BindScalarFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*bind_aggregate_function_t)(BindAggregateFunctionInput &input);
 
 struct GeoTypes {
 	static LogicalType POINT_2D();
@@ -32,20 +32,20 @@ struct GeoTypes {
 
 	static void Register(ExtensionLoader &loader);
 
-	static LogicalType CreateEnumType(const string &name, const vector<string> &members);
+	static LogicalType CreateEnumType(const std::string &name, const std::vector<std::string> &members);
 
-	static unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input);
-	static unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input);
+	static std::unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input);
 
 
 	template <bind_scalar_function_t BIND>
-	static unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> PropagateCRS(BindScalarFunctionInput &input) {
 		PropagateCRS(input);
 		return BIND(input);
 	}
 
 	template <bind_aggregate_function_t BIND>
-	static unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> PropagateCRS(BindAggregateFunctionInput &input) {
 		PropagateCRS(input);
 		return BIND(input);
 	}

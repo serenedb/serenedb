@@ -35,8 +35,8 @@ struct PlannerExtensionInput {
 typedef void (*post_bind_function_t)(PlannerExtensionInput &input, BoundStatement &statement);
 
 typedef GetSQLValueFunctionReturnType (*get_sql_value_function_t)(PlannerExtensionInput &input,
-                                                                  const string &column_name,
-                                                                  unique_ptr<ParsedExpression> &result);
+                                                                  const std::string &column_name,
+                                                                  std::unique_ptr<ParsedExpression> &result);
 
 class PlannerExtension {
 public:
@@ -50,7 +50,7 @@ public:
 	get_sql_value_function_t get_sql_value_function = nullptr;
 
 	//! Additional planner info passed to the functions
-	shared_ptr<PlannerExtensionInfo> planner_info;
+	std::shared_ptr<PlannerExtensionInfo> planner_info;
 
 	static void Register(DBConfig &config, PlannerExtension extension);
 	static ExtensionCallbackIteratorHelper<PlannerExtension> Iterate(ClientContext &context) {

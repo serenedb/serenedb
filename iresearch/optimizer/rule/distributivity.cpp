@@ -10,8 +10,8 @@ namespace duckdb {
 
 DistributivityRule::DistributivityRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// we match on an OR expression within a LogicalFilter node
-	root = make_uniq<ExpressionMatcher>();
-	root->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
+	root = std::make_unique<ExpressionMatcher>();
+	root->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
 }
 
 void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set) {
@@ -25,17 +25,17 @@ void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_se
 	}
 }
 
-unique_ptr<Expression> DistributivityRule::ExtractExpression(BoundConjunctionExpression &conj, idx_t idx,
+std::unique_ptr<Expression> DistributivityRule::ExtractExpression(BoundConjunctionExpression &conj, idx_t idx,
                                                              const Expression &expr) {
 	auto &child = conj.GetChildrenMutable()[idx];
-	unique_ptr<Expression> result;
+	std::unique_ptr<Expression> result;
 	if (child->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		// AND, remove expression from the list
 		auto &and_expr = child->Cast<BoundConjunctionExpression>();
 		for (idx_t i = 0; i < and_expr.GetChildrenMutable().size(); i++) {
 			if (and_expr.GetChildrenMutable()[i]->Equals(expr)) {
 				result = std::move(and_expr.GetChildrenMutable()[i]);
-				and_expr.GetChildrenMutable().erase_at(i);
+				and_expr.GetChildrenMutable().erase(and_expr.GetChildrenMutable().begin() + i);
 				break;
 			}
 		}
@@ -54,7 +54,7 @@ unique_ptr<Expression> DistributivityRule::ExtractExpression(BoundConjunctionExp
 	return result;
 }
 
-unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                  bool &changes_made, bool is_root) {
 	auto &initial_or = bindings[0].get().Cast<BoundConjunctionExpression>();
 	if (initial_or.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
@@ -104,7 +104,7 @@ unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<ref
 	}
 	// now for each of the remaining expressions in the candidate set we know that it is contained in all branches of
 	// the OR
-	auto new_root = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	auto new_root = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	for (auto &expr : candidate_set) {
 		D_ASSERT(initial_or.GetChildrenMutable().size() > 0);
 
@@ -140,7 +140,7 @@ unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, vector<ref
 		new_root->GetChildrenMutable().push_back(std::move(initial_or.GetChildrenMutable()[0]));
 	} else if (initial_or.GetChildrenMutable().size() > 1) {
 		// multiple children still remain: push them into a new OR and add that to the new root
-		auto new_or = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+		auto new_or = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 		for (auto &child : initial_or.GetChildrenMutable()) {
 			new_or->GetChildrenMutable().push_back(std::move(child));
 		}

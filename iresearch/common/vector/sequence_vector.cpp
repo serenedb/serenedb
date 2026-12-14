@@ -24,8 +24,8 @@ idx_t SequenceBuffer::GetAllocationSize() const {
 	return size;
 }
 
-string SequenceBuffer::ToString(const LogicalType &type, idx_t count) const {
-	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ", [&](string *out, idx_t i) {
+std::string SequenceBuffer::ToString(const LogicalType &type, idx_t count) const {
+	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ", [&](std::string *out, idx_t i) {
 		absl::StrAppend(out, start + static_cast<int64_t>(static_cast<uint64_t>(increment) * i));
 	});
 }

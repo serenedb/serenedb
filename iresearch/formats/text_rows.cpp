@@ -224,7 +224,7 @@ void TextListColumn::WriteLists(const TextColumn &column, idx_t begin, idx_t cou
 	}
 }
 
-void TextRows::Measure(const vector<TextColumn> &columns, idx_t begin_p, idx_t count_p, const TextRowShape &shape) {
+void TextRows::Measure(const std::vector<TextColumn> &columns, idx_t begin_p, idx_t count_p, const TextRowShape &shape) {
 	begin = begin_p;
 	count = count_p;
 	const idx_t column_count = columns.size();
@@ -323,7 +323,7 @@ void WriteFieldLengths(char **cursors, idx_t rows, const uint32_t *sizes, const 
 
 } // namespace
 
-idx_t TextRows::Write(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
+idx_t TextRows::Write(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
                       char *base) {
 	const idx_t rows = last - first;
 	cursors.resize(rows);
@@ -336,7 +336,7 @@ idx_t TextRows::Write(const vector<TextColumn> &columns, const TextRowShape &sha
 	return NumericCast<idx_t>(out - base);
 }
 
-void TextRows::WriteAt(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
+void TextRows::WriteAt(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
                        char **row_cursors) {
 	const idx_t rows = last - first;
 	cursors.assign(row_cursors, row_cursors + rows);
@@ -346,7 +346,7 @@ void TextRows::WriteAt(const vector<TextColumn> &columns, const TextRowShape &sh
 	}
 }
 
-void TextRows::WriteRows(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t rows) {
+void TextRows::WriteRows(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t rows) {
 	if (!null_rows.empty()) {
 		for (idx_t i = 0; i < rows; i++) {
 			if (null_rows[first + i]) {
@@ -400,7 +400,7 @@ void TextRows::WriteRows(const vector<TextColumn> &columns, const TextRowShape &
 	WriteAffix(cursors.data(), rows, shape.after);
 }
 
-TextColumn TextNestedColumn::Bind(const vector<TextColumn> &members_p, const TextRowShape &shape_p) {
+TextColumn TextNestedColumn::Bind(const std::vector<TextColumn> &members_p, const TextRowShape &shape_p) {
 	members = &members_p;
 	shape = shape_p;
 	TextColumn column;

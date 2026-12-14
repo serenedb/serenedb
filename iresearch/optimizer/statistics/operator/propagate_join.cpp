@@ -13,7 +13,7 @@
 
 namespace duckdb {
 
-bool StatisticsPropagator::HandleJoinNeverMatches(LogicalJoin &join, unique_ptr<LogicalOperator> &node_ptr) {
+bool StatisticsPropagator::HandleJoinNeverMatches(LogicalJoin &join, std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (join.HasVolatileExpressions()) {
 		return false;
 	}
@@ -50,7 +50,7 @@ bool StatisticsPropagator::HandleJoinNeverMatches(LogicalJoin &join, unique_ptr<
 	}
 }
 
-bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, unique_ptr<LogicalOperator> &node_ptr) {
+bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::unique_ptr<LogicalOperator> &node_ptr) {
 	switch (join.join_type) {
 	case JoinType::RIGHT_SEMI:
 	case JoinType::SEMI: {
@@ -62,7 +62,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, unique_ptr
 		// then the whole result should be empty.
 		// TODO: write better CE logic for limits so that we can just look at
 		//  join.children[1].estimated_cardinality.
-		auto limit = make_uniq<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
+		auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
 		limit->SetEstimatedCardinality(1);
 		limit->AddChild(std::move(join.children[1]));
 		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(limit));
@@ -86,7 +86,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, unique_ptr
 	}
 }
 
-void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, unique_ptr<LogicalOperator> &node_ptr) {
+void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std::unique_ptr<LogicalOperator> &node_ptr) {
 	for (idx_t i = 0; i < join.conditions.size(); i++) {
 		auto &condition = join.conditions[i];
 		if (!condition.IsComparison()) {
@@ -135,7 +135,7 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, uniq
 				}
 				if (join.conditions.size() > 1) {
 					// there are multiple conditions: erase this condition
-					join.conditions.erase_at(i);
+					join.conditions.erase(join.conditions.begin() + i);
 					i--;
 					removed_expressions = true;
 					continue;
@@ -195,7 +195,7 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, uniq
 	}
 }
 
-void StatisticsPropagator::PropagateStatistics(LogicalAnyJoin &join, unique_ptr<LogicalOperator> &node_ptr) {
+void StatisticsPropagator::PropagateStatistics(LogicalAnyJoin &join, std::unique_ptr<LogicalOperator> &node_ptr) {
 	// propagate the expression into the join condition
 	// note that a condition that is TRUE_OR_NULL does not always match: a NULL condition rejects the pair
 	PropagateExpression(join.condition);
@@ -212,7 +212,7 @@ void StatisticsPropagator::PropagateStatistics(LogicalAnyJoin &join, unique_ptr<
 	}
 }
 
-void StatisticsPropagator::MultiplyCardinalities(unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
+void StatisticsPropagator::MultiplyCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
 	if (!stats->has_estimated_cardinality || !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
 	    !new_stats.has_max_cardinality) {
 		stats = nullptr;
@@ -233,8 +233,8 @@ void StatisticsPropagator::MultiplyCardinalities(unique_ptr<NodeStatistics> &sta
 	}
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalJoin &join,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalJoin &join,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate through the children of the join
 	node_stats = PropagateStatistics(join.children[0]);
 	for (idx_t child_idx = 1; child_idx < join.children.size(); child_idx++) {
@@ -253,7 +253,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalJoin
 	bool adds_null_on_left = IsRightOuterJoin(join_type);
 	bool adds_null_on_right = IsLeftOuterJoin(join_type) || join_type == JoinType::SINGLE;
 
-	vector<ColumnBinding> left_bindings, right_bindings;
+	std::vector<ColumnBinding> left_bindings, right_bindings;
 	if (adds_null_on_left) {
 		left_bindings = join.children[0]->GetColumnBindings();
 	}
@@ -296,7 +296,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalJoin
 	return std::move(node_stats);
 }
 
-static void MaxCardinalities(unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
+static void MaxCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats) {
 	if (!stats->has_estimated_cardinality || !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
 	    !new_stats.has_max_cardinality) {
 		stats = nullptr;
@@ -306,8 +306,8 @@ static void MaxCardinalities(unique_ptr<NodeStatistics> &stats, NodeStatistics &
 	stats->max_cardinality = MaxValue<idx_t>(stats->max_cardinality, new_stats.max_cardinality);
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalPositionalJoin &join,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalPositionalJoin &join,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	D_ASSERT(join.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN);
 
 	// first propagate through the children of the join
@@ -351,7 +351,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalPosi
 	return std::move(node_stats);
 }
 
-void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator> &child, unique_ptr<Expression> &expr,
+void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr,
                                                      const BaseStatistics &stats_before,
                                                      const BaseStatistics &stats_after) {
 	// Only do this for integral colref's that have stats
@@ -366,23 +366,23 @@ void StatisticsPropagator::CreateFilterFromJoinStats(unique_ptr<LogicalOperator>
 	auto min_after = NumericStats::Min(stats_after);
 	auto max_after = NumericStats::Max(stats_after);
 
-	vector<unique_ptr<Expression>> filter_exprs;
+	std::vector<std::unique_ptr<Expression>> filter_exprs;
 	if (min_after > min_before) {
 		filter_exprs.emplace_back(
 		    BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHANOREQUALTO, expr->Copy(),
-		                                      make_uniq<BoundConstantExpression>(std::move(min_after))));
+		                                      std::make_unique<BoundConstantExpression>(std::move(min_after))));
 	}
 	if (max_after < max_before) {
 		filter_exprs.emplace_back(
 		    BoundComparisonExpression::Create(ExpressionType::COMPARE_LESSTHANOREQUALTO, expr->Copy(),
-		                                      make_uniq<BoundConstantExpression>(std::move(max_after))));
+		                                      std::make_unique<BoundConstantExpression>(std::move(max_after))));
 	}
 
 	if (filter_exprs.empty()) {
 		return;
 	}
 
-	auto filter = make_uniq<LogicalFilter>();
+	auto filter = std::make_unique<LogicalFilter>();
 	filter->children.emplace_back(std::move(child));
 	child = std::move(filter);
 

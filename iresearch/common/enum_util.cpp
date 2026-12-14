@@ -26,7 +26,7 @@ namespace duckdb {
 
 void ThrowUnrecognizedEnumValue(std::string_view value, std::string_view enum_name,
                                 std::span<const std::string_view> names, std::span<const std::string_view> aliases) {
-	vector<string> candidates;
+	std::vector<std::string> candidates;
 	candidates.reserve(names.size() + aliases.size());
 	candidates.insert(candidates.end(), names.begin(), names.end());
 	candidates.insert(candidates.end(), aliases.begin(), aliases.end());

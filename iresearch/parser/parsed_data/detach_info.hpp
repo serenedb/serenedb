@@ -27,10 +27,10 @@ public:
 	OnEntryNotFound if_not_found;
 
 public:
-	unique_ptr<DetachInfo> Copy() const;
-	string ToString() const;
+	std::unique_ptr<DetachInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

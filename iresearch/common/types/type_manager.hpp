@@ -26,7 +26,7 @@ public:
 
 private:
 	//! The set of cast functions
-	unique_ptr<CastFunctionSet> cast_functions;
+	std::unique_ptr<CastFunctionSet> cast_functions;
 };
 
 } // namespace duckdb

@@ -17,8 +17,6 @@
 
 namespace duckdb {
 
-using std::atomic;
-
 template <class T>
 inline void StoreRacy(T &target, T value) {
 #ifdef ABSL_HAVE_THREAD_SANITIZER

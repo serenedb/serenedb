@@ -18,16 +18,16 @@ namespace duckdb {
 class ClickHouseUpdate : public PhysicalOperator {
 public:
 	ClickHouseUpdate(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,
-	                 vector<PhysicalIndex> columns, vector<unique_ptr<Expression>> expressions, string pk_column);
+	                 std::vector<PhysicalIndex> columns, std::vector<std::unique_ptr<Expression>> expressions, std::string pk_column);
 
 	//! The table to update
 	TableCatalogEntry &table;
 	//! The set of columns to update
-	vector<PhysicalIndex> columns;
+	std::vector<PhysicalIndex> columns;
 	//! Expressions to execute (bound references into the input chunk)
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Primary-key column used as the row identifier in the remote UPDATE
-	string pk_column;
+	std::string pk_column;
 
 public:
 	// Source interface
@@ -40,7 +40,7 @@ public:
 
 public:
 	// Sink interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
@@ -53,8 +53,8 @@ public:
 		return false;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

@@ -18,7 +18,7 @@ namespace duckdb {
 struct CSVSniffFunctionData : public TableFunctionData {
 	CSVSniffFunctionData() {
 	}
-	string path;
+	std::string path;
 	// The CSV reader options
 	CSVReaderOptions options;
 	// If we want to force the match of the sniffer types
@@ -31,13 +31,13 @@ struct CSVSniffGlobalState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<GlobalTableFunctionState> CSVSniffInitGlobal(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<CSVSniffGlobalState>();
+static std::unique_ptr<GlobalTableFunctionState> CSVSniffInitGlobal(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<CSVSniffGlobalState>();
 }
 
-static unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableFunctionBindInput &input,
-                                             vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<CSVSniffFunctionData>();
+static std::unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableFunctionBindInput &input,
+                                             std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<CSVSniffFunctionData>();
 	if (input.inputs[0].IsNull()) {
 		throw BinderException("sniff_csv cannot take NULL as a file path parameter");
 	}
@@ -110,19 +110,19 @@ static unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableFuncti
 	return std::move(result);
 }
 
-string FormatOptions(char opt) {
+std::string FormatOptions(char opt) {
 	if (opt == '\'') {
 		return "''";
 	}
 	if (opt == '\0') {
 		return "";
 	}
-	string result;
+	std::string result;
 	result += opt;
 	return result;
 }
 
-string FormatOptions(string opt) {
+std::string FormatOptions(std::string opt) {
 	if (opt.size() == 1) {
 		return FormatOptions(opt[0]);
 	}
@@ -190,9 +190,9 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	auto has_header = Value::BOOLEAN(sniffer_options.dialect_options.header.GetValue());
 	output.data[6].Append(has_header);
 	// 8. List<Struct<Column-Name:Types>> {'col1': 'INTEGER', 'col2': 'VARCHAR'}
-	vector<Value> values;
+	std::vector<Value> values;
 	values.reserve(sniffer_result.return_types.size());
-	string columns = "{";
+	std::string columns = "{";
 	for (idx_t i = 0; i < sniffer_result.return_types.size(); i++) {
 		auto type_name = sniffer_result.return_types[i].ToString();
 		absl::StrAppend(&columns, i > 0 ? separator : "", "'", sniffer_result.names[i].GetIdentifierName(), "': '",
@@ -260,18 +260,18 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	output.data[11].Append(Value(absl::StrCat(
 	    "FROM read_csv('", files[0].path, "'", separator, "auto_detect=false", separator,
 	    print_delimiter ? "delim='" : "",
-	    print_delimiter ? FormatOptions(state_machine_options.delimiter.GetValue()) : string(),
+	    print_delimiter ? FormatOptions(state_machine_options.delimiter.GetValue()) : std::string(),
 	    print_delimiter ? "'" : "", print_delimiter ? separator : "", print_quote ? "quote='" : "",
-	    print_quote ? FormatOptions(state_machine_options.quote.GetValue()) : string(), print_quote ? "'" : "",
+	    print_quote ? FormatOptions(state_machine_options.quote.GetValue()) : std::string(), print_quote ? "'" : "",
 	    print_quote ? separator : "", print_escape ? "escape='" : "",
-	    print_escape ? FormatOptions(state_machine_options.escape.GetValue()) : string(), print_escape ? "'" : "",
+	    print_escape ? FormatOptions(state_machine_options.escape.GetValue()) : std::string(), print_escape ? "'" : "",
 	    print_escape ? separator : "", print_new_line ? "new_line='" : "",
 	    print_new_line ? new_line_identifier : std::string_view {}, print_new_line ? "'" : "",
 	    print_new_line ? separator : "", print_skip ? "skip=" : "",
 	    print_skip ? absl::StrCat(sniffer_options.dialect_options.skip_rows.GetValue()) : std::string_view(),
 	    print_skip ? separator : "", print_comment ? "comment='" : "",
-	    print_comment ? FormatOptions(state_machine_options.comment.GetValue()) : string(), print_comment ? "'" : "",
-	    print_comment ? separator : "", print_header ? "header=" : "", print_header ? has_header.ToString() : string(),
+	    print_comment ? FormatOptions(state_machine_options.comment.GetValue()) : std::string(), print_comment ? "'" : "",
+	    print_comment ? separator : "", print_header ? "header=" : "", print_header ? has_header.ToString() : std::string(),
 	    print_header ? separator : "", "columns=", columns,
 	    print_date_format || print_iso_date ? separator : "",
 	    print_date_format ? "dateformat='"
@@ -282,7 +282,7 @@ static void CSVSniffFunction(ClientContext &context, TableFunctionInput &data_p,
 	    print_timestamp_format ? "timestampformat='" : "",
 	    print_timestamp_format ? timestamp_format.format_specifier : std::string_view {},
 	    print_timestamp_format ? "'" : "", print_user_arguments ? separator : "",
-	    print_user_arguments ? data.options.GetUserDefinedParameters() : string(), ");")));
+	    print_user_arguments ? data.options.GetUserDefinedParameters() : std::string(), ");")));
 	global_state.done = true;
 }
 

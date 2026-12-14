@@ -30,7 +30,7 @@ bool PostgresConnectionPool::TryGetConnection(PostgresPoolConnection &connection
 
 std::unique_ptr<PostgresConnection> PostgresConnectionPool::CreateNewConnection() {
 	auto conn = PostgresConnection::Open(postgres_catalog.GetConnectionString(), postgres_catalog.attach_path);
-	return make_uniq<PostgresConnection>(std::move(conn));
+	return std::make_unique<PostgresConnection>(std::move(conn));
 }
 
 bool PostgresConnectionPool::CheckConnectionHealthy(PostgresConnection &conn) {
@@ -120,7 +120,7 @@ void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, Set
 	}
 }
 
-static shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
+static std::shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
 	if (catalog.GetCatalogType() != "postgres") {
 		return nullptr;
 	}

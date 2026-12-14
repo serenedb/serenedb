@@ -13,16 +13,16 @@ struct DuckDBConnectionCountData : public GlobalTableFunctionState {
 	bool finished;
 };
 
-static unique_ptr<FunctionData> DuckDBConnectionCountBind(ClientContext &context, TableFunctionBindInput &input,
-                                                          vector<LogicalType> &return_types,
-                                                          vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBConnectionCountBind(ClientContext &context, TableFunctionBindInput &input,
+                                                          std::vector<LogicalType> &return_types,
+                                                          std::vector<Identifier> &names) {
 	names.emplace_back("count");
 	return_types.emplace_back(LogicalType::UBIGINT);
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBConnectionCountInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBConnectionCountData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBConnectionCountInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBConnectionCountData>();
 	auto &conn_manager = context.db->GetConnectionManager();
 	result->count = conn_manager.GetConnectionCount();
 	return std::move(result);

@@ -207,16 +207,16 @@ class McpHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         HttpResponseWriter& writer) final {
-    const auto body = FlattenBody(request.body);
-    simdjson::padded_string padded{body};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
+    const auto body = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    utils::JsonParser json;
     simdjson::ondemand::object object;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+    if (json.Parse({body.data(), body.size() - simdjson::SIMDJSON_PADDING},
+                   body.size()) != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
     }
+    auto& doc = json.Document();
     if (const auto error = doc.get_object().get(object);
         error != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,

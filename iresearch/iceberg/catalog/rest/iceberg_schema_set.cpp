@@ -16,9 +16,9 @@ namespace duckdb {
 IcebergSchemaSet::IcebergSchemaSet(Catalog &catalog) : catalog(catalog) {
 }
 
-optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, const string &name,
+optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, const std::string &name,
                                                       OnEntryNotFound if_not_found) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
+	absl::MutexLock l(entry_lock);
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	auto &iceberg_transaction = IcebergTransaction::Get(context, catalog);
 
@@ -51,7 +51,7 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 
 	bool verify_existence;
 	{
-		lock_guard<mutex> guard(iceberg_transaction.lock);
+		absl::MutexLock guard(iceberg_transaction.lock);
 		verify_existence = iceberg_transaction.looked_up_entries.insert(name).second;
 	}
 	auto entry = entries.find(name);
@@ -91,7 +91,7 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 		    QualifiedName(info.GetQualifiedName().Catalog(), Identifier(name), info.GetQualifiedName().Name()));
 		info.internal = false;
 		// assume schema exists to avoid extra roundtrip
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
+		auto schema_entry = std::make_shared<IcebergSchemaEntry>(catalog, info);
 		auto inserted_entry = CreateEntryInternal(std::move(schema_entry));
 		iceberg_transaction.schemas.emplace(name, inserted_entry);
 		return inserted_entry.get();
@@ -107,11 +107,11 @@ void IcebergSchemaSet::Scan(ClientContext &context, const std::function<void(Cat
 	}
 }
 
-vector<shared_ptr<IcebergSchemaEntry>> IcebergSchemaSet::GetEntries(ClientContext &context) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
+std::vector<std::shared_ptr<IcebergSchemaEntry>> IcebergSchemaSet::GetEntries(ClientContext &context) {
+	absl::MutexLock l(entry_lock);
 	auto &iceberg_transaction = IcebergTransaction::Get(context, catalog);
 	LoadEntriesInternal(context);
-	vector<shared_ptr<IcebergSchemaEntry>> result;
+	std::vector<std::shared_ptr<IcebergSchemaEntry>> result;
 	result.reserve(entries.size() + iceberg_transaction.created_schemas.size());
 	for (auto &entry : entries) {
 		if (iceberg_transaction.deleted_schemas.count(entry.first) ||
@@ -132,19 +132,19 @@ vector<shared_ptr<IcebergSchemaEntry>> IcebergSchemaSet::GetEntries(ClientContex
 	return result;
 }
 
-void IcebergSchemaSet::AddEntry(const string &name, shared_ptr<IcebergSchemaEntry> entry) {
+void IcebergSchemaSet::AddEntry(const std::string &name, std::shared_ptr<IcebergSchemaEntry> entry) {
 	D_ASSERT(entry);
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
+	absl::MutexLock l(entry_lock);
 	entries[name] = std::move(entry);
 }
 
-void IcebergSchemaSet::RemoveEntry(const string &name) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
+void IcebergSchemaSet::RemoveEntry(const std::string &name) {
+	absl::MutexLock l(entry_lock);
 	entries.erase(name);
 }
 
 void IcebergSchemaSet::LoadEntries(ClientContext &context) {
-	annotated_lock_guard<annotated_mutex> l(entry_lock);
+	absl::MutexLock l(entry_lock);
 	LoadEntriesInternal(context);
 }
 
@@ -167,13 +167,13 @@ void IcebergSchemaSet::LoadEntriesInternal(ClientContext &context) {
 }
 
 void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
-	unordered_set<string> listed;
+	irs::containers::NodeHashSet<std::string> listed;
 	for (auto &schema : schemas.schemas) {
 		CreateSchemaInfo info;
 		info.SetQualifiedName(QualifiedName(info.GetQualifiedName().Catalog(), Identifier(absl::StrJoin(schema.items, ".")),
 		                                    info.GetQualifiedName().Name()));
 		info.internal = false;
-		auto schema_entry = make_shared_ptr<IcebergSchemaEntry>(catalog, info);
+		auto schema_entry = std::make_shared<IcebergSchemaEntry>(catalog, info);
 		schema_entry->namespace_items = std::move(schema.items);
 		listed.insert(CreateEntryInternal(std::move(schema_entry))->name.GetIdentifierName());
 	}
@@ -189,7 +189,7 @@ void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
 	}
 }
 
-shared_ptr<IcebergSchemaEntry> IcebergSchemaSet::CreateEntryInternal(shared_ptr<IcebergSchemaEntry> entry) {
+std::shared_ptr<IcebergSchemaEntry> IcebergSchemaSet::CreateEntryInternal(std::shared_ptr<IcebergSchemaEntry> entry) {
 	auto &name = entry->name.GetIdentifierName();
 	if (name.empty()) {
 		throw InternalException("IcebergSchemaSet::CreateEntry called with empty name");

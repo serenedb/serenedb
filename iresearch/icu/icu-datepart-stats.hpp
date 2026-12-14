@@ -46,7 +46,7 @@ struct ICUDatePartStats {
 		       TryGetDatePartSpecifier(input.expr.Function().GetName().GetIdentifierName(), part);
 	}
 
-	static unique_ptr<BaseStatistics> Make(const BaseStatistics &child, const LogicalType &type, const Value &min,
+	static std::unique_ptr<BaseStatistics> Make(const BaseStatistics &child, const LogicalType &type, const Value &min,
 	                                       const Value &max) {
 		auto result = NumericStats::CreateEmpty(type);
 		result.CopyValidity(child);
@@ -55,7 +55,7 @@ struct ICUDatePartStats {
 		return result.ToUnique();
 	}
 
-	static unique_ptr<BaseStatistics> Bounded(const BaseStatistics &child, const LogicalType &type, int64_t min,
+	static std::unique_ptr<BaseStatistics> Bounded(const BaseStatistics &child, const LogicalType &type, int64_t min,
 	                                          int64_t max) {
 		if (type.id() != LogicalTypeId::BIGINT) {
 			return nullptr;
@@ -75,7 +75,7 @@ struct ICUDatePartStats {
 		return ((year - 1) / 1000) + 1;
 	}
 
-	static unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
+	static std::unique_ptr<BaseStatistics> Propagate(ClientContext &context, FunctionStatisticsInput &input) {
 		DatePartSpecifier part;
 		if (!TryGetPart(input, part) || input.child_stats.empty()) {
 			return nullptr;

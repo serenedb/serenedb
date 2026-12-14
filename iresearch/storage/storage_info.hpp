@@ -10,7 +10,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -88,7 +88,7 @@ constexpr StorageVersion StorageVersionFromDisk(idx_t on_disk) {
 bool IsReadableStorageVersion(StorageVersion version);
 
 StorageVersion GetStorageVersion(const char *version_string);
-vector<std::string_view> GetStorageCandidates();
+std::vector<std::string_view> GetStorageCandidates();
 
 //! The MainHeader is the first header of a DuckDB database file.
 class MainHeader {

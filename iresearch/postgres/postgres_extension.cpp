@@ -56,7 +56,7 @@ public:
 class PostgresExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		context.registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 };
 
@@ -111,7 +111,7 @@ void SetPostgresNullByteReplacement(ClientContext &context, SetScope scope, Valu
 static void SetPostgresStalenessQuery(ClientContext &context, SetScope scope, Value &parameter) {
 	if (!parameter.IsNull()) {
 		const auto &query = StringValue::Get(parameter);
-		if (!query.empty() && query.find("${SCHEMA}") == string::npos) {
+		if (!query.empty() && query.find("${SCHEMA}") == std::string::npos) {
 			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
 		}
 	}
@@ -172,7 +172,7 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 
 	dbconnector::pool::ConnectionPoolConfig default_pool_config;
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	StorageExtension::Register(config, "postgres_scanner", make_shared_ptr<PostgresStorageExtension>());
+	StorageExtension::Register(config, "postgres_scanner", std::make_shared<PostgresStorageExtension>());
 
 	config.AddExtensionOption("pg_use_binary_copy", "Whether or not to use BINARY copy to read data",
 	                          LogicalType::BOOLEAN, Value::BOOLEAN(true));
@@ -306,12 +306,12 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	postgres_optimizer.optimize_function = PostgresOptimizer::Optimize;
 	OptimizerExtension::Register(config, std::move(postgres_optimizer));
 
-	ExtensionCallback::Register(config, make_shared_ptr<PostgresExtensionCallback>());
+	ExtensionCallback::Register(config, std::make_shared<PostgresExtensionCallback>());
 	for (auto &connection : ConnectionManager::Get(loader.GetDatabaseInstance()).GetConnectionList()) {
-		connection->registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		connection->registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
-	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
+	log_manager.RegisterLogType(std::make_unique<PostgresQueryLogType>());
 }

@@ -32,8 +32,8 @@ public:
 	};
 
 	template <class T, class MATCHER>
-	static bool MatchRecursive(vector<unique_ptr<MATCHER>> &matchers, vector<unique_ptr<T>> &entries,
-	                           vector<reference<T>> &bindings, idx_t m_idx) {
+	static bool MatchRecursive(std::vector<std::unique_ptr<MATCHER>> &matchers, std::vector<std::unique_ptr<T>> &entries,
+	                           std::vector<std::reference_wrapper<T>> &bindings, idx_t m_idx) {
 		if (m_idx == matchers.size()) {
 			return true;
 		}
@@ -57,7 +57,7 @@ public:
 	}
 
 	template <class T, class MATCHER>
-	static idx_t MatchFirst(MATCHER &matcher, const vector<unique_ptr<T>> &entries, vector<reference<T>> &bindings,
+	static idx_t MatchFirst(MATCHER &matcher, const std::vector<std::unique_ptr<T>> &entries, std::vector<std::reference_wrapper<T>> &bindings,
 	                        idx_t from, idx_t skip = DConstants::INVALID_INDEX) {
 		auto previous_binding_count = NumericCast<int64_t>(bindings.size());
 		for (auto e_idx = from; e_idx < entries.size(); e_idx++) {
@@ -73,8 +73,8 @@ public:
 	}
 
 	template <class T, class MATCHER>
-	static bool MatchTwo(vector<unique_ptr<MATCHER>> &matchers, const vector<unique_ptr<T>> &entries,
-	                     vector<reference<T>> &bindings) {
+	static bool MatchTwo(std::vector<std::unique_ptr<MATCHER>> &matchers, const std::vector<std::unique_ptr<T>> &entries,
+	                     std::vector<std::reference_wrapper<T>> &bindings) {
 		auto previous_binding_count = NumericCast<int64_t>(bindings.size());
 		auto first = MatchFirst(*matchers[0], entries, bindings, 0);
 		if (first == DConstants::INVALID_INDEX) {
@@ -93,8 +93,8 @@ public:
 	}
 
 	template <class T, class MATCHER>
-	static bool Match(vector<unique_ptr<MATCHER>> &matchers, vector<unique_ptr<T>> &entries,
-	                  vector<reference<T>> &bindings, Policy policy) {
+	static bool Match(std::vector<std::unique_ptr<MATCHER>> &matchers, std::vector<std::unique_ptr<T>> &entries,
+	                  std::vector<std::reference_wrapper<T>> &bindings, Policy policy) {
 		if (policy == Policy::ORDERED) {
 			// ordered policy, count has to match
 			if (matchers.size() != entries.size()) {

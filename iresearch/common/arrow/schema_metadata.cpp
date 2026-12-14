@@ -19,11 +19,11 @@ ArrowSchemaMetadata::ArrowSchemaMetadata(const char *metadata) {
 ArrowSchemaMetadata::ArrowSchemaMetadata() {
 }
 
-void ArrowSchemaMetadata::AddOption(const string &key, const string &value) {
+void ArrowSchemaMetadata::AddOption(const std::string &key, const std::string &value) {
 	schema_metadata_map[key] = value;
 }
 
-string ArrowSchemaMetadata::GetOption(const string &key) const {
+std::string ArrowSchemaMetadata::GetOption(const std::string &key) const {
 	auto it = schema_metadata_map.find(key);
 	if (it != schema_metadata_map.end()) {
 		return it->second;
@@ -32,14 +32,14 @@ string ArrowSchemaMetadata::GetOption(const string &key) const {
 	}
 }
 
-ArrowSchemaMetadata ArrowSchemaMetadata::ArrowCanonicalType(const string &extension_name) {
+ArrowSchemaMetadata ArrowSchemaMetadata::ArrowCanonicalType(const std::string &extension_name) {
 	ArrowSchemaMetadata metadata;
 	metadata.AddOption(ARROW_EXTENSION_NAME, extension_name);
 	metadata.AddOption(ARROW_METADATA_KEY, "");
 	return metadata;
 }
 
-ArrowSchemaMetadata ArrowSchemaMetadata::NonCanonicalType(const string &type_name, const string &vendor_name) {
+ArrowSchemaMetadata ArrowSchemaMetadata::NonCanonicalType(const std::string &type_name, const std::string &vendor_name) {
 	ArrowSchemaMetadata metadata;
 	metadata.AddOption(ARROW_EXTENSION_NAME, ArrowExtensionMetadata::ARROW_EXTENSION_NON_CANONICAL);
 	// We have to set the metadata key with type_name and vendor_name.
@@ -54,18 +54,18 @@ bool ArrowSchemaMetadata::HasExtension() const {
 	return !arrow_extension.empty();
 }
 
-static string GetMapValue(const unordered_map<string, string> &map, const string &key) {
+static std::string GetMapValue(const irs::containers::NodeHashMap<std::string, std::string> &map, const std::string &key) {
 	auto it = map.find(key);
-	return it == map.end() ? string() : it->second;
+	return it == map.end() ? std::string() : it->second;
 }
 
-ArrowExtensionMetadata ArrowSchemaMetadata::GetExtensionInfo(string format) {
+ArrowExtensionMetadata ArrowSchemaMetadata::GetExtensionInfo(std::string format) {
 	return {schema_metadata_map[ARROW_EXTENSION_NAME], GetMapValue(extension_metadata_map, "vendor_name"),
 	        GetMapValue(extension_metadata_map, "type_name"), std::move(format)};
 }
 
-unsafe_unique_array<char> ArrowSchemaMetadata::SerializeMetadata() const {
-	auto result = make_unsafe_uniq_array_uninitialized<char>(ArrowMetadataSize(schema_metadata_map));
+std::unique_ptr<char[]> ArrowSchemaMetadata::SerializeMetadata() const {
+	auto result = std::make_unique_for_overwrite<char[]>(ArrowMetadataSize(schema_metadata_map));
 	ArrowMetadataWrite(schema_metadata_map, result.get());
 	return result;
 }

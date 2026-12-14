@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include <string_view>
 
@@ -19,20 +19,20 @@ class Identifier;
 class SQLIdentifier {
 public:
 	//! Emits an optionally quoted identifier including required escapes (i.e. ident -> ident, table -> "table")
-	static string ToString(std::string_view identifier, bool allow_caps = true);
-	static string ToString(const Identifier &identifier);
+	static std::string ToString(std::string_view identifier, bool allow_caps = true);
+	static std::string ToString(const Identifier &identifier);
 };
 
 class SQLQuotedIdentifier {
 public:
-	static string ToString(std::string_view identifier);
-	static string ToString(const Identifier &identifier);
+	static std::string ToString(std::string_view identifier);
+	static std::string ToString(const Identifier &identifier);
 };
 
 class SQLString {
 public:
 	//! Emits a quoted string literal including required escapes (i.e. ident -> 'ident')
-	static string ToString(std::string_view literal);
+	static std::string ToString(std::string_view literal);
 };
 
 struct SQLIdentifierFormatter {

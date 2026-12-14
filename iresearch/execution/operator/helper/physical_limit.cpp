@@ -16,7 +16,7 @@ namespace duckdb {
 
 constexpr const idx_t PhysicalLimit::MAX_LIMIT_VALUE;
 
-PhysicalLimit::PhysicalLimit(PhysicalPlan &physical_plan, vector<LogicalType> types, BoundLimitNode limit_val_p,
+PhysicalLimit::PhysicalLimit(PhysicalPlan &physical_plan, std::vector<LogicalType> types, BoundLimitNode limit_val_p,
                              BoundLimitNode offset_val_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMIT, std::move(types), estimated_cardinality),
       limit_val(std::move(limit_val_p)), offset_val(std::move(offset_val_p)) {
@@ -33,7 +33,7 @@ public:
 		offset = 0;
 	}
 
-	mutex glock;
+	absl::Mutex glock;
 	idx_t limit;
 	idx_t offset;
 	BatchedDataCollection data;
@@ -52,12 +52,12 @@ public:
 	BatchedDataCollection data;
 };
 
-unique_ptr<GlobalSinkState> PhysicalLimit::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<LimitGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalLimit::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<LimitGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalLimit::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<LimitLocalState>(context.client, *this);
+std::unique_ptr<LocalSinkState> PhysicalLimit::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<LimitLocalState>(context.client, *this);
 }
 
 void PhysicalLimit::SetInitialLimits(const BoundLimitNode &limit_val, const BoundLimitNode &offset_val,
@@ -141,7 +141,7 @@ SinkCombineResultType PhysicalLimit::Combine(ExecutionContext &context, Operator
 	auto &gstate = input.global_state.Cast<LimitGlobalState>();
 	auto &state = input.local_state.Cast<LimitLocalState>();
 
-	lock_guard<mutex> lock(gstate.glock);
+	absl::MutexLock lock(gstate.glock);
 	if (state.limit.IsValid()) {
 		gstate.limit = state.limit.GetIndex();
 	}
@@ -169,13 +169,13 @@ public:
 	idx_t current_offset;
 	BatchedChunkScanState scan_state;
 	//! The number of rows scanned from the collection (including rows skipped by the offset)
-	atomic<idx_t> scanned_rows;
+	std::atomic<idx_t> scanned_rows;
 	//! The number of rows that will be scanned - set when the scan is initialized
-	atomic<idx_t> total_rows;
+	std::atomic<idx_t> total_rows;
 };
 
-unique_ptr<GlobalSourceState> PhysicalLimit::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<LimitSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalLimit::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<LimitSourceState>();
 }
 
 SourceResultType PhysicalLimit::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -251,7 +251,7 @@ bool PhysicalLimit::HandleOffset(DataChunk &input, idx_t &current_offset, idx_t 
 
 Value PhysicalLimit::GetDelimiter(ExecutionContext &context, DataChunk &input, const Expression &expr) {
 	DataChunk limit_chunk;
-	vector<LogicalType> types {expr.GetReturnType()};
+	std::vector<LogicalType> types {expr.GetReturnType()};
 	auto &allocator = Allocator::Get(context.client);
 	limit_chunk.Initialize(allocator, types);
 	ExpressionExecutor limit_executor(context.client, &expr);
@@ -264,8 +264,8 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext &context, DataChunk &input, c
 	return limit_value;
 }
 
-InsertionOrderPreservingMap<string> PhysicalLimit::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalLimit::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
 	} else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {

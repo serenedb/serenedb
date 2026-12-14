@@ -105,7 +105,7 @@ duckdb::BoundCastInfo BindTextToMultirange(duckdb::BindCastInput& input,
                                            const duckdb::LogicalType&,
                                            const duckdb::LogicalType&) {
   return {TextToMultirange<Traits>,
-          duckdb::make_uniq<RangeCastData>(input.GetCastFunction(
+          std::make_unique<RangeCastData>(input.GetCastFunction(
             duckdb::LogicalType::VARCHAR, ElementType(Traits::Type()))),
           InitRangeCast};
 }
@@ -156,7 +156,7 @@ duckdb::BoundCastInfo BindMultirangeToText(duckdb::BindCastInput& input,
                                            const duckdb::LogicalType& source,
                                            const duckdb::LogicalType&) {
   return {MultirangeToText,
-          duckdb::make_uniq<RangeCastData>(input.GetCastFunction(
+          std::make_unique<RangeCastData>(input.GetCastFunction(
             ElementType(duckdb::ListType::GetChildType(source)),
             duckdb::LogicalType::VARCHAR)),
           InitRangeCast};

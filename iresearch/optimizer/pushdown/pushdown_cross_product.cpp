@@ -8,12 +8,12 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->children.size() > 1);
 	FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
 	FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
-	vector<unique_ptr<Expression>> join_expressions;
-	vector<unique_ptr<Expression>> deferred_filters;
+	std::vector<std::unique_ptr<Expression>> join_expressions;
+	std::vector<std::unique_ptr<Expression>> deferred_filters;
 	auto join_ref_type = JoinRefType::REGULAR;
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
@@ -21,7 +21,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(unique_ptr<Logi
 	default:
 		throw InternalException("Unsupported join type for cross product push down");
 	}
-	unordered_set<TableIndex> left_bindings, right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
 	if (!filters.empty()) {
 		// check to see into which side we should push the filters
 		// first get the LHS and RHS bindings
@@ -50,11 +50,11 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(unique_ptr<Logi
 	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
 	op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
 
-	unique_ptr<LogicalOperator> result;
+	std::unique_ptr<LogicalOperator> result;
 	if (!join_expressions.empty()) {
 		// join conditions found: turn into inner join
 		// extract join conditions
-		vector<JoinCondition> conditions;
+		std::vector<JoinCondition> conditions;
 		const auto join_type = JoinType::INNER;
 		LogicalComparisonJoin::ExtractJoinConditions(GetContext(), join_type, join_ref_type, op->children[0],
 		                                             op->children[1], left_bindings, right_bindings, join_expressions,
@@ -81,7 +81,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(unique_ptr<Logi
 	if (deferred_filters.empty()) {
 		return result;
 	}
-	auto filter = make_uniq<LogicalFilter>();
+	auto filter = std::make_unique<LogicalFilter>();
 	filter->expressions = std::move(deferred_filters);
 	filter->children.push_back(std::move(result));
 	if (filter->children[0]->has_estimated_cardinality) {

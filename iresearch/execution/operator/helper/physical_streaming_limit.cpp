@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                BoundLimitNode limit_val_p, BoundLimitNode offset_val_p,
                                                idx_t estimated_cardinality, bool parallel)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_LIMIT, std::move(types), estimated_cardinality),
@@ -45,12 +45,12 @@ public:
 	std::atomic<idx_t> current_offset;
 };
 
-unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<StreamingLimitOperatorState>(*this);
+std::unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<StreamingLimitOperatorState>(*this);
 }
 
-unique_ptr<GlobalOperatorState> PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext &context) const {
-	return make_uniq<StreamingLimitGlobalState>();
+std::unique_ptr<GlobalOperatorState> PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext &context) const {
+	return std::make_unique<StreamingLimitGlobalState>();
 }
 
 OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -82,8 +82,8 @@ bool PhysicalStreamingLimit::ParallelOperator() const {
 	return parallel;
 }
 
-InsertionOrderPreservingMap<string> PhysicalStreamingLimit::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalStreamingLimit::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
 	} else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {

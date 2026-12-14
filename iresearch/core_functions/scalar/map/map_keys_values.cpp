@@ -3,7 +3,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
@@ -42,7 +42,7 @@ static void MapValuesFunction(DataChunk &args, ExpressionState &state, Vector &r
 	MapKeyValueFunction(args, state, result, MapVector::GetValues);
 }
 
-static unique_ptr<BaseStatistics> MapValuesStats(ClientContext &, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> MapValuesStats(ClientContext &, FunctionStatisticsInput &input) {
 	if (input.child_stats.size() != 1 || input.child_stats[0].GetStatsType() != StatisticsType::LIST_STATS) {
 		return nullptr;
 	}

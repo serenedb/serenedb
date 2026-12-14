@@ -22,13 +22,13 @@ void ReadAheadJobCompletion::FinishIOTask() {
 		return;
 	}
 	// wake the parked scan task, if any
-	const annotated_lock_guard<annotated_mutex> guard {parked_scan.lock};
+	const absl::MutexLock guard {parked_scan.lock};
 	parked_scan.UnblockTasks();
 }
 
 bool ReadAheadJobCompletion::TryPark(const InterruptState &interrupt_state) {
 	// checking the pending count under the same lock FinishIOTask takes before waking prevents lost wake-ups
-	const annotated_lock_guard<annotated_mutex> guard {parked_scan.lock};
+	const absl::MutexLock guard {parked_scan.lock};
 	if (pending_io_tasks.load() == 0) {
 		return false;
 	}
@@ -53,7 +53,7 @@ static void ScanReadAheadYield(ClientContext &context) {
 }
 
 void ReadAheadJobCompletion::WaitForIO() {
-	shared_ptr<Task> task;
+	std::shared_ptr<Task> task;
 	while (pending_io_tasks.load() > 0) {
 		// run scheduled I/O inline, the tasks may belong to any job but always make progress
 		if (executor->GetTask(task)) {
@@ -69,8 +69,8 @@ void ReadAheadJobCompletion::WaitForIO() {
 //! Async task that runs one scan job's I/O and releases the job's pending count when done.
 class ReadAheadIOTask : public BaseExecutorTask {
 public:
-	ReadAheadIOTask(TaskExecutor &executor, unique_ptr<AsyncTask> task_p,
-	                shared_ptr<ReadAheadJobCompletion> completion_p)
+	ReadAheadIOTask(TaskExecutor &executor, std::unique_ptr<AsyncTask> task_p,
+	                std::shared_ptr<ReadAheadJobCompletion> completion_p)
 	    : BaseExecutorTask(executor), task(std::move(task_p)), completion(std::move(completion_p)) {
 		completion->AddIOTask();
 	}
@@ -85,8 +85,8 @@ public:
 	}
 
 private:
-	unique_ptr<AsyncTask> task;
-	shared_ptr<ReadAheadJobCompletion> completion;
+	std::unique_ptr<AsyncTask> task;
+	std::shared_ptr<ReadAheadJobCompletion> completion;
 };
 
 //! Async task that opens one file ahead of decoding
@@ -113,13 +113,13 @@ private:
 ScanReadAheadJob::~ScanReadAheadJob() = default;
 
 ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p,
-                             unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p)
+                             std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p)
     : context(context), read_ahead_depth(read_ahead_depth_p), memory_governor(std::move(memory_governor_p)),
       open_window(
           MaxValue<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
 	D_ASSERT(read_ahead_depth_p > 0);
 	backlog_budget = memory_governor ? memory_governor->BackpressureBudget() : NumericLimits<idx_t>::Maximum();
-	executor = make_shared_ptr<TaskExecutor>(context, TaskSchedulerType::ASYNC);
+	executor = std::make_shared<TaskExecutor>(context, TaskSchedulerType::ASYNC);
 }
 
 ScanReadAhead::~ScanReadAhead() {
@@ -130,7 +130,7 @@ void ScanReadAhead::CancelAndDrain() {
 	executor->CancelAndDrain();
 }
 
-unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context) {
+std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context) {
 	if (!TaskScheduler::GetScheduler(context).HasWorkers() || TaskScheduler::QueryAsyncThreads(context) == 0) {
 		// read-ahead schedules its I/O on the async pool, without async threads there is nothing to gain
 		return nullptr;
@@ -141,10 +141,10 @@ unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context) {
 	}
 	if (configured_depth < 0) {
 		// automatic mode, unlimited depth, the backlog is bounded by a temp-memory reservation instead
-		return make_uniq<ScanReadAhead>(context, NumericLimits<idx_t>::Maximum(),
-		                                make_uniq<ManagedAsyncMemoryGovernor>(context));
+		return std::make_unique<ScanReadAhead>(context, NumericLimits<idx_t>::Maximum(),
+		                                std::make_unique<ManagedAsyncMemoryGovernor>(context));
 	}
-	return make_uniq<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), nullptr);
+	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), nullptr);
 }
 
 bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) {
@@ -154,7 +154,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) 
 	}
 	ProducerReservation reservation(*this);
 	try {
-		vector<unique_ptr<AsyncTask>> io_tasks;
+		std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 		auto job = claim_and_schedule(io_tasks);
 		if (!job) {
 			// an async open that failed while we were claiming must fail the scan, not quiet-finish it
@@ -182,8 +182,8 @@ bool ScanReadAhead::HasActiveProducers() const {
 	return active_producers.load() > 0;
 }
 
-unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob() {
-	lock_guard<mutex> guard(lock);
+std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob() {
+	absl::MutexLock guard(lock);
 	if (ready_queue.empty()) {
 		return nullptr;
 	}
@@ -203,7 +203,7 @@ void ScanReadAhead::WaitForJob(ScanReadAheadJob &job) {
 
 ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunctionInput &data_p,
                                                const ProduceJobCallback &claim_and_schedule,
-                                               unique_ptr<ScanReadAheadJob> &job) {
+                                               std::unique_ptr<ScanReadAheadJob> &job) {
 	D_ASSERT(!job);
 	while (true) {
 		// keep the queue full before claiming
@@ -252,17 +252,17 @@ bool ScanReadAhead::TryReserveSlot() {
 	return true;
 }
 
-void ScanReadAhead::PushJob(unique_ptr<ScanReadAheadJob> job, vector<unique_ptr<AsyncTask>> io_tasks) {
+void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<std::unique_ptr<AsyncTask>> io_tasks) {
 	// beyond its scheduled I/O a job carries scan-state overhead (row-group sized decode buffers)
 	static constexpr idx_t MINIMUM_JOB_IO_CHARGE = 16ULL * 1024 * 1024;
-	auto completion = make_shared_ptr<ReadAheadJobCompletion>(executor);
+	auto completion = std::make_shared<ReadAheadJobCompletion>(executor);
 	job->io_completion = completion;
 	// wrap all reads before scheduling any, a wrapped task settles the completion even when scheduling throws
-	vector<unique_ptr<BaseExecutorTask>> read_tasks;
+	std::vector<std::unique_ptr<BaseExecutorTask>> read_tasks;
 	read_tasks.reserve(io_tasks.size());
 	for (auto &task : io_tasks) {
 		job->io_bytes += task->GetIOSize();
-		read_tasks.push_back(make_uniq<ReadAheadIOTask>(*executor, std::move(task), completion));
+		read_tasks.push_back(std::make_unique<ReadAheadIOTask>(*executor, std::move(task), completion));
 	}
 	job->io_bytes = MaxValue<idx_t>(job->io_bytes, MINIMUM_JOB_IO_CHARGE);
 	pending_io_bytes += job->io_bytes;
@@ -273,7 +273,7 @@ void ScanReadAhead::PushJob(unique_ptr<ScanReadAheadJob> job, vector<unique_ptr<
 	for (auto &task : read_tasks) {
 		executor->ScheduleTask(std::move(task));
 	}
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (memory_governor) {
 		memory_governor->UpdateReservation(pending_io_bytes.load());
 		backlog_budget = memory_governor->BackpressureBudget();
@@ -294,7 +294,7 @@ void ScanReadAhead::PushError(ErrorData error) {
 }
 
 void ScanReadAhead::ScheduleFileOpen(std::function<void()> open_fn, std::function<void()> cancel_fn) {
-	executor->ScheduleTask(make_uniq<FileOpenTask>(*executor, std::move(open_fn), std::move(cancel_fn)));
+	executor->ScheduleTask(std::make_unique<FileOpenTask>(*executor, std::move(open_fn), std::move(cancel_fn)));
 }
 
 bool ScanReadAhead::CanScheduleOpen(idx_t files_open_ahead) const {
@@ -302,7 +302,7 @@ bool ScanReadAhead::CanScheduleOpen(idx_t files_open_ahead) const {
 }
 
 bool ScanReadAhead::TryRunPendingTask() {
-	shared_ptr<Task> task;
+	std::shared_ptr<Task> task;
 	if (!executor->GetTask(task)) {
 		return false;
 	}

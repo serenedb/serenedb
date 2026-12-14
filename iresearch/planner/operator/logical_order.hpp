@@ -24,26 +24,26 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_ORDER_BY;
 
 public:
-	explicit LogicalOrder(vector<BoundOrderByNode> orders);
+	explicit LogicalOrder(std::vector<BoundOrderByNode> orders);
 
-	vector<BoundOrderByNode> orders;
-	vector<ProjectionIndex> projection_map;
+	std::vector<BoundOrderByNode> orders;
+	std::vector<ProjectionIndex> projection_map;
 
 public:
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 
 	bool HasProjectionMap() const override {
 		return !projection_map.empty();
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 protected:
 	void ResolveTypes() override;
 	optional_ptr<LogicalOperator> GetBindingChild() override;
-	void DeriveColumnBindings(vector<ColumnBinding> &bindings) override;
+	void DeriveColumnBindings(std::vector<ColumnBinding> &bindings) override;
 };
 } // namespace duckdb

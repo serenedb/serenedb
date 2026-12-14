@@ -19,12 +19,12 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CROSS_PRODUCT;
 
 public:
-	PhysicalCrossProduct(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &left,
+	PhysicalCrossProduct(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &left,
 	                     PhysicalOperator &right, idx_t estimated_cardinality);
 
 public:
 	// Operator Interface
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
 
 	OrderPreservationType OperatorOrder() const override {
 		return OrderPreservationType::NO_ORDER;
@@ -39,8 +39,8 @@ protected:
 
 public:
 	// Sink Interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 
 	bool IsSink() const override {
@@ -55,7 +55,7 @@ public:
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 };
 
 class CrossProductExecutor {

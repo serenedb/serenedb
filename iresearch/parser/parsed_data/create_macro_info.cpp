@@ -9,17 +9,17 @@ namespace duckdb {
 CreateMacroInfo::CreateMacroInfo(CatalogType type) : CreateFunctionInfo(type, Identifier::InvalidSchema()) {
 }
 
-string CreateMacroInfo::ToString() const {
+std::string CreateMacroInfo::ToString() const {
 	auto result = GetCreatePrefix("MACRO");
-	auto definitions = absl::StrJoin(macros, ", ", [](string *out, const unique_ptr<MacroFunction> &function) {
+	auto definitions = absl::StrJoin(macros, ", ", [](std::string *out, const std::unique_ptr<MacroFunction> &function) {
 		absl::StrAppend(out, function->ToSQL());
 	});
 	absl::StrAppend(&result, QualifiedNameToString(), " ", definitions, ";");
 	return result;
 }
 
-unique_ptr<CreateInfo> CreateMacroInfo::Copy() const {
-	auto result = make_uniq<CreateMacroInfo>(type);
+std::unique_ptr<CreateInfo> CreateMacroInfo::Copy() const {
+	auto result = std::make_unique<CreateMacroInfo>(type);
 	for (auto &macro : macros) {
 		result->macros.push_back(macro->Copy());
 	}
@@ -29,8 +29,8 @@ unique_ptr<CreateInfo> CreateMacroInfo::Copy() const {
 	return std::move(result);
 }
 
-unique_ptr<AlterInfo> CreateMacroInfo::GetAlterInfo() const {
-	return make_uniq_base<AlterInfo, ReplaceDefinitionInfo>(Copy());
+std::unique_ptr<AlterInfo> CreateMacroInfo::GetAlterInfo() const {
+	return std::make_unique<ReplaceDefinitionInfo>(Copy());
 }
 
 } // namespace duckdb

@@ -29,14 +29,14 @@ public:
 	static constexpr int32_t MONTHS_IN_CYCLE = 235;
 	static constexpr int32_t YEARS_IN_CYCLE = 19;
 
-	explicit HebrewCalendar(unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
+	explicit HebrewCalendar(std::unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "hebrew";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new HebrewCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new HebrewCalendar(*this));
 	}
 
 	//! Seven years of every nineteen have a leap month

@@ -3,7 +3,7 @@
 
 namespace duckdb {
 struct KeyActions {
-	string update_action;
-	string delete_action;
+	std::string update_action;
+	std::string delete_action;
 };
 } // namespace duckdb

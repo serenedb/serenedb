@@ -450,7 +450,7 @@ static void StructComparator(const Vector &left, const Vector &right, int8_t *re
 
 	// step 2: compare child vectors one by one
 	// child results are written densely, then scattered back to the correct output positions
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 	ValidityMask child_validity(remaining_count);
 	for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0; child_idx++) {
 		switch (comp) {
@@ -556,7 +556,7 @@ static void UnionComparator(const Vector &left, const Vector &right, int8_t *res
 
 	// step 2: compare child vectors one by one
 	// child results are written densely, then scattered back to the correct output positions
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 	ValidityMask child_validity(remaining_count);
 	for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0; child_idx++) {
 		switch (comp) {
@@ -702,7 +702,7 @@ static void ListOrArrayComparator(const Vector &left, const Vector &right, int8_
 	SelectionVector left_child_sel(remaining_count);
 	SelectionVector right_child_sel(remaining_count);
 	ValidityMask child_validity(remaining_count);
-	auto child_result = make_unsafe_uniq_array<int8_t>(remaining_count);
+	auto child_result = std::make_unique<int8_t[]>(remaining_count);
 
 	for (idx_t index_in_list = 0; remaining_count > 0; index_in_list++) {
 		// resolve the rows whose list ran out of elements, and compact the selections to the rest

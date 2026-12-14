@@ -790,7 +790,7 @@ class RangeWriter {
   }
 
  private:
-  explicit RangeWriter(duckdb::vector<duckdb::Vector>& children)
+  explicit RangeWriter(std::vector<duckdb::Vector>& children)
     : _nonempty{Data<bool>(children, kRangeNonemptyChild)},
       _lower_finite{Data<bool>(children, kRangeLowerFiniteChild)},
       _lower{Data<T>(children, kRangeLowerChild)},
@@ -800,7 +800,7 @@ class RangeWriter {
       _upper_inclusive{Data<bool>(children, kRangeUpperInclusiveChild)} {}
 
   template<typename V>
-  IRS_FORCE_INLINE static V* Data(duckdb::vector<duckdb::Vector>& children,
+  IRS_FORCE_INLINE static V* Data(std::vector<duckdb::Vector>& children,
                                   duckdb::idx_t child) {
     return duckdb::FlatVector::GetDataMutable<V>(children[child]);
   }
@@ -881,18 +881,18 @@ struct RangeCastData final : duckdb::BoundCastData {
   explicit RangeCastData(duckdb::BoundCastInfo element)
     : element{std::move(element)} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<RangeCastData>(element.Copy());
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<RangeCastData>(element.Copy());
   }
 
   duckdb::BoundCastInfo element;
 };
 
 struct RangeCastState final : InputState {
-  duckdb::unique_ptr<duckdb::FunctionLocalState> element;
+  std::unique_ptr<duckdb::FunctionLocalState> element;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters);
 
 bool CastElements(duckdb::Vector& source, duckdb::Vector& result,

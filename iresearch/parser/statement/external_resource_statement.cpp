@@ -22,11 +22,11 @@ ExternalResourceStatement::ExternalResourceStatement(const ExternalResourceState
 	}
 }
 
-unique_ptr<SQLStatement> ExternalResourceStatement::Copy() const {
-	return unique_ptr<ExternalResourceStatement>(new ExternalResourceStatement(*this));
+std::unique_ptr<SQLStatement> ExternalResourceStatement::Copy() const {
+	return std::unique_ptr<ExternalResourceStatement>(new ExternalResourceStatement(*this));
 }
 
-string ExternalResourceStatement::ToString() const {
+std::string ExternalResourceStatement::ToString() const {
 	const bool has_name = !name.empty();
 	switch (operation) {
 	case ExternalResourceOperation::CREATE: {

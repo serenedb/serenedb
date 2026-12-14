@@ -52,7 +52,7 @@ static data_ptr_t ArenaAllocateReallocate(PrivateAllocatorData *private_data, da
 ArenaAllocator::ArenaAllocator(Allocator &allocator, idx_t initial_capacity)
     : allocator(allocator), initial_capacity(initial_capacity),
       arena_allocator(ArenaAllocatorAllocate, ArenaAllocatorFree, ArenaAllocateReallocate,
-                      make_uniq<ArenaAllocatorData>(*this)) {
+                      std::make_unique<ArenaAllocatorData>(*this)) {
 	head = nullptr;
 	tail = nullptr;
 }
@@ -82,7 +82,7 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	while (capacity < min_size) {
 		capacity *= 2;
 	}
-	auto new_chunk = make_unsafe_uniq<ArenaChunk>(allocator, capacity);
+	auto new_chunk = std::make_unique<ArenaChunk>(allocator, capacity);
 	if (head) {
 		head->prev = new_chunk.get();
 		new_chunk->next = std::move(head);

@@ -297,7 +297,7 @@ class Loader {
  private:
   static constexpr size_t kInsertColumns = 4;
 
-  duckdb::unique_ptr<duckdb::PreparedStatement> PrepareInsert(size_t rows) {
+  std::unique_ptr<duckdb::PreparedStatement> PrepareInsert(size_t rows) {
     std::string sql = absl::StrCat("INSERT INTO ", kTable, " VALUES ");
     for (size_t i = 0; i < rows; ++i) {
       const auto first = kInsertColumns * i + 1;
@@ -329,7 +329,7 @@ class Loader {
       if (batch.size() != kInsertBatch && !tail) {
         return false;
       }
-      duckdb::vector<duckdb::Value> values;
+      std::vector<duckdb::Value> values;
       values.reserve(batch.size() * kInsertColumns);
       for (const auto& doc : batch) {
         values.emplace_back(doc.path);

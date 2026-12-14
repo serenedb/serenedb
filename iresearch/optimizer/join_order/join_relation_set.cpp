@@ -1,7 +1,7 @@
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 
 #include <absl/algorithm/container.h>
 
@@ -11,7 +11,7 @@ namespace duckdb {
 
 using JoinRelationTreeNode = JoinRelationSetManager::JoinRelationTreeNode;
 
-JoinRelationSet::JoinRelationSet(unsafe_unique_array<RelationIndex> relations, idx_t count)
+JoinRelationSet::JoinRelationSet(std::unique_ptr<RelationIndex[]> relations, idx_t count)
     : relations(std::move(relations)), count(count) {
 }
 
@@ -55,14 +55,14 @@ bool JoinRelationSet::Intersects(const JoinRelationSet &left, const JoinRelation
 	return false;
 }
 
-JoinRelationSet &JoinRelationSetManager::GetJoinRelation(unsafe_unique_array<RelationIndex> relations, idx_t count) {
+JoinRelationSet &JoinRelationSetManager::GetJoinRelation(std::unique_ptr<RelationIndex[]> relations, idx_t count) {
 	// now look it up in the tree
-	reference<JoinRelationTreeNode> info(root);
+	std::reference_wrapper<JoinRelationTreeNode> info(root);
 	for (idx_t i = 0; i < count; i++) {
 		auto entry = info.get().children.find(relations[i]);
 		if (entry == info.get().children.end()) {
 			// node not found, create it
-			auto insert_it = info.get().children.insert(make_pair(relations[i], make_uniq<JoinRelationTreeNode>()));
+			auto insert_it = info.get().children.insert(std::make_pair(relations[i], std::make_unique<JoinRelationTreeNode>()));
 			entry = insert_it.first;
 		}
 		// move to the next node
@@ -71,7 +71,7 @@ JoinRelationSet &JoinRelationSetManager::GetJoinRelation(unsafe_unique_array<Rel
 	// now check if the JoinRelationSet has already been created
 	if (!info.get().relation) {
 		// if it hasn't we need to create it
-		info.get().relation = make_uniq<JoinRelationSet>(std::move(relations), count);
+		info.get().relation = std::make_unique<JoinRelationSet>(std::move(relations), count);
 	}
 	return *info.get().relation;
 }
@@ -79,7 +79,7 @@ JoinRelationSet &JoinRelationSetManager::GetJoinRelation(unsafe_unique_array<Rel
 //! Create or get a JoinRelationSet from a single node with the given index
 JoinRelationSet &JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
 	// create a sorted vector of the relations
-	auto relations = make_unsafe_uniq_array<RelationIndex>(1);
+	auto relations = std::make_unique<RelationIndex[]>(1);
 	relations[0] = index;
 	idx_t count = 1;
 	return GetJoinRelation(std::move(relations), count);
@@ -87,16 +87,16 @@ JoinRelationSet &JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
 
 JoinRelationSet &JoinRelationSetManager::GetEmptyJoinRelationSet() {
 	if (!empty_relation_set) {
-		const unordered_set<RelationIndex> empty_bindings = {};
+		const irs::containers::NodeHashSet<RelationIndex> empty_bindings = {};
 		empty_relation_set = GetJoinRelation(empty_bindings);
 	}
 	return *empty_relation_set.get();
 }
 
-JoinRelationSet &JoinRelationSetManager::GetJoinRelation(const unordered_set<RelationIndex> &bindings) {
+JoinRelationSet &JoinRelationSetManager::GetJoinRelation(const irs::containers::NodeHashSet<RelationIndex> &bindings) {
 	// create a sorted vector of the relations
-	unsafe_unique_array<RelationIndex> relations =
-	    bindings.empty() ? nullptr : make_unsafe_uniq_array<RelationIndex>(bindings.size());
+	std::unique_ptr<RelationIndex[]> relations =
+	    bindings.empty() ? nullptr : std::make_unique<RelationIndex[]>(bindings.size());
 	idx_t count = 0;
 	for (auto &entry : bindings) {
 		relations[count++] = entry;
@@ -106,7 +106,7 @@ JoinRelationSet &JoinRelationSetManager::GetJoinRelation(const unordered_set<Rel
 }
 
 JoinRelationSet &JoinRelationSetManager::Union(JoinRelationSet &left, JoinRelationSet &right) {
-	auto relations = make_unsafe_uniq_array<RelationIndex>(left.count + right.count);
+	auto relations = std::make_unique<RelationIndex[]>(left.count + right.count);
 	idx_t count = 0;
 	// move through the left and right relations, eliminating duplicates
 	idx_t i = 0, j = 0;

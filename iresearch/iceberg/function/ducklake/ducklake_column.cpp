@@ -1,6 +1,6 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_column.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include <absl/strings/str_cat.h>
 
@@ -66,7 +66,7 @@ bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
 	return !(*this == other);
 }
 
-string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeColumn::FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
 	const bool initial_null = initial_default.IsNull();
 	const bool default_null = default_value.IsNull();
@@ -79,9 +79,9 @@ string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, Du
 	    "\t\t\t\t", column_order, ", -- column_order\n",
 	    "\t\t\t\t'", column_name, "', -- column_name\n",
 	    "\t\t\t\t'", column_type, "', -- column_type\n",
-	    "\t\t\t\t", initial_null ? "NULL" : "'", initial_null ? string() : initial_default.ToString(),
+	    "\t\t\t\t", initial_null ? "NULL" : "'", initial_null ? std::string() : initial_default.ToString(),
 	    initial_null ? "" : "'", ", -- initial_default\n",
-	    "\t\t\t\t", default_null ? "NULL" : "'", default_null ? string() : default_value.ToString(),
+	    "\t\t\t\t", default_null ? "NULL" : "'", default_null ? std::string() : default_value.ToString(),
 	    default_null ? "" : "'", ", -- default_value\n",
 	    "\t\t\t\t", nulls_allowed ? "true" : "false", ", -- nulls_allowed\n",
 	    "\t\t\t\t", parent_column.IsValid() ? absl::StrCat(parent_column.GetIndex()) : "NULL",

@@ -8,8 +8,8 @@ namespace duckdb {
 
 class UnionByReaderTask : public BaseExecutorTask {
 public:
-	UnionByReaderTask(TaskExecutor &executor, ClientContext &context, const vector<OpenFileInfo> &files,
-	                  atomic<idx_t> &next_file, vector<shared_ptr<BaseUnionData>> &readers,
+	UnionByReaderTask(TaskExecutor &executor, ClientContext &context, const std::vector<OpenFileInfo> &files,
+	                  std::atomic<idx_t> &next_file, std::vector<std::shared_ptr<BaseUnionData>> &readers,
 	                  BaseFileReaderOptions &options, MultiFileOptions &file_options,
 	                  MultiFileReader &multi_file_reader, MultiFileReaderInterface &interface)
 	    : BaseExecutorTask(executor), context(context), files(files), next_file(next_file), readers(readers),
@@ -26,39 +26,39 @@ public:
 		return next_file < files.size() ? TaskExecutionResult::TASK_NOT_FINISHED : TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "UnionByReaderTask";
 	}
 
 private:
 	ClientContext &context;
-	const vector<OpenFileInfo> &files;
-	atomic<idx_t> &next_file;
-	vector<shared_ptr<BaseUnionData>> &readers;
+	const std::vector<OpenFileInfo> &files;
+	std::atomic<idx_t> &next_file;
+	std::vector<std::shared_ptr<BaseUnionData>> &readers;
 	BaseFileReaderOptions &options;
 	MultiFileOptions &file_options;
 	MultiFileReader &multi_file_reader;
 	MultiFileReaderInterface &interface;
 };
 
-vector<shared_ptr<BaseUnionData>> UnionByName::UnionCols(ClientContext &context, const vector<OpenFileInfo> &files,
-                                                         vector<LogicalType> &union_col_types,
-                                                         vector<Identifier> &union_col_names,
+std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &files,
+                                                         std::vector<LogicalType> &union_col_types,
+                                                         std::vector<Identifier> &union_col_names,
                                                          BaseFileReaderOptions &options, MultiFileOptions &file_options,
                                                          MultiFileReader &multi_file_reader,
                                                          MultiFileReaderInterface &interface) {
-	vector<shared_ptr<BaseUnionData>> union_readers;
+	std::vector<std::shared_ptr<BaseUnionData>> union_readers;
 	union_readers.resize(files.size());
 	for (auto &file : files) {
 		context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
 	}
 
-	atomic<idx_t> next_file {0};
+	std::atomic<idx_t> next_file {0};
 	const auto num_tasks = MinValue<idx_t>(files.size(), TaskScheduler::QueryThreads(context));
 	TaskExecutor executor(context);
 	// schedule tasks for all files
 	for (idx_t task_idx = 0; task_idx < num_tasks; task_idx++) {
-		auto task = make_uniq<UnionByReaderTask>(executor, context, files, next_file, union_readers, options,
+		auto task = std::make_unique<UnionByReaderTask>(executor, context, files, next_file, union_readers, options,
 		                                         file_options, multi_file_reader, interface);
 		executor.ScheduleTask(std::move(task));
 	}

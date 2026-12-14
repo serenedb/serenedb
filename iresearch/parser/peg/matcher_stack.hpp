@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/matcher/choice_matcher.hpp"
@@ -22,7 +22,7 @@ struct PackratMatchState {
 		return state.context.packrat_cache && matcher.IsPackratMemoized();
 	}
 
-	optional<MatcherResult> TryLoadCachedResult(const Matcher &matcher, MatchState &state);
+	std::optional<MatcherResult> TryLoadCachedResult(const Matcher &matcher, MatchState &state);
 	void StoreResult(const Matcher &matcher, MatchState &state, const MatcherResult &result) const;
 
 private:
@@ -41,8 +41,8 @@ public:
 	const Matcher &matcher;
 	MatchState &match_state;
 	arena_ptr<MatchProcess> process;
-	optional<MatcherResult> child_result;
-	optional<MatcherResult> result;
+	std::optional<MatcherResult> child_result;
+	std::optional<MatcherResult> result;
 	PackratMatchState packrat_state;
 	idx_t process_mark;
 };
@@ -82,7 +82,7 @@ private:
 	MatcherResult FinalizeFrame(MatchStackFrame &frame);
 
 private:
-	vector<MatchStackFrame> frames;
+	std::vector<MatchStackFrame> frames;
 };
 
 } // namespace duckdb

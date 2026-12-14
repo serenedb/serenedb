@@ -11,7 +11,7 @@ namespace duckdb {
 IRCEndpointBuilder::IRCEndpointBuilder() {
 }
 
-string AddHttpHostIfMissing(string url) {
+std::string AddHttpHostIfMissing(std::string url) {
 	if (absl::StartsWithIgnoreCase(url, "http://") || absl::StartsWithIgnoreCase(url, "https://")) {
 		return url;
 	}
@@ -35,45 +35,45 @@ void IRCEndpointBuilder::AddPathComponent(IRCPathComponent &&component) {
 	path_components.push_back(std::move(component));
 }
 
-void IRCEndpointBuilder::AddPrefixComponents(const vector<string> &components) {
+void IRCEndpointBuilder::AddPrefixComponents(const std::vector<std::string> &components) {
 	for (const auto &component : components) {
 		AddPathComponent(IRCPathComponent::RegularComponent(component));
 	}
 }
 
-const string &IRCEndpointBuilder::GetHost() const {
+const std::string &IRCEndpointBuilder::GetHost() const {
 	return host;
 }
 
-void IRCEndpointBuilder::SetHost(const string &host_) {
+void IRCEndpointBuilder::SetHost(const std::string &host_) {
 	host = host_;
 }
 
-void IRCEndpointBuilder::SetParam(const string &key, IRCPathComponent &&param) {
+void IRCEndpointBuilder::SetParam(const std::string &key, IRCPathComponent &&param) {
 	params.emplace(key, std::move(param));
 }
 
-const unordered_map<string, IRCPathComponent> &IRCEndpointBuilder::GetParams() const {
+const irs::containers::NodeHashMap<std::string, IRCPathComponent> &IRCEndpointBuilder::GetParams() const {
 	return params;
 }
 
-string IRCEndpointBuilder::GetURLEncoded() const {
+std::string IRCEndpointBuilder::GetURLEncoded() const {
 	//! {host}[/{version}][/{prefix}]/{path_component[0]}/{path_component[1]}
-	const auto path = absl::StrJoin(path_components, "", [](string *out, const IRCPathComponent &component) {
+	const auto path = absl::StrJoin(path_components, "", [](std::string *out, const IRCPathComponent &component) {
 		absl::StrAppend(out, "/", component.encoded);
 	});
 	// encode params
-	const auto query = absl::StrJoin(params, "&", [](string *out, const auto &param) {
+	const auto query = absl::StrJoin(params, "&", [](std::string *out, const auto &param) {
 		absl::StrAppend(out, StringUtil::URLEncode(param.first), "=", param.second.encoded);
 	});
 	return absl::StrCat(host, path, params.empty() ? "" : "?", query);
 }
 
-IRCEndpointBuilder IRCEndpointBuilder::FromURL(const string &url) {
+IRCEndpointBuilder IRCEndpointBuilder::FromURL(const std::string &url) {
 	auto url_with_http = AddHttpHostIfMissing(url);
 	auto ret = IRCEndpointBuilder();
 	size_t schemeEnd = url_with_http.find("://");
-	if (schemeEnd == string::npos) {
+	if (schemeEnd == std::string::npos) {
 		throw InvalidInputException("Invalid URL: missing scheme");
 	}
 	// Start of host

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/copy_function.hpp"
 
 namespace duckdb {

@@ -9,8 +9,9 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include "iresearch/common/likely.hpp"
+#include "iresearch/common/memory_safety.hpp"
+#include <memory>
 
 namespace duckdb {
 
@@ -23,9 +24,9 @@ public:
 	}
 	optional_ptr(T &ref) : ptr(&ref) { // NOLINT: allow implicit creation from reference
 	}
-	optional_ptr(const unique_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from unique pointer
+	optional_ptr(const std::unique_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from unique pointer
 	}
-	optional_ptr(const shared_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from shared pointer
+	optional_ptr(const std::shared_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from shared pointer
 	}
 
 	[[gnu::always_inline]] void CheckValid() const {

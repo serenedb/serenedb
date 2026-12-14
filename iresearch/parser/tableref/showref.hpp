@@ -38,7 +38,7 @@ public:
 	//! The (optional) catalog/schema-qualified table name to show
 	QualifiedName qualified_name;
 	//! The QueryNode of select query (if any)
-	unique_ptr<QueryNode> query;
+	std::unique_ptr<QueryNode> query;
 	//! Whether or not we are requesting a summary or a describe
 	ShowType show_type;
 
@@ -69,14 +69,14 @@ public:
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a ExpressionListRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 
 } // namespace duckdb

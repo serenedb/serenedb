@@ -81,7 +81,7 @@ public:
 	uint32_t key_bit_width = 0;
 
 	PrimitiveDictionary<SRC, TGT, OP> dictionary;
-	vector<uint32_t> dictionary_indices;
+	std::vector<uint32_t> dictionary_indices;
 	duckdb_parquet::Encoding::type encoding;
 };
 
@@ -120,7 +120,7 @@ public:
 template <class SRC, class TGT, class OP = ParquetCastOperator>
 class StandardColumnWriter : public PrimitiveColumnWriter {
 public:
-	StandardColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path_p)
+	StandardColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p)
 	    : PrimitiveColumnWriter(writer, std::move(column_schema), std::move(schema_path_p)) {
 	}
 	~StandardColumnWriter() override = default;
@@ -130,15 +130,15 @@ public:
 	static constexpr bool STATS_PER_OCCURRENCE = std::is_same<OP, FloatingPointOperator>::value;
 
 public:
-	unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) override {
-		auto result = make_uniq<StandardColumnWriterState<SRC, TGT, OP>>(writer, row_group, row_group.columns.size());
+	std::unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) override {
+		auto result = std::make_unique<StandardColumnWriterState<SRC, TGT, OP>>(writer, row_group, row_group.columns.size());
 		result->encoding = writer.GetParquetVersion() == ParquetVersion::V1 ? duckdb_parquet::Encoding::PLAIN_DICTIONARY
 		                                                                    : duckdb_parquet::Encoding::RLE_DICTIONARY;
 		RegisterToRowGroup(row_group);
 		return std::move(result);
 	}
 
-	unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state_p,
+	std::unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state_p,
 	                                                      idx_t page_idx) override {
 		auto &state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
 		const auto &page_info = state_p.page_info[page_idx];
@@ -153,7 +153,7 @@ public:
 			dictionary_indices = state.dictionary_indices.data() + first_value;
 		}
 		// The prepared page size bounds the string payload for DELTA_LENGTH_BYTE_ARRAY.
-		auto result = make_uniq<StandardWriterPageState<SRC, TGT, OP>>(
+		auto result = std::make_unique<StandardWriterPageState<SRC, TGT, OP>>(
 		    page_info.row_count - (page_info.empty_count + page_info.null_count), page_info.estimated_page_size,
 		    state.encoding, state.dictionary, dictionary_indices);
 		return std::move(result);
@@ -273,7 +273,7 @@ public:
 		auto &state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
 		if (state.dictionary.GetSize() == 0 || state.dictionary.IsFull()) {
 			state.dictionary.Reset();
-			state.dictionary_indices = vector<uint32_t>();
+			state.dictionary_indices = std::vector<uint32_t>();
 			if (writer.GetParquetVersion() == ParquetVersion::V1) {
 				// Can't do the cool stuff for V1
 				state.encoding = duckdb_parquet::Encoding::PLAIN;
@@ -300,7 +300,7 @@ public:
 		}
 	}
 
-	unique_ptr<ColumnWriterStatistics> InitializeStatsState() override {
+	std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override {
 		return OP::template InitializeStats<SRC, TGT>();
 	}
 
@@ -334,7 +334,7 @@ public:
 			auto bloom_filter_entries =
 			    state.dictionary.GetSize() * OP::template BloomFilterEntriesPerValue<SRC, TGT>();
 			state.bloom_filter =
-			    make_uniq<ParquetBloomFilter>(bloom_filter_entries, writer.BloomFilterFalsePositiveRatio());
+			    std::make_unique<ParquetBloomFilter>(bloom_filter_entries, writer.BloomFilterFalsePositiveRatio());
 		}
 
 		state.dictionary.IterateValues([&](const SRC &src_value, const TGT &tgt_value) {

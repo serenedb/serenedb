@@ -9,14 +9,14 @@
 #pragma once
 
 #include "iresearch/execution/executor.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/profiler.hpp"
 #include "iresearch/common/progress_bar/progress_bar_display.hpp"
 
 namespace duckdb {
 
 struct ClientConfig;
-typedef std::function<unique_ptr<ProgressBarDisplay>()> progress_bar_display_create_func_t;
+typedef std::function<std::unique_ptr<ProgressBarDisplay>()> progress_bar_display_create_func_t;
 
 struct QueryProgress {
 	friend class ProgressBar;
@@ -37,7 +37,7 @@ private:
 
 class ProgressBar {
 public:
-	static unique_ptr<ProgressBarDisplay> DefaultProgressBarDisplay();
+	static std::unique_ptr<ProgressBarDisplay> DefaultProgressBarDisplay();
 	static void SystemOverrideCheck(ClientConfig &config);
 
 	explicit ProgressBar(
@@ -64,7 +64,7 @@ private:
 	//! Keeps track of the total progress of a query
 	QueryProgress query_progress;
 	//! The display used to print the progress
-	unique_ptr<ProgressBarDisplay> display;
+	std::unique_ptr<ProgressBarDisplay> display;
 	//! Whether or not profiling is supported for the current query
 	bool supported = true;
 	//! Whether the bar has already finished

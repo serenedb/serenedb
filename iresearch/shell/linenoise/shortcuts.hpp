@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -19,6 +19,6 @@ struct ShortcutEntry {
 };
 
 //! Returns the list of keyboard shortcuts (for .help shortcuts)
-vector<ShortcutEntry> GetShellShortcuts();
+std::vector<ShortcutEntry> GetShellShortcuts();
 
 } // namespace duckdb

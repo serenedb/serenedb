@@ -45,7 +45,7 @@ duckdb::BoundCastInfo BindTextToRange(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&,
                                       const duckdb::LogicalType& target) {
   return {TextToRange<Traits>,
-          duckdb::make_uniq<RangeCastData>(input.GetCastFunction(
+          std::make_unique<RangeCastData>(input.GetCastFunction(
             duckdb::LogicalType::VARCHAR, ElementType(target))),
           InitRangeCast};
 }
@@ -148,7 +148,7 @@ duckdb::BoundCastInfo BindRangeToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
                                       const duckdb::LogicalType&) {
   return {RangeToText,
-          duckdb::make_uniq<RangeCastData>(input.GetCastFunction(
+          std::make_unique<RangeCastData>(input.GetCastFunction(
             ElementType(source), duckdb::LogicalType::VARCHAR)),
           InitRangeCast};
 }
@@ -339,9 +339,9 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
   return true;
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
-  auto state = duckdb::make_uniq<RangeCastState>();
+  auto state = std::make_unique<RangeCastState>();
   const auto& element = parameters.cast_data->Cast<RangeCastData>().element;
   if (element.HasInitLocalState()) {
     duckdb::CastLocalStateParameters element_parameters{parameters,

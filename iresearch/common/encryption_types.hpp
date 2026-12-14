@@ -18,7 +18,7 @@ public:
 	enum Mode { ENCRYPT, DECRYPT };
 	enum EncryptionVersion : uint8_t { V0_0 = 0, V0_1 = 1, NONE = 127 };
 
-	static string CipherToString(CipherType cipher_p);
+	static std::string CipherToString(CipherType cipher_p);
 };
 
 struct EncryptionNonce {
@@ -29,7 +29,7 @@ struct EncryptionNonce {
 	idx_t total_size() const;
 
 private:
-	unique_ptr<data_t[]> nonce;
+	std::unique_ptr<data_t[]> nonce;
 	idx_t nonce_len;
 
 private:

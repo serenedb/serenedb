@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "connector/functions/ai/common.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
@@ -278,12 +279,10 @@ std::string LevelLabel(simdjson::ondemand::value& level) {
 }
 
 std::vector<Question> ParseJsonQuestions(std::string_view json) {
-  const simdjson::padded_string padded{json};
-  simdjson::ondemand::parser parser;
-  simdjson::ondemand::document doc;
+  utils::JsonParser parser;
   simdjson::ondemand::object root;
-  if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-      doc.get_object().get(root) != simdjson::SUCCESS) {
+  if (parser.Parse(json) != simdjson::SUCCESS ||
+      parser.Document().get_object().get(root) != simdjson::SUCCESS) {
     Fail("\"questions\" must be a STRUCT or a JSON object");
   }
   std::vector<Question> questions;
@@ -386,8 +385,8 @@ struct SystemOneBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SystemOneBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SystemOneBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -397,7 +396,7 @@ struct SystemOneBindData final : public AIFunctionData {
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
+std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   const auto instructions = FoldString(input, 1, kFn, "instructions");
@@ -407,7 +406,7 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
   const auto questions = FoldArgument(input, 5, kFn, "questions");
   const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
 
-  auto bind = duckdb::make_uniq<SystemOneBindData>();
+  auto bind = std::make_unique<SystemOneBindData>();
   bind->endpoint = {
     .fn = std::string{kFn},
     .api = &kSystemOneApi,

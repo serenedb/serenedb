@@ -686,7 +686,7 @@ PublisherResult CallPublisher(const ConnInfo& conninfo,
     ArrangeHosts(arranged, seed, attempt >= conninfo.hosts.size());
     for (size_t encryption = 0;; ++encryption) {
       auto& exec = pool->Next();
-      auto call = duckdb::make_shared_ptr<PublisherCall>(
+      auto call = std::make_shared<PublisherCall>(
         exec, arranged, host, encryption, std::string{application_name},
         require_password);
       auto [future, promise] = yaclib::MakeContract<PublisherResult>();

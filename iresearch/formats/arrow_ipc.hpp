@@ -13,8 +13,8 @@
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/formats/flatbuffer.hpp"
 
 #include <string_view>
@@ -75,7 +75,7 @@ struct ArrowIpcFieldNode {
 
 //! The bytes of a message body and what keeps them alive
 struct ArrowIpcBody {
-	shared_ptr<void> owner;
+	std::shared_ptr<void> owner;
 	const_data_ptr_t data = nullptr;
 	idx_t size = 0;
 };
@@ -124,7 +124,7 @@ struct ArrowIpcSchema {
 	bool big_endian = false;
 	bool dictionary_replacement = false;
 	//! The dictionary id of each dictionary encoded field, in the order ArrowIpcFieldTree visits them
-	vector<int64_t> dictionary_ids;
+	std::vector<int64_t> dictionary_ids;
 };
 
 //! Decodes a Schema table, the one of a SCHEMA message or of a file's footer
@@ -133,8 +133,8 @@ ArrowIpcSchema ArrowIpcDecodeSchema(FlatBufferTable schema);
 struct ArrowIpcFooter {
 	ArrowIpcSchema schema;
 	int16_t version = 0;
-	vector<ArrowIpcBlock> dictionaries;
-	vector<ArrowIpcBlock> record_batches;
+	std::vector<ArrowIpcBlock> dictionaries;
+	std::vector<ArrowIpcBlock> record_batches;
 };
 
 //! Decodes a file's footer FlatBuffer
@@ -169,8 +169,8 @@ struct ArrowIpcField {
 	idx_t swap = 0;
 	//! The buffers the IPC format writes for it, variadic ones aside
 	idx_t ipc_buffers = 0;
-	vector<idx_t> children;
-	vector<int8_t> union_type_ids;
+	std::vector<idx_t> children;
+	std::vector<int8_t> union_type_ids;
 	//! Of a dictionary encoded field: its dictionary id and the tree of its values
 	int64_t dictionary_id = -1;
 	idx_t dictionary_tree = DConstants::INVALID_INDEX;
@@ -178,13 +178,13 @@ struct ArrowIpcField {
 	idx_t subtree_nodes = 1;
 	idx_t subtree_buffers = 0;
 	idx_t subtree_views = 0;
-	string format;
+	std::string format;
 };
 
 //! The fields of a schema in the order of a record batch's nodes, and the trees of their dictionaries' values
 class ArrowIpcFieldTree {
 public:
-	ArrowIpcFieldTree(const ArrowSchema &schema, const vector<int64_t> &dictionary_ids);
+	ArrowIpcFieldTree(const ArrowSchema &schema, const std::vector<int64_t> &dictionary_ids);
 
 	//! The record batch struct, whose children are the top level columns
 	const ArrowIpcField &Root() const {
@@ -200,11 +200,11 @@ public:
 	idx_t DictionaryTree(int64_t id) const;
 
 private:
-	idx_t Add(const ArrowSchema &schema, const vector<int64_t> &dictionary_ids, idx_t &next_dictionary);
+	idx_t Add(const ArrowSchema &schema, const std::vector<int64_t> &dictionary_ids, idx_t &next_dictionary);
 
-	vector<ArrowIpcField> fields;
-	vector<idx_t> roots;
-	unordered_map<int64_t, idx_t> dictionary_trees;
+	std::vector<ArrowIpcField> fields;
+	std::vector<idx_t> roots;
+	irs::containers::NodeHashMap<int64_t, idx_t> dictionary_trees;
 };
 
 //! Decodes the record batches and dictionaries of one schema into Arrow C arrays whose buffers point into the
@@ -227,24 +227,24 @@ public:
 	//! Decodes a DICTIONARY_BATCH into the dictionaries the following batches use
 	void DecodeDictionary(const ArrowIpcMessage &message, const ArrowIpcBody &body);
 	//! Decodes a RECORD_BATCH as a struct of the given top level columns in their order, of all columns if empty
-	void DecodeBatch(const ArrowIpcMessage &message, const ArrowIpcBody &body, const vector<idx_t> &columns,
+	void DecodeBatch(const ArrowIpcMessage &message, const ArrowIpcBody &body, const std::vector<idx_t> &columns,
 	                 ArrowArray &out);
 	//! Checks the values that address other data (offsets, views, union ids and offsets, run ends, dictionary
 	//! indices) of a batch this decoder made with these columns, or of a slice of its columns. Decoding does it
 	//! with FULL validation
-	void Validate(const ArrowArray &batch, const vector<idx_t> &columns) const;
+	void Validate(const ArrowArray &batch, const std::vector<idx_t> &columns) const;
 	//! The length of a RECORD_BATCH once a top level column's own buffers are checked to hold it; of the body it
 	//! reads only the length prefixes of compressed buffers
 	int64_t CountedLength(const ArrowIpcMessage &message, const ArrowIpcBody &body, idx_t column) const;
 	//! The body ranges [begin, end) the buffers of these top level columns occupy
-	void ColumnRanges(const ArrowIpcMessage &message, const vector<idx_t> &columns,
-	                  vector<pair<idx_t, idx_t>> &ranges) const;
+	void ColumnRanges(const ArrowIpcMessage &message, const std::vector<idx_t> &columns,
+	                  std::vector<std::pair<idx_t, idx_t>> &ranges) const;
 
 	//! The dictionaries decoded so far, which decoders of the same stream share
-	const shared_ptr<ArrowIpcDictionaries> &Dictionaries() const {
+	const std::shared_ptr<ArrowIpcDictionaries> &Dictionaries() const {
 		return dictionaries;
 	}
-	void ShareDictionaries(shared_ptr<ArrowIpcDictionaries> shared) {
+	void ShareDictionaries(std::shared_ptr<ArrowIpcDictionaries> shared) {
 		dictionaries = std::move(shared);
 	}
 
@@ -255,7 +255,7 @@ private:
 		idx_t buffer;
 		idx_t variadic;
 	};
-	void ColumnStarts(const ArrowIpcMessage &message, const vector<idx_t> &columns, vector<ColumnStart> &starts) const;
+	void ColumnStarts(const ArrowIpcMessage &message, const std::vector<idx_t> &columns, std::vector<ColumnStart> &starts) const;
 	void DecodeColumn(const ArrowIpcMessage &message, const ArrowIpcBody &body, idx_t column, const ColumnStart &start,
 	                  ArrowArray &out);
 	void Decode(const ArrowIpcMessage &message, const ArrowIpcBody &body, idx_t field, State &state, ArrowArray &out);
@@ -266,8 +266,8 @@ private:
 	Allocator &allocator;
 	bool big_endian;
 	ArrowIpcValidation validation = ArrowIpcValidation::FULL;
-	shared_ptr<ArrowIpcDictionaries> dictionaries;
-	unique_ptr<BlockDecompressor> decompressor;
+	std::shared_ptr<ArrowIpcDictionaries> dictionaries;
+	std::unique_ptr<BlockDecompressor> decompressor;
 };
 
 //! A buffer of a record batch as the IPC format writes it
@@ -281,8 +281,8 @@ struct ArrowIpcBatchBuffer {
 
 struct ArrowIpcCollectedBatch {
 	int64_t length = 0;
-	vector<ArrowIpcFieldNode> nodes;
-	vector<ArrowIpcBatchBuffer> buffers;
+	std::vector<ArrowIpcFieldNode> nodes;
+	std::vector<ArrowIpcBatchBuffer> buffers;
 };
 
 //! Encodes a schema's messages: the schema, record batches made by ArrowAppender, and a file's footer
@@ -298,15 +298,15 @@ public:
 	void Collect(const ArrowArray &batch, ArrowIpcCollectedBatch &out) const;
 
 	//! The SCHEMA message, encapsulated; a compressed body is listed among the schema's features
-	static string EncodeSchema(const ArrowSchema &schema, bool compressed_body = false);
+	static std::string EncodeSchema(const ArrowSchema &schema, bool compressed_body = false);
 	//! The RECORD_BATCH message, encapsulated, for the spans its buffers take in the body
-	static string EncodeBatch(const ArrowIpcCollectedBatch &batch, const vector<ArrowIpcBufferSpan> &spans,
+	static std::string EncodeBatch(const ArrowIpcCollectedBatch &batch, const std::vector<ArrowIpcBufferSpan> &spans,
 	                          ArrowIpcCodec codec, int64_t body_length);
 	//! The footer FlatBuffer of the file format
-	static string EncodeFooter(const ArrowSchema &schema, const vector<ArrowIpcBlock> &record_batches,
+	static std::string EncodeFooter(const ArrowSchema &schema, const std::vector<ArrowIpcBlock> &record_batches,
 	                           bool compressed_body = false);
 	//! The end of stream marker
-	static string EndOfStream();
+	static std::string EndOfStream();
 
 private:
 	void CollectField(const ArrowArray &array, idx_t field, ArrowIpcCollectedBatch &out) const;
@@ -315,6 +315,6 @@ private:
 };
 
 //! Encapsulates a FlatBuffer as a message: continuation token, padded length, the bytes and the padding
-string ArrowIpcEncapsulate(std::string_view flatbuffer);
+std::string ArrowIpcEncapsulate(std::string_view flatbuffer);
 
 } // namespace duckdb

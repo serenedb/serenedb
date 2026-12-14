@@ -13,7 +13,7 @@ struct FileOpenerInfo;
 class HTTPState;
 class HTTPFSCurlClient;
 
-string SelectCURLCertPath();
+std::string SelectCURLCertPath();
 
 class CURLURLHandle {
 private:

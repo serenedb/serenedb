@@ -13,10 +13,10 @@
 
 namespace duckdb {
 
-ColumnDataCollectionSegment::ColumnDataCollectionSegment(shared_ptr<ColumnDataAllocator> allocator_p,
-                                                         vector<LogicalType> types_p)
+ColumnDataCollectionSegment::ColumnDataCollectionSegment(std::shared_ptr<ColumnDataAllocator> allocator_p,
+                                                         std::vector<LogicalType> types_p)
     : allocator(std::move(allocator_p)), total_allocated(0), last_chunk_total_allocated(0), types(std::move(types_p)),
-      count(0), heap(make_shared_ptr<StringHeap>(allocator->GetAllocator())) {
+      count(0), heap(std::make_shared<StringHeap>(allocator->GetAllocator())) {
 }
 
 void ColumnDataCollectionSegment::Reset() {
@@ -157,7 +157,7 @@ void ColumnDataCollectionSegment::InitializeChunkState(idx_t chunk_index, ChunkM
 }
 
 void ColumnDataCollectionSegment::CollectBlocks(const LogicalType &type, VectorDataIndex vector_index,
-                                                vector<uint32_t> &blocks) {
+                                                std::vector<uint32_t> &blocks) {
 	auto &head = GetVectorData(vector_index);
 	for (auto index = vector_index; index.IsValid(); index = GetVectorData(index).next_data) {
 		auto &vdata = GetVectorData(index);
@@ -189,7 +189,7 @@ void ColumnDataCollectionSegment::CollectBlocks(const LogicalType &type, VectorD
 }
 
 void ColumnDataCollectionSegment::InitializeChunkState(idx_t chunk_index, ChunkManagementState &state,
-                                                       const vector<column_t> &column_ids) {
+                                                       const std::vector<column_t> &column_ids) {
 	auto &chunk = chunk_data[chunk_index];
 	if (column_ids.size() == types.size()) {
 		allocator->InitializeChunkState(state, chunk);
@@ -339,7 +339,7 @@ idx_t ColumnDataCollectionSegment::ReadVector(ChunkManagementState &state, Vecto
 }
 
 void ColumnDataCollectionSegment::ReadChunk(idx_t chunk_index, ChunkManagementState &state, DataChunk &chunk,
-                                            const vector<column_t> &column_ids) {
+                                            const std::vector<column_t> &column_ids) {
 	D_ASSERT(chunk.ColumnCount() == column_ids.size());
 	D_ASSERT(state.properties != ColumnDataScanProperties::INVALID);
 	chunk.Reset();
@@ -377,7 +377,7 @@ idx_t ColumnDataCollectionSegment::GetChunkAllocationSize(const idx_t chunk_idx)
 }
 
 void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx, DataChunk &result) {
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	column_ids.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
 		column_ids.push_back(i);
@@ -385,7 +385,7 @@ void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx, DataChunk &result)
 	FetchChunk(chunk_idx, result, column_ids);
 }
 
-void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx, DataChunk &result, const vector<column_t> &column_ids) {
+void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx, DataChunk &result, const std::vector<column_t> &column_ids) {
 	D_ASSERT(chunk_idx < chunk_data.size());
 	ChunkManagementState state;
 	state.properties = ColumnDataScanProperties::DISALLOW_ZERO_COPY;

@@ -31,7 +31,7 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		}
 	}
 
-	static unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
+	static std::unique_ptr<EnumTypeInfoTemplated> Deserialize(Deserializer &deserializer, uint32_t size) {
 		Vector values_insert_order(LogicalType::VARCHAR, size);
 		auto strings = FlatVector::ScatterWriter<string_t>(values_insert_order);
 
@@ -40,13 +40,13 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 			if (i >= size) {
 				throw SerializationException("Corrupted enum: string value index %llu exceeds enum size %u", i, size);
 			}
-			strings[i] = list.ReadElement<string>();
+			strings[i] = list.ReadElement<std::string>();
 			read_count++;
 		});
 		if (read_count != size) {
 			throw SerializationException("Corrupted enum: expected %u values, but found %llu", size, read_count);
 		}
-		return make_uniq<EnumTypeInfoTemplated>(values_insert_order, size);
+		return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
 	}
 
 	const string_map_t<T> &GetValues() const {

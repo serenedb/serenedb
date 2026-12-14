@@ -468,9 +468,9 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
     duckdb::UnifiedVectorFormat segs;
     duckdb::UnifiedVectorFormat names;
     duckdb::UnifiedVectorFormat stamps;
-    chunk->data[0].ToUnifiedFormat(chunk->size(), segs);
-    chunk->data[1].ToUnifiedFormat(chunk->size(), names);
-    chunk->data[2].ToUnifiedFormat(chunk->size(), stamps);
+    chunk->data[0].ToUnifiedFormat(segs);
+    chunk->data[1].ToUnifiedFormat(names);
+    chunk->data[2].ToUnifiedFormat(stamps);
     for (duckdb::idx_t i = 0; i != chunk->size(); ++i) {
       const auto seg =
         static_cast<size_t>(duckdb::UnifiedVectorFormat::GetData<int64_t>(

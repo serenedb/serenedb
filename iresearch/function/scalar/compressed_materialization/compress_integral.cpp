@@ -12,7 +12,7 @@ namespace duckdb {
 
 namespace {
 
-string IntegralCompressFunctionName(const LogicalType &result_type) {
+std::string IntegralCompressFunctionName(const LogicalType &result_type) {
 	auto name = absl::StrCat("__internal_compress_integral_", magic_enum::enum_name(result_type.id()));
 	absl::AsciiStrToLower(&name);
 	return name;
@@ -105,7 +105,7 @@ scalar_function_t GetIntegralCompressFunctionInputSwitch(const LogicalType &inpu
 	}
 }
 
-string IntegralDecompressFunctionName(const LogicalType &result_type) {
+std::string IntegralDecompressFunctionName(const LogicalType &result_type) {
 	auto name = absl::StrCat("__internal_decompress_integral_", magic_enum::enum_name(result_type.id()));
 	absl::AsciiStrToLower(&name);
 	return name;
@@ -199,8 +199,8 @@ void CMIntegralSerialize(Serializer &serializer, const optional_ptr<FunctionData
 }
 
 template <scalar_function_t (*GET_FUNCTION)(const LogicalType &, const LogicalType &)>
-unique_ptr<FunctionData> CMIntegralDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMIntegralDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
 	function.SetFunctionCallback(GET_FUNCTION(function.GetArguments()[0], return_type));
 	return nullptr;

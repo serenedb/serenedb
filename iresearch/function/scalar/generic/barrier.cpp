@@ -17,14 +17,14 @@ void BarrierFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	result.Reference(args.data[0]);
 }
 
-unique_ptr<FunctionData> BarrierBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BarrierBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	bound_function.SetReturnType(arguments[0]->GetReturnType());
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-unique_ptr<BaseStatistics> BarrierStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> BarrierStats(ClientContext &context, FunctionStatisticsInput &input) {
 	// the barrier returns its argument unchanged - the statistics of the child carry over
 	return input.child_stats[0].ToUnique();
 }
@@ -121,14 +121,14 @@ bool ExpressionBarrier::IsLeakproof(const Expression &expr) {
 	return leakproof;
 }
 
-unique_ptr<Expression> ExpressionBarrier::Wrap(unique_ptr<Expression> expr) {
+std::unique_ptr<Expression> ExpressionBarrier::Wrap(std::unique_ptr<Expression> expr) {
 	auto return_type = expr->GetReturnType();
 	auto function = GetBarrierFunction(return_type);
 
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(expr));
-	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
-	                                          make_uniq<VariableReturnBindData>(return_type));
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
+	                                          std::make_unique<VariableReturnBindData>(return_type));
 }
 
 bool ExpressionBarrier::AnsweredByIndex(const Expression &expr) {
@@ -169,15 +169,15 @@ bool ExpressionBarrier::AnsweredByIndex(const Expression &expr) {
 	return answered && operands == 1;
 }
 
-unique_ptr<Expression> ExpressionBarrier::WrapIndexCondition(unique_ptr<Expression> expr) {
+std::unique_ptr<Expression> ExpressionBarrier::WrapIndexCondition(std::unique_ptr<Expression> expr) {
 	auto return_type = expr->GetReturnType();
 	ScalarFunction function(INDEX_CONDITION_NAME, {}, return_type, BarrierFunction);
 	function.GetSignature().AddParameter("arg", return_type);
 
-	vector<unique_ptr<Expression>> arguments;
+	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::move(expr));
-	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
-	                                          make_uniq<VariableReturnBindData>(return_type));
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
+	                                          std::make_unique<VariableReturnBindData>(return_type));
 }
 
 bool ExpressionBarrier::IsIndexCondition(const Expression &expr) {

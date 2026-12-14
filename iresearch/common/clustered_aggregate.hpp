@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/vector_size.hpp"
 
 namespace duckdb {
@@ -19,7 +19,7 @@ namespace duckdb {
 class Vector;
 struct ClusteredAggrState;
 
-using DictProps = unsafe_unique_array<int64_t>;
+using DictProps = std::unique_ptr<int64_t[]>;
 
 // log2 is constexpr only from C++26.
 // Only powers of two are supported
@@ -124,16 +124,16 @@ private:
 
 //! Scratch state shared by GroupedAggregateHashTable and PerfectAggregateHashTable.
 struct ClusteredAggrState {
-	unsafe_unique_array<sel_t> arena;
-	unsafe_unique_array<uint64_t> slots;
-	unsafe_unique_array<ClusteredAggr::GroupRun> group_runs;
-	mutable unsafe_unique_array<sel_t> composed_sel_data;
+	std::unique_ptr<sel_t[]> arena;
+	std::unique_ptr<uint64_t[]> slots;
+	std::unique_ptr<ClusteredAggr::GroupRun[]> group_runs;
+	mutable std::unique_ptr<sel_t[]> composed_sel_data;
 	bool all_clustered = false;
 	idx_t n_clustered = 0;
 	idx_t skipped_opportunities = 0;
 	idx_t retry_backoff = 1;
 
-	mutable unordered_map<string, DictProps> dict_props;
+	mutable irs::containers::NodeHashMap<std::string, DictProps> dict_props;
 
 	void Initialize();
 	bool TryBuild(ClusteredAggr &clustered, const uint64_t *group_ids, idx_t count);

@@ -21,18 +21,18 @@ public:
 	explicit AggregateReuseOptimizer(Optimizer &optimizer);
 
 	void CollectCTEs(LogicalOperator &op);
-	void VisitOperator(unique_ptr<LogicalOperator> &op) override;
+	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
 
 private:
-	unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expression,
-	                                    unique_ptr<Expression> *expression_ptr) override;
-	bool TryReuseSemiAggregate(unique_ptr<LogicalOperator> &op);
-	bool TryReuseMaterializedAggregate(unique_ptr<LogicalOperator> &op);
+	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expression,
+	                                    std::unique_ptr<Expression> *expression_ptr) override;
+	bool TryReuseSemiAggregate(std::unique_ptr<LogicalOperator> &op);
+	bool TryReuseMaterializedAggregate(std::unique_ptr<LogicalOperator> &op);
 
 private:
 	Optimizer &optimizer;
 	column_binding_map_t<ColumnBinding> replacement_map;
-	unordered_map<idx_t, reference<LogicalMaterializedCTE>> cte_definitions;
+	irs::containers::NodeHashMap<idx_t, std::reference_wrapper<LogicalMaterializedCTE>> cte_definitions;
 };
 
 } // namespace duckdb

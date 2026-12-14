@@ -3,7 +3,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -22,7 +22,7 @@ public:
 		return SuggestionType::OPTIONAL;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return absl::StrCat(matcher.GetName(), "?");
 	}
 	const Matcher &GetChildMatcher() const {

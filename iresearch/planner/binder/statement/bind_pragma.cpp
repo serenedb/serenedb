@@ -10,11 +10,11 @@
 
 namespace duckdb {
 
-unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryErrorContext error_context) {
+std::unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryErrorContext error_context) {
 	// the arguments are bound here and folded to constants only after the overload has been chosen, so that a
 	// literal keeps its literal type for overload selection - as for every other function kind
-	vector<unique_ptr<Expression>> positional_arguments;
-	vector<pair<Identifier, unique_ptr<Expression>>> named_arguments;
+	std::vector<std::unique_ptr<Expression>> positional_arguments;
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named_arguments;
 
 	ConstantBinder pragma_binder(*this, context, "PRAGMA value");
 	for (auto &param : info.parameters) {
@@ -45,7 +45,7 @@ unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryErrorConte
 	FunctionBinder function_binder(*this);
 	ErrorData error;
 	// selection, folding, casting and named-argument checking all happen in the function binder
-	vector<Value> params;
+	std::vector<Value> params;
 	named_argument_map_t named_parameters;
 	auto bound_idx = function_binder.BindFunction(entry->name, entry->functions, positional_arguments, named_arguments,
 	                                              params, named_parameters, error);
@@ -55,7 +55,7 @@ unique_ptr<BoundPragmaInfo> Binder::BindPragma(PragmaInfo &info, QueryErrorConte
 		error.Throw();
 	}
 	auto bound_function = *entry->functions.GetFunctionByOffset(bound_idx.GetIndex());
-	return make_uniq<BoundPragmaInfo>(std::move(bound_function), std::move(params), std::move(named_parameters));
+	return std::make_unique<BoundPragmaInfo>(std::move(bound_function), std::move(params), std::move(named_parameters));
 }
 
 BoundStatement Binder::Bind(PragmaStatement &stmt) {
@@ -69,7 +69,7 @@ BoundStatement Binder::Bind(PragmaStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalPragma>(std::move(bound_info));
+	result.plan = std::make_unique<LogicalPragma>(std::move(bound_info));
 
 	auto &properties = GetStatementProperties();
 	properties.return_type = StatementReturnType::QUERY_RESULT;

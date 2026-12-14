@@ -52,7 +52,7 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 	}
 
 	identifier_set_t column_name_set;
-	vector<Identifier> non_generated_column_names;
+	std::vector<Identifier> non_generated_column_names;
 	for (auto &col_name : columns) {
 		if (column_name_set.count(col_name) > 0) {
 			throw BinderException("cannot vacuum or analyze the same column twice, i.e., there is a duplicate entry in "
@@ -82,7 +82,7 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 BoundStatement Binder::Bind(VacuumStatement &stmt) {
 	BoundStatement result;
 
-	auto vacuum = make_uniq<LogicalVacuum>(std::move(stmt.info));
+	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
 	BindVacuumTable(*vacuum);
 
 	result.names = {"Success"};

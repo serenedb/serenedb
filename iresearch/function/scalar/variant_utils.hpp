@@ -20,26 +20,26 @@ class VariantIterator;
 struct VariantPathBindData : public FunctionData {
 public:
 	explicit VariantPathBindData();
-	explicit VariantPathBindData(const string &input_path);
-	explicit VariantPathBindData(const vector<string> &input_paths);
+	explicit VariantPathBindData(const std::string &input_path);
+	explicit VariantPathBindData(const std::vector<std::string> &input_paths);
 	VariantPathBindData(const VariantPathBindData &other) = default;
 
 public:
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 
 public:
-	vector<vector<VariantPathComponent>> paths;
+	std::vector<std::vector<VariantPathComponent>> paths;
 };
 
 struct VariantExtractBindData : public FunctionData {
 public:
-	explicit VariantExtractBindData(const string &str);
+	explicit VariantExtractBindData(const std::string &str);
 	explicit VariantExtractBindData(uint32_t index);
 	VariantExtractBindData(const VariantExtractBindData &other) = default;
 
 public:
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other) const override;
 
 public:
@@ -121,7 +121,7 @@ struct VariantUtils {
 	                                                     uint32_t value_index);
 	DUCKDB_API static string_t DecodeStringData(const UnifiedVariantVectorData &variant, idx_t row,
 	                                            uint32_t value_index);
-	DUCKDB_API static vector<string> GetObjectKeys(const UnifiedVariantVectorData &variant, idx_t row,
+	DUCKDB_API static std::vector<std::string> GetObjectKeys(const UnifiedVariantVectorData &variant, idx_t row,
 	                                               const VariantNestedData &nested_data);
 	DUCKDB_API static void FindChildValues(const UnifiedVariantVectorData &variant,
 	                                       const VariantPathComponent &component,
@@ -136,7 +136,7 @@ struct VariantUtils {
 	                                              uint32_t values_idx);
 	DUCKDB_API static void FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<uint32_t> &dictionary,
 	                                           SelectionVector &sel, idx_t sel_size);
-	DUCKDB_API static void VariantExtract(const Vector &input, const vector<VariantPathComponent> &components,
+	DUCKDB_API static void VariantExtract(const Vector &input, const std::vector<VariantPathComponent> &components,
 	                                      Vector &result, idx_t count);
 	DUCKDB_API static void UnshredVariantData(Vector &input, Vector &output, idx_t count);
 	//! Returns the type of a shredded vector that is shredded on "type"
@@ -151,7 +151,7 @@ struct VariantUtils {
 };
 
 struct VariantBindUtils {
-	DUCKDB_API static unique_ptr<FunctionData> VariantPathBind(BindScalarFunctionInput &input);
+	DUCKDB_API static std::unique_ptr<FunctionData> VariantPathBind(BindScalarFunctionInput &input);
 };
 
 } // namespace duckdb

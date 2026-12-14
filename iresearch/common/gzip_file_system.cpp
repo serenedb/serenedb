@@ -21,20 +21,20 @@ public:
 	explicit GZipPiecedFile(int level) : level(level) {
 	}
 
-	unique_ptr<PieceCompressor> CreateCompressor() const override {
+	std::unique_ptr<PieceCompressor> CreateCompressor() const override {
 		return CreateCodecPieceCompressor(BlockCodec::DEFLATE, level, false, true);
 	}
-	string Head() const override {
+	std::string Head() const override {
 		const unsigned char header[GZIP_HEADER_MINSIZE] = {0x1F, 0x8B, GZIP_COMPRESSION_DEFLATE, 0, 0, 0, 0, 0,
 		                                                   0,    0xFF};
-		return string(const_char_ptr_cast(header), GZIP_HEADER_MINSIZE);
+		return std::string(const_char_ptr_cast(header), GZIP_HEADER_MINSIZE);
 	}
 	void Append(const CompressedPiece &piece) override {
 		crc = crc32_combine(crc, piece.input_crc, UnsafeNumericCast<z_off64_t>(piece.input_size));
 		size += piece.input_size;
 		ended = piece.last;
 	}
-	string Tail() const override {
+	std::string Tail() const override {
 		unsigned char footer[GZIP_FOOTER_SIZE];
 		for (idx_t i = 0; i < sizeof(uint32_t); i++) {
 			footer[i] = static_cast<unsigned char>(crc >> (8 * i));
@@ -60,7 +60,7 @@ struct GZipFileSystemHolder {
 
 class GZipFile : private GZipFileSystemHolder, public CompressedFile {
 public:
-	GZipFile(QueryContext context, unique_ptr<FileHandle> child_handle_p, const string &path, bool write)
+	GZipFile(QueryContext context, std::unique_ptr<FileHandle> child_handle_p, const std::string &path, bool write)
 	    : CompressedFile(gzip_fs, std::move(child_handle_p), path) {
 		Initialize(context, write);
 	}
@@ -71,27 +71,27 @@ public:
 
 } // namespace
 
-string GZipFileSystem::UncompressGZIPString(const string &in) {
+std::string GZipFileSystem::UncompressGZIPString(const std::string &in) {
 	return UncompressGZIPString(in.data(), in.size());
 }
 
-string GZipFileSystem::UncompressGZIPString(const char *data, idx_t size) {
+std::string GZipFileSystem::UncompressGZIPString(const char *data, idx_t size) {
 	BlockDecompressor decompressor;
 	AllocatedData decompressed;
 	idx_t decompressed_size;
-	string error;
+	std::string error;
 	if (!decompressor.TryDecompress(BlockCodec::GZIP, const_data_ptr_cast(data), size, Allocator::DefaultAllocator(), 0,
 	                                decompressed, decompressed_size, error)) {
 		throw IOException("Failed to uncompress a GZIP stream: %s", error);
 	}
-	return string(const_char_ptr_cast(decompressed.get()), decompressed_size);
+	return std::string(const_char_ptr_cast(decompressed.get()), decompressed_size);
 }
 
-unique_ptr<FileHandle> GZipFileSystem::OpenCompressedFile(QueryContext context, unique_ptr<FileHandle> handle,
+std::unique_ptr<FileHandle> GZipFileSystem::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
                                                           bool write) {
 	try {
 		auto path = handle->path;
-		return make_uniq<GZipFile>(context, std::move(handle), path, write);
+		return std::make_unique<GZipFile>(context, std::move(handle), path, write);
 	} catch (...) {
 		auto error = std::current_exception();
 		if (handle) {
@@ -104,12 +104,12 @@ unique_ptr<FileHandle> GZipFileSystem::OpenCompressedFile(QueryContext context, 
 	}
 }
 
-unique_ptr<StreamWrapper> GZipFileSystem::CreateStream() {
+std::unique_ptr<StreamWrapper> GZipFileSystem::CreateStream() {
 	return CreateCodecStream(BlockCodec::GZIP, "GZIP", true);
 }
 
-unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(optional<int64_t> level) {
-	return make_uniq<GZipPiecedFile>(BlockCompressor::CheckLevel(BlockCodec::GZIP, level));
+std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(std::optional<int64_t> level) {
+	return std::make_unique<GZipPiecedFile>(BlockCompressor::CheckLevel(BlockCodec::GZIP, level));
 }
 
 idx_t GZipFileSystem::InBufferSize() {

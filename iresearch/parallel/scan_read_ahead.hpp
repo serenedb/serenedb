@@ -12,10 +12,10 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/deque.hpp"
-#include "iresearch/common/vector.hpp"
+#include <map>
+#include <absl/synchronization/mutex.h>
+#include <deque>
+#include <vector>
 #include "iresearch/common/serializer/async_memory_governor.hpp"
 #include "iresearch/parallel/async_result.hpp"
 #include "iresearch/parallel/interrupt.hpp"
@@ -29,7 +29,7 @@ struct TableFunctionInput;
 
 class ReadAheadJobCompletion {
 public:
-	explicit ReadAheadJobCompletion(shared_ptr<TaskExecutor> executor_p)
+	explicit ReadAheadJobCompletion(std::shared_ptr<TaskExecutor> executor_p)
 	    : executor(std::move(executor_p)), pending_io_tasks(0) {
 	}
 
@@ -47,8 +47,8 @@ public:
 
 private:
 	//! Executor holding the scheduled I/O, waiters drain it inline
-	shared_ptr<TaskExecutor> executor;
-	atomic<idx_t> pending_io_tasks;
+	std::shared_ptr<TaskExecutor> executor;
+	std::atomic<idx_t> pending_io_tasks;
 	//! Holds the scan task parked on this job's I/O
 	StateWithBlockableTasks parked_scan;
 };
@@ -69,7 +69,7 @@ struct ScanReadAheadJob {
 	//! Producers must assign batch indexes densely from 0 in claim order
 	idx_t batch_index = 0;
 	//! Completion of the job's scheduled I/O
-	shared_ptr<ReadAheadJobCompletion> io_completion;
+	std::shared_ptr<ReadAheadJobCompletion> io_completion;
 	//! Total bytes of scheduled I/O for this job
 	idx_t io_bytes = 0;
 
@@ -93,13 +93,13 @@ struct ScanReadAheadJobWrapper final : public ScanReadAheadJob, public JOB_STATE
 template <class STATE>
 class ScanStatePool {
 public:
-	void Push(unique_ptr<STATE> state) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	void Push(std::unique_ptr<STATE> state) {
+		absl::MutexLock guard(lock);
 		states.push_back(std::move(state));
 	}
 	//! Pop a recycled state, returns null when none is available
-	unique_ptr<STATE> TryPop() {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	std::unique_ptr<STATE> TryPop() {
+		absl::MutexLock guard(lock);
 		if (states.empty()) {
 			return nullptr;
 		}
@@ -108,14 +108,14 @@ public:
 		return state;
 	}
 	//! Take every pooled state
-	vector<unique_ptr<STATE>> TakeAll() {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	std::vector<std::unique_ptr<STATE>> TakeAll() {
+		absl::MutexLock guard(lock);
 		return std::move(states);
 	}
 
 private:
-	annotated_mutex lock;
-	vector<unique_ptr<STATE>> states DUCKDB_GUARDED_BY(lock);
+	absl::Mutex lock;
+	std::vector<std::unique_ptr<STATE>> states ABSL_GUARDED_BY(lock);
 };
 
 //! Outcome of ScanReadAhead::AcquireJob
@@ -130,25 +130,25 @@ enum class ScanReadAheadAcquire : uint8_t {
 class ScanReadAhead {
 public:
 	ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p,
-	              unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p);
+	              std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p);
 	~ScanReadAhead();
 
 	//! Create the read-ahead driver from the read_ahead_depth setting, returns null when read-ahead is disabled.
 	//! -1 means automatic mode, unlimited depth with the backlog bounded by a temp-memory reservation.
-	static unique_ptr<ScanReadAhead> Create(ClientContext &context);
+	static std::unique_ptr<ScanReadAhead> Create(ClientContext &context);
 
 public:
 	//! Claims the next job and schedules its I/O, filling io_tasks when the I/O was detached to the pool.
 	//! Returns null when there are no more jobs to produce.
 	//! The callback must assign the job's batch index, densely from 0 in claim order.
-	using ProduceJobCallback = std::function<unique_ptr<ScanReadAheadJob>(vector<unique_ptr<AsyncTask>> &io_tasks)>;
+	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(std::vector<std::unique_ptr<AsyncTask>> &io_tasks)>;
 
 	//! Settle the claimed job's scheduled I/O, blocking until it completed, and release its budget charge
 	void WaitForJob(ScanReadAheadJob &job);
 	//! Acquire the next job, producing and claiming as needed; on ACQUIRED the job's I/O has been settled.
 	//! On PARKED the caller must yield holding the claimed job and settle it with WaitForJob when it resumes.
 	ScanReadAheadAcquire AcquireJob(ClientContext &context, TableFunctionInput &data_p,
-	                                const ProduceJobCallback &claim_and_schedule, unique_ptr<ScanReadAheadJob> &job);
+	                                const ProduceJobCallback &claim_and_schedule, std::unique_ptr<ScanReadAheadJob> &job);
 
 	//! Push an error onto the async executor
 	void PushError(ErrorData error);
@@ -189,18 +189,18 @@ private:
 	//! Whether any thread holds a reserved slot it has not pushed a job for yet
 	bool HasActiveProducers() const;
 	//! Pop the oldest queued job
-	unique_ptr<ScanReadAheadJob> ClaimJob();
+	std::unique_ptr<ScanReadAheadJob> ClaimJob();
 	//! Mark the scan as done, i.e., no more jobs to produce
 	void SetDone();
 	//! Whether jobs are held back from admission, used to detect gaps in the batch indexes on exhaustion
 	bool HasPendingJobs() const {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		return !pending_jobs.empty();
 	}
 	//! Reserve an in-flight job slot for producing a job
 	bool TryReserveSlot();
 	//! Schedule the job's I/O and admit the job to the queue
-	void PushJob(unique_ptr<ScanReadAheadJob> job, vector<unique_ptr<AsyncTask>> io_tasks);
+	void PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<std::unique_ptr<AsyncTask>> io_tasks);
 	//! Release a read-ahead slot
 	void ReleaseSlot();
 
@@ -209,27 +209,27 @@ private:
 	//! Maximum number of jobs scheduled ahead of decoding, unlimited in the -1 auto mode
 	const idx_t read_ahead_depth;
 	//! Async memory governor
-	unique_ptr<ManagedAsyncMemoryGovernor> memory_governor;
+	std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor;
 	//! Maximum file-opens scheduled ahead of decoding on the async pool
 	const idx_t open_window;
 	//! Backlog budget granted by the reservation, refreshed whenever a job is pushed
-	atomic<idx_t> backlog_budget {0};
+	std::atomic<idx_t> backlog_budget {0};
 
-	mutable mutex lock;
-	deque<unique_ptr<ScanReadAheadJob>> ready_queue;
+	mutable absl::Mutex lock;
+	std::deque<std::unique_ptr<ScanReadAheadJob>> ready_queue;
 	//! Jobs pushed out of order, held back until all earlier batch indexes are admitted to the queue
-	map<idx_t, unique_ptr<ScanReadAheadJob>> pending_jobs;
+	std::map<idx_t, std::unique_ptr<ScanReadAheadJob>> pending_jobs;
 	//! The batch index the queue admits next
 	idx_t next_batch_index = 0;
 	//! Jobs scheduled ahead of decoding
-	atomic<idx_t> active_jobs {0};
+	std::atomic<idx_t> active_jobs {0};
 	//! Bytes of scheduled I/O that has not completed yet, released once the claimed job's I/O finished
-	atomic<idx_t> pending_io_bytes {0};
-	atomic<bool> done {false};
+	std::atomic<idx_t> pending_io_bytes {0};
+	std::atomic<bool> done {false};
 	//! Threads that reserved a slot but have not pushed their job yet
-	atomic<idx_t> active_producers {0};
+	std::atomic<idx_t> active_producers {0};
 	//! Async I/O executor (async pool)
-	shared_ptr<TaskExecutor> executor;
+	std::shared_ptr<TaskExecutor> executor;
 };
 
 } // namespace duckdb

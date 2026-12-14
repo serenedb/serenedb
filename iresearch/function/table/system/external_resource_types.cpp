@@ -22,10 +22,10 @@ struct RegisterExternalResourceTypeState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                                 vector<LogicalType> &return_types,
-                                                                 vector<Identifier> &names) {
-	auto result = make_uniq<RegisterExternalResourceTypeBindData>();
+static std::unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientContext &context, TableFunctionBindInput &input,
+                                                                 std::vector<LogicalType> &return_types,
+                                                                 std::vector<Identifier> &names) {
+	auto result = std::make_unique<RegisterExternalResourceTypeBindData>();
 	auto &type = result->type;
 
 	// Only `name` is positional; kind/create (required) and status/destroy/resolve (optional) are named.
@@ -40,7 +40,7 @@ static unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientContext &
 
 	for (auto &np : input.named_parameters) {
 		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
-		auto value = np.second.IsNull() ? string() : StringValue::Get(np.second);
+		auto value = np.second.IsNull() ? std::string() : StringValue::Get(np.second);
 		if (key == "kind") {
 			type.kind = value;
 		} else if (key == "create_function") {
@@ -63,9 +63,9 @@ static unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientContext &
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> RegisterExternalResourceTypeInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> RegisterExternalResourceTypeInit(ClientContext &context,
                                                                              TableFunctionInitInput &input) {
-	return make_uniq<RegisterExternalResourceTypeState>();
+	return std::make_unique<RegisterExternalResourceTypeState>();
 }
 
 static void RegisterExternalResourceTypeFunction(ClientContext &context, TableFunctionInput &data_p,
@@ -88,13 +88,13 @@ static void RegisterExternalResourceTypeFunction(ClientContext &context, TableFu
 struct ExternalResourceTypesData : public GlobalTableFunctionState {
 	ExternalResourceTypesData() : offset(0) {
 	}
-	vector<ExternalResourceType> types;
+	std::vector<ExternalResourceType> types;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> ExternalResourceTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                          vector<LogicalType> &return_types,
-                                                          vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ExternalResourceTypesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                          std::vector<LogicalType> &return_types,
+                                                          std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 	names.emplace_back("kind");
@@ -114,14 +114,14 @@ static unique_ptr<FunctionData> ExternalResourceTypesBind(ClientContext &context
 	return nullptr;
 }
 
-static unique_ptr<GlobalTableFunctionState> ExternalResourceTypesInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ExternalResourceTypesInit(ClientContext &context,
                                                                       TableFunctionInitInput &input) {
-	auto result = make_uniq<ExternalResourceTypesData>();
+	auto result = std::make_unique<ExternalResourceTypesData>();
 	result->types = ExternalResourceTypeRegistry::Get(context).List();
 	return std::move(result);
 }
 
-static Value OptionalString(const string &s) {
+static Value OptionalString(const std::string &s) {
 	return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
 }
 

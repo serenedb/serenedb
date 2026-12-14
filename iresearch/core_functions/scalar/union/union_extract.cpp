@@ -14,13 +14,13 @@ struct UnionExtractBindData : public FunctionData {
 	    : key(key), index(index), type(std::move(type)) {
 	}
 
-	string key;
+	std::string key;
 	idx_t index;
 	LogicalType type;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<UnionExtractBindData>(Identifier(key), index, type);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<UnionExtractBindData>(Identifier(key), index, type);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<UnionExtractBindData>();
@@ -42,7 +42,7 @@ void UnionExtractFunction(DataChunk &args, ExpressionState &state, Vector &resul
 	result.Verify();
 }
 
-unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(bound_function.GetArguments().size() == 2);
@@ -82,7 +82,7 @@ unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 
 	if (!found_key) {
 		// LCOV_EXCL_START
-		vector<string> candidates;
+		std::vector<std::string> candidates;
 		candidates.reserve(union_member_count);
 		for (idx_t i = 0; i < union_member_count; i++) {
 			candidates.emplace_back(UnionType::GetMemberName(arguments[0]->GetReturnType(), i));
@@ -94,7 +94,7 @@ unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 	}
 
 	bound_function.SetReturnType(return_type);
-	return make_uniq<UnionExtractBindData>(key, key_index, return_type);
+	return std::make_unique<UnionExtractBindData>(key, key_index, return_type);
 }
 
 } // namespace

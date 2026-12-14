@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/optional.hpp"
+#include <string>
+#include <optional>
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -22,10 +22,10 @@ enum class IRCAccessDelegationMode : uint8_t { NONE, VENDED_CREDENTIALS };
 enum class IcebergTableResolution : uint8_t { LAZY, EAGER };
 
 struct IcebergAttachOptions {
-	string catalog_uri;
-	string warehouse;
-	string secret;
-	string name;
+	std::string catalog_uri;
+	std::string warehouse;
+	std::string secret;
+	std::string name;
 	// some catalogs do not yet support stage create
 	bool stage_create_tables = true;
 	// some catalogs reject the multi-table transactions/commit endpoint; opt out of it here
@@ -47,16 +47,16 @@ struct IcebergAttachOptions {
 	IcebergTableResolution table_resolution = IcebergTableResolution::LAZY;
 	IRCAccessDelegationMode access_mode = IRCAccessDelegationMode::VENDED_CREDENTIALS;
 	IcebergAuthorizationType authorization_type = IcebergAuthorizationType::INVALID;
-	unordered_map<string, Value> options;
+	irs::containers::NodeHashMap<std::string, Value> options;
 	// max staleness for cached table metadata in minutes (optional - if not set, always request fresh metadata)
 	optional_idx max_table_staleness_micros;
 };
 
-unordered_map<string, Value> NormalizeIcebergAttachOptions(const unordered_map<string, Value> &options);
+irs::containers::NodeHashMap<std::string, Value> NormalizeIcebergAttachOptions(const irs::containers::NodeHashMap<std::string, Value> &options);
 
 struct IcebergAttach {
-	static unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
-	                                  AttachedDatabase &db, const string &name, AttachInfo &info,
+	static std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+	                                  AttachedDatabase &db, const std::string &name, AttachInfo &info,
 	                                  AttachOptions &options);
 };
 

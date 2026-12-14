@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
@@ -50,7 +50,7 @@ public:
 
 public:
 	VariantChildLookupMode lookup_mode;
-	string key;
+	std::string key;
 	uint32_t index;
 };
 

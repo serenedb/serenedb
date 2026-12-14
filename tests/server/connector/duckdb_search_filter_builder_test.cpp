@@ -100,10 +100,10 @@ constexpr connector::ColumnId kTestTokenizerColumnId =
 // deep copy of the plan at exactly the same point, so MakeSearchFilter here
 // sees the same expression shape it would in production.
 // ---------------------------------------------------------------------------
-thread_local duckdb::unique_ptr<duckdb::LogicalOperator> tlCapturedPlan;
+thread_local std::unique_ptr<duckdb::LogicalOperator> tlCapturedPlan;
 
 void CaptureOptimizer(duckdb::OptimizerExtensionInput& input,
-                      duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+                      std::unique_ptr<duckdb::LogicalOperator>& plan) {
   tlCapturedPlan = plan->Copy(input.context);
 }
 
@@ -818,7 +818,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
         _mutate_filter(*expr);
       }
       irs::BooleanFilter node;
-      std::span<const duckdb::unique_ptr<duckdb::Expression>> single{&expr, 1};
+      std::span<const std::unique_ptr<duckdb::Expression>> single{&expr, 1};
       try {
         // Pass the test connection's ClientContext through so the
         // filter builder's named-analyzer resolver runs with a real

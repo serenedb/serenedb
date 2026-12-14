@@ -6,7 +6,7 @@ namespace duckdb {
 
 BoundStatement Binder::Bind(EmptyTableRef &ref) {
 	BoundStatement result;
-	result.plan = make_uniq<LogicalDummyScan>(GenerateTableIndex());
+	result.plan = std::make_unique<LogicalDummyScan>(GenerateTableIndex());
 	return result;
 }
 

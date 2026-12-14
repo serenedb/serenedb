@@ -14,8 +14,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
@@ -32,7 +31,7 @@ struct ParquetColumnSchema;
 // Struct Column Reader
 //===--------------------------------------------------------------------===//
 StructColumnReader::StructColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-                                       vector<unique_ptr<ColumnReader>> child_readers_p)
+                                       std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
     : ColumnReader(reader, schema), child_readers(std::move(child_readers_p)) {
 	D_ASSERT(Type().InternalType() == PhysicalType::STRUCT);
 	for (auto &child : child_readers) {

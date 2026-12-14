@@ -18,141 +18,146 @@ import DocCallout from "@site/src/components/DocCallout";
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-The `*` expression can be used in a `SELECT` statement to select all columns that are projected in the `FROM` clause.
+In a `SELECT` list, `*` stands for every column that the `FROM` clause produces.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_001" />
 
 ### `TABLE.*` and `STRUCT.*`
 
-The `*` expression can be prepended by a table name to select only columns from that table.
+A table name in front of the star limits it to the columns of that table.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_002" />
 
-Similarly, the `*` expression can also be used to retrieve all keys from a struct as separate columns. This is particularly useful when a prior operation creates a struct of unknown shape, or if a query must handle any potential struct keys. See the [`STRUCT` data type](../types/struct-and-row.md) and [`STRUCT` functions](../functions/struct.md) pages for more details on working with structs.
+A struct in front of the star turns each key of the struct into a column of its own. That helps when an earlier step builds a struct whose keys you don't know in advance, or when a query has to work with whatever keys a struct holds. Structs are covered on the [`STRUCT` data type](../types/struct-and-row.md) and [`STRUCT` functions](../functions/struct.md) pages.
 
-For example:
+Here the struct `st` has the keys `x`, `y` and `z`:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_003" />
 
-A parenthesized expression that returns a struct, such as a function call, expands the same way, as in PostgreSQL's `(expression).*`. The expression is evaluated once per row:
+A struct that an expression in parentheses returns, such as a function call, expands the same way, written `(expression).*` as in PostgreSQL. SereneDB evaluates the expression once per row, however many columns it expands to:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_027" />
 
 ### `EXCLUDE` Clause
 
-`EXCLUDE` allows you to exclude specific columns from the `*` expression.
+`EXCLUDE` drops the listed columns from the star.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_004" />
 
 ### `REPLACE` Clause
 
-`REPLACE` allows you to replace specific columns by alternative expressions.
+`REPLACE` puts other expressions in place of the listed columns: `expression AS column` replaces `column`, at its position and under its name.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_005" />
 
 ### `RENAME` Clause
 
-`RENAME` allows you to replace specific columns.
+`RENAME` gives the listed columns other names.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_006" />
 
 ### Column Filtering via Pattern Matching Operators
 
-The [pattern matching operators](../functions/pattern-matching.md) `LIKE` and `GLOB` allow you to select columns by matching their names to patterns.
+A [pattern matching operator](../functions/pattern-matching.md) after the star keeps the columns whose names match the pattern. `LIKE`, `ILIKE` and `GLOB` take the same patterns as they do on text:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_007" />
 
 <SqlLogicTest id="reference/sql/expressions/star/example_008" />
 
-The pattern applied to a star expression must be a constant, and only `LIKE` and `GLOB` are supported. The `SIMILAR TO` operator is not supported on a star expression and raises an error:
+On a star, `SIMILAR TO` takes a regular expression, and the `%` and `_` wildcards of its usual patterns don't apply. It matches anywhere in the column name, as `~` does. The regular expression operators `~` and `~*` work on a star as well:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_009" />
 
-The `NOT` variant behaves the same way and also raises an error:
+Each operator has a negated form, such as `NOT LIKE`, `NOT SIMILAR TO` or `!~`, which keeps the columns whose names don't match:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_010" />
 
+The pattern has to be a constant. A column, a subquery or an expression such as `'co' || 'l%'` in its place fails with `Pattern applied to a star expression must be a constant`.
+
 ## `COLUMNS` Expression
 
-The `COLUMNS` expression is similar to the regular star expression, but additionally allows you to execute the same expression on the resulting columns.
+`COLUMNS` picks columns as a star does, and the expression around it then runs on each picked column. Each result is a column of its own:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_011" />
 
+The star inside `COLUMNS` takes the clauses of a star, such as `REPLACE` and `EXCLUDE`:
+
 <SqlLogicTest id="reference/sql/expressions/star/example_012" />
 
-`COLUMNS` expressions can also be combined, as long as they contain the same star expression:
+One expression can hold several `COLUMNS` expressions when they all hold the same star expression:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_013" />
 
+With different ones, such as `COLUMNS('id') + COLUMNS(*)`, the query fails with `Multiple different STAR/COLUMNS in the same expression are not supported`.
+
 ### `COLUMNS` Expression in a `WHERE` Clause
 
-`COLUMNS` expressions can also be used in `WHERE` clauses. The conditions are applied to all columns and are combined using the logical `AND` operator.
+In a `WHERE` clause, the condition is tested on each picked column, and a row passes only when it holds for all of them, as if the tests were joined with `AND`.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_014" />
 
-To combine conditions using the logical `OR` operator, you can `UNPACK` the `COLUMNS` expression into the variadic `greatest` function.
+For a row to pass when the condition holds for any column, as with `OR`, `UNPACK` the tests into the variadic `greatest` function.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_015" />
 
 ### `COLUMNS` Expression in `DISTINCT ON`
 
-`COLUMNS` expressions can be used in [`DISTINCT ON`](../select/index.md#distinct-on-clause) clauses to specify distinct columns by pattern:
+In a [`DISTINCT ON`](../select/index.md#distinct-on-clause) clause, `COLUMNS` chooses the columns that make rows distinct by a pattern:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_016" />
 
 ### Regular Expressions in a `COLUMNS` Expression
 
-`COLUMNS` expressions don't support the pattern matching operators. They take a regular expression: pass it as a string constant in place of the star:
+The pattern matching operators don't work inside `COLUMNS`. It takes a regular expression instead, written as a string constant where the star would go:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_017" />
 
 ### Renaming Columns with Regular Expressions in a `COLUMNS` Expression
 
-The matches of capture groups in regular expressions can be used to rename matching columns.
-The capture groups are one-indexed; `\0` is the original column name.
+The alias of a `COLUMNS` expression can use the text that each capture group of the regular expression matched, which renames the columns it picks. The groups count from 1: `\1` is the first group, and `\0` is the whole original column name.
 
-For example, to select the first three letters of column names, run:
+To keep the first three letters of each column name:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_018" />
 
-To remove a colon (`:`) character in the middle of a column name, run:
+To take a colon (`:`) out of the middle of each column name:
 
 <SqlLogicTest id="sql/expressions/star/regex_rename_colon/example_019" />
 
-To add the original column name to the expression alias, run:
+To put the original column name into the alias of an expression:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_020" />
 
 ### `COLUMNS` Lambda Function
 
-`COLUMNS` also supports passing in a lambda function. The lambda function will be evaluated for all columns present in the `FROM` clause, and only columns that match the lambda function will be returned. This allows the execution of arbitrary expressions in order to select and rename columns.
+`COLUMNS` also takes a lambda function. SereneDB calls it with the name of each column of the `FROM` clause, and keeps the columns for which it returns true. The lambda can test the name with any expression, and its result has to convert to a boolean: a lambda that returns text such as `c || '_x'` fails with `Could not convert string ... to BOOL`. To rename the columns it keeps, use `\0` in the alias, as with a regular expression.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_021" />
 
 ### `COLUMNS` List
 
-`COLUMNS` also supports passing in a list of column names.
+`COLUMNS` also takes a list of column names.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_022" />
 
 ## Unpacking a `COLUMNS` Expression
 
-By wrapping a `COLUMNS` expression in `UNPACK`, the columns expand into a parent expression, much like the [iterable unpacking behavior in Python](https://peps.python.org/pep-3132/).
+`UNPACK` around a `COLUMNS` expression passes the picked columns to the enclosing expression as separate arguments, the way [iterable unpacking in Python](https://peps.python.org/pep-3132/) does.
 
-Without `UNPACK`, operations on the `COLUMNS` expression are applied to each column separately:
+Without `UNPACK`, the enclosing expression runs once for each column, and each run gives a column of its own:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_023" />
 
-With `UNPACK`, the `COLUMNS` expression is expanded into its parent expression, `coalesce` in the example above, which results in a single column:
+With `UNPACK`, the columns become the arguments of a single call of the enclosing expression, `coalesce` here, and the result is one column:
 
 <SqlLogicTest id="reference/sql/expressions/star/example_024" />
 
-The `UNPACK` keyword may be replaced by `*`, [matching Python syntax](https://peps.python.org/pep-3132/), when it is applied directly to the `COLUMNS` expression without any intermediate operations.
+When `UNPACK` applies directly to the `COLUMNS` expression, with no operation in between, a `*` can replace it, the same short form [Python uses](https://peps.python.org/pep-3132/):
 
 <SqlLogicTest id="reference/sql/expressions/star/example_025" />
 
 <DocCallout type="attention">
-In the following example, where the `COLUMNS` expression has an intermediate operation (`+ 1`), replacing `UNPACK` by `*` results in an error:
+With an operation between them, such as the `+ 1` below, the `*` form fails. Write `UNPACK` there: `greatest(UNPACK(COLUMNS(*) + 1))` returns 4 for these values.
 
 <SqlLogicTest id="reference/sql/expressions/star/example_026" />
 </DocCallout>

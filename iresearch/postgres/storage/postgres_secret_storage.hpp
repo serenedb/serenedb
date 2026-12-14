@@ -18,20 +18,20 @@ namespace duckdb {
 class PostgresCatalog;
 
 struct SecretStorageTable {
-	static string default_name;
+	static std::string default_name;
 
-	string name;
+	std::string name;
 	bool specified_explicitly;
 
-	SecretStorageTable(string name_p, bool specified_explicitly_p);
+	SecretStorageTable(std::string name_p, bool specified_explicitly_p);
 	bool Exists(PostgresConnection &connection);
-	string Create(PostgresConnection &connection);
+	std::string Create(PostgresConnection &connection);
 	bool DisabledByUser();
 };
 
 class PostgresSecretStorage : public SecretStorage {
 public:
-	PostgresSecretStorage(const string &storage_name, string attached_database_name_p, string secrets_table_name_p);
+	PostgresSecretStorage(const std::string &storage_name, std::string attached_database_name_p, std::string secrets_table_name_p);
 	~PostgresSecretStorage() override;
 
 	bool IncludeInLookups() override {
@@ -41,26 +41,26 @@ public:
 	static int64_t GetNextTieBreakOffset();
 
 	// SecretStorage API
-	unique_ptr<SecretEntry> StoreSecret(unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
+	std::unique_ptr<SecretEntry> StoreSecret(std::unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
 	                                    optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
+	std::vector<SecretEntry> AllSecrets(optional_ptr<CatalogTransaction> transaction = nullptr) override;
 	void DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
 	                      optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	SecretMatch LookupSecret(const string &path, const string &type,
+	SecretMatch LookupSecret(const std::string &path, const std::string &type,
 	                         optional_ptr<CatalogTransaction> transaction = nullptr) override;
-	unique_ptr<SecretEntry> GetSecretByName(const string &name,
+	std::unique_ptr<SecretEntry> GetSecretByName(const std::string &name,
 	                                        optional_ptr<CatalogTransaction> transaction = nullptr) override;
 
-	static string GetSecretStorageName(PostgresCatalog &catalog);
+	static std::string GetSecretStorageName(PostgresCatalog &catalog);
 
 private:
-	string SerializeSecret(const BaseSecret &secret);
-	unique_ptr<const BaseSecret> DeserializeSecret(PostgresCatalog &postgres_catalog, const string &hex_string,
-	                                               const string &secret_name);
+	std::string SerializeSecret(const BaseSecret &secret);
+	std::unique_ptr<const BaseSecret> DeserializeSecret(PostgresCatalog &postgres_catalog, const std::string &hex_string,
+	                                               const std::string &secret_name);
 	optional_ptr<PostgresCatalog> GetPostgresCatalog(ClientContext &context);
 
-	string attached_database_name;
-	string secrets_table_name;
+	std::string attached_database_name;
+	std::string secrets_table_name;
 
 	static std::atomic<int64_t> next_tie_break_offset;
 };

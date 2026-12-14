@@ -9,13 +9,14 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/storage/object_cache.hpp"
 
 #include <functional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,32 +31,32 @@ class BufferPool;
 //! for its result; a throwing build hands the key over to the next waiter.
 class SharedObjectCache {
 public:
-	explicit SharedObjectCache(shared_ptr<BufferPool> buffer_pool);
+	explicit SharedObjectCache(std::shared_ptr<BufferPool> buffer_pool);
 	~SharedObjectCache();
 
 	//! Return the live entry interned under T's (type, key), building it if absent. `build` returns unique_ptr<T>
 	//! and runs without holding any cache lock (building can be slow).
 	template <class T, class BUILD>
-	shared_ptr<T> GetOrBuild(std::string_view key, BUILD &&build) {
+	std::shared_ptr<T> GetOrBuild(std::string_view key, BUILD &&build) {
 		static_assert(std::is_same<decltype(T::ObjectType()), std::string_view>::value,
 		              "ObjectType() must return a view of static storage");
-		auto entry = GetOrBuildInternal(T::ObjectType(), key, [&]() -> unique_ptr<ObjectCacheEntry> {
+		auto entry = GetOrBuildInternal(T::ObjectType(), key, [&]() -> std::unique_ptr<ObjectCacheEntry> {
 			auto built = std::forward<BUILD>(build)();
-			return unique_ptr<ObjectCacheEntry>(built.release());
+			return std::unique_ptr<ObjectCacheEntry>(built.release());
 		});
-		return shared_ptr_cast<ObjectCacheEntry, T>(std::move(entry));
+		return irs::utils::downCast<T>(std::move(entry));
 	}
 
 	//! Return the live entry interned under T's (type, key), or nullptr.
 	template <class T>
-	shared_ptr<T> Get(std::string_view key) {
+	std::shared_ptr<T> Get(std::string_view key) {
 		static_assert(std::is_same<decltype(T::ObjectType()), std::string_view>::value,
 		              "ObjectType() must return a view of static storage");
 		auto entry = GetInternal(T::ObjectType(), key);
 		if (!entry) {
 			return nullptr;
 		}
-		return shared_ptr_cast<ObjectCacheEntry, T>(std::move(entry));
+		return irs::utils::downCast<T>(std::move(entry));
 	}
 
 	//! Number of live entries.
@@ -72,15 +73,15 @@ private:
 	struct Registry;
 	struct Deleter;
 
-	shared_ptr<ObjectCacheEntry> ClaimSlot(const LookupKey &lookup);
-	shared_ptr<ObjectCacheEntry> GetOrBuildInternal(std::string_view type, std::string_view key,
-	                                                const std::function<unique_ptr<ObjectCacheEntry>()> &build);
-	shared_ptr<ObjectCacheEntry> GetInternal(std::string_view type, std::string_view key);
+	std::shared_ptr<ObjectCacheEntry> ClaimSlot(const LookupKey &lookup);
+	std::shared_ptr<ObjectCacheEntry> GetOrBuildInternal(std::string_view type, std::string_view key,
+	                                                const std::function<std::unique_ptr<ObjectCacheEntry>()> &build);
+	std::shared_ptr<ObjectCacheEntry> GetInternal(std::string_view type, std::string_view key);
 
 private:
 	//! Held via shared_ptr by the cache and by every entry's deleter, so an entry released after the cache's
 	//! destruction still finds a live registry and buffer pool.
-	shared_ptr<Registry> registry;
+	std::shared_ptr<Registry> registry;
 };
 
 } // namespace duckdb

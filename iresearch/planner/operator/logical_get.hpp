@@ -31,8 +31,8 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_GET;
 
 public:
-	LogicalGet(TableIndex table_index, BoundTableFunction function, unique_ptr<FunctionData> bind_data,
-	           vector<LogicalType> returned_types, vector<Identifier> returned_names,
+	LogicalGet(TableIndex table_index, BoundTableFunction function, std::unique_ptr<FunctionData> bind_data,
+	           std::vector<LogicalType> returned_types, std::vector<Identifier> returned_names,
 	           virtual_column_map_t virtual_columns = virtual_column_map_t());
 
 	//! The table index in the current bind context
@@ -40,31 +40,31 @@ public:
 	//! The function that is called, together with the argument types this call was bound with
 	BoundTableFunction function;
 	//! The bind data of the function
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 	//! Process-local input that cannot be reconstructed from SQL parameters
-	shared_ptr<TableFunctionInfo> bind_info;
+	std::shared_ptr<TableFunctionInfo> bind_info;
 	//! The types of ALL columns that can be returned by the table function
-	vector<LogicalType> returned_types;
+	std::vector<LogicalType> returned_types;
 	//! The names of ALL columns that can be returned by the table function
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	//! A mapping of column index -> type/name for all virtual columns
 	virtual_column_map_t virtual_columns;
 	//! Columns that are used outside the scan
-	vector<ProjectionIndex> projection_ids;
+	std::vector<ProjectionIndex> projection_ids;
 	//! Filters pushed down for table scan
 	TableFilterSet table_filters;
 	//! The set of input parameters for the table function
-	vector<Value> parameters;
+	std::vector<Value> parameters;
 	//! The set of named input parameters for the table function
 	named_argument_map_t named_parameters;
 	//! Whether the source invocation requested an ordinality column
 	OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
 	//! The set of named input table types for the table-in table-out function
-	vector<LogicalType> input_table_types;
+	std::vector<LogicalType> input_table_types;
 	//! The set of named input table names for the table-in table-out function
-	vector<Identifier> input_table_names;
+	std::vector<Identifier> input_table_names;
 	//! For a table-in-out function, the set of projected input columns
-	vector<column_t> projected_input;
+	std::vector<column_t> projected_input;
 	//! Currently stores File Filters (as strings) applied by hive partitioning/complex filter pushdown and sample rate
 	//! pushed down into the table scan
 	//! Stored so the can be included in explain output
@@ -72,19 +72,19 @@ public:
 	//! The scan consumed a projection whose source expression is no longer retained.
 	bool has_pushed_projection = false;
 	//! The effective AT clause the table was looked up with, retained for SQL reconstruction
-	unique_ptr<BoundAtClause> at_clause;
+	std::unique_ptr<BoundAtClause> at_clause;
 	optional_idx bound_role;
 	//! Contains a reference to dynamically generated table filters (through e.g. a join up in the tree)
-	shared_ptr<DynamicTableFilterSet> dynamic_filters;
+	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! Information for WITH ORDINALITY
 	optional_idx ordinality_idx;
 	//! Row group order options (if set)
-	unique_ptr<RowGroupOrderOptions> row_group_order_options;
+	std::unique_ptr<RowGroupOrderOptions> row_group_order_options;
 	//! Partition indices to scan, empty means scan all
-	vector<idx_t> scan_partition_indices;
+	std::vector<idx_t> scan_partition_indices;
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 	InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const override;
 
 private:
@@ -102,20 +102,20 @@ public:
 	const Identifier &GetColumnName(const ColumnIndex &column_index) const;
 
 public:
-	void SetColumnIds(vector<ColumnIndex> &&column_ids);
+	void SetColumnIds(std::vector<ColumnIndex> &&column_ids);
 	ProjectionIndex AddColumnId(column_t column_id);
 	ProjectionIndex TryGetProjectionIndex(idx_t col_idx) const;
-	const vector<ColumnIndex> &GetColumnIds() const;
-	vector<ColumnIndex> &GetMutableColumnIds();
-	vector<ColumnBinding> GetColumnBindings() override;
+	const std::vector<ColumnIndex> &GetColumnIds() const;
+	std::vector<ColumnIndex> &GetMutableColumnIds();
+	std::vector<ColumnBinding> GetColumnBindings() override;
 	idx_t EstimateCardinality(ClientContext &context) override;
 	//! Estimate cardinality from the source without using this operator's cached estimate.
 	idx_t EstimateSourceCardinality(ClientContext &context);
 	bool TryGetStorageIndex(const ColumnIndex &column_index, StorageIndex &out_index) const;
-	void SetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOptions> options);
-	void SetPartitionsToScan(vector<idx_t> partition_indices);
+	void SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options);
+	void SetPartitionsToScan(std::vector<idx_t> partition_indices);
 
-	vector<TableIndex> GetTableIndex() const override;
+	std::vector<TableIndex> GetTableIndex() const override;
 	//! Skips the serialization check in VerifyPlan
 	bool SupportSerialization() const override {
 		if (!function.verify_serialization) {
@@ -128,7 +128,7 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 	const ColumnIndex &GetColumnIndex(ColumnBinding binding) const;
 	const ColumnIndex &GetColumnIndex(ProjectionIndex proj_index) const;
@@ -148,6 +148,6 @@ private:
 
 private:
 	//! Bound column IDs
-	vector<ColumnIndex> column_ids;
+	std::vector<ColumnIndex> column_ids;
 };
 } // namespace duckdb

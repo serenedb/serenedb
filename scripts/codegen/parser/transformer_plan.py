@@ -826,7 +826,7 @@ def is_by_value(rule_name, rule_types):
     info = rule_types.get(rule_name)
     if info is None:
         return False
-    return info.by_value or "unique_ptr<" in info.cpp_type
+    return info.by_value or "std::unique_ptr<" in info.cpp_type
 
 
 def _classify_literal():
@@ -912,7 +912,7 @@ def plan_extraction(
             return ExtractionPlan(kind=ExtractionKind.OPTIONAL, cpp_type="bool", var_name="has_result")
         return ExtractionPlan(
             kind=ExtractionKind.OPTIONAL,
-            cpp_type=f"optional<{child.cpp_type}>",
+            cpp_type=f"std::optional<{child.cpp_type}>",
             var_name=child.var_name,
             by_value=child.by_value,
             child=child,
@@ -930,7 +930,7 @@ def plan_extraction(
             return None
         return ExtractionPlan(
             kind=(ExtractionKind.LIST if isinstance(node, ListMacroNode) else ExtractionKind.REPEAT),
-            cpp_type=f"vector<{child.cpp_type}>",
+            cpp_type=f"std::vector<{child.cpp_type}>",
             var_name=child.var_name,
             by_value=child.by_value,
             child=child,

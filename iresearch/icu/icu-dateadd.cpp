@@ -11,7 +11,7 @@
 
 namespace duckdb {
 
-static duckdb::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInput &input) {
 	auto result = ICUDateFunc::Bind(input);
 
 	auto &info = result->Cast<ICUDateFunc::BindData>();

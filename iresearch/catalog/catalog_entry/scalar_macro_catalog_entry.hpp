@@ -23,6 +23,6 @@ public:
 public:
 	ScalarMacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info);
 
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
 };
 } // namespace duckdb

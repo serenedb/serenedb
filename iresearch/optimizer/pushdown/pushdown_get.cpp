@@ -19,8 +19,8 @@ namespace duckdb {
  * reader() will get a complex filter with "other" which doesn't exist.
  * Rename the columns back to their original names
  */
-static void NormalizeColumnRefAliases(unique_ptr<Expression> &expr, const LogicalGet &get) {
-	const vector<ColumnIndex> &column_ids = get.GetColumnIds();
+static void NormalizeColumnRefAliases(std::unique_ptr<Expression> &expr, const LogicalGet &get) {
+	const std::vector<ColumnIndex> &column_ids = get.GetColumnIds();
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(expr, [&](auto &ref, auto &) {
 		const ColumnBinding &binding = ref.Binding();
 		if (binding.table_index != get.table_index || binding.column_index >= column_ids.size()) {
@@ -42,7 +42,7 @@ static void NormalizeColumnRefAliases(unique_ptr<Expression> &expr, const Logica
 	});
 }
 
-void FilterPushdown::PushdownBarrierFilters(LogicalGet &get, vector<unique_ptr<Filter>> &barrier_filters) {
+void FilterPushdown::PushdownBarrierFilters(LogicalGet &get, std::vector<std::unique_ptr<Filter>> &barrier_filters) {
 	if (barrier_filters.empty() || !filters.empty()) {
 		// nothing to push, or one of the other filters remains on top of the scan - in that case the barrier filters
 		// have to stay on top as well, so that they are evaluated after it
@@ -60,7 +60,7 @@ void FilterPushdown::PushdownBarrierFilters(LogicalGet &get, vector<unique_ptr<F
 		}
 		// restrict this to single-column expressions - a multi-column expression is only pushed down partially, and
 		// is then also used for zone map pruning
-		vector<ColumnBinding> bindings;
+		std::vector<ColumnBinding> bindings;
 		ExtractFilterBindings(expr, bindings);
 		if (bindings.empty()) {
 			continue;
@@ -78,12 +78,12 @@ void FilterPushdown::PushdownBarrierFilters(LogicalGet &get, vector<unique_ptr<F
 		if (combiner.TryPushdownGenericExpression(get, expr) != FilterPushdownResult::PUSHED_DOWN_FULLY) {
 			continue;
 		}
-		barrier_filters.erase_at(i);
+		barrier_filters.erase(barrier_filters.begin() + i);
 		i--;
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_GET);
 	auto &get = op->Cast<LogicalGet>();
 
@@ -93,13 +93,13 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 
 	// hold back the barrier filters: they may only be pushed into the scan if every other filter ends up in the scan
 	// as well, since a filter that remains on top of the scan would otherwise run after them
-	vector<unique_ptr<Filter>> barrier_filters;
+	std::vector<std::unique_ptr<Filter>> barrier_filters;
 	for (idx_t i = 0; i < filters.size(); i++) {
 		if (!filters[i]->has_barrier) {
 			continue;
 		}
 		barrier_filters.push_back(std::move(filters[i]));
-		filters.erase_at(i);
+		filters.erase(filters.begin() + i);
 		i--;
 	}
 	auto restore_barrier_filters = [&]() {
@@ -126,7 +126,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 	const bool assigns_ordinality = get.ordinality_idx.IsValid();
 	if (get.function.pushdown_complex_filter && !assigns_ordinality) {
 		// for the remaining filters, check if we can push any of them into the scan as well
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		expressions.reserve(filters.size());
 		for (auto &filter : filters) {
 			expressions.push_back(std::move(filter->filter));
@@ -144,7 +144,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 		}
 		// re-generate the filters
 		for (auto &expr : expressions) {
-			auto f = make_uniq<Filter>();
+			auto f = std::make_unique<Filter>();
 			f->filter = std::move(expr);
 			f->ExtractBindings();
 			filters.push_back(std::move(f));
@@ -168,12 +168,12 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 		return FinishPushdown(std::move(op));
 	}
 	if (PushFilters() == FilterResult::UNSATISFIABLE) {
-		return make_uniq<LogicalEmptyResult>(std::move(op));
+		return std::make_unique<LogicalEmptyResult>(std::move(op));
 	}
 
 	auto &column_ids = get.GetColumnIds();
 	//! We generate the table filters that will be executed during the table scan
-	vector<FilterPushdownResult> pushdown_results;
+	std::vector<FilterPushdownResult> pushdown_results;
 	get.table_filters = combiner.GenerateTableScanFilters(column_ids, pushdown_results);
 
 	GenerateFilters();
@@ -210,8 +210,8 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 		if (!expr.CanThrow() || filters.size() == 1) {
 			pushdown_result = combiner.TryPushdownGenericExpression(get, expr);
 			if (pushdown_result == FilterPushdownResult::PUSHED_DOWN_FULLY) {
-				filters.erase_at(i);
-				pushdown_results.erase_at(i);
+				filters.erase(filters.begin() + i);
+				pushdown_results.erase(pushdown_results.begin() + i);
 				i--;
 				continue;
 			}

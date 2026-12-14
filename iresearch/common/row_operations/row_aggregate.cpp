@@ -78,8 +78,8 @@ void RowOperations::UpdateFilteredStates(RowOperationsState &state, AggregateFil
 	UpdateStates(state, aggr, filtered_addresses, filter_data.filtered_payload, arg_idx);
 }
 
-void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<AggregateObject> &aggregates,
-                                          AggregateFilterDataSet *filter_set, const unsafe_vector<idx_t> *filter,
+void RowOperations::UpdateStatesClustered(RowOperationsState &state, std::vector<AggregateObject> &aggregates,
+                                          AggregateFilterDataSet *filter_set, const std::vector<idx_t> *filter,
                                           Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
                                           bool skip_addresses) {
 	idx_t filter_idx = 0;
@@ -158,7 +158,7 @@ void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &l
                                    DataChunk &result, idx_t aggr_idx) {
 	// Copy the addresses
 	if (!state.addresses) {
-		state.addresses = make_uniq<Vector>(LogicalType::POINTER);
+		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
 	}
 	auto &addresses_copy = *state.addresses;
 	VectorOperations::Copy(addresses, addresses_copy, result.size(), 0, 0);

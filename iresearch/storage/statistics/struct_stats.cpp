@@ -13,7 +13,7 @@ namespace duckdb {
 
 void StructStats::Construct(BaseStatistics &stats) {
 	auto &child_types = StructType::GetChildTypes(stats.GetType());
-	stats.child_stats = unsafe_unique_array<BaseStatistics>(new BaseStatistics[child_types.size()]);
+	stats.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[child_types.size()]);
 	for (idx_t i = 0; i < child_types.size(); i++) {
 		BaseStatistics::Construct(stats.child_stats[i], child_types[i].second);
 	}
@@ -21,7 +21,7 @@ void StructStats::Construct(BaseStatistics &stats) {
 
 BaseStatistics StructStats::CreateUnknown(LogicalType type) {
 	auto &child_types = StructType::GetChildTypes(type);
-	vector<BaseStatistics> child_stats;
+	std::vector<BaseStatistics> child_stats;
 	child_stats.reserve(child_types.size());
 	for (auto &child_type : child_types) {
 		child_stats.push_back(BaseStatistics::CreateUnknown(child_type.second));
@@ -33,7 +33,7 @@ BaseStatistics StructStats::CreateUnknown(LogicalType type) {
 
 BaseStatistics StructStats::CreateEmpty(LogicalType type) {
 	auto &child_types = StructType::GetChildTypes(type);
-	vector<BaseStatistics> child_stats;
+	std::vector<BaseStatistics> child_stats;
 	child_stats.reserve(child_types.size());
 	for (auto &child_type : child_types) {
 		child_stats.push_back(BaseStatistics::CreateEmpty(child_type.second));
@@ -72,7 +72,7 @@ void StructStats::SetChildStats(BaseStatistics &stats, idx_t i, const BaseStatis
 	stats.child_stats[i].Copy(new_stats);
 }
 
-void StructStats::SetChildStats(BaseStatistics &stats, idx_t i, unique_ptr<BaseStatistics> new_stats) {
+void StructStats::SetChildStats(BaseStatistics &stats, idx_t i, std::unique_ptr<BaseStatistics> new_stats) {
 	D_ASSERT(stats.GetStatsType() == StatisticsType::STRUCT_STATS);
 	if (!new_stats) {
 		StructStats::SetChildStats(stats, i,
@@ -141,7 +141,7 @@ void StructStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 	}
 }
 
-unique_ptr<BaseStatistics> StructStats::PushdownExtract(const BaseStatistics &stats, const StorageIndex &index) {
+std::unique_ptr<BaseStatistics> StructStats::PushdownExtract(const BaseStatistics &stats, const StorageIndex &index) {
 	D_ASSERT(index.GetPrimaryIndex() < StructType::GetChildCount(stats.type));
 	auto child_index = index.GetPrimaryIndex();
 	auto &child_types = StructType::GetChildTypes(stats.type);

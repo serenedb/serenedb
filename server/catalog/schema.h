@@ -60,9 +60,9 @@ class Schema final : public duckdb::SchemaCatalogEntry {
   Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
          duckdb::optional_ptr<duckdb::SchemaCatalogEntry> parent = nullptr,
          std::shared_ptr<SchemaSets> sets = {},
-         duckdb::shared_ptr<duckdb::SchemaInfo> schema_info = nullptr);
+         std::shared_ptr<duckdb::SchemaInfo> schema_info = nullptr);
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
+  std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::CatalogTransaction transaction, duckdb::AlterInfo& info) final;
 
   void Scan(duckdb::ClientContext& context, duckdb::CatalogType type,
@@ -131,7 +131,7 @@ class Schema final : public duckdb::SchemaCatalogEntry {
 
   duckdb::optional_ptr<duckdb::CatalogEntry> Add(
     duckdb::CatalogTransaction transaction,
-    duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+    std::unique_ptr<duckdb::CatalogEntry> entry,
     duckdb::OnCreateConflict on_conflict);
 
   void Drop(duckdb::CatalogTransaction transaction,
@@ -179,7 +179,7 @@ class Schema final : public duckdb::SchemaCatalogEntry {
   void CheckRoutineName(
     duckdb::CatalogTransaction transaction, duckdb::CatalogType type,
     const duckdb::Identifier& name,
-    const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>& overloads);
+    const std::vector<std::unique_ptr<duckdb::MacroFunction>>& overloads);
 
   void CheckRoutineName(duckdb::CatalogTransaction transaction,
                         const duckdb::CatalogEntry& entry,

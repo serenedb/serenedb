@@ -93,7 +93,7 @@
       {
         "id": 200,
         "name": "case_checks",
-        "type": "vector<CaseCheck>",
+        "type": "std::vector<CaseCheck>",
         "accessor_mut": "CaseChecksMutable()",
         "accessor": "CaseChecks()"
       },
@@ -155,7 +155,7 @@
       {
         "id": 201,
         "name": "collation",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },
@@ -167,7 +167,7 @@
       {
         "id": 200,
         "name": "column_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "name": "macro_parameter",
@@ -236,7 +236,7 @@
       {
         "id": 200,
         "name": "children",
-        "type": "vector<ParsedExpression*>",
+        "type": "std::vector<ParsedExpression*>",
         "accessor_mut": "GetChildrenMutable()",
         "accessor": "GetChildren()"
       }
@@ -332,7 +332,7 @@
       {
         "id": 209,
         "name": "arguments",
-        "type": "vector<FunctionArgument>",
+        "type": "std::vector<FunctionArgument>",
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
       }
@@ -377,7 +377,7 @@
       {
         "id": 200,
         "name": "children",
-        "type": "vector<ParsedExpression*>",
+        "type": "std::vector<ParsedExpression*>",
         "accessor_mut": "GetChildrenMutable()",
         "accessor": "GetChildren()"
       }
@@ -511,14 +511,14 @@
       {
         "id": 204,
         "name": "partitions",
-        "type": "vector<ParsedExpression*>",
+        "type": "std::vector<ParsedExpression*>",
         "accessor_mut": "PartitionsMutable()",
         "accessor": "Partitions()"
       },
       {
         "id": 205,
         "name": "orders",
-        "type": "vector<OrderByNode>",
+        "type": "std::vector<OrderByNode>",
         "accessor_mut": "OrderByMutable()",
         "accessor": "OrderBy()"
       },
@@ -575,7 +575,7 @@
       {
         "id": 216,
         "name": "arg_orders",
-        "type": "vector<OrderByNode>",
+        "type": "std::vector<OrderByNode>",
         "accessor_mut": "ArgOrdersMutable()",
         "accessor": "ArgOrders()"
       },
@@ -587,7 +587,7 @@
       {
         "id": 218,
         "name": "arguments",
-        "type": "vector<FunctionArgument>",
+        "type": "std::vector<FunctionArgument>",
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
       }
@@ -626,7 +626,7 @@
       {
         "id": 203,
         "name": "children",
-        "type": "vector<unique_ptr<ParsedExpression>>",
+        "type": "std::vector<std::unique_ptr<ParsedExpression>>",
         "accessor_mut": "GetChildren()"
       },
       {

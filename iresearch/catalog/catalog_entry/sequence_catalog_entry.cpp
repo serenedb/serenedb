@@ -13,6 +13,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include "iresearch/utils/down_cast.hpp"
+#include <mutex>
 
 namespace duckdb {
 
@@ -49,7 +51,7 @@ SequenceState::SequenceState(const SequenceData &data_p)
 
 SequenceCatalogEntry::SequenceCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateSequenceInfo &info)
     : StandardEntry(CatalogType::SEQUENCE_ENTRY, schema, catalog, info.GetSequenceName(), info.oid),
-      state(make_shared_ptr<SequenceState>(SequenceData(info))) {
+      state(std::make_shared<SequenceState>(SequenceData(info))) {
 	this->temporary = info.temporary;
 	this->dependencies = info.dependencies;
 	this->comment = info.comment;
@@ -60,22 +62,22 @@ SequenceCatalogEntry::SequenceCatalogEntry(Catalog &catalog, SchemaCatalogEntry 
 
 SequenceCatalogEntry::~SequenceCatalogEntry() {
 	if (replaced) {
-		lock_guard<mutex> seqlock(replaced->lock);
+		absl::MutexLock seqlock(replaced->lock);
 		replaced->generation = replaced_generation;
 	}
 }
 
-unique_ptr<CatalogEntry> SequenceCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> SequenceCatalogEntry::Copy(ClientContext &context) const {
 	auto info_copy = GetInfo();
 	auto &cast_info = info_copy->Cast<CreateSequenceInfo>();
 
-	auto result = make_uniq<SequenceCatalogEntry>(catalog, ParentSchema(context), cast_info);
+	auto result = std::make_unique<SequenceCatalogEntry>(catalog, ParentSchema(context), cast_info);
 	result->state = state;
 	result->generation = generation;
 	return std::move(result);
 }
 
-unique_ptr<CatalogEntry> SequenceCatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> SequenceCatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type == AlterType::CHANGE_OWNERSHIP) {
 		return Copy(context);
 	}
@@ -84,14 +86,14 @@ unique_ptr<CatalogEntry> SequenceCatalogEntry::AlterEntry(ClientContext &context
 	if (!restart && !info.GetNewName() && !info.GetNewSchema()) {
 		return CatalogEntry::AlterEntry(context, info);
 	}
-	auto result = unique_ptr_cast<CatalogEntry, SequenceCatalogEntry>(
+	auto result = irs::utils::downCast<SequenceCatalogEntry>(
 	    restart ? Copy(context) : CatalogEntry::AlterEntry(context, info));
 	{
-		lock_guard<mutex> writer(state->log_lock);
-		lock_guard<mutex> seqlock(state->lock);
+		absl::MutexLock writer(state->log_lock);
+		absl::MutexLock seqlock(state->lock);
 		ThrowIfSuperseded();
 		if (restart) {
-			result->state = make_shared_ptr<SequenceState>(Restarted(info.Cast<RestartSequenceInfo>()));
+			result->state = std::make_shared<SequenceState>(Restarted(info.Cast<RestartSequenceInfo>()));
 			result->generation = 0;
 		} else {
 			result->generation = state->generation + 1;
@@ -102,7 +104,7 @@ unique_ptr<CatalogEntry> SequenceCatalogEntry::AlterEntry(ClientContext &context
 	}
 	if (restart) {
 		auto &session = SequenceSession::Get(context);
-		lock_guard<mutex> guard(session.lock);
+		absl::MutexLock guard(session.lock);
 		auto cached = session.values.find(oid);
 		if (cached != session.values.end()) {
 			cached->second.remaining = 0;
@@ -114,7 +116,7 @@ unique_ptr<CatalogEntry> SequenceCatalogEntry::AlterEntry(ClientContext &context
 void SequenceCatalogEntry::SetAsRoot(optional_ptr<CatalogTransaction> transaction,
                                      optional_ptr<CatalogEntry> previous) {
 	replaced.reset();
-	lock_guard<mutex> seqlock(state->lock);
+	absl::MutexLock seqlock(state->lock);
 	state->generation = generation;
 }
 
@@ -123,7 +125,7 @@ void SequenceCatalogEntry::Rollback(CatalogEntry &prev_entry) {
 		return;
 	}
 	auto &previous = prev_entry.Cast<SequenceCatalogEntry>();
-	lock_guard<mutex> seqlock(previous.state->lock);
+	absl::MutexLock seqlock(previous.state->lock);
 	previous.state->generation = previous.generation;
 }
 
@@ -154,7 +156,7 @@ void SequenceCatalogEntry::ThrowIfSuperseded() const {
 }
 
 SequenceData SequenceCatalogEntry::GetData() const {
-	lock_guard<mutex> seqlock(state->lock);
+	absl::MutexLock seqlock(state->lock);
 	return state->data;
 }
 
@@ -218,7 +220,7 @@ idx_t SequenceCatalogEntry::Block() const {
 	return MaxValue<idx_t>(block, state->data.cache);
 }
 
-void SequenceCatalogEntry::RaiseReserved(uint64_t usage_count, int64_t counter, optional<int64_t> last_value) {
+void SequenceCatalogEntry::RaiseReserved(uint64_t usage_count, int64_t counter, std::optional<int64_t> last_value) {
 	if (usage_count > state->reserved_usage_count) {
 		state->reserved_usage_count = usage_count;
 		state->reserved_counter = counter;
@@ -228,15 +230,15 @@ void SequenceCatalogEntry::RaiseReserved(uint64_t usage_count, int64_t counter, 
 
 void SequenceCatalogEntry::AppendReservation(const SequenceData &target) {
 	catalog.LogSequenceValue(SequenceValue {this, target.usage_count, target.counter, target.last_value});
-	lock_guard<mutex> seqlock(state->lock);
+	absl::MutexLock seqlock(state->lock);
 	RaiseReserved(target.usage_count, target.counter, target.last_value);
 }
 
 void SequenceCatalogEntry::Cover(uint64_t usage_count) {
-	unique_lock<mutex> seqlock(state->lock);
+	std::unique_lock<absl::Mutex> seqlock(state->lock);
 	while (usage_count > state->reserved_usage_count) {
 		seqlock.unlock();
-		lock_guard<mutex> writer(state->log_lock);
+		absl::MutexLock writer(state->log_lock);
 		seqlock.lock();
 		if (usage_count > state->reserved_usage_count) {
 			const auto target = LogAhead(state->data, Block());
@@ -249,15 +251,15 @@ void SequenceCatalogEntry::Cover(uint64_t usage_count) {
 
 void SequenceCatalogEntry::Fetch(SequenceSessionValue &cached, idx_t needed) {
 	if (!LogsValues()) {
-		lock_guard<mutex> seqlock(state->lock);
+		absl::MutexLock seqlock(state->lock);
 		FetchLocked(cached, needed);
 		return;
 	}
-	unique_lock<mutex> writer(state->log_lock, std::defer_lock);
-	optional<SequenceData> target;
+	std::unique_lock<absl::Mutex> writer(state->log_lock, std::defer_lock);
+	std::optional<SequenceData> target;
 	uint64_t used;
 	{
-		lock_guard<mutex> seqlock(state->lock);
+		absl::MutexLock seqlock(state->lock);
 		FetchLocked(cached, needed);
 		used = state->data.usage_count;
 		const auto block = Block();
@@ -313,13 +315,13 @@ void SequenceCatalogEntry::FetchLocked(SequenceSessionValue &cached, idx_t neede
 
 int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
 	if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-		lock_guard<mutex> seqlock(state->lock);
+		absl::MutexLock seqlock(state->lock);
 		if (!state->data.last_value) {
 			throw SequenceException::NotYetDefined();
 		}
 		return state->data.last_value.value();
 	}
-	lock_guard<mutex> guard(session.lock);
+	absl::MutexLock guard(session.lock);
 	auto entry = session.values.find(oid);
 	if (entry == session.values.end() || !entry->second.last) {
 		throw SequenceException::NotYetDefined();
@@ -328,7 +330,7 @@ int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
 }
 
 int64_t SequenceCatalogEntry::NextValue(SequenceSession &session) {
-	lock_guard<mutex> guard(session.lock);
+	absl::MutexLock guard(session.lock);
 	auto &session_value = session.values[oid];
 	SequenceSessionValue uncommitted;
 	auto &cached = Committed() ? session_value : uncommitted;
@@ -345,7 +347,7 @@ int64_t SequenceCatalogEntry::NextValue(SequenceSession &session) {
 }
 
 void SequenceCatalogEntry::NextValues(SequenceSession &session, idx_t count, SequenceRuns &runs) {
-	lock_guard<mutex> guard(session.lock);
+	absl::MutexLock guard(session.lock);
 	auto &session_value = session.values[oid];
 	SequenceSessionValue uncommitted;
 	auto &cached = Committed() ? session_value : uncommitted;
@@ -375,7 +377,7 @@ void SequenceCatalogEntry::NextValues(SequenceSession &session, idx_t count, Seq
 
 int64_t SequenceCatalogEntry::SetValue(SequenceSession &session, int64_t value, bool is_called) {
 	auto result = SetValue(value, is_called);
-	lock_guard<mutex> guard(session.lock);
+	absl::MutexLock guard(session.lock);
 	auto &cached = session.values[oid];
 	cached.remaining = 0;
 	if (is_called) {
@@ -386,11 +388,11 @@ int64_t SequenceCatalogEntry::SetValue(SequenceSession &session, int64_t value, 
 
 int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 	const bool logs_values = LogsValues();
-	unique_lock<mutex> writer(state->log_lock, std::defer_lock);
+	std::unique_lock<absl::Mutex> writer(state->log_lock, std::defer_lock);
 	if (logs_values) {
 		writer.lock();
 	}
-	unique_lock<mutex> seqlock(state->lock);
+	std::unique_lock<absl::Mutex> seqlock(state->lock);
 	ThrowIfSuperseded();
 	auto &data = state->data;
 	if (value < data.min_value || value > data.max_value) {
@@ -415,7 +417,7 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 	return value;
 }
 
-void SequenceCatalogEntry::ReplayValue(uint64_t v_usage_count, int64_t v_counter, optional<int64_t> last_value) {
+void SequenceCatalogEntry::ReplayValue(uint64_t v_usage_count, int64_t v_counter, std::optional<int64_t> last_value) {
 	auto &data = state->data;
 	if (v_usage_count > data.usage_count) {
 		data.usage_count = v_usage_count;
@@ -425,10 +427,10 @@ void SequenceCatalogEntry::ReplayValue(uint64_t v_usage_count, int64_t v_counter
 	}
 }
 
-unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
+std::unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 	auto seq_data = GetData();
 
-	auto result = make_uniq<CreateSequenceInfo>();
+	auto result = std::make_unique<CreateSequenceInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->usage_count = seq_data.usage_count;
 	result->increment = seq_data.increment;
@@ -447,7 +449,7 @@ unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-string SequenceCatalogEntry::ToSQL() const {
+std::string SequenceCatalogEntry::ToSQL() const {
 	auto seq_data = GetData();
 
 	const bool has_cache = seq_data.cache != 1;

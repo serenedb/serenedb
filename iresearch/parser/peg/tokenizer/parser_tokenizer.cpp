@@ -10,7 +10,7 @@ static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end
 	return type == TokenType::IDENTIFIER && end == start + 2 && sql.substr(start, 2) == "\"\"";
 }
 
-ParserTokenizerBehavior::ParserTokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens)
+ParserTokenizerBehavior::ParserTokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens)
     : TokenizerBehavior(sql, tokens) {
 }
 

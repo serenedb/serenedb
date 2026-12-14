@@ -6,8 +6,8 @@
 
 namespace duckdb {
 
-unique_ptr<ConnectInfo> ConnectInfo::Copy() const {
-	auto result = make_uniq<ConnectInfo>();
+std::unique_ptr<ConnectInfo> ConnectInfo::Copy() const {
+	auto result = std::make_unique<ConnectInfo>();
 	result->name = name;
 	result->target_is_local = target_is_local;
 	result->name_is_string_literal = name_is_string_literal;
@@ -21,7 +21,7 @@ unique_ptr<ConnectInfo> ConnectInfo::Copy() const {
 	return result;
 }
 
-string ConnectInfo::ToString() const {
+std::string ConnectInfo::ToString() const {
 	if (external_resource) {
 		// Only the borrow form can carry connect options; provisioning gives its one list to the recipe.
 		return absl::StrCat("CONNECT TO ", external_resource->ToString(), RenderOptionList(parsed_options, options),

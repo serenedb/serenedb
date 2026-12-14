@@ -25,14 +25,14 @@ void AccountSelectedCandidates(const RewritePlan &plan, RewriteExecutionResult &
 	}
 }
 
-void PinRewriteSequenceNumbers(vector<IcebergManifestEntry> &entries, int64_t starting_sequence_number) {
+void PinRewriteSequenceNumbers(std::vector<IcebergManifestEntry> &entries, int64_t starting_sequence_number) {
 	for (auto &entry : entries) {
 		//! Preserve equality-delete applicability after compaction.
 		entry.SetSequenceNumber(starting_sequence_number);
 	}
 }
 
-void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_info, const string &phase) {
+void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_info, const std::string &phase) {
 	auto snapshot = table_info.table_metadata.GetLatestSnapshot();
 	if (plan.starting_snapshot_id < 0) {
 		if (snapshot) {
@@ -48,7 +48,7 @@ void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_
 	}
 }
 
-void CleanupRewriteFiles(ClientContext &context, const IcebergTable &table_info, const vector<string> &produced_paths) {
+void CleanupRewriteFiles(ClientContext &context, const IcebergTable &table_info, const std::vector<std::string> &produced_paths) {
 	auto &fs = FileSystem::GetFileSystem(context);
 	for (auto &path : produced_paths) {
 		try {

@@ -10,10 +10,11 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
-using ColumnDefinitions = unordered_map<TableIndex, reference<LogicalOperator>>;
+using ColumnDefinitions = irs::containers::FlatHashMap<TableIndex, std::reference_wrapper<LogicalOperator>>;
 
 static void CollectColumnDefinitions(LogicalOperator &op, ColumnDefinitions &definitions) {
 	switch (op.type) {
@@ -67,7 +68,7 @@ static bool IsLeakproofInView(const Expression &expr, const ColumnDefinitions &d
 	return leakproof;
 }
 
-static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const LogicalSecureView &view) {
+static bool RetainSecureViewFilter(std::unique_ptr<Expression> &expression, const LogicalSecureView &view) {
 	if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &column = expression->Cast<BoundColumnRefExpression>();
 		if (column.Depth() != 0 || view.output_bindings.size() != view.output_expressions.size()) {
@@ -83,19 +84,19 @@ static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const Log
 	}
 	bool valid = true;
 	ExpressionIterator::EnumerateChildren(
-	    *expression, [&](unique_ptr<Expression> &child) { valid = RetainSecureViewFilter(child, view) && valid; });
+	    *expression, [&](std::unique_ptr<Expression> &child) { valid = RetainSecureViewFilter(child, view) && valid; });
 	return valid;
 }
 
 static void RejectIndexConditions(LogicalOperator &op) {
 	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [](unique_ptr<Expression> *expr) { ExpressionBarrier::RejectIndexCondition(**expr); });
+	    op, [](std::unique_ptr<Expression> *expr) { ExpressionBarrier::RejectIndexCondition(**expr); });
 	for (auto &child : op.children) {
 		RejectIndexConditions(*child);
 	}
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_SECURE_VIEW);
 	// filters can be pushed into a secure view, but only if evaluating them on rows that the view does not emit
 	// cannot be observed from the outside. Expressions that can throw an error or have side effects are wrapped in
@@ -137,7 +138,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 		expr->SetRewriteGuard(RewriteGuard::DERIVED);
 		if (child_pushdown.AddFilter(std::move(expr)) == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 	}
 	filters.clear();

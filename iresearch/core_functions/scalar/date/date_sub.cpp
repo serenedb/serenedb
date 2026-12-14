@@ -20,11 +20,11 @@ struct DateSub {
 
 	template <class TA, class TB, class TR, class OP>
 	static inline void BinaryExecute(const Vector &left, const Vector &right, Vector &result) {
-		BinaryExecutor::Execute<TA, TB, TR>(left, right, result, [&](TA startdate, TB enddate) -> optional<TR> {
+		BinaryExecutor::Execute<TA, TB, TR>(left, right, result, [&](TA startdate, TB enddate) -> std::optional<TR> {
 			if (Value::IsFinite(startdate) && Value::IsFinite(enddate)) {
 				return OP::template Operation<TA, TB, TR>(startdate, enddate);
 			} else {
-				return nullopt;
+				return std::nullopt;
 			}
 		});
 	}
@@ -349,11 +349,11 @@ int64_t SubtractDateParts(DatePartSpecifier type, TA startdate, TB enddate) {
 
 struct DateSubTernaryOperator {
 	template <typename TS, typename TA, typename TB, typename TR>
-	static inline optional<TR> Operation(TS part, TA startdate, TB enddate) {
+	static inline std::optional<TR> Operation(TS part, TA startdate, TB enddate) {
 		if (Value::IsFinite(startdate) && Value::IsFinite(enddate)) {
 			return SubtractDateParts<TA, TB, TR>(GetDatePartSpecifier(part.AsView()), startdate, enddate);
 		} else {
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 };

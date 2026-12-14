@@ -373,7 +373,7 @@ void JSONGeometry::ToGeoJSON(const string_t &geometry, JSONStringWriter &writer)
 	ToGeoJSONRecursive(reader, writer);
 }
 
-bool JSONGeometry::FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, string &error) {
+bool JSONGeometry::FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, std::string &error) {
 	WKBWriter writer;
 	try {
 		FromGeoJSONRecursive(*val, writer, GeometryHasZ(val));
@@ -422,7 +422,7 @@ static void GeomFromGeoJSONFunction(DataChunk &args, ExpressionState &state, Vec
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &input) {
 		auto &root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);
 		string_t geom;
-		string error;
+		std::string error;
 		if (!JSONGeometry::FromGeoJSON(&root, geom, result, error)) {
 			throw InvalidInputException(error);
 		}
@@ -441,7 +441,7 @@ ScalarFunctionSet JSONFunctions::GetAsGeoJSONFunction() {
 
 ScalarFunctionSet JSONFunctions::GetGeomFromGeoJSONFunction() {
 	ScalarFunctionSet set("st_geomfromgeojson");
-	for (const auto &input_type : vector<LogicalType> {LogicalType::VARCHAR, LogicalType::JSON()}) {
+	for (const auto &input_type : std::vector<LogicalType> {LogicalType::VARCHAR, LogicalType::JSON()}) {
 		ScalarFunction fun({}, LogicalType::GEOMETRY(), GeomFromGeoJSONFunction, nullptr, nullptr,
 		                   JSONFunctionLocalState::Init);
 		fun.GetSignature().AddParameter("geojson", input_type);

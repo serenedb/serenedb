@@ -15,12 +15,12 @@
 
 namespace duckdb {
 
-S3SSECustomerKey::S3SSECustomerKey(string key_p, string key_md5_p)
+S3SSECustomerKey::S3SSECustomerKey(std::string key_p, std::string key_md5_p)
     : key(std::move(key_p)), key_md5(std::move(key_md5_p)) {
 }
 
-S3SSECustomerKey S3SSECustomerKey::Create(const string &key) {
-	string decoded_key;
+S3SSECustomerKey S3SSECustomerKey::Create(const std::string &key) {
+	std::string decoded_key;
 	try {
 		decoded_key = Blob::FromBase64(key);
 	} catch (std::exception &) {
@@ -96,18 +96,18 @@ S3AuthParams S3AuthResolver::Resolve(optional_ptr<FileOpener> opener, FileOpener
 	return Resolve(secret_reader, info.file_path);
 }
 
-S3AuthParams S3AuthResolver::Resolve(S3KeyValueReader &secret_reader, const string &file_path) {
+S3AuthParams S3AuthResolver::Resolve(S3KeyValueReader &secret_reader, const std::string &file_path) {
 	return Resolve(ReadConfig(secret_reader, file_path), file_path);
 }
 
-static void SetEndpoint(S3AuthConfig &config, string endpoint) {
+static void SetEndpoint(S3AuthConfig &config, std::string endpoint) {
 	config.endpoint = std::move(endpoint);
 	auto trimmed_endpoint = config.endpoint;
 	absl::StripAsciiWhitespace(&trimmed_endpoint);
 	config.endpoint_mode = trimmed_endpoint.empty() ? S3EndpointMode::AUTOMATIC : S3EndpointMode::EXPLICIT;
 }
 
-S3AuthConfig S3AuthResolver::ReadConfig(S3KeyValueReader &secret_reader, const string &file_path) {
+S3AuthConfig S3AuthResolver::ReadConfig(S3KeyValueReader &secret_reader, const std::string &file_path) {
 	S3AuthConfig config;
 	config.route = S3UrlScheme::MatchRoutedUrl(file_path);
 	auto &credentials = config.credentials;
@@ -129,7 +129,7 @@ S3AuthConfig S3AuthResolver::ReadConfig(S3KeyValueReader &secret_reader, const s
 	}
 	secret_reader.TryGetSecretKeyOrSetting("use_ssl", "s3_use_ssl", config.use_ssl);
 	secret_reader.TryGetSecretKeyOrSetting("kms_key_id", "s3_kms_key_id", request_options.kms_key_id);
-	string sse_c_key;
+	std::string sse_c_key;
 	if (secret_reader.TryGetSecretKey("sse_c_key", sse_c_key)) {
 		request_options.sse_customer_key = S3SSECustomerKey::Create(sse_c_key);
 	}
@@ -137,7 +137,7 @@ S3AuthConfig S3AuthResolver::ReadConfig(S3KeyValueReader &secret_reader, const s
 	                                        "s3_url_compatibility_mode", config.compatibility_mode);
 	secret_reader.TryGetSecretKeyOrSetting("requester_pays", "s3_requester_pays", request_options.requester_pays);
 
-	string endpoint;
+	std::string endpoint;
 	auto endpoint_result = secret_reader.TryGetSecretKeyOrSetting("endpoint", "s3_endpoint", endpoint);
 	auto url_style_result = secret_reader.TryGetSecretKeyOrSetting("url_style", "s3_url_style", config.url_style);
 	if (config.route.type == S3ProviderType::GCS) {
@@ -163,13 +163,13 @@ static bool EndpointIsAWS(const NormalizedS3Endpoint &endpoint) {
 	       absl::EndsWith(endpoint.GetHost(), ".amazonaws.com");
 }
 
-static bool EndpointIsUnresolved(const string &endpoint) {
+static bool EndpointIsUnresolved(const std::string &endpoint) {
 	auto trimmed_endpoint = endpoint;
 	absl::StripAsciiWhitespace(&trimmed_endpoint);
 	return trimmed_endpoint.empty();
 }
 
-S3URLStyle S3AuthURLParams::ParseStyle(const string &url_style) {
+S3URLStyle S3AuthURLParams::ParseStyle(const std::string &url_style) {
 	if (url_style.empty() || url_style == "vhost" || url_style == "virtual") {
 		return S3URLStyle::VIRTUAL_HOSTED;
 	}
@@ -180,7 +180,7 @@ S3URLStyle S3AuthURLParams::ParseStyle(const string &url_style) {
 	                            url_style);
 }
 
-S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const string &file_path) {
+S3AuthParams S3AuthResolver::Resolve(S3AuthConfig config, const std::string &file_path) {
 	S3Url::ApplyAuthQueryParameters(file_path, config);
 	auto &credentials = config.credentials;
 	auto &request_options = config.request_options;
@@ -283,7 +283,7 @@ S3AuthParams S3AuthParams::WithCurrentCredentials() const {
 	return result;
 }
 
-S3AuthParams S3AuthParams::WithRegion(string region) const {
+S3AuthParams S3AuthParams::WithRegion(std::string region) const {
 	auto result = *this;
 	result.credentials.region = std::move(region);
 	if (result.provider.GetType() == S3ProviderType::S3 && result.url.endpoint_mode == S3EndpointMode::AUTOMATIC) {

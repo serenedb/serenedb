@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-ExportStatement::ExportStatement(unique_ptr<CopyInfo> info)
+ExportStatement::ExportStatement(std::unique_ptr<CopyInfo> info)
     : SQLStatement(StatementType::EXPORT_STATEMENT), info(std::move(info)) {
 }
 
@@ -14,11 +14,11 @@ ExportStatement::ExportStatement(const ExportStatement &other)
     : SQLStatement(other), info(other.info->Copy()), database(other.database) {
 }
 
-unique_ptr<SQLStatement> ExportStatement::Copy() const {
-	return unique_ptr<ExportStatement>(new ExportStatement(*this));
+std::unique_ptr<SQLStatement> ExportStatement::Copy() const {
+	return std::unique_ptr<ExportStatement>(new ExportStatement(*this));
 }
 
-string ExportStatement::ToString() const {
+std::string ExportStatement::ToString() const {
 	D_ASSERT(info->is_from == false);
 	const bool has_database = !database.empty();
 	return absl::StrCat("EXPORT DATABASE", has_database ? " " : "", database, has_database ? " TO" : "", " '",

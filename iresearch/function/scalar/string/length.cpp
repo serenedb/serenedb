@@ -66,7 +66,7 @@ struct BitStringLenOperator {
 };
 
 template <bool COUNTS_CODEPOINTS>
-unique_ptr<BaseStatistics> LengthPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> LengthPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 1);
@@ -103,7 +103,7 @@ unique_ptr<BaseStatistics> LengthPropagateStats(ClientContext &context, Function
 	return result.ToUnique();
 }
 
-unique_ptr<BaseStatistics> StringSizePropagateStats(FunctionStatisticsInput &input, int64_t multiplier) {
+std::unique_ptr<BaseStatistics> StringSizePropagateStats(FunctionStatisticsInput &input, int64_t multiplier) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	D_ASSERT(child_stats.size() == 1);
@@ -124,11 +124,11 @@ unique_ptr<BaseStatistics> StringSizePropagateStats(FunctionStatisticsInput &inp
 	return result.ToUnique();
 }
 
-unique_ptr<BaseStatistics> ByteLengthPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ByteLengthPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
 	return StringSizePropagateStats(input, /*multiplier=*/1);
 }
 
-unique_ptr<BaseStatistics> BitLengthPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> BitLengthPropagateStats(ClientContext &, FunctionStatisticsInput &input) {
 	return StringSizePropagateStats(input, /*multiplier=*/8);
 }
 
@@ -165,7 +165,7 @@ void ArrayLengthFunction(DataChunk &args, ExpressionState &state, Vector &result
 	}
 }
 
-unique_ptr<FunctionData> ArrayOrListLengthBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ArrayOrListLengthBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -251,10 +251,10 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 }
 
 struct ArrayLengthBinaryFunctionData : public FunctionData {
-	vector<int64_t> dimensions;
+	std::vector<int64_t> dimensions;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto copy = make_uniq<ArrayLengthBinaryFunctionData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto copy = std::make_unique<ArrayLengthBinaryFunctionData>();
 		copy->dimensions = dimensions;
 		return std::move(copy);
 	}
@@ -283,7 +283,7 @@ void ArrayLengthBinaryFunction(DataChunk &args, ExpressionState &state, Vector &
 	});
 }
 
-unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -295,7 +295,7 @@ unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &in
 		bound_function.SetFunctionCallback(ArrayLengthBinaryFunction);
 
 		// If the input is an array, the dimensions are constant, so we can calculate them at bind time
-		vector<int64_t> dimensions;
+		std::vector<int64_t> dimensions;
 		while (true) {
 			if (type.id() == LogicalTypeId::ARRAY) {
 				dimensions.push_back(UnsafeNumericCast<int64_t>(ArrayType::GetSize(type)));
@@ -304,7 +304,7 @@ unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &in
 				break;
 			}
 		}
-		auto data = make_uniq<ArrayLengthBinaryFunctionData>();
+		auto data = std::make_unique<ArrayLengthBinaryFunctionData>();
 		data->dimensions = dimensions;
 		return std::move(data);
 

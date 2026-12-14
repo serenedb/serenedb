@@ -24,8 +24,8 @@ public:
 	DUCKDB_API explicit ScalarFunctionSet(Identifier name);
 	DUCKDB_API explicit ScalarFunctionSet(ScalarFunction fun);
 
-	DUCKDB_API shared_ptr<const ScalarFunction> GetFunctionByArguments(ClientContext &context,
-	                                                                   const vector<LogicalType> &arguments);
+	DUCKDB_API std::shared_ptr<const ScalarFunction> GetFunctionByArguments(ClientContext &context,
+	                                                                   const std::vector<LogicalType> &arguments);
 
 	//! Mark every overload in the set as fallible (can throw runtime errors)
 	void SetFallible() {
@@ -36,7 +36,7 @@ public:
 	void SetArgProperties(idx_t arg_idx, ArgProperties props) {
 		ApplyToFunctions([&](ScalarFunction &fun) { fun.SetArgProperties(arg_idx, props); });
 	}
-	void SetArgProperties(const vector<ArgProperties> &props) {
+	void SetArgProperties(const std::vector<ArgProperties> &props) {
 		ApplyToFunctions([&](ScalarFunction &fun) { fun.SetArgProperties(props); });
 	}
 	void SetUnaryArgProperties(ArgProperties props) {
@@ -49,16 +49,16 @@ public:
 	DUCKDB_API explicit AggregateFunctionSet();
 	DUCKDB_API explicit AggregateFunctionSet(Identifier name);
 
-	DUCKDB_API shared_ptr<const AggregateFunction> GetFunctionByArguments(ClientContext &context,
-	                                                                      const vector<LogicalType> &arguments);
+	DUCKDB_API std::shared_ptr<const AggregateFunction> GetFunctionByArguments(ClientContext &context,
+	                                                                      const std::vector<LogicalType> &arguments);
 };
 
 class WindowFunctionSet : public FunctionSet<WindowFunction> {
 public:
 	DUCKDB_API explicit WindowFunctionSet();
 
-	DUCKDB_API shared_ptr<const WindowFunction> GetFunctionByArguments(ClientContext &context,
-	                                                                   const vector<LogicalType> &arguments);
+	DUCKDB_API std::shared_ptr<const WindowFunction> GetFunctionByArguments(ClientContext &context,
+	                                                                   const std::vector<LogicalType> &arguments);
 };
 
 class TableFunctionSet : public FunctionSet<TableFunction> {
@@ -66,8 +66,8 @@ public:
 	DUCKDB_API explicit TableFunctionSet(Identifier name);
 	DUCKDB_API explicit TableFunctionSet(TableFunction fun);
 
-	DUCKDB_API shared_ptr<const TableFunction> GetFunctionByArguments(ClientContext &context,
-	                                                                  const vector<LogicalType> &arguments);
+	DUCKDB_API std::shared_ptr<const TableFunction> GetFunctionByArguments(ClientContext &context,
+	                                                                  const std::vector<LogicalType> &arguments);
 };
 
 class PragmaFunctionSet : public FunctionSet<PragmaFunction> {

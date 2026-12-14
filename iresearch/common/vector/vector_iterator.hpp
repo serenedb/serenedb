@@ -18,7 +18,7 @@ namespace duckdb {
 //! Returns StructVector::GetEntries(vector) without requiring StructVector to
 //! be complete in this header (avoids a circular include via flat_vector.hpp).
 //! Defined in struct_vector.cpp.
-DUCKDB_API const vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector);
+DUCKDB_API const std::vector<Vector> &VectorIteratorGetStructEntries(const Vector &vector);
 
 //! Returns ListVector::GetChild(vector) / ListVector::GetListSize(vector) without
 //! requiring list_vector.hpp to be complete in this header.

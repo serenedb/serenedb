@@ -10,8 +10,8 @@ void RegisterAzureExtension(ExtensionLoader &loader) {
 	// Load filesystem
 	auto &instance = loader.GetDatabaseInstance();
 	auto &fs = instance.GetFileSystem();
-	fs.RegisterSubSystem(make_uniq<AzureBlobStorageFileSystem>());
-	fs.RegisterSubSystem(make_uniq<AzureDfsStorageFileSystem>());
+	fs.RegisterSubSystem(std::make_unique<AzureBlobStorageFileSystem>());
+	fs.RegisterSubSystem(std::make_unique<AzureDfsStorageFileSystem>());
 
 	// Load Secret functions
 	CreateAzureSecretFunctions::Register(loader);

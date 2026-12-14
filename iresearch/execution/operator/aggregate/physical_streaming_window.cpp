@@ -9,10 +9,13 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
-PhysicalStreamingWindow::PhysicalStreamingWindow(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                                                 vector<unique_ptr<Expression>> select_list,
+PhysicalStreamingWindow::PhysicalStreamingWindow(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                                 std::vector<std::unique_ptr<Expression>> select_list,
                                                  idx_t estimated_cardinality, PhysicalOperatorType type)
     : PhysicalOperator(physical_plan, type, std::move(types), estimated_cardinality),
       select_list(std::move(select_list)) {
@@ -23,7 +26,7 @@ public:
 	explicit StreamingWindowGlobalState(ClientContext &client);
 
 	//! The single local state
-	unique_ptr<OperatorState> local_state;
+	std::unique_ptr<OperatorState> local_state;
 };
 
 class StreamingWindowState : public OperatorState {
@@ -58,7 +61,7 @@ public:
 				filter_sel.Initialize();
 			}
 			if (wexpr.Distinct()) {
-				distinct = make_uniq<GroupedAggregateHashTable>(client, allocator, arg_types);
+				distinct = std::make_unique<GroupedAggregateHashTable>(client, allocator, arg_types);
 				distinct_args.Initialize(allocator, arg_types);
 				distinct_sel.Initialize();
 			}
@@ -83,7 +86,7 @@ public:
 		//! Shared executor for FILTER clauses
 		ExpressionExecutor filter_executor;
 		//! The single aggregate state we update row-by-row
-		vector<data_t> state;
+		std::vector<data_t> state;
 		//! The pointer to the state stored in the state vector
 		data_ptr_t state_ptr = nullptr;
 		//! The state vector for the single state
@@ -97,14 +100,14 @@ public:
 		//! The number of unfiltered rows so far for COUNT(*)
 		int64_t unfiltered = 0;
 		//! Argument types
-		vector<LogicalType> arg_types;
+		std::vector<LogicalType> arg_types;
 		//! Argument value buffer
 		DataChunk arg_chunk;
 		//! Argument cursor (a one element slice of arg_chunk)
 		DataChunk arg_cursor;
 
 		//! Hash table for accumulating the distinct values
-		unique_ptr<GroupedAggregateHashTable> distinct;
+		std::unique_ptr<GroupedAggregateHashTable> distinct;
 		//! Filtered arguments for checking distinctness
 		DataChunk distinct_args;
 		//! Reusable hash vector
@@ -121,7 +124,7 @@ public:
 	~StreamingWindowState() override {
 	}
 
-	void Initialize(ClientContext &client, DataChunk &input, const vector<unique_ptr<Expression>> &expressions) {
+	void Initialize(ClientContext &client, DataChunk &input, const std::vector<std::unique_ptr<Expression>> &expressions) {
 		states.resize(expressions.size());
 
 		for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
@@ -129,7 +132,7 @@ public:
 			auto &wexpr = expr.Cast<BoundWindowExpression>();
 			auto &fstate = states[expr_idx];
 			if (expr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
-				fstate = make_uniq<AggregateState>(client, wexpr, allocator);
+				fstate = std::make_unique<AggregateState>(client, wexpr, allocator);
 			} else if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasStreamingStateCallback()) {
 				fstate = wexpr.WindowFunction()->GetStreamingState(client, input, wexpr);
 			} else {
@@ -157,7 +160,7 @@ public:
 	//! We can't initialise until we have an input chunk
 	bool initialized;
 	//! Function states
-	vector<unique_ptr<WindowExecutorStreamingState>> states;
+	std::vector<std::unique_ptr<WindowExecutorStreamingState>> states;
 	Allocator &allocator;
 	//! The number of rows ahead to buffer for LEAD
 	idx_t lead_count = 0;
@@ -173,7 +176,7 @@ public:
 };
 
 StreamingWindowGlobalState::StreamingWindowGlobalState(ClientContext &client) {
-	local_state = make_uniq<StreamingWindowState>(client);
+	local_state = std::make_unique<StreamingWindowState>(client);
 }
 
 bool PhysicalStreamingWindow::IsStreamingFunction(ClientContext &client, BoundWindowExpression &wexpr) {
@@ -196,8 +199,8 @@ bool PhysicalStreamingWindow::IsStreamingFunction(ClientContext &client, BoundWi
 	}
 }
 
-unique_ptr<GlobalOperatorState> PhysicalStreamingWindow::GetGlobalOperatorState(ClientContext &client) const {
-	return make_uniq<StreamingWindowGlobalState>(client);
+std::unique_ptr<GlobalOperatorState> PhysicalStreamingWindow::GetGlobalOperatorState(ClientContext &client) const {
+	return std::make_unique<StreamingWindowGlobalState>(client);
 }
 
 void StreamingWindowState::AggregateState::Execute(ExecutionContext &context, DataChunk &input, Vector &result) {
@@ -279,7 +282,7 @@ void StreamingWindowState::AggregateState::Execute(ExecutionContext &context, Da
 	arg_cursor.Reset();
 	// This doesn't work for STRUCTs because the SV
 	// is not copied to the children when you slice
-	vector<column_t> structs;
+	std::vector<column_t> structs;
 	for (column_t col_idx = 0; col_idx < arg_chunk.ColumnCount(); ++col_idx) {
 		const auto &col_vec = arg_cursor.data[col_idx];
 		if (col_vec.GetType().InternalType() == PhysicalType::STRUCT) {
@@ -467,16 +470,9 @@ OperatorFinalizeResultType PhysicalStreamingWindow::FinalExecute(ExecutionContex
 	return OperatorFinalizeResultType::FINISHED;
 }
 
-InsertionOrderPreservingMap<string> PhysicalStreamingWindow::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	string projections;
-	for (idx_t i = 0; i < select_list.size(); i++) {
-		if (i > 0) {
-			projections += "\n";
-		}
-		projections += select_list[i]->GetName();
-	}
-	result["Projections"] = projections;
+InsertionOrderPreservingMap<std::string> PhysicalStreamingWindow::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Projections"] = absl::StrJoin(select_list, "\n", ExpressionNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

@@ -14,7 +14,7 @@ namespace duckdb {
 
 class VectorArrayBuffer : public VectorBuffer {
 public:
-	explicit VectorArrayBuffer(unique_ptr<Vector> child_vector, idx_t array_size, capacity_t initial_capacity);
+	explicit VectorArrayBuffer(std::unique_ptr<Vector> child_vector, idx_t array_size, capacity_t initial_capacity);
 	explicit VectorArrayBuffer(const LogicalType &array, capacity_t initial = capacity_t(STANDARD_VECTOR_SIZE));
 	~VectorArrayBuffer() override;
 
@@ -54,7 +54,7 @@ protected:
 
 private:
 	ValidityMask validity;
-	unique_ptr<Vector> child;
+	std::unique_ptr<Vector> child;
 	// The size of each array in this buffer
 	idx_t array_size = 0;
 	// How many arrays are currently stored in this buffer
@@ -63,9 +63,6 @@ private:
 };
 
 struct ArrayVector {
-	//! Gets a reference to the underlying child-vector of an array
-	[[deprecated("Use ArrayVector::GetChild or ArrayVector::GetChildMutable instead")]] DUCKDB_API static Vector &
-	GetEntry(Vector &vector);
 	//! Gets a reference to the underlying child-vector of an array
 	DUCKDB_API static const Vector &GetChild(const Vector &vector);
 	//! Gets a mutable reference to the underlying child-vector of an array

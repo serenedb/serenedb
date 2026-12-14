@@ -169,7 +169,7 @@ void VerifyBigint(const irs::ColumnReader& col, irs::ReadContext& ctx,
     const auto take = std::min<duckdb::idx_t>(rows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     col.Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<int64_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -309,7 +309,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripVarcharOverflow) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -853,7 +853,7 @@ TEST_F(ColumnReaderTest, CopiesFixedArraysAcrossEncodedBlocks) {
         std::min<uint64_t>(column->RowCount() - first, STANDARD_VECTOR_SIZE);
       duckdb::Vector batch{type, STANDARD_VECTOR_SIZE};
       column->Scan(state, batch, take);
-      batch.Flatten(take);
+      batch.Flatten();
       const auto& valid = duckdb::FlatVector::Validity(batch);
       const auto& child = duckdb::ArrayVector::GetChild(batch);
       const auto* values = duckdb::FlatVector::GetData<T>(child);
@@ -1364,7 +1364,7 @@ TEST_F(ColumnReaderTest, DictFsstValidityAbsorbed) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     const auto& rv = duckdb::FlatVector::Validity(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -1531,7 +1531,7 @@ TEST_F(ColumnReaderTest, GatherSparseAndDenseAcrossRowGroups) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*cs, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto* rd = duckdb::FlatVector::GetData<int64_t>(result);
   const auto& rv = duckdb::FlatVector::Validity(result);
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -1772,7 +1772,7 @@ TEST_F(ColumnReaderTest, GathersMatchScanAcrossBlocks) {
       ASSERT_EQ(col->RowCount(), c.rows);
       if (codec != "auto") {
         const auto forced =
-          duckdb::EnumUtil::FromString<duckdb::CompressionType>(codec);
+          duckdb::EnumFromString<duckdb::CompressionType>(codec);
         ASSERT_TRUE(irs::codecs::IsCodec(forced));
         EXPECT_TRUE(absl::c_any_of(col->DataBlocks(), [&](const auto& b) {
           return b.codec->type == forced;
@@ -2037,10 +2037,9 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
@@ -2083,7 +2082,7 @@ std::shared_ptr<const irs::ColumnPatch> MergePatch(
 void CheckPatchedFilter(duckdb::ClientContext& context,
                         const irs::ColumnReader& col, irs::ReadContext& ctx,
                         const ValueOf& value_of,
-                        duckdb::unique_ptr<duckdb::Expression> predicate,
+                        std::unique_ptr<duckdb::Expression> predicate,
                         irs::NullCheckKind null_check,
                         const std::function<bool(const duckdb::Value&)>& keep) {
   const duckdb::ExpressionFilter filter{std::move(predicate)};
@@ -2275,8 +2274,8 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
         const duckdb::ExpressionFilter eq{
           duckdb::BoundComparisonExpression::Create(
             duckdb::ExpressionType::COMPARE_EQUAL,
-            duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-            duckdb::make_uniq<duckdb::BoundConstantExpression>(value))};
+            std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+            std::make_unique<duckdb::BoundConstantExpression>(value))};
         ASSERT_NE(eq.CheckStatistics(rg),
                   duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE)
           << "zonemap of row " << g;
@@ -2288,15 +2287,15 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
         *con.context, patched, r.Ctx(), model,
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-          duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-          duckdb::make_uniq<duckdb::BoundConstantExpression>(c.bound)),
+          std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+          std::make_unique<duckdb::BoundConstantExpression>(c.bound)),
         irs::NullCheckKind::None,
         [&](const duckdb::Value& v) { return !v.IsNull() && v >= c.bound; });
       ASSERT_FALSE(HasFatalFailure());
-      auto is_null = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+      auto is_null = std::make_unique<duckdb::BoundOperatorExpression>(
         duckdb::ExpressionType::OPERATOR_IS_NULL, duckdb::LogicalType::BOOLEAN);
       is_null->GetChildrenMutable().push_back(
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0));
+        std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0));
       CheckPatchedFilter(*con.context, patched, r.Ctx(), model,
                          std::move(is_null), irs::NullCheckKind::IsNull,
                          [](const duckdb::Value& v) { return v.IsNull(); });
@@ -2347,7 +2346,7 @@ TEST_F(ColumnReaderTest, NestedGathersMatchScan) {
          return duckdb::Value{
            duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT)};
        }
-       duckdb::vector<duckdb::Value> items;
+       std::vector<duckdb::Value> items;
        for (uint64_t i = 0; i < g % 5; ++i) {
          items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g + i)));
        }
@@ -3026,7 +3025,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       for (uint64_t pos = 0; pos < kRows; pos += kRgSize) {
         duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
         col.Scan(state, result, kRgSize);
-        result.Flatten(kRgSize);
+        result.Flatten();
         const auto* values = duckdb::FlatVector::GetData<int64_t>(result);
         for (duckdb::idx_t k = 0; k < kRgSize; ++k) {
           ASSERT_EQ(values[k], value_of(pos + k)) << "row " << pos + k;
@@ -3179,7 +3178,7 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
       col.Scan(state, result, STANDARD_VECTOR_SIZE);
-      result.Flatten(STANDARD_VECTOR_SIZE);
+      result.Flatten();
       const auto* values = duckdb::FlatVector::GetData<int64_t>(result);
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         ASSERT_EQ(values[k], value(pos + k)) << "row " << pos + k;
@@ -3362,7 +3361,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStruct) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3394,7 +3393,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripTuple) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kT = 9;
   const auto ttype =
-    duckdb::LogicalType::TUPLE(duckdb::vector<duckdb::LogicalType>{
+    duckdb::LogicalType::TUPLE(std::vector<duckdb::LogicalType>{
       duckdb::LogicalType::BIGINT, duckdb::LogicalType::DOUBLE});
   ASSERT_EQ(ttype.id(), duckdb::LogicalTypeId::TUPLE);
 
@@ -3452,7 +3451,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripTuple) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ttype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* dx = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* dy = duckdb::FlatVector::GetData<double>(entries[1]);
@@ -3537,7 +3536,7 @@ TEST_F(ColumnReaderTest, GatherStructAcrossRowGroups) {
   auto state = ct->InitScan(r.Ctx());
   duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*ct, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   auto& entries = duckdb::StructVector::GetEntries(result);
   const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
   const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3612,7 +3611,7 @@ TEST_F(ColumnReaderTest, GatherStructDenseKeepsFieldsOnOneRow) {
         }
         duckdb::Vector out{stype, STANDARD_VECTOR_SIZE};
         ct->GatherDense(state, anchor, sel, hits, STANDARD_VECTOR_SIZE, out);
-        out.Flatten(hits);
+        out.Flatten();
         auto& entries = duckdb::StructVector::GetEntries(out);
         const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
         const auto* db =
@@ -3682,7 +3681,7 @@ TEST_F(ColumnReaderTest, ScanStructAfterNullBlockKeepsFieldsOnOneRow) {
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{stype, STANDARD_VECTOR_SIZE};
     ASSERT_EQ(ct->Scan(state, out, STANDARD_VECTOR_SIZE), STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(out);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto* db = duckdb::FlatVector::GetData<duckdb::string_t>(entries[1]);
@@ -3762,7 +3761,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripArray) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
     ca->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<int64_t>(child);
     const auto& av = duckdb::FlatVector::Validity(result);
@@ -3840,7 +3839,7 @@ TEST_F(ColumnReaderTest, GatherArrayAcrossRowGroups) {
   auto state = ca->InitScan(r.Ctx());
   duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*ca, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto& child = duckdb::ArrayVector::GetChild(result);
   const auto* cd = duckdb::FlatVector::GetData<int64_t>(child);
   const auto& av = duckdb::FlatVector::Validity(result);
@@ -3889,7 +3888,7 @@ TEST_F(ColumnReaderTest, SkipLandsOnItsRowFromAnywhere) {
   const auto row_at = [&](irs::ColumnReader::ScanState& state) {
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     col->Scan(state, out, 1);
-    out.Flatten(1);
+    out.Flatten();
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
   for (const uint64_t row :
@@ -4035,7 +4034,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripList) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
     const auto& lv = duckdb::FlatVector::Validity(result);
     const auto& child = duckdb::ListVector::GetChild(result);
@@ -4070,10 +4069,10 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
   const auto ltype = duckdb::LogicalType::LIST(inner);
 
   auto make_row = [&](uint64_t g) {
-    duckdb::vector<duckdb::Value> inner_lists;
+    std::vector<duckdb::Value> inner_lists;
     const uint64_t n = 1 + (g % 3);  // 1..3 inner lists per outer row
     for (uint64_t i = 0; i < n; ++i) {
-      duckdb::vector<duckdb::Value> ints;
+      std::vector<duckdb::Value> ints;
       for (uint64_t j = 0; j < ((g + i) % 3); ++j) {
         ints.push_back(duckdb::Value::BIGINT(
           static_cast<int64_t>(g * 100000 + i * 100 + j)));
@@ -4096,7 +4095,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
       for (duckdb::idx_t k = 0; k < take; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(take);
+      v.Flatten();
       cwL.Append(v, take);
       pos += take;
     }
@@ -4115,7 +4114,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "nested list row " << (pos + k);
@@ -4129,7 +4128,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
   constexpr irs::field_id kL = 21;
   const auto ltype = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
   const auto make_row = [](uint64_t g) {
-    duckdb::vector<duckdb::Value> items;
+    std::vector<duckdb::Value> items;
     for (uint64_t j = 0; j <= g % 3; ++j) {
       items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g * 4 + j)));
     }
@@ -4146,7 +4145,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(STANDARD_VECTOR_SIZE);
+      v.Flatten();
       cw.Append(v, STANDARD_VECTOR_SIZE);
     }
     ASSERT_TRUE(w.Commit(0));
@@ -4160,7 +4159,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, STANDARD_VECTOR_SIZE);
-    result.Flatten(STANDARD_VECTOR_SIZE);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "list row " << (pos + k);
@@ -4177,7 +4176,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
     SCOPED_TRACE(child.ToString());
     const auto ltype = duckdb::LogicalType::LIST(child);
     const auto make_row = [&](uint64_t g) {
-      duckdb::vector<duckdb::Value> items;
+      std::vector<duckdb::Value> items;
       if (g / STANDARD_VECTOR_SIZE != 1) {
         for (uint64_t j = 0; j <= g % 3; ++j) {
           items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g * 4 + j))
@@ -4197,7 +4196,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           v.SetValue(k, make_row(pos + k));
         }
-        v.Flatten(STANDARD_VECTOR_SIZE);
+        v.Flatten();
         cw.Append(v, STANDARD_VECTOR_SIZE);
       }
       ASSERT_TRUE(w.Commit(0));
@@ -4211,7 +4210,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
       cl->Scan(state, result, STANDARD_VECTOR_SIZE);
-      result.Flatten(STANDARD_VECTOR_SIZE);
+      result.Flatten();
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
         EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
           << "list row " << (pos + k);
@@ -4233,10 +4232,10 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
   const auto ltype = duckdb::LogicalType::LIST(arr);
 
   auto make_row = [&](uint64_t g) {
-    duckdb::vector<duckdb::Value> arrays;
+    std::vector<duckdb::Value> arrays;
     const uint64_t n = 1 + (g % 3);
     for (uint64_t i = 0; i < n; ++i) {
-      duckdb::vector<duckdb::Value> ints;
+      std::vector<duckdb::Value> ints;
       for (uint64_t j = 0; j < kDim; ++j) {
         ints.push_back(duckdb::Value::BIGINT(
           static_cast<int64_t>(g * 100000 + i * 100 + j)));
@@ -4258,7 +4257,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
       for (duckdb::idx_t k = 0; k < take; ++k) {
         v.SetValue(k, make_row(pos + k));
       }
-      v.Flatten(take);
+      v.Flatten();
       cwL.Append(v, take);
       pos += take;
     }
@@ -4277,7 +4276,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     cl->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(result.GetValue(k).ToString(), make_row(pos + k).ToString())
         << "nested array row " << (pos + k);
@@ -4351,7 +4350,7 @@ TEST_F(ColumnReaderTest, ListGatherSparse) {
   auto state = cl->InitScan(r.Ctx());
   duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
   irs::column_internal::GatherRows(*cl, state, rows, result, /*out_offset=*/0);
-  result.Flatten(rows.size());
+  result.Flatten();
   const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
   const auto& lv = duckdb::FlatVector::Validity(result);
   const auto& child = duckdb::ListVector::GetChild(result);
@@ -4432,7 +4431,7 @@ TEST_F(ColumnReaderTest, PointReadsAfterASpreadVectorReturnTheirOwnLists) {
     duckdb::Vector result{ltype, STANDARD_VECTOR_SIZE};
     ASSERT_EQ(col->Scan(state, result, count), count);
     at = first + count;
-    result.Flatten(count);
+    result.Flatten();
     const auto* le = duckdb::FlatVector::GetData<duckdb::list_entry_t>(result);
     const auto* cd = duckdb::FlatVector::GetData<int64_t>(
       duckdb::ListVector::GetChild(result));
@@ -6868,7 +6867,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripStructAllNullRowGroup) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{stype, STANDARD_VECTOR_SIZE};
     ct->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     auto& entries = duckdb::StructVector::GetEntries(result);
     const auto* da = duckdb::FlatVector::GetData<int64_t>(entries[0]);
     const auto& sv = duckdb::FlatVector::Validity(result);
@@ -6891,7 +6890,7 @@ std::vector<duckdb::Value> ExtractVariantPath(
   duckdb::ClientContext& dctx, std::span<const std::string_view> path,
   const duckdb::LogicalType& scan_type) {
   auto state = col.InitScan(ctx);
-  duckdb::vector<duckdb::VariantPathComponent> components;
+  std::vector<duckdb::VariantPathComponent> components;
   components.reserve(path.size());
   for (const auto& f : path) {
     components.emplace_back(std::string{f});
@@ -6995,7 +6994,7 @@ TEST_F(ColumnReaderTest, VariantExtractPathMixedShredding) {
   ASSERT_TRUE(col.RgLeafOk(state, 2));
   ASSERT_FALSE(col.RgLeafOk(state, 3));
 
-  duckdb::vector<duckdb::VariantPathComponent> components;
+  std::vector<duckdb::VariantPathComponent> components;
   components.emplace_back(std::string{"a"});
 
   std::vector<duckdb::Value> actual;
@@ -7223,7 +7222,7 @@ TEST_F(ColumnReaderTest, SparseArrayNullPaddingNullsChildren) {
       std::min<duckdb::idx_t>(kTotal - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{atype, STANDARD_VECTOR_SIZE};
     ca->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<float>(child);
     const auto& av = duckdb::FlatVector::Validity(result);
@@ -7284,7 +7283,7 @@ TEST_F(ColumnReaderTest, DictFsstShortRepeatedStrings) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     cs->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
     for (duckdb::idx_t k = 0; k < take; ++k) {
       EXPECT_EQ(rd[k].GetString(), val(pos + k)) << "scan row " << (pos + k);
@@ -7336,7 +7335,7 @@ TEST_F(ColumnReaderTest, SparseDictFsstTinyRepro) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   cs->Scan(state, result, 4);
-  result.Flatten(4);
+  result.Flatten();
   const auto* rd = duckdb::FlatVector::GetData<duckdb::string_t>(result);
   const auto& rv = duckdb::FlatVector::Validity(result);
   EXPECT_TRUE(rv.RowIsValid(0));
@@ -7390,7 +7389,7 @@ TEST_F(ColumnReaderTest, ScanCountDictFsstNulls) {
   auto state = cs->InitScan(r.Ctx());
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   cs->ScanCount(state, result, 4, /*result_offset=*/0);
-  result.Flatten(4);
+  result.Flatten();
   const auto& rv = duckdb::FlatVector::Validity(result);
   EXPECT_TRUE(rv.RowIsValid(0)) << "scancount row 0";
   EXPECT_FALSE(rv.RowIsValid(1)) << "scancount row 1";
@@ -7686,7 +7685,7 @@ TEST_F(ColumnReaderTest, VectorColumnForcedUncompressed) {
       std::min<duckdb::idx_t>(kRows - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector result{vtype, STANDARD_VECTOR_SIZE};
     cv->Scan(state, result, take);
-    result.Flatten(take);
+    result.Flatten();
     const auto& child_out = duckdb::ArrayVector::GetChild(result);
     const auto* cd = duckdb::FlatVector::GetData<float>(child_out);
     for (duckdb::idx_t k = 0; k < take; ++k) {
@@ -7837,10 +7836,9 @@ TEST_F(ColumnReaderTest, FilterGathersSkipBlocksWithoutOfferedRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   for (const bool first_block : {true, false}) {
@@ -7900,14 +7898,14 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
   const auto compare = [](Cmp cmp, std::string_view key) {
     return duckdb::BoundComparisonExpression::Create(
       cmp,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value{std::string{key}}));
   };
   const auto either = [&] {
-    auto any = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
-      Cmp::CONJUNCTION_OR);
+    auto any =
+      std::make_unique<duckdb::BoundConjunctionExpression>(Cmp::CONJUNCTION_OR);
     any->GetChildrenMutable().push_back(
       compare(Cmp::COMPARE_EQUAL, "tenant-1"));
     any->GetChildrenMutable().push_back(
@@ -7916,13 +7914,13 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
   };
   struct Conjunction {
     std::string name;
-    std::function<duckdb::unique_ptr<duckdb::Expression>()> make;
+    std::function<std::unique_ptr<duckdb::Expression>()> make;
     std::function<bool(std::string_view)> holds;
   };
   const Conjunction conjunctions[] = {
     {"range first",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(
          compare(Cmp::COMPARE_GREATERTHAN, "tenant-150"));
@@ -7932,7 +7930,7 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
      [](std::string_view v) { return v == "tenant-200"; }},
     {"either first",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(either());
        all->GetChildrenMutable().push_back(
@@ -7942,7 +7940,7 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
      [](std::string_view v) { return v == "tenant-200"; }},
     {"disjoint",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(
          compare(Cmp::COMPARE_LESSTHAN, "tenant-100"));
@@ -8006,9 +8004,9 @@ TEST_F(ColumnReaderTest, DictionaryFiltersOnBlobsMatchTheValues) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_EQUAL,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BLOB, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(key))};
+      std::make_unique<duckdb::BoundConstantExpression>(key))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
@@ -8296,9 +8294,9 @@ TEST_F(ColumnReaderTest, FilterWindowsThatPassTheColumnEndFilterItsRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BIGINT, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::BIGINT(100)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9012,9 +9010,9 @@ TEST_F(ColumnReaderTest, RangeFiltersOnSortedLz4DictionariesMatchTheValues) {
     const duckdb::ExpressionFilter filter{
       duckdb::BoundComparisonExpression::Create(
         cmp,
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::VARCHAR, 0),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{bound}))};
     auto filter_state =
       duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9095,9 +9093,9 @@ TEST_F(ColumnReaderTest,
     const duckdb::ExpressionFilter filter{
       duckdb::BoundComparisonExpression::Create(
         cmp,
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::VARCHAR, 0),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{bound}))};
     auto filter_state =
       duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9437,9 +9435,9 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BIGINT, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::BIGINT(500)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);

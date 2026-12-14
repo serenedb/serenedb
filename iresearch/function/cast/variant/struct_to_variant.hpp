@@ -2,7 +2,7 @@
 
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/function/cast/variant/to_variant_fwd.hpp"
 
 namespace duckdb {
@@ -25,7 +25,7 @@ bool ConvertStructToVariant(ToVariantSourceData &source, ToVariantGlobalResultDa
 	auto &children = StructVector::GetEntries(source.vec);
 
 	//! Look up all the dictionary indices for the struct keys
-	vector<uint32_t> dictionary_indices;
+	std::vector<uint32_t> dictionary_indices;
 	dictionary_indices.reserve(children.size());
 
 	auto &variant = result.variant;

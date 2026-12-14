@@ -40,7 +40,7 @@ Identifier StandardEntry::ParentSchemaName(CatalogTransaction transaction) const
 	return schema_info->Name(transaction.view);
 }
 
-vector<Identifier> StandardEntry::ParentSchemaPath(CatalogTransaction transaction) const {
+std::vector<Identifier> StandardEntry::ParentSchemaPath(CatalogTransaction transaction) const {
 	return schema_info->Path(transaction.view);
 }
 

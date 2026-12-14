@@ -14,7 +14,7 @@ namespace {
 bool TakesLambdaSource(ClientContext &context, const LogicalType &type) {
 	auto &casts = CastFunctionSet::Get(context);
 	const auto source = FunctionSignature::LambdaSourceType();
-	return casts.HasExactRegisteredCast(source, type) && casts.ImplicitCastCost(&context, source, type) >= 0;
+	return casts.HasExactRegisteredCast(source, type) && casts.ImplicitCastCost(source, type) >= 0;
 }
 
 } // namespace

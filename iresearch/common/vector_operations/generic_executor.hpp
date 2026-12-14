@@ -219,7 +219,7 @@ struct StructTypeQuaternary {
 
 template <class CHILD_TYPE>
 struct GenericListType {
-	vector<CHILD_TYPE> values;
+	std::vector<CHILD_TYPE> values;
 
 	using STRUCT_STATE = PrimitiveTypeState;
 

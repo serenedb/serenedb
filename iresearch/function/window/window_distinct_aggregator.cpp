@@ -43,7 +43,7 @@ class WindowDistinctSortTree : public MergeSortTree<idx_t, idx_t> {
 public:
 	// prev_idx, input_idx
 	using ZippedTuple = std::tuple<idx_t, idx_t>;
-	using ZippedElements = vector<ZippedTuple>;
+	using ZippedElements = std::vector<ZippedTuple>;
 
 	WindowDistinctSortTree(WindowDistinctAggregatorGlobalState &gdastate, idx_t count) : gdastate(gdastate) {
 		//	Set up for parallel build
@@ -79,29 +79,29 @@ public:
 	//! The tree allocators.
 	//! We need to hold onto them for the tree lifetime,
 	//! not the lifetime of the local state that constructed part of the tree
-	mutable vector<unique_ptr<ArenaAllocator>> tree_allocators;
+	mutable std::vector<std::unique_ptr<ArenaAllocator>> tree_allocators;
 	//! Finalize guard
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Finalize stage
-	atomic<WindowDistinctSortStage> stage;
+	std::atomic<WindowDistinctSortStage> stage;
 	//! Tasks launched
 	idx_t total_tasks = 0;
 	//! Tasks launched
 	mutable idx_t tasks_assigned;
 	//! Tasks completed successfully
-	mutable atomic<idx_t> tasks_completed;
+	mutable std::atomic<idx_t> tasks_completed;
 
 	//! The aggregate arguments + partition index
-	vector<LogicalType> sort_types;
+	std::vector<LogicalType> sort_types;
 
 	//! Sorting operations
-	vector<idx_t> sort_cols;
-	unique_ptr<Sort> sort;
-	unique_ptr<GlobalSinkState> global_sink;
+	std::vector<idx_t> sort_cols;
+	std::unique_ptr<Sort> sort;
+	std::unique_ptr<GlobalSinkState> global_sink;
 	//! Local sort sets
-	mutable vector<unique_ptr<LocalSinkState>> local_sinks;
+	mutable std::vector<std::unique_ptr<LocalSinkState>> local_sinks;
 	//! The resulting sorted data
-	unique_ptr<ColumnDataCollection> sorted;
+	std::unique_ptr<ColumnDataCollection> sorted;
 
 	//! The MST with the distinct back pointers
 	mutable MergeSortTree<ZippedTuple> zipped_tree;
@@ -111,7 +111,7 @@ public:
 	//! The actual window segment tree: an array of aggregate states that represent all the intermediate nodes
 	WindowAggregateStates levels_flat_native;
 	//! For each level, the starting location in the levels_flat_native array
-	vector<idx_t> levels_flat_start;
+	std::vector<idx_t> levels_flat_start;
 };
 
 WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientContext &client,
@@ -127,14 +127,14 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 	sort_types.emplace_back(LogicalType::UBIGINT);
 
 	//	All expressions will be precomputed for sharing, so we just need to reference the arguments
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 	for (const auto &type : sort_types) {
-		auto expr = make_uniq<BoundReferenceExpression>(type, orders.size());
+		auto expr = std::make_unique<BoundReferenceExpression>(type, orders.size());
 		orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST, std::move(expr));
 		sort_cols.emplace_back(sort_cols.size());
 	}
 
-	sort = make_uniq<Sort>(client, orders, sort_types, sort_cols);
+	sort = std::make_unique<Sort>(client, orders, sort_types, sort_cols);
 	global_sink = sort->GetGlobalSinkState(client);
 
 	//	6:	prevIdcs ← []
@@ -168,7 +168,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(ClientC
 }
 
 optional_ptr<LocalSinkState> WindowDistinctAggregatorGlobalState::InitializeLocalSort(ExecutionContext &context) const {
-	lock_guard<mutex> local_sort_guard(lock);
+	absl::MutexLock local_sort_guard(lock);
 	auto local_sink = sort->GetLocalSinkState(context);
 	++tasks_assigned;
 	local_sinks.emplace_back(std::move(local_sink));
@@ -238,9 +238,9 @@ WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
 	gdstate.locals++;
 }
 
-unique_ptr<GlobalSinkState> WindowDistinctAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowDistinctAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
                                                                      const ValidityMask &partition_mask) const {
-	return make_uniq<WindowDistinctAggregatorGlobalState>(context, *this, group_count);
+	return std::make_unique<WindowDistinctAggregatorGlobalState>(context, *this, group_count);
 }
 
 void WindowDistinctAggregator::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -329,7 +329,7 @@ void WindowDistinctAggregatorLocalState::ExecuteTask(ExecutionContext &context,
 }
 
 bool WindowDistinctAggregatorGlobalState::TryPrepareNextStage(WindowDistinctAggregatorLocalState &lstate) {
-	lock_guard<mutex> stage_guard(lock);
+	absl::MutexLock stage_guard(lock);
 
 	switch (stage.load()) {
 	case WindowDistinctSortStage::INIT:
@@ -482,7 +482,7 @@ void WindowDistinctAggregatorLocalState::Sorted() {
 bool WindowDistinctSortTree::TryNextRun(idx_t &level_idx, idx_t &run_idx) {
 	const auto fanout = FANOUT;
 
-	lock_guard<mutex> stage_guard(build_lock);
+	absl::MutexLock stage_guard(build_lock);
 
 	//	Verify we are not done
 	if (build_level >= tree.size()) {
@@ -699,10 +699,10 @@ void WindowDistinctAggregatorLocalState::Evaluate(ExecutionContext &context,
 	statef.Destroy();
 }
 
-unique_ptr<LocalSinkState> WindowDistinctAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowDistinctAggregator::GetLocalState(ExecutionContext &context,
                                                                    const GlobalSinkState &gstate) const {
 	auto &gdstate = gstate.Cast<const WindowDistinctAggregatorGlobalState>();
-	return make_uniq<WindowDistinctAggregatorLocalState>(context, gdstate);
+	return std::make_unique<WindowDistinctAggregatorLocalState>(context, gdstate);
 }
 
 void WindowDistinctAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,

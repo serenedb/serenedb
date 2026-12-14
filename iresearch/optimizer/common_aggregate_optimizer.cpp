@@ -33,8 +33,8 @@ void CommonAggregateOptimizer::VisitOperator(LogicalOperator &op) {
 	}
 }
 
-unique_ptr<Expression> CommonAggregateOptimizer::VisitReplace(BoundColumnRefExpression &expr,
-                                                              unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> CommonAggregateOptimizer::VisitReplace(BoundColumnRefExpression &expr,
+                                                              std::unique_ptr<Expression> *expr_ptr) {
 	// check if this column ref points to an aggregate that was remapped; if it does we remap it
 	auto entry = aggregate_map.find(expr.Binding());
 	if (entry != aggregate_map.end()) {
@@ -45,7 +45,7 @@ unique_ptr<Expression> CommonAggregateOptimizer::VisitReplace(BoundColumnRefExpr
 
 void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate &aggr) {
 	expression_map_t<ProjectionIndex> aggregate_remap;
-	vector<unique_ptr<Expression>> kept_expressions;
+	std::vector<std::unique_ptr<Expression>> kept_expressions;
 	kept_expressions.reserve(aggr.expressions.size());
 	for (idx_t i = 0; i < aggr.expressions.size(); i++) {
 		auto &expr = aggr.expressions[i];

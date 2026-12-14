@@ -1,4 +1,7 @@
 #include "iresearch/duckdb.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
@@ -10,22 +13,22 @@
 
 namespace duckdb {
 
-string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column_ids,
+std::string ClickHouseFilterPushdown::TransformFilters(const std::vector<column_t> &column_ids,
                                                   optional_ptr<TableFilterSet> filters,
-                                                  const ClickHouseBindData &bind_data, vector<idx_t> &inexact_filters) {
+                                                  const ClickHouseBindData &bind_data, std::vector<idx_t> &inexact_filters) {
 	if (!filters || !filters->HasFilters()) {
-		return string();
+		return {};
 	}
 	// Backslash escaping: CH treats backslash as an escape inside both `...`
 	// and '...'; BLOBs render as unhex('HEX').
 	auto config = dbconnector::table_scan::FilterPushdown::CreateConfig(
 	    '`', '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH, dbconnector::query::Dialect::ClickHouse, "unhex('",
 	    ")");
-	string result;
+	std::string result;
 	for (auto &entry : *filters) {
 		auto column_id = column_ids[entry.GetIndex()];
 		auto &filter = entry.Filter();
-		string filter_text;
+		std::string filter_text;
 
 		// Keep the filter local (do not push) when:
 		//  - virtual column (rowid; checked FIRST -- its column_id is out of bounds
@@ -50,10 +53,7 @@ string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column
 			}
 			continue;
 		}
-		if (!result.empty()) {
-			result += " AND ";
-		}
-		result += filter_text;
+		absl::StrAppend(&result, result.empty() ? "" : " AND ", filter_text);
 	}
 	return result;
 }

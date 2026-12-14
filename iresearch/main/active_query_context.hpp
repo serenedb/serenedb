@@ -19,13 +19,13 @@ class BaseQueryResult;
 struct ActiveQueryContext {
 public:
 	//! The query that is currently being executed
-	string query;
+	std::string query;
 	//! Prepared statement data
-	shared_ptr<PreparedStatementData> prepared;
+	std::shared_ptr<PreparedStatementData> prepared;
 	//! The query executor
-	unique_ptr<Executor> executor;
+	std::unique_ptr<Executor> executor;
 	//! The progress bar
-	unique_ptr<ProgressBar> progress_bar;
+	std::unique_ptr<ProgressBar> progress_bar;
 
 public:
 	void SetOpenResult(BaseQueryResult &result) {

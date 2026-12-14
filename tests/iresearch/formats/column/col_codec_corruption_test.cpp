@@ -223,8 +223,8 @@ class ColCodecCorruptionTest : public TestBase {
       const duckdb::ExpressionFilter filter{
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_EQUAL,
-          duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-          duckdb::make_uniq<duckdb::BoundConstantExpression>(probe))};
+          std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+          std::make_unique<duckdb::BoundConstantExpression>(probe))};
       auto filter_state =
         duckdb::TableFilterState::Initialize(*con.context, filter);
       auto state = col->InitScan(r.Ctx());
@@ -1422,7 +1422,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsOfEntriesWithoutFramesAreRefused) {
     return g % 3 == 0 ? Null(LogicalType::VARCHAR) : Value{""};
   };
   for (const auto codec : {COMPRESSION_LZ4, COMPRESSION_DICT_LZ4}) {
-    const Case c{duckdb::CompressionTypeToString(codec),
+    const Case c{std::string{duckdb::CompressionTypeToString(codec)},
                  LogicalType::VARCHAR,
                  codec,
                  empty,

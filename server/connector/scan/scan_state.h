@@ -415,7 +415,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
   std::vector<duckdb::ColumnIndex> projected_column_indexes;
-  duckdb::vector<duckdb::idx_t> output_projection_ids;
+  std::vector<duckdb::idx_t> output_projection_ids;
   std::vector<bool> in_output;
   std::vector<duckdb::idx_t> bind_slots;
   std::vector<OffsetsOutput> offsets_outputs;
@@ -456,7 +456,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     bool row_gather = false;
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     duckdb::LogicalType type;
-    duckdb::unique_ptr<duckdb::TableFilter> not_null;
+    std::unique_ptr<duckdb::TableFilter> not_null;
     std::vector<std::string_view> extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
@@ -464,12 +464,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
-  std::vector<duckdb::unique_ptr<duckdb::TableFilter>> emit_score_filters;
-  std::vector<duckdb::unique_ptr<duckdb::TableFilter>> dynamic_filters;
-  std::vector<duckdb::unique_ptr<duckdb::TableFilter>> deferred_filters;
+  std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
+  std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
+  std::vector<std::unique_ptr<duckdb::TableFilter>> deferred_filters;
   std::vector<DeferredCheck> deferred_checks;
-  duckdb::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
-  duckdb::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
+  std::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
+  std::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
   float score_static_floor = std::numeric_limits<float>::lowest();
   const irs::Scorer* prune_scorer = nullptr;
 
@@ -775,8 +775,7 @@ void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves);
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out);
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg);
 
@@ -840,7 +839,7 @@ struct BetterScore {
 };
 
 struct FetchedHits {
-  duckdb::unique_ptr<duckdb::DataChunk> chunk;
+  std::unique_ptr<duckdb::DataChunk> chunk;
   std::unique_ptr<duckdb::Vector> pk;
 };
 
@@ -883,7 +882,7 @@ void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l);
 void BuildTsDictCounts(ScanGlobalState& g);
 void BuildTsDictFields(ScanGlobalState& g);
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
   const ScanGlobalState& g);
 void RunTsDictScan(duckdb::ClientContext& ctx, ScanGlobalState& g,
                    duckdb::LocalTableFunctionState& l,

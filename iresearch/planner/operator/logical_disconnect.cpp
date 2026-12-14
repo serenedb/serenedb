@@ -1,14 +1,15 @@
 #include "iresearch/planner/operator/logical_disconnect.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-LogicalDisconnect::LogicalDisconnect(unique_ptr<DisconnectInfo> info_p)
+LogicalDisconnect::LogicalDisconnect(std::unique_ptr<DisconnectInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_DISCONNECT), info(std::move(info_p)) {
 }
 
-LogicalDisconnect::LogicalDisconnect(unique_ptr<ParseInfo> info_p)
+LogicalDisconnect::LogicalDisconnect(std::unique_ptr<ParseInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_DISCONNECT),
-      info(unique_ptr_cast<ParseInfo, DisconnectInfo>(std::move(info_p))) {
+      info(irs::utils::downCast<DisconnectInfo>(std::move(info_p))) {
 }
 
 LogicalDisconnect::~LogicalDisconnect() {

@@ -19,10 +19,9 @@
 #include "iresearch/parquet/parquet_statistics.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -42,16 +41,16 @@ struct PageInformation {
 
 struct PageWriteInformation {
 	duckdb_parquet::PageHeader page_header;
-	unique_ptr<MemoryStream> temp_writer;
-	unique_ptr<ColumnWriterPageState> page_state;
+	std::unique_ptr<MemoryStream> temp_writer;
+	std::unique_ptr<ColumnWriterPageState> page_state;
 	idx_t write_page_idx = 0;
 	idx_t write_count = 0;
 	idx_t max_write_count = 0;
 	size_t compressed_size;
 	data_ptr_t compressed_data;
 	AllocatedData compressed_buf;
-	unique_ptr<AsyncWriteBuffer> prepared_header;
-	unique_ptr<AsyncWriteBuffer> prepared_payload;
+	std::unique_ptr<AsyncWriteBuffer> prepared_header;
+	std::unique_ptr<AsyncWriteBuffer> prepared_payload;
 };
 
 class PrimitiveColumnWriterState : public ColumnWriterState {
@@ -65,18 +64,18 @@ public:
 	ParquetWriter &writer;
 	duckdb_parquet::RowGroup &row_group;
 	idx_t col_idx;
-	vector<PageInformation> page_info;
-	vector<PageWriteInformation> write_info;
-	unique_ptr<ColumnWriterStatistics> stats_state;
+	std::vector<PageInformation> page_info;
+	std::vector<PageWriteInformation> write_info;
+	std::unique_ptr<ColumnWriterStatistics> stats_state;
 	idx_t current_page = 0;
 
-	unique_ptr<ParquetBloomFilter> bloom_filter;
+	std::unique_ptr<ParquetBloomFilter> bloom_filter;
 };
 
 //! Base class for writing non-compound types (ex. numerics, strings)
 class PrimitiveColumnWriter : public ColumnWriter {
 public:
-	PrimitiveColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path);
+	PrimitiveColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path);
 	~PrimitiveColumnWriter() override = default;
 
 	//! We limit the uncompressed page size to 100MB
@@ -87,17 +86,17 @@ public:
 	static constexpr const idx_t MAX_UNCOMPRESSED_DICT_PAGE_SIZE = 1073741824ULL;
 
 public:
-	unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) override;
+	std::unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) override;
 	void Prepare(ColumnWriterState &state, ColumnWriterState *parent, Vector &vector, idx_t count,
 	             bool vector_can_span_multiple_pages) override;
 	void BeginWrite(ColumnWriterState &state) override;
 	void Write(ColumnWriterState &state, Vector &vector, idx_t count) override;
 	void PrepareWrite(ColumnWriterState &state) override;
 	void FinalizeWrite(ColumnWriterState &state) override;
-	idx_t FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) override;
+	idx_t FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) override;
 
 protected:
-	static void WriteLevels(Allocator &allocator, WriteStream &temp_writer, const unsafe_vector<uint16_t> &levels,
+	static void WriteLevels(Allocator &allocator, WriteStream &temp_writer, const std::vector<uint16_t> &levels,
 	                        idx_t max_value, idx_t start_offset, idx_t count, optional_idx null_count = optional_idx());
 
 	virtual duckdb_parquet::Encoding::type GetEncoding(PrimitiveColumnWriterState &state);
@@ -106,10 +105,10 @@ protected:
 	void FlushPage(PrimitiveColumnWriterState &state);
 
 	//! Initializes the state used to track statistics during writing. Only used for scalar types.
-	virtual unique_ptr<ColumnWriterStatistics> InitializeStatsState();
+	virtual std::unique_ptr<ColumnWriterStatistics> InitializeStatsState();
 
 	//! Initialize the writer for a specific page. Only used for scalar types.
-	virtual unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx);
+	virtual std::unique_ptr<ColumnWriterPageState> InitializePageState(PrimitiveColumnWriterState &state, idx_t page_idx);
 
 	//! Flushes the writer for a specific page. Only used for scalar types.
 	virtual void FlushPageState(WriteStream &temp_writer, ColumnWriterPageState *state);
@@ -125,7 +124,7 @@ protected:
 	}
 	//! The number of elements in the dictionary
 	virtual idx_t DictionarySize(PrimitiveColumnWriterState &state_p);
-	void WriteDictionary(PrimitiveColumnWriterState &state, unique_ptr<MemoryStream> temp_writer, idx_t row_count);
+	void WriteDictionary(PrimitiveColumnWriterState &state, std::unique_ptr<MemoryStream> temp_writer, idx_t row_count);
 	void WriteDictionary(PrimitiveColumnWriterState &state, PrimitiveDictionaryTargetData target_data, idx_t row_count);
 	virtual void FlushDictionary(PrimitiveColumnWriterState &state, ColumnWriterStatistics *stats);
 

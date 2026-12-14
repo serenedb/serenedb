@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/execution/operator/csv_scanner/csv_state.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_state_machine.hpp"
 
@@ -99,10 +99,10 @@ inline CsvRangeStart CsvRangeStart::Next(const CsvRangeEntry &entry) const {
 
 constexpr idx_t CSV_RANGE_ORIGINS = static_cast<idx_t>(CSVState::MAYBE_QUOTED) + 1;
 
-using CsvRangeTransfer = array<CsvRangeEntry, CSV_RANGE_ORIGINS>;
+using CsvRangeTransfer = std::array<CsvRangeEntry, CSV_RANGE_ORIGINS>;
 
 bool CsvStripsThousands(const LogicalType &type, char separator);
 std::string_view CsvStripThousands(std::string_view value, char separator, char *out);
-std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, string &buffer);
+std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, std::string &buffer);
 
 } // namespace duckdb

@@ -1,22 +1,23 @@
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
 BoundLambdaExpression::BoundLambdaExpression(ExpressionType type_p, LogicalType return_type_p,
-                                             shared_ptr<Expression> lambda_expr_p, idx_t parameter_count_p)
+                                             std::shared_ptr<Expression> lambda_expr_p, idx_t parameter_count_p)
     : Expression(type_p, ExpressionClass::BOUND_LAMBDA, std::move(return_type_p)),
       lambda_expr(std::move(lambda_expr_p)), parameter_count(parameter_count_p) {
 }
 
-string BoundLambdaExpression::ToString() const {
+std::string BoundLambdaExpression::ToString() const {
 	if (parameter_names.empty()) {
 		// we do not know the parameter names, e.g. for an internally synthesized lambda
 		return lambda_expr->ToString();
 	}
-	auto parameters = StringUtil::Join(parameter_names, parameter_names.size(), ", ",
-	                                   [](const Identifier &name) { return name.GetIdentifierName(); });
-	return "lambda " + parameters + ": " + lambda_expr->ToString();
+	return absl::StrCat("lambda ", absl::StrJoin(parameter_names, ", ", IdentifierNameFormatter()), ": ",
+	                    lambda_expr->ToString());
 }
 
 bool BoundLambdaExpression::Equals(const BaseExpression &other_p) const {
@@ -36,8 +37,8 @@ bool BoundLambdaExpression::Equals(const BaseExpression &other_p) const {
 	return true;
 }
 
-unique_ptr<Expression> BoundLambdaExpression::Copy() const {
-	auto copy = make_uniq<BoundLambdaExpression>(type, return_type, lambda_expr, parameter_count);
+std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {
+	auto copy = std::make_unique<BoundLambdaExpression>(type, return_type, lambda_expr, parameter_count);
 	copy->parameter_names = parameter_names;
 	for (auto &capture : captures) {
 		copy->captures.push_back(capture->Copy());

@@ -1,18 +1,13 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
+
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
-string RecursiveCTENode::ToString() const {
-	string result;
-	result = cte_map.ToString();
-	result += "(" + left->ToString() + ")";
-	result += " UNION ";
-	if (union_all) {
-		result += "ALL ";
-	}
-	result += "(" + right->ToString() + ")";
-	return result;
+std::string RecursiveCTENode::ToString() const {
+	return absl::StrCat(cte_map.ToString(), "(", left->ToString(), ")", union_all ? " UNION ALL " : " UNION ", "(",
+	                    right->ToString(), ")");
 }
 
 bool RecursiveCTENode::Equals(const QueryNode *other_p) const {
@@ -41,8 +36,8 @@ bool RecursiveCTENode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> RecursiveCTENode::Copy() const {
-	auto result = make_uniq<RecursiveCTENode>();
+std::unique_ptr<QueryNode> RecursiveCTENode::Copy() const {
+	auto result = std::make_unique<RecursiveCTENode>();
 	result->ctename = ctename;
 	result->union_all = union_all;
 	result->left = left->Copy();

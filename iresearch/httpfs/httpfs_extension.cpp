@@ -19,9 +19,9 @@ namespace duckdb {
 struct HTTPFSExtensionLoader {
 	static void RegisterFileSystems(DatabaseInstance &instance) {
 		auto &fs = instance.GetFileSystem();
-		fs.RegisterSubSystem(make_uniq<HTTPFileSystem>());
-		fs.RegisterSubSystem(make_uniq<HuggingFaceFileSystem>());
-		fs.RegisterSubSystem(make_uniq<S3FileSystem>(BufferManager::GetBufferManager(instance)));
+		fs.RegisterSubSystem(std::make_unique<HTTPFileSystem>());
+		fs.RegisterSubSystem(std::make_unique<HuggingFaceFileSystem>());
+		fs.RegisterSubSystem(std::make_unique<S3FileSystem>(BufferManager::GetBufferManager(instance)));
 	}
 
 	static void RegisterSettings(DBConfig &config) {
@@ -38,10 +38,10 @@ struct HTTPFSExtensionLoader {
 
 	static void ConfigureEncryption(DBConfig &config) {
 #ifdef OVERRIDE_ENCRYPTION_UTILS
-		config.encryption_util = make_shared_ptr<AESStateSSLFactory>();
+		config.encryption_util = std::make_shared<AESStateSSLFactory>();
 #elif defined(EMSCRIPTEN)
 		if (!config.encryption_util) {
-			config.encryption_util = make_shared_ptr<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
+			config.encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
 		}
 #endif
 	}
@@ -53,7 +53,7 @@ struct HTTPFSExtensionLoader {
 		RegisterSecrets(loader);
 		ConfigureEncryption(config);
 
-		instance.GetLogManager().RegisterLogType(make_uniq<HTTPFSInfoLogType>());
+		instance.GetLogManager().RegisterLogType(std::make_unique<HTTPFSInfoLogType>());
 		RegisterFileSystems(instance);
 	}
 };

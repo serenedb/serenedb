@@ -5,15 +5,17 @@
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const Identifier &catalog_name,
-    optional<case_insensitive_map_t<Value>> create_database_options,
-    optional<case_insensitive_map_t<unique_ptr<ParsedExpression>>> with_list,
-    const optional<Identifier> &database_tablespace) {
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateDatabaseInfo>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement(
+    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const Identifier &catalog_name,
+    std::optional<case_insensitive_map_t<Value>> create_database_options,
+    std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
+    const std::optional<Identifier> &database_tablespace) {
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateDatabaseInfo>();
 	info->SetName(catalog_name);
 	if (create_database_options) {
 		for (auto &option : *create_database_options) {
@@ -28,7 +30,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement
 	}
 	if (with_list) {
 		for (auto &option : *with_list) {
-			auto name = StringUtil::Lower(option.first);
+			auto name = absl::AsciiStrToLower(option.first);
 			if (name != "block_size" && name != "row_group_size") {
 				throw ParserException("option \"%s\" not recognized", option.first);
 			}
@@ -50,10 +52,10 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStatement
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropDatabaseStatement(
-    PEGTransformer &transformer, const optional<bool> &if_exists, const Identifier &catalog_name,
-    const optional<bool> &drop_database_force, const optional<bool> &drop_behavior) {
-	auto info = make_uniq<DropInfo>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropDatabaseStatement(
+    PEGTransformer &transformer, const std::optional<bool> &if_exists, const Identifier &catalog_name,
+    const std::optional<bool> &drop_database_force, const std::optional<bool> &drop_behavior) {
+	auto info = std::make_unique<DropInfo>();
 	info->type = CatalogType::DATABASE_ENTRY;
 	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
 	info->cascade = drop_behavior && *drop_behavior;
@@ -66,7 +68,7 @@ bool PEGTransformerFactory::TransformDropDatabaseForce(PEGTransformer &transform
 
 case_insensitive_map_t<Value>
 PEGTransformerFactory::TransformCreateDatabaseOptions(PEGTransformer &transformer, const bool &has_result,
-                                                      const vector<pair<string, Value>> &create_database_option) {
+                                                      const std::vector<std::pair<std::string, Value>> &create_database_option) {
 	case_insensitive_map_t<Value> result;
 	for (auto &option : create_database_option) {
 		if (!result.emplace(option.first, option.second).second) {
@@ -76,12 +78,12 @@ PEGTransformerFactory::TransformCreateDatabaseOptions(PEGTransformer &transforme
 	return result;
 }
 
-pair<string, Value> PEGTransformerFactory::TransformCreateDatabaseOwner(PEGTransformer &transformer,
-                                                                        const string &database_owner_name) {
+std::pair<std::string, Value> PEGTransformerFactory::TransformCreateDatabaseOwner(PEGTransformer &transformer,
+                                                                        const std::string &database_owner_name) {
 	return {"owner", Value(database_owner_name)};
 }
 
-string PEGTransformerFactory::TransformDatabaseOwnerName(PEGTransformer &transformer, const bool &has_result,
+std::string PEGTransformerFactory::TransformDatabaseOwnerName(PEGTransformer &transformer, const bool &has_result,
                                                          const Identifier &col_id) {
 	return col_id.GetIdentifierName();
 }

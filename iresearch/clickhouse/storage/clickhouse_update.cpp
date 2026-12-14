@@ -1,4 +1,10 @@
 #include "iresearch/clickhouse/storage/clickhouse_update.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
@@ -12,13 +18,13 @@
 #include <clickhouse/client.h>
 #include <clickhouse/exceptions.h>
 
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
 ClickHouseUpdate::ClickHouseUpdate(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,
-                                   vector<PhysicalIndex> columns_p, vector<unique_ptr<Expression>> expressions_p,
-                                   string pk_column_p)
+                                   std::vector<PhysicalIndex> columns_p, std::vector<std::unique_ptr<Expression>> expressions_p,
+                                   std::string pk_column_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(table),
       columns(std::move(columns_p)), expressions(std::move(expressions_p)), pk_column(std::move(pk_column_p)) {
 }
@@ -33,15 +39,15 @@ public:
 
 	ClickHouseTableEntry &table;
 	idx_t update_count;
-	vector<string> column_names;
-	vector<int64_t> ids;
+	std::vector<std::string> column_names;
+	std::vector<int64_t> ids;
 	//! Per update column, the rendered new-value literal for each captured row (parallel to `ids`).
-	vector<vector<string>> values;
+	std::vector<std::vector<std::string>> values;
 };
 
-unique_ptr<GlobalSinkState> ClickHouseUpdate::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> ClickHouseUpdate::GetGlobalSinkState(ClientContext &context) const {
 	auto &ch_table = table.Cast<ClickHouseTableEntry>();
-	auto result = make_uniq<ClickHouseUpdateGlobalState>(ch_table);
+	auto result = std::make_unique<ClickHouseUpdateGlobalState>(ch_table);
 	for (auto &column : columns) {
 		result->column_names.push_back(
 		    ch_table.GetColumns().GetColumn(LogicalIndex(column.index)).GetName().GetIdentifierName());
@@ -92,12 +98,11 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 	// one row matched repeatedly through a join (UPDATE .. FROM). The keyed multiIf can
 	// only express ONE value per id: dedup occurrences whose rendered values agree,
 	// refuse when they differ -- per-row identities are inexpressible via the key.
-	unordered_map<int64_t, idx_t> first_occurrence;
-	vector<idx_t> rows;
+	irs::containers::NodeHashMap<int64_t, idx_t> first_occurrence;
+	std::vector<idx_t> rows;
 	for (idx_t r = 0; r < gstate.ids.size(); r++) {
-		auto it = first_occurrence.find(gstate.ids[r]);
-		if (it == first_occurrence.end()) {
-			first_occurrence.emplace(gstate.ids[r], r);
+		const auto [it, inserted] = first_occurrence.try_emplace(gstate.ids[r], r);
+		if (inserted) {
 			rows.push_back(r);
 			continue;
 		}
@@ -111,33 +116,24 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 	}
 
-	string pk = ClickHouseQuoteIdentifier(pk_column);
-	string id_list;
-	for (idx_t i = 0; i < rows.size(); i++) {
-		if (i > 0) {
-			id_list += ",";
-		}
-		id_list += to_string(gstate.ids[rows[i]]);
-	}
+	const std::string pk = ClickHouseQuoteIdentifier(pk_column);
+	const std::string id_list =
+	    absl::StrJoin(rows, ",", [&](std::string *out, idx_t row) { absl::StrAppend(out, gstate.ids[row]); });
 
 	// multiIf rather than CASE: ClickHouse lowers a `CASE pk WHEN ...` chain to
 	// transform(), which rejects wide types (e.g. Int128); multiIf takes any type.
-	string assignments;
-	for (idx_t c = 0; c < gstate.column_names.size(); c++) {
-		if (c > 0) {
-			assignments += ", ";
-		}
-		string col = ClickHouseQuoteIdentifier(gstate.column_names[c]);
-		assignments += col + " = multiIf(";
-		for (auto r : rows) {
-			assignments += pk + " = " + to_string(gstate.ids[r]) + ", " + gstate.values[c][r] + ", ";
-		}
-		assignments += col + ")";
-	}
+	const std::string assignments = absl::StrJoin(
+	    std::views::iota(size_t {0}, gstate.column_names.size()), ", ", [&](std::string *out, size_t c) {
+		    const std::string col = ClickHouseQuoteIdentifier(gstate.column_names[c]);
+		    absl::StrAppend(out, col, " = multiIf(", absl::StrJoin(rows, "", [&](std::string *cases, auto r) {
+			                    absl::StrAppend(cases, pk, " = ", gstate.ids[r], ", ", gstate.values[c][r], ", ");
+		                    }),
+		                    col, ")");
+	    });
 
-	string sql = "ALTER TABLE " + ClickHouseQuoteIdentifier(gstate.table.database) + "." +
-	             ClickHouseQuoteIdentifier(gstate.table.table) + " UPDATE " + assignments + " WHERE " + pk + " IN (" +
-	             id_list + ") SETTINGS mutations_sync = 1";
+	std::string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",
+	                          ClickHouseQuoteIdentifier(gstate.table.table), " UPDATE ", assignments, " WHERE ", pk,
+	                          " IN (", id_list, ") SETTINGS mutations_sync = 1");
 
 	auto &transaction = ClickHouseTransaction::Get(context, gstate.table.catalog);
 	auto &connection = transaction.GetConnection();
@@ -161,19 +157,19 @@ SourceResultType ClickHouseUpdate::GetDataInternal(ExecutionContext &context, Da
                                                    OperatorSourceInput &input) const {
 	auto &gstate = sink_state->Cast<ClickHouseUpdateGlobalState>();
 	chunk.SetChildCardinality(1);
-	chunk.SetValue(0, 0, Value::BIGINT(gstate.update_count));
+	chunk.data[0].SetValue(0, Value::BIGINT(gstate.update_count));
 	return SourceResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string ClickHouseUpdate::GetName() const {
+std::string ClickHouseUpdate::GetName() const {
 	return "CLICKHOUSE_UPDATE";
 }
 
-InsertionOrderPreservingMap<string> ClickHouseUpdate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> ClickHouseUpdate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }
@@ -187,7 +183,7 @@ PhysicalOperator &ClickHouseCatalog::PlanUpdate(ClientContext &context, Physical
 		throw BinderException("RETURNING clause not supported for updates of a ClickHouse table");
 	}
 	auto &ch_table = op.table.Cast<ClickHouseTableEntry>();
-	string pk_column;
+	std::string pk_column;
 	if (!ch_table.TryGetRowIdColumn(pk_column)) {
 		throw BinderException("Cannot UPDATE ClickHouse table %s: it has no single integer PRIMARY KEY to use as "
 		                      "a row identifier",

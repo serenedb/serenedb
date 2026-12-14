@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/planner/column_binding.hpp"
 
 namespace duckdb {
@@ -21,26 +21,26 @@ struct CTEJoinFilter {
 	TableIndex source;
 	TableIndex target;
 	TableIndex target_scan;
-	vector<ProjectionIndex> source_columns;
-	vector<ProjectionIndex> target_columns;
-	vector<ExpressionType> comparisons;
+	std::vector<ProjectionIndex> source_columns;
+	std::vector<ProjectionIndex> target_columns;
+	std::vector<ExpressionType> comparisons;
 };
 
 class CTEJoinFilterCollector {
 public:
-	static vector<CTEJoinFilter> Collect(LogicalOperator &op, const unordered_map<TableIndex, TableIndex> &targets);
+	static std::vector<CTEJoinFilter> Collect(LogicalOperator &op, const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets);
 
 private:
-	explicit CTEJoinFilterCollector(const unordered_map<TableIndex, TableIndex> &targets);
+	explicit CTEJoinFilterCollector(const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets);
 	void VisitOperator(LogicalOperator &op);
-	void PushFilter(LogicalOperator &op, const LogicalCTERef &source, const vector<ColumnBinding> &source_keys,
-	                vector<ColumnBinding> target_keys, const vector<ExpressionType> &comparisons);
-	void AddFilter(const LogicalCTERef &source, const LogicalCTERef &target, const vector<ColumnBinding> &source_keys,
-	               const vector<ColumnBinding> &target_keys, const vector<ExpressionType> &comparisons);
+	void PushFilter(LogicalOperator &op, const LogicalCTERef &source, const std::vector<ColumnBinding> &source_keys,
+	                std::vector<ColumnBinding> target_keys, const std::vector<ExpressionType> &comparisons);
+	void AddFilter(const LogicalCTERef &source, const LogicalCTERef &target, const std::vector<ColumnBinding> &source_keys,
+	               const std::vector<ColumnBinding> &target_keys, const std::vector<ExpressionType> &comparisons);
 
 private:
-	const unordered_map<TableIndex, TableIndex> &join_targets;
-	vector<CTEJoinFilter> join_filters;
+	const irs::containers::NodeHashMap<TableIndex, TableIndex> &join_targets;
+	std::vector<CTEJoinFilter> join_filters;
 };
 
 } // namespace duckdb

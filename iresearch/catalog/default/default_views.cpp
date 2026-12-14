@@ -6,8 +6,8 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -333,26 +333,26 @@ static const DefaultView internal_views[] = {
 struct DefaultViewNames {
 	using ViewKey = std::pair<std::string_view, std::string_view>;
 
-	vector<string> names;
+	std::vector<std::string> names;
 	absl::flat_hash_map<ViewKey, idx_t, CaseInsensitivePairHash, CaseInsensitivePairEquality> views;
 };
 
 namespace {
 
 struct DefaultViewNameTables {
-	mutex lock;
-	unordered_map<string, unique_ptr<DefaultViewNames>> by_prefix;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<std::string, std::unique_ptr<DefaultViewNames>> by_prefix;
 };
 
-const DefaultViewNames &ViewNamesFor(const string &prefix) {
+const DefaultViewNames &ViewNamesFor(const std::string &prefix) {
 	static auto &tables = *new DefaultViewNameTables();
-	lock_guard<mutex> guard(tables.lock);
+	absl::MutexLock guard(tables.lock);
 	auto &table = tables.by_prefix[prefix];
 	if (!table) {
-		table = make_uniq<DefaultViewNames>();
+		table = std::make_unique<DefaultViewNames>();
 		for (idx_t index = 0; internal_views[index].name != nullptr; index++) {
 			auto &view = internal_views[index];
-			table->names.push_back(view.system_object ? absl::StrCat(prefix, view.name) : string(view.name));
+			table->names.push_back(view.system_object ? absl::StrCat(prefix, view.name) : std::string(view.name));
 		}
 		for (idx_t index = 0; index < table->names.size(); index++) {
 			table->views.emplace(DefaultViewNames::ViewKey(internal_views[index].schema, table->names[index]), index);
@@ -368,7 +368,7 @@ DefaultViewGenerator::DefaultViewGenerator(Catalog &catalog, SchemaCatalogEntry 
       view_names(ViewNamesFor(DBConfig::GetConfig(catalog.GetDatabase()).options.system_object_prefix)) {
 }
 
-unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier &input_schema,
+std::unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier &input_schema,
                                                                 const Identifier &input_name) const {
 	auto &views = view_names.views;
 	auto it = views.find(DefaultViewNames::ViewKey(input_schema.GetIdentifierName(), input_name.GetIdentifierName()));
@@ -376,7 +376,7 @@ unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier
 		return nullptr;
 	}
 	auto &view = internal_views[it->second];
-	auto result = make_uniq<CreateViewInfo>();
+	auto result = std::make_unique<CreateViewInfo>();
 	result->SetQualifiedName(QualifiedName({input_schema}, input_name));
 	result->sql = SystemObjectSQL(view.sql, view.references);
 	result->temporary = true;
@@ -389,9 +389,9 @@ bool DefaultViewGenerator::ServesViewsOf(const Identifier &view_schema) const {
 	return view_schema == DEFAULT_SCHEMA && ServesDefaults(schema.name, view_schema);
 }
 
-unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext &context,
                                                                   const Identifier &entry_name) {
-	unique_ptr<CreateViewInfo> info;
+	std::unique_ptr<CreateViewInfo> info;
 	if (ServesViewsOf(schema.name)) {
 		info = GetDefaultView(schema.name, entry_name);
 	}
@@ -399,13 +399,13 @@ unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext 
 		info = GetDefaultView(DEFAULT_SCHEMA, entry_name);
 	}
 	if (info) {
-		return make_uniq_base<CatalogEntry, ViewCatalogEntry>(catalog, schema, *info);
+		return std::make_unique<ViewCatalogEntry>(catalog, schema, *info);
 	}
 	return nullptr;
 }
 
-vector<Identifier> DefaultViewGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultViewGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	for (idx_t index = 0; index < view_names.names.size(); index++) {
 		if (ServesViewsOf(internal_views[index].schema)) {
 			result.emplace_back(view_names.names[index]);

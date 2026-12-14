@@ -19,7 +19,7 @@ public:
 	using BlockManager::BlockManager;
 
 	// LCOV_EXCL_START
-	unique_ptr<Block> CreateBlock(block_id_t block_id, FileBuffer *source_buffer) override {
+	std::unique_ptr<Block> CreateBlock(block_id_t block_id, FileBuffer *source_buffer) override {
 		throw InternalException("Cannot perform IO in in-memory database - CreateBlock!");
 	}
 	void Read(QueryContext context, Block &block) override {

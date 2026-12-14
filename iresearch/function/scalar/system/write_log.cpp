@@ -6,6 +6,9 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -14,9 +17,9 @@ namespace {
 struct WriteLogBindData : FunctionData {
 	//! Config
 	bool disable_logging = false;
-	string scope;
+	std::string scope;
 	LogLevel level = LogLevel::LOG_INFO;
-	string type;
+	std::string type;
 
 	//! Context
 	optional_ptr<ClientContext> context;
@@ -39,15 +42,15 @@ struct WriteLogBindData : FunctionData {
 	}
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<WriteLogBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<WriteLogBindData>(*this);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return true;
 	}
 };
 
-unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -61,7 +64,7 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	}
 
 	// Used to replace the actual log call with a nop: useful for benchmarking
-	auto result = make_uniq<WriteLogBindData>();
+	auto result = std::make_unique<WriteLogBindData>();
 
 	// Default return type
 	bound_function.SetReturnType(LogicalType::VARCHAR);
@@ -86,7 +89,7 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'level' argument must be a string");
 			}
-			result->level = EnumUtil::FromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
+			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
 		} else if (names[i] == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'log_type' argument must be a string");
@@ -97,7 +100,8 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			result->output_col = i;
 			bound_function.SetReturnType(result->return_type);
 		} else {
-			throw BinderException(StringUtil::Format("write_log: Unknown argument '%s'", names[i]));
+			throw BinderException(
+			    absl::StrCat("write_log: Unknown argument '", SQLQuotedIdentifier::ToString(names[i]), "'"));
 		}
 	}
 
@@ -108,7 +112,7 @@ unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 
 template <class T>
 void WriteLogValues(T &LogSource, LogLevel level, const string_t *data, const SelectionVector *sel, idx_t size,
-                    const string &type) {
+                    const std::string &type) {
 	for (idx_t i = 0; i < size; i++) {
 		auto &entry = data[sel->get_index(i)];
 		DUCKDB_LOG_INTERNAL(LogSource, type.c_str(), level, std::string_view(entry.GetData(), entry.GetSize()));
@@ -152,8 +156,8 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 //! write_log captures its named arguments as child aliases rather than as named parameters, so they are reattached
 //! as names when the call is rendered
-static unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
-	vector<FunctionArgument> arguments;
+static std::unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		auto name = i == 0 ? Identifier() : input.expression.GetChildren()[i]->GetAlias();
 		if (i > 0 && name.empty()) {
@@ -161,7 +165,7 @@ static unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &input) {
 		}
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
+	return std::make_unique<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
 	                                     std::move(arguments));
 }
 

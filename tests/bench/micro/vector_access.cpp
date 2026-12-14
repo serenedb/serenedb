@@ -87,7 +87,7 @@ uint64_t Read<duckdb::string_t, false>(duckdb::Vector& vec,
                                        duckdb::idx_t count) {
   uint64_t acc = 0;
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -118,7 +118,7 @@ template<>
 uint64_t Read<int64_t, false>(duckdb::Vector& vec, duckdb::idx_t count) {
   uint64_t acc = 0;
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto idx = fmt.sel->get_index(i);

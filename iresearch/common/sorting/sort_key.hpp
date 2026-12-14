@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/bswap.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -476,7 +476,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::INLINE_LENGTH;
 		default:
-			throw NotImplementedException("SortKeyUtils::GetInlineLength for %s", EnumUtil::ToString(sort_key_type));
+			throw NotImplementedException("SortKeyUtils::GetInlineLength for %s", magic_enum::enum_name(sort_key_type));
 		}
 	}
 
@@ -501,7 +501,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::CONSTANT_SIZE;
 		default:
-			throw NotImplementedException("SortKeyUtils::IsConstantSize for %s", EnumUtil::ToString(sort_key_type));
+			throw NotImplementedException("SortKeyUtils::IsConstantSize for %s", magic_enum::enum_name(sort_key_type));
 		}
 	}
 
@@ -526,7 +526,7 @@ struct SortKeyUtils {
 		case SortKeyType::PAYLOAD_VARIABLE_32:
 			return SortKey<SortKeyType::PAYLOAD_VARIABLE_32>::HAS_PAYLOAD;
 		default:
-			throw NotImplementedException("SortKeyUtils::HasPayload for %s", EnumUtil::ToString(sort_key_type));
+			throw NotImplementedException("SortKeyUtils::HasPayload for %s", magic_enum::enum_name(sort_key_type));
 		}
 	}
 };

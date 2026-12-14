@@ -30,6 +30,7 @@ void AddRoutes(HttpRouter& router, std::span<const Api* const> apis) {
       router.Add(route.method, route.pattern, route.make(), route.session);
     }
   }
+  router.Build();
 }
 
 uint64_t MaxBodyBytes(std::span<const Api* const> apis) noexcept {

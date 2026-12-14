@@ -23,7 +23,7 @@ public:
 
 	virtual bool Match(const Identifier &name) = 0;
 
-	static bool Match(unique_ptr<FunctionMatcher> &matcher, const Identifier &name) {
+	static bool Match(std::unique_ptr<FunctionMatcher> &matcher, const Identifier &name) {
 		if (!matcher) {
 			return true;
 		}

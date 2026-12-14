@@ -9,7 +9,9 @@
 #pragma once
 
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
+
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -60,21 +62,21 @@ public:
 	//! Whether FromString(path).IsRemote(), parsing no URL
 	static bool IsRemote(std::string_view path);
 
-	string ToString() const;
+	std::string ToString() const;
 
 	// 3 constituent parts of to string -- base + path + trailing separator (IFF path not empty)
-	string GetBase() const;               // scheme + authority + anchor
-	string GetPath() const;               // relative path segments: join(segments, sep), or "." for empty relative
-	string GetTrailingSeparator() const { // returns "" or string(1, separator)
-		return !segments.empty() && has_trailing_separator ? string(1, separator) : "";
+	std::string GetBase() const;               // scheme + authority + anchor
+	std::string GetPath() const;               // relative path segments: join(segments, sep), or "." for empty relative
+	std::string GetTrailingSeparator() const { // returns "" or string(1, separator)
+		return !segments.empty() && has_trailing_separator ? std::string(1, separator) : "";
 	}
-	const string &GetScheme() const {
+	const std::string &GetScheme() const {
 		return scheme;
 	}
-	const string &GetAuthority() const {
+	const std::string &GetAuthority() const {
 		return authority;
 	}
-	const string &GetAnchor() const {
+	const std::string &GetAnchor() const {
 		return anchor;
 	}
 	char GetSeparator() const {
@@ -109,27 +111,27 @@ public:
 	// true for all relative paths, /*,  c:/* (not c:foo), file:/*, \\?\C:\*
 	bool IsLocal() const {
 		// note: HasDrive() covers UNC locals too!
-		return (!IsAbsolute() || !HasScheme() || HasDrive() || StringUtil::StartsWith(scheme, "file:"));
+		return (!IsAbsolute() || !HasScheme() || HasDrive() || absl::StartsWith(scheme, "file:"));
 	}
 
 	bool IsRemote() const {
 		return !IsLocal();
 	}
 
-	const vector<string> &GetPathSegments() const {
+	const std::vector<std::string> &GetPathSegments() const {
 		return segments;
 	}
 
 	// Join (in several forms)
 	Path Join(const Path &rhs) const;
-	Path Join(const string &rhs) const;
+	Path Join(const std::string &rhs) const;
 
 	template <typename... Args>
-	Path Join(const string &first, const Args &...rest) const {
+	Path Join(const std::string &first, const Args &...rest) const {
 		return Join(first).Join(rest...);
 	}
 
-	Path Join(const vector<string> &paths) const {
+	Path Join(const std::vector<std::string> &paths) const {
 		Path result = *this;
 		for (const auto &rhs : paths) {
 			result = result.Join(rhs);
@@ -140,17 +142,17 @@ public:
 	Path Parent(int n = 1) const;
 
 	// public convenience - string-to-string normalize
-	static string Normalize(const string &input) {
+	static std::string Normalize(const std::string &input) {
 		return FromString(input).ToString();
 	}
 
-	static string AddSuffixToPath(const string &path, const string &suffix);
+	static std::string AddSuffixToPath(const std::string &path, const std::string &suffix);
 
 private:
-	string scheme;
-	string authority;
-	string anchor;
-	vector<string> segments;
+	std::string scheme;
+	std::string authority;
+	std::string anchor;
+	std::vector<std::string> segments;
 
 	char separator = '/';
 	bool has_trailing_separator = false;

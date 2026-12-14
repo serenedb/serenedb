@@ -26,9 +26,9 @@ public:
 	//! The same as a transform for partition values
 	IcebergTransform transform;
 	//! "A sort direction that can either be ASC or DESC"
-	string direction;
+	std::string direction;
 	//! "A null order that describes the order of null values when sorted, Can either be 'nulls-first' or 'nulls-last'"
-	string null_order;
+	std::string null_order;
 };
 
 struct IcebergSortOrder {
@@ -44,7 +44,7 @@ public:
 
 public:
 	int32_t sort_order_id;
-	vector<IcebergSortOrderField> fields;
+	std::vector<IcebergSortOrderField> fields;
 };
 
 } // namespace duckdb

@@ -5,7 +5,7 @@
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/set.hpp"
+#include <set>
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -18,6 +18,8 @@
 #include "iresearch/parallel/callback_async_task.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -49,40 +51,40 @@ struct BufferAllocatorData : PrivateAllocatorData {
 	StandardBufferManager &manager;
 };
 
-unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
-                                                                     unique_ptr<FileBuffer> &&source,
+std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
+                                                                     std::unique_ptr<FileBuffer> &&source,
                                                                      FileBufferType type) {
-	unique_ptr<FileBuffer> result;
+	std::unique_ptr<FileBuffer> result;
 	if (type == FileBufferType::BLOCK) {
 		throw InternalException("ConstructManagedBuffer cannot be used to construct blocks");
 	}
 	if (source && source->OwnsInternalBuffer()) {
 		auto tmp = std::move(source);
 		D_ASSERT(tmp->AllocSize() == BufferManager::GetAllocSize(size + block_header_size));
-		result = make_uniq<FileBuffer>(*tmp, type, block_header_size);
+		result = std::make_unique<FileBuffer>(*tmp, type, block_header_size);
 	} else {
 		// non re-usable buffer (or mmap-backed, which we cannot rewrite): allocate a new buffer
-		result = make_uniq<FileBuffer>(BlockAllocator::Get(db), type, size, block_header_size);
+		result = std::make_unique<FileBuffer>(BlockAllocator::Get(db), type, size, block_header_size);
 	}
 	result->Initialize(DBConfig::GetConfig(db).options.debug_initialize);
 	return result;
 }
 
-void StandardBufferManager::SetTemporaryDirectory(const string &new_dir) {
-	lock_guard<mutex> guard(temporary_directory.lock);
+void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
+	absl::MutexLock guard(temporary_directory.lock);
 	if (temporary_directory.handle) {
 		throw NotImplementedException("Cannot switch temporary directory after the current one has been used");
 	}
 	temporary_directory.path = new_dir;
 }
 
-StandardBufferManager::StandardBufferManager(DatabaseInstance &db, string tmp)
+StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string tmp)
     : BufferManager(), db(db), buffer_pool(db.GetBufferPool()), temporary_id(MAXIMUM_BLOCK),
       buffer_allocator(BufferAllocatorAllocate, BufferAllocatorFree, BufferAllocatorRealloc,
-                       make_uniq<BufferAllocatorData>(*this)),
+                       std::make_unique<BufferAllocatorData>(*this)),
       run_copy_names(RandomEngine().NextRandomInteger64() & ~BlockCopyName::OF_RUN) {
 	temp_block_manager =
-	    make_uniq<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
+	    std::make_unique<InMemoryBlockManager>(*this, DEFAULT_BLOCK_ALLOC_SIZE, DEFAULT_BLOCK_HEADER_STORAGE_SIZE);
 	temporary_directory.path = std::move(tmp);
 	const auto swap_limit = DBConfig::GetConfig(db).options.maximum_swap_space;
 	if (swap_limit != DConstants::INVALID_INDEX) {
@@ -116,7 +118,7 @@ idx_t StandardBufferManager::GetUsedSwap() const {
 }
 
 optional_idx StandardBufferManager::GetMaxSwap() const {
-	lock_guard<mutex> guard(temporary_directory.lock);
+	absl::MutexLock guard(temporary_directory.lock);
 	if (!temporary_directory.handle) {
 		return optional_idx();
 	}
@@ -136,19 +138,19 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 }
 
 TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
-                                                                    idx_t memory_delta, unique_ptr<FileBuffer> *buffer,
+                                                                    idx_t memory_delta, std::unique_ptr<FileBuffer> *buffer,
                                                                     const char *error_message) {
 	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
 	if (!r.success) {
-		string extra_text = StringUtil::Format(" (%s/%s used)", StringUtil::BytesToHumanReadableString(GetUsedMemory()),
-		                                       StringUtil::BytesToHumanReadableString(GetMaxMemory()));
-		extra_text += InMemoryWarning();
-		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta), extra_text);
+		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
+		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
+		                                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)",
+		                                        InMemoryWarning()));
 	}
 	return std::move(r.reservation);
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
 	D_ASSERT(size <= block_manager.GetBlockSize());
 
 	// This comparison is the reason behind passing block_size through transient memory creation.
@@ -162,14 +164,14 @@ shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx
 	return buffer_handle.GetBlockHandle();
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
 	D_ASSERT(size < GetBlockSize());
 	auto reservation = EvictBlocksOrThrow(QueryContext(), tag, size, nullptr, "could not allocate block of size %s%s");
 
 	auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE, nullptr, FileBufferType::TINY_BUFFER);
 
 	// Create a new block pointer for this block.
-	auto result = make_shared_ptr<BlockHandle>(*temp_block_manager, ++temporary_id, tag, std::move(buffer),
+	auto result = std::make_shared<BlockHandle>(*temp_block_manager, ++temporary_id, tag, std::move(buffer),
 	                                           DestroyBufferUpon::BLOCK, size, std::move(reservation));
 	result->GetMemory().SetOwner(result);
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
@@ -179,29 +181,29 @@ shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTag tag
 	return result;
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(MemoryTag tag, idx_t block_size, idx_t block_header_size,
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(MemoryTag tag, idx_t block_size, idx_t block_header_size,
                                                               bool can_destroy, QueryContext context) {
 	auto alloc_size = GetAllocSize(block_size + block_header_size);
 
 	// Evict blocks until there is enough memory to store the buffer.
-	unique_ptr<FileBuffer> reusable_buffer;
+	std::unique_ptr<FileBuffer> reusable_buffer;
 	auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer, "could not allocate block of size %s%s");
 
 	// Create a new buffer and a block to hold the buffer.
 	auto buffer =
 	    ConstructManagedBuffer(block_size, block_header_size, std::move(reusable_buffer), FileBufferTypeOf(tag));
 	const auto destroy_buffer_upon = can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
-	auto result = make_shared_ptr<BlockHandle>(*temp_block_manager, ++temporary_id, tag, std::move(buffer),
+	auto result = std::make_shared<BlockHandle>(*temp_block_manager, ++temporary_id, tag, std::move(buffer),
 	                                           destroy_buffer_upon, alloc_size, std::move(res));
 	result->GetMemory().SetOwner(result);
 	return result;
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t block_size,
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t block_size,
                                                                       DestroyBufferUpon destroy_buffer_upon,
                                                                       const BlockCopyName &copy_name) {
 	constexpr auto tag = MemoryTag::EXTERNAL_FILE_CACHE;
-	auto result = make_shared_ptr<BlockHandle>(*temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
+	auto result = std::make_shared<BlockHandle>(*temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
 	                                           destroy_buffer_upon, GetAllocSize(block_size));
 	auto &memory = result->GetMemory();
 	memory.SetOwner(result);
@@ -233,7 +235,7 @@ idx_t StandardBufferManager::CopyLimit() {
 
 optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
 	{
-		lock_guard<mutex> guard(temporary_directory.lock);
+		absl::MutexLock guard(temporary_directory.lock);
 		if (temporary_directory.handle) {
 			return &temporary_directory.handle->GetCopies();
 		}
@@ -250,7 +252,7 @@ optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
 	return &temporary_directory.handle->GetCopies();
 }
 
-BufferHandle StandardBufferManager::PinNew(shared_ptr<BlockHandle> &block) {
+BufferHandle StandardBufferManager::PinNew(std::shared_ptr<BlockHandle> &block) {
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
 	// Initialize the memory with garbage data
 	WriteGarbageIntoBuffer(*block);
@@ -261,14 +263,14 @@ BufferHandle StandardBufferManager::PinNew(shared_ptr<BlockHandle> &block) {
 	return BufferHandle(block, memory.GetLoadedBuffer());
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::AllocateTemporaryMemory(MemoryTag tag, idx_t block_size,
+std::shared_ptr<BlockHandle> StandardBufferManager::AllocateTemporaryMemory(MemoryTag tag, idx_t block_size,
                                                                        bool can_destroy) {
 	auto block = RegisterMemory(tag, block_size, Storage::DEFAULT_BLOCK_HEADER_SIZE, can_destroy);
 	buffer_pool.AddBlock(block->GetMemory());
 	return block;
 }
 
-shared_ptr<BlockHandle> StandardBufferManager::AllocateMemory(MemoryTag tag, BlockManager *block_manager,
+std::shared_ptr<BlockHandle> StandardBufferManager::AllocateMemory(MemoryTag tag, BlockManager *block_manager,
                                                               bool can_destroy) {
 	auto block = RegisterMemory(tag, block_manager->GetBlockSize(), block_manager->GetBlockHeaderSize(), can_destroy);
 	buffer_pool.AddBlock(block->GetMemory());
@@ -302,7 +304,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	auto block_alloc_size = run.handles[0]->GetBlockAllocSize();
 	auto total_block_size = block_count * block_alloc_size;
 	// prefetching is best effort, on memory pressure the run is left for the scan to pin its blocks on demand
-	unique_ptr<FileBuffer> staging_reuse;
+	std::unique_ptr<FileBuffer> staging_reuse;
 	auto staging_result = buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
 	                                              buffer_pool.maximum_memory, &staging_reuse);
 	if (!staging_result.success) {
@@ -324,7 +326,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		// reserve memory for the block
 		auto &block_memory = handle->GetMemory();
 		idx_t required_memory = block_memory.GetMemoryUsage();
-		unique_ptr<FileBuffer> reusable_buffer;
+		std::unique_ptr<FileBuffer> reusable_buffer;
 		auto block_result = buffer_pool.EvictBlocks(context, block_memory.GetMemoryTag(), required_memory,
 		                                            buffer_pool.maximum_memory, &reusable_buffer);
 		if (!block_result.success) {
@@ -347,16 +349,16 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	}
 }
 
-vector<StandardBufferManager::PrefetchRun>
-StandardBufferManager::RegisterPrefetch(vector<shared_ptr<BlockHandle>> &handles) {
+std::vector<StandardBufferManager::PrefetchRun>
+StandardBufferManager::RegisterPrefetch(std::vector<std::shared_ptr<BlockHandle>> &handles) {
 	// figure out which set of blocks we should load
-	map<block_id_t, shared_ptr<BlockHandle>> to_be_loaded;
+	std::map<block_id_t, std::shared_ptr<BlockHandle>> to_be_loaded;
 	for (auto &handle : handles) {
 		if (handle->GetMemory().GetState() != BlockState::BLOCK_LOADED) {
-			to_be_loaded.insert(make_pair(handle->BlockId(), handle));
+			to_be_loaded.insert(std::make_pair(handle->BlockId(), handle));
 		}
 	}
-	vector<PrefetchRun> plan;
+	std::vector<PrefetchRun> plan;
 	if (to_be_loaded.empty()) {
 		return plan;
 	}
@@ -384,7 +386,7 @@ StandardBufferManager::RegisterPrefetch(vector<shared_ptr<BlockHandle>> &handles
 	return plan;
 }
 
-void StandardBufferManager::ExecutePrefetch(QueryContext context, vector<PrefetchRun> &plan) {
+void StandardBufferManager::ExecutePrefetch(QueryContext context, std::vector<PrefetchRun> &plan) {
 	for (auto &run : plan) {
 		if (run.handles.size() == 1 &&
 		    Settings::Get<StorageBlockPrefetchSetting>(db) != StorageBlockPrefetch::DEBUG_FORCE_ALWAYS) {
@@ -395,30 +397,30 @@ void StandardBufferManager::ExecutePrefetch(QueryContext context, vector<Prefetc
 	}
 }
 
-void StandardBufferManager::Prefetch(QueryContext context, vector<shared_ptr<BlockHandle>> &handles) {
+void StandardBufferManager::Prefetch(QueryContext context, std::vector<std::shared_ptr<BlockHandle>> &handles) {
 	auto plan = RegisterPrefetch(handles);
 	ExecutePrefetch(context, plan);
 }
 
-vector<unique_ptr<AsyncTask>> StandardBufferManager::CreatePrefetchTasks(QueryContext context,
-                                                                         vector<shared_ptr<BlockHandle>> &handles) {
+std::vector<std::unique_ptr<AsyncTask>> StandardBufferManager::CreatePrefetchTasks(QueryContext context,
+                                                                         std::vector<std::shared_ptr<BlockHandle>> &handles) {
 	auto plan = RegisterPrefetch(handles);
-	vector<unique_ptr<AsyncTask>> tasks;
+	std::vector<std::unique_ptr<AsyncTask>> tasks;
 	tasks.reserve(plan.size());
 	for (auto &run : plan) {
 		// the io size is the number of bytes this run will read
 		auto io_size = run.handles.size() * run.handles[0]->GetBlockAllocSize();
-		tasks.push_back(make_uniq<CallbackAsyncTask>(
+		tasks.push_back(std::make_unique<CallbackAsyncTask>(
 		    [this, context, run = std::move(run)]() mutable { BatchRead(context, run); }, io_size));
 	}
 	return tasks;
 }
 
-BufferHandle StandardBufferManager::Pin(shared_ptr<BlockHandle> &handle) {
+BufferHandle StandardBufferManager::Pin(std::shared_ptr<BlockHandle> &handle) {
 	return Pin(QueryContext(), handle);
 }
 
-BufferHandle StandardBufferManager::Pin(const QueryContext &context, shared_ptr<BlockHandle> &handle) {
+BufferHandle StandardBufferManager::Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) {
 	auto &block_memory = handle->GetMemory();
 	// Tiny buffers stay loaded and count no readers, so their pins own the block.
 	if (block_memory.GetBufferType() == FileBufferType::TINY_BUFFER) {
@@ -439,7 +441,7 @@ BufferHandle StandardBufferManager::Pin(const QueryContext &context, shared_ptr<
 	return LoadClaimed(context, handle);
 }
 
-BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, shared_ptr<BlockHandle> &handle) {
+BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) {
 	// we need to be careful not to return the BufferHandle to this block while holding the BlockHandle's lock
 	// as exiting this function's scope may cause the destructor of the BufferHandle to be called while holding the lock
 	// the destructor calls Unpin, which grabs the BlockHandle's lock again, causing a deadlock
@@ -462,7 +464,7 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, sha
 	}
 
 	// evict blocks until we have space for the current block
-	unique_ptr<FileBuffer> reusable_buffer;
+	std::unique_ptr<FileBuffer> reusable_buffer;
 	auto reservation = EvictBlocksOrThrow(context, block_memory.GetMemoryTag(), block_memory.GetMemoryUsage(),
 	                                      &reusable_buffer, "failed to pin block of size %s%s");
 
@@ -502,17 +504,17 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, sha
 
 void StandardBufferManager::VerifyZeroReaders(BlockLock &lock, BlockMemory &memory) {
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-	unique_ptr<FileBuffer> replacement_buffer;
+	std::unique_ptr<FileBuffer> replacement_buffer;
 	auto &block_allocator = BlockAllocator::Get(db);
 	auto &buffer = memory.GetBuffer(lock);
 	auto block_header_size = buffer->GetHeaderSize();
 	auto alloc_size = buffer->AllocSize() - block_header_size;
 	if (memory.GetBufferType() == FileBufferType::BLOCK) {
 		auto block = reinterpret_cast<Block *>(buffer.get());
-		replacement_buffer = make_uniq<Block>(block_allocator, block->id, alloc_size, block_header_size);
+		replacement_buffer = std::make_unique<Block>(block_allocator, block->id, alloc_size, block_header_size);
 	} else {
 		replacement_buffer =
-		    make_uniq<FileBuffer>(block_allocator, buffer->GetBufferType(), alloc_size, block_header_size);
+		    std::make_unique<FileBuffer>(block_allocator, buffer->GetBufferType(), alloc_size, block_header_size);
 	}
 	memcpy(replacement_buffer->GetDataMutable(), buffer->GetData(), buffer->Size());
 	WriteGarbageIntoBuffer(lock, memory);
@@ -528,7 +530,7 @@ void StandardBufferManager::Unpin(BlockMemory &memory) {
 	memory.SetReferenced();
 	// The memory may be gone once the reader is released, unless the block is orphaned: whatever the last reader
 	// does after that happens under the block lock, which the block handle's destructor takes too.
-	shared_ptr<BlockMemory> owner;
+	std::shared_ptr<BlockMemory> owner;
 	auto lock = memory.GetLock();
 	const auto before = memory.ReleaseReader();
 	if ((before & BlockMemory::READERS) != 1) {
@@ -546,7 +548,7 @@ void StandardBufferManager::Unpin(BlockMemory &memory) {
 }
 
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory &memory, idx_t block_size) {
-	unique_ptr<FileBuffer> reusable_buffer;
+	std::unique_ptr<FileBuffer> reusable_buffer;
 	auto reservation = EvictBlocksOrThrow(QueryContext(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
 	                                      &reusable_buffer, "failed to pin block of size %s%s");
 	auto buffer = ConstructManagedBuffer(block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
@@ -566,7 +568,7 @@ BufferHandle StandardBufferManager::CompleteLoad(BlockMemory &memory, BlockLoad 
 }
 
 void StandardBufferManager::Discard(BlockMemory &memory) {
-	unique_ptr<FileBuffer> buffer;
+	std::unique_ptr<FileBuffer> buffer;
 	auto lock = memory.GetLock();
 	if (memory.HasTemporaryFile()) {
 		auto &name = memory.GetCopyName();
@@ -597,7 +599,7 @@ void StandardBufferManager::SetMemoryLimit(idx_t limit) {
 }
 
 void StandardBufferManager::SetSwapLimit(optional_idx limit) {
-	lock_guard<mutex> guard(temporary_directory.lock);
+	absl::MutexLock guard(temporary_directory.lock);
 	if (temporary_directory.handle) {
 		temporary_directory.handle->GetTempFile().SetMaxSwapSpace(limit);
 	} else {
@@ -605,15 +607,15 @@ void StandardBufferManager::SetSwapLimit(optional_idx limit) {
 	}
 }
 
-vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
+std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
 	idx_t named_copies = 0;
 	{
-		lock_guard<mutex> guard(temporary_directory.lock);
+		absl::MutexLock guard(temporary_directory.lock);
 		if (temporary_directory.handle) {
 			named_copies = temporary_directory.handle->GetCopies().Bytes();
 		}
 	}
-	vector<MemoryInformation> result;
+	std::vector<MemoryInformation> result;
 	for (idx_t k = 0; k < MEMORY_TAG_COUNT; k++) {
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
@@ -630,10 +632,10 @@ vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
 	return result;
 }
 
-string StandardBufferManager::GetTemporaryPath(block_id_t id) {
+std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	return fs.JoinPath(temporary_directory.path,
-	                   temporary_directory.handle->GetFilePrefix() + "block-" + to_string(id) + ".block");
+	                   absl::StrCat(temporary_directory.handle->GetFilePrefix(), "block-", id, ".block"));
 }
 
 void StandardBufferManager::RequireTemporaryDirectory() {
@@ -642,10 +644,10 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 		    "Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
 		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'");
 	}
-	lock_guard<mutex> guard(temporary_directory.lock);
+	absl::MutexLock guard(temporary_directory.lock);
 	if (!temporary_directory.handle) {
 		// temp directory has not been created yet: initialize it
-		temporary_directory.handle = make_uniq<TemporaryDirectoryHandle>(
+		temporary_directory.handle = std::make_unique<TemporaryDirectoryHandle>(
 		    db, temporary_directory.path, temporary_directory.size_on_disk, temporary_directory.maximum_swap_space);
 		temporary_directory.handle->GetCopies().Load(CopyLimit());
 	}
@@ -731,9 +733,9 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	return true;
 }
 
-unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryContext context, MemoryTag tag,
+std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryContext context, MemoryTag tag,
                                                                   BlockHandle &block,
-                                                                  unique_ptr<FileBuffer> reusable_buffer) {
+                                                                  std::unique_ptr<FileBuffer> reusable_buffer) {
 	D_ASSERT(!temporary_directory.path.empty());
 	auto id = block.BlockId();
 	if (!temporary_directory.handle) {
@@ -819,7 +821,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 		return;
 	}
 	{
-		lock_guard<mutex> guard(temporary_directory.lock);
+		absl::MutexLock guard(temporary_directory.lock);
 		if (!temporary_directory.handle) {
 			// temporary directory was not initialized yet: nothing to delete
 			return;
@@ -860,23 +862,23 @@ BlockManager &StandardBufferManager::GetTemporaryBlockManager() {
 	return *temp_block_manager;
 }
 
-vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles() {
-	vector<TemporaryFileInformation> result;
+std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles() {
+	std::vector<TemporaryFileInformation> result;
 	if (temporary_directory.path.empty()) {
 		return result;
 	}
 	{
-		lock_guard<mutex> temp_handle_guard(temporary_directory.lock);
+		absl::MutexLock temp_handle_guard(temporary_directory.lock);
 		if (temporary_directory.handle) {
 			result = temporary_directory.handle->GetTempFile().GetTemporaryFiles();
 		}
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	fs.ListFiles(temporary_directory.path, [&](const string &name, bool is_dir) {
+	fs.ListFiles(temporary_directory.path, [&](const std::string &name, bool is_dir) {
 		if (is_dir) {
 			return;
 		}
-		if (!StringUtil::EndsWith(name, ".block")) {
+		if (!absl::EndsWith(name, ".block")) {
 			return;
 		}
 

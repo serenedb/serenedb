@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
@@ -33,7 +33,7 @@ struct ExceptionFormatValue {
 	DUCKDB_API ExceptionFormatValue(double dbl_val);        // NOLINT
 	DUCKDB_API ExceptionFormatValue(int64_t int_val);       // NOLINT
 	DUCKDB_API ExceptionFormatValue(idx_t uint_val);        // NOLINT
-	DUCKDB_API ExceptionFormatValue(string str_val);        // NOLINT
+	DUCKDB_API ExceptionFormatValue(std::string str_val);        // NOLINT
 	DUCKDB_API ExceptionFormatValue(const String &str_val); // NOLINT
 	DUCKDB_API ExceptionFormatValue(hugeint_t hg_val);      // NOLINT
 	DUCKDB_API ExceptionFormatValue(uhugeint_t uhg_val);    // NOLINT
@@ -42,7 +42,7 @@ struct ExceptionFormatValue {
 
 	double dbl_val = 0;
 	hugeint_t int_val = 0;
-	string str_val;
+	std::string str_val;
 
 public:
 	template <class T>
@@ -54,15 +54,11 @@ public:
 		const char *ptr = value;
 		return CreateFormatValue<const char *>(ptr);
 	}
-	static string Format(std::string_view msg, std::vector<ExceptionFormatValue> &values);
+	static std::string Format(std::string_view msg, std::vector<ExceptionFormatValue> &values);
 };
 
 template <>
 DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const PhysicalType &value);
-template <>
-DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLString &value);
-template <>
-DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLIdentifier &value);
 template <>
 DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const LogicalType &value);
 template <>
@@ -70,7 +66,7 @@ DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const fl
 template <>
 DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const double &value);
 template <>
-DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const string &value);
+DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const std::string &value);
 template <>
 DUCKDB_API ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const Identifier &value);
 template <>

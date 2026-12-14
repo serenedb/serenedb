@@ -28,6 +28,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
@@ -116,6 +117,7 @@ Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
     auto top = query->PlanTop({.scorer = scorer,
                                .fetcher = fetcher,
                                .prune = prune,
+                               .bounds = prune,
                                .k = static_cast<uint32_t>(tests::kTop)});
     top->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
   }
@@ -127,11 +129,29 @@ Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
   return out;
 }
 
+irs::Filter::ptr PhraseOf(irs::ByPhraseOptions options) {
+  auto phrase = std::make_unique<irs::ByPhrase>();
+  *phrase->mutable_field_id() = kField;
+  *phrase->mutable_options() = std::move(options);
+  return phrase;
+}
+
 irs::Filter::ptr Lowered(irs::ByPhraseOptions options) {
-  irs::ByPhrase phrase;
-  *phrase.mutable_field_id() = kField;
-  *phrase.mutable_options() = std::move(options);
-  irs::Filter::ptr root = std::make_unique<irs::ByPhrase>(std::move(phrase));
+  auto root = PhraseOf(std::move(options));
+  irs::Optimize(root);
+  return root;
+}
+
+irs::Filter::ptr Beside(irs::ByPhraseOptions options, std::string_view word,
+                        irs::Occur occur) {
+  auto filter = std::make_unique<irs::BooleanFilter>();
+  filter->Add(PhraseOf(std::move(options)), occur);
+  filter->Add(
+    irs::TermClause{.field = kField, .term = irs::bstring{Bytes(word)}}, occur);
+  if (occur == irs::Occur::Should) {
+    filter->SetMinShouldMatch(1);
+  }
+  irs::Filter::ptr root = std::move(filter);
   irs::Optimize(root);
   return root;
 }
@@ -254,5 +274,35 @@ TEST(PhraseOpenGapIndexTest, pruned_top_matches_full_top) {
     } else {
       EXPECT_LE(pruned.reached, full.reached);
     }
+  }
+}
+
+TEST(PhraseOpenGapIndexTest, pruned_beside_a_term_matches_full_top) {
+  const irs::BM25 scorer;
+  const PositionalIndex index{Corpus(20000), scorer};
+  struct Case {
+    std::vector<Slot> slots;
+    std::string_view word;
+    irs::Occur occur;
+  };
+  const Case cases[] = {
+    {{{"a", 0}, {"r", 1}}, "c", irs::Occur::Should},
+    {{{"r", 0}, {"a", 1}}, "c", irs::Occur::Should},
+    {{{"a", 0}, {"b", 1}, {"r", 1}}, "c", irs::Occur::Should},
+    {{{"a", 0}, {"b", 1}}, "r", irs::Occur::Must},
+    {{{"a", 0}, {"b", 1}, {"c", 1}}, "r", irs::Occur::Must},
+  };
+  for (const auto& [slots, word, occur] : cases) {
+    SCOPED_TRACE(slots.size());
+    SCOPED_TRACE(word);
+    const auto filter = Beside(OpenPhrase(slots), word, occur);
+    const auto full = TopOf(index, *filter, scorer, false);
+    const auto pruned = TopOf(index, *filter, scorer, true);
+    ASSERT_EQ(tests::kTop, full.scores.size());
+    ASSERT_EQ(full.scores.size(), pruned.scores.size());
+    for (size_t i = 0; i != full.scores.size(); ++i) {
+      EXPECT_FLOAT_EQ(full.scores[i], pruned.scores[i]) << i;
+    }
+    EXPECT_LT(pruned.reached, full.reached);
   }
 }

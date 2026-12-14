@@ -282,17 +282,7 @@ sdb_instantiate(
     CALL
         "template struct PhraseMaker<irs::detail::PhraseMatch::@MATCH.MATCH@, @PHRASE.QUERY@>;"
     AXES PHRASE=IRS_PHRASES MATCH=IRS_PHRASE_MATCHES
-    SKIP slop open_gap
-)
-sdb_instantiate(
-    iresearch
-    DIR search/top
-    PREFIX pruned_phrase_open_gap
-    NAMESPACE irs::top
-    INCLUDE iresearch/search/top/make_phrase_pruned.hpp
-    CALL
-        "template Root::ptr PhraseMaker<irs::detail::PhraseMatch::OpenGap, @PHRASE.QUERY@>::Pruned(const @PHRASE.QUERY@&, const Context&);"
-    AXES PHRASE=IRS_PHRASES
+    SKIP slop
 )
 sdb_instantiate(
     iresearch

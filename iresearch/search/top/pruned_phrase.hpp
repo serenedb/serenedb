@@ -22,21 +22,18 @@
 
 #include <utility>
 
-#include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/search/detail/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/phrase_bound.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
@@ -46,24 +43,7 @@ class PrunedPhrase : public Root {
   static_assert(Slots::kHasFreqBound,
                 "a phrase with no bound cannot be pruned");
 
-  static constexpr bool kHasScale = requires(const Slots& s) { s.Scale(); };
-
-  struct Provider final : AttributeProvider {
-    Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
-      if (type == irs::Type<FreqBlockAttr>::id()) {
-        return &freq;
-      }
-      if constexpr (kHasScale) {
-        if (type == irs::Type<ScaleBlockAttr>::id()) {
-          return &scale;
-        }
-      }
-      return nullptr;
-    }
-
-    FreqBlockAttr freq;
-    [[no_unique_address]] utils::Need<kHasScale, ScaleBlockAttr> scale;
-  };
+  using Inputs = irs::detail::SlotsScore<Slots>;
 
   static constexpr uint32_t kWindow = 64;
   static constexpr uint32_t kMaxInterval = 64;
@@ -74,16 +54,13 @@ class PrunedPhrase : public Root {
   template<typename... Args>
   PrunedPhrase(Table table, const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, bool stored, Args&&... slots)
-    : _slots{std::forward<Args>(slots)...},
+    : _inputs{segment, field, args},
+      _slots{std::forward<Args>(slots)...},
+      _score{_inputs.Prepare()},
       _bound{segment, field, args, stored},
       _fetcher{*args.fetcher},
       _admit{table},
       _normed{field_limits::valid(field.meta().norm)} {
-    _provider.freq.value = _freqs;
-    if constexpr (kHasScale) {
-      _provider.scale.value = _scales;
-    }
-    _score = irs::detail::PrepareScore(args, segment, field.meta(), _provider);
     _slots.Gate();
   }
 
@@ -187,10 +164,7 @@ class PrunedPhrase : public Root {
         continue;
       }
       batch.docs[batch.size] = doc;
-      _freqs[batch.size] = _slots.Freq();
-      if constexpr (kHasScale) {
-        _scales[batch.size] = _slots.Scale();
-      }
+      _inputs.Fetch(_slots, batch.size);
       if (++batch.size == kScoreBlock) {
         FetchAndScoreBlock(_fetcher, _score, batch.docs, batch.scores);
         _admit.AddDocs(collector, batch.docs, kScoreBlock, batch.scores);
@@ -231,7 +205,7 @@ class PrunedPhrase : public Root {
         fetched = candidate;
         _fetcher.Fetch(candidate);
       }
-      if (ScoreOne(bound) > collector.ScoreThreshold()) {
+      if (ScoreBound(bound) > collector.ScoreThreshold()) {
         return true;
       }
       ++_seen;
@@ -255,7 +229,7 @@ class PrunedPhrase : public Root {
       if (!Gated || fetched != doc) {
         _fetcher.Fetch(doc);
       }
-      auto score = ScoreOne(bound);
+      auto score = ScoreBound(bound);
       if (score <= threshold) {
         continue;
       }
@@ -263,12 +237,10 @@ class PrunedPhrase : public Root {
       if (!_slots.MatchOrdered(doc)) {
         continue;
       }
-      const auto freq = _slots.Freq();
-      SDB_ASSERT(freq <= bound);
-      if constexpr (kHasScale) {
-        score = ScoreOne(freq, _slots.Scale());
-      } else if (freq != bound) {
-        score = ScoreOne(freq);
+      SDB_ASSERT(_slots.Freq() <= bound);
+      if (Inputs::kHasScale || _slots.Freq() != bound) {
+        _inputs.Fetch(_slots, 0);
+        score = _score.Score();
       }
       _admit.Add(collector, score, doc);
       threshold = collector.ScoreThreshold();
@@ -301,11 +273,8 @@ class PrunedPhrase : public Root {
     _least_score = std::numeric_limits<score_t>::max();
   }
 
-  score_t ScoreOne(uint32_t freq, [[maybe_unused]] score_t scale = kNoBoost) {
-    _freqs[0] = freq;
-    if constexpr (kHasScale) {
-      _scales[0] = scale;
-    }
+  score_t ScoreBound(uint32_t freq) {
+    _inputs.FetchBound(freq, 0);
     return _score.Score();
   }
 
@@ -317,10 +286,8 @@ class PrunedPhrase : public Root {
     }
   }
 
-  ABSL_CACHELINE_ALIGNED uint32_t _freqs[kScoreBlock];
-  [[no_unique_address]] utils::Need<kHasScale, score_t[kScoreBlock]> _scales{};
+  ABSL_CACHELINE_ALIGNED Inputs _inputs;
   Slots _slots;
-  Provider _provider;
   ScoreFunction _score;
   PhraseBound _bound;
   ColumnArgsFetcher& _fetcher;

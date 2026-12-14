@@ -92,6 +92,7 @@ class PhysicalOperator;
 class PhysicalPlanGenerator;
 class LogicalCreateIndex;
 class LogicalCreateTable;
+class LogicalAlter;
 class LogicalInsert;
 class LogicalDelete;
 class LogicalUpdate;
@@ -489,6 +490,10 @@ public:
 	                                                      unique_ptr<LogicalOperator> plan,
 	                                                      unique_ptr<CreateIndexInfo> create_info,
 	                                                      unique_ptr<AlterTableInfo> alter_info);
+	virtual unique_ptr<LogicalOperator> BindAlterConstraint(Binder &binder, TableCatalogEntry &table,
+	                                                        unique_ptr<AlterTableInfo> info);
+	virtual PhysicalOperator &PlanAlter(ClientContext &context, PhysicalPlanGenerator &planner, LogicalAlter &op,
+	                                    PhysicalOperator &plan);
 
 	virtual DatabaseSize GetDatabaseSize(ClientContext &context) = 0;
 

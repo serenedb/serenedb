@@ -1306,6 +1306,30 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      "sdb_constraint_catch_up_passes",
+      {
+        kUserSetting,
+        LogicalTypeId::UINTEGER,
+        "How many times ALTER TABLE ADD CONSTRAINT, SET NOT NULL and CREATE "
+        "UNIQUE INDEX check the rows other transactions committed while they "
+        "ran, before the statement ends. What is left is checked at COMMIT, "
+        "under a lock that holds back the table's other commits. Default 8.",
+        [] { return duckdb::Value::UINTEGER(8); },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+      },
+    },
+    {
+      "sdb_constraint_catch_up_rows",
+      {
+        kUserSetting,
+        LogicalTypeId::UINTEGER,
+        "A pass of sdb_constraint_catch_up_passes that checks fewer rows than "
+        "this is the last one before the statement ends. Default 16384.",
+        [] { return duckdb::Value::UINTEGER(16384); },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+      },
+    },
+    {
       kRowGroupSizeSetting,
       {
         kUserSetting,

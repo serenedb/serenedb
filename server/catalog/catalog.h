@@ -212,11 +212,13 @@ class SereneDBCatalog final : public BaseCatalog {
   void RefuseUnsupportedAlter(duckdb::ClientContext& context,
                               duckdb::AlterInfo& info);
 
-  duckdb::unique_ptr<duckdb::LogicalOperator> BindAlterAddIndex(
-    duckdb::Binder& binder, duckdb::TableCatalogEntry& table_entry,
-    duckdb::unique_ptr<duckdb::LogicalOperator> plan,
-    duckdb::unique_ptr<duckdb::CreateIndexInfo> create_info,
-    duckdb::unique_ptr<duckdb::AlterTableInfo> alter_info) final;
+  duckdb::unique_ptr<duckdb::LogicalOperator> BindAlterConstraint(
+    duckdb::Binder& binder, duckdb::TableCatalogEntry& table,
+    duckdb::unique_ptr<duckdb::AlterTableInfo> info) final;
+  duckdb::PhysicalOperator& PlanAlter(duckdb::ClientContext& context,
+                                      duckdb::PhysicalPlanGenerator& planner,
+                                      duckdb::LogicalAlter& op,
+                                      duckdb::PhysicalOperator& plan) final;
 
   duckdb::ErrorData SupportsCreateTable(
     duckdb::BoundCreateTableInfo& info) final;

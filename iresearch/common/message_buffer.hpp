@@ -293,11 +293,14 @@ public:
 	Chunk *Take(size_t capacity);
 	void Give(Chain chain);
 	void Resize(size_t limit);
+	bool Enabled() const noexcept {
+		return _limit.load(std::memory_order_relaxed) != 0;
+	}
 
 private:
 	absl::Mutex _lock;
 	std::vector<Chunk *> _chunks ABSL_GUARDED_BY(_lock);
-	size_t _limit ABSL_GUARDED_BY(_lock);
+	std::atomic<size_t> _limit;
 };
 
 class Buffer {

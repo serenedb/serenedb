@@ -69,7 +69,6 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<std::string> &c
 				options["account_name"] = account_name;
 				// The host is <account-name>.<service>.<endpoint-suffix>, and the suffix is not always
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
-				// A connection string means core.windows.net unless EndpointSuffix is set explicitly.
 				std::string_view endpoint_suffix;
 				if (dot_pos != std::string_view::npos) {
 					auto suffix_pos = host.find('.', dot_pos + 1);

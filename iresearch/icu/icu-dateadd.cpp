@@ -339,10 +339,6 @@ timestamp_tz_t ICUDateFunc::Add(TZCalendar &calendar, timestamp_tz_t timestamp, 
 	return ICUCalendarAdd::Operation<timestamp_tz_t, interval_t, timestamp_tz_t>(timestamp, interval, calendar);
 }
 
-timestamp_tz_t ICUDateFunc::Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval) {
-	return ICUCalendarSub::Operation<timestamp_tz_t, interval_t, timestamp_tz_t>(timestamp, interval, calendar);
-}
-
 void RegisterICUDateAddFunctions(ExtensionLoader &loader) {
 	ICUDateAdd::AddDateAddOperators("+", loader);
 	ICUDateAdd::AddDateSubOperators("-", loader);

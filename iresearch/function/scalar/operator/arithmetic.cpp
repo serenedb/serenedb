@@ -755,67 +755,12 @@ static unique_ptr<FunctionData> DecimalNegateBind(BindScalarFunctionInput &input
 	auto bind_data = make_uniq<DecimalNegateBindData>();
 
 	auto &decimal_type = arguments[0]->GetReturnType();
-	auto width = DecimalType::GetWidth(decimal_type);
-	if (width <= Decimal::MAX_WIDTH_INT16) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::SMALLINT));
-	} else if (width <= Decimal::MAX_WIDTH_INT32) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::INTEGER));
-	} else if (width <= Decimal::MAX_WIDTH_INT64) {
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::BIGINT));
-	} else {
-		D_ASSERT(width <= Decimal::MAX_WIDTH_INT128);
-		bound_function.SetFunctionCallback(
-		    ScalarFunction::GetScalarUnaryFunction<NegateOperator>(LogicalTypeId::HUGEINT));
-	}
+	bound_function.SetFunctionCallback(
+	    GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(decimal_type.InternalType()));
 	decimal_type.Verify();
 	bound_function.GetArguments()[0] = decimal_type;
 	bound_function.SetReturnType(decimal_type);
 	return nullptr;
-}
-
-template <class T>
-static T NegateWrapping(T value) {
-	if constexpr (std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>) {
-		return -value;
-	} else {
-		using UNSIGNED = std::make_unsigned_t<T>;
-		return static_cast<T>(static_cast<UNSIGNED>(0) - static_cast<UNSIGNED>(value));
-	}
-}
-
-template <class T>
-static void WrappingNegateFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<T, T>(input.data[0], result, NegateWrapping<T>);
-}
-
-static scalar_function_t GetWrappingNegateFunction(PhysicalType type) {
-	switch (type) {
-	case PhysicalType::INT8:
-		return WrappingNegateFunction<int8_t>;
-	case PhysicalType::INT16:
-		return WrappingNegateFunction<int16_t>;
-	case PhysicalType::INT32:
-		return WrappingNegateFunction<int32_t>;
-	case PhysicalType::INT64:
-		return WrappingNegateFunction<int64_t>;
-	case PhysicalType::INT128:
-		return WrappingNegateFunction<hugeint_t>;
-	case PhysicalType::UINT8:
-		return WrappingNegateFunction<uint8_t>;
-	case PhysicalType::UINT16:
-		return WrappingNegateFunction<uint16_t>;
-	case PhysicalType::UINT32:
-		return WrappingNegateFunction<uint32_t>;
-	case PhysicalType::UINT64:
-		return WrappingNegateFunction<uint64_t>;
-	case PhysicalType::UINT128:
-		return WrappingNegateFunction<uhugeint_t>;
-	default:
-		throw InternalException("Unimplemented type for GetWrappingNegateFunction: %s", magic_enum::enum_name(type));
-	}
 }
 
 static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input) {
@@ -823,8 +768,8 @@ static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input
 	D_ASSERT(input.GetArguments().size() == 1);
 
 	if (bound_function.GetReturnType().IsIntegral() && IntegerOverflowWraps(input.GetClientContext())) {
-		BindWrappingArithmetic(bound_function,
-		                       GetWrappingNegateFunction(bound_function.GetReturnType().InternalType()));
+		BindWrappingArithmetic(bound_function, GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::WRAP>(
+		                                           bound_function.GetReturnType().InternalType()));
 		return nullptr;
 	}
 
@@ -856,7 +801,8 @@ static unique_ptr<FunctionData> IntegerNegateBind(BindScalarFunctionInput &input
 	}
 	bound_function.GetArguments()[0] = promoted_type;
 	bound_function.SetReturnType(promoted_type);
-	bound_function.SetFunctionCallback(ScalarFunction::GetScalarUnaryFunction<NegateOperator>(promoted_type));
+	bound_function.SetFunctionCallback(
+	    GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(promoted_type.InternalType()));
 	return nullptr;
 }
 
@@ -876,7 +822,10 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType &type) {
 		return func;
 	} else {
 		D_ASSERT(type.IsNumeric());
-		ScalarFunction func("-", {type}, type, ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
+		ScalarFunction func("-", {type}, type,
+		                    type.IsIntegral()
+		                        ? GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(type.InternalType())
+		                        : ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
 		                    IntegerNegateBind);
 		func.SetFallible();
 		func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());

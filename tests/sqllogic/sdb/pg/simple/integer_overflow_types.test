@@ -1,0 +1,267 @@
+statement error
+SELECT 127::TINYINT + 1::TINYINT;
+----
+db error: ERROR: Overflow in addition of INT8 (127 + 1)!
+
+
+statement error
+SELECT (-128)::TINYINT - 1::TINYINT;
+----
+db error: ERROR: Overflow in subtraction of INT8 (-128 - 1)!
+
+
+statement error
+SELECT 127::TINYINT * 2::TINYINT;
+----
+db error: ERROR: Overflow in multiplication of INT8 (127 * 2)!
+
+
+statement error
+SELECT 32767::SMALLINT + 1::SMALLINT;
+----
+db error: ERROR: Overflow in addition of INT16 (32767 + 1)!
+
+
+statement error
+SELECT (-32768)::SMALLINT - 1::SMALLINT;
+----
+db error: ERROR: Overflow in subtraction of INT16 (-32768 - 1)!
+
+
+statement error
+SELECT 32767::SMALLINT * 2::SMALLINT;
+----
+db error: ERROR: Overflow in multiplication of INT16 (32767 * 2)!
+
+
+statement error
+SELECT 2147483647::INTEGER + 1::INTEGER;
+----
+db error: ERROR: Overflow in addition of INT32 (2147483647 + 1)!
+
+
+statement error
+SELECT (-2147483648)::INTEGER - 1::INTEGER;
+----
+db error: ERROR: Overflow in subtraction of INT32 (-2147483648 - 1)!
+
+
+statement error
+SELECT 2147483647::INTEGER * 2::INTEGER;
+----
+db error: ERROR: Overflow in multiplication of INT32 (2147483647 * 2)!
+
+
+statement error
+SELECT 9223372036854775807::BIGINT + 1::BIGINT;
+----
+db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
+
+
+statement error
+SELECT (-9223372036854775807 - 1)::BIGINT - 1::BIGINT;
+----
+db error: ERROR: Overflow in subtraction of INT64 (-9223372036854775808 - 1)!
+
+
+statement error
+SELECT 9223372036854775807::BIGINT * 2::BIGINT;
+----
+db error: ERROR: Overflow in multiplication of INT64 (9223372036854775807 * 2)!
+
+
+statement error
+SELECT 170141183460469231731687303715884105727::HUGEINT + 1::HUGEINT;
+----
+db error: ERROR: Overflow in addition of INT128 (170141183460469231731687303715884105727 + 1)!
+
+
+statement error
+SELECT (-170141183460469231731687303715884105727 - 1)::HUGEINT - 1::HUGEINT;
+----
+db error: ERROR: Overflow in subtraction of INT128 (-170141183460469231731687303715884105728 - 1)!
+
+
+statement error
+SELECT 170141183460469231731687303715884105727::HUGEINT * 2::HUGEINT;
+----
+db error: ERROR: Overflow in multiplication of INT128 (170141183460469231731687303715884105727 * 2)!
+
+
+statement error
+SELECT 255::UTINYINT + 1::UTINYINT;
+----
+db error: ERROR: Overflow in addition of UINT8 (255 + 1)!
+
+
+statement error
+SELECT 0::UTINYINT - 1::UTINYINT;
+----
+db error: ERROR: Overflow in subtraction of UINT8 (0 - 1)!
+
+
+statement error
+SELECT 255::UTINYINT * 2::UTINYINT;
+----
+db error: ERROR: Overflow in multiplication of UINT8 (255 * 2)!
+
+
+statement error
+SELECT 65535::USMALLINT + 1::USMALLINT;
+----
+db error: ERROR: Overflow in addition of UINT16 (65535 + 1)!
+
+
+statement error
+SELECT 0::USMALLINT - 1::USMALLINT;
+----
+db error: ERROR: Overflow in subtraction of UINT16 (0 - 1)!
+
+
+statement error
+SELECT 65535::USMALLINT * 2::USMALLINT;
+----
+db error: ERROR: Overflow in multiplication of UINT16 (65535 * 2)!
+
+
+statement error
+SELECT 4294967295::UINTEGER + 1::UINTEGER;
+----
+db error: ERROR: Overflow in addition of UINT32 (4294967295 + 1)!
+
+
+statement error
+SELECT 0::UINTEGER - 1::UINTEGER;
+----
+db error: ERROR: Overflow in subtraction of UINT32 (0 - 1)!
+
+
+statement error
+SELECT 4294967295::UINTEGER * 2::UINTEGER;
+----
+db error: ERROR: Overflow in multiplication of UINT32 (4294967295 * 2)!
+
+
+statement error
+SELECT 18446744073709551615::UBIGINT + 1::UBIGINT;
+----
+db error: ERROR: Overflow in addition of UINT64 (18446744073709551615 + 1)!
+
+
+statement error
+SELECT 0::UBIGINT - 1::UBIGINT;
+----
+db error: ERROR: Overflow in subtraction of UINT64 (0 - 1)!
+
+
+statement error
+SELECT 18446744073709551615::UBIGINT * 2::UBIGINT;
+----
+db error: ERROR: Overflow in multiplication of UINT64 (18446744073709551615 * 2)!
+
+
+statement error
+SELECT 340282366920938463463374607431768211455::UHUGEINT + 1::UHUGEINT;
+----
+db error: ERROR: Overflow in addition of UINT128 (340282366920938463463374607431768211455 + 1)!
+
+
+statement error
+SELECT 0::UHUGEINT - 1::UHUGEINT;
+----
+db error: ERROR: Overflow in subtraction of UINT128 (0 - 1)!
+
+
+statement error
+SELECT 340282366920938463463374607431768211455::UHUGEINT * 2::UHUGEINT;
+----
+db error: ERROR: Overflow in multiplication of UINT128 (340282366920938463463374607431768211455 * 2)!
+
+
+statement ok
+CREATE TABLE integer_overflow_errors AS
+SELECT i, (i * 5000)::USMALLINT AS us, (i::BIGINT * 300000000)::UINTEGER AS ui,
+       i::UBIGINT * 1500000000000000000::UBIGINT AS ub
+FROM generate_series(0, 12) g(i);
+
+query
+SELECT max(us + us) AS us_add, max(ui + ui) AS ui_add, max(ub + ub) AS ub_add, max(us * 2::USMALLINT) AS us_mul,
+       max(ui - 1::UINTEGER) AS ui_sub, max(ub - 1::UBIGINT) AS ub_sub
+FROM integer_overflow_errors WHERE i BETWEEN 1 AND 6;
+----
+us_add	ui_add	ub_add	us_mul	ui_sub	ub_sub
+60000	3600000000	18000000000000000000	60000	1799999999	8999999999999999999
+
+statement error
+SELECT max(us + us) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in addition of UINT16 (35000 + 35000)!
+
+
+statement error
+SELECT max(ui + ui) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in addition of UINT32 (2400000000 + 2400000000)!
+
+
+statement error
+SELECT max(us * us) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in multiplication of UINT16 (5000 * 5000)!
+
+
+statement error
+SELECT max(ui * ui) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in multiplication of UINT32 (300000000 * 300000000)!
+
+
+statement error
+SELECT max(ui - 1::UINTEGER) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in subtraction of UINT32 (0 - 1)!
+
+
+statement error
+SELECT max(ub - 1::UBIGINT) FROM integer_overflow_errors;
+----
+db error: ERROR: Overflow in subtraction of UINT64 (0 - 1)!
+
+
+statement ok
+SET integer_overflow = 'wrap';
+
+query
+SELECT 127::TINYINT + 1::TINYINT AS i8, 32767::SMALLINT + 1::SMALLINT AS i16, 2147483647::INTEGER + 1::INTEGER AS i32,
+       9223372036854775807::BIGINT + 1::BIGINT AS i64,
+       170141183460469231731687303715884105727::HUGEINT + 1::HUGEINT AS i128, 255::UTINYINT + 1::UTINYINT AS u8,
+       65535::USMALLINT + 1::USMALLINT AS u16, 4294967295::UINTEGER + 1::UINTEGER AS u32,
+       18446744073709551615::UBIGINT + 1::UBIGINT AS u64,
+       340282366920938463463374607431768211455::UHUGEINT + 1::UHUGEINT AS u128;
+----
+i8	i16	i32	i64	i128	u8	u16	u32	u64	u128
+-128	-32768	-2147483648	-9223372036854775808	-170141183460469231731687303715884105728	0	0	0	0	0
+
+query
+SELECT (-128)::TINYINT - 1::TINYINT AS i8, (-32768)::SMALLINT - 1::SMALLINT AS i16,
+       (-2147483648)::INTEGER - 1::INTEGER AS i32, (-9223372036854775807 - 1)::BIGINT - 1::BIGINT AS i64,
+       (-170141183460469231731687303715884105727 - 1)::HUGEINT - 1::HUGEINT AS i128, 0::UTINYINT - 1::UTINYINT AS u8,
+       0::USMALLINT - 1::USMALLINT AS u16, 0::UINTEGER - 1::UINTEGER AS u32, 0::UBIGINT - 1::UBIGINT AS u64,
+       0::UHUGEINT - 1::UHUGEINT AS u128;
+----
+i8	i16	i32	i64	i128	u8	u16	u32	u64	u128
+127	32767	2147483647	9223372036854775807	170141183460469231731687303715884105727	255	65535	4294967295	18446744073709551615	340282366920938463463374607431768211455
+
+query
+SELECT 127::TINYINT * 2::TINYINT AS i8, 32767::SMALLINT * 2::SMALLINT AS i16, 2147483647::INTEGER * 2::INTEGER AS i32,
+       9223372036854775807::BIGINT * 2::BIGINT AS i64,
+       170141183460469231731687303715884105727::HUGEINT * 2::HUGEINT AS i128, 255::UTINYINT * 2::UTINYINT AS u8,
+       65535::USMALLINT * 2::USMALLINT AS u16, 4294967295::UINTEGER * 2::UINTEGER AS u32,
+       18446744073709551615::UBIGINT * 2::UBIGINT AS u64,
+       340282366920938463463374607431768211455::UHUGEINT * 2::UHUGEINT AS u128;
+----
+i8	i16	i32	i64	i128	u8	u16	u32	u64	u128
+-2	-2	-2	-2	-2	254	65534	4294967294	18446744073709551614	340282366920938463463374607431768211454
+
+statement ok
+RESET integer_overflow;

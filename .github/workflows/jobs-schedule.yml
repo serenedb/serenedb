@@ -158,11 +158,11 @@ jobs:
           clean: false
       - name: Map every function to the units that run it
         env:
-          SHARDS: ${{ needs.dev.outputs.shards }}
+          RUNS: ${{ needs.dev.outputs.runs }}
         run: |
           python3 scripts/ci/ci.py selection-map --run "${{ github.run_id }}-${{ github.run_attempt }}" \
             --config dev --arch x86_64 --work out/selection-map \
-            --shards "$(python3 -c 'import json, os; print(len(json.loads(os.environ["SHARDS"])))')"
+            --shards "$(python3 -c 'import json, os; print(sum(not r["check"] for r in json.loads(os.environ["RUNS"]).values()))')"
 
   timing:
     name: learn the timings

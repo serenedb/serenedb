@@ -20,7 +20,6 @@ reference/sql/select/set-operations.md copied
 reference/sql/select/with.md copied
 reference/sql/statements/call.md unlinked
 reference/sql/statements/copy.md copied
-reference/sql/statements/create-sequence.md copied
 reference/sql/statements/insert.md copied
 reference/sql/statements/pivot.md copied
 reference/sql/statements/set-variable.md copied

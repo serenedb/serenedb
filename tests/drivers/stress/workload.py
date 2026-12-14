@@ -100,7 +100,7 @@ def backend_sql(backend, env):
                     f"EXTRA_HTTP_HEADERS MAP {{'x-goog-user-project': {lit(project)}}}")
         bootstrap = f"CREATE OR REPLACE PERSISTENT SECRET iceberg_ci_catalog ({body})"
         options = (f"warehouse {lit(f'bl://projects/{project}/catalogs/{catalog}')}, "
-                   f"endpoint 'https://biglake.googleapis.com/iceberg/v1/restcatalog', "
+                   f"uri 'https://biglake.googleapis.com/iceberg/v1/restcatalog', "
                    f"secret 'iceberg_ci_catalog'")
         return bootstrap, options
     bootstrap = (f"CREATE OR REPLACE PERSISTENT SECRET iceberg_ci_storage (TYPE S3, "

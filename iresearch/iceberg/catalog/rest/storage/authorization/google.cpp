@@ -43,7 +43,6 @@ const case_insensitive_map_view_t<LogicalType> &GoogleSecretOptions() {
 	    {"token_uri", LogicalType::VARCHAR},
 	    {"oauth2_scope", LogicalType::VARCHAR},
 	    {"uri", LogicalType::VARCHAR},
-	    {"endpoint", LogicalType::VARCHAR},
 	    {"extra_http_headers", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)}};
 	return options;
 }

@@ -1118,6 +1118,7 @@ class Converter:
         if "iceberg" in self.needs:
             text = re.sub(r"\b(?:127\.0\.0\.1|localhost):9000\b", "${MINIO_HOST}:${MINIO_PORT}", text)
             text = re.sub(r"\bhttps?://(?:127\.0\.0\.1|localhost):8181\b", "${ICEBERG_REST_URL}", text)
+            text = re.sub(r"\bENDPOINT(\s+'\$\{ICEBERG_REST_URL\})", r"URI\1", text, flags=re.I)
             text = re.sub(r"(\bKEY_ID\s+)'admin'", r"\1'${MINIO_ACCESS_KEY}'", text, flags=re.I)
             text = re.sub(r"(\bSECRET\s+)'password'", r"\1'${MINIO_SECRET_KEY}'", text, flags=re.I)
             text = text.replace("s3://warehouse/", "s3://${MINIO_BUCKET}/warehouse/")

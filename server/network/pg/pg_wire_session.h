@@ -33,6 +33,7 @@
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
@@ -397,6 +398,9 @@ class PgWireSession : public Transport<Kind, PgWireSession<Kind>>,
   void DescribePortal(Portal& portal);
   PlanPtr ResolvePlan(Statement& stmt, const PlanPtr& plan,
                       std::span<const duckdb::Value> values);
+  duckdb::StatementSignature DescribedShape(
+    Statement& stmt, duckdb::PreparedStatement& plan,
+    std::span<const duckdb::Value> values);
   std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
     std::unique_ptr<duckdb::SQLStatement> statement,
     duckdb::optional_ptr<

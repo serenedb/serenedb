@@ -322,10 +322,10 @@ public:
 	bool must_return_continuation_chunk = false;
 	OperatorResultType cached_result;
 
+	bool dict_cache_active = false;
 	//! One slot per cached column. Invariant: entry != null iff the column is accumulating a dictionary
 	//! (pinned by entry pointer identity); entry == null iff plain flat caching (the common case)
 	std::vector<CachedDictColumn> dict_columns;
-	bool dict_cache_active = false;
 };
 
 //! Base class that caches output from child Operator class. Note that Operators inheriting from this class should also

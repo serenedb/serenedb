@@ -102,6 +102,7 @@ public:
 	std::string full_error_message;
 	//! Error Type
 	CSVErrorType type {};
+	bool copy_has_value = false;
 	//! Column Index where error happened
 	idx_t column_idx {};
 	//! Original CSV row where error happened
@@ -118,7 +119,6 @@ public:
 	std::string copy_table;
 	std::string copy_column;
 	std::string copy_value;
-	bool copy_has_value = false;
 };
 
 class CSVErrorHandler {
@@ -165,8 +165,8 @@ private:
 	RangeLines lines;
 	idx_t max_line_length = 0;
 	bool ignore_errors = false;
-	idx_t reject_tolerance = 0;
 	bool print_line = true;
+	idx_t reject_tolerance = 0;
 	//! Set of errors
 	std::vector<CSVError> errors;
 	std::vector<CSVError> failures;

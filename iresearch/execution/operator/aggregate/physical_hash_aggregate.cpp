@@ -216,11 +216,11 @@ public:
 		payload_types.insert(payload_types.end(), filter_types.begin(), filter_types.end());
 	}
 
+	//! Whether or not the aggregate is finished
+	bool finished = false;
 	const PhysicalHashAggregate &op;
 	std::vector<HashAggregateGroupingGlobalState> grouping_states;
 	std::vector<LogicalType> payload_types;
-	//! Whether or not the aggregate is finished
-	bool finished = false;
 
 	bool SupportsReuse() const override {
 		return true;

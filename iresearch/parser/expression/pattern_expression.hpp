@@ -67,14 +67,14 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
-	std::unique_ptr<ParsedExpression> child;
-
-	optional_idx min_count;
-	optional_idx max_count;
 	//! {- ... -}: the rows this matches take part in the match but are left out of the output
 	bool excluded;
 	//! A trailing ?: prefer the fewest repetitions rather than the most
 	bool reluctant;
+	std::unique_ptr<ParsedExpression> child;
+
+	optional_idx min_count;
+	optional_idx max_count;
 };
 
 //! ^ and $: holds at the start or the end of the partition, and takes no row

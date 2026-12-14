@@ -21,6 +21,7 @@ import datetime
 import http.server
 import json
 import os
+import stat
 import subprocess
 import threading
 import time
@@ -58,7 +59,7 @@ def _environment(fake: FakeS3, extra: dict[str, str]) -> dict[str, str]:
 
 class _Server:
     def __init__(self, url: str, node: Path, env: dict[str, str],
-                 *args: str) -> None:
+                 *args: str, umask: int = -1) -> None:
         self.reserved = reserve_port()
         self.port = self.reserved.getsockname()[1]
         node.mkdir(parents=True, exist_ok=True)
@@ -68,7 +69,7 @@ class _Server:
                 [SERENED_BIN, url, f"--wal_directory={node / 'wal'}",
                  f"--temp_directory={node / 'temp'}",
                  f"--listen=postgres://127.0.0.1:{self.port}", *args],
-                stdout=out, stderr=subprocess.STDOUT, env=env)
+                stdout=out, stderr=subprocess.STDOUT, env=env, umask=umask)
 
     def connect(self) -> psycopg.Connection:
         return psycopg.connect(host="127.0.0.1", port=self.port,
@@ -664,6 +665,58 @@ def test_an_object_store_server_directory_needs_local_directories(
     assert result.returncode != 0, result
     assert "--wal_directory has to name a local directory" in \
         result.stdout + result.stderr, result
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_the_local_directories_of_an_object_store_server_are_private(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/private-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        node = tmp_path / "node"
+        created = tmp_path / "created"
+        given = tmp_path / "given"
+        given.mkdir()
+        given.chmod(0o755)
+        server = _Server(url, node, env, umask=0o022)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute(f"CREATE TABLESPACE created LOCATION '{created}'")
+                conn.execute(f"CREATE TABLESPACE given LOCATION '{given}'")
+                conn.execute("CREATE TABLE t (a INT) TABLESPACE created")
+                conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
+                conn.execute("CHECKPOINT")
+            assert _count(server) == 1000
+        finally:
+            assert server.stop() == 0, server.output()
+        for path in (node / "wal", node / "temp", created,
+                     created / "segments", given / "segments"):
+            assert _mode(path) == 0o700, path
+        assert _mode(given) == 0o755
+
+
+def test_local_directories_given_to_an_object_store_server_keep_their_permissions(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/given-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        node = tmp_path / "node"
+        for path in (node / "wal", node / "temp"):
+            path.mkdir(parents=True)
+            path.chmod(0o755)
+        server = _Server(url, node, env, umask=0o022)
+        try:
+            assert server.wait_ready(), server.output()
+        finally:
+            assert server.stop() == 0, server.output()
+        for path in (node / "wal", node / "temp"):
+            assert _mode(path) == 0o755, path
 
 
 _IMDS_TOKEN = "imds-token"

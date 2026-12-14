@@ -18,22 +18,18 @@
 
 namespace duckdb {
 
-DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p, Value constant_p)
-    : comparison_type(comparison_type_p), constant(std::move(constant_p)) {
+DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p) : comparison_type(comparison_type_p) {
 }
 
 void DynamicFilterData::SetValue(Value val) {
 	if (val.IsNull()) {
 		return;
 	}
-	lock_guard<mutex> l(lock);
-	constant = std::move(val);
-	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+	constant.Publish([](const Value *) { return true; }, [&] { return std::move(val); });
 }
 
 void DynamicFilterData::Reset() {
-	lock_guard<mutex> l(lock);
-	version.store(0, std::memory_order_release);
+	constant.Clear();
 }
 
 DynamicFilterFunctionData::DynamicFilterFunctionData(shared_ptr<DynamicFilterData> filter_data_p)
@@ -93,17 +89,13 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	DynamicFilterLocalState call_state;
 	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
 	auto &local = local_state_ptr ? local_state_ptr->Cast<DynamicFilterLocalState>() : call_state;
-	if (filter_data.version.load(std::memory_order_acquire) != local.version) {
-		Value constant;
-		{
-			lock_guard<mutex> lock(filter_data.lock);
-			constant = filter_data.constant;
-			local.version = filter_data.version.load(std::memory_order_relaxed);
-		}
+	if (filter_data.Version() != local.version) {
 		local.constant.reset();
-		if (local.version != 0 && constant.type() == input.GetType()) {
-			local.constant = make_uniq<Vector>(constant, count_t(count));
-		}
+		local.version = filter_data.Read([&](const Value *value) {
+			if (value && value->type() == input.GetType()) {
+				local.constant = make_uniq<Vector>(*value, count_t(count));
+			}
+		});
 	}
 	if (!local.constant) {
 		return SetAllTrueSelection(count, sel, true_sel, false_sel);
@@ -138,16 +130,18 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	lock_guard<mutex> lock(data.filter_data->lock);
-	if (data.filter_data->version.load(std::memory_order_relaxed) == 0) {
-		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-	}
 	auto column_stats = input.ChildStats(0);
-	if (!column_stats || column_stats->GetType() != data.filter_data->constant.type()) {
+	if (!column_stats) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	return ZonemapChecker::CompileComparison(data.filter_data->comparison_type, data.filter_data->constant)
-	    ->Check(*column_stats, nullptr);
+	auto result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
+	data.filter_data->Read([&](const Value *value) {
+		if (value && column_stats->GetType() == value->type()) {
+			result = ZonemapChecker::CompileComparison(data.filter_data->comparison_type, *value)
+			             ->Check(*column_stats, nullptr);
+		}
+	});
+	return result;
 }
 
 string DynamicFilterScalarFun::ToString(const string &column_name, optional_ptr<const DynamicFilterData> filter_data) {

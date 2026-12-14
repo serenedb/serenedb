@@ -16,35 +16,35 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
 }
 
-bool SortKeyBoundary::Get(string &result) const {
-	const annotated_lock_guard<annotated_mutex> guard {lock};
-	if (is_set) {
-		result = key;
-	}
-	return is_set;
-}
-
 bool SortKeyBoundary::Update(string_t new_key) {
-	Value value;
-	{
-		const annotated_lock_guard<annotated_mutex> guard {lock};
-		if (is_set && !(new_key < string_t(key))) {
-			return false;
-		}
-		key = new_key.GetString();
-		is_set = true;
-		version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
-		if (!dynamic_filter) {
-			return true;
-		}
-		FlatVector::ValidityMutable(first_value).SetAllValid(1);
-		CreateSortKeyHelpers::DecodeSortKey(new_key, first_value, 0, first_modifiers);
-		value = first_value.GetValue(0);
-		if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
-			return true;
-		}
-		dynamic_value = value;
+	const auto tighter = [&](const string *current) {
+		return !current || new_key < string_t(*current);
+	};
+	if (!key.Publish(tighter, [&] { return new_key.GetString(); })) {
+		return false;
 	}
+	if (!dynamic_filter) {
+		return true;
+	}
+	const annotated_lock_guard<annotated_mutex> guard {lock};
+	string latest;
+	bool set = false;
+	key.Read([&](const string *current) {
+		if (current) {
+			latest = *current;
+			set = true;
+		}
+	});
+	if (!set) {
+		return true;
+	}
+	FlatVector::ValidityMutable(first_value).SetAllValid(1);
+	CreateSortKeyHelpers::DecodeSortKey(string_t(latest), first_value, 0, first_modifiers);
+	auto value = first_value.GetValue(0);
+	if (value.IsNull() || (!dynamic_value.IsNull() && ValueOperations::NotDistinctFrom(value, dynamic_value))) {
+		return true;
+	}
+	dynamic_value = value;
 	dynamic_filter->SetValue(std::move(value));
 	return true;
 }
@@ -59,10 +59,18 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 		reports[producer] = std::move(quantiles);
 		points.clear();
 		idx_t total = 0;
+		string current_key;
+		bool set = false;
+		key.Read([&](const string *current) {
+			if (current) {
+				current_key = *current;
+				set = true;
+			}
+		});
 		for (auto &report : reports) {
 			idx_t counted = 0;
 			for (auto &quantile : report) {
-				if (!is_set || quantile.key < key) {
+				if (!set || quantile.key < current_key) {
 					points.push_back({&quantile.key, quantile.rows - counted});
 					total += quantile.rows - counted;
 				}
@@ -103,11 +111,9 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 
 void SortKeyBoundary::Reset() {
 	const annotated_lock_guard<annotated_mutex> guard {lock};
-	key.clear();
-	is_set = false;
+	key.Clear();
 	reports.clear();
 	dynamic_value = Value();
-	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
 	}
@@ -123,12 +129,16 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const vector<
 }
 
 bool SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
-	const auto current = boundary.Version();
-	if (current == version) {
+	if (boundary.Version() == version) {
 		return is_set;
 	}
-	version = current;
-	is_set = boundary.Get(key);
+	is_set = false;
+	version = boundary.Read([&](const string *current) {
+		if (current) {
+			key = *current;
+			is_set = true;
+		}
+	});
 	if (is_set) {
 		boundary_values.Reset();
 		CreateSortKeyHelpers::DecodeSortKey(string_t(key), boundary_values, 0, modifiers);

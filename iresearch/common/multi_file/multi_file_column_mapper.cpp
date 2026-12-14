@@ -977,11 +977,20 @@ static RewrittenMappedExpression RewriteMappedValueExpression(const Expression &
 
 static unique_ptr<Expression> RewriteDynamicFilterExpression(const shared_ptr<DynamicFilterData> &filter_data,
                                                              const LogicalType &target_type) {
-	if (!filter_data || filter_data->version.load(std::memory_order_acquire) == 0) {
+	if (!filter_data) {
 		return nullptr;
 	}
-	lock_guard<mutex> lock(filter_data->lock);
-	auto new_constant = filter_data->constant;
+	Value new_constant;
+	bool set = false;
+	filter_data->Read([&](const Value *value) {
+		if (value) {
+			new_constant = *value;
+			set = true;
+		}
+	});
+	if (!set) {
+		return nullptr;
+	}
 	if (!TryCastConstant(new_constant, target_type)) {
 		return nullptr;
 	}

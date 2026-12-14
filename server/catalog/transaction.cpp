@@ -33,6 +33,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -117,24 +118,33 @@ void RequireLog(const ReplicationLsnEntry& entry) {
 
 void CheckDependencies(SessionTransaction& transaction) {
   const auto view = transaction.View();
+  irs::containers::FlatHashSet<std::pair<const OidIndex*, duckdb::idx_t>>
+    containers;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     auto& database = subject.ParentCatalog().GetAttached();
     if (database.IsReadOnly()) {
       continue;
     }
+    auto& oids = change.set->Oids();
+    for (const auto container :
+         {subject.ParentSchemaOid(), change.set->Owner()}) {
+      if (container && containers.emplace(&oids, container).second) {
+        oids.CheckExists(view.transaction_id, container);
+      }
+    }
     switch (change.kind) {
       case ChangeKind::Create:
       case ChangeKind::Alter:
         if (change.set->Members() && !change.version->HasParent()) {
-          change.set->Oids().CheckCreated(view, *change.version);
+          oids.CheckCreated(view, *change.version);
         }
         if (change.kind == ChangeKind::Alter) {
-          change.set->Oids().CheckChangedParts(view, *change.version);
+          oids.CheckChangedParts(view, *change.version);
         }
         break;
       case ChangeKind::Drop:
-        change.set->Oids().CheckDropped(
+        oids.CheckDropped(
           view, {
                   .oid = subject.oid,
                   .name = subject.name.GetIdentifierName(),
@@ -143,12 +153,11 @@ void CheckDependencies(SessionTransaction& transaction) {
         break;
       case ChangeKind::Rename:
         if (subject.type != duckdb::CatalogType::ROLE_ENTRY) {
-          change.set->Oids().CheckDropped(
-            view, {
-                    .oid = subject.oid,
-                    .name = subject.name.GetIdentifierName(),
-                    .change = "ALTER",
-                  });
+          oids.CheckDropped(view, {
+                                    .oid = subject.oid,
+                                    .name = subject.name.GetIdentifierName(),
+                                    .change = "ALTER",
+                                  });
         }
         break;
     }

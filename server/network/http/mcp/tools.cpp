@@ -528,7 +528,8 @@ const ToolsList& Tools() {
                                         .description =
                                           "A path from search_docs or "
                                           "list_docs, a page such as "
-                                          "sql/functions/search/scoring.md, "
+                                          "reference/sql/functions/search/"
+                                          "scoring.md, "
                                           "a link found in a page or a "
                                           "serenedb.com/docs URL"}}},
                        .required = {"path"}}},

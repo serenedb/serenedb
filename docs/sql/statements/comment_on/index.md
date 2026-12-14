@@ -77,7 +77,7 @@ Commenting on a database takes its owner, or a member of the owning role. Commen
 
 ## Reading Comments
 
-Comments can be read by querying the `comment` column of the respective [metadata functions](../../functions/metadata.md):
+Comments can be read by querying the `comment` column of the respective [metadata functions](../../../reference/system-catalogs/sdb-functions.md):
 
 List comments on `TABLE`s:
 

@@ -789,12 +789,8 @@ string S3XMLWriter::WriteCompleteMultipartUploadRequest(const vector<S3Completed
 	    "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
 	    absl::StrJoin(std::views::iota(idx_t {0}, parts.size()), "",
 	                  [&](string *out, idx_t part_index) {
-		                  auto &part = parts[part_index];
-		                  const bool has_checksum = !part.checksum_crc32c.empty();
-		                  absl::StrAppend(out, "<Part>", has_checksum ? "<ChecksumCRC32C>" : "",
-		                                  EscapeText(part.checksum_crc32c), has_checksum ? "</ChecksumCRC32C>" : "",
-		                                  "<ETag>", EscapeText(part.etag), "</ETag><PartNumber>", part_index + 1,
-		                                  "</PartNumber></Part>");
+		                  absl::StrAppend(out, "<Part><ETag>", EscapeText(parts[part_index].etag),
+		                                  "</ETag><PartNumber>", part_index + 1, "</PartNumber></Part>");
 	                  }),
 	    "</CompleteMultipartUpload>");
 }

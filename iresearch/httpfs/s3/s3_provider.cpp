@@ -426,7 +426,7 @@ bool S3Provider::SupportsFullObjectChecksum() const {
 }
 
 string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region) const {
-	if (GetType() != S3ProviderType::S3) {
+	if (profile != S3CompatibilityProfile::S3) {
 		return {};
 	}
 	auto &credentials = auth_params.GetCredentials();

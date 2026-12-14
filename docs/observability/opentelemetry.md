@@ -1,10 +1,11 @@
 ---
 redirect_from:
     - /docs/data_import_and_export/opentelemetry
+    - /docs/data/opentelemetry
 title: OpenTelemetry
 description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL tables, with BM25 search on log bodies and facets on attributes."
 split: headings
-sidebar_position: 4
+sidebar_position: 1
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
@@ -37,7 +38,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&db
 | `POST /v1/traces` | `ExportTraceServiceRequest` | `otel_traces` |
 | `POST /v1/metrics` | `ExportMetricsServiceRequest` | the five `otel_metrics_*` tables |
 
-Point an OTel SDK at it, or an [OpenTelemetry Collector](../integrations/opentelemetry-collector.md), which batches the exports of many SDKs and retries failed ones.
+Point an OTel SDK at it, or an [OpenTelemetry Collector](./opentelemetry-collector.md), which batches the exports of many SDKs and retries failed ones.
 
 A successful export answers `200` with an empty `Export<Signal>ServiceResponse` (`{}`).
 
@@ -74,7 +75,7 @@ A request body is at most 100 MiB, and a larger one answers `413`. The limit app
 
 Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB: the SDKs send to the collector, and it merges their exports into batches of 50000 to 100000 log records, spans or metric data points. Keep a batch small enough that its request stays under 100 MiB after decompression.
 
-The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. [Batching](../integrations/opentelemetry-collector.md#batching) on the collector page shows both settings.
+The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. [Batching](./opentelemetry-collector.md#batching) on the collector page shows both settings.
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 
@@ -131,31 +132,31 @@ Until the tables an export writes to exist and match, the export answers `503`, 
 
 For example, this `otel_logs` stores `body` compressed with zstd and indexes it with `otel_words`, which splits identifiers such as `downstream_remote_disconnect` into their parts, and its index adds the `error.type` log attribute, kept whole by `otel_keyword`, a `keyword` dictionary; the other six tables are as shipped:
 
-<SqlLogicTest id="data/opentelemetry/own_schema" hideResult />
+<SqlLogicTest id="observability/opentelemetry/own_schema" hideResult />
 
 The shipped `otel_body_dict` keeps words joined by `_` whole; `otel_words` splits at every character that is not a letter or a digit, so `downstream_remote_disconnect` becomes three words:
 
-<SqlLogicTest id="data/opentelemetry/body_tokens" />
+<SqlLogicTest id="observability/opentelemetry/body_tokens" />
 
 Each part is then searchable on its own:
 
-<SqlLogicTest id="data/opentelemetry/body_part" />
+<SqlLogicTest id="observability/opentelemetry/body_part" />
 
 A plain string matches a row holding any of its words, so `body @@ 'downstream_remote_disconnect'` also finds `remote peer closed the stream`. Search the whole identifier as a phrase, its parts in order:
 
-<SqlLogicTest id="data/opentelemetry/body_phrase" />
+<SqlLogicTest id="observability/opentelemetry/body_phrase" />
 
 `otel_keyword` keeps each `error.type` value whole, so `downstream_remote_disconnect` matches only as a whole, and `remote` finds only the record whose `error.type` is exactly `remote`; a column or expression indexed without a dictionary, such as `service_name`, matches the same way:
 
-<SqlLogicTest id="data/opentelemetry/attribute_filter" />
+<SqlLogicTest id="observability/opentelemetry/attribute_filter" />
 
 Facet the attribute with `GROUP BY` on the indexed expression, which the index answers from its term dictionary; `IS NOT NULL` drops the group of records without the attribute:
 
-<SqlLogicTest id="data/opentelemetry/attribute_counts" />
+<SqlLogicTest id="observability/opentelemetry/attribute_counts" />
 
 `pragma_storage_info` shows the codec each column is stored with. The rows a table still holds in memory are not compressed until it writes them to its segments, so write them out first:
 
-<SqlLogicTest id="data/opentelemetry/body_compression" />
+<SqlLogicTest id="observability/opentelemetry/body_compression" />
 
 ## Timestamps
 
@@ -350,11 +351,7 @@ The rows of an export are visible, full-text matches with `@@` included, to ever
 
 ## Retention
 
-The tables keep every row until it is deleted. A [job](../reference/sql/statements/create-job.md) that deletes old rows on a schedule keeps each table to a [retention period](../reference/sql/statements/delete.md#retention) of its own:
-
-<SqlLogicTest id="data/opentelemetry/retention" hideResult />
-
-Telemetry arrives in roughly time order, so the rows a job deletes are mostly consecutive: the log space of the delete grows with the number of such stretches, not with the number of rows.
+A job that deletes old rows keeps each table to a retention period of its own, as [Retention](./retention.md#the-opentelemetry-tables) shows.
 
 ## Schema evolution
 

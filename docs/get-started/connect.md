@@ -118,4 +118,4 @@ A pool that gives a client a connection for one transaction at a time shares the
 
 ## HTTP APIs
 
-The server also answers HTTP, on the `http://` and `https://` endpoints of `--listen`: the [Elasticsearch API](../integrations/elasticsearch-api.md#enabling-the-api), the [MCP endpoint](../reference/http-apis/mcp.md) and [OpenTelemetry](../data/opentelemetry.md#receiving-otlp-over-http) exports. The same [client authentication](../operate/security/client-authentication.md#logins-to-the-http-apis) rules check their logins, and [HTTP compression](../reference/http-apis/index.md) works on all of them.
+The server also answers HTTP, on the `http://` and `https://` endpoints of `--listen`: the [Elasticsearch API](../integrations/elasticsearch-api.md#enabling-the-api), the [MCP endpoint](../reference/http-apis/mcp.md) and [OpenTelemetry](../observability/opentelemetry.md#receiving-otlp-over-http) exports. The same [client authentication](../operate/security/client-authentication.md#logins-to-the-http-apis) rules check their logins, and [HTTP compression](../reference/http-apis/index.md) works on all of them.

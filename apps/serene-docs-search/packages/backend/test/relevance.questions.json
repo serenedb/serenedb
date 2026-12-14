@@ -2,7 +2,7 @@
   "comment": "Natural-language questions as users type them (how-to, task phrases, symptoms/errors, comparisons), written per docs area without copying page wording, then re-labelled by an independent pass: expect lists EVERY page that directly answers. Page-level: expect = page URL path. Built 2026-10-01 against the serenedb main docs.",
   "cases": [
     {"cat": "how-to question", "q": "how do I skip bad rows when importing a messy csv file?", "expect": ["/docs/data/formats/csv-detection-and-errors", "/docs/data/formats/csv"]},
-    {"cat": "how-to question", "q": "can I point my otel exporter directly at the database without a collector?", "expect": ["/docs/data/opentelemetry"]},
+    {"cat": "how-to question", "q": "can I point my otel exporter directly at the database without a collector?", "expect": ["/docs/observability/opentelemetry"]},
     {"cat": "how-to question", "q": "how do I query all the parquet files in a folder at once?", "expect": ["/docs/data/many-files", "/docs/data/formats/parquet"]},
     {"cat": "how-to question", "q": "is there a way to password protect a parquet file I export?", "expect": ["/docs/data/formats/parquet-metadata-and-encryption"]},
     {"cat": "how-to question", "q": "how can I see the min/max stats stored inside a parquet file?", "expect": ["/docs/data/formats/parquet-metadata-and-encryption"]},

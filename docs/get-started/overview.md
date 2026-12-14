@@ -17,7 +17,8 @@ It is for applications that search the same data they analyze, such as product c
 
 - **Search:** an [inverted index](../search/index.md) on a table serves full-text search ranked by BM25, vector search over embeddings and geospatial search. One index can hold columns of all three kinds, and one query can combine them, as [hybrid search](../search/hybrid-search.md) does.
 - **Analytics:** analytical queries over tables run in parallel on every CPU core of the machine. The same SQL reads Parquet, CSV and JSON files without loading them first. The files can be on local disk, on a web server or in [object storage](../data/object-storage/index.md).
-- **HTTP APIs:** besides the PostgreSQL protocol, the server can answer a part of the [Elasticsearch REST API](../integrations/elasticsearch-api.md), an [MCP endpoint](../reference/http-apis/mcp.md) for AI agents and [OpenTelemetry](../data/opentelemetry.md) exports.
+- **Observability:** the server stores OpenTelemetry logs, traces and metrics in tables that answer search and SQL, and a job can move older rows to S3. See [Observability](../observability/index.md).
+- **HTTP APIs:** besides the PostgreSQL protocol, the server can answer a part of the [Elasticsearch REST API](../integrations/elasticsearch-api.md), an [MCP endpoint](../reference/http-apis/mcp.md) for AI agents and [OpenTelemetry](../observability/opentelemetry.md) exports.
 
 The server is one program, `serened`, with no other service to run beside it.
 

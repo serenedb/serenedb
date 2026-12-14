@@ -1,0 +1,109 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+control comparemode duckdb
+
+# description: Test histogram_exact
+
+statement ok
+CREATE TABLE obs(n BIGINT);
+
+statement ok
+INSERT INTO obs VALUES (0), (5), (7), (12), (20), (23), (24), (25), (26), (28), (31), (34), (36), (41), (47)
+
+# histogram_exact finds exact matches only, and puts everything else into the "other" category
+# the value of the other category depends on the data type of the bin
+# for integer values it is the highest value of the type
+query
+SELECT histogram_exact(n, [10, 20, 30, 40, 50]) FROM obs
+----
+{"(10,0)","(20,1)","(30,0)","(40,0)","(50,0)","(9223372036854775807,14)"}
+
+# for doubles/dates/timestamps it is infinite
+query
+SELECT histogram_exact(n::double, [10, 20, 30, 40, 50]) FROM obs
+----
+{"(10,0)","(20,1)","(30,0)","(40,0)","(50,0)","(Infinity,14)"}
+
+query
+SELECT histogram_exact((date '2000-01-01' + interval (n) days)::date, [date '2000-01-01' + interval (x) days for x in [10, 20, 30, 40, 50]]) FROM obs
+----
+{"(2000-01-11,0)","(2000-01-21,1)","(2000-01-31,0)","(2000-02-10,0)","(2000-02-20,0)","(Infinity,14)"}
+
+# for strings it is the empty string
+query
+SELECT histogram_exact(n::varchar, [10, 20, 30, 40, 50]) FROM obs
+----
+{"(10,0)","(20,1)","(30,0)","(40,0)","(50,0)","(\\"\\",14)"}
+
+# for lists it is an empty list
+query
+SELECT histogram_exact([n], [[x] for x in [10, 20, 30, 40, 50]]) FROM obs
+----
+{"({10},0)","({20},1)","({30},0)","({40},0)","({50},0)","({},14)"}
+
+# we can use the function "is_histogram_other_bin" to check if it is this other bin
+query rowsort
+SELECT case when is_histogram_other_bin(bin) then '(other values)' else bin::varchar end as bin,
+       count
+FROM (
+	SELECT UNNEST(map_keys(hist)) AS bin, UNNEST(map_values(hist)) AS count
+	FROM (SELECT histogram_exact(n, [10, 20, 30, 40, 50]) AS hist FROM obs)
+)
+----
+(other values)	14
+10	0
+20	1
+30	0
+40	0
+50	0
+
+query rowsort
+SELECT case when is_histogram_other_bin(bin) then '(other values)' else bin::varchar end as bin,
+       count
+FROM (
+	SELECT UNNEST(map_keys(hist)) AS bin, UNNEST(map_values(hist)) AS count
+	FROM (SELECT histogram(n, [10, 20, 30, 40]) AS hist FROM obs)
+)
+----
+(other values)	2
+10	3
+20	2
+30	5
+40	3
+
+# when there are no other values the other bin is omitted from the result
+query
+SELECT histogram_exact(r, [0, 1, 2, 3]) FROM range(4) t(r);
+----
+{"(0,1)","(1,1)","(2,1)","(3,1)"}
+
+# duplicate bounds in bins
+query
+SELECT histogram_exact(n, [10, 10, 20]) FROM obs
+----
+{"(10,0)","(20,1)","(9223372036854775807,14)"}
+
+query
+SELECT list_aggregate(map_values(histogram_exact(n, [10, 10, 20])), 'sum') FROM obs
+----
+15
+
+query
+SELECT is_histogram_other_bin(NULL)
+----
+NULL
+
+query
+SELECT is_histogram_other_bin([[1]])
+----
+f
+
+query
+SELECT is_histogram_other_bin([]::INT[][][])
+----
+t
+
+query
+SELECT is_histogram_other_bin({'i': NULL::INT[][]})
+----
+t

@@ -39,7 +39,7 @@ class EmptyTokenizer final
     return "empty_tokenizer";
   }
 
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  EmptyTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) noexcept {
@@ -69,7 +69,7 @@ inline std::optional<std::vector<AnalyzerToken>> Analyze(
     value.empty()
       ? duckdb::string_t{}
       : duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
-  return irs::ResolveLayout(
+  return irs::Resolve(
     layout,
     [&]<irs::TokenLayout L>() -> std::optional<std::vector<AnalyzerToken>> {
       irs::ValueAnalyzer analyzer;
@@ -145,7 +145,9 @@ void EmitCopy(irs::TokenSink& sink, irs::bytes_view term, Tags... tags) {
   sink.Emit<L>(
     term.size(),
     [&](irs::byte_type* mem) {
-      std::memcpy(mem, term.data(), term.size());
+      if (!term.empty()) {
+        std::memcpy(mem, term.data(), term.size());
+      }
       return static_cast<uint32_t>(term.size());
     },
     tags...);

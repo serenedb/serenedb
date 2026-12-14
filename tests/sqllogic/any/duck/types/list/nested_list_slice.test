@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test nested list extract
+
+# nesting level=2
+statement ok
+CREATE TABLE a(id INTEGER, b INTEGER[][]);
+
+statement ok
+INSERT INTO a VALUES (0, [[1, 2], NULL, [3, NULL]]), (1, NULL), (2, [[4, 5, 6, 7], [NULL]])
+
+query
+SELECT * FROM a ORDER BY id
+----
+0	{{1,2},NULL,{3,NULL}}
+1	NULL
+2	{{4,5,6,7},{NULL}}
+
+# test nested list slice
+query
+SELECT id, b[0:1] FROM a ORDER BY id
+----
+0	{{1,2}}
+1	NULL
+2	{{4,5,6,7}}
+
+query
+SELECT id, b[0:2] FROM a ORDER BY id
+----
+0	{{1,2},NULL}
+1	NULL
+2	{{4,5,6,7},{NULL}}
+
+query
+SELECT id, b[1:1] FROM a ORDER BY id
+----
+0	{{1,2}}
+1	NULL
+2	{{4,5,6,7}}
+
+query
+SELECT id, b[1:2] FROM a ORDER BY id
+----
+0	{{1,2},NULL}
+1	NULL
+2	{{4,5,6,7},{NULL}}
+
+query
+SELECT id, b[0:0] FROM a ORDER BY id
+----
+0	{}
+1	NULL
+2	{}
+
+query
+SELECT id, b[:] FROM a ORDER BY id
+----
+0	{{1,2},NULL,{3,NULL}}
+1	NULL
+2	{{4,5,6,7},{NULL}}
+
+query
+SELECT id, list_extract(b[:], 0) FROM a ORDER BY id
+----
+0	NULL
+1	NULL
+2	NULL

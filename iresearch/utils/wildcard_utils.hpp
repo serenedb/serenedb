@@ -34,7 +34,8 @@ enum class WildcardType {
   Wildcard,         // f_o%
 };
 
-WildcardType ComputeWildcardType(bytes_view pattern) noexcept;
+WildcardType ComputeWildcardType(bytes_view pattern,
+                                 bool bytes = false) noexcept;
 
 bytes_view ExtractWildcardPrefix(bytes_view pattern) noexcept;
 
@@ -43,5 +44,7 @@ enum WildcardMatch : uint8_t {
   kAnyChr = '_',   // match a single arbitrary character
   kEscape = '\\',  // escape control symbol, e.g. "\%" issues literal "%"
 };
+
+std::string LikeRegexp(std::string_view pattern, bool ignore_case);
 
 }  // namespace irs

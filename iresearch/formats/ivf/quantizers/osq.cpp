@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
@@ -43,6 +45,17 @@ constexpr uint32_t kOsqScanCostPerDim = 3;
 constexpr uint32_t kOsqMultiBitScanCostPerDim = 4;
 constexpr std::array<double, 8> kOsqGrid{0.798, 1.493, 2.051, 2.514,
                                          2.916, 3.278, 3.611, 3.922};
+
+constexpr double OsqStepVariance(uint32_t bits) noexcept {
+  switch (bits) {
+    case 1:
+      return 0.1427;
+    case 2:
+      return 0.1199;
+    default:
+      return 1.0 / 12.0;
+  }
+}
 
 struct OsqTerms {
   float lower = 0.f;
@@ -129,10 +142,13 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
     mean += delta / static_cast<double>(i + 1);
     m2 += delta * (x - mean);
   }
+  if (lo > hi) {
+    lo = hi = 0.0;
+  }
   const double sd = d != 0 ? std::sqrt(m2 / d) : 0.0;
   const double grid = kOsqGrid[bits - 1];
-  double a = d != 0 ? std::clamp(mean - grid * sd, lo, hi) : 0.0;
-  double b = d != 0 ? std::clamp(mean + grid * sd, lo, hi) : 0.0;
+  double a = std::clamp(mean - grid * sd, lo, hi);
+  double b = std::clamp(mean + grid * sd, lo, hi);
   const double points = static_cast<double>(1U << bits);
   if (b > a && norm2 > 0.0) {
     double loss = OsqLoss(v, d, a, b, points, norm2);
@@ -193,37 +209,19 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
           .sum = static_cast<float>(sum)};
 }
 
-#ifdef __AVX2__
-int32_t OsqHorizontalSum(__m256i acc) noexcept {
-  const __m128i h = _mm_add_epi32(_mm256_castsi256_si128(acc),
-                                  _mm256_extracti128_si256(acc, 1));
-  const __m128i h2 = _mm_add_epi32(h, _mm_shuffle_epi32(h, 0x4E));
-  return _mm_cvtsi128_si32(_mm_add_epi32(h2, _mm_shuffle_epi32(h2, 0xB1)));
-}
-#endif
-
-int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
-                     const int8_t* qhi) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqNibbleDotOf(const uint8_t* code, uint32_t half,
+                                        const int8_t* qlo,
+                                        const int8_t* qhi) noexcept {
+  simd::I32x8 acc{};
   uint32_t j = 0;
-#ifdef __AVX2__
-  const __m256i mask = _mm256_set1_epi8(0x0F);
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   for (; j + 32 <= half; j += 32) {
-    const __m256i v =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(code + j));
-    const __m256i lo = _mm256_and_si256(v, mask);
-    const __m256i hi = _mm256_and_si256(_mm256_srli_epi16(v, 4), mask);
-    const __m256i plo = _mm256_maddubs_epi16(
-      lo, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qlo + j)));
-    const __m256i phi = _mm256_maddubs_epi16(
-      hi, _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qhi + j)));
-    acc = _mm256_add_epi32(acc,
-                           _mm256_madd_epi16(_mm256_add_epi16(plo, phi), ones));
+    const auto v = simd::Load<simd::U8x32>(code + j);
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      Dots::template MulAdd<32>({}, v & 0x0F, simd::Load<simd::I8x32>(qlo + j)),
+      v >> 4, simd::Load<simd::I8x32>(qhi + j)));
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; j < half; ++j) {
     sum += int32_t{static_cast<uint8_t>(code[j] & 0x0F)} * qlo[j] +
            int32_t{static_cast<uint8_t>(code[j] >> 4)} * qhi[j];
@@ -231,37 +229,64 @@ int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
   return sum;
 }
 
-int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q,
-                   bool wide) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqByteDotOf(const uint8_t* code, uint32_t d,
+                                      const int8_t* q, bool wide) noexcept {
+  simd::I32x8 acc{};
   uint32_t i = 0;
-#ifdef __AVX2__
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   if (wide) {
     for (; i + 16 <= d; i += 16) {
-      const __m256i x = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(code + i)));
-      const __m256i y = _mm256_cvtepi8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(q + i)));
-      acc = _mm256_add_epi32(acc, _mm256_madd_epi16(x, y));
+      acc = simd::DotI16<16>(
+        acc,
+        __builtin_convertvector(simd::Load<simd::U8x16>(code + i),
+                                simd::I16x16),
+        __builtin_convertvector(simd::Load<simd::I8x16>(q + i), simd::I16x16));
     }
   } else {
     for (; i + 32 <= d; i += 32) {
-      const __m256i x =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(code + i));
-      const __m256i y =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(q + i));
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(_mm256_maddubs_epi16(x, y), ones));
+      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+        {}, simd::Load<simd::U8x32>(code + i), simd::Load<simd::I8x32>(q + i)));
     }
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
     sum += int32_t{code[i]} * q[i];
   }
   return sum;
+}
+
+#ifdef IRS_DOTPROD_DISPATCH
+IRS_TARGET_DOTPROD int32_t OsqNibbleDotDotprod(const uint8_t* code,
+                                               uint32_t half, const int8_t* qlo,
+                                               const int8_t* qhi) noexcept {
+  return OsqNibbleDotOf<simd::QuadDots>(code, half, qlo, qhi);
+}
+
+IRS_TARGET_DOTPROD int32_t OsqByteDotDotprod(const uint8_t* code, uint32_t d,
+                                             const int8_t* q,
+                                             bool wide) noexcept {
+  return OsqByteDotOf<simd::QuadDots>(code, d, q, wide);
+}
+#endif
+
+int32_t OsqNibbleDot(const uint8_t* code, uint32_t half, const int8_t* qlo,
+                     const int8_t* qhi) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return OsqNibbleDotDotprod(code, half, qlo, qhi);
+  }
+#endif
+  return OsqNibbleDotOf<simd::Dots>(code, half, qlo, qhi);
+}
+
+int32_t OsqByteDot(const uint8_t* code, uint32_t d, const int8_t* q,
+                   bool wide) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (!wide && HasDotprod()) {
+    return OsqByteDotDotprod(code, d, q, wide);
+  }
+#endif
+  return OsqByteDotOf<simd::Dots>(code, d, q, wide);
 }
 
 uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
@@ -282,29 +307,20 @@ uint32_t OsqAndPopcount(const uint8_t* a, const uint8_t* b,
   return count;
 }
 
-int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
-                      uint32_t half) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqNibblePairOf(const uint8_t* a, const uint8_t* b,
+                                         uint32_t half) noexcept {
+  simd::I32x8 acc{};
   uint32_t j = 0;
-#ifdef __AVX2__
-  const __m256i mask = _mm256_set1_epi8(0x0F);
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   for (; j + 32 <= half; j += 32) {
-    const __m256i va =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + j));
-    const __m256i vb =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + j));
-    const __m256i plo = _mm256_maddubs_epi16(_mm256_and_si256(va, mask),
-                                             _mm256_and_si256(vb, mask));
-    const __m256i phi =
-      _mm256_maddubs_epi16(_mm256_and_si256(_mm256_srli_epi16(va, 4), mask),
-                           _mm256_and_si256(_mm256_srli_epi16(vb, 4), mask));
-    acc = _mm256_add_epi32(acc,
-                           _mm256_madd_epi16(_mm256_add_epi16(plo, phi), ones));
+    const auto va = simd::Load<simd::U8x32>(a + j);
+    const auto vb = simd::Load<simd::U8x32>(b + j);
+    acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+      Dots::template MulAdd<32>({}, va & 0x0F,
+                                std::bit_cast<simd::I8x32>(vb & 0x0F)),
+      va >> 4, std::bit_cast<simd::I8x32>(vb >> 4)));
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; j < half; ++j) {
     sum += int32_t{static_cast<uint8_t>(a[j] & 0x0F)} * (b[j] & 0x0F) +
            int32_t{static_cast<uint8_t>(a[j] >> 4)} * (b[j] >> 4);
@@ -312,37 +328,63 @@ int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
   return sum;
 }
 
-int32_t OsqBytePair(const uint8_t* a, const uint8_t* b, uint32_t d,
-                    bool wide) noexcept {
-  int32_t sum = 0;
+template<typename Dots>
+IRS_FORCE_INLINE int32_t OsqBytePairOf(const uint8_t* a, const uint8_t* b,
+                                       uint32_t d, bool wide) noexcept {
+  simd::I32x8 acc{};
   uint32_t i = 0;
-#ifdef __AVX2__
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
   if (wide) {
     for (; i + 16 <= d; i += 16) {
-      const __m256i x = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i)));
-      const __m256i y = _mm256_cvtepu8_epi16(
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i)));
-      acc = _mm256_add_epi32(acc, _mm256_madd_epi16(x, y));
+      acc = simd::DotI16<16>(
+        acc,
+        __builtin_convertvector(simd::Load<simd::U8x16>(a + i), simd::I16x16),
+        __builtin_convertvector(simd::Load<simd::U8x16>(b + i), simd::I16x16));
     }
   } else {
     for (; i + 32 <= d; i += 32) {
-      const __m256i x =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + i));
-      const __m256i y =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + i));
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(_mm256_maddubs_epi16(x, y), ones));
+      acc += Dots::template Widen<32>(Dots::template MulAdd<32>(
+        {}, simd::Load<simd::U8x32>(a + i), simd::Load<simd::I8x32>(b + i)));
     }
   }
-  sum = OsqHorizontalSum(acc);
-#endif
+  int32_t sum = simd::ReduceAdd(acc);
   for (; i < d; ++i) {
     sum += int32_t{a[i]} * b[i];
   }
   return sum;
+}
+
+#ifdef IRS_DOTPROD_DISPATCH
+IRS_TARGET_DOTPROD int32_t OsqNibblePairDotprod(const uint8_t* a,
+                                                const uint8_t* b,
+                                                uint32_t half) noexcept {
+  return OsqNibblePairOf<simd::QuadDots>(a, b, half);
+}
+
+IRS_TARGET_DOTPROD int32_t OsqBytePairDotprod(const uint8_t* a,
+                                              const uint8_t* b, uint32_t d,
+                                              bool wide) noexcept {
+  return OsqBytePairOf<simd::QuadDots>(a, b, d, wide);
+}
+#endif
+
+int32_t OsqNibblePair(const uint8_t* a, const uint8_t* b,
+                      uint32_t half) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return OsqNibblePairDotprod(a, b, half);
+  }
+#endif
+  return OsqNibblePairOf<simd::Dots>(a, b, half);
+}
+
+int32_t OsqBytePair(const uint8_t* a, const uint8_t* b, uint32_t d,
+                    bool wide) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (!wide && HasDotprod()) {
+    return OsqBytePairDotprod(a, b, d, wide);
+  }
+#endif
+  return OsqBytePairOf<simd::Dots>(a, b, d, wide);
 }
 
 int32_t OsqPairDot(const OsqLayout& lay, const uint8_t* a,
@@ -434,7 +476,7 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     return {.group_size = 1, .record_size = _lay.record_size};
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     _row.resize(_lay.record_size);
     for (size_t r = 0; r < n; ++r) {
       EncodeRow(vecs + r * _lay.d, _row.data());
@@ -456,16 +498,16 @@ class OsqQuantizerWriter final : public QuantizerWriter {
     return out;
   }
 
-  void Finish(IndexOutput& /*out*/) final {}
+  void Finish(duckdb::WriteStream& /*out*/) final {}
 
-  void Serialize(DataOutput& out) const final {
-    out.WriteU64(sizeof(OsqStatsHeader));
-    WritePod(out,
-             OsqStatsHeader{.layout = kOsqLayout,
-                            .bits = static_cast<uint8_t>(_lay.bits),
-                            .query_bits = static_cast<uint8_t>(_lay.query_bits),
-                            .reserved = 0,
-                            .d = _lay.d});
+  void Serialize(duckdb::WriteStream& out) const final {
+    out.Write<uint64_t>(sizeof(OsqStatsHeader));
+    out.Write(
+      OsqStatsHeader{.layout = kOsqLayout,
+                     .bits = static_cast<uint8_t>(_lay.bits),
+                     .query_bits = static_cast<uint8_t>(_lay.query_bits),
+                     .reserved = 0,
+                     .d = _lay.d});
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -590,6 +632,22 @@ class OsqQuantizerReader final : public QuantizerReader {
                       [this](const byte_type* r) { return ScoreRow(r); });
   }
 
+  void ScoreErrors(const byte_type* base, uint32_t record_size,
+                   std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
+                   score_t* errors) final {
+    Errors(
+      [&](size_t i) {
+        return base + static_cast<size_t>(ids[i]) * record_size;
+      },
+      ids.size(), errors);
+  }
+
+  void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
+                   score_t* errors) final {
+    Errors([&](size_t i) { return block.data() + i * _lay.record_size; },
+           scores.size(), errors);
+  }
+
   bool Decode(const byte_type* code, float* out) const final {
     if (!_cluster) {
       return false;
@@ -659,6 +717,31 @@ class OsqQuantizerReader final : public QuantizerReader {
   }
 
  private:
+  template<typename Row>
+  void Errors(Row row, size_t n, score_t* errors) const {
+    constexpr float kMetric = M == VectorMetric::L2Sqr ? 2.f : 1.f;
+    const auto d = static_cast<float>(_lay.d);
+    const auto span = static_cast<float>((1U << _lay.bits) - 1);
+    const auto grid = static_cast<float>(kOsqGrid[_lay.bits - 1]);
+    const auto row_unit = static_cast<float>(OsqStepVariance(_lay.bits));
+    const auto query_norm2 = static_cast<float>(_query_norm2);
+    const float query_var = _query.step * _query.step / 12.f;
+    for (size_t i = 0; i < n; ++i) {
+      const OsqTerms t = RowTerms(row(i));
+      float row_norm2 = 0.f;
+      if constexpr (M == VectorMetric::L2Sqr) {
+        row_norm2 = t.extra;
+      } else {
+        const float mean = t.lower + t.step * span / 2.f;
+        const float sd = t.step * span / (2.f * grid);
+        row_norm2 = d * (mean * mean + sd * sd);
+      }
+      const float row_var = row_unit * t.step * t.step;
+      errors[i] =
+        kMetric * std::sqrt(row_norm2 * query_var + query_norm2 * row_var);
+    }
+  }
+
   OsqTerms RowTerms(const byte_type* code) const noexcept {
     OsqTerms t;
     std::memcpy(&t, code + _lay.code_bytes, sizeof(t));
@@ -676,15 +759,18 @@ class OsqQuantizerReader final : public QuantizerReader {
   void KeyQuery() {
     const auto query = _cur->Query();
     double centroid_dot = 0.0;
+    double norm2 = 0.0;
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _res[i] = query[i] - _cluster[i];
       centroid_dot += double{query[i]} * _cluster[i];
+      norm2 += double{_res[i]} * _res[i];
     }
+    _query_norm2 = norm2;
     _query = OsqQuantize(_res.data(), _lay.d, _lay.query_bits, _codes.data());
     if constexpr (M == VectorMetric::InnerProduct) {
       _query.extra = static_cast<float>(centroid_dot);
     }
-    std::fill(_q.begin(), _q.end(), int8_t{0});
+    absl::c_fill(_q, int8_t{0});
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _q[i] = static_cast<int8_t>(int32_t{_codes[i]} - _lay.query_offset);
     }
@@ -726,6 +812,7 @@ class OsqQuantizerReader final : public QuantizerReader {
   OsqLayout _lay;
   const float* _cluster = nullptr;
   float _centroid_dot = 0.f;
+  double _query_norm2 = 0.0;
   OsqTerms _query;
   std::vector<int8_t> _q;
   std::vector<float> _res;

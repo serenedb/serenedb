@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Issue #3690: Creating a MACRO in pg_catalog or information_schema causes duckdb to crash
+
+# not allowed
+onlyif duckdb
+statement error
+create macro information_schema.foo(a) as a;
+----
+<REGEX>:.*Cannot create entry.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Cannot create entry.*
+skipif duckdb
+statement error
+create macro information_schema.foo(a) as a;

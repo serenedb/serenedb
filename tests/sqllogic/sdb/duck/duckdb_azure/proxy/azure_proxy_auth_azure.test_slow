@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test azure extension with a proxy requiring an authentication
+
+foreach prefix azure:// az://
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+SET azure_http_proxy = 'http://localhost:3129';
+
+statement ok
+SET azure_proxy_user_name = 'john';
+
+statement ok
+SET azure_proxy_password = 'doe';
+
+query
+SELECT count(*) FROM '${prefix}testing-private/l.csv';
+----
+60175
+
+endloop

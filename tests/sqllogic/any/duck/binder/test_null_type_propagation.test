@@ -1,0 +1,218 @@
+show-column-names false
+
+# description: Test binding of NULL type
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# regular binding
+query
+SELECT NULL
+----
+NULL
+
+# union
+query rowsort
+SELECT NULL UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+t
+
+query rowsort
+SELECT NULL UNION ALL SELECT NULL
+----
+NULL
+NULL
+
+# mutliple unions
+query rowsort
+SELECT NULL UNION ALL SELECT NULL UNION ALL SELECT NULL UNION ALL SELECT NULL UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+NULL
+NULL
+NULL
+t
+
+# scalar subquery
+query rowsort
+SELECT (SELECT NULL) UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+t
+
+# table subquery
+query rowsort
+SELECT * FROM (SELECT NULL) tbl(i) UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+t
+
+query rowsort
+SELECT * FROM (SELECT (SELECT NULL) UNION ALL SELECT CAST(1 AS BOOLEAN)) tbl(i)
+----
+NULL
+t
+
+query rowsort
+SELECT * FROM (SELECT NULL) tbl(i) UNION ALL SELECT NULL
+----
+NULL
+NULL
+
+# bool_and
+query
+SELECT bool_and(i) FROM (SELECT * FROM (SELECT NULL) tbl(i) UNION ALL SELECT CAST(1 as BOOLEAN)) tbl(i)
+----
+t
+
+# this wouldn't work if we would upcast to integer
+statement error
+SELECT bool_and(i) FROM (SELECT * FROM (SELECT NULL::INTEGER) tbl(i) UNION ALL SELECT CAST(1 as BOOLEAN)) tbl(i)
+
+# cross product
+query
+SELECT * FROM (SELECT NULL) tbl(i), (SELECT NULL) tbl2(j)
+----
+NULL	NULL
+
+query
+SELECT bool_and(i), bool_and(j) FROM (SELECT NULL) tbl(i), (SELECT NULL) tbl2(j)
+----
+NULL	NULL
+
+# queries with UNION (not UNION ALL) need the 'sort' because UNION is an aggregate - no order-preserving guarantees
+
+# Issue #1049: Should a UNION with untyped NULL preserve the type?
+query rowsort
+SELECT NULL as a, NULL as b, 1 as id UNION SELECT CAST(1 AS BOOLEAN) as a, CAST(0 AS BOOLEAN) as b, 2 as id
+----
+NULL	NULL	1
+t	f	2
+
+query rowsort
+SELECT CAST(1 AS BOOLEAN) as a, CAST(0 AS BOOLEAN) as b, 1 as id UNION SELECT NULL as a, NULL as b, 2 as id
+----
+NULL	NULL	2
+t	f	1
+
+# old behavior: cast NULL to integer explicitly
+query rowsort
+SELECT NULL::INTEGER as a, NULL::INTEGER as b, 1 as id UNION SELECT CAST(1 AS BOOLEAN) as a, CAST(0 AS BOOLEAN) as b, 2 as id
+----
+1	0	2
+NULL	NULL	1
+
+query rowsort
+SELECT CAST(1 AS BOOLEAN) as a, CAST(0 AS BOOLEAN) as b, 1 as id UNION SELECT NULL::INTEGER as a, NULL::INTEGER as b, 2 as id
+----
+1	0	1
+NULL	NULL	2
+
+# NULL is maintained also in tables
+statement ok
+CREATE TABLE tbl AS SELECT NULL UNION ALL SELECT NULL
+
+query rowsort
+SELECT * FROM tbl
+----
+NULL
+NULL
+
+query
+SELECT typeof(#1) FROM tbl LIMIT 1
+----
+"NULL"
+
+statement ok
+INSERT INTO tbl VALUES (NULL);
+
+query rowsort
+SELECT * FROM tbl
+----
+NULL
+NULL
+NULL
+
+# views preserve NULLs
+statement ok
+CREATE VIEW v1 AS SELECT NULL
+
+query
+SELECT * FROM v1
+----
+NULL
+
+query rowsort
+SELECT * FROM v1 UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+t
+
+query
+SELECT typeof(#1) FROM v1
+----
+"NULL"
+
+# also with unions
+statement ok
+CREATE VIEW v2 AS SELECT NULL UNION ALL SELECT NULL
+
+query rowsort
+SELECT * FROM v2
+----
+NULL
+NULL
+
+query rowsort
+SELECT * FROM v2 UNION ALL SELECT CAST(1 AS BOOLEAN)
+----
+NULL
+NULL
+t
+
+query
+SELECT typeof(#1) FROM v2 LIMIT 1
+----
+"NULL"
+
+# nulls in lists
+query
+SELECT [NULL]
+----
+{NULL}
+
+query rowsort
+SELECT [NULL] UNION ALL SELECT [True]
+----
+{NULL}
+{t}
+
+# nulls in structs
+query
+SELECT {'x': NULL}
+----
+()
+
+query rowsort
+SELECT {'x': NULL} UNION ALL SELECT {'x': True}
+----
+()
+(t)
+
+# ctes
+query
+WITH cte AS (SELECT NULL)
+SELECT * FROM cte
+----
+NULL
+
+# This does not work like this anymore, because CTE inlining happens in the optimizer.
+# NULL type propagation for UNION ALL does not work as this test intends for materialized CTEs
+# query I
+# WITH cte AS NOT MATERIALIZED (SELECT NULL)
+# SELECT * FROM cte UNION ALL SELECT CAST(1 AS BOOLEAN)
+# ----
+# NULL
+# True

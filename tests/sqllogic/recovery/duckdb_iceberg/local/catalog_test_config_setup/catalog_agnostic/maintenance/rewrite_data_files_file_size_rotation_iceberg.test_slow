@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: rewrite_data_files can rotate one rewrite task into multiple output files
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation (id INTEGER, payload VARCHAR)
+with (
+    'write.target-file-size-bytes'='20971520',
+    'write.parquet.compression-codec'='snappy'
+);
+
+statement count 500000
+insert into my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation
+select i, concat('thisisalongstring', i)
+from range(500000) t(i);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation;
+----
+500000
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation')
+where content = 'DATA' and status <> 'DELETED';
+----
+1
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation',
+    target_file_size_bytes => 1048576,
+    min_input_files => 1,
+    rewrite_all => true
+);
+----
+1	<REGEX>:[2-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation;
+----
+500000
+
+query
+select count(*) > 1
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation')
+where content = 'DATA' and status <> 'DELETED';
+----
+t
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_file_size_rotation;

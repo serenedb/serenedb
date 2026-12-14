@@ -46,8 +46,10 @@ struct ByPrefixOptions : ByPrefixFilterOptions {
   using FilterType = ByPrefix;
   using filter_options = ByPrefixFilterOptions;
 
+  ScoreMergeType merge{ScoreMergeType::Max};
+
   bool operator==(const ByPrefixOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs);
+    return filter_options::operator==(rhs) && merge == rhs.merge;
   }
 };
 
@@ -63,15 +65,15 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
  public:
   ByPrefix() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByPrefixOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
-                                          const irs::field_id field,
-                                          const bytes_view term);
+                                          const TermReader* reader,
+                                          const ByPrefixOptions& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -107,7 +109,7 @@ class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
  public:
   ByPrefixes() noexcept { SetScorer(&DefaultConstScore()); }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

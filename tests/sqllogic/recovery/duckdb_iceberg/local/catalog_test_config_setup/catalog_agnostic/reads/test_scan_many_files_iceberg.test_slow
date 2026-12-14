@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test scanning many files with both client/server-side scan planning
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.scan_many_files;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_many_files(
+	id integer
+) partitioned by (id);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_many_files select range from range(2050);
+
+foreach server_side_scan true false
+
+# Compare all returned file paths with client planning, including tasks discovered
+# in subsequent responses. fixture-latest exercises the server's continuation tasks.
+statement ok
+set iceberg_use_server_side_scan_planning=${server_side_scan};
+
+query rowsort expected_res
+select * from my_datalake.default_${__DATABASE__}.scan_many_files;
+----
+
+#server_side_scan
+endloop

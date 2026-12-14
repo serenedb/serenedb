@@ -1,0 +1,44 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test attach mixed with sequences and default values
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE SEQUENCE seq;
+
+statement error a single transaction can only write to a single attached database
+CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('seq'))
+
+statement ok
+CREATE SEQUENCE db1.seq
+
+statement ok
+CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('db1.seq'))
+
+query
+SELECT nextval('db1.seq')
+----
+1
+
+query
+SELECT nextval('seq')
+----
+1
+
+statement error a single transaction can only write to a single attached database
+CREATE TABLE integers(i INTEGER DEFAULT nextval('db1.seq'))
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

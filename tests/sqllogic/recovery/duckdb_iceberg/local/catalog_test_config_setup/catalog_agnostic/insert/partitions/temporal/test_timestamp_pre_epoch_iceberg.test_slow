@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Month and day pruning use floor semantics for timestamps before the Unix epoch
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch (id INT, month_ts TIMESTAMP, day_ts TIMESTAMP)
+PARTITIONED BY (month(month_ts), day(day_ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch
+SELECT id, ts, ts
+FROM (VALUES
+	(1, TIMESTAMP '1969-12-31 23:59:59.999999'),
+	(2, TIMESTAMP '1970-01-01 00:00:00')
+) source(id, ts);
+
+query
+SELECT partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch')
+ORDER BY partition_field_transform;
+----
+day	-1	0
+month	-1	0
+
+query
+SELECT id
+FROM my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch
+WHERE month_ts = TIMESTAMP '1969-12-31 23:59:59.999999'
+	AND day_ts = TIMESTAMP '1969-12-31 23:59:59.999999';
+----
+1
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_timestamp_pre_epoch;

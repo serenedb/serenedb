@@ -1,0 +1,8 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Test string -> list conversion of very deeply nested lists
+
+statement error
+SELECT REPEAT ( '[{"a":' , 100000 )::INT[]
+----
+db error: ERROR: malformed array literal: "[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[<slt:ignore>:[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":[{"a":"
+DETAIL: "[" must introduce explicitly-specified array dimensions.

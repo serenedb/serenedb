@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <faiss/MetricType.h>
 #include <faiss/impl/ScalarQuantizer.h>
 #include <faiss/impl/scalar_quantizer/sq8_batch.h>
@@ -75,7 +76,6 @@ struct Sq8LevelRows {
   size_t n;
 };
 
-#if defined(__x86_64__) && defined(__AVX2__)
 constexpr size_t kSq8LevelRows = 64;
 constexpr size_t kSq8LevelRowsAhead = 8;
 
@@ -102,15 +102,26 @@ void Sq8FetchRow(const Sq8Levels& lv, const Sq8LevelRows& rows,
   Sq8FetchLines(rows.tails[i], rows.tail_stride * sizeof(float));
 }
 
-__attribute__((target("avx512f,avx512bw,avx512vl"))) void Sq8ScoreLevels512(
-  const Sq8Levels& lv, const Sq8LevelRows& rows, score_t threshold,
-  score_t* out) noexcept {
-  __m512 acc0[kSq8LevelRows];
-  __m512 acc1[kSq8LevelRows];
+template<typename F>
+IRS_FORCE_INLINE void Sq8ScoreLevelsOf(const Sq8Levels& lv,
+                                       const Sq8LevelRows& rows,
+                                       score_t threshold,
+                                       score_t* out) noexcept {
+  constexpr uint32_t kN = simd::kLanes<F>;
+  const auto fma = [&](F& acc, const uint8_t* code, uint32_t o)
+                     IRS_FORCE_INLINE {
+                       simd::Vec<uint8_t, kN> bytes;
+                       F weights;
+                       std::memcpy(&bytes, code + o, sizeof bytes);
+                       std::memcpy(&weights, lv.a + o, sizeof weights);
+                       acc += __builtin_convertvector(bytes, F) * weights;
+                     };
+  F acc0[kSq8LevelRows];
+  F acc1[kSq8LevelRows];
   uint8_t live[kSq8LevelRows];
   for (size_t i = 0; i < rows.n; ++i) {
-    acc0[i] = _mm512_setzero_ps();
-    acc1[i] = _mm512_setzero_ps();
+    acc0[i] = F{};
+    acc1[i] = F{};
     live[i] = static_cast<uint8_t>(i);
   }
   for (size_t i = 0; i < std::min(rows.n, kSq8LevelRowsAhead); ++i) {
@@ -126,86 +137,18 @@ __attribute__((target("avx512f,avx512bw,avx512vl"))) void Sq8ScoreLevels512(
       }
       const auto i = live[j];
       const uint8_t* code = rows.codes[i];
-      __m512 a0 = acc0[i];
-      __m512 a1 = acc1[i];
+      F a0 = acc0[i];
+      F a1 = acc1[i];
       uint32_t o = b;
-      for (; o + 32 <= end; o += 32) {
-        const __m512 c0 = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(
-          _mm_loadu_si128(reinterpret_cast<const __m128i*>(code + o))));
-        const __m512 c1 = _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(
-          _mm_loadu_si128(reinterpret_cast<const __m128i*>(code + o + 16))));
-        a0 = _mm512_fmadd_ps(c0, _mm512_loadu_ps(lv.a + o), a0);
-        a1 = _mm512_fmadd_ps(c1, _mm512_loadu_ps(lv.a + o + 16), a1);
+      for (; o + 2 * kN <= end; o += 2 * kN) {
+        fma(a0, code, o);
+        fma(a1, code, o + kN);
       }
-      for (; o < end; o += 16) {
-        const __mmask16 mask =
-          end - o >= 16 ? __mmask16{0xFFFF}
-                        : static_cast<__mmask16>((1U << (end - o)) - 1);
-        const __m512 c = _mm512_cvtepi32_ps(
-          _mm512_cvtepu8_epi32(_mm_maskz_loadu_epi8(mask, code + o)));
-        a0 = _mm512_fmadd_ps(c, _mm512_maskz_loadu_ps(mask, lv.a + o), a0);
+      if (o + kN <= end) {
+        fma(a0, code, o);
+        o += kN;
       }
-      const float dot = _mm512_reduce_add_ps(_mm512_add_ps(a0, a1));
-      if (end == lv.d) {
-        out[i] = lv.bias + dot;
-        continue;
-      }
-      if (dot + lv.level_bias[k + 1] +
-            lv.query[end / lv.query_step] * rows.tails[i][k] <
-          threshold) {
-        out[i] = std::numeric_limits<score_t>::lowest();
-        continue;
-      }
-      Sq8FetchLevel(lv, code, k + 2);
-      acc0[i] = a0;
-      acc1[i] = a1;
-      live[kept++] = i;
-    }
-    alive = kept;
-    b = end;
-  }
-}
-
-void Sq8ScoreLevels(const Sq8Levels& lv, const Sq8LevelRows& rows,
-                    score_t threshold, score_t* out) noexcept {
-  __m256 acc0[kSq8LevelRows];
-  __m256 acc1[kSq8LevelRows];
-  uint8_t live[kSq8LevelRows];
-  for (size_t i = 0; i < rows.n; ++i) {
-    acc0[i] = _mm256_setzero_ps();
-    acc1[i] = _mm256_setzero_ps();
-    live[i] = static_cast<uint8_t>(i);
-  }
-  for (size_t i = 0; i < std::min(rows.n, kSq8LevelRowsAhead); ++i) {
-    Sq8FetchRow(lv, rows, i);
-  }
-  size_t alive = rows.n;
-  for (uint32_t k = 0, b = 0; alive != 0; ++k) {
-    const uint32_t end = std::min(lv.d, b + lv.width);
-    size_t kept = 0;
-    for (size_t j = 0; j < alive; ++j) {
-      if (k == 0 && j + kSq8LevelRowsAhead < alive) {
-        Sq8FetchRow(lv, rows, j + kSq8LevelRowsAhead);
-      }
-      const auto i = live[j];
-      const uint8_t* code = rows.codes[i];
-      __m256 a0 = acc0[i];
-      __m256 a1 = acc1[i];
-      uint32_t o = b;
-      for (; o + 16 <= end; o += 16) {
-        const __m256 c0 = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(
-          _mm_loadl_epi64(reinterpret_cast<const __m128i*>(code + o))));
-        const __m256 c1 = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(
-          _mm_loadl_epi64(reinterpret_cast<const __m128i*>(code + o + 8))));
-        a0 = _mm256_fmadd_ps(c0, _mm256_loadu_ps(lv.a + o), a0);
-        a1 = _mm256_fmadd_ps(c1, _mm256_loadu_ps(lv.a + o + 8), a1);
-      }
-      const __m256 v = _mm256_add_ps(a0, a1);
-      __m128 h =
-        _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
-      h = _mm_add_ps(h, _mm_movehl_ps(h, h));
-      h = _mm_add_ss(h, _mm_movehdup_ps(h));
-      float dot = _mm_cvtss_f32(h);
+      float dot = simd::ReduceAdd(a0 + a1);
       for (; o < end; ++o) {
         dot += lv.a[o] * static_cast<float>(code[o]);
       }
@@ -228,7 +171,20 @@ void Sq8ScoreLevels(const Sq8Levels& lv, const Sq8LevelRows& rows,
     b = end;
   }
 }
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512 void Sq8ScoreLevels512(const Sq8Levels& lv,
+                                         const Sq8LevelRows& rows,
+                                         score_t threshold,
+                                         score_t* out) noexcept {
+  Sq8ScoreLevelsOf<simd::F32x16>(lv, rows, threshold, out);
+}
 #endif
+
+void Sq8ScoreLevels(const Sq8Levels& lv, const Sq8LevelRows& rows,
+                    score_t threshold, score_t* out) noexcept {
+  Sq8ScoreLevelsOf<simd::F32x8>(lv, rows, threshold, out);
+}
 
 class ScalarQuantizerWriter final : public QuantizerWriter {
  public:
@@ -264,8 +220,8 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
       }
     }
     if (IsUniformScalar(_quant)) {
-      const float lo = *std::min_element(_vmin.begin(), _vmin.end());
-      const float hi = *std::max_element(_vmax.begin(), _vmax.end());
+      const float lo = *absl::c_min_element(_vmin);
+      const float hi = *absl::c_max_element(_vmax);
       _sq.trained[0] = lo;
       _sq.trained[1] = hi - lo;
       return;
@@ -281,7 +237,7 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
             .record_size = static_cast<uint32_t>(_sq.code_size)};
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     if (_codes.empty()) {
       _codes.resize(kEncodeTile * _sq.code_size);
     }
@@ -297,11 +253,11 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
     return true;
   }
 
-  void Finish(IndexOutput& /*out*/) final {}
+  void Finish(duckdb::WriteStream& /*out*/) final {}
 
-  void Serialize(DataOutput& out) const final {
+  void Serialize(duckdb::WriteStream& out) const final {
     const auto bytes = FloatSpan(_sq.trained);
-    out.WriteU64(bytes.size());
+    out.Write<uint64_t>(bytes.size());
     if (!bytes.empty()) {
       out.WriteData(bytes.data(), bytes.size());
     }
@@ -433,7 +389,9 @@ class ScalarQuantizerStats final : public QuantizerStats {
     _sq.trained.assign(ScalarQuantizerWriter::TrainedSize(quant, d), 0.f);
     const size_t want = _sq.trained.size() * sizeof(float);
     SDB_ASSERT(stats.size() >= want);
-    std::memcpy(_sq.trained.data(), stats.data(), want);
+    if (want != 0) {
+      std::memcpy(_sq.trained.data(), stats.data(), want);
+    }
   }
 
   VectorQuantization Kind() const noexcept final { return _quant; }
@@ -494,6 +452,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if (!_weights) {
       SetComputerQuery();
     }
+    PrepareErrors();
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
@@ -566,7 +525,6 @@ class ScalarQuantizerReader final : public QuantizerReader {
                               std::span<const uint32_t> ids,
                               const QuantizerLevelBound& bound,
                               score_t threshold, score_t* out) final {
-#if defined(__x86_64__) && defined(__AVX2__)
     if constexpr (M != VectorMetric::InnerProduct) {
       return false;
     }
@@ -599,7 +557,9 @@ class ScalarQuantizerReader final : public QuantizerReader {
                        .bias = _weights->bias,
                        .level_bias = _level_bias.data(),
                        .query = bound.query.data()};
+#if defined(__x86_64__)
     const bool wide = HasAvx512Vnni();
+#endif
     const uint8_t* codes[kSq8LevelRows];
     const float* tails[kSq8LevelRows];
     for (size_t first = 0; first < ids.size(); first += kSq8LevelRows) {
@@ -613,21 +573,36 @@ class ScalarQuantizerReader final : public QuantizerReader {
                               .tails = tails,
                               .tail_stride = bound.row_stride,
                               .n = n};
+#if defined(__x86_64__)
       if (wide) {
         Sq8ScoreLevels512(lv, rows, threshold, out + first);
-      } else {
-        Sq8ScoreLevels(lv, rows, threshold, out + first);
+        continue;
       }
+#endif
+      Sq8ScoreLevels(lv, rows, threshold, out + first);
     }
     return true;
-#else
-    return false;
-#endif
   }
 
   bool Decode(const byte_type* code, float* out) const final {
     _cb->Sq().decode(code, out, 1);
     return true;
+  }
+
+  void ScoreErrors(const byte_type* base, uint32_t record_size,
+                   std::span<const uint32_t> ids, std::span<score_t> scores,
+                   score_t* errors) final {
+    Errors(
+      [&](size_t i) {
+        return base + static_cast<size_t>(ids[i]) * record_size;
+      },
+      scores.first(ids.size()), errors);
+  }
+
+  void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
+                   score_t* errors) final {
+    const size_t cs = _cb->Sq().code_size;
+    Errors([&](size_t i) { return block.data() + i * cs; }, scores, errors);
   }
 
   bool SetQuery(std::span<const float> query) final {
@@ -643,10 +618,82 @@ class ScalarQuantizerReader final : public QuantizerReader {
       SetComputerQuery();
     }
     _level_bias.clear();
+    PrepareErrors();
     return true;
   }
 
  private:
+  template<typename Row>
+  void Errors(Row row, std::span<score_t> scores, score_t* errors) {
+    using QT = faiss::ScalarQuantizer::QuantizerType;
+    const auto& sq = _cb->Sq();
+    const size_t d = sq.d;
+    const size_t n = scores.size();
+    if (sq.qtype == QT::QT_fp16 || sq.qtype == QT::QT_bf16) {
+      const double unit = sq.qtype == QT::QT_fp16 ? 0x1p-11 : 0x1p-8;
+      _decoded.resize(d);
+      for (size_t i = 0; i < n; ++i) {
+        sq.decode(row(i), _decoded.data(), 1);
+        double var = 0;
+        for (size_t j = 0; j < d; ++j) {
+          const double x = _decoded[j];
+          const double w = M == VectorMetric::L2Sqr ? 2.0 * (_query[j] - x)
+                                                    : double{_query[j]};
+          var += w * w * x * x;
+        }
+        errors[i] = static_cast<score_t>(unit * std::sqrt(var / 3.0));
+      }
+      return;
+    }
+    if constexpr (M == VectorMetric::L2Sqr) {
+      for (size_t i = 0; i < n; ++i) {
+        errors[i] = std::sqrt(std::max(0.f, -scores[i]) * _error_unit);
+      }
+    } else {
+      std::fill_n(errors, n, _error_unit);
+    }
+  }
+
+  void PrepareErrors() {
+    using QT = faiss::ScalarQuantizer::QuantizerType;
+    const auto& sq = _cb->Sq();
+    if (sq.qtype == QT::QT_fp16 || sq.qtype == QT::QT_bf16) {
+      return;
+    }
+    const size_t d = sq.d;
+    const bool uniform =
+      sq.qtype == QT::QT_8bit_uniform || sq.qtype == QT::QT_4bit_uniform;
+    const bool wide =
+      sq.qtype == QT::QT_8bit || sq.qtype == QT::QT_8bit_uniform;
+    const double levels = wide ? 255.0 : 15.0;
+    const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
+    double steps = 0;
+    double weighted = 0;
+    for (size_t j = 0; j < d; ++j) {
+      const double step = vdiff[uniform ? 0 : j] / levels;
+      steps += step * step;
+      weighted += double{_query[j]} * _query[j] * step * step;
+    }
+    if constexpr (M == VectorMetric::L2Sqr) {
+      _error_unit = static_cast<float>(steps / (3.0 * static_cast<double>(d)));
+      return;
+    }
+    double var = weighted / 12.0;
+    if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
+        _weights && _weights->int_ip() && unit > 0) {
+      const double t = _weights->int_dot_scale / unit;
+      const double mid = _weights->int_sum_scale / unit;
+      double rounding = 0;
+      for (size_t j = 0; j < d; ++j) {
+        const double src = uniform ? double{_query[j]} : double{_weights->a[j]};
+        const double e = _weights->uq[j] * t + mid - src;
+        rounding += e * e;
+      }
+      var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
+    }
+    _error_unit = static_cast<float>(std::sqrt(var));
+  }
+
   void SetComputerQuery() {
     if (!_dc) {
       _dc.reset(_cb->Sq().get_distance_computer(
@@ -664,6 +711,8 @@ class ScalarQuantizerReader final : public QuantizerReader {
   std::vector<float> _own_query;
   std::span<const float> _query;
   std::vector<float> _level_bias;
+  std::vector<float> _decoded;
+  float _error_unit = 0.f;
 };
 
 template<VectorMetric M>

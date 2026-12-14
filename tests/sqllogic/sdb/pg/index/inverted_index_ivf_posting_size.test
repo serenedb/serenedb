@@ -23,7 +23,7 @@ statement ok
 CREATE TABLE ps_src AS
 SELECT i AS pk,
        list_transform(range(8),
-         j -> ((hash(i * 8 + j) % 100000) / 1000.0)::FLOAT)::FLOAT[8] AS emb
+         lambda j: ((hash(i * 8 + j) % 100000) / 1000.0)::FLOAT)::FLOAT[8] AS emb
 FROM range(6000) t(i);
 
 statement ok
@@ -69,13 +69,13 @@ statement ok
 INSERT INTO ps_deep SELECT * FROM ps_src;
 
 statement ok
-VACUUM (REFRESH_TABLE) ps_auto;
+VACUUM (FLUSH_TABLE) ps_auto;
 
 statement ok
-VACUUM (REFRESH_TABLE) ps_bounded;
+VACUUM (FLUSH_TABLE) ps_bounded;
 
 statement ok
-VACUUM (REFRESH_TABLE) ps_deep;
+VACUUM (FLUSH_TABLE) ps_deep;
 
 statement ok
 SET sdb_ivf_search_nprobe = 100000;

@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet test_all_types function
+
+# intervals are saved with ms precision -> truncate microsecond precision to millisecond
+statement ok
+CREATE TABLE all_types AS
+SELECT * EXCLUDE (bit, "union", empty_struct, tuple) REPLACE (
+	case when extract(month from interval) <> 0 then interval '1 month 1 day 12:13:34.123' else interval end AS interval
+)
+FROM test_all_types();
+
+statement ok
+COPY all_types TO "${__TEST_DIR__}/all_types.parquet" (FORMAT PARQUET);
+
+# we have to make some replacements to get result equivalence
+# hugeint/uhugeint is stored as double -> we have to cast
+# TIME WITH TIME ZONE is stored as a UTC-adjusted Parquet TIME
+query rowsort alltypes
+SELECT * REPLACE (
+	hugeint::DOUBLE AS hugeint,
+	uhugeint::DOUBLE AS uhugeint,
+	timezone(interval '0 seconds', time_tz) AS time_tz
+)
+FROM all_types
+----
+
+query rowsort alltypes
+SELECT *
+FROM '${__TEST_DIR__}/all_types.parquet'
+----
+
+foreach type TINYINT SMALLINT INT BIGINT UTINYINT USMALLINT UINT UBIGINT HUGEINT UHUGEINT FLOAT DOUBLE
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain select "${type}" from '${__TEST_DIR__}/all_types.parquet'
+WHERE "${type}" IN (127);
+----
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter.*
+
+endloop
+
+query
+explain select "VARCHAR" from '${__TEST_DIR__}/all_types.parquet'
+WHERE "VARCHAR" IN ('🦆🦆🦆🦆🦆🦆');
+----
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter.*
+
+query
+explain select "bool" from '${__TEST_DIR__}/all_types.parquet'
+WHERE "bool" IN (true);
+----
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter.*

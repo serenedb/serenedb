@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+SET TimeZone='UTC';
+
+query
+DESCRIBE SELECT val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/timestamptz_ns/metadata/v1.metadata.json');
+----
+val	TIMESTAMPTZ_NS	YES	NULL	NULL	NULL
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/timestamptz_ns/metadata/v1.metadata.json');
+----
+0

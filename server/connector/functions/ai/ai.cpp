@@ -20,11 +20,12 @@
 
 #include "connector/functions/ai/ai.h"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/main/secret/secret.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/secret/secret.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,14 +46,14 @@ constexpr std::string_view kTypeSafeKeys[] = {
   "path",
 };
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateSecret(
+std::unique_ptr<duckdb::BaseSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
     scope.emplace_back(absl::StrCat(
-      duckdb::StringUtil::Lower(input.type.GetIdentifierName()), "://"));
+      absl::AsciiStrToLower(input.type.GetIdentifierName()), "://"));
   }
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     scope, input.type, input.provider, input.name);
   for (const auto& [key, value] : input.options) {
     secret->secret_map[duckdb::Identifier{key}] = value;

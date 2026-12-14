@@ -1,0 +1,171 @@
+# description: Test updates that use a from clause
+
+# create a table
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test VALUES (3)
+
+statement ok
+CREATE  TABLE src (a INTEGER);
+
+statement ok
+INSERT INTO src VALUES (2)
+
+query
+SELECT * FROM test
+----
+a
+3
+
+query
+SELECT * FROM src
+----
+a
+2
+
+# test simple update
+statement ok
+UPDATE test SET a=test.a+s.a FROM src s
+
+query
+SELECT * FROM test
+----
+a
+5
+
+# test self join via alias
+statement ok
+UPDATE test SET a=test.a+t.a FROM test t
+
+query
+SELECT * FROM test
+----
+a
+10
+
+# test multiple tables
+statement ok
+UPDATE test SET a=t.a+s.a FROM test t, src s
+
+query
+SELECT * FROM test
+----
+a
+12
+
+# test subquery
+statement ok
+UPDATE test SET a=s.q FROM (SELECT a+1 as q FROM src) s
+
+query
+SELECT * FROM test
+----
+a
+3
+
+# test view
+statement ok
+CREATE VIEW vt AS (SELECT 17 as v)
+
+statement ok
+UPDATE test SET a=v FROM vt
+
+query
+SELECT * FROM test
+----
+a
+17
+
+# with a where clause on the from table
+statement ok
+UPDATE test SET a=s.a FROM src s WHERE s.a = 2
+
+query
+SELECT * FROM test
+----
+a
+2
+
+# with a where clause that involves both tables
+statement ok
+UPDATE test t SET a=1 FROM src s WHERE s.a = t.a
+
+query
+SELECT * FROM test
+----
+a
+1
+
+# with a where clause that evaluates to false
+statement ok
+UPDATE test t SET a=9 FROM src s WHERE s.a=t.a
+
+query
+SELECT * FROM test
+----
+a
+1
+
+# multiple source rows match the single target row. UPDATE ... FROM now updates each row at most once
+# (one arbitrary match wins) rather than the previous undefined last-write-wins.
+statement ok
+INSERT INTO src VALUES (7)
+
+statement ok
+UPDATE test SET a=s.a FROM src s
+
+# exactly one row remains, updated to one of the matching source values
+query
+SELECT count(*) FROM test
+----
+count
+1
+
+query
+SELECT a IN (2, 7) FROM test
+----
+?column?
+t
+
+# test described in issue 1035
+
+statement ok
+CREATE TABLE terms(docid INTEGER, term INTEGER);
+
+statement ok
+CREATE TABLE docs(id INTEGER, len INTEGER);
+
+statement ok
+insert into docs values (1, 0), (2, 0);
+
+statement ok
+insert into terms values (1, 1);
+
+statement ok
+insert into terms values (2, 1);
+
+statement ok
+insert into terms values (2, 2);
+
+statement ok
+insert into terms values (2, 3);
+
+statement ok
+UPDATE docs
+SET len = sq.len
+FROM (
+    SELECT docid AS id, count(term) AS len
+    FROM terms
+    GROUP BY docid
+    ORDER BY docid
+) AS sq
+WHERE docs.id = sq.id;
+
+query rowsort
+select * from docs;
+----
+id	len
+1	1
+2	3

@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test NOT(comparison) simplification
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (1),(2),(3),(NULL)) v(a);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a > 2);
+----
+logical_opt	<REGEX>:.*a <= 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a >= 2);
+----
+logical_opt	<REGEX>:.*a < 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a < 2);
+----
+logical_opt	<REGEX>:.*a >= 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a <= 2);
+----
+logical_opt	<REGEX>:.*a > 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a = 2);
+----
+logical_opt	<REGEX>:.*a != 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a != 2);
+----
+logical_opt	<REGEX>:.*a = 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a IS DISTINCT FROM 2);
+----
+logical_opt	<REGEX>:.*a IS NOT DISTINCT FROM 2.*
+
+query
+EXPLAIN SELECT * FROM t WHERE NOT (a IS NOT DISTINCT FROM 2);
+----
+logical_opt	<REGEX>:.*a IS DISTINCT FROM 2.*
+
+query rowsort
+SELECT * FROM t WHERE NOT (a > 2)
+----
+1
+2
+
+query rowsort
+SELECT * FROM t WHERE NOT (a = 1) ORDER BY a
+----
+2
+3

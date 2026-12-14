@@ -1,0 +1,313 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test Window Self-Join "constant aggregate" optimizer
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE services (date DATE, train_number INT);
+
+statement ok
+INSERT INTO services VALUES ('2024-01-01', 100), ('2024-01-01', 100), ('2024-01-01', 101), ('2024-01-02', 100);
+
+# 1. Basic Case: count(*) = 1
+# Should be optimized to INNER JOIN
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) = 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query
+FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) = 1
+ORDER BY ALL;
+----
+2024-01-01	101
+2024-01-02	100
+
+# 2. Case with explicit count(*) function (if different syntax supported)
+# DuckDB treats count(*) same as count() usually.
+
+# 3. Case where optimization should apply: count(*) > 1
+query
+EXPLAIN FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) > 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query rowsort
+FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) > 1;
+----
+2024-01-01	100
+2024-01-01	100
+
+query rowsort
+FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) > 1;
+----
+2024-01-01	100
+2024-01-01	100
+
+# 4. Case where optimization should apply: count(*) = 2
+query
+EXPLAIN FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) = 2;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query rowsort
+FROM services QUALIFY count(*) OVER(PARTITION BY date, train_number) = 2;
+----
+2024-01-01	100
+2024-01-01	100
+
+# 5. Case with no partitions should produce a cross join
+query
+EXPLAIN FROM services QUALIFY count(*) OVER() = 1;
+----
+physical_plan	<REGEX>:.*CROSS_PRODUCT.*
+
+# 6. Case with ORDER BY (should not optimize)
+query
+EXPLAIN FROM services QUALIFY count(*) OVER(PARTITION BY date ORDER BY train_number) = 1;
+----
+physical_plan	<REGEX>:.*WINDOW.*
+
+# 7. Larger dataset / complex types (optional, but good for verification)
+statement ok
+CREATE TABLE items (id INT, category VARCHAR);
+
+statement ok
+INSERT INTO items VALUES (1, 'A'), (2, 'A'), (3, 'B'), (4, 'C'), (5, 'C');
+
+query
+FROM items QUALIFY count(*) OVER(PARTITION BY category) = 1;
+----
+3	B
+
+query
+EXPLAIN FROM items QUALIFY count(*) OVER(PARTITION BY category) = 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+# 8. Case with NULL partition keys
+# This tests that COMPARE_NOT_DISTINCT_FROM is used for join conditions
+# NULL = NULL returns NULL (falsy), but NULL IS NOT DISTINCT FROM NULL returns TRUE
+statement ok
+CREATE TABLE null_partition_test (id INT, category VARCHAR);
+
+statement ok
+INSERT INTO null_partition_test VALUES (1, 'A'), (2, 'A'), (3, NULL), (4, NULL), (5, 'B');
+
+# Verify the optimization is applied (INNER JOIN instead of WINDOW)
+query
+EXPLAIN FROM null_partition_test QUALIFY count(*) OVER(PARTITION BY category) = 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+# 9. Case with non-COUNT aggregate
+# Should be optimized to INNER JOIN
+query
+EXPLAIN
+FROM services QUALIFY max(train_number) OVER(PARTITION BY date, train_number) = 101;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query
+FROM services QUALIFY max(train_number) OVER(PARTITION BY date, train_number) = 101;
+----
+2024-01-01	101
+
+# 10. Case with multiple aggregates
+# Should be optimized to INNER JOIN
+query
+EXPLAIN
+FROM services
+QUALIFY max(train_number) OVER(PARTITION BY date, train_number) = 100
+    AND count(*) OVER(PARTITION BY date, train_number) = 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query
+FROM services
+QUALIFY max(train_number) OVER(PARTITION BY date, train_number) = 100
+    AND count(*) OVER(PARTITION BY date, train_number) = 1;
+----
+2024-01-02	100
+
+# 11. Case filter clause
+# Should be optimized to INNER JOIN
+query
+EXPLAIN
+FROM services
+WHERE date > '2024-06-30'::DATE
+QUALIFY max(train_number) OVER(PARTITION BY date, train_number) = 100
+    AND count(*) OVER(PARTITION BY date, train_number) = 1;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+# 12. Case ORDER BY clause
+query
+EXPLAIN
+SELECT *,
+	list(train_number) OVER(
+		PARTITION BY date
+		ORDER BY train_number DESC
+		ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+		) as trains
+FROM services
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query rowsort
+SELECT
+	*,
+	list(train_number) OVER(
+		PARTITION BY date
+		ORDER BY train_number DESC
+		ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+		) as trains
+FROM services
+----
+2024-01-01	100	{101,100,100}
+2024-01-01	100	{101,100,100}
+2024-01-01	101	{101,100,100}
+2024-01-02	100	{100}
+
+query
+EXPLAIN
+SELECT *,
+	list(DISTINCT train_number) OVER(
+		PARTITION BY date
+		ORDER BY train_number DESC
+		ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+		) as trains
+FROM services
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+query rowsort
+SELECT
+	*,
+	list(DISTINCT train_number) OVER(
+		PARTITION BY date
+		ORDER BY train_number DESC
+		ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+		) as trains
+FROM services
+----
+2024-01-01	100	{101,100}
+2024-01-01	100	{101,100}
+2024-01-01	101	{101,100}
+2024-01-02	100	{100}
+
+query
+EXPLAIN
+SELECT *,
+	list(DISTINCT train_number) OVER(
+		PARTITION BY train_number
+		ORDER BY date DESC
+		ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+		) as trains
+FROM services
+----
+physical_plan	<REGEX>:.*WINDOW.*
+
+query
+SELECT
+  SUM(DISTINCT q) OVER (
+    PARTITION BY 1
+    ORDER BY b
+    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+  ) AS wf
+FROM (VALUES (1, 1), (2, 1)) AS t(b, q);
+----
+1
+1
+
+# 13. ROWS framing should not apply
+query
+explain
+SELECT seq,
+       sum(seq) OVER (PARTITION BY grp ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumsum
+FROM (VALUES (1,'A'),(2,'A'),(3,'A'),(1,'B'),(2,'B')) AS t(seq, grp)
+ORDER BY grp, seq;
+----
+physical_plan	<REGEX>:.*WINDOW.*
+
+query
+SELECT grp, sum(seq) OVER (PARTITION BY grp ORDER BY seq
+  ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES (1,1),(1,2),(1,3),(2,1),(2,2)) t(grp,seq)
+ORDER BY 1,2;
+----
+1	1
+1	3
+1	6
+2	1
+2	3
+
+foreach framing RANGE GROUPS
+
+query
+explain
+SELECT seq,
+       sum(seq) OVER (PARTITION BY grp ${framing} BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumsum
+FROM (VALUES (1,'A'),(2,'A'),(3,'A'),(1,'B'),(2,'B')) AS t(seq, grp)
+ORDER BY grp, seq;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*
+
+endloop
+
+statement ok
+CREATE
+OR REPLACE TABLE foo (
+  emp_name VARCHAR,
+  dept_name VARCHAR,
+  base_salary FLOAT
+);
+
+statement ok
+INSERT INTO
+  foo
+VALUES
+  ('a', 'x', 1.0),
+  ('b', 'x', 2.0),
+  ('c', 'x', 3.0),
+  ('d', 'y', 4.0),
+  ('e', 'y', 5.0),
+  ('f', 'y', 6.0);
+
+query
+select
+  avg(avg(base_salary)) over (
+    partition by
+      dept_name
+  )
+from
+  foo
+group by
+  dept_name
+order by all;
+----
+2
+5
+
+query
+explain
+select
+  avg(avg(base_salary)) over (
+    partition by
+      dept_name
+  )
+from
+  foo
+group by
+  dept_name
+order by all;
+----
+physical_plan	<REGEX>:.*Join Type: INNER.*

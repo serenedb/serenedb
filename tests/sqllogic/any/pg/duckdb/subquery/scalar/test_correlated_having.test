@@ -1,0 +1,63 @@
+# description: Issue #24563: Test correlated subqueries with HAVING without GROUP BY
+
+statement ok
+CREATE TABLE outer_values(i INTEGER);
+
+statement ok
+INSERT INTO outer_values VALUES (1), (2);
+
+statement ok
+CREATE TABLE inner_values(i INTEGER);
+
+statement ok
+INSERT INTO inner_values VALUES (1);
+
+query
+SELECT outer_values.i,
+       EXISTS (SELECT 1 FROM inner_values WHERE inner_values.i = outer_values.i HAVING true),
+       (SELECT 1 FROM inner_values WHERE inner_values.i = outer_values.i HAVING true),
+       EXISTS (SELECT 1 FROM inner_values WHERE inner_values.i = outer_values.i HAVING false),
+       (SELECT 1 FROM inner_values WHERE inner_values.i = outer_values.i HAVING false)
+FROM outer_values
+ORDER BY outer_values.i;
+----
+i	exists	?column?	exists	?column?
+1	t	1	f	NULL
+2	t	1	f	NULL
+
+query
+SELECT outer_values.i,
+       (SELECT 7 FROM inner_values WHERE inner_values.i = outer_values.i HAVING sum(inner_values.i) IS NULL),
+       (SELECT outer_values.i FROM inner_values WHERE inner_values.i = outer_values.i HAVING true),
+       (SELECT sum(inner_values.i) FROM inner_values WHERE inner_values.i = outer_values.i),
+       (SELECT coalesce(sum(inner_values.i), 42)
+        FROM inner_values WHERE inner_values.i = outer_values.i HAVING true),
+       (SELECT sum(inner_values.i) IS NULL
+        FROM inner_values WHERE inner_values.i = outer_values.i HAVING true)
+FROM outer_values
+ORDER BY outer_values.i;
+----
+i	?column?	i	sum	coalesce	?column?
+1	NULL	1	1	1	f
+2	7	2	NULL	42	t
+
+query
+SELECT outer_values.i,
+       EXISTS (SELECT sum(inner_values.i) FROM inner_values WHERE inner_values.i = outer_values.i HAVING true),
+       1 IN (SELECT sum(inner_values.i) FROM inner_values WHERE inner_values.i = outer_values.i HAVING true)
+FROM outer_values
+ORDER BY outer_values.i;
+----
+i	exists	?column?
+1	t	t
+2	t	NULL
+
+query
+SELECT outer_values.i,
+       (SELECT random() FROM inner_values WHERE inner_values.i = outer_values.i HAVING true) IS NOT NULL
+FROM outer_values
+ORDER BY outer_values.i;
+----
+i	?column?
+1	t
+2	t

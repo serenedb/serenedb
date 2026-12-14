@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #2543: Case insensitive replacement scan
+
+query
+SELECT data FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/CASE_INSENSITIVE.PARQUET'
+----
+\\x000102030405060708090a0b0c0d0e0f

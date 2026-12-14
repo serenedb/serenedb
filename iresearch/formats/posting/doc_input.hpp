@@ -22,54 +22,42 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <memory>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/store/store_utils.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 
 namespace irs {
 
+inline constexpr size_t kPrefetchedExtents = 64;
+
+using FileRanges =
+  containers::SmallVector<duckdb::FileRange, kPrefetchedExtents>;
+
 template<typename Metas>
-void PrefetchDocExtents(const IndexInput& in, Metas&& metas) {
-  std::vector<std::pair<uint64_t, uint64_t>> ranges;
+void PrefetchDocExtents(const duckdb::InputFile& file, Metas&& metas) {
+  FileRanges extents;
   for (const PostingMeta& meta : metas) {
     if (const auto extent = DocExtent(meta); extent != 0) {
-      ranges.emplace_back(meta.doc_start, meta.doc_start + extent);
+      extents.push_back({.offset = meta.doc_start, .size = extent});
     }
   }
-  if (ranges.empty()) {
-    return;
-  }
-  absl::c_sort(ranges);
-  size_t n = 0;
-  for (const auto& range : ranges) {
-    if (n != 0 && range.first <= ranges[n - 1].second + file_utils::kPage) {
-      ranges[n - 1].second = std::max(ranges[n - 1].second, range.second);
-    } else {
-      ranges[n++] = range;
-    }
-  }
-  uint64_t budget = kMaxPrefetch;
-  for (size_t i = 0; i != n && budget != 0; ++i) {
-    const auto size = std::min(ranges[i].second - ranges[i].first, budget);
-    Hint(in, ranges[i].first, size);
-    budget -= size;
-  }
+  absl::c_sort(extents,
+               [](const duckdb::FileRange& lhs, const duckdb::FileRange& rhs) {
+                 return lhs.offset < rhs.offset;
+               });
+  file.Hint(extents);
 }
 
-inline IndexInput::ptr OpenDocInput(const PostingMeta& meta,
-                                    const IndexInput& doc_in) {
-  if (meta.inline_size != 0) {
-    return std::make_unique<BytesViewInput>(meta.Inline());
-  }
-  auto in = doc_in.Reopen();
-  SDB_ASSERT(in);
-  in->Seek(meta.doc_start);
+template<typename InputType>
+InputType OpenDocInput(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+                       duckdb::ReadAheadSteps steps) {
+  InputType in{doc_in};
+  in.Seek(meta.doc_start);
+  in.ReadAheadUntil(meta.doc_start + DocExtent(meta), steps);
   return in;
 }
 

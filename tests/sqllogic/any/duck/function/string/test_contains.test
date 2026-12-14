@@ -1,0 +1,145 @@
+show-column-names false
+
+# description: Contains test
+
+# contains of various lengths
+query
+SELECT CONTAINS('hello world', 'h'),
+       CONTAINS('hello world', 'he'),
+       CONTAINS('hello world', 'hel'),
+       CONTAINS('hello world', 'hell'),
+       CONTAINS('hello world', 'hello'),
+       CONTAINS('hello world', 'hello '),
+       CONTAINS('hello world', 'hello w'),
+       CONTAINS('hello world', 'hello wo'),
+       CONTAINS('hello world', 'hello wor'),
+       CONTAINS('hello world', 'hello worl')
+----
+t	t	t	t	t	t	t	t	t	t
+
+query
+SELECT CONTAINS('hello world', 'a'),
+       CONTAINS('hello world', 'ha'),
+       CONTAINS('hello world', 'hea'),
+       CONTAINS('hello world', 'hela'),
+       CONTAINS('hello world', 'hella'),
+       CONTAINS('hello world', 'helloa'),
+       CONTAINS('hello world', 'hello a'),
+       CONTAINS('hello world', 'hello wa'),
+       CONTAINS('hello world', 'hello woa'),
+       CONTAINS('hello world', 'hello wora')
+----
+f	f	f	f	f	f	f	f	f	f
+
+# empty contains
+query
+select contains('hello', ''), contains('', ''), contains(NULL, '')
+----
+t	t	NULL
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 1, 2), ('world', 2, 3), ('b', 1, 1), (NULL, 2, 2)
+
+# Test first letter
+query rowsort
+SELECT contains(s,'h') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test second letter
+query rowsort
+SELECT contains(s,'e') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test last letter
+query rowsort
+SELECT contains(s,'d') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test multiple letters
+query rowsort
+SELECT contains(s,'he') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test multiple letters in the middle
+query rowsort
+SELECT contains(s,'ello') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test multiple letters at the end
+query rowsort
+SELECT contains(s,'lo') FROM strings
+----
+NULL
+f
+f
+t
+
+# Test no match
+query rowsort
+SELECT contains(s,'he-man') FROM strings
+----
+NULL
+f
+f
+f
+
+# Test matching needle in multiple rows
+query rowsort
+SELECT contains(s,'o') FROM strings
+----
+NULL
+f
+t
+t
+
+# Test NULL constant in different places
+query rowsort
+SELECT contains(NULL,'o') FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT contains(s,NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+statement error Could not choose a best candidate function
+SELECT contains(NULL,NULL) FROM strings
+
+# Test empty pattern
+query rowsort
+SELECT contains(s,'') FROM strings
+----
+NULL
+t
+t
+t

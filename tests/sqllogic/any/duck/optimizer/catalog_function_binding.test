@@ -1,0 +1,190 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+
+# description: Optimizer rewrites resolve the built-ins they introduce in the system catalog
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('abc'), ('cab'), (NULL)
+
+statement ok
+CREATE TABLE integers(g INTEGER, i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (1, NULL), (2, 3), (2, 3)
+
+# baseline results, before anything shadows the built-ins
+query
+SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+query
+SELECT s LIKE '%abc' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+query
+SELECT s LIKE '%b%' FROM strings ORDER BY ALL
+----
+t
+t
+NULL
+
+# a macro shadowing the built-in in the default schema is not picked up either
+
+statement ok
+CREATE MACRO prefix(a, b) AS false
+
+statement ok
+DROP MACRO prefix
+
+# the rewrites only ever look in the system catalog, so they never trigger extension loading
+
+onlyif duckdb
+statement ok
+SET autoinstall_known_extensions = false
+
+onlyif duckdb
+statement ok
+SET autoload_known_extensions = false
+
+onlyif duckdb
+query
+SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
+----
+1
+
+query
+SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+query
+SELECT s LIKE '%b%' FROM strings ORDER BY ALL
+----
+t
+t
+NULL
+
+query
+SELECT i * 0 FROM integers ORDER BY ALL
+----
+0
+0
+0
+NULL
+
+query
+SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
+----
+1	1
+2	3
+
+query
+SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+----
+1	1	1
+1	NULL	1
+1	NULL	NULL
+2	3	6
+2	NULL	6
+NULL	NULL	7
+
+onlyif duckdb
+query
+SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
+----
+1
+
+onlyif duckdb
+statement ok
+RESET autoload_known_extensions
+
+onlyif duckdb
+statement ok
+RESET autoinstall_known_extensions
+
+# a shadowing macro in another schema on the search path must not be picked up.
+# This section stays last and never resets the search path: a test config may point the default
+# catalog somewhere else with USE, and RESET would drop that along with the schema.
+
+statement ok
+CREATE SCHEMA shadow
+
+statement ok
+CREATE MACRO shadow.prefix(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.suffix(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.contains(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.constant_or_null(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.count_star() AS 0
+
+statement ok
+CREATE MACRO shadow.combine_aggr(a) AS false
+
+statement ok
+SET search_path = 'shadow,main'
+
+query
+SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+query
+SELECT s LIKE '%abc' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+query
+SELECT s LIKE '%b%' FROM strings ORDER BY ALL
+----
+t
+t
+NULL
+
+# avg is decomposed into a sum and a count
+query
+SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
+----
+1	1
+2	3
+
+# ROLLUP cascades through exported aggregate states combined by combine_aggr.
+# The oracle is the same query with the rewrite disabled.
+statement ok
+SET disabled_optimizers = 'grouping_sets'
+
+statement ok
+RESET disabled_optimizers
+
+# aggregate modifiers keep working over the rewritten aggregates
+query
+SELECT g, avg(DISTINCT i), avg(i) FILTER (WHERE i > 1) FROM integers GROUP BY g ORDER BY ALL
+----
+1	1	NULL
+2	3	3
+
+query
+SELECT avg(i) FROM integers WHERE i IS NULL
+----
+NULL

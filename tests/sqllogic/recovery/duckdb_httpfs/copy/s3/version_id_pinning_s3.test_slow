@@ -1,0 +1,172 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test S3 version ID pinning: reads remain pinned to the original object version even after the file is overwritten.
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# disable external file cache to avoid interference from locally cached file content
+# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
+statement ok
+CREATE MACRO http_header(h, name) AS (SELECT any_value(e.value) FROM unnest(map_entries(h)) AS t(e) WHERE lower(e.key) = lower(name));
+
+statement ok
+SET enable_external_file_cache=false;
+
+# Create two tables with different content, so we can distinguish them
+statement ok
+CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
+
+statement ok
+CREATE TABLE T2 AS SELECT i*i FROM range(200) tbl(i);
+
+# Write T1 to S3 (bucket must have versioning enabled)
+statement ok
+COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
+
+# Enable version pinning and the global metadata cache.
+# The global metadata cache persists version_id across queries.
+statement ok
+SET s3_version_id_pinning=true;
+
+statement ok
+SET enable_http_metadata_cache=true;
+
+statement ok
+CALL enable_logging('HTTP');
+
+# Read the file. This performs a HEAD request that captures version_id V1
+# and stores it in the global metadata cache.
+query
+SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
+----
+100
+
+query rowsort
+SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL
+----
+GET
+HEAD
+
+# Disable the global metadata cache BEFORE overwriting.
+# This way the COPY TO below erases from the per-context cache only,
+# leaving the global cache entry (with V1's version_id) intact.
+statement ok
+SET enable_http_metadata_cache=false;
+
+# Overwrite the file with T2 (200 rows), creating a new version V2.
+# Because the global metadata cache is disabled, the write erases from
+# the per-context cache, not the global cache.
+statement ok
+COPY T2 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
+
+# Re-enable the global metadata cache. It still holds the V1 entry.
+statement ok
+SET enable_http_metadata_cache=true;
+
+# Read the file again. The global cache provides the V1 version_id,
+# so the GET request includes ?versionId=V1 and returns the original T1 data.
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
+----
+0
+1
+2
+3
+4
+
+# --- Clearing the version pin ---
+# To read the latest version, we need to clear the cached version_id.
+# Disabling the global metadata cache and version pinning achieves this:
+# the per-context cache starts empty each query, and no version_id is captured.
+statement ok
+SET enable_http_metadata_cache=false;
+
+statement ok
+SET s3_version_id_pinning=false;
+
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
+----
+GET
+GET
+GET
+
+# Read the file again. The global cache provides the V1 version_id,
+# so the GET request includes ?versionId=V1 and returns the original T1 data.
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
+----
+0
+1
+16
+4
+9
+
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL);
+----
+GET
+GET
+GET
+GET
+GET
+HEAD
+HEAD
+HEAD
+PUT
+
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
+----
+GET
+GET
+GET
+
+statement ok
+SET s3_version_id_pinning=true;
+
+statement ok
+COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
+
+query rowsort
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
+----
+0
+1
+2
+3
+4
+
+query rowsort
+SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
+----
+GET
+GET
+GET
+GET
+GET

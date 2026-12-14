@@ -1,0 +1,83 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+
+show-column-names false
+control comparemode duckdb
+
+# description: Test inet type
+
+query
+SELECT '127.0.0.1'::INET::VARCHAR
+----
+127.0.0.1
+
+query
+SELECT '127.0.0.1/17'::INET::VARCHAR
+----
+127.0.0.1/17
+
+query
+SELECT '127.0.0.1'::INET
+----
+127.0.0.1
+
+query
+select '127.000.0000.1'::inet;
+----
+127.0.0.1
+
+query
+SELECT INET '0.0.0.0/0', INET '255.255.255.255/31'
+----
+0.0.0.0/0	255.255.255.255/31
+
+query
+SELECT typeof('127.0.0.1/17'::INET)
+----
+INET
+
+statement error invalid input syntax for type inet: "127"
+select '127'::inet;
+
+statement error invalid input syntax for type inet
+select '127..1'::inet;
+
+statement error invalid input syntax for type inet
+SELECT '256.0.0.1'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '-1.0.0.1'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '127..0.1'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '127.0.0.1/33'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '127.0.0.1/333'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '127.0.0.1/33333333333333333333'::INET::VARCHAR
+
+statement error invalid input syntax for type inet
+SELECT '3,786'::INET;
+
+statement error invalid input syntax for type inet
+SELECT '1.2.3.4#34'::INET
+
+statement error invalid input syntax for type inet
+SELECT '999.999.999.999/24'::INET
+
+statement ok
+CREATE TABLE inet(ip VARCHAR);
+
+statement ok
+INSERT INTO inet VALUES ('127.0.0.1'), ('999.999.999.999/24'), ('127.0.0.1/33333333333333333333'), ('255.255.255.255/31')
+
+query rowsort
+SELECT TRY_CAST(ip AS INET) FROM inet;
+----
+127.0.0.1
+255.255.255.255/31
+NULL
+NULL

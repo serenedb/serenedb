@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Test switching between merge joins/IE joins/nested loop joins based on settings
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE bigtbl AS FROM range(1000) t(i);
+
+statement ok
+CREATE TABLE smalltbl AS SELECT i AS low, i + 1 AS high FROM range(100) t(i);
+
+statement ok
+PRAGMA explain_output = 'PHYSICAL_ONLY';
+
+statement ok
+SET merge_join_threshold=0
+
+statement ok
+SET merge_join_threshold=1000
+
+statement ok
+SET nested_loop_join_threshold=1000
+
+statement ok
+SET prefer_range_joins=true
+
+# Execute to trigger the switch case
+query
+SELECT COUNT(*) FROM bigtbl JOIN smalltbl ON (bigtbl.i BETWEEN low AND high AND bigtbl.i IS NOT DISTINCT FROM high - low)
+----
+2

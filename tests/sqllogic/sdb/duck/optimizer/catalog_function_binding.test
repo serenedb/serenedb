@@ -1,0 +1,165 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Optimizer rewrites resolve the built-ins they introduce in the system catalog
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('abc'), ('cab'), (NULL)
+
+statement ok
+CREATE TABLE integers(g INTEGER, i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (1, NULL), (2, 3), (2, 3)
+
+# a macro shadowing the built-in in the default schema is not picked up either
+
+statement ok
+CREATE MACRO prefix(a, b) AS false
+
+query
+SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
+----
+f
+t
+NULL
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT s LIKE 'abc%' FROM strings
+----
+physical_plan	<REGEX>:.*prefix\(s, 'abc'\).*
+
+statement ok
+DROP MACRO prefix
+
+# the rewrites only ever look in the system catalog, so they never trigger extension loading
+
+onlyif duckdb
+statement ok
+SET autoinstall_known_extensions = false
+
+onlyif duckdb
+statement ok
+SET autoload_known_extensions = false
+
+onlyif duckdb
+statement ok
+RESET autoload_known_extensions
+
+onlyif duckdb
+statement ok
+RESET autoinstall_known_extensions
+
+# a shadowing macro in another schema on the search path must not be picked up.
+# This section stays last and never resets the search path: a test config may point the default
+# catalog somewhere else with USE, and RESET would drop that along with the schema.
+
+statement ok
+CREATE SCHEMA shadow
+
+statement ok
+CREATE MACRO shadow.prefix(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.suffix(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.contains(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.constant_or_null(a, b) AS false
+
+statement ok
+CREATE MACRO shadow.count_star() AS 0
+
+statement ok
+CREATE MACRO shadow.combine_aggr(a) AS false
+
+statement ok
+SET search_path = 'shadow,main'
+
+# the rewrite still fires, and still introduces the built-in
+query
+EXPLAIN SELECT s LIKE 'abc%' FROM strings
+----
+physical_plan	<REGEX>:.*prefix\(s, 'abc'\).*
+
+query
+EXPLAIN SELECT s LIKE '%abc' FROM strings
+----
+physical_plan	<REGEX>:.*suffix\(s, 'abc'\).*
+
+query
+EXPLAIN SELECT s LIKE '%b%' FROM strings
+----
+physical_plan	<REGEX>:.*contains\(s, 'b'\).*
+
+# left(s, n) = constant rewrites to prefix() as well
+query
+EXPLAIN SELECT left(s, 3) = 'abc' FROM strings
+----
+physical_plan	<REGEX>:.*prefix\(.*
+
+# x * 0 rewrites to constant_or_null(0, x)
+query
+SELECT i * 0 FROM integers ORDER BY ALL
+----
+0
+0
+0
+NULL
+
+query
+EXPLAIN SELECT i * 0 FROM integers
+----
+physical_plan	<REGEX>:.*constant_or_null\(0, i\).*
+
+# ROLLUP cascades through exported aggregate states combined by combine_aggr.
+# The oracle is the same query with the rewrite disabled.
+statement ok
+SET disabled_optimizers = 'grouping_sets'
+
+query nosort rollup_result
+SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+----
+
+statement ok
+RESET disabled_optimizers
+
+query nosort rollup_result
+SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+----
+
+query
+SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+----
+1	1	1
+1	NULL	1
+1	NULL	NULL
+2	3	6
+2	NULL	6
+NULL	NULL	7
+
+query
+EXPLAIN SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i)
+----
+physical_plan	<REGEX>:.*combine_aggr.*
+
+# pruning the unreferenced sum leaves an aggregate with no expressions, and the optimizer replaces it
+# with a count_star of its own - the filter keeps it from being folded away first
+query
+SELECT 1 FROM (SELECT sum(i) FROM integers WHERE random() > 0.5) t
+----
+1
+
+query
+EXPLAIN SELECT 1 FROM (SELECT sum(i) FROM integers WHERE random() > 0.5) t
+----
+physical_plan	<REGEX>:.*count_star\(\).*

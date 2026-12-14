@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <memory>
 #include <span>
@@ -38,7 +38,7 @@ namespace sdb::connector {
 
 class ColFilterVerify : public irs::detail::TableFilter {
  public:
-  void Begin(const irs::SubReader& seg,
+  void Begin(const irs::SegmentView& seg,
              std::span<const irs::ColFilterSpec> active,
              duckdb::ClientContext& context, irs::ColFilterStateCache& states);
 
@@ -86,9 +86,12 @@ class ColFilterVerify : public irs::detail::TableFilter {
     return _chain.AdmitRow(doc - irs::doc_limits::min());
   }
 
+  double Share() const final;
+
  private:
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
+  std::span<const irs::ColFilterSpec> _active;
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 };

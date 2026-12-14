@@ -1,0 +1,14 @@
+# description: Issue 584
+
+# A select with BETWEEN and VARCHAR cast results in an incorrect result
+statement ok
+CREATE TABLE t0(c0 INTEGER);
+
+statement ok
+INSERT INTO t0(c0) VALUES (-2);
+
+query
+SELECT t0.c0 FROM t0 WHERE -1 BETWEEN t0.c0::VARCHAR::INTEGER AND 1;
+----
+c0
+-2

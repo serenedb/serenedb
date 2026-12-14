@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH with expressions in the parameter list
+
+statement ok
+SET VARIABLE db_type='DUCKDB'
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+SET VARIABLE db_type='UNKNOWN_TYPE'
+
+statement error unknown_type
+ATTACH ':memory:' AS db2 (TYPE getvariable('db_type'))

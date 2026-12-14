@@ -1,0 +1,137 @@
+statement ok
+DROP ROLE IF EXISTS mrp_c;
+
+
+statement ok
+DROP ROLE IF EXISTS mrp_b;
+
+
+statement ok
+DROP ROLE IF EXISTS mrp_a;
+
+
+statement ok
+DROP ROLE IF EXISTS mrp_g;
+
+
+statement ok
+CREATE ROLE mrp_g;
+
+
+statement ok
+CREATE ROLE mrp_a;
+
+
+statement ok
+CREATE ROLE mrp_b;
+
+
+statement ok
+CREATE ROLE mrp_c;
+
+
+statement ok
+GRANT mrp_g TO mrp_a WITH ADMIN OPTION;
+
+
+statement ok
+GRANT mrp_g TO mrp_b WITH ADMIN OPTION;
+
+
+statement ok
+SET ROLE mrp_a;
+
+
+statement ok
+GRANT mrp_g TO mrp_b WITH ADMIN OPTION;
+
+
+statement ok
+SET ROLE mrp_b;
+
+
+statement ok
+GRANT mrp_g TO mrp_c;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT m.rolname AS member, g.rolname AS grantor, a.admin_option
+FROM pg_auth_members a
+JOIN pg_roles m ON m.oid = a.member
+JOIN pg_roles g ON g.oid = a.grantor
+WHERE a.roleid = 'mrp_g'::regrole AND m.rolname LIKE 'mrp_%' AND g.rolname LIKE 'mrp_%'
+ORDER BY member, grantor;
+----
+member	grantor	admin_option
+mrp_b	mrp_a	t
+mrp_c	mrp_b	f
+
+
+statement ok
+REVOKE ADMIN OPTION FOR mrp_g FROM mrp_b GRANTED BY mrp_a;
+
+
+statement ok
+REVOKE ADMIN OPTION FOR mrp_g FROM mrp_c GRANTED BY mrp_b;
+
+
+query
+SELECT m.rolname AS member, g.rolname AS grantor, a.admin_option
+FROM pg_auth_members a
+JOIN pg_roles m ON m.oid = a.member
+JOIN pg_roles g ON g.oid = a.grantor
+WHERE a.roleid = 'mrp_g'::regrole AND m.rolname LIKE 'mrp_%' AND g.rolname LIKE 'mrp_%'
+ORDER BY member, grantor;
+----
+member	grantor	admin_option
+mrp_b	mrp_a	f
+mrp_c	mrp_b	f
+
+
+statement error
+REVOKE mrp_g FROM mrp_b;
+----
+db error: ERROR: dependent privileges exist
+HINT: Use CASCADE to revoke them too.
+
+
+statement ok
+REVOKE mrp_g FROM mrp_b CASCADE;
+
+
+query
+SELECT pg_has_role('mrp_b', 'mrp_g', 'MEMBER') AS b_member, pg_has_role('mrp_c', 'mrp_g', 'MEMBER') AS c_member;
+----
+b_member	c_member
+t	f
+
+
+statement ok
+REVOKE mrp_g FROM mrp_a CASCADE;
+
+
+query
+SELECT pg_has_role('mrp_a', 'mrp_g', 'MEMBER') AS a_member, pg_has_role('mrp_b', 'mrp_g', 'MEMBER') AS b_member;
+----
+a_member	b_member
+f	f
+
+
+statement ok
+DROP ROLE mrp_c;
+
+
+statement ok
+DROP ROLE mrp_b;
+
+
+statement ok
+DROP ROLE mrp_a;
+
+
+statement ok
+DROP ROLE mrp_g;

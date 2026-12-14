@@ -1,0 +1,246 @@
+control substitution on
+
+# CREATE INDEX keeps every whole segment's column file and writes only its
+# index files; ALTER keeps the index files and writes only the column file.
+# Deletes and patches made before and after stay, through a log replay and a
+# snapshot.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE prr (id INT PRIMARY KEY, body TEXT, n INT)
+  WITH (compaction_interval = 0, row_group_size = 4096);
+
+
+statement ok
+INSERT INTO prr SELECT i, 'word' || (i % 10)::TEXT || ' common', i
+  FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) prr;
+
+
+statement ok
+INSERT INTO prr SELECT i, 'word' || (i % 10)::TEXT || ' common', i
+  FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) prr;
+
+
+statement ok
+DELETE FROM prr WHERE id % 7 = 0;
+
+
+statement ok
+UPDATE prr SET n = -n WHERE id % 11 = 0;
+
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
+  AND metric = 'num_files';
+----
+files
+8
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY prr_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE INDEX prr_body ON prr USING inverted(body prr_words);
+
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
+  AND metric = 'num_files';
+----
+files
+8
+
+
+query
+SELECT count(*) AS rows, sum(n) AS n FROM prr WHERE body @@ 'word3';
+----
+rows	n
+172	140840
+
+
+query
+SELECT count(*) AS rows FROM prr WHERE body @@ 'common';
+----
+rows
+1714
+
+
+statement ok
+DELETE FROM prr WHERE id = 13;
+
+
+statement ok
+UPDATE prr SET n = 1000000 WHERE id = 23;
+
+
+query
+SELECT count(*) AS rows, sum(n) AS n FROM prr WHERE body @@ 'word3';
+----
+rows	n
+171	1140804
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_log
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, sum(n) AS n FROM prr WHERE body @@ 'word3';
+----
+rows	n
+171	1140804
+
+
+connection after_log
+statement ok
+ALTER TABLE prr ADD COLUMN m INT DEFAULT 7;
+
+
+connection after_log
+statement ok
+ALTER TABLE prr ALTER COLUMN n TYPE BIGINT;
+
+
+connection after_log
+query
+SELECT count(*) AS rows, sum(m) AS m, sum(n) AS n FROM prr
+WHERE body @@ 'word3';
+----
+rows	m	n
+171	1197	1140804
+
+
+connection after_log
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prr')
+  AND metric = 'num_files';
+----
+files
+8
+
+
+connection after_log
+statement ok
+CHECKPOINT;
+
+
+connection after_log
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_log
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, sum(m) AS m, sum(n) AS n FROM prr
+WHERE body @@ 'word3';
+----
+rows	m	n
+171	1197	1140804
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows, sum(m) AS m FROM prr WHERE body @@ 'common';
+----
+rows	m
+1713	11991
+
+
+# The same table built by writing every segment again finds the same rows,
+# from one new segment.
+
+connection after_snapshot
+statement ok
+CREATE TABLE prw (id INT PRIMARY KEY, body TEXT, n INT)
+  WITH (compaction_interval = 0, row_group_size = 4096);
+
+
+connection after_snapshot
+statement ok
+INSERT INTO prw SELECT i, 'word' || (i % 10)::TEXT || ' common', i
+  FROM range(0, 1000) t(i);
+
+
+connection after_snapshot
+statement ok
+VACUUM (FLUSH_TABLE) prw;
+
+
+connection after_snapshot
+statement ok
+INSERT INTO prw SELECT i, 'word' || (i % 10)::TEXT || ' common', i
+  FROM range(1000, 2000) t(i);
+
+
+connection after_snapshot
+statement ok
+VACUUM (FLUSH_TABLE) prw;
+
+
+connection after_snapshot
+statement ok
+DELETE FROM prw WHERE id % 7 = 0;
+
+
+connection after_snapshot
+statement ok
+UPDATE prw SET n = -n WHERE id % 11 = 0;
+
+
+connection after_snapshot
+statement ok
+SET sdb_faults = 'search_backfill_rewrites_all';
+
+
+connection after_snapshot
+statement ok
+CREATE INDEX prw_body ON prw USING inverted(body prr_words);
+
+
+connection after_snapshot
+statement ok
+RESET sdb_faults;
+
+
+connection after_snapshot
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = (SELECT oid FROM pg_class WHERE relname = 'prw')
+  AND metric = 'num_files';
+----
+files
+4
+
+
+connection after_snapshot
+query
+SELECT count(*) AS rows, sum(n) AS n FROM prw WHERE body @@ 'word3';
+----
+rows	n
+172	140840

@@ -41,10 +41,28 @@ DETAIL: Role names starting with "pg_" are reserved.
 
 
 statement error
+CREATE ROLE public;
+----
+db error: ERROR: role name "public" is reserved
+
+
+statement error
+CREATE ROLE "none";
+----
+db error: ERROR: role name "none" is reserved
+
+
+statement error
 ALTER ROLE err_other RENAME TO pg_err_other;
 ----
 db error: ERROR: role name "pg_err_other" is reserved
 DETAIL: Role names starting with "pg_" are reserved.
+
+
+statement error
+ALTER ROLE err_other RENAME TO "none";
+----
+db error: ERROR: role name "none" is reserved
 
 
 # ---- DROP ROLE ----
@@ -75,11 +93,18 @@ GRANT SELECT ON err_tbl TO no_such_role;
 db error: ERROR: role "no_such_role" does not exist
 
 
-# GRANT on a missing relation: the relation cache reports "relation".
+onlyif postgres
 statement error
 GRANT SELECT ON no_such_table TO err_role;
 ----
 db error: ERROR: relation "no_such_table" does not exist
+
+
+skipif postgres
+statement error
+GRANT SELECT ON no_such_table TO err_role;
+----
+db error: ERROR: Table with name no_such_table does not exist!
 
 
 # A privilege keyword that is not valid for a relation names the object class.

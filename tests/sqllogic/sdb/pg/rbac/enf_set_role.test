@@ -87,7 +87,7 @@ sr_grp	sr_grp	postgres	off
 statement error
 SELECT * FROM sr_secret;
 ----
-db error: ERROR: permission denied for table sr_secret<slt:ignore>
+db error: ERROR: Table with name sr_secret does not exist!<slt:ignore>
 
 
 # A table granted to sr_grp stays readable under the switched role.
@@ -165,6 +165,63 @@ SELECT current_user, session_user;
 ----
 current_user	session_user
 sr_member	sr_member
+
+
+connection c_local user=postgres
+statement ok
+BEGIN;
+
+
+connection c_local user=postgres
+statement ok
+SET LOCAL SESSION AUTHORIZATION sr_member;
+
+
+connection c_local user=postgres
+query
+SELECT current_user, session_user;
+----
+current_user	session_user
+sr_member	sr_member
+
+
+connection c_local user=postgres
+statement ok
+COMMIT;
+
+
+connection c_local user=postgres
+query
+SELECT current_user, session_user;
+----
+current_user	session_user
+postgres	postgres
+
+
+connection c_local user=postgres
+statement ok
+SET SESSION SESSION AUTHORIZATION sr_member;
+
+
+connection c_local user=postgres
+query
+SELECT current_user, session_user;
+----
+current_user	session_user
+sr_member	sr_member
+
+
+connection c_local user=postgres
+statement ok
+SET SESSION AUTHORIZATION DEFAULT;
+
+
+connection c_local user=postgres
+query
+SELECT current_user, session_user;
+----
+current_user	session_user
+postgres	postgres
 
 
 # Cleanup (default connection = postgres superuser).

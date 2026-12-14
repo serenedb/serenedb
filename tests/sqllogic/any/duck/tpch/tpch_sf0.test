@@ -1,0 +1,34 @@
+mode skip https://github.com/serenedb/serenedb/issues/3094
+show-column-names false
+
+control substitution on
+
+# description: Test TPC-H SF0
+
+statement ok
+CALL dbgen(sf=0);
+
+loop i 1 23
+
+statement ok
+PRAGMA tpch(${i})
+
+endloop
+
+# out of range
+statement error
+PRAGMA tpch(-1)
+
+statement error
+PRAGMA tpch(3290819023812038903)
+
+statement error
+PRAGMA tpch(32908301298)
+
+statement error
+PRAGMA tpch(1.1)
+
+statement error
+PRAGMA tpch(NULL)
+----
+<REGEX>:.*Cannot use NULL as argument for the TPC-H query number.*

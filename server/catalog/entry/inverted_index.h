@@ -21,18 +21,18 @@
 #pragma once
 
 #include <array>
-#include <duckdb/catalog/catalog_entry/duck_index_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/parser/qualified_name.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
 #include <memory>
@@ -41,6 +41,7 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/base_catalog.h"
 #include "catalog/entry/tokenizer.h"
 #include "catalog/persistence/inverted_index.h"
 #include "query/config_variable_names.h"
@@ -54,8 +55,7 @@ struct CreateIndexInfo;
 }  // namespace duckdb
 namespace sdb::search {
 
-class InvertedIndexStorage;
-class SearchTable;
+class Store;
 
 }  // namespace sdb::search
 namespace sdb::catalog {
@@ -64,7 +64,6 @@ using ScorerOptions = irs::ScorerOptions;
 
 using persistence::InvertedIndexSettings;
 using persistence::PkColumnKind;
-using persistence::PkPolicy;
 
 struct ColumnTokenizer {
   Tokenizer::TokenizerWrapper analyzer;
@@ -74,9 +73,9 @@ struct ColumnTokenizer {
 
 struct InvertedIndexField : persistence::FieldRecord {
   bool HasTextDictionary() const noexcept { return text_dictionary != 0; }
+  // For a JSON value: whether its leaves are indexed one by one.
   bool HasJsonLeafFields() const noexcept {
-    return irs::field_limits::valid(numeric_field_id) &&
-           irs::field_limits::valid(bool_field_id);
+    return HasTextDictionary() && !whole_value;
   }
   bool IsTermDict() const noexcept {
     return !column_options.ann_info && indexed_term_dict;
@@ -92,20 +91,38 @@ struct InvertedIndexFieldLookup {
   const InvertedIndexField* entry = nullptr;
 };
 
-// The index type name duckdb stores in IndexCatalogEntry::index_type, and the
-// name the index type is registered under.
+// The index type name duckdb stores in IndexCatalogEntry::index_type.
 inline constexpr const char* kInvertedIndexTypeName = "inverted";
+
+inline bool IsInvertedIndex(const duckdb::IndexCatalogEntry& entry) {
+  return entry.index_type == kInvertedIndexTypeName;
+}
 
 // The two built-in opclasses. An opclass written bare resolves against the
 // schema's text search dictionaries first, so a dictionary of either name
 // shadows the built-in; the parenthesised form always selects the built-in.
 inline constexpr std::string_view kIncludedKind = "included";
+inline constexpr std::string_view kPlainKind = "plain";
 inline constexpr std::string_view kIVFKind = "ivf";
 inline constexpr std::string_view kHNSWKind = "hnsw";
+
+bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i);
 
 struct InvertedIndexKey : persistence::KeyRecord {
   std::string expression_text;
 };
+
+struct ConstraintKey {
+  irs::field_id field = irs::field_limits::invalid();
+  std::vector<irs::field_id> columns;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<std::string> expressions;
+};
+
+inline bool IsSingleColumnKey(const ConstraintKey& key) noexcept {
+  return key.columns.size() == 1 &&
+         (key.expressions.empty() || key.expressions.front().empty());
+}
 
 struct ExpressionKeys {
   const InvertedIndexKey* term = nullptr;
@@ -115,12 +132,13 @@ struct ExpressionKeys {
 using InvertedIndexFields =
   irs::containers::NodeHashMap<irs::field_id, InvertedIndexField>;
 
+inline constexpr std::string_view kKeyColumnsOption = "key_columns";
+inline constexpr std::string_view kStorePkOption = "store_pk";
+
 inline constexpr auto kInvertedIndexSettings = std::to_array({
   kRowGroupSizeSetting,
-  kRefreshIntervalSetting,
   kReindexIntervalSetting,
   kCompactionIntervalSetting,
-  kCleanupIntervalStepSetting,
   kSegmentMemoryMaxSetting,
   kSegmentDocsMaxSetting,
   kCompactionMaxSegmentsSetting,
@@ -141,8 +159,16 @@ void BindInvertedIndexOptions(
 InvertedIndexSettings ResolveSettings(
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
+                                                   std::string_view bytes);
+
+struct DeclaredCodec {
+  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
+  uint8_t compression_level = 0;
+};
+
 using CompressionByColumn =
-  irs::containers::FlatHashMap<irs::field_id, duckdb::CompressionType>;
+  irs::containers::FlatHashMap<irs::field_id, DeclaredCodec>;
 
 class InvertedIndexConfig final : public irs::IndexFieldOptions {
  public:
@@ -151,6 +177,9 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
 
   irs::ColumnOptions GetColumnOptions(irs::field_id id) const final;
   irs::field_id GetNormColumnId(irs::field_id id) const final;
+  irs::FieldKind GetFieldKind(irs::field_id id) const final;
+  const irs::AnnInfo* FindAnn(irs::field_id column,
+                              irs::VectorMetric metric) const noexcept;
 
   const InvertedIndexField* FindEntry(irs::field_id field_id) const noexcept;
   irs::field_id TermField(irs::field_id column_id) const noexcept;
@@ -172,15 +201,29 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   bool WritesField(const InvertedIndexKey& key) const noexcept {
     return FindKey(key.field_id) == &key;
   }
-  bool StoresExpression(irs::field_id field_id) const noexcept;
+  std::string_view StoredExpression(irs::field_id field_id) const noexcept;
   bool StoresExpressions() const noexcept { return _stores_expressions; }
   bool HasExpressionKeys() const noexcept { return !_expressions.empty(); }
+  bool ReadsColumn(irs::field_id column_id) const noexcept {
+    return HasExpressionKeys() || FindColumnInfo(column_id);
+  }
+
+  struct FieldTokenizer {
+    std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+    irs::IndexFeatures features = irs::IndexFeatures::None;
+    irs::field_id tokenizer_column = irs::field_limits::invalid();
+  };
+  const FieldTokenizer& TokenizerOf(irs::field_id field_id) const;
+  duckdb::LogicalTypeId ResolveTermType(irs::field_id field_id,
+                                        duckdb::LogicalTypeId values) const;
 
   const std::vector<InvertedIndexKey> keys;
   const InvertedIndexFields fields;
-  PkPolicy pk;
+  PkColumnKind pk = PkColumnKind::Has;
   std::optional<ScorerOptions> top_k_scorer;
   CompressionByColumn declared_compression;
+  irs::containers::FlatHashSet<irs::field_id> table_columns;
+  std::vector<ConstraintKey> constraint_keys;
 
  private:
   static constexpr uint32_t kNoKey = std::numeric_limits<uint32_t>::max();
@@ -201,6 +244,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   bool _stores_expressions = false;
+  irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;
 };
 
 inline const duckdb::Value* FindOption(
@@ -214,62 +258,65 @@ std::optional<ScorerOptions> TopKScorer(
   duckdb::ClientContext& context,
   const duckdb::case_insensitive_map_t<duckdb::Value>& options);
 
+duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog);
+
 class IndexTokenizers {
  public:
-  using Bound = irs::containers::FlatHashMap<irs::field_id, ColumnTokenizer>;
-
   IndexTokenizers() = default;
   IndexTokenizers(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                  const InvertedIndexConfig& config);
+                  std::shared_ptr<const InvertedIndexConfig> config);
 
   ColumnTokenizer Acquire(irs::field_id field_id) const;
-  ColumnTokenizer Acquire(irs::field_id field_id,
-                          duckdb::ClientContext& context) const;
-  Bound AcquireAll(duckdb::ClientContext& context) const;
 
  private:
-  struct Field {
-    TokenizerRef tokenizer;
-    irs::IndexFeatures features = irs::IndexFeatures::None;
-    irs::field_id tokenizer_column = irs::field_limits::invalid();
-  };
-
-  irs::containers::FlatHashMap<irs::field_id, Field> _fields;
+  std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::ClientContext* _context = nullptr;
 };
 
-class InvertedIndexEntry final : public duckdb::DuckIndexEntry {
+class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
  public:
   InvertedIndexEntry(duckdb::Catalog& catalog,
                      duckdb::SchemaCatalogEntry& schema,
                      duckdb::CreateIndexInfo& info,
                      duckdb::optional_ptr<duckdb::TableCatalogEntry> table);
+  ~InvertedIndexEntry() final;
 
   void SetConfig(std::shared_ptr<const InvertedIndexConfig> config) {
     _config = std::move(config);
   }
 
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo(
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo(
     duckdb::CatalogTransaction transaction) const final;
   std::string ToSQL() const final {
-    return duckdb::IndexCatalogEntry::GetInfo()->ToString();
+    auto info = duckdb::IndexCatalogEntry::GetInfo();
+    info->StripCatalogQualification();
+    return info->ToString();
   }
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
 
-  using duckdb::DuckIndexEntry::AlterEntry;
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
+  using duckdb::IndexCatalogEntry::AlterEntry;
+  std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::CatalogTransaction transaction, duckdb::AlterInfo& info) final;
 
   duckdb::Identifier GetTableName() const final;
+
+  duckdb::optional_ptr<duckdb::CatalogEntry> GetRelation(
+    duckdb::CatalogTransaction transaction) const final;
 
   duckdb::Identifier GetSchemaName() const final { return ParentSchemaName(); }
 
   void Rollback(duckdb::CatalogEntry& prev_entry) final;
 
+  void BeforeDrop(duckdb::CatalogTransaction transaction) final;
   void OnDrop() final;
+  duckdb::optional_idx GetDataVersion(
+    duckdb::ClientContext& context) const final;
+  duckdb::optional_idx GetLayoutVersion(
+    duckdb::ClientContext& context) const final;
 
   void CreateReindexJob(duckdb::CatalogTransaction transaction,
                         uint32_t interval_ms);
@@ -277,19 +324,20 @@ class InvertedIndexEntry final : public duckdb::DuckIndexEntry {
   bool ScanColumnSegmentInfo(
     const duckdb::QueryContext& context,
     duckdb::ColumnSegmentInfoScanState& state,
-    duckdb::vector<duckdb::ColumnSegmentInfo>& result) const final;
+    std::vector<duckdb::ColumnSegmentInfo>& result) const final;
 
   // Handed over once the storage is opened, which happens after the entry is
   // created. Every later version of the entry inherits it through Copy.
-  void AdoptStorage(std::shared_ptr<search::InvertedIndexStorage> storage) {
+  void AdoptStorage(std::shared_ptr<search::Store> storage) {
     _storage = std::move(storage);
   }
 
   const auto& Storage() const noexcept { return _storage; }
   const auto& SearchStore() const noexcept { return _search_table; }
   const auto& Config() const noexcept { return _config; }
+  duckdb::idx_t Tablespace() const noexcept { return _tablespace; }
   IndexTokenizers ResolveTokenizers(duckdb::ClientContext& context) const {
-    return {context, catalog, *_config};
+    return {context, catalog, _config};
   }
   std::string ExpressionText(irs::field_id field_id) const {
     return _config->ExpressionText(field_id);
@@ -298,7 +346,10 @@ class InvertedIndexEntry final : public duckdb::DuckIndexEntry {
  private:
   persistence::InvertedIndexData ToPersisted() const;
 
-  bool ViewBacked() const noexcept { return !info && !_search_table; }
+  bool ViewBacked() const noexcept { return !_search_table; }
+  const search::Store* VersionedStore() const noexcept {
+    return _search_table ? _search_table.get() : _storage.get();
+  }
 
   duckdb::optional_ptr<duckdb::CatalogEntry> ReindexJob(
     duckdb::CatalogTransaction transaction) const;
@@ -306,13 +357,15 @@ class InvertedIndexEntry final : public duckdb::DuckIndexEntry {
   void AlterReindexJob(duckdb::CatalogTransaction transaction,
                        uint32_t interval_ms);
 
-  std::shared_ptr<search::InvertedIndexStorage> _storage;
-  std::shared_ptr<search::SearchTable> _search_table;
+  std::shared_ptr<search::Store> _storage;
+  std::shared_ptr<search::Store> _search_table;
   std::shared_ptr<const InvertedIndexConfig> _config;
   duckdb::Identifier _relation_name;
+  duckdb::idx_t _tablespace;
+  bool _retired = false;
 };
 
-std::vector<duckdb::reference<InvertedIndexEntry>> InvertedIndexEntries(
-  duckdb::DuckCatalog& catalog);
+std::vector<std::reference_wrapper<InvertedIndexEntry>> InvertedIndexEntries(
+  BaseCatalog& catalog);
 
 }  // namespace sdb::catalog

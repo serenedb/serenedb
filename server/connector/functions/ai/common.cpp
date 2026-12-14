@@ -28,18 +28,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/main/secret/secret.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -50,6 +48,8 @@
 #include <utility>
 
 #include "query/config.h"
+#include "server/utils/simdjson_sink.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
@@ -86,11 +86,10 @@ bool IsRetryable(uint16_t status) {
 }
 
 bool IsQuotaExhausted(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::object error;
-  if (doc["error"].get_object().get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get_object().get(error) != simdjson::SUCCESS) {
     return false;
   }
   auto is_quota = [&](std::string_view key) {
@@ -169,11 +168,10 @@ std::string ReadableText(std::string_view text) {
 }
 
 std::string ProviderError(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::value error;
-  if (doc["error"].get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get(error) != simdjson::SUCCESS) {
     return ReadableText(body);
   }
   std::string_view message;
@@ -196,11 +194,11 @@ std::string ProviderError(std::string_view body) {
 [[noreturn]] void ThrowReplyError(const Endpoint& endpoint,
                                   const Response& response) {
   if (response.status == 0) {
-    ThrowRowError(absl::StrCat(endpoint.fn, ": request to '", endpoint.url,
-                               "' failed: ", ReadableText(response.body)));
+    ThrowRowError(absl::StrCat(endpoint.fn, ": request to ", endpoint.shown,
+                               " failed: ", ReadableText(response.body)));
   }
   auto message =
-    absl::StrCat(endpoint.fn, ": '", endpoint.url, "' returned HTTP ",
+    absl::StrCat(endpoint.fn, ": ", endpoint.shown, " returned HTTP ",
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
@@ -231,6 +229,18 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                     ERR_HINT("Pass secret_name := '<name>' or SET ",
                              api.default_secret, " = '<name>'."));
   }
+  if (!ref.superuser) {
+    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
+                                         api.default_secret);
+    if (shared.IsNull() || shared.ToString() != name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
+        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+                 "other than the server-wide ",
+                 api.default_secret, "."));
+    }
+  }
   auto& secret_manager = duckdb::SecretManager::Get(context);
   auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
   auto entry = secret_manager.GetSecretByName(txn, name);
@@ -260,15 +270,20 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
       !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint '",
-              base_url, "'"),
+      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
+              ref.superuser ? absl::StrCat(" '", base_url, "'") : ""),
       ERR_HINT("Use an https:// base_url, or SET "
                "sdb_ai_allow_insecure_endpoint = true to send requests over "
                "plain HTTP to hosts other than localhost."));
   }
+  auto url = JoinUrl(std::move(base_url), get(api.path_key, api.path));
+  auto shown = ref.superuser
+                 ? absl::StrCat("'", url, "'")
+                 : absl::StrCat("the endpoint of secret '", name, "'");
   Endpoint endpoint{
     .fn = ref.fn,
-    .url = JoinUrl(std::move(base_url), get(api.path_key, api.path)),
+    .url = std::move(url),
+    .shown = std::move(shown),
     .api_key = get("api_key", ""),
     .model = ref.model ? *ref.model : get("model", api.default_model),
     .usage_key = api.usage_key,
@@ -349,13 +364,9 @@ class Sender {
       const auto size = response.body.size();
       response.body.append(simdjson::SIMDJSON_PADDING, '\0');
       const std::string_view raw{response.body.data(), size};
-      simdjson::ondemand::document doc;
       simdjson::ondemand::object reply;
-      if (_parser
-              .iterate(simdjson::padded_string_view{raw.data(), size,
-                                                    response.body.size()})
-              .get(doc) != simdjson::SUCCESS ||
-          doc.get_object().get(reply) != simdjson::SUCCESS) {
+      if (_json.Parse(raw, response.body.size()) != simdjson::SUCCESS ||
+          _json.Document().get_object().get(reply) != simdjson::SUCCESS) {
         ThrowBadReply(endpoint.fn, "response is not valid JSON", raw);
       }
       if (!endpoint.usage_key.empty()) {
@@ -382,8 +393,8 @@ class Sender {
   }
 
   const AIExecution& _exec;
-  duckdb::unique_ptr<duckdb::HTTPClient> _client;
-  simdjson::ondemand::parser _parser;
+  std::unique_ptr<duckdb::HTTPClient> _client;
+  utils::JsonParser _json;
 };
 
 struct FetchState {
@@ -395,7 +406,8 @@ struct FetchState {
       token{scheduler.CreateProducer(exec.context.GetSchedulerAccount())} {}
 
   bool Stop() const {
-    return stop.load(std::memory_order_relaxed) || exec.context.IsInterrupted();
+    return stop.load(std::memory_order_relaxed) ||
+           exec.context.InterruptPending();
   }
 
   bool Pending() const {
@@ -445,7 +457,7 @@ struct FetchState {
 
   void Join() {
     for (;;) {
-      duckdb::shared_ptr<duckdb::Task> task;
+      std::shared_ptr<duckdb::Task> task;
       if (scheduler.GetTaskFromProducer(*token, task)) {
         task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
         continue;
@@ -476,7 +488,7 @@ struct FetchState {
   AIWork& work;
   std::span<Response> out;
   duckdb::TaskScheduler& scheduler;
-  duckdb::unique_ptr<duckdb::ProducerToken> token;
+  std::unique_ptr<duckdb::ProducerToken> token;
   std::atomic_size_t next = 0;
   std::atomic_bool stop = false;
   absl::Mutex mutex;
@@ -486,15 +498,13 @@ struct FetchState {
 
 class FetchTask final : public duckdb::Task {
  public:
-  FetchTask(duckdb::shared_ptr<FetchState> state,
-            std::unique_ptr<Sender> sender)
+  FetchTask(std::shared_ptr<FetchState> state, std::unique_ptr<Sender> sender)
     : _state{std::move(state)}, _sender{std::move(sender)} {}
 
-  static void Schedule(const duckdb::shared_ptr<FetchState>& state,
+  static void Schedule(const std::shared_ptr<FetchState>& state,
                        std::unique_ptr<Sender> sender) {
     state->scheduler.ScheduleTask(
-      *state->token,
-      duckdb::make_shared_ptr<FetchTask>(state, std::move(sender)),
+      *state->token, std::make_shared<FetchTask>(state, std::move(sender)),
       duckdb::TaskSchedulerType::ASYNC);
   }
 
@@ -523,11 +533,11 @@ class FetchTask final : public duckdb::Task {
   std::string TaskType() const final { return "AIFetchTask"; }
 
  private:
-  duckdb::shared_ptr<FetchState> _state;
+  std::shared_ptr<FetchState> _state;
   std::unique_ptr<Sender> _sender;
 };
 
-void TopUp(const duckdb::shared_ptr<FetchState>& state) {
+void TopUp(const std::shared_ptr<FetchState>& state) {
   auto& s = *state;
   auto& query = s.exec.query;
   const auto remaining =
@@ -551,7 +561,7 @@ void TopUp(const duckdb::shared_ptr<FetchState>& state) {
 }
 
 void Fetch(const AIExecution& exec, AIWork& work, std::span<Response> out) {
-  auto state = duckdb::make_shared_ptr<FetchState>(exec, work, out);
+  auto state = std::make_shared<FetchState>(exec, work, out);
   auto& limiter = exec.query.limiter;
   {
     absl::Cleanup join = [&] {
@@ -593,10 +603,10 @@ void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   work->Finish(result);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
+std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<AILocalState>(
+  return std::make_unique<AILocalState>(
     state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
 }
 
@@ -614,27 +624,26 @@ void ThrowBadReply(std::string_view fn, std::string_view problem,
   ThrowRowError(absl::StrCat(fn, ": ", problem, ": ", ReadableText(reply)));
 }
 
-std::optional<duckdb::Value> FoldArgument(duckdb::ClientContext& context,
-                                          duckdb::Expression& expr,
-                                          std::string_view fn,
-                                          std::string_view arg) {
+std::optional<duckdb::Value> FoldArgument(
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
+  std::string_view fn, std::string_view arg) {
+  const auto& expr = *input.GetArguments()[index];
   if (expr.HasParameter() || !expr.IsFoldable()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
   }
-  auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+  auto value = input.GetConstant(index);
   if (value.IsNull()) {
     return std::nullopt;
   }
   return value;
 }
 
-std::optional<std::string> FoldString(duckdb::ClientContext& context,
-                                      duckdb::Expression& expr,
-                                      std::string_view fn,
+std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
+                                      duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg) {
-  auto value = FoldArgument(context, expr, fn, arg);
+  auto value = FoldArgument(input, index, fn, arg);
   if (!value) {
     return std::nullopt;
   }
@@ -643,13 +652,12 @@ std::optional<std::string> FoldString(duckdb::ClientContext& context,
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
-  duckdb::ExtensionHelper::TryAutoLoadExtension(*context.db, "httpfs");
 }
 
 std::string ToJson(std::string_view text) {
-  simdjson::builder::string_builder builder(text.size() + 8);
-  builder.escape_and_append_with_quotes(text);
-  return std::string{builder.view().value()};
+  sdb::utils::JsonBuilder builder(text.size() + 8);
+  builder.AppendQuoted(text);
+  return std::string{builder.View()};
 }
 
 std::string MinifyJson(std::string_view json) {
@@ -732,7 +740,7 @@ Inputs CollectInputs(duckdb::Vector& input, duckdb::idx_t count, bool dedup,
       continue;
     }
     const auto& text = value.GetValue();
-    const std::string_view view{text.GetData(), text.GetSize()};
+    const auto view = text.AsView();
     if (skip_empty && view.empty()) {
       continue;
     }

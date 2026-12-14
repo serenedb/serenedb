@@ -10,6 +10,9 @@ hash-threshold 100
 # score top-k (the scan would return top-k by score and starve the real sort).
 
 statement ok
+SET disabled_optimizers = 'late_materialization';
+
+statement ok
 CREATE TABLE vedernikoff (kostya INTEGER PRIMARY KEY, abramov VARCHAR);
 
 
@@ -32,30 +35,14 @@ statement ok
 CREATE INDEX vedernikoff_alias_idx ON vedernikoff USING inverted(kostya, abramov kostya_dict);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) vedernikoff;
-
-
 # One Score: line, one sdb_inverted_index_score projection -- not two.
 query
-EXPLAIN SELECT kostya, bm25(vedernikoff_alias_idx.tableoid) AS s1, bm25(vedernikoff_alias_idx.tableoid) AS s2 FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY s1 DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT kostya, bm25(vedernikoff_alias_idx.tableoid) AS s1, bm25(vedernikoff_alias_idx.tableoid) AS s2 FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY s1 DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: vedernikoff_alias_idx           │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Term ─────────────────╮             │
-│ │ Field: abramov(string) │             │
-│ │ Value: clickclack      │             │
-│ ╰────────────────────────╯             │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Top: 3                                 │
-│ Projections: kostya,                   │
-│              sdb_inverted_index_score, │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: vedernikoff_alias_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: kostya, sdb_inverted_index_score, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: abramov(string); Value: clickclack}
 
 
 # Both aliases resolve to the same score values.
@@ -92,29 +79,13 @@ kostya
 
 # No "Top:" line inside the scan box here.
 query
-EXPLAIN SELECT kostya, bm25(vedernikoff_alias_idx.tableoid) AS s1 FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT kostya, bm25(vedernikoff_alias_idx.tableoid) AS s1 FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ TOP_N ────────────────────────────────╮
-│ Top: 2                                 │
-│ Order By: kostya DESC                  │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: vedernikoff_alias_idx           │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Term ─────────────────╮             │
-│ │ Field: abramov(string) │             │
-│ │ Value: clickclack      │             │
-│ ╰────────────────────────╯             │
-│ Column Filter:                         │
-│ optional: Dynamic Filter (kostya > ?)  │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: kostya,                   │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+TOP_N (est=1) Top: 2; Order By: kostya DESC
+  IRESEARCH_SCAN (est=1) Index: vedernikoff_alias_idx; Lookup: search; Column Filter: optional: Dynamic Filter (kostya > ?); Score: bm25(k1=1.2, b=0.75); Projections: kostya, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: abramov(string); Value: clickclack}
 
 
 # Two different scorers on one index cannot share the single score column.
@@ -153,24 +124,11 @@ INSERT INTO deadinside VALUES
   (993, [50, 50, 100]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) deadinside;
-
-
 query
-EXPLAIN SELECT kostya, clickclack <-> [0.0, 0.0, 0.0]::FLOAT[3] AS d1, clickclack <-> [0.0, 0.0, 0.0]::FLOAT[3] AS d2 FROM deadinside_alias_idx ORDER BY d1 LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT kostya, clickclack <-> [0.0, 0.0, 0.0]::FLOAT[3] AS d1, clickclack <-> [0.0, 0.0, 0.0]::FLOAT[3] AS d2 FROM deadinside_alias_idx ORDER BY d1 LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: deadinside_alias_idx              │
-│ Lookup: table                            │
-│ Score: l2_distance(clickclack, FLOAT[3]) │
-│ Top: 2                                   │
-│ Projections: kostya,                     │
-│              sdb_inverted_index_score,   │
-│              sdb_inverted_index_score    │
-│ ~4 rows                                  │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: deadinside_alias_idx; Lookup: search; Score: l2_distance(clickclack, FLOAT[3]); Top: 2; Projections: kostya, sdb_inverted_index_score, sdb_inverted_index_score
 
 
 query
@@ -228,10 +186,6 @@ INSERT INTO arelav VALUES
   (1, [0, 60, 80]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) arelav;
-
-
 query
 SELECT kostya FROM arelav_idx ORDER BY emb <-> [0.0, 0.0, 0.0]::FLOAT[3], kostya LIMIT 2;
 ----
@@ -254,35 +208,18 @@ kostya
 
 
 query
-EXPLAIN SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY 2 * bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY 2 * bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ TOP_N ────────────────────────────────╮
-│ Top: 3                                 │
-│ Order By: #1 DESC                      │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections:                           │
-│ kostya, 2 * sdb_inverted_index_score   │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: vedernikoff_alias_idx           │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Term ─────────────────╮             │
-│ │ Field: abramov(string) │             │
-│ │ Value: clickclack      │             │
-│ ╰────────────────────────╯             │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: kostya,                   │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+TOP_N (est=1) Top: 3; Order By: #1 DESC
+  PROJECTION (est=1) Projections: kostya, (2 * sdb_inverted_index_score)
+    IRESEARCH_SCAN (est=1) Index: vedernikoff_alias_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kostya, sdb_inverted_index_score
+      Index Filter:
+        Term {Field: abramov(string); Value: clickclack}
 
 
-# Scorer not the primary sort key.
+# Scorer not the primary sort key. kostya is the primary key, so the score
+# key after it orders nothing and is dropped.
 query
 SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya ASC, bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 2;
 ----
@@ -292,25 +229,30 @@ kostya
 
 
 query
-EXPLAIN SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya ASC, bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya ASC, bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────────╮
-│ Top: 2                                │
-│ Order By: kostya ASC                  │
-│ ~1 row                                │
-╰───────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ──┴───────────────────╮
-│ Index: vedernikoff_alias_idx          │
-│ Lookup: table                         │
-│ Index Filter:                         │
-│ ╭─ Term ─────────────────╮            │
-│ │ Field: abramov(string) │            │
-│ │ Value: clickclack      │            │
-│ ╰────────────────────────╯            │
-│ Column Filter:                        │
-│ optional: Dynamic Filter (kostya < ?) │
-│ Score: bm25(k1=1.2, b=0.75)           │
-│ Projections: kostya                   │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+TOP_N (est=1) Top: 2; Order By: kostya ASC
+  IRESEARCH_SCAN (est=1) Index: vedernikoff_alias_idx; Lookup: search; Column Filter: optional: Dynamic Filter (kostya < ?); Score: bm25(k1=1.2, b=0.75); Projections: kostya
+    Index Filter:
+      Term {Field: abramov(string); Value: clickclack}
+
+
+# A leading key that is not unique keeps the score key after it.
+query
+SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya % 2 ASC, bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 2;
+----
+kostya
+322
+42
+
+
+query
+EXPLAIN (FORMAT compact) SELECT kostya FROM vedernikoff_alias_idx WHERE abramov @@ ts_phrase('clickclack') ORDER BY kostya % 2 ASC, bm25(vedernikoff_alias_idx.tableoid) DESC LIMIT 2;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 2; Order By: #1 ASC, #2 DESC
+  PROJECTION (est=1) Projections: kostya, (kostya % 2), sdb_inverted_index_score
+    IRESEARCH_SCAN (est=1) Index: vedernikoff_alias_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: kostya, sdb_inverted_index_score
+      Index Filter:
+        Term {Field: abramov(string); Value: clickclack}

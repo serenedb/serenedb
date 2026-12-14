@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: The system catalog's entries take oids from [131072, 262144), so the oids of user objects do not depend on how many builtins there are
+
+query
+SELECT count(*) FROM sdb_functions() WHERE database_name = 'system' AND (function_oid < 131072 OR function_oid >= 262144)
+----
+0
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE database_name = 'system' AND (oid < 131072 OR oid >= 262144)
+----
+0
+
+query
+SELECT count(*) FROM sdb_views() WHERE database_name = 'system' AND (view_oid < 131072 OR view_oid >= 262144)
+----
+0
+
+query
+SELECT count(*) FROM sdb_functions() WHERE database_name = 'system'
+----
+<REGEX>:[1-9][0-9]*
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement ok
+CREATE MACRO m(x) AS x + 1
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok')
+
+query
+SELECT table_oid >= 262144 FROM sdb_tables() WHERE table_name = 't'
+----
+t
+
+query
+SELECT function_oid >= 262144 FROM sdb_functions() WHERE function_name = 'm'
+----
+t
+
+query
+SELECT type_oid >= 262144 FROM sdb_types() WHERE type_name = 'mood'
+----
+t
+
+query
+SELECT database_oid >= 262144 FROM sdb_databases() WHERE NOT internal
+----
+t
+
+statement ok
+CREATE DATABASE second;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE NOT internal AND database_oid < 262144
+----
+0

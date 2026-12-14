@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Verify that unaligned insertions end up in the WAL
+
+statement ok
+CREATE TABLE IF NOT EXISTS tbl1 AS SELECT 'item_' || range AS a FROM RANGE(1226752)
+
+statement ok
+CREATE TABLE IF NOT EXISTS tbl2 AS SELECT 'non_item_' || range AS b FROM RANGE(3)
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET threads=10
+
+statement ok
+CREATE TABLE long_wal AS SELECT a FROM tbl1 WHERE a not in (select b from tbl2)
+
+query
+SELECT COUNT(*) FROM long_wal
+----
+1226752
+
+query
+FROM tbl1 EXCEPT ALL FROM long_wal
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+FROM tbl1 EXCEPT ALL FROM long_wal
+----
+
+query
+SELECT COUNT(*) FROM long_wal
+----
+1226752

@@ -21,7 +21,7 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
-#include <iresearch/utils/cpu_features.hpp>
+#include <iresearch/utils/command.hpp>
 #include <string_view>
 
 #include "examples.h"
@@ -39,10 +39,7 @@ constexpr Example kExamples[] = {
   {"text_filters", &TextFiltersMain},
 };
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  irs::CheckCpuFeatures(argv[0]);
+int RunExamples(int argc, char** argv) {
   if (argc == 2) {
     for (const auto& example : kExamples) {
       if (example.name == argv[1]) {
@@ -50,10 +47,15 @@ int main(int argc, char** argv) {
       }
     }
   }
-  absl::FPrintF(stderr, "usage: %s <example>\nexamples:", argv[0]);
+  absl::FPrintF(stderr,
+                "usage: %s iresearch-examples <example>\nexamples:", argv[0]);
   for (const auto& example : kExamples) {
     absl::FPrintF(stderr, " %s", example.name);
   }
   std::fputc('\n', stderr);
   return 1;
 }
+
+SDB_COMMAND kIResearchExamples{"iresearch-examples", &RunExamples};
+
+}  // namespace

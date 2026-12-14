@@ -1,0 +1,7 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test autoloading based on setting
+
+statement ok
+SET pg_connection_cache=false

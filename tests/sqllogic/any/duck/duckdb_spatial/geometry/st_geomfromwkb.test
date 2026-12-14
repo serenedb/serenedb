@@ -1,0 +1,102 @@
+show-column-names false
+
+# Test wkb blob roundtrip for geometry types
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement ok
+CREATE TABLE types (geom GEOMETRY);
+
+statement ok
+INSERT INTO types VALUES
+    (ST_GeomFromText('POINT EMPTY')),
+    (ST_GeomFromText('POINT(0 0)')),
+    (ST_GeomFromText('LINESTRING EMPTY')),
+    (ST_GeomFromText('LINESTRING(0 0, 1 1)')),
+    (ST_GeomFromText('POLYGON EMPTY')),
+    (ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
+    (ST_GeomFromText('MULTIPOINT EMPTY')),
+    (ST_GeomFromText('MULTIPOINT(0 0, 1 1)')),
+    (ST_GeomFromText('MULTILINESTRING EMPTY')),
+    (ST_GeomFromText('MULTILINESTRING((0 0, 1 1), (2 2, 3 3))')),
+    (ST_GeomFromText('MULTIPOLYGON EMPTY')),
+    (ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))')),
+    (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
+    (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
+
+# Convert to WKB_BLOB and back
+query rowsort
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom))) FROM types
+----
+GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (0 0, 1 1))
+GEOMETRYCOLLECTION EMPTY
+LINESTRING (0 0, 1 1)
+LINESTRING EMPTY
+MULTILINESTRING ((0 0, 1 1), (2 2, 3 3))
+MULTILINESTRING EMPTY
+MULTIPOINT (0 0, 1 1)
+MULTIPOINT EMPTY
+MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))
+MULTIPOLYGON EMPTY
+POINT (0 0)
+POINT EMPTY
+POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
+POLYGON EMPTY
+
+# Convert to BLOB and back
+query rowsort
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom)::BLOB)) FROM types
+----
+GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (0 0, 1 1))
+GEOMETRYCOLLECTION EMPTY
+LINESTRING (0 0, 1 1)
+LINESTRING EMPTY
+MULTILINESTRING ((0 0, 1 1), (2 2, 3 3))
+MULTILINESTRING EMPTY
+MULTIPOINT (0 0, 1 1)
+MULTIPOINT EMPTY
+MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))
+MULTIPOLYGON EMPTY
+POINT (0 0)
+POINT EMPTY
+POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
+POLYGON EMPTY
+
+#---------------------------------------------------------------------------------------
+# Issue #866: Zero-length WKB blob in column context must raise catchable InvalidInputException
+#---------------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE empty_wkb AS SELECT ''::BLOB AS w;
+
+statement error Unexpected end of binary data at position 0
+SELECT ST_GeometryType(ST_GeomFromWKB(w)) FROM empty_wkb;
+
+statement error Unexpected end of binary data at position 0
+SELECT ST_IsEmpty(ST_GeomFromWKB(w)) FROM empty_wkb;
+
+statement error Unexpected end of binary data at position 0
+SELECT ST_Dimension(ST_GeomFromWKB(w)) FROM empty_wkb;
+
+statement error Unexpected end of binary data at position 0
+SELECT ST_NPoints(ST_GeomFromWKB(w)) FROM empty_wkb;
+
+statement error Unexpected end of binary data at position 0
+SELECT ST_X(ST_GeomFromWKB(w)) FROM empty_wkb;
+
+# TRY() should catch the error and return NULL
+query
+SELECT TRY(ST_GeometryType(ST_GeomFromWKB(w))) FROM empty_wkb;
+----
+NULL
+
+query
+SELECT TRY(ST_IsEmpty(ST_GeomFromWKB(w))) FROM empty_wkb;
+----
+NULL
+
+query
+SELECT TRY(ST_Dimension(ST_GeomFromWKB(w))) FROM empty_wkb;
+----
+NULL

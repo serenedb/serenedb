@@ -78,10 +78,10 @@ std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
 
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
   VectorQuantization quant, uint32_t d, std::span<const byte_type> stats,
-  VectorMetric metric, bool row_major, bool list_batches) {
+  VectorMetric metric, bool row_major) {
   switch (quant) {
     case VectorQuantization::None:
-      return quantizers::MakePanoramaStats(metric, d, stats, list_batches);
+      return quantizers::MakePanoramaStats(metric, d, stats);
     case VectorQuantization::SQ8:
     case VectorQuantization::SQ4:
     case VectorQuantization::USQ8:
@@ -101,6 +101,15 @@ std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
       return quantizers::MakeOsqStats(metric, d, stats);
   }
   return nullptr;
+}
+
+std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
+  duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
+  VectorMetric metric, bool row_major) {
+  const size_t size = in.Read<uint64_t>();
+  const auto stats = in.Pin(in.Position(), size);
+  in.Skip(size);
+  return MakeQuantizerStats(quant, d, {stats.Ptr(), size}, metric, row_major);
 }
 
 void QuantizerReader::ComputeGathered(const byte_type* base,

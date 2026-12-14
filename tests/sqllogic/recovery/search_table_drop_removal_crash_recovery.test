@@ -1,0 +1,110 @@
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE rmc_gone (id BIGINT PRIMARY KEY, tag TEXT)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rmc_gone VALUES (1, 'alpha');
+
+
+statement ok
+CREATE TABLE rmc_kept (id BIGINT PRIMARY KEY, tag TEXT);
+
+
+statement ok
+INSERT INTO rmc_kept VALUES (7, 'keep');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rmc_kept;
+
+
+statement ok
+CREATE TEMP TABLE rmc_before AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rmc_gone;
+
+
+statement ok
+CREATE TABLE rmc_files AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
+  WHERE file NOT IN (SELECT file FROM rmc_before);
+
+
+query
+SELECT count(*) > 0 AS stored FROM rmc_files;
+----
+stored
+t
+
+
+statement ok
+SET sdb_faults = 'pause_removal_midway';
+
+
+statement ok
+DROP TABLE rmc_gone;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_removal_midway:parked';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM pg_class WHERE relname = 'rmc_gone';
+----
+n
+0
+
+
+connection after_crash
+query
+SELECT count(*) AS leftover FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*')
+WHERE file IN (SELECT file FROM rmc_files);
+----
+leftover
+0
+
+
+connection after_crash
+query
+SELECT id, tag FROM rmc_kept ORDER BY id;
+----
+id	tag
+7	keep
+
+
+connection after_crash
+statement ok
+CREATE TABLE rmc_gone (id BIGINT PRIMARY KEY, tag TEXT);
+
+
+connection after_crash
+statement ok
+INSERT INTO rmc_gone VALUES (2, 'beta');
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) rmc_gone;
+
+
+connection after_crash
+query
+SELECT id, tag FROM rmc_gone ORDER BY id;
+----
+id	tag
+2	beta

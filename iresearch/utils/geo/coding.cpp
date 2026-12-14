@@ -36,18 +36,23 @@
 
 namespace irs::geo {
 
-using namespace coding;
+using coding::IsOptionsS2;
+using coding::Options;
+using coding::ToPoint;
+using coding::ToSize;
+using coding::ToTag;
+using coding::Type;
 
 namespace {
 
 static_assert(std::endian::native == std::endian::little);
 
-constexpr auto kMaxVal = static_cast<double>(uint64_t{1} << 32);
-constexpr auto kMaxVal2 = static_cast<double>(uint64_t{1} << 31);
+constexpr auto kMaxVal =
+  static_cast<double>(std::numeric_limits<uint32_t>::max());
 constexpr auto kMaxValPi = kMaxVal / M_PI;
-constexpr auto kMaxVal2Pi = kMaxVal2 / M_PI;
+constexpr auto kMaxVal2Pi = kMaxVal / (2 * M_PI);
 constexpr auto kPiMaxVal = M_PI / kMaxVal;
-constexpr auto k2PiMaxVal = M_PI / kMaxVal2;
+constexpr auto k2PiMaxVal = 2 * M_PI / kMaxVal;
 
 template<bool WriteBack>
 void ConvertLatLngToU32(
@@ -132,7 +137,7 @@ template<Parsing P>
 bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
                 std::vector<S2LatLng>& cache, coding::Options options,
                 Encoder* encoder) {
-  SDB_ASSERT(encoder == nullptr || encoder->length() == 0);
+  SDB_ASSERT(!encoder || encoder->length() == 0);
 
   auto parse = [&] {
     if (json.type() == simdjson::ondemand::json_type::array) {

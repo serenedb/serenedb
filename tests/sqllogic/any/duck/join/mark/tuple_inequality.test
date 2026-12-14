@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+# description: Tuple MARK inequalities retain comparison NULLs
+
+foreach disable false true
+
+statement ok
+SET debug_disable_optimizer=${disable};
+
+foreach comparison < > <= >=
+
+query
+SELECT __mark_join_marker FROM (VALUES (NULL::TUPLE(INTEGER,INTEGER))) l(a) JOIN BY (TYPE MARK) (VALUES (1)) r(b) ON a${comparison}(1,2);
+----
+NULL
+
+query
+SELECT __mark_join_marker IS NOT DISTINCT FROM (a${comparison}(1,2)) FROM (VALUES ((1,NULL))) l(a) JOIN BY (TYPE MARK) (VALUES (1)) r(b) ON a${comparison}(1,2);
+----
+t
+
+query
+SELECT __mark_join_marker FROM (VALUES ((1,2))) l(a) JOIN BY (TYPE MARK) (VALUES (NULL::TUPLE(INTEGER,INTEGER))) r(b) ON a${comparison}b;
+----
+NULL
+
+# Earlier fields can decide the result before a later NULL field is visited.
+query rowsort
+SELECT __mark_join_marker IS NOT DISTINCT FROM (a${comparison}(1,2)) FROM (VALUES (NULL::TUPLE(INTEGER,INTEGER)),((0,NULL)),((1,NULL)),((2,NULL)),((2,NULL))) l(a) JOIN BY (TYPE MARK) (VALUES (1),(1)) r(b) ON a${comparison}(1,2);
+----
+t
+t
+t
+t
+t
+
+query
+SELECT __mark_join_marker FROM (VALUES (NULL::TUPLE(INTEGER,INTEGER))) l(a) JOIN BY (TYPE MARK) (SELECT range b FROM range(0)) r ON a${comparison}(1,2);
+----
+f
+
+endloop
+
+endloop
+
+statement ok
+SET debug_disable_optimizer=false;

@@ -75,14 +75,14 @@ const duckdb::string_t& StemCache::Insert(const duckdb::string_t& word,
 std::optional<std::string_view> StemCache::Stem(sb_stemmer* stemmer,
                                                 const duckdb::string_t& word) {
   if (const auto* stem = Find(word)) {
-    return std::string_view{stem->GetData(), stem->GetSize()};
+    return stem->AsView();
   }
-  const auto stemmed = StemUncached(stemmer, {word.GetData(), word.GetSize()});
+  const auto stemmed = StemUncached(stemmer, word.AsView());
   if (!stemmed) {
     return std::nullopt;
   }
   const auto& entry = Insert(word, *stemmed);
-  return std::string_view{entry.GetData(), entry.GetSize()};
+  return entry.AsView();
 }
 
 }  // namespace irs::analysis::dict

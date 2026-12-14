@@ -1,0 +1,451 @@
+show-column-names false
+hash-threshold 100
+
+statement count 100000
+CREATE TABLE clickclack AS
+SELECT
+  CASE
+    WHEN vedernikoff_team.crook % 2 = 0 THEN
+      'team member vedernikoff has ' || (crook / 10)::text || ' stocks'
+    ELSE
+      'team member cutelooked has ' || (boss * 1000)::text || ' stocks'
+  END AS fact
+FROM
+  generate_series(1, 1000) as vedernikoff_team(crook),
+  generate_series(1, 100) as cutelooked_team(boss);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY test_english AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE INDEX clickclack_facts ON clickclack USING inverted(fact test_english);
+
+query
+SELECT * FROM clickclack_facts WHERE fact @@ ts_phrase('team member') ORDER BY fact;
+----
+100000 values hashing to 51603a4b63a2f41ba5f7eb9ea86a7bc0
+
+query
+SELECT * FROM clickclack_facts WHERE fact @@ ts_phrase('vedernikoff has') ORDER BY fact;
+----
+50000 values hashing to 8a9f7cf11ff6366dc2a455912f4875f2
+
+query
+SELECT * FROM clickclack_facts WHERE fact @@ ts_phrase('cutelooked has') ORDER BY fact;
+----
+50000 values hashing to 01cd7f94d0a1fefec052b3c3f4c08138
+
+query
+SELECT * FROM clickclack_facts WHERE fact @@ ts_phrase('has 0 stocks') ORDER BY fact;
+----
+400 values hashing to 281bddebb99a13518781132c8d56e194
+
+
+statement ok
+DROP TABLE clickclack;
+
+statement ok
+CREATE TABLE clickclack_pk (fact TEXT PRIMARY KEY, detail TEXT);
+
+statement count 10000
+INSERT INTO clickclack_pk
+SELECT
+  CASE
+    WHEN rn % 2 = 0 THEN
+      'team member vedernikoff has ' || rn::text || ' stocks'
+    ELSE
+      'team member cutelooked has ' || rn::text || ' stocks'
+  END AS fact,
+  CASE
+    WHEN rn % 2 = 0 THEN
+      'vedernikoff row ' || rn::text
+    ELSE
+      'cutelooked row ' || rn::text
+  END AS detail
+FROM
+  generate_series(1, 10000) AS s(rn);
+
+statement ok
+CREATE INDEX clickclack_pk_facts ON clickclack_pk USING inverted(fact test_english, detail test_english);
+
+query
+SELECT * FROM clickclack_pk_facts WHERE fact @@ ts_phrase('team member') ORDER BY fact;
+----
+20000 values hashing to c5e18a8a07f65b8031c775e242239353
+
+query
+SELECT * FROM clickclack_pk_facts WHERE fact @@ ts_phrase('vedernikoff has') ORDER BY fact;
+----
+10000 values hashing to b74729795b45633d271483956071de12
+
+query
+SELECT * FROM clickclack_pk_facts WHERE fact @@ ts_phrase('cutelooked has') ORDER BY fact;
+----
+10000 values hashing to 1d8c44c6f3d932d3b08d276682b5124e
+
+query
+SELECT * FROM clickclack_pk_facts WHERE fact @@ ts_phrase('has 0 stocks') ORDER BY fact;
+----
+
+query
+SELECT * FROM clickclack_pk_facts WHERE detail @@ ts_phrase('vedernikoff row') ORDER BY fact;
+----
+10000 values hashing to b74729795b45633d271483956071de12
+
+query
+SELECT * FROM clickclack_pk_facts WHERE detail @@ ts_phrase('cutelooked row') ORDER BY fact;
+----
+10000 values hashing to 1d8c44c6f3d932d3b08d276682b5124e
+
+statement ok
+DROP TABLE clickclack_pk;
+
+control substitution on
+
+# index on external text/csv table with large dataset
+
+statement count 100000
+CREATE TABLE csv_idx_src AS
+SELECT
+  CASE
+    WHEN vedernikoff_team.crook % 2 = 0 THEN
+      'team member vedernikoff has ' || (crook / 10)::text || ' stocks'
+    ELSE
+      'team member cutelooked has ' || (boss * 1000)::text || ' stocks'
+  END AS fact,
+  CASE
+    WHEN vedernikoff_team.crook % 3 = 0 THEN
+      'department alpha'
+    ELSE
+      'department beta'
+  END AS dept
+FROM
+  generate_series(1, 1000) as vedernikoff_team(crook),
+  generate_series(1, 100) as cutelooked_team(boss);
+
+statement count 100000
+COPY csv_idx_src TO '${__TEST_DIR__}/csv_idx_slow.csv' HEADER;
+
+statement ok
+CREATE VIEW csv_idx_ext AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/csv_idx_slow.csv');
+
+statement ok
+CREATE INDEX csv_idx_ext_facts ON csv_idx_ext USING inverted(fact test_english, dept test_english);
+
+query
+SELECT * FROM csv_idx_ext_facts WHERE fact @@ ts_phrase('team member') ORDER BY fact, dept;
+----
+200000 values hashing to 9cb9ed857b60c62c37a67c43dec58d3f
+
+query
+SELECT * FROM csv_idx_ext_facts WHERE fact @@ ts_phrase('vedernikoff has') ORDER BY fact, dept;
+----
+100000 values hashing to 32db853f00f4c041183880a0be769eac
+
+query
+SELECT * FROM csv_idx_ext_facts WHERE fact @@ ts_phrase('cutelooked has') ORDER BY fact, dept;
+----
+100000 values hashing to 31762b7effffa8f2df0d3cba0788543c
+
+query
+SELECT * FROM csv_idx_ext_facts WHERE dept @@ ts_phrase('department alpha') ORDER BY fact, dept;
+----
+66600 values hashing to d51b2e4d5287709b9d19c6f2ae68b715
+
+statement ok
+DROP VIEW csv_idx_ext;
+
+statement ok
+DROP TABLE csv_idx_src;
+
+
+statement count 10000
+CREATE TABLE dense_pq_slow_src AS
+SELECT
+  'every row shares this phrase plus detail number ' || s.n::text AS fact,
+  CASE
+    WHEN s.n % 3 = 0 THEN 'division alpha sector'
+    WHEN s.n % 3 = 1 THEN 'division beta sector'
+    ELSE 'division gamma sector'
+  END AS division
+FROM generate_series(1, 10000) AS s(n);
+
+statement count 10000
+COPY dense_pq_slow_src TO '${__TEST_DIR__}/dense_pq_slow.parquet' (FORMAT PARQUET);
+
+statement ok
+CREATE VIEW dense_pq_slow_ext AS
+  SELECT * FROM read_parquet('${__TEST_DIR__}/dense_pq_slow.parquet');
+
+statement ok
+CREATE INDEX dense_pq_slow_idx ON dense_pq_slow_ext USING inverted(fact test_english, division test_english);
+
+query
+SELECT * FROM dense_pq_slow_idx WHERE fact @@ ts_phrase('every row shares') ORDER BY fact, division;
+----
+20000 values hashing to 564b0f1fcbf2e6bace7223478f98a782
+
+query
+SELECT * FROM dense_pq_slow_idx WHERE fact @@ ts_phrase('phrase plus detail') ORDER BY fact, division;
+----
+20000 values hashing to 564b0f1fcbf2e6bace7223478f98a782
+
+query
+SELECT fact FROM dense_pq_slow_idx WHERE division @@ ts_phrase('division alpha sector') ORDER BY fact;
+----
+3333 values hashing to f54ba4501dfcab26d4d914fb8d161a74
+
+query
+SELECT division FROM dense_pq_slow_idx WHERE division @@ ts_phrase('division beta sector') ORDER BY division;
+----
+3334 values hashing to 8bad37619523a21283df61bb5760c091
+
+query
+SELECT * FROM dense_pq_slow_idx WHERE division @@ ts_phrase('division gamma sector') ORDER BY fact, division;
+----
+6666 values hashing to 553f02e8d46b80d01e9a4b5727181deb
+
+query
+SELECT * FROM dense_pq_slow_idx WHERE fact @@ ts_phrase('every') AND division @@ ts_phrase('division alpha sector') ORDER BY fact, division;
+----
+6666 values hashing to 26f55af804b8a82ad1a8c5242cdc9aa1
+
+query
+SELECT * FROM dense_pq_slow_idx WHERE fact @@ ts_phrase('every') OR division @@ ts_phrase('division alpha sector') ORDER BY fact, division;
+----
+20000 values hashing to 564b0f1fcbf2e6bace7223478f98a782
+
+statement ok
+DROP VIEW dense_pq_slow_ext;
+
+statement ok
+DROP TABLE dense_pq_slow_src;
+
+
+statement count 10000
+CREATE TABLE dense_csv_slow_src AS
+SELECT
+  'universal text entry number ' || s.n::text || ' in dataset' AS content,
+  CASE
+    WHEN s.n % 2 = 0 THEN 'region north area'
+    ELSE 'region south area'
+  END AS region
+FROM generate_series(1, 10000) AS s(n);
+
+statement count 10000
+COPY dense_csv_slow_src TO '${__TEST_DIR__}/dense_csv_slow.csv' HEADER;
+
+statement ok
+CREATE VIEW dense_csv_slow_ext AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/dense_csv_slow.csv');
+
+statement ok
+CREATE INDEX dense_csv_slow_idx ON dense_csv_slow_ext USING inverted(content test_english, region test_english);
+
+query
+SELECT * FROM dense_csv_slow_idx WHERE content @@ ts_phrase('universal text entry') ORDER BY content, region;
+----
+20000 values hashing to e49a54fe0a03201cbd805c277699c704
+
+query
+SELECT * FROM dense_csv_slow_idx WHERE content @@ ts_phrase('in dataset') ORDER BY content, region;
+----
+20000 values hashing to e49a54fe0a03201cbd805c277699c704
+
+query
+SELECT content FROM dense_csv_slow_idx WHERE region @@ ts_phrase('region north area') ORDER BY content;
+----
+5000 values hashing to ba446eba2106c983c7fa90451662f234
+
+query
+SELECT region FROM dense_csv_slow_idx WHERE region @@ ts_phrase('region south area') ORDER BY region;
+----
+5000 values hashing to decf3731bad28c53fa29af58865e107b
+
+query
+SELECT * FROM dense_csv_slow_idx WHERE content @@ ts_phrase('universal') AND region @@ ts_phrase('region north area') ORDER BY content, region;
+----
+10000 values hashing to 08c627d667da28f9ee8432634bb27f01
+
+statement ok
+DROP VIEW dense_csv_slow_ext;
+
+statement ok
+DROP TABLE dense_csv_slow_src;
+
+
+# index backfill from external (json) table with large dataset
+# exercises the JSON offset-seek path (ReadJSONFunctionPkLookup) at scale.
+
+statement count 10000
+CREATE TABLE json_idx_src AS
+SELECT
+  CASE
+    WHEN s.n % 2 = 0 THEN
+      'team member vedernikoff has ' || s.n::text || ' stocks'
+    ELSE
+      'team member cutelooked has ' || s.n::text || ' stocks'
+  END AS fact,
+  CASE
+    WHEN s.n % 3 = 0 THEN 'department alpha'
+    ELSE 'department beta'
+  END AS dept
+FROM generate_series(1, 10000) AS s(n);
+
+statement count 10000
+COPY json_idx_src TO '${__TEST_DIR__}/json_idx_slow.jsonl' (FORMAT json);
+
+statement ok
+CREATE VIEW json_idx_ext AS
+  SELECT * FROM read_json('${__TEST_DIR__}/json_idx_slow.jsonl');
+
+statement ok
+CREATE INDEX json_idx_ext_facts ON json_idx_ext USING inverted(fact test_english, dept test_english);
+
+query
+SELECT * FROM json_idx_ext_facts WHERE fact @@ ts_phrase('team member') ORDER BY fact, dept;
+----
+20000 values hashing to bf7927124fa93a533c97e2784ed130c3
+
+query
+SELECT * FROM json_idx_ext_facts WHERE fact @@ ts_phrase('vedernikoff has') ORDER BY fact, dept;
+----
+10000 values hashing to aab247c32b6d13a400e76eed5ed87288
+
+query
+SELECT * FROM json_idx_ext_facts WHERE fact @@ ts_phrase('cutelooked has') ORDER BY fact, dept;
+----
+10000 values hashing to 7850f4800f2728014d80bb611662c59f
+
+query
+SELECT fact FROM json_idx_ext_facts WHERE dept @@ ts_phrase('department alpha') ORDER BY fact;
+----
+3333 values hashing to c2cbe93b3fbd235aac4802744830fa84
+
+query
+SELECT * FROM json_idx_ext_facts WHERE fact @@ ts_phrase('vedernikoff') AND dept @@ ts_phrase('department alpha') ORDER BY fact, dept;
+----
+3332 values hashing to 85f0b638880a93a00829b1ae932725cc
+
+statement ok
+DROP VIEW json_idx_ext;
+
+statement ok
+DROP TABLE json_idx_src;
+
+
+statement ok
+CREATE TABLE dense_pk_slow (a INTEGER PRIMARY KEY, b TEXT);
+
+statement count 5000
+INSERT INTO dense_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text
+FROM generate_series(1, 5000) AS s(n);
+
+statement ok
+CREATE INDEX dense_pk_slow_idx ON dense_pk_slow USING inverted(a, b test_english);
+
+statement ok
+VACUUM (FLUSH_TABLE) dense_pk_slow;
+
+statement count 5000
+INSERT INTO dense_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text
+FROM generate_series(5001, 10000) AS s(n);
+
+query
+SELECT * FROM dense_pk_slow_idx WHERE b @@ ts_phrase('every row shares') ORDER BY a;
+----
+20000 values hashing to bb15b34d23227f0b20af3e480354a78a
+
+query
+SELECT * FROM dense_pk_slow_idx WHERE b @@ ts_phrase('universal phrase') ORDER BY a;
+----
+20000 values hashing to bb15b34d23227f0b20af3e480354a78a
+
+query
+SELECT a, b FROM dense_pk_slow_idx WHERE b @@ ts_phrase('number 42') ORDER BY a;
+----
+42	every row shares universal phrase number 42
+
+query
+SELECT a, b FROM dense_pk_slow_idx WHERE b @@ ts_phrase('every') ORDER BY a;
+----
+20000 values hashing to bb15b34d23227f0b20af3e480354a78a
+
+# query to make materializer use multiget strategy
+query
+SELECT * FROM dense_pk_slow WHERE a < 90 ORDER BY a;
+----
+178 values hashing to 49f3a491ae0ffef599062ea494cd2eb3
+
+statement ok
+DROP TABLE dense_pk_slow;
+
+# test reading generated column
+statement ok
+CREATE TABLE dense_no_pk_slow (a INTEGER, b TEXT, c TEXT);
+
+statement count 150
+INSERT INTO dense_no_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text,
+'some row shares universal phrase number some row shares universal phrase number' || n::text
+FROM generate_series(51, 200) AS s(n);
+
+statement ok
+CREATE INDEX dense_no_pk_slow_idx ON dense_no_pk_slow USING inverted(a, b test_english, c test_english);
+
+statement ok
+VACUUM (FLUSH_TABLE) dense_no_pk_slow;
+
+# intentional insert out of order to test generated score column reading
+statement count 5000
+INSERT INTO dense_no_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text,
+'every row shares universal phrase number ' || n::text
+FROM generate_series(5001, 10000) AS s(n);
+
+statement count 50
+INSERT INTO dense_no_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text,
+'some row shares universal phrase number' || n::text
+FROM generate_series(1, 50) AS s(n);
+
+statement count 4800
+INSERT INTO dense_no_pk_slow
+SELECT n, 'every row shares universal phrase number ' || n::text,
+'some row shares universal phrase number ' || n::text
+FROM generate_series(201, 5000) AS s(n);
+
+# same hash as for table with PK
+query
+SELECT a, b FROM dense_no_pk_slow_idx WHERE b @@ ts_phrase('every') ORDER BY a
+----
+20000 values hashing to bb15b34d23227f0b20af3e480354a78a
+
+# query to make materializer use multiget strategy
+# again hash is same as for pk version
+query
+SELECT a, b FROM dense_no_pk_slow WHERE a < 90 ORDER BY a;
+----
+178 values hashing to 49f3a491ae0ffef599062ea494cd2eb3
+
+# scoring tests
+# docs 51-200 have phrase duplicated so should get higher score
+# and that should be not messed up during reading
+
+query
+SELECT a, BM25(tableoid) FROM dense_no_pk_slow_idx WHERE a < 90 AND c @@ ts_phrase('some row shares universal') ORDER BY a;
+----
+178 values hashing to 2e516171fbd3d8fb91f22f00a940c649
+
+query
+SELECT a, BM25(tableoid) FROM dense_no_pk_slow_idx WHERE c @@ ts_phrase('some row shares universal') ORDER BY a;
+----
+10000 values hashing to 9e0ce29212b48c28b2ddd4a850f95e6b
+
+statement ok
+DROP TABLE dense_no_pk_slow;

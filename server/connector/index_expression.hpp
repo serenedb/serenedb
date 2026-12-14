@@ -20,36 +20,48 @@
 
 #pragma once
 
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <functional>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "catalog/entry/inverted_index.h"
 #include "connector/column_id.h"
 
 namespace sdb::connector {
 
 struct IndexedExpression {
-  duckdb::unique_ptr<duckdb::Expression> normalized_expr;
+  std::unique_ptr<duckdb::Expression> normalized_expr;
   irs::field_id field_id = irs::field_limits::invalid();
 };
 
-duckdb::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
+std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
 
-duckdb::Vector EvaluateExprOverChunk(const duckdb::Expression& bound_expr,
-                                     duckdb::DataChunk& chunk,
-                                     duckdb::idx_t table_id,
-                                     std::span<const ColumnId> slot_to_col_id,
-                                     duckdb::ClientContext& context);
+std::unique_ptr<duckdb::Expression> ResolveOverChunk(
+  const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,
+  duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id);
 
-using StoredExpressionOf = std::function<std::string_view(ColumnId)>;
+class EvaluatedExpression {
+ public:
+  EvaluatedExpression(const duckdb::Expression& bound_expr,
+                      duckdb::DataChunk& chunk, duckdb::idx_t table_id,
+                      std::span<const ColumnId> slot_to_col_id,
+                      duckdb::ClientContext& context);
+
+  duckdb::Vector& Result() noexcept { return _result; }
+
+ private:
+  std::unique_ptr<duckdb::Expression> _expression;
+  duckdb::ExpressionExecutor _executor;
+  duckdb::Vector _result;
+};
 
 // Rewrites binder-state noise so bytes match across binding contexts:
 // alias/query_location cleared, is_operator=false, column refs keyed by
@@ -57,6 +69,8 @@ using StoredExpressionOf = std::function<std::string_view(ColumnId)>;
 std::string NormalizedExpression(
   const duckdb::Expression& expr, duckdb::idx_t table_id,
   std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context,
-  const StoredExpressionOf& stored_expression = {});
+  const catalog::InvertedIndexConfig* stored_expressions = nullptr);
+
+bool ComputedFromRowAlone(const duckdb::Expression& expr);
 
 }  // namespace sdb::connector

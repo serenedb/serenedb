@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: SOME is a synonym for ANY in comparisons
+
+query
+SELECT 5 = SOME(SELECT 5)
+----
+t
+
+query
+SELECT 1 < SOME(SELECT 2 UNION SELECT 3)
+----
+t
+
+query
+SELECT 2 = SOME(SELECT 1 UNION ALL SELECT 2)
+----
+t
+
+query
+SELECT 2 <> SOME(SELECT 1)
+----
+t
+
+query
+SELECT 2 < SOME(SELECT 3)
+----
+t
+
+query
+SELECT 2 <= SOME(SELECT 2)
+----
+t
+
+query
+SELECT 2 > SOME(SELECT 1)
+----
+t
+
+query
+SELECT 2 >= SOME(SELECT 2)
+----
+t
+
+query
+SELECT 5 = SOME(SELECT 1 WHERE FALSE)
+----
+f
+
+query
+SELECT 5 = SOME(SELECT NULL::INTEGER)
+----
+NULL
+
+query
+SELECT 2 = SOME([1, 2, 3])
+----
+t

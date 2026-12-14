@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/detail/exact_scan.hpp"
 
@@ -27,18 +28,20 @@ namespace {
 class ExactCount : public Root {
  public:
   ExactCount(const ExactVectorQuery& query, detail::TableFilter* table)
-    : _scanner{query}, _table{table} {}
+    : _scanner{query, true}, _table{table} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
+    doc_id_t docs[irs::detail::ExactScanner::kRun];
+    score_t dists[irs::detail::ExactScanner::kRun];
     _scanner.Reset(min, max);
     uint64_t count = 0;
     for (;;) {
-      auto n = _scanner.NextMatches(_docs, _dists);
+      auto n = _scanner.NextMatches(docs, dists);
       if (n == 0) {
         return count;
       }
       if (_table) {
-        n = _table->Narrow(_docs, nullptr, n);
+        n = _table->Narrow(docs, nullptr, n);
       }
       count += n;
     }
@@ -47,13 +50,11 @@ class ExactCount : public Root {
  private:
   irs::detail::ExactScanner _scanner;
   detail::TableFilter* _table;
-  doc_id_t _docs[irs::detail::ExactScanner::kRun];
-  score_t _dists[irs::detail::ExactScanner::kRun];
 };
 
 }  // namespace
 
-Root::ptr Make(const ExactVectorQuery& query, const Context& ctx) {
+Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
   return memory::make_managed<ExactCount>(query, ctx.table);
 }
 

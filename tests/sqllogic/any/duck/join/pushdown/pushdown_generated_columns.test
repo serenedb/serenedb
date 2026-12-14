@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3024
+show-column-names false
+
+# description: Join pushdown on generated columns
+
+statement ok
+CREATE TABLE unit2(
+	price INTEGER,
+	amount_sold INTEGER,
+	total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL,
+	also_total_profit INTEGER GENERATED ALWAYS AS (total_profit) VIRTUAL
+);
+
+statement ok
+INSERT INTO unit2 SELECT i, 20 FROM range(1000) t(i);
+
+query
+SELECT * FROM unit2 JOIN (VALUES (2000)) t(total_profit) USING (total_profit);
+----
+100	20	2000	2000
+
+query
+SELECT * FROM unit2 JOIN (VALUES (2000)) t(total_profit) ON (t.total_profit = unit2.total_profit AND t.total_profit=unit2.also_total_profit);
+----
+100	20	2000	2000	2000

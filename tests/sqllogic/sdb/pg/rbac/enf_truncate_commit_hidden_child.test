@@ -1,0 +1,91 @@
+statement ok
+DROP TABLE IF EXISTS tchc_child;
+
+
+statement ok
+DROP TABLE IF EXISTS tchc_parent;
+
+
+statement ok
+DROP ROLE IF EXISTS tchc_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS tchc_child_owner;
+
+
+statement ok
+CREATE ROLE tchc_owner LOGIN PASSWORD 'tchc_pw';
+
+
+statement ok
+CREATE ROLE tchc_child_owner LOGIN PASSWORD 'tchc_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO tchc_owner, tchc_child_owner;
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement ok
+CREATE TABLE tchc_parent (id INTEGER PRIMARY KEY);
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement ok
+INSERT INTO tchc_parent VALUES (1);
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement ok
+GRANT REFERENCES ON tchc_parent TO tchc_child_owner;
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement ok
+BEGIN;
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement ok
+TRUNCATE tchc_parent;
+
+
+connection c_child user=tchc_child_owner password=tchc_pw
+statement ok
+CREATE TABLE tchc_child (parent_id INTEGER REFERENCES tchc_parent (id));
+
+
+connection c_owner user=tchc_owner password=tchc_pw
+statement error
+COMMIT;
+----
+db error: ERROR: cannot truncate a table referenced in a foreign key constraint
+DETAIL: Another table references "tchc_parent".
+
+
+query
+SELECT count(*) AS n FROM tchc_parent;
+----
+n
+1
+
+
+statement ok
+DROP TABLE tchc_child;
+
+
+statement ok
+DROP TABLE tchc_parent;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM tchc_owner, tchc_child_owner;
+
+
+statement ok
+DROP ROLE tchc_owner;
+
+
+statement ok
+DROP ROLE tchc_child_owner;

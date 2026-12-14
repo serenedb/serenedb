@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test reading complex types (list, struct) from postgres binary format files
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DETACH s
+
+# --- INTEGER ARRAY ---
+statement ok
+COPY (SELECT [1, 2, 3]::INTEGER[] AS a, []::INTEGER[] AS b, NULL::INTEGER[] AS c) TO '${__TEST_DIR__}/int_array_test.bin' (FORMAT postgres_binary);
+
+query
+SELECT * FROM read_postgres_binary('${__TEST_DIR__}/int_array_test.bin', columns={a: 'INTEGER[]', b: 'INTEGER[]', c: 'INTEGER[]'});
+----
+{1,2,3}	{}	NULL
+
+# --- VARCHAR ARRAY ---
+statement ok
+COPY (SELECT ['hello', 'world']::VARCHAR[] AS a, [NULL, 'test']::VARCHAR[] AS b) TO '${__TEST_DIR__}/varchar_array_test.bin' (FORMAT postgres_binary);
+
+query
+SELECT * FROM read_postgres_binary('${__TEST_DIR__}/varchar_array_test.bin', columns={a: 'VARCHAR[]', b: 'VARCHAR[]'});
+----
+{hello,world}	{NULL,test}
+
+# --- STRUCT ---
+statement ok
+COPY (SELECT {'a': 1, 'b': 'hello'}::STRUCT(a INTEGER, b VARCHAR) AS s) TO '${__TEST_DIR__}/struct_test.bin' (FORMAT postgres_binary);
+
+query
+SELECT * FROM read_postgres_binary('${__TEST_DIR__}/struct_test.bin', columns={s: 'STRUCT(a INTEGER, b VARCHAR)'});
+----
+(1,hello)
+
+# --- STRUCT of LIST ---
+statement ok
+COPY (SELECT {'ids': [1, 2, 3], 'name': 'test'}::STRUCT(ids INTEGER[], name VARCHAR) AS s) TO '${__TEST_DIR__}/struct_list_test.bin' (FORMAT postgres_binary);
+
+query
+SELECT * FROM read_postgres_binary('${__TEST_DIR__}/struct_list_test.bin', columns={s: 'STRUCT(ids INTEGER[], name VARCHAR)'});
+----
+("{1,2,3}",test)

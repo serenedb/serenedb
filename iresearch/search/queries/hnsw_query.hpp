@@ -21,7 +21,6 @@
 #pragma once
 
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
@@ -30,22 +29,28 @@
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
-  HnswQuery(const SubReader& segment, std::shared_ptr<const HnswData> data,
+  HnswQuery(const SegmentView& segment, const HnswData& data,
             const VectorFilterOptions& opts, uint32_t record_size,
             HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
-            AnnQueryCache* cache);
+            QueryBuilder::ptr&& index_part, AnnQueryCache* cache);
 
-  std::vector<ScoreDoc> RunSearch(detail::TableFilter* table = nullptr) const;
+  std::vector<ScoreDoc> RunSearch(
+    detail::TableFilter* table = nullptr,
+    detail::TableFilter* columns = nullptr,
+    std::vector<score_t>* spreads = nullptr) const;
+
+  ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
   const QueryBuilder* Inner() const noexcept { return _inner.get(); }
 
@@ -60,32 +65,46 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   template<typename Dist>
   void RunFiltered(Dist& dist, detail::TableFilter* table,
+                   detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  void PrepareDistance() const;
+  struct PreparedDistance {
+    std::shared_ptr<const PanoramaQuery> panorama;
+    std::shared_ptr<const QuantizerCodebook> codebook;
+  };
+
+  const PreparedDistance& Distance() const;
 
   bool ScansByColumn() const;
 
   void ScanColumn(HnswSearchScratch& scratch) const;
 
-  std::shared_ptr<const HnswData> _data;
-  mutable std::shared_ptr<const QuantizerCodebook> _codebook;
-  mutable std::shared_ptr<const PanoramaQuery> _panorama;
-  mutable absl::once_flag _distance_prepared;
+  void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
+             std::vector<score_t>& spreads) const;
+
+  const HnswData* _data;
+  Lazy<PreparedDistance> _distance;
   AnnQueryCache* _cache;
   QueryBuilder::ptr _inner;
+  QueryBuilder::ptr _index_part;
+  uint64_t _index_part_postings;
   const ColumnReader* _exact;
   containers::Fixed<float> _query;
   VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;
   uint32_t _ef;
+  uint32_t _top_k;
+  float _rescore_width;
   score_t _threshold;
   size_t _max_results;
   score_t _boost;
   HnswFilterMode _filter_mode;
   HnswColumnFilter _column_filter;
+  bool _has_column_part;
   bool _inclusive;
 };
+
+extern template class QueryBuilderImpl<HnswQuery>;
 
 }  // namespace irs

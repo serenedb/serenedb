@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake cleaning up files after rollback of delete
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT i id FROM range(1000) t(i);
+
+statement ok
+BEGIN
+
+statement count 500
+DELETE FROM my_datalake.default_${__DATABASE__}.test WHERE id%2=0
+
+statement ok
+ROLLBACK
+
+query
+SELECT COUNT(*) FROM my_datalake.default_${__DATABASE__}.test
+----
+1000

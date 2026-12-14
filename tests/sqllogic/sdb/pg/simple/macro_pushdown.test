@@ -1,0 +1,263 @@
+statement ok
+CREATE TABLE mp (a BIGINT, b BIGINT)
+
+statement ok
+INSERT INTO mp SELECT g, g % 7 FROM generate_series(1, 1000) g
+
+statement ok
+CREATE MACRO mp_between(x, lo, hi) AS x > lo AND x < hi
+
+statement ok
+CREATE FUNCTION mp_fbetween(x bigint, lo bigint, hi bigint) RETURNS boolean LANGUAGE sql RETURN x > lo AND x < hi
+
+statement ok
+CREATE MACRO mp_eq(x, y) AS x = y AND x IS NOT NULL
+
+statement ok
+CREATE MACRO mp_sq(x) AS x * x + x
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_between(a + 1, 5, 10)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 4) AND (a < 9))
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE a + 1 > 5 AND a + 1 < 10
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 4) AND (a < 9))
+
+query
+SELECT a FROM mp WHERE mp_between(a + 1, 5, 10) ORDER BY a
+----
+a
+5
+6
+7
+8
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_fbetween(a + 1, 5, 10)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 4) AND (a < 9))
+
+query
+SELECT a FROM mp WHERE mp_fbetween(a + 1, 5, 10) ORDER BY a
+----
+a
+5
+6
+7
+8
+
+statement ok
+CREATE FUNCTION mp_definer_between(x bigint, lo bigint, hi bigint) RETURNS boolean LANGUAGE sql SECURITY DEFINER RETURN x > lo AND x < hi
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_definer_between(a + 1, 5, 10)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 4) AND (a < 9))
+
+query
+SELECT a FROM mp WHERE mp_definer_between(a + 1, 5, 10) ORDER BY a
+----
+a
+5
+6
+7
+8
+
+statement ok
+CREATE VIEW mp_view AS SELECT a FROM mp WHERE mp_fbetween(a + 1, 5, 10)
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp_view
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 4) AND (a < 9))
+
+query
+SELECT a FROM mp_view ORDER BY a
+----
+a
+5
+6
+7
+8
+
+statement ok
+CREATE FUNCTION mp_count_below(x bigint) RETURNS bigint LANGUAGE sql AS 'SELECT count(*) FROM mp WHERE a < x'
+
+statement ok
+CREATE FUNCTION mp_definer_count_below(x bigint) RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM mp WHERE a < x'
+
+query
+EXPLAIN (FORMAT compact) SELECT mp_count_below(5)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=200) Table: mp; Output: row-count only; Column Filter: (a < 5)
+
+query
+EXPLAIN (FORMAT compact) SELECT mp_definer_count_below(5)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=200) Table: mp; Output: row-count only; Column Filter: (a < 5)
+
+query
+SELECT mp_count_below(5) AS invoker, mp_definer_count_below(5) AS definer
+----
+invoker	definer
+4	4
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_fbetween(a + (random() * 0)::bigint, 5, 10)
+----
+QUERY PLAN
+FILTER (est=200) Expression: invoke(lambda 0_macro_argument_0_0: ((0_macro_argument_0_0 > 5) AND (0_macro_argument_0_0 < 10)), (a + CAST((random() * 0) AS BIGINT)))
+  IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
+
+query
+SELECT a FROM mp WHERE mp_fbetween(a + (random() * 0)::bigint, 5, 10) ORDER BY a
+----
+a
+6
+7
+8
+9
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE NOT mp_between(a + 1, 5, 1000)
+----
+QUERY PLAN
+FILTER (est=200) Expression: ((a <= 4) OR (a >= 999))
+  IRESEARCH_SCAN (est=1000) Table: mp; Projections: a; Column Filter: optional: ((a <= 4) OR (a >= 999))
+
+query
+SELECT a FROM mp WHERE NOT mp_between(a + 1, 5, 1000) ORDER BY a
+----
+a
+1
+2
+3
+4
+999
+1000
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_between(a + 1, 5, 10) OR mp_between(a, 990, 1000)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: (((a > 4) AND (a < 9)) OR ((a > 990) AND (a < 1000)))
+
+query
+SELECT a FROM mp WHERE mp_between(a + 1, 5, 10) OR mp_between(a, 990, 1000) ORDER BY a
+----
+a
+5
+6
+7
+8
+991
+992
+993
+994
+995
+996
+997
+998
+999
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp p JOIN mp q ON mp_eq(p.a + 1, q.b)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=1000) Join Type: INNER; Conditions: (a + 1) = b
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: b
+
+query
+SELECT count(*) AS c FROM mp p JOIN mp q ON mp_eq(p.a + 1, q.b)
+----
+c
+715
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp p LEFT JOIN mp q ON mp_eq(p.a + 1, q.b)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=1000) Join Type: LEFT; Conditions: (a + 1) = b, true
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: b
+
+query
+SELECT count(*) AS c FROM mp p LEFT JOIN mp q ON mp_eq(p.a + 1, q.b)
+----
+c
+1710
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM mp p LEFT JOIN mp q ON mp_fbetween(p.a, q.b, q.b + 10)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IE_JOIN (est=10000) Join Type: LEFT; Conditions: a > b, a < (b + 10)
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
+    IRESEARCH_SCAN (est=1000) Table: mp; Projections: b
+
+query
+SELECT count(*) AS c FROM mp p LEFT JOIN mp q ON mp_fbetween(p.a, q.b, q.b + 10)
+----
+c
+9985
+
+query
+EXPLAIN (FORMAT compact) SELECT v FROM (SELECT mp_sq(b + 1) AS v FROM mp) s WHERE v < -100
+----
+QUERY PLAN
+EMPTY_RESULT
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_between(mp_sq(b + 1), 0, 100)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: mp; Projections: a
+
+query
+SELECT count(*) AS c FROM mp WHERE mp_between(mp_sq(b + 1), 0, 100)
+----
+c
+1000
+
+statement ok
+DROP MACRO mp_sq
+
+statement ok
+DROP MACRO mp_eq
+
+statement ok
+DROP VIEW mp_view
+
+statement ok
+DROP FUNCTION mp_definer_between
+
+statement ok
+DROP FUNCTION mp_count_below
+
+statement ok
+DROP FUNCTION mp_definer_count_below
+
+statement ok
+DROP FUNCTION mp_fbetween
+
+statement ok
+DROP MACRO mp_between
+
+statement ok
+DROP TABLE mp

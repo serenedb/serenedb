@@ -1,0 +1,76 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test Macro temporary/if exists/or replace
+
+statement ok
+create macro test(a, b) as a + b
+
+query
+select test(4, 2)
+----
+6
+
+statement ok
+create or replace macro test(a, b) as a + a
+
+# should be different now
+query
+select test(4, 2)
+----
+8
+
+# should be ignored
+statement ok
+create macro if not exists test(a, b) as a + b
+
+query
+select test(4, 2)
+----
+8
+
+statement ok
+drop macro test
+
+# now let's do the same stuff with a temporary macro
+statement ok
+create temporary macro test(a, b) as a + b
+
+query
+select test(4, 2)
+----
+6
+
+statement ok
+create or replace temporary macro test(a, b) as a + a
+
+query
+select test(4, 2)
+----
+8
+
+statement ok
+create temporary macro if not exists test(a, b) as a + b
+
+query
+select test(4, 2)
+----
+8
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# macro should be gone
+statement error
+select test(4, 2)
+----
+<REGEX>:.*does not exist.*

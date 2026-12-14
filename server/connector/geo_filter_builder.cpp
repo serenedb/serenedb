@@ -22,10 +22,10 @@
 
 #include <simdjson.h>
 
-#include <duckdb/common/types/geometry_crs.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/common/types/geometry_crs.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/geo/coding.hpp>
@@ -39,6 +39,7 @@
 #include "functions/search.h"
 #include "functions/ts_common.hpp"
 #include "search_filter_builder.hpp"
+#include "server/utils/simdjson_sink.h"
 
 namespace sdb::connector {
 namespace {
@@ -109,18 +110,13 @@ void ParseGeoConstant(const duckdb::Value& value,
       // ToString() which is fine for VARCHAR but not for GEOMETRY -- see
       // below -- so we use the same accessor here for consistency.)
       const std::string_view json_str = duckdb::StringValue::Get(value);
-      std::string buffer{json_str};
-      buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-      simdjson::padded_string_view padded_view{buffer.data(), json_str.size(),
-                                               buffer.size()};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser parser;
+      if (parser.Parse(json_str) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Geo argument is not valid JSON"));
       }
       simdjson::ondemand::value json;
-      if (doc.get_value().get(json) != simdjson::SUCCESS) {
+      if (parser.Document().get_value().get(json) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Geo argument is not valid JSON"));
       }
@@ -215,7 +211,7 @@ std::pair<irs::GeoDistanceFilter*, double> PrepareGeoDistanceFilter(
     AddMaybeNegated<irs::GeoDistanceFilter>(parent, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
@@ -316,7 +312,7 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
     AddMaybeNegated<irs::GeoDistanceFilter>(filter, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
@@ -386,7 +382,7 @@ bool FromGeoFilter(BoolTarget filter, const FilterContext& ctx,
   auto& geo_filter = AddMaybeNegated<irs::GeoFilter>(filter, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);

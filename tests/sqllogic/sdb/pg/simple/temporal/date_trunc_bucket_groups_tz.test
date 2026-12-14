@@ -26,31 +26,13 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM tz_fall GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM tz_fall GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────╮
-│ Projections:                                    │
-│ __internal_icu_date_trunc_unbucket('hour', #0), │
-│ #1                                              │
-│ ~750 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ┴────────────────────────╮
-│ Groups: #0                                      │
-│ Aggregates: count_star()                        │
-│ ~750 rows                                       │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections:                                    │
-│ __internal_icu_date_trunc_bucket('hour', ts)    │
-│ ~1,501 rows                                     │
-╰────────────────────────┬────────────────────────╯
-╭─ SEQ_SCAN ─────────────┴────────────────────────╮
-│ Table: tz_fall                                  │
-│ Type: Sequential Scan                           │
-│ Projections: ts                                 │
-│ ~1,501 rows                                     │
-╰─────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: __internal_icu_date_trunc_unbucket('hour', #0), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('hour', ts)
+      IRESEARCH_SCAN (est=1501) Table: tz_fall; Projections: ts
 
 query
 SELECT date_trunc('hour', ts)::VARCHAR AS h, count(*) AS c, min(v) AS lo FROM tz_fall WHERE ts >= '2025-10-25 23:30:00+00' AND ts < '2025-10-26 03:00:00+00' GROUP BY 1 ORDER BY 1;
@@ -121,24 +103,12 @@ statement ok
 SET TimeZone = 'Asia/Kolkata';
 
 query
-EXPLAIN SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM tz_fall GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT date_trunc('hour', ts) AS h, count(*) AS c FROM tz_fall GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~750 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: h           │
-│ ~1,501 rows              │
-╰─────────────┬────────────╯
-╭─ SEQ_SCAN ──┴────────────╮
-│ Table: tz_fall           │
-│ Type: Sequential Scan    │
-│ Projections: ts          │
-│ ~1,501 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1501) Projections: h
+    IRESEARCH_SCAN (est=1501) Table: tz_fall; Projections: ts
 
 query
 SELECT date_trunc('hour', ts)::VARCHAR AS h, count(*) AS c FROM tz_minutes GROUP BY 1 ORDER BY 1 LIMIT 3;

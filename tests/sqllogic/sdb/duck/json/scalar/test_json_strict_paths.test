@@ -1,0 +1,105 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+# description: The path functions read only what leads to the value unless json_strict_paths is set
+
+statement ok
+CREATE TABLE t AS SELECT '{"x":[1,,2],"user":{"id":3,"tags":[4,5]}}' AS s
+
+# by default, an error outside the part a path function reads goes unnoticed
+query
+SELECT s->>'$.user.id' FROM t
+----
+3
+
+query
+SELECT json_extract(s, '$.user.tags[*]') FROM t
+----
+{4,5}
+
+query
+SELECT json_extract(s, ['$.user.id', '$.user.tags[1]']) FROM t
+----
+{3,5}
+
+# an error in the keys on the way to the value, or in the value, is still reported
+statement error Malformed JSON
+SELECT s->'$.y' FROM (SELECT '{"x" 1,"y":1}' AS s)
+
+statement error Malformed JSON
+SELECT s->'$.user' FROM (SELECT '{"user":{"id":}}' AS s)
+
+statement error Malformed JSON at byte 8 of input: unexpected end of data
+SELECT json_extract('[1, 2, 3', '$[1]')
+
+statement error Malformed JSON at byte 29 of input: invalid literal, expected 'true'
+SELECT s->'$.user' FROM (SELECT '{"user":{"id":3,"tags":[4,[5,tru]]}}' AS s)
+
+query
+SELECT s->'$.user' FROM (SELECT '{"user":{"id":3,"tags":[4, 5,],}}' AS s)
+----
+{"id":3,"tags":[4,5]}
+
+query
+SELECT s->'$' FROM (SELECT '[1, {"a": [2, 3]}]' AS s)
+----
+[1,{"a":[2,3]}]
+
+query
+SELECT json_extract(s, '$.user.tags') FROM (SELECT '{"user":{"id":3,"tags":[4, {"x": [5, 6]}]}, "z": [1,,2]}' AS s)
+----
+[4,{"x":[5,6]}]
+
+statement error Malformed JSON at byte 29 of input: invalid literal, expected 'true'
+SELECT json_extract('{"user":{"id":3,"tags":[4,[5,tru]]},"x":1}', ['$.user', '$.x'])
+
+statement error Malformed JSON at byte 34 of input: invalid literal, expected 'true'
+SELECT json_extract('{"a":{"user":{"id":3,"tags":[4,[5,tru]]}}}', '$.*.user')
+
+statement error Malformed JSON at byte 13 of input: invalid literal, expected 'true'
+SELECT json_extract('{"a":{"b":[1,tru]}}', '$..b')
+
+statement error Malformed JSON at byte 8 of input: invalid literal, expected 'true'
+SELECT json_array_length('{"a":[1,tru]}', ['$.a', '$.a'])
+
+query
+SELECT json_extract('{"a":{"b":[1,2,],"c":{"d":3,}}}', ['$.a.b', '$.a.c'])
+----
+[[1,2], {"d":3}]
+
+query
+SELECT json_extract('{"a":{"b":[1, 2,],"c":{"d":3,}}}', '$..b')
+----
+[[1,2]]
+
+query
+SELECT json_exists(s, '$.a[*]'), json_array_length(s, '$.a[*]'), json_type(s, '$.a[*]'), json_keys(s, '$.a[*]') FROM (SELECT '{"a":[[1,2],{"b":1},3]}' AS s)
+----
+{t,t,t}	{2,0,0}	{ARRAY,OBJECT,BIGINT}	{"{}","{b}","{}"}
+
+# the functions that read the whole document still reject it
+query
+SELECT json_valid(s) FROM t
+----
+f
+
+statement ok
+SET json_strict_paths = true
+
+statement error Malformed JSON
+SELECT s->>'$.user.id' FROM t
+
+statement error Malformed JSON
+SELECT json_extract(s, '$.user.tags[*]') FROM t
+
+statement error Malformed JSON
+SELECT json_extract(s, ['$.user.id', '$.user.tags[1]']) FROM t
+
+statement ok
+RESET json_strict_paths
+
+query
+SELECT s->>'$.user.id' FROM t
+----
+3

@@ -25,16 +25,17 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 
 ### Build prerequisites
 
-- Compiler: clang-21 / clang++-21; CI builds with clang-23, so code must compile with both
+- Compiler: clang-23 / clang++-23, the same as CI. `sudo scripts/setup_dev_toolchain.sh` installs it from apt.llvm.org on Ubuntu and points `clang`, `clang++`, `lld`, `lldb`, `clangd` and the other LLVM tools at it.
 - Build system: Ninja
 - CMake >= 3.28
+- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
 
 The toolchain only moves forward.
 
 ### Build
 
 ```bash
-cmake --preset lldb -DCMAKE_C_COMPILER=clang-21 -DCMAKE_CXX_COMPILER=clang++-21
+cmake --preset lldb
 cd build/
 ninja
 ```
@@ -42,11 +43,23 @@ ninja
 Additional build presets are defined in `CMakePresets.json`:
 - `lldb` -- Debug build (`build/`), works with lldb, gdb, or any debugger
 - `clangd` -- RelWithDebInfo build (`build_clangd/`), works well with the clangd language server in VSCode
-- `asan`, `tsan`, `msan` -- RelWithDebInfo builds (`build_asan/`, `build_tsan/`, `build_msan/`) under AddressSanitizer, ThreadSanitizer and MemorySanitizer with origin tracking, on the system allocator, dynamically linked and without io_uring
-- `bench` -- Release build (`build_bench/`), static linking, configured like the release packages; no frame pointers
+- `asan`, `tsan`, `msan` -- RelWithDebInfo builds (`build_asan/`, `build_tsan/`, `build_msan/`) under AddressSanitizer, ThreadSanitizer and MemorySanitizer with origin tracking, on the system allocator, dynamically linked
+- `bench` -- Release build (`build_bench/`), static linking, configured like the release packages: ThinLTO, no frame pointers and remapped machine code, so profile with the `perf` preset
 - `perf` -- RelWithDebInfo build (`build_perf/`), static linking, `-O3` with frame pointers, for profiling
 
-`lldb`, `clangd` and the sanitizer presets build with dev asserts, fault injection and the gtest binaries; `bench` and `perf` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
+`lldb`, `clangd` and the sanitizer presets build with dev asserts, fault injection and the gtest suites (`SDB_GTEST`); `bench` and `perf` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
+
+The build type sets the defaults of the codegen options; each can be set on its own:
+
+| | Debug | RelWithDebInfo | Release |
+|---|---|---|---|
+| Optimization | `-Og` | `-O3` | `-O3` |
+| `SDB_FRAME_POINTERS` | on | on | off |
+| `SDB_DEBUG_INFO` | `FULL` | `STACK` | `STACK` |
+| `SDB_LTO` (ThinLTO) | off | off | on |
+| `SDB_REMAP_EXECUTABLE` (serened's `--remap_executable` default) | off | off | on |
+
+`SDB_DEBUG_INFO` is `NONE`, `STACK` (line tables: symbolized stacks and perf, inlined frames included) or `FULL` (variables and types, tuned for lldb). Every preset builds with `FULL`, CI with `STACK`, and the release packages ship their `STACK` debug info separately, in a `-dbgsym` tarball and a `-dbg` package.
 
 ### Debug info and disk use
 
@@ -55,20 +68,52 @@ Every binary links most of the server statically, so debug info dominates its si
 - **Split DWARF** (`SDB_SPLIT_DWARF`, on by default except on macOS, off in CI): debug info is written once, into a `.dwo` file beside each object, and the binaries only point at those files. lldb, gdb, perf, `llvm-symbolizer` and `addr2line` follow the pointers on their own, as long as the build directory is there. A binary copied out of it keeps its symbols and line numbers but loses inlined frames, variables and types; to keep those too, pack the debug info next to the copy:
 
   ```bash
-  llvm-dwp -e build/bin/serened -o /path/to/copy/serened.dwp
+  llvm-dwp -e build/bin/serenedb -o /path/to/copy/serenedb.dwp
   ```
 
   lldb and gdb pick up `<binary>.dwp` beside the binary automatically.
+- **Relative paths**: no build output holds an absolute path. `__FILE__` and coverage name sources relative to the repo root (`server/...`); debug info names the build directory relative to the repo root and sources relative to it, so lldb, perf and `llvm-symbolizer` find sources and `.dwo` files when run from the repo root (or point lldb at the checkout with `settings set target.source-map . <checkout>`). The build directory must not be the repo root itself. With ccache's `base_dir` set to a directory above your checkouts and `hash_dir = false`, checkouts at different paths share the cache, CI's included.
+- **ccache**: one build of a preset takes about 2 GB of cache (measured: `clangd` 2.2 GB, `perf` 1.7 GB), so ccache's default `max_size` of 5 GB keeps about two builds. Give it about 10 GB per preset you build, `ccache --max-size=30G` for three, so switching branches still hits.
 - **Thin archives**: static libraries (except on macOS) only reference their objects instead of holding copies, so they cannot be moved or installed without the build directory -- nothing in the build does that.
 
-Tools and benchmarks share binaries instead of each linking their own: `serenedb-bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `iresearch-examples <example>` runs one of the iresearch examples. Both print what they offer when run without arguments.
+The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
+
+- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
+- With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
+- The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
+
+### The search-benchmark-game build
+
+`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `icu` extension, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
+
+```bash
+cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON
+cmake --build build_sbg -t search-benchmark-game
+```
 
 ### The embedded documentation index
 
-`docs/` and a search index of it are built into `serened` and `serenedb-tests`, where the `sdb_docs` functions and the shell's `.docs` read them; a `docs/` change needs only a rebuild.
+`docs/` and a search index of it are built into `serenedb`, where the `sdb_docs` functions and the shell's `.docs` read them; a `docs/` change needs only a rebuild.
 
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
+- The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb`; no index files or data directory are written.
 - On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/docs/docs_index_image.cpp`.
+
+### The TPC data generators
+
+The `tpch` and `tpcds` extensions, linked by default, carry the TPC-H and TPC-DS data generators, which the TPC licenses under its End User License Agreement rather than an open source license: a binary that includes them may be distributed only for free and with that agreement. `-DSDB_TPC_EXTENSIONS=OFF` leaves both out.
+
+### Code from another repository
+
+A repository that keeps this tree as a submodule builds its own code into `serenedb` rather than a second binary: `-DSDB_EXTERNAL_DIRS=<dir>;...` adds each directory, absolute or relative to this tree, after this tree's own, with the same compiler, flags and libraries, and a directory links its code into the binary with `target_link_libraries(serenedb PRIVATE <object library>)`. Its code registers itself like the built-in code.
+
+### Registries
+
+Code plugs into `serenedb` by registering itself in its own file, one line per entry: a command with `SDB_COMMAND kShell{"shell", &RunShell};`, a `--listen` scheme with `SDB_LISTEN_PROTOCOL`, and an HTTP API that `?api=` names with `SDB_HTTP_API`. A registration exists only when its object file is linked, so it goes into an object library or an executable's sources, never a static library: the engine's own listen protocols and HTTP APIs are in the `serene_listeners` object library. A name registered twice stops `serenedb` before `main`.
+
+### Commands
+
+`serenedb <command>` runs one of the registered commands, such as `server` in `server/app/server.cpp` and `shell` and `psql` in `server/app/cli.cpp`; `serenedb` alone lists them. `serened`, a link to `serenedb` next to it, always runs `server`. A command that needs the server between steps of its own, such as filling the data directory before it starts or reading it after a clean stop, runs `app::Serve()` inside `app::RunWithEngine()` (`server/app/server.h`), as `server` does.
 
 ### Launch
 
@@ -83,7 +128,7 @@ Connect via psql: `psql -h localhost -p 7890 -U postgres`
 Everything else has a page of its own under `.claude/rules/`. Claude Code loads a page when it opens a file the page covers, and "Branching, commits, PRs" in every session.
 
 - [Branching, commits, PRs](.claude/rules/pull-requests.md), forks included.
-- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the DuckDB family](.claude/rules/cpp-duckdb.md) and [the other submodules](.claude/rules/cpp-third-party.md).
+- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the code from DuckDB](.claude/rules/cpp-duckdb.md) and [the submodules](.claude/rules/cpp-third-party.md).
 - [Tests](.claude/rules/testing.md) and [writing sqllogic tests](.claude/rules/sqllogic.md).
 - [CI](.claude/rules/ci.md).
 - [Documentation](.claude/rules/docs.md).

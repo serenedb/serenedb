@@ -1,0 +1,224 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the state export functionality for quantile_disc/quantile_cont/median
+
+statement ok
+create table dummy as select range % 10 g, range d from range(100);
+
+# ungrouped quantile_disc
+query rowsort disc0
+SELECT quantile_disc(d, 0.5) FROM dummy;
+----
+
+query rowsort disc0
+SELECT finalize(quantile_disc(d, 0.5) EXPORT_STATE) FROM dummy;
+----
+
+# ungrouped quantile_cont
+query rowsort cont0
+SELECT quantile_cont(d, 0.5) FROM dummy;
+----
+
+query rowsort cont0
+SELECT finalize(quantile_cont(d, 0.5) EXPORT_STATE) FROM dummy;
+----
+
+# median
+query rowsort med0
+SELECT median(d) FROM dummy;
+----
+
+query rowsort med0
+SELECT finalize(median(d) EXPORT_STATE) FROM dummy;
+----
+
+# list variants
+query rowsort disclist0
+SELECT quantile_disc(d, [0.25, 0.5, 0.75]) FROM dummy;
+----
+
+query rowsort disclist0
+SELECT finalize(quantile_disc(d, [0.25, 0.5, 0.75]) EXPORT_STATE) FROM dummy;
+----
+
+query rowsort contlist0
+SELECT quantile_cont(d, [0.25, 0.5, 0.75]) FROM dummy;
+----
+
+query rowsort contlist0
+SELECT finalize(quantile_cont(d, [0.25, 0.5, 0.75]) EXPORT_STATE) FROM dummy;
+----
+
+# negative (descending) quantiles
+query rowsort desc0
+SELECT quantile_disc(d, -0.25) FROM dummy;
+----
+
+query rowsort desc0
+SELECT finalize(quantile_disc(d, -0.25) EXPORT_STATE) FROM dummy;
+----
+
+# preserve descending parameters across the physical DECIMAL widths and DOUBLE
+query
+SELECT
+	finalize(quantile_disc(d, (-0.5)::DECIMAL(9, 1)) EXPORT_STATE),
+	finalize(quantile_disc(d, (-0.5)::DECIMAL(18, 1)) EXPORT_STATE),
+	finalize(quantile_disc(d, (-0.5)::DECIMAL(38, 1)) EXPORT_STATE),
+	finalize(quantile_disc(d, (-0.5)::DOUBLE) EXPORT_STATE),
+	finalize(quantile_disc(d, []::DOUBLE[]) EXPORT_STATE)
+FROM dummy;
+----
+50	50	50	50	{}
+
+# grouped
+query nosort grouped0
+SELECT g, quantile_cont(d, 0.5) FROM dummy GROUP BY g ORDER BY g;
+----
+
+query nosort grouped0
+SELECT g, finalize(quantile_cont(d, 0.5) EXPORT_STATE) FROM dummy GROUP BY g ORDER BY g;
+----
+
+# empty group
+query rowsort empty0
+SELECT quantile_disc(d, 0.5) FROM dummy WHERE FALSE;
+----
+
+query rowsort empty0
+SELECT finalize(quantile_disc(d, 0.5) EXPORT_STATE) FROM dummy WHERE FALSE;
+----
+
+# VARCHAR input
+query rowsort varchar0
+SELECT quantile_disc(d::VARCHAR, 0.5) FROM dummy;
+----
+
+query rowsort varchar0
+SELECT finalize(quantile_disc(d::VARCHAR, 0.5) EXPORT_STATE) FROM dummy;
+----
+
+# DECIMAL input
+query rowsort decimal0
+SELECT quantile_cont((d / 10)::DECIMAL(8, 3), 0.5) FROM dummy;
+----
+
+query rowsort decimal0
+SELECT finalize(quantile_cont((d / 10)::DECIMAL(8, 3), 0.5) EXPORT_STATE) FROM dummy;
+----
+
+# combining two states computes the quantile over the union of the values
+query rowsort combine0
+SELECT quantile_disc(d, 0.5) FROM dummy;
+----
+
+query rowsort combine0
+SELECT finalize(combine(
+	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE d < 50),
+	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE d >= 50)))
+----
+
+# combining a state with an empty state keeps the values
+query rowsort combine1
+SELECT quantile_disc(d, 0.5) FROM dummy WHERE d < 50;
+----
+
+query rowsort combine1
+SELECT finalize(combine(
+	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE d < 50),
+	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE FALSE)))
+----
+
+# combining two states with different quantiles is an error
+statement error different parameters
+SELECT finalize(combine(
+	(SELECT quantile_disc(d, 0.5) EXPORT_STATE FROM dummy WHERE d < 50),
+	(SELECT quantile_disc(d, 0.25) EXPORT_STATE FROM dummy WHERE d >= 50)))
+
+# nested types fall back to sort-key states - exercise the sort-key list export/import
+
+# quantile_disc over a STRUCT (scalar)
+query rowsort struct0
+SELECT quantile_disc({'a': d, 'b': d::VARCHAR}, 0.5) FROM dummy;
+----
+
+query rowsort struct0
+SELECT finalize(quantile_disc({'a': d, 'b': d::VARCHAR}, 0.5) EXPORT_STATE) FROM dummy;
+----
+
+# quantile_disc over a STRUCT (list of quantiles)
+query rowsort structlist0
+SELECT quantile_disc({'a': d, 'b': d::VARCHAR}, [0.25, 0.5, 0.75]) FROM dummy;
+----
+
+query rowsort structlist0
+SELECT finalize(quantile_disc({'a': d, 'b': d::VARCHAR}, [0.25, 0.5, 0.75]) EXPORT_STATE) FROM dummy;
+----
+
+# median over a nested LIST
+query rowsort medianstruct0
+SELECT median([d, d + 1]) FROM dummy;
+----
+
+query rowsort medianstruct0
+SELECT finalize(median([d, d + 1]) EXPORT_STATE) FROM dummy;
+----
+
+# grouped fallback
+query nosort structgrouped0
+SELECT g, quantile_disc({'a': d}, 0.5) FROM dummy GROUP BY g ORDER BY g;
+----
+
+query nosort structgrouped0
+SELECT g, finalize(quantile_disc({'a': d}, 0.5) EXPORT_STATE) FROM dummy GROUP BY g ORDER BY g;
+----
+
+# combining two fallback states computes the quantile over the union of the values
+query rowsort structcombine0
+SELECT quantile_disc({'a': d}, 0.5) FROM dummy;
+----
+
+query rowsort structcombine0
+SELECT finalize(combine(
+	(SELECT quantile_disc({'a': d}, 0.5) EXPORT_STATE FROM dummy WHERE d < 50),
+	(SELECT quantile_disc({'a': d}, 0.5) EXPORT_STATE FROM dummy WHERE d >= 50)))
+----
+
+# a fallback list larger than a standard vector exercises the chunked sort-key transform
+statement ok
+create table big as select range r, {'a': range} s from range(5000);
+
+query rowsort big0
+SELECT quantile_disc(s, [0.1, 0.5, 0.9]) FROM big;
+----
+
+query rowsort big0
+SELECT finalize(quantile_disc(s, [0.1, 0.5, 0.9]) EXPORT_STATE) FROM big;
+----
+
+# the state (including the quantile parameter) can be persisted - finalize re-binds from the stored type
+statement ok
+create table dummy as select range % 10 g, range d from range(100);
+
+statement ok
+CREATE TABLE state_tbl AS SELECT g, quantile_cont(d, [0.25, 0.75]) EXPORT_STATE s FROM dummy GROUP BY g;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query nosort persisted0
+SELECT g, finalize(s) FROM state_tbl ORDER BY g;
+----
+
+query nosort persisted0
+SELECT g, quantile_cont(d, [0.25, 0.75]) FROM dummy GROUP BY g ORDER BY g;
+----

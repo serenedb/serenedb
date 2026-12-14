@@ -23,6 +23,7 @@
 #include <faiss/impl/RaBitQuantizerMultiBit.h>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/index/vector_distance.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -87,6 +88,13 @@ struct RaBitQLayout {
   uint32_t GroupBytes() const noexcept {
     return static_cast<uint32_t>(kFastScanBbs) * record_size;
   }
+  PayloadBlockSetting BlockSetting() const noexcept {
+    return {
+      .group_size = row_major ? 1U : uint32_t{kFastScanBbs},
+      .record_size = record_size,
+      .alignment = row_major ? 1U : uint32_t{alignof(float)},
+    };
+  }
 };
 
 RaBitQLayout MakeRaBitQLayout(uint32_t d, uint32_t nb_bits,
@@ -139,11 +147,10 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
-    return {.group_size = _lay.row_major ? 1U : uint32_t{kFastScanBbs},
-            .record_size = _lay.record_size};
+    return _lay.BlockSetting();
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     SDB_ASSERT(_centroid.size() == _lay.rd);
     for (size_t i = 0; i < n; ++i) {
       const float* vec = vecs + i * size_t{_lay.d};
@@ -181,7 +188,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return clone;
   }
 
-  void Finish(IndexOutput& out) final {
+  void Finish(duckdb::WriteStream& out) final {
     if (!_lay.row_major && _lane != 0) {
       WriteGroup(out, _lane);
     }
@@ -191,10 +198,10 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return _lay.row_major ? 0U : static_cast<uint32_t>(_lane);
   }
 
-  void Serialize(DataOutput& out) const final {
+  void Serialize(duckdb::WriteStream& out) const final {
     const auto packed = PackSigns(_signs);
-    out.WriteU64(sizeof(RaBitQStatsHeader) + packed.size());
-    WritePod(out, RaBitQStatsHeader{_lay.nb_bits, _lay.d});
+    out.Write<uint64_t>(sizeof(RaBitQStatsHeader) + packed.size());
+    out.Write(RaBitQStatsHeader{_lay.nb_bits, _lay.d});
     out.WriteData(packed.data(), packed.size());
   }
 
@@ -281,7 +288,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     std::memcpy(dst + _lay.RowNormOffset(), &norm, sizeof(float));
   }
 
-  void WriteGroup(IndexOutput& out, size_t count) {
+  void WriteGroup(duckdb::WriteStream& out, size_t count) {
     const size_t storage = _lay.storage;
     std::memset(_aux.data() + count * storage, 0,
                 (kFastScanBbs - count) * storage);
@@ -427,8 +434,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
-    return {.group_size = _lay.row_major ? 1U : uint32_t{kFastScanBbs},
-            .record_size = _lay.record_size};
+    return _lay.BlockSetting();
   }
 
   void StartCluster(const float* centroid) final {
@@ -472,7 +478,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   void RefreshQuery() {
     SDB_ASSERT(_cluster);
     const std::span<const float> query = _cur->Query();
-    const auto d = static_cast<uint16_t>(query.size());
+    const auto d = query.size();
     const float* centroid = _cluster;
 
     _qf = _cur->QueryFactors();
@@ -518,6 +524,46 @@ class RaBitQuantizerReader final : public QuantizerReader {
     }
   }
 
+  void ScoreErrors(const byte_type* base, uint32_t record_size,
+                   std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
+                   score_t* errors) final {
+    SDB_ASSERT(_lay.row_major);
+    const uint32_t aux_off = _lay.RowAuxOffset();
+    Errors(
+      [&](size_t i) {
+        return base + static_cast<size_t>(ids[i]) * record_size + aux_off;
+      },
+      ids.size(), errors);
+  }
+
+  void BlockErrors(std::span<const byte_type> block, std::span<score_t> scores,
+                   score_t* errors) final {
+    if (_lay.row_major) {
+      const uint32_t aux_off = _lay.RowAuxOffset();
+      const size_t stride = _lay.record_size;
+      Errors([&](size_t i) { return block.data() + i * stride + aux_off; },
+             scores.size(), errors);
+      return;
+    }
+    const size_t group = _lay.GroupBytes();
+    const size_t storage = _lay.storage;
+    for (size_t first = 0; first < scores.size(); first += kFastScanBbs) {
+      const byte_type* aux =
+        block.data() + first / kFastScanBbs * group + _lay.AuxOffset();
+      const size_t n = std::min<size_t>(kFastScanBbs, scores.size() - first);
+      if (_lay.ex_bits > 0) {
+        Errors([&](size_t i) { return aux + i * storage; }, n, errors + first);
+      } else {
+        SDB_ASSERT(storage == sizeof(faiss::rabitq_utils::SignBitFactors));
+        Errors(
+          [&](size_t i) {
+            return aux + i * sizeof(faiss::rabitq_utils::SignBitFactors);
+          },
+          n, errors + first);
+      }
+    }
+  }
+
   void ComputeBlock(std::span<const byte_type> block, score_t threshold,
                     score_t* out) final {
     const float mt = MetricThreshold(threshold);
@@ -545,6 +591,41 @@ class RaBitQuantizerReader final : public QuantizerReader {
   }
 
  private:
+  template<typename Aux>
+  void Errors(Aux aux_of, size_t n, score_t* errors) const {
+    constexpr float kSignDot = 0.79788456f;
+    constexpr float kBoundSigmas = 1.9f;
+    constexpr float kMetric = M == VectorMetric::L2Sqr ? 2.f : 1.f;
+    if (_lay.ex_bits > 0) {
+      const float scale =
+        std::ldexp(_qf.g_error / kBoundSigmas, -static_cast<int>(_lay.ex_bits));
+      for (size_t i = 0; i < n; ++i) {
+        const auto* fe =
+          reinterpret_cast<const faiss::rabitq_utils::SignBitFactorsWithError*>(
+            aux_of(i));
+        errors[i] = scale * fe->f_error;
+      }
+      return;
+    }
+    const float unit = kMetric * _qf.g_error /
+                       std::sqrt(std::max(1.f, static_cast<float>(_rd) - 1.f));
+    const float sign = unit * std::sqrt(1.f - kSignDot * kSignDot);
+    for (size_t i = 0; i < n; ++i) {
+      faiss::rabitq_utils::SignBitFactors fac;
+      std::memcpy(&fac, aux_of(i), sizeof(fac));
+      const float dp = fac.dp_multiplier;
+      const float spread = sign * std::abs(dp);
+      if constexpr (M == VectorMetric::L2Sqr) {
+        const float oc2 = fac.or_minus_c_l2sqr;
+        const float dev =
+          oc2 > 0.f ? unit * std::sqrt(std::max(0.f, dp * dp - oc2)) : 0.f;
+        errors[i] = dp > 0.f ? dev : spread;
+      } else {
+        errors[i] = spread;
+      }
+    }
+  }
+
   float MetricThreshold(score_t threshold) const noexcept {
     return M == VectorMetric::L2Sqr ? -threshold : threshold;
   }

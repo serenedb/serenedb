@@ -22,15 +22,13 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/directory_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/index/index_reader_options.hpp"
 #include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -45,8 +43,9 @@
 
 namespace irs {
 
-inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
-                            const Scorer& scorer, size_t k, bool score_prune,
+inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
+                            const Filter& filter, const Scorer& scorer,
+                            size_t k, bool score_prune,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
@@ -64,11 +63,10 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
   LoserScoreCollector collector{score_threshold, hits};
   ColumnArgsFetcher fetcher;
-  uint32_t seg_idx = 0;
-  for ([[maybe_unused]] auto& segment : reader) {
+  for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     auto& query = queries[seg_idx];
-    collector.SetSegment(seg_idx++);
+    collector.SetSegment(seg_idx);
     if (!query) {
       continue;
     }
@@ -76,6 +74,7 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
                                         .scorer = scorer,
                                         .fetcher = fetcher,
                                         .prune = score_prune,
+                                        .bounds = true,
                                         .k = static_cast<uint32_t>(k),
                                       });
     if (!plan) {
@@ -84,9 +83,7 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
     plan->Run(doc_limits::min(), doc_limits::eof(), collector);
   }
 
-  std::sort(
-    hits.data(), hits.data() + collector.AcceptedCount(),
-    [](const ScoreDoc& l, const ScoreDoc& r) { return l.score > r.score; });
+  collector.SortHits();
   return collector.TotalMatches();
 }
 

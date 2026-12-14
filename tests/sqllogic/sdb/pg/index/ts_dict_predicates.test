@@ -3,16 +3,12 @@ hash-threshold 100
 statement ok
 SET compaction_interval = 0
 
-statement ok
-SET refresh_interval = 0
-
 # Several term acceptors on the enumerated field compose: the most selective
 # claimable acceptor drives the enumeration (ByTerm > ByTerms > ByPrefix /
 # ByRange > automatons) and every other claimable acceptor becomes a term
 # predicate checked per emitted term inside the scan, so @@ ts_* matchers can
 # be combined. Scalar shapes keep post-filtering above the scan. The score
-# column reflects the DRIVING acceptor only. Background maintenance disabled;
-# visibility driven by VACUUM (REFRESH_TABLE).
+# column reflects the DRIVING acceptor only.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY tp_kw AS keyword() WITH (frequency)
@@ -23,11 +19,10 @@ CREATE TEXT SEARCH DICTIONARY tp_tx AS
     WITH (frequency, position)
 
 statement ok
-CREATE TABLE tp(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, body VARCHAR)
+CREATE TABLE tp(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, body VARCHAR) WITH (compaction_interval = 0)
 
 statement ok
 CREATE INDEX tp_idx ON tp USING inverted(cat tp_kw, body tp_tx)
-    WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 INSERT INTO tp VALUES
@@ -35,9 +30,6 @@ INSERT INTO tp VALUES
   (2, 'apricot', 'apex date'),
   (3, 'banana',  'banana'),
   (4, 'avocado', 'amaze arise')
-
-statement ok
-VACUUM (REFRESH_TABLE) tp;
 
 # Two @@ matchers: the prefix drives, the regexp filters terms in the scan.
 query T
@@ -53,29 +45,16 @@ arise
 axle
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term
 FROM tp_idx WHERE body @@ ts_starts_with('a') AND body @@ ts_regexp('a.*e')
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────────────╮
-│ Groups: #0                                       │
-│ ~4 rows                                          │
-╰─────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮
-│ Index: tp_idx                                    │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Starts With ───────╮  ╭─ Automaton ─────────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Prefix: a           │  │ Pattern: a.*e       │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ TsDict: body                                     │
-│ Projections:                                     │
-│ sdb_inverted_index_term$body                     │
-│ ~8 rows                                          │
-╰──────────────────────────────────────────────────╯
+HASH_GROUP_BY (est=4) Groups: #0
+  IRESEARCH_SCAN (est=8) Index: tp_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      And
+        Starts With {Field: body(string); Prefix: a}
+        Automaton {Field: body(string); Pattern: a.*e}
 
 query T
 SELECT unnest(ts_dict_agg(cat)) AS term
@@ -87,25 +66,14 @@ apricot
 avocado
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(cat)) AS term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM tp_idx WHERE cat LIKE 'a%' AND cat BETWEEN 'ap' AND 'az'
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────╮
-│ Groups: #0                               │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: tp_idx                            │
-│ Index Filter:                            │
-│ ╭─ Automaton ──────────╮                 │
-│ │ Field: cat(string)   │                 │
-│ │ Pattern: a%&[ap..az] │                 │
-│ ╰──────────────────────╯                 │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: tp_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    Index Filter:
+      Automaton {Field: cat(string); Pattern: a%&[ap..az]}
 
 query TI
 SELECT unnest(ts_dict_agg(cat)) AS term, unnest(ts_dict_count(cat)) AS docs
@@ -128,31 +96,16 @@ apricot
 avocado
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(cat)) AS term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term
 FROM tp_idx
 WHERE cat LIKE 'a%' AND cat BETWEEN 'ap' AND 'az' AND length(cat) = 7
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────╮
-│ Groups: #0                               │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression:                              │
-│ length(sdb_inverted_index_term$cat) = 7  │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: tp_idx                            │
-│ Index Filter:                            │
-│ ╭─ Automaton ──────────╮                 │
-│ │ Field: cat(string)   │                 │
-│ │ Pattern: a%&[ap..az] │                 │
-│ ╰──────────────────────╯                 │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  FILTER (est=1) Expression: (length(sdb_inverted_index_term$cat) = 7)
+    IRESEARCH_SCAN (est=1) Index: tp_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+      Index Filter:
+        Automaton {Field: cat(string); Pattern: a%&[ap..az]}
 
 # The prefix outranks the levenshtein matcher, so it drives and the score
 # column stays at the driver's constant 1 (not the fuzzy similarity).
@@ -228,27 +181,15 @@ axle
 banana
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term
 FROM tp_idx
 WHERE body @@ ts_starts_with('ax') OR body @@ ts_starts_with('ban')
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ────────────────╮
-│ Groups: #0                     │
-│ ~4 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: tp_idx                  │
-│ Index Filter:                  │
-│ ╭─ Automaton ─────────╮        │
-│ │ Field: body(string) │        │
-│ │ Pattern: ax%|ban%   │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~8 rows                        │
-╰────────────────────────────────╯
+HASH_GROUP_BY (est=4) Groups: #0
+  IRESEARCH_SCAN (est=8) Index: tp_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Automaton {Field: body(string); Pattern: ax%|ban%}
 
 # Negation claims into the tree: SQL NOT and the TSQUERY !! prefix both
 # lower to an exclusion checked per term.
@@ -278,32 +219,19 @@ term
 banana
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term
 FROM tp_idx
 WHERE body @@ ts_starts_with('a') AND NOT (body @@ ts_regexp('.*e'))
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────────────╮
-│ Groups: #0                                       │
-│ ~4 rows                                          │
-╰─────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮
-│ Index: tp_idx                                    │
-│ Index Filter:                                    │
-│ ╭─ Bool ──────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Must ───┴──────────╮  ╭─ Must Not ──────────╮ │
-│ ╰──────────┬──────────╯  ╰──────────┬──────────╯ │
-│ ╭─ Starts With ───────╮  ╭─ Automaton ─────────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Prefix: a           │  │ Pattern: .*e        │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ TsDict: body                                     │
-│ Projections:                                     │
-│ sdb_inverted_index_term$body                     │
-│ ~8 rows                                          │
-╰──────────────────────────────────────────────────╯
+HASH_GROUP_BY (est=4) Groups: #0
+  IRESEARCH_SCAN (est=8) Index: tp_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Bool
+        Must
+          Starts With {Field: body(string); Prefix: a}
+        Must Not
+          Automaton {Field: body(string); Pattern: .*e}
 
 
 query T
@@ -366,28 +294,16 @@ apple
 
 # The pushed term filter claims into the enumeration: the scan carries the
 # prefix acceptor, no FILTER node remains above.
-query T
-EXPLAIN SELECT t AS term
+query
+EXPLAIN (FORMAT compact) SELECT t AS term
 FROM (SELECT unnest(ts_dict_agg(body)) AS t FROM tp_idx) sub
 WHERE t LIKE 'ap%'
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ────────────────╮
-│ Groups: #0                     │
-│ ~0 rows                        │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: tp_idx                  │
-│ Index Filter:                  │
-│ ╭─ Starts With ───────╮        │
-│ │ Field: body(string) │        │
-│ │ Prefix: ap          │        │
-│ ╰─────────────────────╯        │
-│ TsDict: body                   │
-│ Projections:                   │
-│ sdb_inverted_index_term$body   │
-│ ~1 row                         │
-╰────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: tp_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+    Index Filter:
+      Starts With {Field: body(string); Prefix: ap}
 
 # Term condition + document WHERE: the term filter drives the enumeration,
 # counts come from the doc-restricted set (docs with a d-token).
@@ -414,25 +330,14 @@ avocado
 banana
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(cat)) AS term FROM tp_idx
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term FROM tp_idx
 WHERE cat LIKE 'ap%' OR cat = 'banana' OR cat LIKE '%cado'
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────╮
-│ Groups: #0                               │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: tp_idx                            │
-│ Index Filter:                            │
-│ ╭─ Automaton ───────────────╮            │
-│ │ Field: cat(string)        │            │
-│ │ Pattern: banana|ap%|%cado │            │
-│ ╰───────────────────────────╯            │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: tp_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    Index Filter:
+      Automaton {Field: cat(string); Pattern: banana|ap%|%cado}
 
 # Nested OR parenthesization converges to the same fused automaton.
 query T
@@ -459,25 +364,13 @@ apricot
 avocado
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(cat)) AS term FROM tp_idx
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term FROM tp_idx
 WHERE cat BETWEEN 'apple' AND 'az' OR cat = 'kiwi'
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────────────────────────────╮
-│ Groups: #0                                       │
-│ ~0 rows                                          │
-╰─────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ────────┴────────────────────────╮
-│ Index: tp_idx                                    │
-│ Index Filter:                                    │
-│ ╭─ Or ───────────────╮                           │
-│ ╰──────────┬─────────╯                           │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴─────────╮  ╭─ Range ───┴──────────╮ │
-│ │ Field: cat(string) │  │ Field: cat(string)   │ │
-│ │ Values: 'kiwi'     │  │ Range: >=apple, <=az │ │
-│ ╰────────────────────╯  ╰──────────────────────╯ │
-│ TsDict: cat                                      │
-│ Projections: sdb_inverted_index_term$cat         │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+HASH_GROUP_BY (est=0) Groups: #0
+  IRESEARCH_SCAN (est=1) Index: tp_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    Index Filter:
+      Or
+        Terms {Field: cat(string); Values: 'kiwi'}
+        Range {Field: cat(string); Range: >=apple, <=az}

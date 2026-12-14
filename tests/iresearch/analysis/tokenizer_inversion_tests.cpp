@@ -24,15 +24,16 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <map>
 #include <mutex>
@@ -41,6 +42,8 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/doc_generator.hpp"
+#include "index_dir.hpp"
 #include "postings_cursor.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_checks.hpp"
@@ -136,9 +139,9 @@ TermMap ExpectedPostings(std::span<const Result> rows, bool with_freq,
   return out;
 }
 
-void CollectKeys(const SubReader& segment, std::map<doc_id_t, size_t>& out) {
-  const auto* mask = segment.docs_mask();
-  const auto* reader = segment.field(kKey);
+void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
+  const auto* mask = segment.Deleted();
+  const auto* reader = segment.Field(kKey);
   ASSERT_NE(nullptr, reader) << "the row-key field must exist in every segment";
   auto terms = reader->iterator();
   ASSERT_TRUE(terms);
@@ -162,11 +165,11 @@ void CollectKeys(const SubReader& segment, std::map<doc_id_t, size_t>& out) {
   }
 }
 
-void CollectField(const SubReader& segment, const FieldPlan& field,
+void CollectField(const SegmentView& segment, const FieldPlan& field,
                   const std::map<doc_id_t, size_t>& rows,
                   PostingsDigest& digest, TermMap* exact) {
-  const auto* mask = segment.docs_mask();
-  const auto* reader = segment.field(field.id);
+  const auto* mask = segment.Deleted();
+  const auto* reader = segment.Field(field.id);
   if (reader == nullptr) {
     return;
   }
@@ -288,27 +291,26 @@ class StoreCollector final : public StoreSink {
 
 class IndexUnderTest {
  public:
-  MemoryDirectory& dir() noexcept { return _dir; }
+  ::tests::IndexDir& dir() noexcept { return _dir; }
 
-  std::shared_ptr<IndexWriter> Open() {
-    auto options = irs::tests::DefaultWriterOptions();
-    options.norm_column_id = [](field_id id) -> field_id {
-      return static_cast<field_id>(id + 1000);
-    };
-    return IndexWriter::Make(_dir, kOmCreate, std::move(options));
-  }
+  SegmentSession Open() { return _dir.Session(_options); }
+  void Commit(SegmentSession& session) { _dir.Commit(session); }
+  const ::tests::IndexOptions& Options() const noexcept { return _options; }
 
-  DirectoryReader Read() {
-    return DirectoryReader(_dir, irs::tests::DefaultReaderOptions());
-  }
+  ::tests::Reader Read() { return _dir.Read(); }
 
  private:
-  MemoryDirectory _dir;
+  ::tests::IndexDir _dir{DuckDBEngine::Instance().instance(),
+                         TestEnv::MemoryRoot()};
+  ::tests::IndexOptions _options{
+    .fields = ::tests::FieldOptions(
+      {}, DEFAULT_ROW_GROUP_SIZE, {},
+      [](field_id id) -> field_id { return static_cast<field_id>(id + 1000); }),
+  };
 };
 
-void WriteBlock(IndexWriter::Transaction& trx,
-                irs::analysis::Tokenizer& tokenizer, const TokenTraits& traits,
-                std::span<const FieldPlan> plan,
+void WriteBlock(::irs::SegmentSession& trx, irs::analysis::Tokenizer& tokenizer,
+                const TokenTraits& traits, std::span<const FieldPlan> plan,
                 std::span<const std::string> keys,
                 std::span<const std::string> values, std::string& error,
                 StoreCollector* store = nullptr) {
@@ -329,30 +331,31 @@ void WriteBlock(IndexWriter::Transaction& trx,
                            static_cast<uint32_t>(values[i].size())};
   }
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(n, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(n, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
-  auto doc = trx.Insert(false, n);
+  auto doc = trx.Insert(n);
   if (!doc) {
     error = "Insert refused a batch";
     return;
   }
   const auto first_doc = doc.DocId();
-  if (!doc.WithField(kKey, IndexFeatures::Freq, [&](FieldInverter& fld) {
-        return fld.InvertKeywordBlock(key_fmt, n, first_doc);
-      })) {
+  if (!doc.WithField(kKey, StringLayout::kStrings, IndexFeatures::Freq,
+                     [&](FieldInverter& fld) {
+                       return fld.InvertKeywordBlock(key_fmt, n, first_doc);
+                     })) {
     error = "the row-key field was rejected";
     return;
   }
   for (const auto& field : plan) {
     StoreSink* sink_for_field = (&field == plan.data()) ? store : nullptr;
-    const bool ok = doc.WithTokens(field.id, field.features, sink_for_field,
-                                   [&](FieldInverter& fld, TokenSink& sink) {
-                                     fld.Configure(traits);
-                                     tokenizer.Fill(text_fmt, n, first_doc,
-                                                    sink, {fld.Layout()});
-                                   });
+    const bool ok = doc.WithTokens(
+      field.id, StringLayout::kStrings, field.features, sink_for_field,
+      [&](FieldInverter& fld, TokenSink& sink) {
+        fld.Configure(traits);
+        tokenizer.Fill(text_fmt, n, first_doc, sink, {fld.Layout()});
+      });
     if (!ok) {
       error = std::string{"inversion rejected a block for field "} + field.name;
       return;
@@ -360,7 +363,7 @@ void WriteBlock(IndexWriter::Transaction& trx,
   }
 }
 
-void WriteMultiValueDocs(IndexWriter::Transaction& trx,
+void WriteMultiValueDocs(::irs::SegmentSession& trx,
                          irs::analysis::Tokenizer& tokenizer,
                          const TokenTraits& traits,
                          std::span<const FieldPlan> plan,
@@ -374,24 +377,25 @@ void WriteMultiValueDocs(IndexWriter::Transaction& trx,
     key_slots[0] =
       duckdb::string_t{keys[d].data(), static_cast<uint32_t>(keys[d].size())};
     duckdb::UnifiedVectorFormat key_fmt;
-    key_vec.ToUnifiedFormat(1, key_fmt);
+    key_vec.ToUnifiedFormat(key_fmt);
 
-    auto doc = trx.Insert(false, 1);
+    auto doc = trx.Insert(1);
     if (!doc) {
       error = "Insert refused a document";
       return;
     }
     const auto id = doc.DocId();
-    if (!doc.WithField(kKey, IndexFeatures::Freq, [&](FieldInverter& fld) {
-          return fld.InvertKeywordBlock(key_fmt, 1, id);
-        })) {
+    if (!doc.WithField(kKey, StringLayout::kStrings, IndexFeatures::Freq,
+                       [&](FieldInverter& fld) {
+                         return fld.InvertKeywordBlock(key_fmt, 1, id);
+                       })) {
       error = "the row-key field was rejected";
       return;
     }
     for (const auto& field : plan) {
       StoreSink* sink_for_field = (&field == plan.data()) ? store : nullptr;
       const bool ok = doc.WithTokens(
-        field.id, field.features, sink_for_field,
+        field.id, StringLayout::kStrings, field.features, sink_for_field,
         [&](FieldInverter& fld, TokenSink& sink) {
           fld.Configure(traits);
           for (const auto& value : docs[d]) {
@@ -422,9 +426,8 @@ void ReadIndex(IndexUnderTest& index, std::span<const FieldPlan> plan,
                Verification& out,
                std::map<std::string, TermMap>* exact = nullptr) {
   auto reader = index.Read();
-  ASSERT_TRUE(reader);
   out.segments = reader.size();
-  out.docs = reader.docs_count();
+  out.docs = reader.Docs();
   for (size_t s = 0; s < reader.size(); ++s) {
     const auto& segment = reader[s];
     std::map<doc_id_t, size_t> row_of;
@@ -522,31 +525,25 @@ void BuildIndex(const Spec& spec, std::span<const FieldPlan> plan,
                 std::span<const std::string> values, IndexUnderTest& index,
                 bool consolidate) {
   auto writer = index.Open();
-  ASSERT_NE(nullptr, writer);
   auto conn = Connect();
   auto tokenizer = Make(spec, *conn.context);
   ASSERT_NE(nullptr, tokenizer);
   const auto traits = tokenizer->Traits();
 
-  {
-    auto trx = writer->GetBatch();
-    for (size_t base = 0; base < values.size(); base += kInsertBlock) {
-      const auto n = std::min<size_t>(kInsertBlock, values.size() - base);
-      std::string error;
-      WriteBlock(trx, *tokenizer, traits, plan, keys.subspan(base, n),
-                 values.subspan(base, n), error);
-      ASSERT_TRUE(error.empty()) << spec.name << ": " << error;
-    }
-    ASSERT_TRUE(trx.Commit());
+  for (size_t base = 0; base < values.size(); base += kInsertBlock) {
+    const auto n = std::min<size_t>(kInsertBlock, values.size() - base);
+    std::string error;
+    WriteBlock(writer, *tokenizer, traits, plan, keys.subspan(base, n),
+               values.subspan(base, n), error);
+    ASSERT_TRUE(error.empty()) << spec.name << ": " << error;
   }
-  ASSERT_TRUE(writer->RefreshCommit());
+  index.Commit(writer);
 
   if (!consolidate) {
     return;
   }
   const irs::index_utils::CompactionCount compact_all;
-  ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-  writer->RefreshCommit();
+  index.dir().Merge(irs::index_utils::MakePolicy(compact_all), index.Options());
 }
 
 void CheckInversion(const Spec& spec, std::span<const std::string> values,
@@ -629,7 +626,7 @@ std::vector<std::vector<std::string>> GroupIntoDocs(
   return docs;
 }
 
-bool FillDocument(const IndexWriter::Document& doc,
+bool FillDocument(const SegmentWriter::Batch& doc,
                   irs::analysis::Tokenizer& tokenizer,
                   const TokenTraits& traits, std::span<const FieldPlan> plan,
                   const std::string& key, const std::string& value,
@@ -641,7 +638,7 @@ bool FillDocument(const IndexWriter::Document& doc,
   key_slots[0] =
     duckdb::string_t{key.data(), static_cast<uint32_t>(key.size())};
   duckdb::UnifiedVectorFormat key_fmt;
-  key_vec.ToUnifiedFormat(1, key_fmt);
+  key_vec.ToUnifiedFormat(key_fmt);
 
   duckdb::Vector text_vec{duckdb::LogicalType::VARCHAR};
   auto* text_slots =
@@ -651,17 +648,18 @@ bool FillDocument(const IndexWriter::Document& doc,
       ? duckdb::string_t{}
       : duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
   duckdb::UnifiedVectorFormat text_fmt;
-  text_vec.ToUnifiedFormat(1, text_fmt);
+  text_vec.ToUnifiedFormat(text_fmt);
 
-  if (!doc.WithField(kKey, IndexFeatures::Freq, [&](FieldInverter& fld) {
-        return fld.InvertKeywordBlock(key_fmt, 1, id);
-      })) {
+  if (!doc.WithField(kKey, StringLayout::kStrings, IndexFeatures::Freq,
+                     [&](FieldInverter& fld) {
+                       return fld.InvertKeywordBlock(key_fmt, 1, id);
+                     })) {
     error = "the row-key field was rejected";
     return false;
   }
   for (const auto& field : plan) {
     const bool ok =
-      doc.WithTokens(field.id, field.features, nullptr,
+      doc.WithTokens(field.id, StringLayout::kStrings, field.features, nullptr,
                      [&](FieldInverter& fld, TokenSink& sink) {
                        fld.Configure(traits);
                        tokenizer.Fill(text_fmt, 1, id, sink, {fld.Layout()});
@@ -674,11 +672,9 @@ bool FillDocument(const IndexWriter::Document& doc,
   return true;
 }
 
-Filter::ptr KeyFilter(std::string_view key) {
-  auto filter = std::make_unique<ByTerm>();
-  *filter->mutable_field_id() = kKey;
-  filter->mutable_options()->term = irs::ViewCast<byte_type>(key);
-  return filter;
+std::shared_ptr<const DocRemoval> ByKey(std::span<const SegmentView> snapshot,
+                                        std::string_view key) {
+  return ::tests::RemovalOf(snapshot, {kKey, {std::string{key}}});
 }
 
 double Seconds(Clock::time_point from) {
@@ -751,15 +747,13 @@ TEST(TokenizerInversion, MultiValueDocuments) {
       IndexUnderTest index;
       {
         auto writer = index.Open();
-        ASSERT_NE(nullptr, writer);
         auto tokenizer = Make(*spec, *conn.context);
         ASSERT_NE(nullptr, tokenizer);
-        auto trx = writer->GetBatch();
+        auto& trx = writer;
         std::string error;
         WriteMultiValueDocs(trx, *tokenizer, traits, plan, keys, docs, error);
         ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
-        ASSERT_TRUE(trx.Commit());
-        ASSERT_TRUE(writer->RefreshCommit());
+        index.dir().Commit(writer);
       }
 
       std::map<std::string, PostingsDigest> want;
@@ -815,17 +809,15 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
     doc_id_t first_doc = doc_limits::invalid();
     {
       auto writer = index.Open();
-      ASSERT_NE(nullptr, writer);
       auto tokenizer = Make(*spec, *conn.context);
       ASSERT_NE(nullptr, tokenizer);
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       std::string error;
       WriteBlock(trx, *tokenizer, reference->Traits(), plan, keys, values,
                  error, &store);
       ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
       first_doc = doc_limits::min();
-      ASSERT_TRUE(trx.Commit());
-      ASSERT_TRUE(writer->RefreshCommit());
+      index.dir().Commit(writer);
     }
 
     const auto layout = LayoutFromFeatures(plan.front().features);
@@ -884,12 +876,11 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
 
     IndexUnderTest index;
     auto writer = index.Open();
-    ASSERT_NE(nullptr, writer);
     auto tokenizer = Make(*spec, *conn.context);
     ASSERT_NE(nullptr, tokenizer);
 
     {
-      auto trx = writer->GetBatch();
+      auto& trx = writer;
       for (size_t base = 0; base < values.size(); base += kInsertBlock) {
         const auto n = std::min<size_t>(kInsertBlock, values.size() - base);
         std::string error;
@@ -898,21 +889,21 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
                    std::span{values}.subspan(base, n), error);
         ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
       }
-      ASSERT_TRUE(trx.Commit());
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    index.dir().Commit(writer);
 
     {
-      auto trx = writer->GetBatch();
+      const auto snapshot = index.Read();
+      auto& trx = writer;
       for (size_t i = 0; i < values.size(); ++i) {
         if (fate[i] == kRemoved) {
-          trx.Remove(KeyFilter(keys[i]));
+          index.dir().Remove(*ByKey(snapshot, keys[i]));
           continue;
         }
         if (fate[i] != kReplaced) {
           continue;
         }
-        trx.Remove(KeyFilter(keys[i]));
+        index.dir().Remove(*ByKey(snapshot, keys[i]));
         auto doc = trx.Insert();
         ASSERT_TRUE(doc);
         std::string error;
@@ -920,9 +911,8 @@ TEST(TokenizerInversion, SurvivesDeletesAndUpdates) {
           FillDocument(doc, *tokenizer, traits, plan, keys[i], live[i], error))
           << spec->name << ": " << error;
       }
-      ASSERT_TRUE(trx.Commit());
     }
-    ASSERT_TRUE(writer->RefreshCommit());
+    index.dir().Commit(writer);
 
     std::map<std::string, PostingsDigest> want;
     for (const auto& field : plan) {
@@ -1004,9 +994,6 @@ TEST_P(TokenizerInversionLoad, ConcurrentWriters) {
   const auto plan = PlanFor(reference->Traits());
 
   IndexUnderTest index;
-  auto writer = index.Open();
-  ASSERT_NE(nullptr, writer);
-
   std::atomic<size_t> failures{0};
   std::mutex report_mutex;
   std::string first_error;
@@ -1023,7 +1010,7 @@ TEST_P(TokenizerInversionLoad, ConcurrentWriters) {
       const auto traits = tokenizer->Traits();
       const auto begin = std::min(t * stride, trimmed.size());
       const auto end = std::min(begin + stride, trimmed.size());
-      auto trx = writer->GetBatch();
+      auto trx = index.Open();
       for (size_t base = begin; base < end; base += kInsertBlock) {
         const auto n = std::min<size_t>(kInsertBlock, end - base);
         std::string error;
@@ -1039,20 +1026,13 @@ TEST_P(TokenizerInversionLoad, ConcurrentWriters) {
           return;
         }
       }
-      if (!trx.Commit()) {
-        std::lock_guard lock{report_mutex};
-        if (first_error.empty()) {
-          first_error = "concurrent commit failed";
-        }
-        ++failures;
-      }
+      index.Commit(trx);
     });
   }
   for (auto& thread : pool) {
     thread.join();
   }
   ASSERT_EQ(0u, failures.load()) << spec->name << ": " << first_error;
-  ASSERT_TRUE(writer->RefreshCommit());
 
   const auto analysed = AnalyseForPlan(*spec, plan, trimmed);
   std::map<std::string, PostingsDigest> want;

@@ -1,8 +1,8 @@
 control substitution on
 
 # DROP VIEW cascades to its view-backed inverted indexes (AutoDrop, like a
-# table's indexes on DROP TABLE): the index definition and its iresearch
-# directory are reclaimed, and a restart must neither resurrect the index
+# table's indexes on DROP TABLE): the index definition and its index files
+# are reclaimed, and a restart must neither resurrect the index
 # nor collide when the same names are recreated.
 
 statement count 4
@@ -45,6 +45,18 @@ SELECT count(*) FROM pg_class WHERE relname = 'drop_view_idx';
 count
 0
 
+skipif pg-wire-extended
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+skipif pg-wire-extended
+statement error connection closed
+SELECT 1;
+
+onlyif pg-wire-extended
+statement error connection closed
+SET sdb_faults = 'crash_on_packet';
+
 # Across a restart the index must stay gone (no orphaned definition row gets
 # resurrected), and recreating the same names must work cleanly.
 connection after_drop
@@ -52,6 +64,14 @@ query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT count(*) FROM pg_class WHERE relname = 'drop_view_idx';
 ----
 count
+0
+
+connection after_drop
+query
+SELECT (SELECT count(*) FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*'))
+       - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files') AS leftover;
+----
+leftover
 0
 
 connection after_drop

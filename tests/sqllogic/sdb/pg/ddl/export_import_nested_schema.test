@@ -70,7 +70,7 @@ line
 ALTER SEQUENCE eins_inner.top_owned OWNED BY t.id;
 ALTER SEQUENCE eins_outer.eins_inner.nested_owned OWNED BY t.n;
 CREATE JOB eins_outer.eins_inner.j AFTER INTERVAL '01:00:00' AS SELECT 1;
-CREATE TEXT SEARCH DICTIONARY eins_outer.eins_inner.d AS split_text();
+CREATE TEXT SEARCH DICTIONARY eins_outer.eins_inner.d AS split_text(case := 'none', break := 'alpha');
 
 
 statement ok
@@ -105,7 +105,7 @@ DROP TABLE eins_inner.t;
 
 
 query
-SELECT sequence_name FROM duckdb_sequences() WHERE database_name = current_database() ORDER BY 1;
+SELECT sequence_name FROM sdb_sequences() WHERE database_name = current_database() ORDER BY 1;
 ----
 sequence_name
 nested_owned
@@ -116,7 +116,7 @@ DROP TABLE eins_outer.eins_inner.t;
 
 
 query
-SELECT count(*) AS sequences FROM duckdb_sequences() WHERE database_name = current_database();
+SELECT count(*) AS sequences FROM sdb_sequences() WHERE database_name = current_database();
 ----
 sequences
 0

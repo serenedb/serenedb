@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test show with a quote in an identifier
+
+statement ok
+CREATE TABLE "s1"".tbl"(i INT);
+
+query
+SELECT column_name, column_type FROM (DESCRIBE "s1"".tbl")
+----
+i	INTEGER

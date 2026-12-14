@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -28,9 +28,17 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
+#include "string.h"
 #include "ts_common.hpp"
 
 namespace sdb::connector {
+
+void CheckLikePattern(std::string_view pattern) {
+  if (LikePatternEndsWithEscape(pattern)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+                    ERR_MSG("LIKE pattern must not end with escape character"));
+  }
+}
 
 void FromLike(BoolTarget parent, const FilterContext& ctx,
               const SearchColumnInfo& column_info,
@@ -48,14 +56,15 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
       ERR_HINT("ts_like requires a VARCHAR column with identity or wildcard "
                "analyzer."));
   }
+  CheckLikePattern(pattern);
+  const bool bytes = ComparesBytes(column_info, func);
 
   if (column_info.tokenizer.analyzer->type() ==
       irs::Type<irs::analysis::WildcardTokenizer>::id()) {
     auto& wf = AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);
     wf.SetBoost(ctx.boost);
     wf.SetScorer(&irs::ForceConstScore());
-    *wf.mutable_field_id() =
-      PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR);
+    SetField(wf, column_info);
     auto* opts = wf.mutable_options();
     *opts = {
       pattern,
@@ -63,6 +72,7 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
         *column_info.tokenizer.analyzer.get()),
       (column_info.tokenizer.features & irs::IndexFeatures::Pos) ==
         irs::IndexFeatures::Pos,
+      bytes,
     };
     SDB_ASSERT(
       irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
@@ -70,8 +80,8 @@ void FromLike(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   auto wildcard = irs::CreateByWildcard(
-    PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR),
-    irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost);
+    column_info.field_id, TextOf(column_info),
+    irs::ViewCast<irs::byte_type>(std::string_view{pattern}), ctx.boost, bytes);
   if (!ctx.negated) {
     parent.Add(std::move(wildcard));
     return;

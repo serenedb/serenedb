@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::count {
@@ -37,10 +38,10 @@ namespace irs::count {
 template<typename Table>
 class BooleanBitset : public Root {
  public:
-  BooleanBitset(detail::BitsetBuckets&& buckets, const IndexInput& doc,
+  BooleanBitset(detail::BitsetBuckets&& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, Table table) noexcept
     : _buckets{std::move(buckets)},
-      _doc{&doc},
+      _doc{doc},
       _docs_count{docs_count},
       _table{table} {}
 
@@ -48,7 +49,7 @@ class BooleanBitset : public Root {
     constexpr auto kMin = detail::BitsetStorage::kMin;
     constexpr auto kBits = detail::BitsetStorage::kBits;
     if (!_built) {
-      _set = detail::BuildBitset(_buckets, *_doc, _docs_count);
+      _set = detail::BuildBitset(_buckets, _doc, _docs_count);
       _built = true;
     }
     const auto bits = uint64_t{_set.WordCount()} * kBits;
@@ -62,9 +63,8 @@ class BooleanBitset : public Root {
       auto* const words = _set.Words();
       const auto first = static_cast<uint32_t>(lo / kBits);
       const auto last = static_cast<uint32_t>((hi - 1) / kBits);
-      const auto head = ~uint64_t{0} << (lo % kBits);
-      const auto tail =
-        hi % kBits != 0 ? (uint64_t{1} << (hi % kBits)) - 1 : ~uint64_t{0};
+      const auto head = HeadMask(lo);
+      const auto tail = TailMask(hi);
       if (first == last) {
         uint64_t edge = words[first] & head & tail;
         return _table.Count(kMin + first * kBits, &edge, 1);
@@ -78,7 +78,7 @@ class BooleanBitset : public Root {
       edge = words[last] & tail;
       return total + _table.Count(kMin + last * kBits, &edge, 1);
     } else {
-      return detail::CountBitRange(_set.Words(), lo, hi);
+      return CountBitRange(_set.Words(), lo, hi);
     }
   }
 
@@ -88,7 +88,7 @@ class BooleanBitset : public Root {
   detail::BitsetBuckets _buckets;
   detail::BitsetStorage _set;
   bool _built = false;
-  const IndexInput* _doc;
+  const duckdb::InputFile* _doc;
   doc_id_t _docs_count;
   [[no_unique_address]] detail::Narrowing<Table> _table;
 };
@@ -102,15 +102,18 @@ template<>
 inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
-inline count::Root::ptr MakeBitsetNode<count::Root::ptr>(
-  BitsetBuckets&& buckets, const IndexInput& doc, doc_id_t docs_count,
-  TableFilter* table) {
-  if (table != nullptr) {
-    return memory::make_managed<count::BooleanBitset<TableFilter*>>(
-      std::move(buckets), doc, docs_count, table);
+struct BitsetNode<count::Root::ptr> {
+  template<typename P>
+  static count::Root::ptr Make(BitsetBuckets&& buckets,
+                               const duckdb::InputFile* doc,
+                               doc_id_t docs_count, TableFilter* table) {
+    if (table != nullptr) {
+      return memory::make_managed<count::BooleanBitset<TableFilter*>>(
+        std::move(buckets), doc, docs_count, table);
+    }
+    return memory::make_managed<count::BooleanBitset<utils::Empty>>(
+      std::move(buckets), doc, docs_count, utils::Empty{});
   }
-  return memory::make_managed<count::BooleanBitset<utils::Empty>>(
-    std::move(buckets), doc, docs_count, utils::Empty{});
-}
+};
 
 }  // namespace irs::detail

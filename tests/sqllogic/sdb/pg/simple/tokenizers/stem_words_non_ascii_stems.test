@@ -1,0 +1,60 @@
+query
+SELECT ts_lexize(split_text() | stem_words(locale := 'sr_RS.UTF-8') | normalize_tokens(case := 'upper'), 'djak') AS sr,
+       ts_lexize(split_text() | stem_words(locale := 'tr_TR.UTF-8') | normalize_tokens(case := 'upper'), 'ilac') AS tr,
+       ts_lexize(split_text() | stem_words(locale := 'eo.UTF-8') | normalize_tokens(case := 'upper'), 'cxambro') AS eo,
+       ts_lexize(split_text() | stem_words(locale := 'fr_FR.UTF-8') | normalize_tokens(case := 'upper'), 'Hiver') AS fr,
+       ts_lexize(keyword() | stem_words(locale := 'pt_BR.UTF-8') | normalize_tokens(case := 'upper'), 'sa~o') AS pt,
+       ts_lexize(split_text() | stem_words(locale := 'en_US.UTF-8') | normalize_tokens(case := 'upper'), 'running') AS en;
+----
+sr	tr	eo	fr	pt	en
+{ĐAK}	{ILAÇ}	{ĈAMBR}	{ÏV}	{SÃ}	{RUN}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY swnas_sr_up AS split_text() | stem_words('sr_RS.UTF-8') | normalize_tokens(case := 'upper');
+
+
+query
+SELECT ts_lexize('swnas_sr_up', 'djak') AS t;
+----
+t
+{ĐAK}
+
+
+statement ok
+CREATE TABLE swnas_t (id INT PRIMARY KEY, w VARCHAR);
+
+
+statement ok
+CREATE INDEX swnas_idx ON swnas_t USING inverted (id, w swnas_sr_up);
+
+
+statement ok
+INSERT INTO swnas_t VALUES (1, 'djak'), (2, 'djak skola');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) swnas_t;
+
+
+query
+SELECT list_sort(ts_dict_agg(w)) AS terms FROM swnas_idx;
+----
+terms
+{SKOL,ĐAK}
+
+
+query
+SELECT id FROM swnas_idx WHERE w @@ 'djak' ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+DROP TABLE swnas_t CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY swnas_sr_up;

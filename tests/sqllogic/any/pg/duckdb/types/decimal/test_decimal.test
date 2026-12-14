@@ -1,0 +1,200 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Test basic decimals
+
+# test basic string conversions
+query
+SELECT '0.1'::DECIMAL::VARCHAR, '922337203685478.758'::DECIMAL::VARCHAR;
+----
+varchar	varchar
+0.1	922337203685478.758
+
+# negative values
+query
+SELECT '-0.1'::DECIMAL::VARCHAR, '-922337203685478.758'::DECIMAL::VARCHAR;
+----
+varchar	varchar
+-0.1	-922337203685478.758
+
+# some more difficult string conversions
+query
+SELECT '   7   '::DECIMAL::VARCHAR, '9.'::DECIMAL::VARCHAR, '.1'::DECIMAL::VARCHAR;
+----
+varchar	varchar	varchar
+7	9	0.1
+
+# trailing decimals get truncated
+query
+SELECT '0.123456789'::DECIMAL::VARCHAR, '-0.123456789'::DECIMAL::VARCHAR;
+----
+varchar	varchar
+0.123456789	-0.123456789
+
+# trailing decimals with scale=0
+query
+SELECT '0.1'::DECIMAL(3, 0)::VARCHAR;
+----
+varchar
+0
+
+# default scale is 0
+query
+SELECT '123.4'::DECIMAL(9)::VARCHAR;
+----
+varchar
+123
+
+# scale = width also works
+query
+SELECT '0.1'::DECIMAL(3, 3)::VARCHAR, '-0.1'::DECIMAL(3, 3)::VARCHAR;
+----
+varchar	varchar
+0.100	-0.100
+
+# any value >= 1 becomes out of range, though
+statement error
+SELECT '1'::DECIMAL(3, 3)::VARCHAR;
+----
+db error: ERROR: numeric field overflow
+DETAIL: A field with precision 3, scale 3 must round to an absolute value less than 1.
+
+
+statement error
+SELECT '-1'::DECIMAL(3, 3)::VARCHAR;
+----
+db error: ERROR: numeric field overflow
+DETAIL: A field with precision 3, scale 3 must round to an absolute value less than 1.
+
+
+# repeat the same cast many times
+query
+select '0.1'::decimal::decimal::decimal;
+----
+numeric
+0.1
+
+# string casts of various decimal sizes
+query
+select '123.4'::DECIMAL(4,1)::VARCHAR
+----
+varchar
+123.4
+
+query
+select '2.001'::DECIMAL(4,3)::VARCHAR
+----
+varchar
+2.001
+
+query
+select '123456.789'::DECIMAL(9,3)::VARCHAR
+----
+varchar
+123456.789
+
+query
+select '123456789'::DECIMAL(9,0)::VARCHAR
+----
+varchar
+123456789
+
+query
+select '123456789'::DECIMAL(18,3)::VARCHAR
+----
+varchar
+123456789.000
+
+query
+select '1701411834604692317316873037.1588410572'::DECIMAL(38,10)::VARCHAR
+----
+varchar
+1701411834604692317316873037.1588410572
+
+query
+select '0'::DECIMAL(38,10)::VARCHAR
+----
+varchar
+0.0000000000
+
+query
+select '0.00003'::DECIMAL(38,10)::VARCHAR
+----
+varchar
+0.0000300000
+
+# Downcasting should round
+query
+select CAST(33.846 AS DECIMAL(5,0)) d0;
+----
+d0
+34
+
+query
+select CAST(-33.846 AS DECIMAL(5,0)) d0;
+----
+d0
+-34
+
+query
+SELECT CAST(1234567890.1235 AS DECIMAL (13, 3));
+----
+numeric
+1234567890.124
+
+# various error conditions
+# scale must be bigger than or equal to width
+statement error
+SELECT '0.1'::DECIMAL(3, 4);
+----
+db error: ERROR: numeric field overflow
+DETAIL: A field with precision 3, scale 4 must round to an absolute value less than 10^-1.
+
+
+# cannot have string variable as scale
+statement error
+SELECT '0.1'::DECIMAL('hello');
+----
+db error: ERROR: invalid input syntax for type integer: "hello"
+
+
+# ...or negative numbers - these do not fit the UTINYINT width parameter, so no definition matches
+statement error
+SELECT '0.1'::DECIMAL((-17));
+----
+db error: ERROR: NUMERIC precision -17 must be between 1 and 1000
+
+
+# non-integral type parameters
+statement error
+SELECT 1::DECIMAL(3.2);
+----
+db error: ERROR: invalid input syntax for type integer: "3.2"
+
+
+statement error
+SELECT 1::DECIMAL(3.0);
+----
+db error: ERROR: invalid input syntax for type integer: "3.0"
+
+
+query
+SELECT 1::DECIMAL('32');
+----
+numeric
+1
+
+statement error
+SELECT 1::DECIMAL(18, 2.5);
+----
+db error: ERROR: invalid input syntax for type integer: "2.5"
+
+
+query
+SELECT 1::DECIMAL(18, '2');
+----
+numeric
+1.00
+
+statement error
+SELECT 1::DECIMAL(TRUE);
+----
+db error: ERROR: type modifiers must be simple constants or identifiers

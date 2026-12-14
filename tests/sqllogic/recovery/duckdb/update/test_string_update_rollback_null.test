@@ -1,0 +1,109 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test rollback of string update with NULL
+
+statement ok
+SET default_null_order='nulls_first';
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+connection con1
+statement ok
+INSERT INTO test VALUES ('test'), ('world')
+
+# test rollback of value -> NULL update
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE test SET a=NULL WHERE a='world';
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+test
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+test
+world
+
+connection con1
+statement ok
+ROLLBACK;
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+test
+world
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+test
+world
+
+# test rollback of NULL -> value update
+connection con1
+statement ok
+UPDATE test SET a=NULL WHERE a='world';
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+test
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE test SET a='world' WHERE a IS NULL;
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+test
+world
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+test
+
+connection con1
+statement ok
+ROLLBACK;
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+test
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+test

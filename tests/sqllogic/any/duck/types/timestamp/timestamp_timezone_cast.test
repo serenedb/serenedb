@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test timestamp with timezones cast
+
+# we can cast timestamps with UTC in them
+query
+SELECT TIMESTAMP '2021-05-25 04:55:03.382494 UTC';
+----
+2021-05-25 04:55:03.382494
+
+query
+SELECT TIMESTAMP '2021-05-25 04:55:03.382494 utc';
+----
+2021-05-25 04:55:03.382494
+
+query
+SELECT TIMESTAMP '2021-05-25 04:55:03.382494 uTc';
+----
+2021-05-25 04:55:03.382494
+
+query
+SELECT TIMESTAMP '2021-05-25 04:55:03.382494 EST';
+----
+2021-05-25 04:55:03.382494
+
+query
+SELECT TIMESTAMP '2021-05-25 04:55:03.382494 EST';
+----
+2021-05-25 04:55:03.382494
+
+statement ok
+set Calendar='gregorian';
+
+statement ok
+SET TimeZone='UTC'
+
+query
+SELECT TIMESTAMPTZ '2021-05-25 04:55:03.382494 EST';
+----
+2021-05-25 09:55:03.382494+00
+
+statement ok
+set TimeZone='America/Phoenix';
+
+query
+SELECT
+  DATE_DIFF(
+  	'HOUR',  
+  	TIMESTAMP '2010-07-07 10:20:00' AT TIME ZONE 'Asia/Bangkok', 
+  	TIMESTAMP '2010-07-07 10:20:00+00') AS hours;
+----
+14

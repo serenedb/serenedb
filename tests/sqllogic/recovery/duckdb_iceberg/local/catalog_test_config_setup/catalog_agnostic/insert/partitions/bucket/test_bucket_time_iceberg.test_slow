@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a bucket-partitioned TIME table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_time;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_time (id int, val time)
+PARTITIONED BY (bucket(4, val));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_time
+select range, make_time(range, 0, 0) from range(20);
+
+statement ok
+create table local_bucket_time as
+select range as id, make_time(range, 0, 0) as val from range(20);
+
+query nosort expected_result
+select * from local_bucket_time order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_bucket_time order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_time;
+----
+20

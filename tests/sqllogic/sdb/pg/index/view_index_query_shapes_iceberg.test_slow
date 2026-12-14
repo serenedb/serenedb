@@ -130,7 +130,7 @@ statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vqs_t WHERE id = 2;
 
 query
-SELECT action, files_added, files_changed FROM serenedb_reindex('vqs_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex('vqs_idx');
 ----
 action	files_added	files_changed
 delta	1	1
@@ -175,6 +175,32 @@ SELECT count(*) FROM (
 ----
 count
 0
+
+query
+EXPLAIN (FORMAT compact) SELECT category, body FROM vqs_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC LIMIT 2;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=1) Key: file_index, file_row_number
+  TOP_N (est=1) Top: 2; Order By: #0 DESC
+    IRESEARCH_SCAN (est=1) Index: vqs_idx; Lookup: iceberg; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, pk
+      Index Filter:
+        Term {Field: body(string); Value: pudge}
+  INDEX_SOURCE (est=1) Lookup: iceberg; Projections: body, category
+
+query
+SELECT id, category, body FROM vqs_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC LIMIT 2;
+----
+id	category	body
+7	hero	pudge dismembers
+6	item	aghanim scepter for pudge
+
+query
+SELECT count(*) FROM (SELECT id, category, body FROM vqs_idx LIMIT 4 OFFSET 1) l
+JOIN srv_${__DATABASE__}.${__DATABASE__}.vqs_t s USING (id)
+WHERE l.category = s.category AND l.body = s.body;
+----
+count
+4
 
 statement ok
 DROP INDEX vqs_idx;

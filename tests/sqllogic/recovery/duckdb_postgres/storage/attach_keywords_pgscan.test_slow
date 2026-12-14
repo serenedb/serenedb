@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test quoting in ATTACH with keyword identifiers
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s."TaBlE"("TABLE" INTEGER);
+
+statement ok
+INSERT INTO s."TaBlE" VALUES (42);
+
+query
+SELECT "TABLE" FROM s."TaBlE"
+----
+42
+
+query
+SELECT "table" FROM s."TaBlE"
+----
+42
+
+statement ok
+CREATE OR REPLACE TABLE s."this 'name' contains ""escaped quotes"""("this 'name' contains ""escaped quotes""" INTEGER);
+
+statement ok
+INSERT INTO s."this 'name' contains ""escaped quotes""" VALUES (84);
+
+query
+SELECT "this 'name' contains ""escaped quotes""" FROM s."this 'name' contains ""escaped quotes"""
+----
+84
+
+# FIXME: ALTER TABLE
+mode skip
+statement ok
+ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN IF EXISTS "hello""world"
+
+statement error no other columns exist
+ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN "this 'name' contains ""escaped quotes"""

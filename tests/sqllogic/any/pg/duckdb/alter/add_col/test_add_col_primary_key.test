@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+# description: ADD COLUMN preserves and enforces PRIMARY KEY constraints
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+ALTER TABLE t ADD COLUMN b INTEGER PRIMARY KEY;
+
+statement ok
+INSERT INTO t VALUES (1, 42);
+
+statement error
+INSERT INTO t VALUES (2, 42);
+----
+db error: ERROR: duplicate key value violates unique constraint "t_pkey"
+DETAIL: Key (b)=(42) already exists.
+
+
+statement error
+INSERT INTO t VALUES (3, NULL);
+----
+db error: ERROR: null value in column "b" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (3, null).

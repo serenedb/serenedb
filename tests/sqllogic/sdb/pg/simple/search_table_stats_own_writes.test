@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE stow (id INT PRIMARY KEY, payload TEXT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO stow SELECT i, 'orig' || i::TEXT FROM range(0, 100) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stow
+
+statement ok
+BEGIN
+
+statement ok
+UPDATE stow SET payload = 'zzz' || id::TEXT WHERE id = 7
+
+query II
+SELECT (stats(payload)).min AS lo, (stats(payload)).max AS hi FROM stow LIMIT 1
+----
+lo	hi
+"orig0"	"zzz7"
+
+query II
+SELECT id, payload FROM stow WHERE id IN (6, 7) ORDER BY id
+----
+id	payload
+6	orig6
+7	zzz7
+
+query II
+SELECT id, payload FROM stow WHERE payload > 'orig99' ORDER BY id
+----
+id	payload
+7	zzz7
+
+statement ok
+COMMIT
+
+query II
+SELECT (stats(payload)).min AS lo, (stats(payload)).max AS hi FROM stow LIMIT 1
+----
+lo	hi
+"orig0"	"zzz7"

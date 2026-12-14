@@ -76,7 +76,7 @@
 // iresearch. Adopting boost::unordered in dict/ would need a CMake change.
 //
 // Pin to one core on a quiet box:
-//   taskset -c N ./build_perf/bin/serenedb-bench-micro word_bloom \
+//   taskset -c N ./build_perf/bin/serenedb bench-micro word_bloom \
 //     --benchmark_min_time=0.3s --benchmark_repetitions=9 \
 //     --benchmark_report_aggregates_only=true
 //
@@ -113,7 +113,7 @@
 //    29-36% for WordTable and Swiss alike. Do not decide anything on it.
 // 4. boost::unordered_flat_set is the best table at every size and by far the
 //    steadiest (CV 0-4%, against absl's 16-36% at small n). It is not linked
-//    into iresearch-static today, so adopting it needs a CMake change; absl is
+//    into iresearch today, so adopting it needs a CMake change; absl is
 //    already there and is enormously better than the radix everywhere it
 //    counts.
 // 5. REFUTED: "the hash was the whole cost". The cheap folded-multiply arms are
@@ -178,9 +178,9 @@
 #include <boost/unordered/unordered_flat_set.hpp>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/text/dict/string_table.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <random>

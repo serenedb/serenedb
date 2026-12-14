@@ -21,10 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/function/table_function.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <span>
 #include <string>
 #include <vector>
@@ -73,8 +72,8 @@ class ExternalLookupIndexSource final : public ViewIndexSourceBase {
   Dialect _dialect = Dialect::Postgres;
 
   duckdb::BoundTableFunction _lookup_func;
-  duckdb::unique_ptr<duckdb::FunctionData> _bind_data;
-  duckdb::unique_ptr<duckdb::GlobalTableFunctionState> _gstate;
+  std::unique_ptr<duckdb::FunctionData> _bind_data;
+  std::unique_ptr<duckdb::GlobalTableFunctionState> _gstate;
   //! Key columns referencing the current batch's pk; refilled per batch.
   duckdb::DataChunk _key_chunk;
 };

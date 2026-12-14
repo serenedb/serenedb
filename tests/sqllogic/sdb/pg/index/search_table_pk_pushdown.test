@@ -2,26 +2,22 @@
 # term-indexed in the table's own iresearch store, so PK predicates (=, IN,
 # range, composite, partial-PK) push down as iresearch term filters rather than
 # a full columnstore scan. Covers BIGINT / VARCHAR / composite PKs across two
-# segments, non-PK fallback, and delete-then-reinsert. Search tables are
-# commit-time-only, so results are observed after VACUUM (REFRESH_TABLE). The
+# segments, non-PK fallback, and delete-then-reinsert. The
 # EXPLAIN blocks at the end pin the plan shape (PK -> no Column Filter; non-PK ->
 # a columnstore Column Filter).
 
 statement ok
 CREATE TABLE tb (pk BIGINT PRIMARY KEY, x BIGINT, s TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 INSERT INTO tb SELECT i, i * 10, 'r' || i FROM generate_series(1, 2000) g(i);
 
 statement ok
-VACUUM (REFRESH_TABLE) tb;
+VACUUM (FLUSH_TABLE) tb;
 
 statement ok
 INSERT INTO tb SELECT i, i * 10, 'r' || i FROM generate_series(2001, 4000) g(i);
-
-statement ok
-VACUUM (REFRESH_TABLE) tb;
 
 query
 SELECT pk, x, s FROM tb WHERE pk = 3333;
@@ -60,19 +56,16 @@ c
 # VARCHAR PK.
 statement ok
 CREATE TABLE tv (pk VARCHAR PRIMARY KEY, n BIGINT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 INSERT INTO tv SELECT 'k' || i, i FROM generate_series(1, 1500) g(i);
 
 statement ok
-VACUUM (REFRESH_TABLE) tv;
+VACUUM (FLUSH_TABLE) tv;
 
 statement ok
 INSERT INTO tv SELECT 'k' || i, i FROM generate_series(1501, 3000) g(i);
-
-statement ok
-VACUUM (REFRESH_TABLE) tv;
 
 query
 SELECT pk, n FROM tv WHERE pk = 'k2500';
@@ -89,13 +82,10 @@ c
 # Composite PK (a, b): a = i % 10, b = i (so (a, b) is unique).
 statement ok
 CREATE TABLE tc (a BIGINT, b BIGINT, s TEXT, PRIMARY KEY (a, b))
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 INSERT INTO tc SELECT i % 10, i, 's' || i FROM generate_series(1, 2000) g(i);
-
-statement ok
-VACUUM (REFRESH_TABLE) tc;
 
 query
 SELECT a, b, s FROM tc WHERE a = 3 AND b = 123;
@@ -114,9 +104,6 @@ c
 statement ok
 DELETE FROM tb WHERE pk = 3333;
 
-statement ok
-VACUUM (REFRESH_TABLE) tb;
-
 query
 SELECT count(*) AS c FROM tb WHERE pk = 3333;
 ----
@@ -125,9 +112,6 @@ c
 
 statement ok
 INSERT INTO tb VALUES (3333, 999, 'new');
-
-statement ok
-VACUUM (REFRESH_TABLE) tb;
 
 query
 SELECT pk, x, s FROM tb WHERE pk = 3333;
@@ -140,45 +124,24 @@ pk	x	s
 # to a columnstore Column Filter.
 statement ok
 CREATE TABLE te (pk BIGINT PRIMARY KEY, x BIGINT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 INSERT INTO te SELECT i, i * 10 FROM generate_series(1, 10) g(i);
 
-statement ok
-VACUUM (REFRESH_TABLE) te;
-
 query
-EXPLAIN SELECT pk, x FROM te WHERE pk = 5;
+EXPLAIN (FORMAT compact) SELECT pk, x FROM te WHERE pk = 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: te              │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Term ─────────────╮ │
-│ │ Field: pk(numeric) │ │
-│ │ Value: 5           │ │
-│ ╰────────────────────╯ │
-│ Projections: pk, x     │
-│ ~2 rows                │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: te; Projections: pk, x
+  Index Filter:
+    Term {Field: pk(numeric); Value: 5}
 
 query
-EXPLAIN SELECT pk, x FROM te WHERE x = 50;
+EXPLAIN (FORMAT compact) SELECT pk, x FROM te WHERE x = 50;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────╮
-│ Projections: pk, x    │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: te             │
-│ Lookup: search        │
-│ Projections: x, pk    │
-│ Column Filter: x = 50 │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Table: te; Projections: pk, x; Column Filter: (x = 50)
 
 # Composite PK (a, b) with a non-PK column s. Both key columns of a full PK
 # predicate are claimed as term filters (no Column Filter); a partial predicate
@@ -187,69 +150,40 @@ QUERY PLAN
 # Column Filter.
 statement ok
 CREATE TABLE tec (a BIGINT, b BIGINT, s TEXT, PRIMARY KEY (a, b))
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 INSERT INTO tec SELECT i, i * 100, 't' || i FROM generate_series(1, 10) g(i);
 
-statement ok
-VACUUM (REFRESH_TABLE) tec;
-
 # Full composite PK: both a and b claimed -> no Column Filter.
 query
-EXPLAIN SELECT a, b, s FROM tec WHERE a = 3 AND b = 300;
+EXPLAIN (FORMAT compact) SELECT a, b, s FROM tec WHERE a = 3 AND b = 300;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: tec                                   │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ And ─────────────╮                        │
-│ ╰─────────┬─────────╯                        │
-│           ├──────────────────────╮           │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: a(numeric) │  │ Field: b(numeric) │ │
-│ │ Values: 3         │  │ Values: 300       │ │
-│ ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: a, b, s                         │
-│ ~2 rows                                      │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: tec; Projections: a, b, s
+  Index Filter:
+    And
+      Terms {Field: a(numeric); Values: 3}
+      Terms {Field: b(numeric); Values: 300}
 
 # Partial composite PK (leading column only): claimed -> no Column Filter.
 query
-EXPLAIN SELECT a, b, s FROM tec WHERE a = 3;
+EXPLAIN (FORMAT compact) SELECT a, b, s FROM tec WHERE a = 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: tec            │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Term ────────────╮ │
-│ │ Field: a(numeric) │ │
-│ │ Value: 3          │ │
-│ ╰───────────────────╯ │
-│ Projections: a, b, s  │
-│ ~2 rows               │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=2) Table: tec; Projections: a, b, s
+  Index Filter:
+    Term {Field: a(numeric); Value: 3}
 
 # Mixed: key column a claimed as a term filter; non-key column s stays a
 # columnstore Column Filter (only s appears).
 query
-EXPLAIN SELECT a, b FROM tec WHERE a = 3 AND s = 't3';
+EXPLAIN (FORMAT compact) SELECT a, b FROM tec WHERE a = 3 AND s = 't3';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: tec              │
-│ Lookup: search          │
-│ Index Filter:           │
-│ ╭─ Term ────────────╮   │
-│ │ Field: a(numeric) │   │
-│ │ Value: 3          │   │
-│ ╰───────────────────╯   │
-│ Column Filter: s = 't3' │
-│ Projections: a, b       │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: tec; Column Filter: (s = 't3'); Projections: a, b
+  Index Filter:
+    Term {Field: a(numeric); Value: 3}
 
 # Disjunction over PK columns returns the union of matching rows.
 query
@@ -262,41 +196,21 @@ a	b	s
 # A disjunction claims down only when every branch is a term-indexed column, so
 # an OR over two PK columns is fully claimed (no Column Filter, no FILTER node).
 query
-EXPLAIN SELECT a, b, s FROM tec WHERE a = 3 OR b = 300;
+EXPLAIN (FORMAT compact) SELECT a, b, s FROM tec WHERE a = 3 OR b = 300;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: tec                                   │
-│ Lookup: search                               │
-│ Index Filter:                                │
-│ ╭─ Or ──────────────╮                        │
-│ ╰─────────┬─────────╯                        │
-│           ├──────────────────────╮           │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: a(numeric) │  │ Field: b(numeric) │ │
-│ │ Values: 3         │  │ Values: 300       │ │
-│ ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: a, b, s                         │
-│ ~2 rows                                      │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: tec; Projections: a, b, s
+  Index Filter:
+    Or
+      Terms {Field: a(numeric); Values: 3}
+      Terms {Field: b(numeric); Values: 300}
 
 # An OR mixing a key column with a non-key column cannot be split, so the whole
 # disjunction stays a FILTER over a full scan (nothing claimed).
 query
-EXPLAIN SELECT a, b, s FROM tec WHERE a = 3 OR s = 't5';
+EXPLAIN (FORMAT compact) SELECT a, b, s FROM tec WHERE a = 3 OR s = 't5';
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────╮
-│ Projections: a, b, s              │
-│ ~2 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ FILTER ────────┴─────────────────╮
-│ Expression: (a = 3) OR (s = 't5') │
-│ ~2 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Index: tec                        │
-│ Lookup: search                    │
-│ Projections: a, s, b              │
-│ ~10 rows                          │
-╰───────────────────────────────────╯
+PROJECTION (est=2) Projections: a, b, s
+  FILTER (est=2) Expression: ((a = 3) OR (s = 't5'))
+    IRESEARCH_SCAN (est=10) Table: tec; Projections: a, s, b

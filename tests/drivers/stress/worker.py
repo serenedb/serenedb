@@ -13,7 +13,7 @@ from rng import derive
 
 class WorkerStatus:
     __slots__ = ("worker_id", "op_kind", "started_at", "committed", "retries",
-                 "stalled", "finished", "cancel_sent", "cancel_pending")
+                 "stalled", "finished", "parked", "cancel_sent", "cancel_pending")
 
     def __init__(self, worker_id):
         self.worker_id = worker_id
@@ -23,6 +23,7 @@ class WorkerStatus:
         self.retries = 0
         self.stalled = False
         self.finished = False
+        self.parked = False
         self.cancel_sent = 0
         self.cancel_pending = False
 
@@ -99,14 +100,15 @@ class Worker(threading.Thread):
                     and not self.model.is_shared(key):
                 self.model.declare_shared(key)
 
-    def _scope_for(self, key):
-        if key is None:
-            return "private"
-        if self.model.is_shared(key):
-            return "shared"
-        cands = self.model.candidates(key)
-        if cands is not None and len(cands) > 1:
-            return "shared"
+    def _scope_for(self, op):
+        for key in (op.key, *op.needs):
+            if key is None:
+                continue
+            if self.model.is_shared(key):
+                return "shared"
+            cands = self.model.candidates(key)
+            if cands is not None and len(cands) > 1:
+                return "shared"
         return "private"
 
     def _apply(self, op, outcome):
@@ -124,6 +126,7 @@ class Worker(threading.Thread):
         self.status.op_kind = op.kind
         self.status.started_at = time.monotonic()
         try:
+            self.conn.autocommit = op.autocommit
             for sql in op.statements:
                 with self.conn.cursor() as cur:
                     cur.execute(sql)
@@ -167,10 +170,12 @@ class Worker(threading.Thread):
 
     def _loop(self):
         while not self.stop_event.is_set():
-            while self.pause_event.is_set() and not self.stop_event.is_set():
-                time.sleep(0.05)
-            if self.stop_event.is_set():
-                break
+            if self.pause_event.is_set():
+                self.status.parked = True
+                while self.pause_event.is_set() and not self.stop_event.is_set():
+                    time.sleep(0.05)
+                self.status.parked = False
+                continue
             op = self.pick(self.rng, self.state)
             self.op_kinds[op.kind] = self.op_kinds.get(op.kind, 0) + 1
             self._declare(op)
@@ -181,7 +186,7 @@ class Worker(threading.Thread):
                 outcome, sqlstate, msg = self._execute(op)
                 duration = time.monotonic() - started
                 dead = outcome is Outcome.UNKNOWN_CRASH
-                scope = self._scope_for(op.key)
+                scope = self._scope_for(op)
                 cls = classify.classify(
                     sqlstate if outcome is not Outcome.COMMITTED else None,
                     msg, op.kind, scope,
@@ -221,10 +226,11 @@ class Worker(threading.Thread):
 
             self.status.cancel_pending = False
             self._apply(op, outcome)
+            if outcome.ambiguous:
+                self.state.note_ambiguous(op)
             if outcome is Outcome.COMMITTED:
                 self.state.note_created(op)
                 self.state.note_rows(op)
-                self.state.note_attachment(op)
                 self.state.note_dropped(op)
                 self.status.committed += 1
             if outcome is Outcome.UNKNOWN_CRASH:

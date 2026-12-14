@@ -22,14 +22,14 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/debugging.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/index/vector_distance.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -63,9 +63,7 @@ faiss::Panorama MakePanorama(uint32_t d, size_t batch_size) {
 class PanoramaQuantizerWriter final : public QuantizerWriter {
  public:
   PanoramaQuantizerWriter(uint32_t d, VectorMetric metric)
-    : _d{d}, _metric{metric} {
-    SDB_IF_FAILURE("ivf_panorama_shared_batches") { _shared = true; }
-  }
+    : _d{d}, _metric{metric} {}
 
   size_t TrainSamples(size_t rows) const noexcept final {
     if (!PanoramaApplies(_metric, _d) ||
@@ -90,11 +88,12 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       .group_size =
         _pano ? static_cast<uint32_t>(_pano->batch_size) : uint32_t{1},
       .record_size = PanoramaRecordSize(_d, _pano ? PanoramaLevels(_d) : 0),
-      .padded = _shared,
+      .padded = false,
+      .alignment = alignof(float),
     };
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     if (n == 0) {
       return;
     }
@@ -120,39 +119,28 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
   }
 
-  void EndList(IndexOutput& out) final {
-    if (_shared || _pending == 0) {
+  void EndList(duckdb::WriteStream& out) final {
+    if (_pending == 0) {
       return;
     }
     WriteBatch(out, _stage.data(), _pending);
     _pending = 0;
   }
 
-  void Finish(IndexOutput& out) final {
-    if (_pending == 0) {
-      return;
-    }
-    size_t count = _pending;
-    if (_shared) {
-      count = _pano->batch_size;
-      std::fill(_stage.begin() + _pending * size_t{_d}, _stage.end(), 0.f);
-    }
-    WriteBatch(out, _stage.data(), count);
-    _pending = 0;
-  }
+  void Finish(duckdb::WriteStream& out) final { EndList(out); }
 
   uint32_t PendingLanes() const noexcept final {
     return static_cast<uint32_t>(_pending);
   }
 
-  void Serialize(DataOutput& out) const final {
+  void Serialize(duckdb::WriteStream& out) const final {
     if (!_pano) {
-      out.WriteU64(0);
+      out.Write<uint64_t>(0);
       return;
     }
     const auto a = FloatSpan(_rotation.A);
-    out.WriteU64(sizeof(PanoramaStatsHeader) + a.size());
-    WritePod(out, PanoramaStatsHeader{PanoramaLevels(_d), _d});
+    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
+    out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
   }
 
@@ -165,7 +153,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  void WriteBatch(IndexOutput& out, const float* src, size_t count) {
+  void WriteBatch(duckdb::WriteStream& out, const float* src, size_t count) {
     auto pano = MakePanorama(_d, count);
     _cums.assign(count * (pano.n_levels + 1), 0.f);
     _codes.resize(count * size_t{_d});
@@ -181,7 +169,6 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 
   uint32_t _d;
   VectorMetric _metric;
-  bool _shared = false;
   faiss::PCAMatrix _rotation;
   std::optional<faiss::Panorama> _pano;
   size_t _pending = 0;
@@ -193,9 +180,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 template<VectorMetric M>
 class PanoramaQuantizerStats final : public QuantizerStats {
  public:
-  PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats,
-                         bool list_batches)
-    : _d{d}, _list_batches{list_batches} {
+  PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
     const size_t want = size_t{d} * d * sizeof(float);
     if (stats.size() < sizeof(PanoramaStatsHeader) + want) {
       return;
@@ -217,13 +202,11 @@ class PanoramaQuantizerStats final : public QuantizerStats {
 
   uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
-  bool ListBatches() const noexcept { return _list_batches; }
   const byte_type* Rotation() const noexcept { return _rotation; }
 
  private:
   uint32_t _d;
   uint32_t _levels = 0;
-  bool _list_batches;
   const byte_type* _rotation = nullptr;
 };
 
@@ -252,7 +235,6 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
 
   uint32_t Dim() const noexcept { return _stats->Dim(); }
   uint32_t Levels() const noexcept { return _levels; }
-  bool ListBatches() const noexcept { return _stats->ListBatches(); }
   const byte_type* Query() const noexcept {
     return reinterpret_cast<const byte_type*>(_query.data());
   }
@@ -289,11 +271,23 @@ class PanoramaQuantizerReader final : public QuantizerReader {
     return {
       .group_size = _group_size,
       .record_size = _record_size,
-      .padded = !_cb->ListBatches(),
+      .padded = false,
+      .alignment = alignof(float),
     };
   }
 
   void StartCluster(const float* /*centroid*/) final {}
+
+  void ScoreErrors(const byte_type* /*base*/, uint32_t /*record_size*/,
+                   std::span<const uint32_t> ids, std::span<score_t> /*scores*/,
+                   score_t* errors) final {
+    std::fill_n(errors, ids.size(), score_t{0});
+  }
+
+  void BlockErrors(std::span<const byte_type> /*block*/,
+                   std::span<score_t> scores, score_t* errors) final {
+    std::fill_n(errors, scores.size(), score_t{0});
+  }
 
   void ComputeBlock(std::span<const byte_type> block, score_t threshold,
                     score_t* out) final {
@@ -302,8 +296,7 @@ class PanoramaQuantizerReader final : public QuantizerReader {
     if (_levels == 0) {
       const byte_type* q = _cb->Query();
       for (size_t i = 0; i < left; ++i) {
-        out[i] = ComputeDistance<M>(q, block.data() + i * _record_size,
-                                    static_cast<uint16_t>(_d));
+        out[i] = ComputeDistance<M>(q, block.data() + i * _record_size, _d);
       }
       return;
     }
@@ -385,12 +378,10 @@ PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
 }  // namespace
 
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob,
-  bool list_batches) {
+  VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
   std::shared_ptr<const QuantizerStats> stats;
-  ResolveEnum<VectorMetric>(EffectiveQuantMetric(metric), [&]<VectorMetric M> {
-    stats =
-      std::make_shared<const PanoramaQuantizerStats<M>>(d, blob, list_batches);
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
+    stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
   });
   return stats;
 }

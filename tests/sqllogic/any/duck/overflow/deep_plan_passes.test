@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3030
+show-column-names false
+
+# description: Passes that recurse over a bound plan stop at the stack limit instead of overflowing it
+
+statement maybe
+FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS JOIN range(1)', 4700))
+----
+Binder Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+LINE 1: FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+EXPLAIN (SQL) FROM query('SELECT x + x AS y FROM (SELECT 1 AS x) t')
+
+statement maybe
+EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM (SELECT 1 AS x) t')
+----
+Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expression_depth TO x" to increase the maximum expression depth.
+
+LINE 1: EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM...
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

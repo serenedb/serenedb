@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_widen_decimal') order by all;
+----
+12.12345678
+123.12345678
+987.87654321
+1234.12345678
+987654321.98765432
+1234567890.12345678

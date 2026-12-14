@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,30 +66,32 @@ class WordnetSynonymsTokenizer final
     // Inline synonyms file content (Wordnet `s(...)` lines).
     std::string synonyms_text;
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+    .stable = true,
+  };
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "expand_wordnet_synonyms";
   }
 
   static SynonymsMap Parse(std::string& input);
-  static duckdb::unique_ptr<State> MakeState(std::string text);
+  static std::unique_ptr<State> MakeState(std::string text);
 
   explicit WordnetSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-      .stable = true,
-    };
-  }
+    std::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
  private:
-  duckdb::shared_ptr<const State> _state;
+  std::shared_ptr<const State> _state;
 };
+
+extern template class TypedTokenizer<WordnetSynonymsTokenizer>;
+extern template struct TypedTokenExpander<WordnetSynonymsTokenizer>;
 
 }  // namespace irs::analysis

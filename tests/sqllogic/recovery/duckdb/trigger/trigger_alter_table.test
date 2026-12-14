@@ -1,0 +1,94 @@
+mode skip https://github.com/serenedb/serenedb/issues/3047
+show-column-names false
+control comparemode duckdb
+
+# description: Test that table rebuilds preserve triggers
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+CREATE TABLE audit(x INTEGER);
+
+statement ok
+CREATE TRIGGER tr AFTER INSERT ON t INSERT INTO audit VALUES (1);
+
+# ADD COLUMN rebuilds the table storage
+statement ok
+ALTER TABLE t ADD COLUMN j INTEGER;
+
+query
+SELECT COUNT(*) FROM sdb_triggers();
+----
+1
+
+# DROP COLUMN takes the physical-column rebuild path
+statement ok
+ALTER TABLE t DROP COLUMN j;
+
+query
+SELECT COUNT(*) FROM sdb_triggers();
+----
+1
+
+# SET NOT NULL creates new storage when the constraint is new
+statement ok
+ALTER TABLE t ALTER COLUMN i SET NOT NULL;
+
+query
+SELECT COUNT(*) FROM sdb_triggers();
+----
+1
+
+# ALTER TYPE rewrites the physical column
+statement ok
+ALTER TABLE t ALTER COLUMN i TYPE BIGINT;
+
+query
+SELECT COUNT(*) FROM sdb_triggers();
+----
+1
+
+# ADD PRIMARY KEY uses the unique-constraint rebuild path
+statement ok
+ALTER TABLE t ADD PRIMARY KEY(i);
+
+query
+SELECT COUNT(*) FROM sdb_triggers();
+----
+1
+
+# RENAME COLUMN: UPDATE OF column list must track the rename (issue #24209)
+statement ok
+CREATE TABLE t2(i INT, j INT);
+
+statement ok
+CREATE TABLE audit2(x INT);
+
+statement ok
+CREATE TRIGGER tr2 AFTER UPDATE OF j ON t2 FOR EACH STATEMENT
+INSERT INTO audit2 VALUES (1);
+
+statement ok
+INSERT INTO t2 VALUES (0, 0);
+
+# trigger fires before rename
+statement ok
+UPDATE t2 SET j = 1;
+
+statement ok
+ALTER TABLE t2 RENAME COLUMN j TO k;
+
+# trigger must still fire after rename
+statement ok
+UPDATE t2 SET k = 2;
+
+# updating a column not in the OF list must not fire
+statement ok
+UPDATE t2 SET i = 99;
+
+# ToSQL output must reflect the new column name
+query
+SELECT sql FROM sdb_triggers() WHERE trigger_name = 'tr2';
+----
+CREATE TRIGGER tr2 AFTER UPDATE OF k ON t2 FOR EACH STATEMENT INSERT INTO audit2 (VALUES (1));

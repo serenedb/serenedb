@@ -1,0 +1,97 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
+# description: Test mix of updates inserts and deletes
+
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3);
+
+connection con1
+query
+SELECT SUM(a) FROM test
+----
+sum
+6
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+# append from con2
+connection con2
+statement ok
+INSERT INTO test VALUES (4), (5), (6);
+
+connection con1
+query
+SELECT SUM(a) FROM test
+----
+sum
+21
+
+connection con2
+query
+SELECT SUM(a) FROM test
+----
+sum
+21
+
+# delete from con2
+connection con2
+statement ok
+DELETE FROM test WHERE a < 4
+
+connection con1
+query
+SELECT SUM(a) FROM test
+----
+sum
+15
+
+connection con2
+query
+SELECT SUM(a) FROM test
+----
+sum
+15
+
+# update from con2
+connection con2
+statement ok
+UPDATE test SET a=a-3
+
+connection con1
+query
+SELECT SUM(a) FROM test
+----
+sum
+6
+
+connection con2
+query
+SELECT SUM(a) FROM test
+----
+sum
+6
+
+# now commit
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT SUM(a) FROM test
+----
+sum
+6
+
+connection con2
+query
+SELECT SUM(a) FROM test
+----
+sum
+6

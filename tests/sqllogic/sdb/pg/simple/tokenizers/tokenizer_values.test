@@ -1,0 +1,575 @@
+# A template called with options only is a tokenizer value: its text is the
+# canonical definition, ts_lexize runs it, | chains it and a list unions it.
+
+query
+SELECT split_text(case := 'lower') AS t, pg_typeof(split_text()) AS type;
+----
+t	type
+split_text(case := 'lower')	text
+
+query
+SELECT generate_ngrams(min_gram := 2, max_gram := 3, preserve_original := true)::text AS t;
+----
+t
+generate_ngrams(preserve_original := true)
+
+query
+SELECT ts_lexize(split_text(case := 'lower') | stem_words(locale := 'en_US.UTF-8'), 'Running Dogs') AS tokens;
+----
+tokens
+{run,dog}
+
+query
+SELECT ts_lexize(split_text(case := 'lower'), ['Alpha Beta', 'Gamma']) AS tokens;
+----
+tokens
+{alpha,beta,gamma}
+
+query
+SELECT ts_lexize(split_text_csv(','), 'a,b') AS tokens;
+----
+tokens
+{a,b}
+
+query
+SELECT split_text_csv(',') | split_text_csv(';') AS chain;
+----
+chain
+split_text_csv(delimiter := ',') | split_text_csv(delimiter := ';')
+
+query
+SELECT ts_lexize([keyword(), generate_ngrams(min_gram := 2, max_gram := 2)] | keyword(), 'abc') AS tokens;
+----
+tokens
+{abc,ab,bc}
+
+query
+SELECT ts_lexize(generate_wildcard_ngrams(split_text_csv(' '), ngram_size := 3), 'ab') AS tokens;
+----
+tokens
+<slt:ignore>
+
+query
+SELECT ts_lexize((lambda x: upper(trim(x))), '  abc ') AS tokens;
+----
+tokens
+{ABC}
+
+query
+SELECT ts_lexize(split_text() | filter_tokens(lambda w: length(w) > 2, max_length := 4), 'a bcd efghi') AS tokens;
+----
+tokens
+{bcd}
+
+query
+SELECT split_text_csv(',') | (lambda w: w || '!') AS t;
+----
+t
+split_text_csv(delimiter := ',') | (lambda w: (w || '!'))
+
+query
+SELECT ts_lexize((lambda x: lower(x)) | split_text() | (lambda x: x || '!') | (lambda x: upper(x)), 'A B') AS tokens;
+----
+tokens
+{A!,B!}
+
+query
+SELECT ts_lexize(generate_shingles((lambda v: string_split(lower(v), ' ')), min_gram := 2, max_gram := 2), 'A B C') AS tokens;
+----
+tokens
+<slt:ignore>
+
+query
+SELECT ts_lexize(CASE WHEN length('x') = 1 THEN split_text(case := 'upper') ELSE keyword() END, 'a b') AS tokens;
+----
+tokens
+{A,B}
+
+query
+SELECT split_text() AS t FROM (VALUES (1)) AS v(x) GROUP BY split_text();
+----
+t
+split_text()
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT split_text() | keyword() AS a, split_text() | keyword() AS b;
+----
+a	b
+split_text() | keyword()	split_text() | keyword()
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT [split_text(), keyword()]::tokenizer AS t;
+----
+t
+[split_text(), keyword()]
+
+query
+SELECT ts_lexize(list_concat([split_text()], [keyword()])::tokenizer, 'a b') AS tokens;
+----
+tokens
+{a,"a b",b}
+
+query
+SELECT ts_lexize([split_text(), keyword()], 'a b') AS tokens;
+----
+tokens
+{a,"a b",b}
+
+query
+SELECT ts_lexize([split_text(), (lambda x: upper(x))], 'a b') AS tokens;
+----
+tokens
+{a,"A B",b}
+
+query
+SELECT ts_lexize([(lambda x: upper(x)), (lambda x: lower(x))], 'Ab') AS tokens;
+----
+tokens
+{AB,ab}
+
+query
+SELECT ts_lexize(split_text() | [(lambda x: upper(x)), (lambda x: x || '!')], 'a b') AS tokens;
+----
+tokens
+{A,a!,B,b!}
+
+query
+SELECT [split_text(), keyword()] | [(lambda x: upper(x))] AS t;
+----
+t
+[split_text(), keyword()] | [(lambda x: upper(x))]
+
+query
+SELECT [keyword(), [split_text(), (lambda x: upper(x))]] | keyword() AS t;
+----
+t
+[keyword(), [split_text(), (lambda x: upper(x))]] | keyword()
+
+query
+SELECT [split_text(), (lambda x: upper(x))]::tokenizer AS t, (lambda x: lower(x))::tokenizer AS l;
+----
+t	l
+[split_text(), (lambda x: upper(x))]	(lambda x: lower(x))
+
+query
+SELECT generate_shingles([split_text_csv(' '), (lambda x: upper(x))], min_gram := 2, max_gram := 3) AS t;
+----
+t
+generate_shingles([split_text_csv(delimiter := ' '), (lambda x: upper(x))], max_gram := 3)
+
+query
+SELECT ts_lexize(generate_shingles([(lambda x: string_split(x, ' '))], output_unigrams := false), 'a b c') AS tokens;
+----
+tokens
+{"a b","b c"}
+
+statement error
+SELECT ts_lexize([split_text(), (lambda x, y: x)], 'a');
+----
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
+
+statement error
+SELECT split_text([split_text(), keyword()]);
+----
+db error: ERROR: split_text(): takes text or bytes, not a tokenizer
+
+
+query
+SELECT ts_lexize(encode_geojson(), '{"type": "Point", "coordinates": [1, 2]}'::JSON) = ts_lexize(encode_geojson(), ST_Point(1, 2)::GEOMETRY('OGC:CRS84')) AS same;
+----
+same
+t
+
+statement error
+SELECT ts_lexize('split_text(), keyword()'::tokenizer, 'a');
+----
+db error: ERROR: "split_text(), keyword()" is not a tokenizer
+
+
+statement error
+SELECT ts_lexize('42'::tokenizer, 'a');
+----
+db error: ERROR: "42" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
+
+
+statement error
+SELECT ts_lexize(CASE WHEN random() > 2 THEN split_text() ELSE keyword() END, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must be a constant
+
+
+statement error
+SELECT ts_lexize(NULL::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must not be NULL
+
+
+statement error
+SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, min_length := nope), 'a');
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize(filter_tokens(lambda x: length(x) > 1, bogus := 1), 'a');
+----
+db error: ERROR: filter_tokens(): unknown option "bogus"
+HINT: known names: predicate, min_length, max_length
+
+
+# A call with a value is the function form, so a tokenizer in a query names
+# its options that have a default.
+
+query
+SELECT stem_words(['running'], 'en_US.UTF-8') AS tokens;
+----
+tokens
+{run}
+
+statement error
+SELECT ts_lexize(stem_words('en_US.UTF-8'), 'running');
+----
+db error: ERROR: <slt:ignore>
+
+
+# A tokenizer is not text: no function silently takes one as a string.
+
+statement error
+SELECT upper(split_text());
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT split_text(split_text());
+----
+db error: ERROR: split_text(): takes text or bytes, not a tokenizer
+
+
+statement error
+SELECT ts_lexize((lambda x, y: x), 'a');
+----
+db error: ERROR: a lambda stage takes exactly one parameter
+HINT: the parameter is the value being analyzed, as in ... | (lambda x: upper(x))
+
+
+statement error
+SELECT ts_lexize((lambda x: 'constant'), 'a');
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT split_text(cas := 'lower');
+----
+db error: ERROR: split_text(): unknown option "cas"
+HINT: did you mean "case"?
+
+
+statement error
+SELECT split_text_csv();
+----
+db error: ERROR: split_text_csv(): required option "delimiter" not given
+
+
+statement error
+SELECT keyword(1);
+----
+db error: ERROR: keyword() takes at most 0 positional arguments
+
+
+statement error
+SELECT generate_shingles(min_gram := 2);
+----
+db error: ERROR: generate_shingles() requires a nested analyzer as its first argument
+HINT: generate_shingles(split_text(...), ...)
+
+
+statement error
+SELECT split_text(case := 1);
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
+
+
+statement error
+SELECT split_text(case := split_text());
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not tokenizer
+
+
+statement error
+SELECT split_text(value := 'a', case := 1);
+----
+db error: ERROR: split_text(): option "case" takes VARCHAR, not INTEGER
+
+
+statement error
+SELECT filter_tokens(predicate := lambda x: length(x) > 1, min_length := [1]);
+----
+db error: ERROR: filter_tokens(): option "min_length" takes INTEGER, not INTEGER[]
+
+
+statement error
+SELECT split_by_pattern(group := 1);
+----
+db error: ERROR: split_by_pattern(): required option "pattern" not given
+
+
+statement error
+SELECT split_text_csv(delimiter := ',', delimiter := ';');
+----
+db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
+	split_text_csv("delimiter" VARCHAR) -> tokenizer
+
+
+statement error
+SELECT generate_shingles(split_text(), min_gram := [1]);
+----
+db error: ERROR: generate_shingles(): option "min_gram" takes INTEGER, not INTEGER[]
+
+
+statement error
+SELECT generate_wildcard_ngrams(split_text(), [1]);
+----
+db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
+	Candidate functions:
+	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+
+
+statement error
+PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a');
+----
+db error: ERROR: ts_lexize(): the tokenizer must be a constant
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_prepared AS (lambda x: upper(x));
+
+statement ok
+PREPARE tv_dictionary_plan AS SELECT ts_lexize(split_text() | 'tv_prepared', 'a b') AS tokens;
+
+query
+EXECUTE tv_dictionary_plan;
+----
+tokens
+{A,B}
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tv_prepared;
+
+statement error
+EXECUTE tv_dictionary_plan;
+----
+db error: ERROR: text search dictionary "tv_prepared" does not exist
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_prepared AS (lambda x: x || '!');
+
+query
+EXECUTE tv_dictionary_plan;
+----
+tokens
+{a!,b!}
+
+statement ok
+DEALLOCATE tv_dictionary_plan;
+
+statement ok
+CREATE MACRO tv_upper_words() AS split_text(case := 'upper');
+
+query
+SELECT ts_lexize(tv_upper_words(), 'a b') AS tokens;
+----
+tokens
+{A,B}
+
+statement error
+CREATE MACRO tv_case_words(c) AS split_text(case := c);
+----
+db error: ERROR: split_text(): option "case" must be a constant
+
+
+statement error
+SELECT ts_lexize((42::VARCHAR)::tokenizer, 'a');
+----
+db error: ERROR: "42" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
+
+
+query
+SELECT [split_text(), NULL]::tokenizer AS t;
+----
+t
+[split_text(), NULL]
+
+query
+SELECT ts_lexize(greatest(split_text(), keyword()), 'a b') AS tokens;
+----
+tokens
+{a,b}
+
+query
+SELECT ts_lexize((lambda x: (-length(x))::VARCHAR), 'abc') AS tokens;
+----
+tokens
+{-3}
+
+query
+SELECT ts_lexize(filter_tokens(min_length := 2), 'a bb') AS tokens;
+----
+tokens
+{"a bb"}
+
+query
+SELECT split_text([NULL]) AS tokens;
+----
+tokens
+{}
+
+statement error
+SELECT [split_text(), nope, (lambda x: x)]::tokenizer;
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize([split_text(), nope, (lambda x: x)], 'a');
+----
+db error: ERROR: Referenced column "nope" was not found because the FROM clause is missing
+
+
+statement error
+SELECT ts_lexize((lambda x: upper(x)));
+----
+db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'. You might need to add explicit type casts.
+	Candidate functions:
+	ts_lexize(col0 VARCHAR, col1 VARCHAR, /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
+	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
+	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
+	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
+	ts_lexize(col0 lambda, col1 ANY, /) -> VARCHAR[]
+
+
+statement error
+SELECT (lambda x: x) | 'x';
+----
+db error: ERROR: text search dictionary "x" does not exist
+
+
+query
+SELECT ts_lexize(split_text() | 'keyword()', 'a b') AS tokens;
+----
+tokens
+{a,b}
+
+
+# A string literal goes to the function form, never to the lambda form.
+
+query
+SELECT filter_tokens('abc', min_length := 2, max_length := 3) AS tokens;
+----
+tokens
+{abc}
+
+
+# In a dictionary every call is a tokenizer, so options also go by position.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_stem AS split_text(case := 'lower') | stem_words('en_US.UTF-8');
+
+query
+SELECT ts_lexize('tv_stem', 'Running Dogs') AS tokens;
+----
+tokens
+{run,dog}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_grams AS generate_ngrams(2, 2) | keyword();
+
+query
+SELECT ts_lexize('tv_grams', 'abc') AS tokens;
+----
+tokens
+{ab,bc}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_wild AS generate_wildcard_ngrams([split_text_csv(' '), keyword()], 2);
+
+query
+SELECT ts_lexize('tv_wild', 'ab') AS tokens;
+----
+tokens
+<slt:ignore>
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_derived AS tv_stem | remove_stopwords(['dog']);
+
+query
+SELECT ts_lexize('tv_derived', 'Running Dogs') AS tokens;
+----
+tokens
+{run}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_missing AS tv_nope | keyword();
+----
+db error: ERROR: text search dictionary "tv_nope" does not exist
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_text AS 'split_text()';
+----
+db error: ERROR: "'split_text()'" is not a stage
+HINT: a stage is a template call, an SQL function call taking the value as its first argument, a lambda, a list of stages or a dictionary name; wrap anything else in a lambda, as in (lambda x: x || '!')
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
+----
+db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
+HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY tv_empty AS [];
+----
+db error: ERROR: a list stage must hold analyzers: [split_text(...), generate_ngrams(...)]
+
+
+
+# A pipeline headed by keyword() still runs its later stages when it indexes.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tv_kw_stem AS keyword() | stem_words('en_US.UTF-8') WITH (frequency);
+
+statement ok
+CREATE TABLE tv_docs (id INT PRIMARY KEY, word TEXT);
+
+statement ok
+INSERT INTO tv_docs VALUES (1, 'running'), (2, 'sleeping');
+
+statement ok
+CREATE INDEX tv_docs_idx ON tv_docs USING inverted (id, word tv_kw_stem);
+
+statement ok
+VACUUM tv_docs;
+
+query
+SELECT id FROM tv_docs WHERE word @@ 'run' ORDER BY id;
+----
+id
+1

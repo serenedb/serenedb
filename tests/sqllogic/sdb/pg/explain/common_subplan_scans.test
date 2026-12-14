@@ -1,0 +1,101 @@
+statement ok
+CREATE SCHEMA css_a;
+
+statement ok
+CREATE SCHEMA css_b;
+
+statement ok
+CREATE TABLE css_a.t (id INT, d DOUBLE);
+
+statement ok
+CREATE TABLE css_b.t (id INT, d DOUBLE);
+
+statement ok
+INSERT INTO css_a.t VALUES (1, 1.0000001);
+
+statement ok
+INSERT INTO css_b.t VALUES (2, 1.0000002), (3, 1.0000002);
+
+query
+SELECT (SELECT sum(id) FROM css_a.t) AS a, (SELECT sum(id) FROM css_b.t) AS b;
+----
+a	b
+1	5
+
+query
+SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_b.t) y;
+----
+a	b
+1	5
+
+query
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_b.t) y;
+----
+QUERY PLAN
+CROSS_PRODUCT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=2) Table: t; Projections: id
+
+query
+SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_a.t) y;
+----
+a	b
+1	1
+
+query
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t) x, (SELECT sum(id) AS s FROM css_a.t) y;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+  CROSS_PRODUCT
+    CTE_SCAN (est=1) CTE Index: 20
+    CTE_SCAN (est=1) CTE Index: 20
+
+statement ok
+INSERT INTO css_a.t VALUES (2, 1.0000002), (3, 1.0000002);
+
+statement ok
+CREATE INDEX css_a_t_d ON css_a.t (d);
+
+query
+SELECT (SELECT sum(id) FROM css_a.t WHERE d = 1.0000001) AS a, (SELECT sum(id) FROM css_a.t WHERE d = 1.0000002) AS b;
+----
+a	b
+1	5
+
+query
+SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000001) x, (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000002) y;
+----
+a	b
+1	5
+
+query
+EXPLAIN (FORMAT compact) SELECT x.s AS a, y.s AS b
+FROM (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000001) x, (SELECT sum(id) AS s FROM css_a.t WHERE d = 1.0000002) y;
+----
+QUERY PLAN
+CROSS_PRODUCT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+      Index Filter:
+        Term {Field: d(numeric); Value: 1}
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+    IRESEARCH_SCAN (est=1) Table: t; Projections: id
+      Index Filter:
+        Term {Field: d(numeric); Value: 1}
+
+query
+SELECT json_serialize_plan('SELECT sum(id) FROM css_a.t WHERE d = 1.0000001', optimize := true)::VARCHAR LIKE '%"error":true%' AS pushed_search_refused,
+       json_serialize_plan('SELECT sum(id) FROM css_b.t', optimize := true)::VARCHAR LIKE '%"error":true%' AS plain_scan_refused;
+----
+pushed_search_refused	plain_scan_refused
+t	f

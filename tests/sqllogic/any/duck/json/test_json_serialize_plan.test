@@ -1,0 +1,127 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+statement error
+SELECT json_copy_to_json({'d': DATE '2026-01-02'}, '%d/%m/%Y', NULL);
+----
+<REGEX>:.*json_copy_to_json.*
+
+
+statement error
+SELECT __internal_json_copy_to_json({'d': DATE '2026-01-02'}, '%d/%m/%Y', NULL);
+----
+<REGEX>:.*internal use only.*
+
+
+statement ok
+CREATE TABLE tbl1 (i int);
+
+# Example with simple query
+query
+SELECT json_serialize_plan('SELECT 1 + 2 FROM tbl1');
+----
+<REGEX>:.*LOGICAL_PROJECTION.*LOGICAL_GET.*
+
+# Example with skip_null and skip_empty
+query
+SELECT json_serialize_plan('SELECT *, 1 + 2 FROM tbl1', skip_null := true, skip_empty := true);
+----
+<REGEX>:.*LOGICAL_PROJECTION.*LOGICAL_GET.*
+
+# Example with skip_null and skip_empty and optimize
+query
+SELECT json_serialize_plan('SELECT *, 1 + 2 FROM tbl1', skip_null := true, skip_empty := true, optimize := true);
+----
+<REGEX>:.*LOGICAL_PROJECTION.*LOGICAL_GET.*
+
+# Optimized IN clauses use LogicalColumnDataGet internally
+query
+SELECT plan::VARCHAR LIKE '%LOGICAL_CHUNK_GET%', plan::VARCHAR NOT LIKE '%"column_ids"%'
+FROM (
+	SELECT json_serialize_plan(
+		'SELECT i FROM range(20) t(i) WHERE i IN (1, 3, 5, 7, 9, 11, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028, 1029)',
+		skip_default := true, optimize := true
+	) plan
+);
+----
+t	t
+
+# Projected LogicalColumnDataGet plans serialize their underlying column ids
+query rowsort
+SELECT column_name FROM (DESCRIBE SELECT 42 AS a, 84 AS b);
+----
+a
+b
+
+query
+SELECT plan::VARCHAR LIKE '%LOGICAL_CHUNK_GET%', plan::VARCHAR LIKE '%"column_ids"%'
+FROM (
+	SELECT json_serialize_plan(
+		'SELECT column_name FROM (DESCRIBE SELECT 42 AS a, 84 AS b)',
+		skip_default := true, optimize := true
+	) plan
+);
+----
+t	t
+
+# Bound constants exercise the serializer's physical primitive representations.
+query
+SELECT json_extract(
+	json_serialize_plan(
+		'SELECT 1::TINYINT, 2::UTINYINT, 3::SMALLINT, 4::USMALLINT, '
+		'170141183460469231731687303715884105727::HUGEINT, '
+		'340282366920938463463374607431768211455::UHUGEINT, '
+		'1.25::FLOAT, 2.5::DOUBLE, ''NaN''::DOUBLE',
+		optimize := true
+	),
+	'$.plans[0].expressions[*].value.type.id'
+);
+----
+{"\\"TINYINT\\"","\\"UTINYINT\\"","\\"SMALLINT\\"","\\"USMALLINT\\"","\\"HUGEINT\\"","\\"UHUGEINT\\"","\\"FLOAT\\"","\\"DOUBLE\\"","\\"DOUBLE\\""}
+
+# Example with syntax error
+query
+SELECT json_serialize_plan('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');
+----
+<REGEX>:.*syntax error at or near.*
+
+# Example with binding error
+# The binding error message "did you mean table xyz" is not deterministic, so use a LIKE here.
+query
+SELECT json_serialize_plan('SELECT * FROM nonexistent_table') LIKE '%Table with name nonexistent_table does not exist%';
+----
+t
+
+statement ok
+select json_serialize_plan('select blob ''\\x00''');
+
+query
+SELECT json_serialize_plan('SELECT 42', format := true) LIKE '{' || chr(10) || '    "error": false,' || chr(10) || '    "plans": [%';
+----
+t
+
+query
+SELECT json(json_serialize_plan('SELECT 42', format := true)) = json_serialize_plan('SELECT 42');
+----
+t
+
+statement ok
+CREATE TABLE moods (m ENUM('sad', 'ok', 'happy'));
+
+query
+SELECT json_serialize_plan('SELECT m FROM moods', skip_empty := true) LIKE '%"values":["sad","ok","happy"]%';
+----
+t
+
+query
+SELECT json_serialize_plan('SELECT m FROM moods') LIKE '%"values":["sad","ok","happy"]%';
+----
+t
+
+statement ok
+CREATE TABLE blank_moods (m ENUM('', 'ok'));
+
+query
+SELECT json_serialize_plan('SELECT m FROM blank_moods', skip_empty := true) LIKE '%"values":["","ok"]%';
+----
+t

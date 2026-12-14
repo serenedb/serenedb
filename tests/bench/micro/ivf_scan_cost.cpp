@@ -28,10 +28,10 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/utils/bytes_output.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/resource_manager.hpp>
 #include <limits>
 #include <memory>
@@ -39,6 +39,8 @@
 #include <span>
 #include <string_view>
 #include <vector>
+
+#include "memory_output.hpp"
 
 namespace irs {
 namespace {
@@ -174,17 +176,12 @@ Route MeasureRoute(std::span<const float> data, uint32_t d) {
   auto builder = CentroidsBuilder::CreateFromSample(
     std::move(sample), d, kMetric,
     {.posting_size = kRouteLeaf, .max_fanout = kRouteSample});
-  MemoryFile file{IResourceManager::gNoop};
-  CentroidsSpan span;
-  {
-    MemoryIndexOutput out{file};
-    span = builder.Serialize(out);
-    out.Flush();
-  }
-  MemoryIndexInput in{file};
-  in.Seek(span.offset);
-  const auto tree = CentroidsTree::Deserialize(in, span.byte_size);
-  const size_t centroids = kQueries * tree.RootSize();
+  duckdb::MemoryStream file;
+  const auto meta = builder.Serialize(file);
+  const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
+  const CentroidsTree tree{meta, 0, *input};
+  duckdb::InputFileReader in{*input};
+  const size_t centroids = kQueries * tree.Root().size;
   std::vector<uint32_t> ids;
   ManagedVector<float> cents{{IResourceManager::gNoop}};
   const auto run = [&](bool want) {
@@ -220,9 +217,8 @@ Scan MeasureScan(const Config& config, std::span<const float> data,
   } else if (train != 0) {
     writer->Train(data.data(), std::min(train, kRows));
   }
-  MemoryFile file{IResourceManager::gNoop};
+  duckdb::MemoryStream out;
   {
-    MemoryIndexOutput out{file};
     for (size_t c = 0; c < clusters; ++c) {
       if (needs_centroid) {
         writer->SetClusterCentroid(means.data() + c * d);
@@ -231,23 +227,16 @@ Scan MeasureScan(const Config& config, std::span<const float> data,
       writer->EndList(out);
     }
     writer->Finish(out);
-    out.Flush();
   }
-  bstring codes;
-  {
-    BytesOutput out{codes};
-    file >> out;
-  }
-  bstring framed;
-  {
-    BytesOutput out{framed};
-    writer->Serialize(out);
-  }
+  const std::span<const byte_type> codes{out.GetData(), out.GetPosition()};
+  duckdb::MemoryStream framed;
+  writer->Serialize(framed);
   const auto setting = writer->BlockSetting();
   const auto stats = MakeQuantizerStats(
     config.quant.kind, d,
-    std::span<const byte_type>{framed}.subspan(sizeof(uint64_t)), kMetric,
-    /*row_major=*/false, setting.group_size > 1 && !setting.padded);
+    std::span<const byte_type>{framed.GetData(), framed.GetPosition()}.subspan(
+      sizeof(uint64_t)),
+    kMetric);
   const size_t cluster_bytes = posting * setting.record_size;
   std::vector<std::shared_ptr<const QuantizerCodebook>> books;
   for (size_t q = 0; q < kQueries; ++q) {
@@ -267,8 +256,7 @@ Scan MeasureScan(const Config& config, std::span<const float> data,
         const size_t c = probes[q * probes_per_query + p];
         auto reader = MakeQuantizerReader(books[q]);
         reader->StartCluster(needs_centroid ? means.data() + c * d : nullptr);
-        reader->ComputeBlock(std::span<const byte_type>{codes}.subspan(
-                               c * cluster_bytes, cluster_bytes),
+        reader->ComputeBlock(codes.subspan(c * cluster_bytes, cluster_bytes),
                              top.size() == kTopK
                                ? top.front()
                                : std::numeric_limits<score_t>::lowest(),

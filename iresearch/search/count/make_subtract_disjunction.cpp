@@ -22,8 +22,8 @@
 #include <span>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/count/make_boolean.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
 
@@ -31,21 +31,23 @@ namespace irs::count {
 
 Root::ptr MakeSubtractDisjunction(const detail::PostingClause& first,
                                   const detail::PostingClause& second,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const Context& ctx) {
+  SDB_ASSERT(!ctx.table);
   const auto* rarest = &first;
   const auto* densest = &second;
   if (rarest->state.cookie.docs_count > densest->state.cookie.docs_count) {
     std::swap(rarest, densest);
   }
   const std::array<detail::PostingClause, 2> terms{*rarest, *densest};
-  auto conjunction =
-    detail::builder::MakeSparseConjunction<Api>(terms, {}, segment, ctx);
+  auto conjunction = detail::builder::MakeSparseConjunction<Family>(
+    terms, {}, segment, ctx, detail::NoScoring{}, utils::Empty{});
   if (!conjunction) {
     return {};
   }
   return memory::make_managed<Subtract>(
-    MakeSum(MakeTermCount(*rarest, ctx), MakeTermCount(*densest, ctx)),
+    MakeSum(MakeTermCount(*rarest, ctx.partial),
+            MakeTermCount(*densest, ctx.partial)),
     std::move(conjunction), ctx.partial);
 }
 

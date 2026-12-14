@@ -1,0 +1,39 @@
+show-column-names false
+
+control substitution on
+
+# description: Regression test for intermittent hang in partitioned COPY ORDER_BY intermediate flushing
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PRAGMA threads=6;
+
+statement ok
+SET partitioned_write_flush_threshold=2048;
+
+# Intentionally high parallelism + many iterations: this amplifies the
+# intermediate-flush scheduling race window that previously caused hangs.
+loop i 0 20
+
+statement ok
+CREATE OR REPLACE TABLE large_ordered_source AS
+SELECT
+	(i % 16)::INTEGER AS p,
+	((i * 17) % 65536)::INTEGER AS v
+FROM range(524288) tbl(i);
+
+statement ok
+COPY (SELECT p, v FROM large_ordered_source ORDER BY v DESC, p DESC)
+TO '${__TEST_DIR__}/large_ordered_partitioned_${i}'
+(FORMAT PARQUET, PARTITION_BY (p), ORDER_BY (p, v), ROW_GROUP_SIZE 2048);
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/large_ordered_partitioned_${i}/**/*.parquet', hive_partitioning = true);
+----
+524288
+
+endloop

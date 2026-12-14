@@ -1,0 +1,133 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test reading a specific S3 object version with the s3_version_id query parameter
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Different versions must remain separate in both caches.
+# Header names arrive in whatever case the server sends them (MinIO: x-amz-version-id, SeaweedFS: X-Amz-Version-Id).
+statement ok
+CREATE MACRO http_header(h, name) AS (SELECT any_value(e.value) FROM unnest(map_entries(h)) AS t(e) WHERE lower(e.key) = lower(name));
+
+statement ok
+SET enable_external_file_cache=true;
+
+statement ok
+SET enable_http_metadata_cache=true;
+
+statement ok
+SET s3_version_id_pinning=false;
+
+# Create two differing tables so we can distinguish them
+statement ok
+CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
+
+statement ok
+CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
+
+statement ok
+CALL enable_logging('HTTP');
+
+# Write T1 to S3 (must have versioning enabled) and capture the version header
+statement ok
+COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
+
+statement ok
+SET VARIABLE v1 = (SELECT http_header(response.headers, 'x-amz-version-id') FROM sdb_logs_parsed('HTTP') WHERE request.type='PUT' AND request.url LIKE '%version_id_param%' LIMIT 1);
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Overwrite the file with T2 and hence also the latest version
+statement ok
+COPY T2 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
+
+statement ok
+SET VARIABLE v2 = (SELECT http_header(response.headers, 'x-amz-version-id') FROM sdb_logs_parsed('HTTP') WHERE request.type='PUT' AND request.url LIKE '%version_id_param%' LIMIT 1);
+
+# A plain read returns the latest version
+query
+SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
+----
+200
+
+# A read with s3_version_id returns the original version, directing the HEAD and the GETs
+query
+SELECT COUNT(*) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
+----
+100
+
+query
+SELECT DISTINCT request.type FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%' ORDER BY 1;
+----
+GET
+HEAD
+
+# Make both explicit versions historical, then alternate cached reads.
+statement ok
+COPY (SELECT 42 AS i) TO 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
+
+loop pass 0 2
+
+query
+SELECT COUNT(*), SUM(i) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v2'));
+----
+200	2646700
+
+query
+SELECT COUNT(*), SUM(i) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
+----
+100	4950
+
+query
+SELECT COUNT(*), SUM(i) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
+----
+1	42
+
+endloop
+
+statement ok
+SET s3_version_id_pinning=true;
+
+query
+SELECT COUNT(*) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
+----
+100
+
+# Writing to a specific version_id is not possible, they are generated on the server
+statement error
+COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=abc';
+----
+<REGEX>:.*s3_version_id is only supported for reading.*
+
+
+# A version_id disambiguates a single object, so it cannot be used with glob patterns
+statement error
+SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/*.parquet?s3_version_id=abc';
+----
+<REGEX>:.*s3_version_id parameter cannot be used with glob patterns.*

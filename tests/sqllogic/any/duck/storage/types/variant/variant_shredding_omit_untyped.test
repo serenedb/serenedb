@@ -1,0 +1,30 @@
+show-column-names false
+
+# Always shred
+# ------------------------------ INTEGER Shredding ------------------------------
+
+statement ok
+create table shredded_integer (col VARIANT)
+
+# Insert values 0-99
+statement ok
+insert into shredded_integer select (i % 100)::INTEGER from range(100) t(i)
+
+statement ok
+checkpoint
+
+query
+SELECT SUM(TRY_CAST(col AS INT)), COUNT(*) FROM shredded_integer
+----
+4950	100
+
+statement ok
+insert into shredded_integer values ('hello world');
+
+statement ok
+checkpoint
+
+query
+SELECT SUM(TRY_CAST(col AS INT)), COUNT(*) FROM shredded_integer
+----
+4950	101

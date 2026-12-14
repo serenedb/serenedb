@@ -6,16 +6,12 @@ statement count 2
 INSERT INTO acsl VALUES (1), (2)
 
 
-statement error
+statement ok
 ALTER TABLE acsl ADD COLUMN id serial PRIMARY KEY
-----
-db error: ERROR: Cannot create index with outstanding updates
 
 
-statement error
+statement ok
 ALTER TABLE acsl ADD COLUMN u bigserial UNIQUE
-----
-db error: ERROR: Cannot create index with outstanding updates
 
 
 query
@@ -23,13 +19,15 @@ SELECT column_name FROM information_schema.columns WHERE table_name = 'acsl' ORD
 ----
 column_name
 v
+id
+u
 
 
 query
 SELECT count(*) AS sequences FROM pg_class WHERE relname LIKE 'acsl%' AND relkind = 'S'
 ----
 sequences
-0
+2
 
 
 statement ok
@@ -76,3 +74,45 @@ SELECT pg_get_serial_sequence('acss2', 'id') AS seq
 ----
 seq
 public.acss2_id_seq
+
+
+statement error
+ALTER TABLE acss2 ADD COLUMN id2 serial COLLATE "C"
+----
+db error: ERROR: Only VARCHAR columns can have collations!
+
+
+statement ok
+CREATE TABLE acss_tg (v int)
+
+
+statement ok
+CREATE TABLE acss_tg_log (tag text)
+
+
+statement ok
+CREATE TRIGGER acss_tg_upd AFTER UPDATE ON acss_tg FOR EACH STATEMENT
+  INSERT INTO acss_tg_log VALUES ('update');
+
+
+statement ok
+INSERT INTO acss_tg VALUES (1), (2)
+
+
+statement ok
+ALTER TABLE acss_tg ADD COLUMN id serial
+
+
+query
+SELECT count(*) AS n FROM acss_tg_log
+----
+n
+0
+
+
+query
+SELECT v, id FROM acss_tg ORDER BY v
+----
+v	id
+1	1
+2	2

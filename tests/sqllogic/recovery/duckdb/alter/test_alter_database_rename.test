@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+# description: Test ALTER DATABASE ... RENAME TO
+
+statement ok
+CREATE DATABASE test_db;
+
+statement ok
+CREATE TABLE test_db.sample AS SELECT i FROM range(100) t(i);
+
+query
+SELECT COUNT(*) FROM test_db.sample
+----
+100
+
+statement ok
+ALTER DATABASE test_db SET ALIAS TO renamed_db;
+
+query
+SELECT COUNT(*) FROM renamed_db.sample
+----
+100
+
+statement error
+ALTER DATABASE non_existent SET ALIAS TO something_else;
+
+statement ok
+ALTER DATABASE IF EXISTS non_existent SET ALIAS TO something_else;
+
+statement ok
+CREATE DATABASE another_db;
+
+statement error
+ALTER DATABASE another_db SET ALIAS TO renamed_db;
+
+statement error syntax error at or near "DATABSE"
+ALTER DATABSE renamed_db RENAME TO system;
+
+statement error syntax error at or near "DATABSE"
+ALTER DATABSE renamed_db RENAME TO temp;

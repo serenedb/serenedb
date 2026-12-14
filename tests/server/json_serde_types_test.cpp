@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // Exhaustive coverage of the JSON sink adapter for basics/serializer.h:
-//   WriteObject -> JsonSink (simdjson string_builder)
+//   WriteObject -> JsonSink (JsonBuilder)
 //   ReadObject  <- JsonSource (simdjson ondemand)
 //
 // The bulk of the cases are failure modes where the JSON payload does not
@@ -64,14 +64,12 @@ using sdb::utils::JsonSource;
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb(256);
+  sdb::utils::JsonBuilder sb(256);
   {
     JsonSink sink{sb};
     WriteObject(sink, value);
   }
-  std::string_view body;
-  EXPECT_EQ(sb.view().get(body), simdjson::SUCCESS);
-  return std::string{body};
+  return std::string{sb.View()};
 }
 
 template<typename T>

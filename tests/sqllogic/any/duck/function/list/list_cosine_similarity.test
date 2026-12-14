@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+foreach type FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE lists (l ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2, 3]), ([4, 5, 6]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+endloop
+
+# the product of the squared norms does not overflow FLOAT
+query
+SELECT list_cosine_similarity([1e18, 1e18]::FLOAT[], [1e18, 0]::FLOAT[]), list_cosine_distance([1e18, 1e18]::FLOAT[], [1e18, 1e18]::FLOAT[]);
+----
+0.70710677	0

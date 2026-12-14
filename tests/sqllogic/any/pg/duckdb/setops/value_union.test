@@ -1,0 +1,70 @@
+# description: Test union of VALUES
+
+statement ok
+CREATE VIEW vals AS SELECT * FROM (VALUES (1, 10), (2, 5), (3, 4)) tbl(i, j);
+
+query rowsort
+SELECT * FROM vals
+----
+i	j
+1	10
+2	5
+3	4
+
+statement ok
+CREATE VIEW vunion AS
+SELECT * FROM vals
+UNION ALL
+SELECT * FROM vals;
+
+query
+SELECT * FROM vunion ORDER BY i
+----
+i	j
+1	10
+1	10
+2	5
+2	5
+3	4
+3	4
+
+query
+SELECT * FROM vunion ORDER BY i LIMIT 1
+----
+i	j
+1	10
+
+query
+SELECT * FROM (SELECT * FROM vunion ORDER BY i LIMIT 4) tbl ORDER BY j LIMIT 2
+----
+i	j
+2	5
+2	5
+
+query rowsort
+SELECT * FROM vunion WHERE i=1
+----
+i	j
+1	10
+1	10
+
+query
+SELECT DISTINCT * FROM (SELECT * FROM vunion UNION ALL SELECT * FROM vunion) tbl ORDER BY 1
+----
+i	j
+1	10
+2	5
+3	4
+
+query
+SELECT * FROM (SELECT * FROM vunion INTERSECT SELECT * FROM vunion) tbl ORDER BY 1;
+----
+i	j
+1	10
+2	5
+3	4
+
+query
+SELECT * FROM (SELECT * FROM vunion EXCEPT SELECT * FROM vunion) tbl
+----
+i	j

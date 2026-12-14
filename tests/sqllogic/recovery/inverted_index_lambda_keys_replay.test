@@ -5,25 +5,20 @@ control substitution on
 
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1GB';
-
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY lr_dict AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position);
 
 
 statement ok
-CREATE TABLE lr (id INTEGER, tags VARCHAR[]);
+CREATE TABLE lr (id INTEGER, tags VARCHAR[]) WITH (compaction_interval = 0);
 
 
 statement ok
 CREATE INDEX lr_idx ON lr USING inverted (
   id,
   (list_reduce(tags, lambda a, b: a || ' ' || b)) lr_dict,
-  (list_transform(tags, lambda x: lower(x))) included())
-  WITH (refresh_interval = 0, compaction_interval = 0);
+  (list_transform(tags, lambda x: lower(x))) included());
 
 
 statement ok
@@ -49,7 +44,7 @@ INSERT INTO lr VALUES (40002, ['Blue', 'Yellow']);
 
 connection after_crash
 statement ok
-VACUUM (REFRESH_TABLE) lr;
+VACUUM (FLUSH_TABLE) lr;
 
 
 connection after_crash

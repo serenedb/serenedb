@@ -17,9 +17,6 @@ INSERT INTO fo_score VALUES
   (4, 'delta', 4, 'delta alpha beta');
 
 statement ok
-VACUUM (REFRESH_TABLE) fo_score;
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY fo_score_ng_dict AS
     generate_wildcard_ngrams(split_text_csv(' '), 3)
     WITH (frequency, position);
@@ -33,433 +30,211 @@ CREATE INDEX fo_score_ng_idx ON fo_score_ng USING inverted(id, g fo_score_ng_dic
 statement ok
 INSERT INTO fo_score_ng VALUES (1, 'analytical'), (2, 'analyser'), (3, 'analysis');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_score_ng;
-
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE s = 'alpha';
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE s = 'alpha';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_score_idx  │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: s(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: s(string); Value: alpha}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha';
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Term ───────────╮                   │
-│ │ Field: s(string) │                   │
-│ │ Value: alpha     │                   │
-│ ╰──────────────────╯                   │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: s(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE s = 'alpha' OR n @@ ts_between(NULL, NULL, true, true);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE s = 'alpha' OR n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────╮
-│ Index: fo_score_idx │
-│ Lookup: table       │
-│ Index Filter:       │
-│ ╭─ All ──╮          │
-│ ╰────────╯          │
-│ Projections: id     │
-│ ~4 rows             │
-╰─────────────────────╯
+IRESEARCH_SCAN (est=4) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    All
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha' OR n @@ ts_between(NULL, NULL, true, true);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha' OR n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Or ─────────────╮                   │
-│ ╰─────────┬────────╯                   │
-│           ├────────────────╮           │
-│ ╭─ Terms ─┴────────╮  ╭─ All ──╮       │
-│ │ Field: s(string) │  ╰────────╯       │
-│ │ Values: 'alpha'  │                   │
-│ ╰──────────────────╯                   │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: s(string); Values: 'alpha'}
+      All
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE n @@ ts_between(NULL, NULL, true, true) OR n @@ ts_between(NULL, NULL, true, true);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE n @@ ts_between(NULL, NULL, true, true) OR n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────╮
-│ Index: fo_score_idx │
-│ Lookup: table       │
-│ Index Filter:       │
-│ ╭─ All ──╮          │
-│ ╰────────╯          │
-│ Projections: id     │
-│ ~4 rows             │
-╰─────────────────────╯
+IRESEARCH_SCAN (est=4) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    All
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_between(NULL, NULL, true, true) OR n @@ ts_between(NULL, NULL, true, true);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_between(NULL, NULL, true, true) OR n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ All ──╮                             │
-│ ╰────────╯                             │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~4 rows                                │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    All
 
 query
-EXPLAIN SELECT id FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 0.01);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 0.01);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────╮
-│ Index: fo_score_ng_idx                                                                  │
-│ Lookup: table                                                                           │
-│ Index Filter:                                                                           │
-│ ╭─ Or ────────────────────────────────────────────────────────────────────────────────╮ │
-│ ╰──────────────────────────────────────────┬──────────────────────────────────────────╯ │
-│ ╭─ Terms ──────────────────────────────────┴──────────────────────────────────────────╮ │
-│ │ Field: g(string)                                                                    │ │
-│ │ Values:                                                                             │ │
-│ │ '\\x1fan', 'al\\x1f', 'aly', 'ana', 'cal', 'ica', 'l\\x1f', 'lyt', 'nal', 'tic', 'yti' │ │
-│ ╰─────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                         │
-│ ~1 row                                                                                  │
-╰─────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_ng_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: g(string); Values: 'aly', 'al\\xff', 'ana', 'cal', 'ica', 'lyt', 'l\\xff', 'nal', 'tic', 'yti', '\\xffan'}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_ng_idx.tableoid) FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 0.01);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_ng_idx.tableoid) FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 0.01);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Index: fo_score_ng_idx                        │
-│ Lookup: table                                 │
-│ Index Filter:                                 │
-│ ╭─ NGram Similarity ────────────────────────╮ │
-│ │ Field: g(string)                          │ │
-│ │ NGrams:                                   │ │
-│ │ \\x1fanananalalylytytiticicacalal\\x1fl\\x1f │ │
-│ │ Threshold: 0.01                           │ │
-│ ╰───────────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                   │
-│ Projections: id, sdb_inverted_index_score     │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_ng_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    NGram Similarity {Field: g(string); NGrams: \\xffanananalalylytytiticicacalal\\xffl\\xff; Threshold: 0.01}
 
 query
-EXPLAIN SELECT id FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 1.0);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 1.0);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Index: fo_score_ng_idx                        │
-│ Lookup: table                                 │
-│ Index Filter:                                 │
-│ ╭─ NGram Similarity ────────────────────────╮ │
-│ │ Field: g(string)                          │ │
-│ │ NGrams:                                   │ │
-│ │ \\x1fanananalalylytytiticicacalal\\x1fl\\x1f │ │
-│ │ Threshold: 1                              │ │
-│ ╰───────────────────────────────────────────╯ │
-│ Projections: id                               │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_ng_idx; Lookup: search; Projections: id
+  Index Filter:
+    NGram Similarity {Field: g(string); NGrams: \\xffanananalalylytytiticicacalal\\xffl\\xff; Threshold: 1}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_ng_idx.tableoid) FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 1.0);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_ng_idx.tableoid) FROM fo_score_ng_idx WHERE g @@ ts_ngram('analytical', 1.0);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Index: fo_score_ng_idx                        │
-│ Lookup: table                                 │
-│ Index Filter:                                 │
-│ ╭─ NGram Similarity ────────────────────────╮ │
-│ │ Field: g(string)                          │ │
-│ │ NGrams:                                   │ │
-│ │ \\x1fanananalalylytytiticicacalal\\x1fl\\x1f │ │
-│ │ Threshold: 1                              │ │
-│ ╰───────────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                   │
-│ Projections: id, sdb_inverted_index_score     │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_ng_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    NGram Similarity {Field: g(string); NGrams: \\xffanananalalylytytiticicacalal\\xffl\\xff; Threshold: 1}
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE s = 'alpha' OR s = 'gamma';
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE s = 'alpha' OR s = 'gamma';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Index: fo_score_idx          │
-│ Lookup: table                │
-│ Index Filter:                │
-│ ╭─ Or ─────────────────────╮ │
-│ ╰─────────────┬────────────╯ │
-│ ╭─ Terms ─────┴────────────╮ │
-│ │ Field: s(string)         │ │
-│ │ Values: 'alpha', 'gamma' │ │
-│ ╰──────────────────────────╯ │
-│ Projections: id              │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: s(string); Values: 'alpha', 'gamma'}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha' OR s = 'gamma';
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE s = 'alpha' OR s = 'gamma';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Or ─────────────────────╮           │
-│ ╰─────────────┬────────────╯           │
-│ ╭─ Terms ─────┴────────────╮           │
-│ │ Field: s(string)         │           │
-│ │ Values: 'alpha', 'gamma' │           │
-│ ╰──────────────────────────╯           │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: s(string); Values: 'alpha', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_score_idx                        │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Bool ───────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Must ──┴────────╮  ╭─ Must Not ───────╮ │
-│ ╰─────────┬────────╯  ╰─────────┬────────╯ │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: t(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'alpha'}
+      Must Not
+        Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta'));
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_score_idx                        │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Bool ───────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Must ──┴────────╮  ╭─ Must Not ───────╮ │
-│ ╰─────────┬────────╯  ╰─────────┬────────╯ │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: t(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                │
-│ Projections: id, sdb_inverted_index_score  │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'alpha'}
+      Must Not
+        Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE n @@ ts_gt(1) AND n @@ ts_lt(4);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE n @@ ts_gt(1) AND n @@ ts_lt(4);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: fo_score_idx   │
-│ Lookup: table         │
-│ Index Filter:         │
-│ ╭─ Granular Range ──╮ │
-│ │ Field: n(numeric) │ │
-│ │ Range: >1, <4     │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Granular Range {Field: n(numeric); Range: >1, <4}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_gt(1) AND n @@ ts_lt(4);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_gt(1) AND n @@ ts_lt(4);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Granular Range ──╮                  │
-│ │ Field: n(numeric) │                  │
-│ │ Range: >1, <4     │                  │
-│ │ Boost: 2          │                  │
-│ ╰───────────────────╯                  │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Granular Range {Field: n(numeric); Range: >1, <4; Boost: 2}
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE t @@ ts_all([ts_phrase('alpha'), ts_between(NULL, NULL, true, true)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE t @@ ts_all([ts_phrase('alpha'), ts_between(NULL, NULL, true, true)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_score_idx  │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE t @@ ts_all([ts_phrase('alpha'), ts_between(NULL, NULL, true, true)]);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE t @@ ts_all([ts_phrase('alpha'), ts_between(NULL, NULL, true, true)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ And ────────────╮                   │
-│ ╰─────────┬────────╯                   │
-│           ├────────────────╮           │
-│ ╭─ Terms ─┴────────╮  ╭─ All ──╮       │
-│ │ Field: t(string) │  ╰────────╯       │
-│ │ Values: 'alpha'  │                   │
-│ ╰──────────────────╯                   │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha'}
+      All
 
 query
-EXPLAIN SELECT id FROM fo_score_idx WHERE n @@ ts_all([ts_gt(1), ts_lt(4)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_score_idx WHERE n @@ ts_all([ts_gt(1), ts_lt(4)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: fo_score_idx   │
-│ Lookup: table         │
-│ Index Filter:         │
-│ ╭─ Granular Range ──╮ │
-│ │ Field: n(numeric) │ │
-│ │ Range: >1, <4     │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Projections: id
+  Index Filter:
+    Granular Range {Field: n(numeric); Range: >1, <4}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_all([ts_gt(1), ts_lt(4)]);
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx WHERE n @@ ts_all([ts_gt(1), ts_lt(4)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_score_idx                    │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Granular Range ──╮                  │
-│ │ Field: n(numeric) │                  │
-│ │ Range: >1, <4     │                  │
-│ │ Boost: 2          │                  │
-│ ╰───────────────────╯                  │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Granular Range {Field: n(numeric); Range: >1, <4; Boost: 2}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
     WHERE n BETWEEN 1 AND 4 AND s @@ ts_between('aa', 'gogo', false, false);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: fo_score_idx                          │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ And ─────────────╮                        │
-│ ╰─────────┬─────────╯                        │
-│           ├──────────────────────╮           │
-│ ╭─ Range ─┴─────────╮  ╭─ Granular Range ──╮ │
-│ │ Field: s(string)  │  │ Field: n(numeric) │ │
-│ │ Range: >aa, <gogo │  │ Range: >=1, <=4   │ │
-│ ╰───────────────────╯  │ Boost: 2          │ │
-│                        ╰───────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                  │
-│ Projections: id, sdb_inverted_index_score    │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Range {Field: s(string); Range: >aa, <gogo}
+      Granular Range {Field: n(numeric); Range: >=1, <=4; Boost: 2}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
     WHERE n BETWEEN 1 AND 4 AND s @@ ts_le('gogo') AND s @@ ts_gt('aa');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Index: fo_score_idx                           │
-│ Lookup: table                                 │
-│ Index Filter:                                 │
-│ ╭─ And ──────────────╮                        │
-│ ╰──────────┬─────────╯                        │
-│            ├──────────────────────╮           │
-│ ╭─ Range ──┴─────────╮  ╭─ Granular Range ──╮ │
-│ │ Field: s(string)   │  │ Field: n(numeric) │ │
-│ │ Range: >aa, <=gogo │  │ Range: >=1, <=4   │ │
-│ │ Boost: 2           │  │ Boost: 2          │ │
-│ ╰────────────────────╯  ╰───────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                   │
-│ Projections: id, sdb_inverted_index_score     │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Range {Field: s(string); Range: >aa, <=gogo; Boost: 2}
+      Granular Range {Field: n(numeric); Range: >=1, <=4; Boost: 2}
 
 query
-EXPLAIN SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_score_idx.tableoid) FROM fo_score_idx
     WHERE n BETWEEN 1 AND 4 AND t @@ ts_le('gogo') AND s @@ ts_gt('aa');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────╮
-│ Index: fo_score_idx                                               │
-│ Lookup: table                                                     │
-│ Index Filter:                                                     │
-│ ╭─ And ────────────╮                                              │
-│ ╰─────────┬────────╯                                              │
-│           ├─────────────────────┬──────────────────────╮          │
-│ ╭─ Range ─┴────────╮  ╭─ Granular Range ──╮  ╭─ Range ─┴────────╮ │
-│ │ Field: t(string) │  │ Field: n(numeric) │  │ Field: s(string) │ │
-│ │ Range: <=gogo    │  │ Range: >=1, <=4   │  │ Range: >aa       │ │
-│ ╰──────────────────╯  │ Boost: 2          │  ╰──────────────────╯ │
-│                       ╰───────────────────╯                       │
-│ Score: bm25(k1=1.2, b=0.75)                                       │
-│ Projections: id, sdb_inverted_index_score                         │
-│ ~1 row                                                            │
-╰───────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Range {Field: t(string); Range: <=gogo}
+      Granular Range {Field: n(numeric); Range: >=1, <=4; Boost: 2}
+      Range {Field: s(string); Range: >aa}

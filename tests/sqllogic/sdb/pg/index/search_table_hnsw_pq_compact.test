@@ -1,11 +1,11 @@
 statement ok
 CREATE MACRO pqc_vec(i) AS
   list_transform(range(16),
-                 j -> (sin(i * 0.0137 * (j % 5 + 1) + j * 0.71))::FLOAT)::FLOAT[16];
+                 lambda j: (sin(i * 0.0137 * (j % 5 + 1) + j * 0.71))::FLOAT)::FLOAT[16];
 
 statement ok
 CREATE TABLE pqc_l2 (id INTEGER PRIMARY KEY, emb FLOAT[16])
-  WITH (storage = 'search', compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE INDEX pqc_l2_idx ON pqc_l2
@@ -13,7 +13,7 @@ CREATE INDEX pqc_l2_idx ON pqc_l2
 
 statement ok
 CREATE TABLE pqc_ip (id INTEGER PRIMARY KEY, emb FLOAT[16])
-  WITH (storage = 'search', compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE INDEX pqc_ip_idx ON pqc_ip
@@ -29,37 +29,31 @@ statement ok
 INSERT INTO pqc_l2 SELECT * FROM pqc_ref WHERE id < 5000;
 
 statement ok
-VACUUM (REFRESH_TABLE) pqc_l2;
+VACUUM (FLUSH_TABLE) pqc_l2;
 
 statement ok
 INSERT INTO pqc_l2 SELECT * FROM pqc_ref WHERE id >= 5000 AND id < 10000;
 
 statement ok
-VACUUM (REFRESH_TABLE) pqc_l2;
+VACUUM (FLUSH_TABLE) pqc_l2;
 
 statement ok
 INSERT INTO pqc_l2 SELECT * FROM pqc_ref WHERE id >= 10000;
 
 statement ok
-VACUUM (REFRESH_TABLE) pqc_l2;
-
-statement ok
 INSERT INTO pqc_ip SELECT * FROM pqc_ref WHERE id < 5000;
 
 statement ok
-VACUUM (REFRESH_TABLE) pqc_ip;
+VACUUM (FLUSH_TABLE) pqc_ip;
 
 statement ok
 INSERT INTO pqc_ip SELECT * FROM pqc_ref WHERE id >= 5000 AND id < 10000;
 
 statement ok
-VACUUM (REFRESH_TABLE) pqc_ip;
+VACUUM (FLUSH_TABLE) pqc_ip;
 
 statement ok
 INSERT INTO pqc_ip SELECT * FROM pqc_ref WHERE id >= 10000;
-
-statement ok
-VACUUM (REFRESH_TABLE) pqc_ip;
 
 query
 SELECT count(DISTINCT row_group_id) > 2 AS many
@@ -120,7 +114,7 @@ statement ok
 SET sdb_hnsw_ef_search = 2000;
 
 statement ok
-SET sdb_ann_oversample = 8;
+SET sdb_ann_rescore_width = 100;
 
 query
 SELECT count(*) FROM (
@@ -156,4 +150,4 @@ statement ok
 RESET sdb_hnsw_ef_search;
 
 statement ok
-RESET sdb_ann_oversample;
+RESET sdb_ann_rescore_width;

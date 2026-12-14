@@ -1,0 +1,33 @@
+# description: Test ALTER TYPE on transaction local data
+
+# perform different operations on the same data within one transaction
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3)
+
+statement ok
+ALTER TABLE integers ALTER j TYPE BIGINT
+
+query
+SELECT * FROM integers ORDER BY 1
+----
+i	j
+1	1
+2	2
+3	3
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM integers ORDER BY 1
+----
+i	j
+1	1
+2	2
+3	3

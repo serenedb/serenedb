@@ -31,6 +31,7 @@
 #include <functional>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/index/vector_distance.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>

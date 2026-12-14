@@ -1,0 +1,33 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test SIMILAR TO statement
+
+# Test SIMILAR TO statement with expressions
+statement ok
+CREATE TABLE strings (s STRING, p STRING);
+
+statement ok
+INSERT INTO strings VALUES('aaa', 'a[a-z]a'), ('abab', 'ab%'), ('aaa', 'a[a-z]a'), ('aaa', '%b%');
+
+query
+SELECT s FROM strings WHERE s SIMILAR TO 'ab%'
+----
+
+query rowsort
+SELECT s FROM strings WHERE 'aba' SIMILAR TO p
+----
+aaa
+aaa
+
+query rowsort
+SELECT s FROM strings WHERE s SIMILAR TO p
+----
+aaa
+aaa
+
+query
+SELECT s FROM strings WHERE s NOT SIMILAR TO p
+----
+abab
+aaa

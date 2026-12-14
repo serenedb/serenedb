@@ -22,18 +22,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -41,27 +37,15 @@
 #include <utility>
 #include <vector>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/database.h"
+#include "catalog/dependency.h"
 #include "catalog/entry/foreign_server.h"
 #include "catalog/entry/role.h"
-#include "connector/duckdb_client_state.h"
 #include "pg/connection_context.h"
 
 namespace sdb::connector {
 namespace {
-
-// The dump spans every database and includes definitions a role could never
-// SELECT (role rows carry password verifiers), so it is superuser-only.
-void RequireSuperuser(duckdb::ClientContext& context, std::string_view what) {
-  auto& conn = GetSereneDBContext(context);
-  if (!auth::ClosureFor(&context, conn.GetRoleId())->is_superuser) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                    ERR_MSG("must be superuser to use ", what));
-  }
-}
 
 // The output vectors are freshly initialized flat vectors, so write them
 // directly instead of building a duckdb::Value per cell.
@@ -76,7 +60,7 @@ void SetString(duckdb::Vector& vec, duckdb::idx_t i, std::string_view v) {
 
 struct CatalogSetRow {
   std::string schema;
-  std::string entry_type;
+  std::string_view entry_type;
   std::string name;
   uint64_t entry_oid = 0;
   bool visible = false;
@@ -87,17 +71,16 @@ struct CatalogSetsState final : duckdb::GlobalTableFunctionState {
   size_t offset = 0;
   bool loaded = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<CatalogSetsState>();
+    return std::make_unique<CatalogSetsState>();
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  RequireSuperuser(context, "sdb_catalog_sets()");
+std::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("schema_name");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("entry_type");
@@ -110,7 +93,7 @@ duckdb::unique_ptr<duckdb::FunctionData> CatalogSetsBind(
   return_types.emplace_back(duckdb::LogicalType::UBIGINT);
   names.emplace_back("visible");
   return_types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 // What is actually in the schema CatalogSets of the current database -- the one
@@ -126,8 +109,9 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
     if (auto database = catalog::DefaultSereneDBCatalog(context)) {
       auto& catalog = *database;
       const auto transaction = catalog.GetCatalogTransaction(context);
+      std::vector<duckdb::CatalogEntry*> members;
       for (auto& schema_entry : catalog.GetSchemas(context)) {
-        auto& schema = schema_entry.get().Cast<duckdb::DuckSchemaEntry>();
+        auto& schema = schema_entry.get().Cast<catalog::Schema>();
         // The schema entry itself, which is what owns the sets below. The two
         // static schemas have no definition of their own and are reported by
         // name alone.
@@ -146,28 +130,39 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
               duckdb::CatalogType::SEQUENCE_ENTRY,
               duckdb::CatalogType::MACRO_ENTRY, duckdb::CatalogType::TYPE_ENTRY,
               duckdb::CatalogType::TOKENIZER_ENTRY}) {
-          schema.GetCatalogSet(type).Scan(
-            transaction, [&](duckdb::CatalogEntry& entry) {
-              state.rows.push_back(
-                {.schema = schema.name.GetIdentifierName(),
-                 .entry_type = duckdb::CatalogTypeToString(entry.type),
-                 .name = entry.name.GetIdentifierName(),
-                 .entry_oid = entry.oid,
-                 .visible = true});
-            });
+          schema.Set(type).Scan(transaction, [&](duckdb::CatalogEntry& entry) {
+            state.rows.push_back(
+              {.schema = schema.name.GetIdentifierName(),
+               .entry_type = duckdb::CatalogTypeToString(entry.type),
+               .name = entry.name.GetIdentifierName(),
+               .entry_oid = entry.oid,
+               .visible = true});
+            members.push_back(&entry);
+          });
         }
+      }
+      for (auto* member : members) {
+        catalog::ScanSubjects(
+          transaction, *member,
+          [&](duckdb::CatalogEntry& referenced,
+              const duckdb::DependencyDependentFlags&) {
+            state.rows.push_back({.schema = {},
+                                  .entry_type = "Dependency",
+                                  .name = absl::StrCat(member->oid),
+                                  .entry_oid = referenced.oid,
+                                  .visible = true});
+          });
       }
       // Foreign servers are database children, so their set hangs off the
       // catalog and has no schema name to report.
-      catalog.GetCatalogSet(duckdb::CatalogType::FOREIGN_SERVER_ENTRY)
-        .Scan(transaction, [&](duckdb::CatalogEntry& entry) {
-          state.rows.push_back(
-            {.schema = {},
-             .entry_type = duckdb::CatalogTypeToString(entry.type),
-             .name = entry.name.GetIdentifierName(),
-             .entry_oid = entry.oid,
-             .visible = true});
-        });
+      catalog.Servers().Scan(transaction, [&](duckdb::CatalogEntry& entry) {
+        state.rows.push_back(
+          {.schema = {},
+           .entry_type = duckdb::CatalogTypeToString(entry.type),
+           .name = entry.name.GetIdentifierName(),
+           .entry_oid = entry.oid,
+           .visible = true});
+      });
     }
     // The two cluster-global sets belong to no database at all, so they are
     // reported whichever one the session is in, with no schema name.
@@ -182,29 +177,8 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
            .entry_oid = entry.oid,
            .visible = true});
       };
-      cluster.GetCatalogSet(duckdb::CatalogType::ROLE_ENTRY)
-        .Scan(transaction, row);
-      cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
-        .Scan(transaction, row);
-    }
-    // One row per recorded edge, from every attached manager: an edge is kept
-    // by the dependent's own catalog, so no one of them holds the whole graph.
-    // entry_oid is the referenced object and the name is the dependent.
-    for (auto& attached :
-         duckdb::DatabaseManager::Get(context).GetDatabases(context)) {
-      auto manager = attached->GetCatalog().GetDependencyManager();
-      if (!manager) {
-        continue;
-      }
-      manager->Scan(context, [&](duckdb::CatalogEntry& referenced,
-                                 duckdb::CatalogEntry& dependent,
-                                 const duckdb::DependencyDependentFlags&) {
-        state.rows.push_back({.schema = {},
-                              .entry_type = "Dependency",
-                              .name = absl::StrCat(dependent.oid),
-                              .entry_oid = referenced.oid,
-                              .visible = true});
-      });
+      cluster.Set(duckdb::CatalogType::ROLE_ENTRY).Scan(transaction, row);
+      cluster.Set(duckdb::CatalogType::DATABASE_ENTRY).Scan(transaction, row);
     }
   }
   const auto n =
@@ -221,22 +195,21 @@ void CatalogSetsExecute(duckdb::ClientContext& context,
   output.SetChildCardinality(n);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> DeferredCatalogBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  RequireSuperuser(context, "sdb_deferred_catalog()");
+std::unique_ptr<duckdb::FunctionData> DeferredCatalogBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("catalog_version");
   return_types.emplace_back(duckdb::LogicalType::UBIGINT);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 struct OneRowState final : duckdb::GlobalTableFunctionState {
   bool emitted = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<OneRowState>();
+    return std::make_unique<OneRowState>();
   }
 };
 
@@ -246,27 +219,32 @@ void DeferredCatalogExecute(duckdb::ClientContext& context,
                             duckdb::DataChunk& output) {
   auto& state = data.global_state->Cast<OneRowState>();
   if (std::exchange(state.emitted, true)) {
-    output.SetCardinality(0);
+    output.SetCardinalityUnsafe(0);
     return;
   }
-  SetUnsigned(output.data[0], 0, GetSereneDBContext(context).CatalogEpoch());
-  output.SetCardinality(1);
+  duckdb::FlatVector::Writer<uint64_t>(output.data[0], 1)
+    .WriteValue(ConnectionContext::Get(context).CatalogEpoch());
+  output.SetCardinalityUnsafe(1);
 }
 
 }  // namespace
 
 void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db) {
   duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(duckdb::TableFunction{"sdb_deferred_catalog",
-                                                {},
-                                                DeferredCatalogExecute,
-                                                DeferredCatalogBind,
-                                                OneRowState::Init});
-  loader.RegisterFunction(duckdb::TableFunction{"sdb_catalog_sets",
-                                                {},
-                                                CatalogSetsExecute,
-                                                CatalogSetsBind,
-                                                CatalogSetsState::Init});
+  duckdb::TableFunction deferred{"sdb_deferred_catalog",
+                                 {},
+                                 DeferredCatalogExecute,
+                                 DeferredCatalogBind,
+                                 OneRowState::Init};
+  deferred.required_capability = duckdb::RoleCapability::Superuser;
+  loader.RegisterFunction(deferred);
+  duckdb::TableFunction catalog_sets{"sdb_catalog_sets",
+                                     {},
+                                     CatalogSetsExecute,
+                                     CatalogSetsBind,
+                                     CatalogSetsState::Init};
+  catalog_sets.required_capability = duckdb::RoleCapability::Superuser;
+  loader.RegisterFunction(catalog_sets);
 }
 
 }  // namespace sdb::connector

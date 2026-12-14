@@ -1,0 +1,76 @@
+show-column-names false
+
+# description: Test trailing commas
+
+query
+SELECT 42,
+----
+42
+
+query
+SELECT 42,
+       84,
+----
+42	84
+
+query
+SELECT DISTINCT 42,
+       84,
+----
+42	84
+
+query
+VALUES (42,)
+----
+42
+
+query
+VALUES (42,),
+----
+42
+
+query
+SELECT * FROM (VALUES (42,))
+----
+42
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER,);
+
+statement ok
+INSERT INTO integers VALUES (42, 84,),;
+
+query
+SELECT * FROM integers,
+----
+42	84
+
+query
+SELECT i, SUM(j) FROM integers GROUP BY i,
+----
+42	84
+
+statement ok
+UPDATE integers SET i=100,
+
+query
+SELECT i FROM integers
+----
+100
+
+# lists
+query
+SELECT [1,]
+----
+{1}
+
+query
+SELECT ARRAY[1,]
+----
+{1}
+
+# structs
+query
+SELECT {'a': 42, 'b': 84,}
+----
+(42,84)

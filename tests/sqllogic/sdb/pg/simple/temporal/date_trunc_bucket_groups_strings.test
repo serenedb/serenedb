@@ -17,124 +17,47 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT strftime(ts, '%Y-%m') AS m, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y-%m') AS m, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────╮
-│ Projections:                                                       │
-│ strftime(__internal_date_trunc_month_unbucket(#0, 1, 0), '%Y-%m'), │
-│ #1                                                                 │
-│ ~750 rows                                                          │
-╰──────────────────────────────────┬─────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──────────┴─────────────────────────────────╮
-│ Groups: #0                                                         │
-│ Aggregates: count_star()                                           │
-│ ~750 rows                                                          │
-╰──────────────────────────────────┬─────────────────────────────────╯
-╭─ PROJECTION ─────────────────────┴─────────────────────────────────╮
-│ Projections:                                                       │
-│ __internal_date_trunc_month_bucket(ts, 1, 0)                       │
-│ ~1,501 rows                                                        │
-╰──────────────────────────────────┬─────────────────────────────────╯
-╭─ SEQ_SCAN ───────────────────────┴─────────────────────────────────╮
-│ Table: tb                                                          │
-│ Type: Sequential Scan                                              │
-│ Projections: ts                                                    │
-│ ~1,501 rows                                                        │
-╰────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: strftime(__internal_date_trunc_month_unbucket(#0, 1, 0), '%Y-%m'), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_date_trunc_month_bucket(ts, 1, 0)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: ts
 
 query
-EXPLAIN SELECT strftime(ts, '%Y-%m-%d %I') AS h, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y-%m-%d %I') AS h, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~750 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: h           │
-│ ~1,501 rows              │
-╰─────────────┬────────────╯
-╭─ SEQ_SCAN ──┴────────────╮
-│ Table: tb                │
-│ Type: Sequential Scan    │
-│ Projections: ts          │
-│ ~1,501 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1501) Projections: h
+    IRESEARCH_SCAN (est=1501) Table: tb; Projections: ts
 
 query
-EXPLAIN SELECT strftime(ts, '%Y-%m') AS m, count(*) AS c FROM tb_inf GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y-%m') AS m, count(*) AS c FROM tb_inf GROUP BY 1;
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ──────────╮
-│ Groups: #0               │
-│ Aggregates: count_star() │
-│ ~751 rows                │
-╰─────────────┬────────────╯
-╭─ PROJECTION ┴────────────╮
-│ Projections: m           │
-│ ~1,502 rows              │
-╰─────────────┬────────────╯
-╭─ SEQ_SCAN ──┴────────────╮
-│ Table: tb_inf            │
-│ Type: Sequential Scan    │
-│ Projections: ts          │
-│ ~1,502 rows              │
-╰──────────────────────────╯
+HASH_GROUP_BY (est=751) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=1502) Projections: m
+    IRESEARCH_SCAN (est=1502) Table: tb_inf; Projections: ts
 
 query
-EXPLAIN SELECT monthname(ts) AS m, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT monthname(ts) AS m, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────╮
-│ Projections: __internal_month_name(#0), │
-│              #1                         │
-│ ~750 rows                               │
-╰────────────────────┬────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────────────────╮
-│ Groups: #0                              │
-│ Aggregates: count_star()                │
-│ ~750 rows                               │
-╰────────────────────┬────────────────────╯
-╭─ PROJECTION ───────┴────────────────────╮
-│ Projections:                            │
-│ __internal_month_of_year(ts)            │
-│ ~1,501 rows                             │
-╰────────────────────┬────────────────────╯
-╭─ SEQ_SCAN ─────────┴────────────────────╮
-│ Table: tb                               │
-│ Type: Sequential Scan                   │
-│ Projections: ts                         │
-│ ~1,501 rows                             │
-╰─────────────────────────────────────────╯
+PROJECTION (est=750) Projections: __internal_month_name(#0), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_month_of_year(ts)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: ts
 
 query
-EXPLAIN SELECT strftime(tstz, '%Y-%m-%d %H') AS h, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT strftime(tstz, '%Y-%m-%d %H') AS h, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────╮
-│ Projections:                                                             │
-│ strftime(__internal_icu_date_trunc_unbucket('hour', #0), '%Y-%m-%d %H'), │
-│ #1                                                                       │
-│ ~750 rows                                                                │
-╰─────────────────────────────────────┬────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ─────────────┴────────────────────────────────────╮
-│ Groups: #0                                                               │
-│ Aggregates: count_star()                                                 │
-│ ~750 rows                                                                │
-╰─────────────────────────────────────┬────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────┴────────────────────────────────────╮
-│ Projections:                                                             │
-│ __internal_icu_date_trunc_bucket('hour', tstz)                           │
-│ ~1,501 rows                                                              │
-╰─────────────────────────────────────┬────────────────────────────────────╯
-╭─ SEQ_SCAN ──────────────────────────┴────────────────────────────────────╮
-│ Table: tb                                                                │
-│ Type: Sequential Scan                                                    │
-│ Projections: tstz                                                        │
-│ ~1,501 rows                                                              │
-╰──────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: strftime(__internal_icu_date_trunc_unbucket('hour', #0), '%Y-%m-%d %H'), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('hour', tstz)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: tstz
 
 query
 SELECT coalesce(strftime(ts, '%Y-%m'), 'null') AS m, count(*) AS c, sum(v) AS s FROM tb GROUP BY 1 ORDER BY 1;

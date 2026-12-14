@@ -1,24 +1,20 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-CREATE TABLE postgres.public.sfx_docs(id INTEGER PRIMARY KEY, body VARCHAR);
+CREATE TABLE postgres.public.sfx_docs(id INTEGER PRIMARY KEY, body VARCHAR) WITH (compaction_interval = 0);
 
 statement ok
-CREATE INDEX sfx_docs_idx ON postgres.public.sfx_docs USING inverted(id, body)
-  WITH (refresh_interval = 0, compaction_interval = 0);
+CREATE INDEX sfx_docs_idx ON postgres.public.sfx_docs USING inverted(id, body);
 
 statement ok
 INSERT INTO postgres.public.sfx_docs VALUES (1, 'alpha'), (2, 'beta');
 
 statement ok
 CREATE TABLE postgres.public.sfx_notes(id BIGINT PRIMARY KEY, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO postgres.public.sfx_notes VALUES (1, 'gamma');
-
-statement ok
-VACUUM (REFRESH_TABLE) postgres.public.sfx_notes;
 
 statement ok
 CREATE SEQUENCE postgres.public.sfx_seq;
@@ -34,13 +30,37 @@ statement ok
 CREATE INDEX sfx_view_idx ON postgres.public.sfx_view USING inverted(id, body);
 
 statement ok
-CHECKPOINT postgres;
+USE postgres;
 
-system ok
-rm -rf $__TEST_DIR__/sfx_snap && mkdir $__TEST_DIR__/sfx_snap && cp -r ${SDB_DATADIR}/engine_v1/5 $__TEST_DIR__/sfx_snap/5 && cp ${SDB_DATADIR}/engine_v1/catalog.wal $__TEST_DIR__/sfx_snap/catalog.wal
+query
+CALL es_create_index('sfx_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
+----
+acknowledged
+t
+
+statement count 1
+INSERT INTO es.sfx_logs VALUES ('1', 'hello', '{"msg":"hello"}');
 
 statement ok
-CREATE SERVER sfx_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_snap/5');
+CALL es_refresh('sfx_logs');
+
+connection holder
+query
+SELECT pg_backup_start('sfx') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfx_snap && mkdir -p $__TEST_DIR__/sfx_snap && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfx_snap/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+connection default
+statement ok
+CREATE SERVER sfx_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_snap');
 
 
 statement error
@@ -88,7 +108,7 @@ db error: ERROR: Cannot execute statement of type "CREATE" on database "sfx_snap
 statement error
 CREATE INDEX sfx_more_idx ON sfx_snap.public.sfx_docs USING inverted(body);
 ----
-db error: ERROR: cannot CREATE INDEX on sfx_snap<slt:ignore>
+db error: ERROR: cannot run CREATE INDEX on database "sfx_snap": it is attached read-only
 
 
 statement error
@@ -119,28 +139,64 @@ db error: ERROR: Cannot execute statement of type "COPY" on database "sfx_snap" 
 
 
 statement error
-VACUUM (REFRESH_TABLE) sfx_snap.public.sfx_notes;
-----
-db error: ERROR: cannot run VACUUM (refresh_table) on database "sfx_snap": it is attached read-only
-
-
-statement error
 VACUUM (COMPACT_TABLE) sfx_snap.public.sfx_docs;
 ----
 db error: ERROR: cannot run VACUUM (compact_table) on database "sfx_snap": it is attached read-only
 
 
 statement error
-VACUUM (REFRESH_DATABASE) sfx_snap;
+VACUUM (COMPACT_DATABASE) sfx_snap;
 ----
-db error: ERROR: cannot run VACUUM (refresh_database) on database "sfx_snap": it is attached read-only
+db error: ERROR: cannot run VACUUM (compact_database) on database "sfx_snap": it is attached read-only
 
 
 statement error
 REINDEX INDEX sfx_snap.public.sfx_view_idx;
 ----
-db error: ERROR: cannot REINDEX "sfx_view_idx": its database is attached read-only
+db error: ERROR: cannot run REINDEX on database "sfx_snap": it is attached read-only
 
+
+query
+SELECT _id, msg FROM sfx_snap.es.sfx_logs ORDER BY _id;
+----
+_id	msg
+1	hello
+
+statement ok
+USE sfx_snap;
+
+statement error
+CALL es_refresh('sfx_logs');
+----
+db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
+
+
+statement error
+CALL es_refresh(NULL);
+----
+db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
+
+
+statement error
+CALL es_create_index('sfx_more_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
+----
+db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+CALL es_drop_index('sfx_logs');
+----
+db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+
+
+query
+SELECT * FROM es_cat_indices();
+----
+index	docs_count
+sfx_logs	1
+
+statement ok
+USE postgres;
 
 
 query
@@ -148,9 +204,6 @@ SELECT id FROM sfx_snap.public.sfx_view_idx WHERE body @@ 'beta';
 ----
 id
 2
-
-statement ok
-VACUUM (REFRESH_ALL);
 
 
 query
@@ -167,3 +220,11 @@ id
 
 statement ok
 DROP SERVER sfx_snap;
+
+system ok
+rm -rf $__TEST_DIR__/sfx_damaged && cp -r $__TEST_DIR__/sfx_snap $__TEST_DIR__/sfx_damaged && echo damaged > $__TEST_DIR__/sfx_damaged/snapshot
+
+statement error
+CREATE SERVER sfx_damaged FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_damaged');
+----
+db error: ERROR: snapshot '<slt:ignore>/sfx_damaged/snapshot' is damaged

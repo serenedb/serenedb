@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/optimizer/column_lifetime_analyzer.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/optimizer/column_lifetime_analyzer.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 
 #include "connector/scan/scan_bind.h"
 #include "connector/scan/scan_function.h"
@@ -48,7 +48,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   if (deferred_checks && expr_filter.expr->CanThrow()) {
     return duckdb::TableFilterPushdown::Reject;
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> conjuncts;
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
   if (expr_filter.expr->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION &&
       expr_filter.expr->GetExpressionType() ==
@@ -60,7 +60,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
     conjuncts.push_back(std::move(expr_filter.expr));
   }
   const bool collector_enforces = bind.score.top_k.has_value();
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> residue;
+  std::vector<std::unique_ptr<duckdb::Expression>> residue;
   for (auto& conjunct : conjuncts) {
     if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(*conjunct)) {
       if (!collector_enforces) {
@@ -84,7 +84,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   if (residue.size() == 1) {
     expr_filter.expr = std::move(residue.front());
   } else {
-    auto conj = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    auto conj = std::make_unique<duckdb::BoundConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND);
     conj->GetChildrenMutable() = std::move(residue);
     expr_filter.expr = std::move(conj);
@@ -144,7 +144,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr) {
   const auto& bind = get.bind_data->Cast<ScanBindData>();
-  duckdb::vector<duckdb::ColumnBinding> bindings;
+  std::vector<duckdb::ColumnBinding> bindings;
   duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
   if (bindings.empty()) {
     return false;

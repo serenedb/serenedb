@@ -1,0 +1,31 @@
+# description: Test nop updates
+
+# load the DB from disk
+statement ok
+create table integers as select * from generate_series(0, 10000000, 1) tbl(i);
+
+query
+select sum(i) from integers
+----
+sum
+50000005000000
+
+loop i 0 2
+
+statement ok
+UPDATE integers SET i=i
+
+endloop
+
+statement ok
+CHECKPOINT
+
+# ALMOST nop update
+statement ok
+UPDATE integers SET i=CASE WHEN i=9999997 THEN 42 ELSE i END
+
+query
+select sum(i) from integers
+----
+sum
+49999995000045

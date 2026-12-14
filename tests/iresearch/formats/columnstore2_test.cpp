@@ -48,12 +48,11 @@
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/database.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <string>
@@ -61,6 +60,8 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
+#include "tests_shared.hpp"
 
 namespace {
 
@@ -70,7 +71,8 @@ namespace {
 // apply to the new cs, so the parameter is unused.
 class Columnstore2TestCase : public ::testing::TestWithParam<bool> {
  protected:
-  irs::MemoryDirectory _dir;
+  tests::IndexDir _dir{::irs::DuckDBEngine::Instance().instance(),
+                       TestEnv::MemoryRoot()};
   duckdb::DatabaseInstance& Db() {
     return ::irs::DuckDBEngine::Instance().instance();
   }
@@ -86,7 +88,7 @@ class Columnstore2TestCase : public ::testing::TestWithParam<bool> {
   }
 };
 
-// Sanity: a fresh `MemoryDirectory` has no `.col` file, so `MakeCsReader`
+// Sanity: a fresh in-memory directory has no `.col` file, so `MakeCsReader`
 // returns nullptr (legacy `Reader::prepare` -> empty result). Also covers
 // (d) repeated calls remain stable, (e) probing different non-existent
 // segment names returns nullptr each time, (f) after a real segment is
@@ -126,6 +128,7 @@ TEST_P(Columnstore2TestCase, reader_ctor) {
     auto& cw = irs::tests::OpenBlobColumn(*w, /*id=*/0);
     irs::tests::AppendBlob(cw, 1, {kPayload, sizeof(kPayload)});
     w->Commit(/*target_row=*/1);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   EXPECT_NE(irs::tests::MakeCsReader(_dir, kSegment), nullptr);
   EXPECT_EQ(irs::tests::MakeCsReader(_dir, "no_such_segment"), nullptr);
@@ -138,7 +141,7 @@ TEST_P(Columnstore2TestCase, reader_ctor) {
 TEST_P(Columnstore2TestCase, empty_columnstore) {
   constexpr std::string_view kSegment = "empty_cs";
   {
-    irs::ColWriter w{_dir, kSegment, Db()};
+    irs::ColWriter w{Db(), _dir.Tracker(kSegment)};
     w.Commit(/*target_row=*/0);
   }
   // (a) First open: no file was written, so no reader.
@@ -170,6 +173,7 @@ TEST_P(Columnstore2TestCase, empty_column) {
     irs::tests::OpenBlobColumn(*w, /*id=*/2);
     irs::tests::AppendBlob(cw1, kDoc, {kPayload, sizeof(kPayload)});
     w->Commit(kDoc);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -258,6 +262,7 @@ TEST_P(Columnstore2TestCase, empty_columns) {
     irs::tests::OpenBlobColumn(*w, /*id=*/0);
     irs::tests::OpenBlobColumn(*w, /*id=*/1);
     w->Commit(/*target_row=*/0);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -324,9 +329,8 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; doc += 2) {
       irs::tests::AppendBlob(cw, doc, {});
     }
@@ -334,6 +338,7 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
     // so the column ends at exactly kMax rows.
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -343,7 +348,7 @@ TEST_P(Columnstore2TestCase, sparse_mask_column) {
   // A nullable column tracks its nulls in a validity stream OR, when the data
   // codec self-carries them (dict_fsst absorb, mirror DuckDB), in the data
   // itself -- so HasValidity may be false while NullsInData is true.
-  EXPECT_TRUE(col->HasValidity() || col->NullsInData());
+  EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
 
   // Helper: doc is "present" if it lies on the even-from-min lattice and
   // is not the trailing PadNullsTo row at kMax (which is always null).
@@ -521,9 +526,8 @@ TEST_P(Columnstore2TestCase, sparse_column_m) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; doc += 2) {
       const auto s = std::to_string(doc);
       irs::tests::AppendBlob(
@@ -531,6 +535,7 @@ TEST_P(Columnstore2TestCase, sparse_column_m) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -679,9 +684,8 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; doc += 2) {
       const auto s = std::to_string(doc);
       irs::tests::AppendBlob(
@@ -689,6 +693,7 @@ TEST_P(Columnstore2TestCase, sparse_column_mr) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
 
   auto is_present = [](irs::doc_id_t doc) {
@@ -805,9 +810,8 @@ TEST_P(Columnstore2TestCase, SparseColumn) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; doc += 2) {
       const auto s = std::to_string(doc);
       irs::tests::AppendBlob(
@@ -815,6 +819,7 @@ TEST_P(Columnstore2TestCase, SparseColumn) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -824,7 +829,7 @@ TEST_P(Columnstore2TestCase, SparseColumn) {
   // A nullable column tracks its nulls in a validity stream OR, when the data
   // codec self-carries them (dict_fsst absorb, mirror DuckDB), in the data
   // itself -- so HasValidity may be false while NullsInData is true.
-  EXPECT_TRUE(col->HasValidity() || col->NullsInData());
+  EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
 
   auto is_present = [](irs::doc_id_t doc) {
     return doc < kMax && (doc % 2) == (irs::doc_limits::min() % 2);
@@ -991,9 +996,8 @@ TEST_P(Columnstore2TestCase, sparse_column_gap) {
   constexpr irs::doc_id_t kGapEnd = 4500;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       if (doc <= kGapBegin || doc > kGapEnd) {
         irs::tests::AppendBlob(
@@ -1003,6 +1007,7 @@ TEST_P(Columnstore2TestCase, sparse_column_gap) {
     }
     cw.PadNullsTo(static_cast<uint64_t>(kMax));
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1168,9 +1173,8 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block) {
   constexpr irs::doc_id_t kTailBegin = 4096;  // exactly on an RG boundary.
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::doc_id_t bytes[2] = {doc, doc};
       const size_t sz = (doc > kTailBegin) ? sizeof(bytes) : sizeof(bytes[0]);
@@ -1178,6 +1182,7 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(bytes), sz});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1317,9 +1322,8 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block_last_value) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::byte_type buf[sizeof(irs::doc_id_t) + 1];
       std::memcpy(buf, &doc, sizeof(doc));
@@ -1330,6 +1334,7 @@ TEST_P(Columnstore2TestCase, sparse_column_tail_block_last_value) {
       irs::tests::AppendBlob(cw, doc, {buf, sz});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1455,9 +1460,8 @@ TEST_P(Columnstore2TestCase, sparse_column_full_blocks) {
   constexpr std::string_view kValue{"aaaaaaaaaaaaaaaaaaaaaaaaaaa"};
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       std::string s{kValue.data(), kValue.size()};
       if (doc <= kTailBegin) {
@@ -1467,6 +1471,7 @@ TEST_P(Columnstore2TestCase, sparse_column_full_blocks) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1597,15 +1602,15 @@ TEST_P(Columnstore2TestCase, sparse_column_full_blocks_all_equal) {
   constexpr std::string_view kValue{"aaaaaaaaaaaaaaaaaaaaaaaaaaa"};
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     const irs::byte_type* p =
       reinterpret_cast<const irs::byte_type*>(kValue.data());
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::tests::AppendBlob(cw, doc, {p, kValue.size()});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1715,11 +1720,11 @@ TEST_P(Columnstore2TestCase, dense_mask_column) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     WriteEmptyBlobRange(cw, irs::doc_limits::min(), kMax);
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1841,15 +1846,15 @@ TEST_P(Columnstore2TestCase, dense_column) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       const auto s = std::to_string(doc);
       irs::tests::AppendBlob(
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -1974,15 +1979,15 @@ TEST_P(Columnstore2TestCase, dense_column_range) {
   constexpr irs::doc_id_t kMax = 8192;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = kMin; doc <= kMax; ++doc) {
       const auto s = std::to_string(doc);
       irs::tests::AppendBlob(
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2133,13 +2138,9 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
     auto& cw_a =
-      w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     auto& cw_b =
-      w->OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(1, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::tests::AppendBlob(
         cw_a, doc,
@@ -2148,6 +2149,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_m) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2284,13 +2286,9 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
     auto& cw_a =
-      w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     auto& cw_b =
-      w->OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(1, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::tests::AppendBlob(
         cw_a, doc,
@@ -2299,6 +2297,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_mr) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2434,13 +2433,9 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
     auto& cw_a =
-      w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     auto& cw_b =
-      w->OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                    /*skip_validity=*/false, kRgSize,
-                    duckdb::CompressionType::COMPRESSION_AUTO, false);
+      w->OpenColumn(1, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::tests::AppendBlob(
         cw_a, doc,
@@ -2449,6 +2444,7 @@ TEST_P(Columnstore2TestCase, DenseFixedLengthColumn) {
       irs::tests::AppendBlob(cw_b, doc, {&b, 1});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2583,18 +2579,16 @@ TEST_P(Columnstore2TestCase, dense_fixed_length_column_empty_tail) {
   constexpr uint32_t kRgSize = 512;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
-    w->OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                  /*skip_validity=*/false, kRgSize,
-                  duckdb::CompressionType::COMPRESSION_AUTO,
-                  false);  // never written
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
+    w->OpenColumn(1, duckdb::LogicalType::BLOB,
+                  {.row_group_size = kRgSize});  // never written
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       irs::tests::AppendBlob(
         cw, doc, {reinterpret_cast<const irs::byte_type*>(&doc), sizeof(doc)});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);
@@ -2719,9 +2713,8 @@ TEST_P(Columnstore2TestCase, dense_fixed_large_values) {
   constexpr uint32_t kRgSize = 128;
   {
     auto w = irs::tests::MakeCsWriter(_dir, kSegment);
-    auto& cw = w->OpenColumn(/*id=*/0, duckdb::LogicalType::BLOB,
-                             /*skip_validity=*/false, kRgSize,
-                             duckdb::CompressionType::COMPRESSION_AUTO, false);
+    auto& cw =
+      w->OpenColumn(0, duckdb::LogicalType::BLOB, {.row_group_size = kRgSize});
     for (irs::doc_id_t doc = irs::doc_limits::min(); doc <= kMax; ++doc) {
       auto s = std::to_string(doc);
       s.resize(kValueSize, 'a');
@@ -2729,6 +2722,7 @@ TEST_P(Columnstore2TestCase, dense_fixed_large_values) {
         cw, doc, {reinterpret_cast<const irs::byte_type*>(s.data()), s.size()});
     }
     w->Commit(kMax);
+    _dir.Seal(kSegment, *w->TakeReader());
   }
   auto reader = irs::tests::MakeCsReader(_dir, kSegment);
   ASSERT_NE(reader, nullptr);

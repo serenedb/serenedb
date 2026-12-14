@@ -21,13 +21,13 @@
 #pragma once
 
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/offsets/root.hpp"
+#include "iresearch/search/queries/prepared_state_visitor.hpp"
 
 namespace irs {
 
-class FixedPhraseQuery;
-class VariadicPhraseQuery;
 class NGramSimilarityQuery;
 struct TermReader;
 
@@ -36,7 +36,7 @@ namespace irs::offsets {
 
 using Handles = detail::PhraseHandles;
 
-bool Resolve(const TermReader* field, Handles& out);
+bool HandlesOf(const TermReader* field, Handles& out);
 
 Root::ptr MakePosting(const PostingMeta& meta, const Handles& handles);
 
@@ -44,15 +44,14 @@ Root::ptr Make(const FixedPhraseQuery& query);
 Root::ptr Make(const VariadicPhraseQuery& query);
 Root::ptr Make(const NGramSimilarityQuery& query);
 
-Root::ptr MakeFixedPhrase(const FixedPhraseQuery& query);
-Root::ptr MakeFixedPhraseIntervals(const FixedPhraseQuery& query);
-Root::ptr MakeFixedPhraseSlop(const FixedPhraseQuery& query);
+template<detail::PhraseMatch M, typename Query>
+struct PhraseMaker {
+  static Root::ptr Make(const Query& query);
+};
 
-Root::ptr MakeVariadicPhrase(const VariadicPhraseQuery& query);
-Root::ptr MakeVariadicPhraseIntervals(const VariadicPhraseQuery& query);
-Root::ptr MakeVariadicPhraseSlop(const VariadicPhraseQuery& query);
-
-Root::ptr MakeNGram(const NGramSimilarityQuery& query);
-Root::ptr MakeNGramAll(const NGramSimilarityQuery& query);
+template<detail::NGramMatch M>
+struct NGramMaker {
+  static Root::ptr Make(const NGramSimilarityQuery& query);
+};
 
 }  // namespace irs::offsets

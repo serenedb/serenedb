@@ -24,21 +24,19 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
 #include <iresearch/formats/ivf/quantizers/common.hpp>
+#include <iresearch/index/vector_distance.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
-#include <iresearch/store/data_input.hpp>
-#include <iresearch/store/data_output.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/utils/bytes_output.hpp>
-#include <iresearch/utils/debugging.hpp>
-#include <iresearch/utils/misc.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -47,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "memory_output.hpp"
 #include "tests_shared.hpp"
 
 using namespace irs;
@@ -66,10 +65,10 @@ score_t ScoreTol(score_t want) { return kScoreTol * (1.f + std::fabs(want)); }
 // The writer emits a u64 length prefix ahead of the blob, exactly as
 // IvfWriter::Flush stores it; strip it to get what MakeQuantizerStats sees.
 bstring SerializeStats(const QuantizerWriter& writer) {
-  bstring framed;
-  BytesOutput out{framed};
+  duckdb::MemoryStream out;
   writer.Serialize(out);
-  return framed.substr(sizeof(uint64_t));
+  return bstring{
+    irs::bytes_view{out.GetData(), out.GetPosition()}.substr(sizeof(uint64_t))};
 }
 
 constexpr size_t kFastScanBbs = 32;
@@ -98,20 +97,20 @@ class PayloadStream {
 
   explicit PayloadStream(QuantizerWriter& writer) : _writer{writer} {}
 
-  Cluster Add(IndexOutput& out, const float* vecs, size_t n) {
+  Cluster Add(duckdb::WriteStream& out, const float* vecs, size_t n) {
     const Cluster c{out.Position(), _writer.PendingLanes(), n};
     _writer.Encode(out, vecs, n);
     _writer.EndList(out);
     return c;
   }
 
-  void Finish(IndexOutput& out) { _writer.Finish(out); }
+  void Finish(duckdb::WriteStream& out) { _writer.Finish(out); }
 
  private:
   QuantizerWriter& _writer;
 };
 
-uint64_t EncodeCluster(QuantizerWriter& writer, IndexOutput& out,
+uint64_t EncodeCluster(QuantizerWriter& writer, duckdb::WriteStream& out,
                        const float* vecs, size_t n) {
   PayloadStream stream{writer};
   const auto c = stream.Add(out, vecs, n);
@@ -119,21 +118,22 @@ uint64_t EncodeCluster(QuantizerWriter& writer, IndexOutput& out,
   return c.pay_start;
 }
 
-bstring ReadPayload(MemoryFile& file, uint64_t start, uint64_t end) {
+bstring ReadPayload(duckdb::MemoryStream& file, uint64_t start, uint64_t end) {
   bstring payload(end - start, 0);
-  MemoryIndexInput in{file};
-  in.ReadData(start, payload.data(), payload.size());
+  const auto file_bytes = tests::Bytes(file);
+  duckdb::InputFileReader in{file_bytes};
+  in.Seek(start);
+  in.ReadData(payload.data(), payload.size());
   return payload;
 }
 
 bstring EncodeChunks(QuantizerWriter& writer, const std::vector<float>& points,
                      uint32_t d, std::span<const size_t> chunks) {
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t start = 0;
   uint64_t end = 0;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     start = out.Position();
     PayloadStream stream{writer};
     size_t off = 0;
@@ -142,7 +142,6 @@ bstring EncodeChunks(QuantizerWriter& writer, const std::vector<float>& points,
       off += m;
     }
     stream.Finish(out);
-    out.Flush();
     end = out.Position();
   }
   return ReadPayload(file, start, end);
@@ -161,11 +160,12 @@ void ExpectBytesEq(const bstring& want, const bstring& got) {
 class ClusterScorer {
  public:
   ClusterScorer(const std::shared_ptr<const QuantizerCodebook>& codebook,
-                MemoryFile& file, uint64_t pay_start, size_t total,
+                duckdb::MemoryStream& file, uint64_t pay_start, size_t total,
                 const float* centroid, uint32_t lane0 = 0)
     : _qr{MakeQuantizerReader(codebook)},
       _setting{_qr->BlockSetting()},
-      _in{std::make_unique<MemoryIndexInput>(file)},
+      _bytes{tests::Bytes(file)},
+      _in{_bytes},
       _base{pay_start},
       _lane0{lane0},
       _total{total},
@@ -212,17 +212,20 @@ class ClusterScorer {
   std::span<const byte_type> Read(size_t index, size_t count) {
     const uint64_t offset = _base + index * _setting.record_size;
     const size_t bytes = count * size_t{_setting.record_size};
-    if (const byte_type* p = _in->ReadVolatile(offset, bytes)) {
-      return {p, bytes};
+    _in.Seek(offset);
+    if (const auto* const view = _in.Peek(bytes)) {
+      SDB_ASSERT(reinterpret_cast<uintptr_t>(view) % _setting.alignment == 0);
+      return {view, bytes};
     }
     _buf.resize(bytes);
-    _in->ReadData(offset, _buf.data(), bytes);
+    _in.ReadData(_buf.data(), bytes);
     return _buf;
   }
 
   std::unique_ptr<QuantizerReader> _qr;
   PayloadBlockSetting _setting;
-  IndexInput::ptr _in;
+  bstring _bytes;
+  duckdb::InputFileReader _in;
   std::vector<byte_type> _buf;
   uint64_t _base;
   size_t _lane0;
@@ -257,14 +260,12 @@ std::array<score_t, 3> PqRoundtrip(uint32_t d, uint32_t pq_m,
   }
   writer->Train(residual_train.data(), residual_train.size() / d);
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), 3);
-    out.Flush();
   }
 
   const bstring blob = SerializeStats(*writer);
@@ -307,23 +308,17 @@ TEST_P(none_quantizer_test, roundtrip_is_bit_exact) {
   EXPECT_EQ(writer->BlockSetting().group_size, 1);
   EXPECT_TRUE(SerializeStats(*writer).empty());
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
-    out.WriteByte(0xAB);
-    out.WriteByte(0xCD);
-    out.WriteByte(0xEF);
+    auto& out = file;
     pay_start = out.Position();
-    ASSERT_NE(pay_start % alignof(float), 0);
     {
       PayloadStream stream{*writer};
       stream.Add(out, points.data(), kFirstBatch);
       stream.Add(out, points.data() + kFirstBatch * d, n - kFirstBatch);
       stream.Finish(out);
     }
-    out.Flush();
     EXPECT_EQ(out.Position() - pay_start, n * d * sizeof(float));
   }
 
@@ -340,12 +335,14 @@ TEST_P(none_quantizer_test, roundtrip_is_bit_exact) {
 
   bstring stored(n * d * sizeof(float), 0);
   {
-    MemoryIndexInput in{file};
-    in.ReadData(pay_start, stored.data(), stored.size());
+    const auto file_bytes = tests::Bytes(file);
+    duckdb::InputFileReader in{file_bytes};
+    in.Seek(pay_start);
+    in.ReadData(stored.data(), stored.size());
   }
   EXPECT_EQ(std::memcmp(stored.data(), points.data(), stored.size()), 0);
 
-  ResolveEnum<VectorMetric>(metric, [&]<VectorMetric M> {
+  Resolve(metric, [&]<VectorMetric M> {
     for (size_t i = 0; i < n; ++i) {
       const score_t want = ComputeDistance<EffectiveQuantMetric(M)>(
         query.data(), points.data() + i * d, static_cast<uint16_t>(d));
@@ -397,14 +394,11 @@ std::vector<float> MakePanoramaData(uint32_t d, size_t n, uint32_t seed) {
 }
 
 struct PanoramaIndex {
-  SimpleMemoryAccounter memory;
-  MemoryFile file;
+  duckdb::MemoryStream file;
   std::unique_ptr<QuantizerWriter> writer;
   bstring blob;
   uint64_t pay_start = 0;
   size_t n = 0;
-
-  PanoramaIndex() : file{memory} {}
 };
 
 // Trains and encodes `points` as one cluster, in several EncodeCluster batches
@@ -428,7 +422,7 @@ void BuildPanorama(PanoramaIndex& index, uint32_t d, VectorMetric metric,
   EXPECT_EQ(index.blob.size(),
             2 * sizeof(uint32_t) + size_t{d} * d * sizeof(float));
 
-  MemoryIndexOutput out{index.file};
+  auto& out = index.file;
   index.pay_start = out.Position();
   constexpr size_t kBatch = kPostingBlock;
   for (size_t b = 0; b < index.n; b += kBatch) {
@@ -437,7 +431,6 @@ void BuildPanorama(PanoramaIndex& index, uint32_t d, VectorMetric metric,
   }
   index.writer->EndList(out);
   index.writer->Finish(out);
-  out.Flush();
 }
 
 ClusterScorer OpenPanorama(PanoramaIndex& index, uint32_t d,
@@ -448,8 +441,7 @@ ClusterScorer OpenPanorama(PanoramaIndex& index, uint32_t d,
     NormalizeRows(query.data(), 1, d);
   }
   auto stats =
-    MakeQuantizerStats(VectorQuantization::None, d, index.blob, metric,
-                       /*row_major=*/false, /*list_batches=*/true);
+    MakeQuantizerStats(VectorQuantization::None, d, index.blob, metric);
   EXPECT_NE(stats, nullptr);
   auto codebook = stats->MakeCodebook(query);
   EXPECT_NE(codebook, nullptr);
@@ -479,7 +471,7 @@ TEST_P(panorama_quantizer_test, unpruned_matches_raw_basis) {
     scorer.Block(b, m, kNoPrune, scores.data() + b);
   }
 
-  ResolveEnum<VectorMetric>(metric, [&]<VectorMetric M> {
+  Resolve(metric, [&]<VectorMetric M> {
     for (size_t i = 0; i < n; ++i) {
       const score_t want = ComputeDistance<M>(
         query.data(), points.data() + i * d, static_cast<uint16_t>(d));
@@ -601,7 +593,10 @@ namespace {
 
 constexpr size_t kPanoramaLists[] = {300, 1500, 7, 1024};
 
-void ExpectPanoramaListsScoreExactly(VectorMetric metric, bool shared) {
+}  // namespace
+
+TEST_P(panorama_quantizer_test, every_list_ends_its_own_batches) {
+  const VectorMetric metric = GetParam();
   constexpr uint32_t d = 64;
   size_t total = 0;
   for (const size_t n : kPanoramaLists) {
@@ -619,14 +614,13 @@ void ExpectPanoramaListsScoreExactly(VectorMetric metric, bool shared) {
   writer->Train(points.data(), total);
   const auto setting = writer->BlockSetting();
   ASSERT_EQ(setting.group_size, faiss::Panorama::kDefaultBatchSize);
-  ASSERT_EQ(setting.padded, shared);
+  ASSERT_FALSE(setting.padded);
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   std::vector<PayloadStream::Cluster> lists;
   uint64_t bytes = 0;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     PayloadStream stream{*writer};
     size_t off = 0;
     for (const size_t n : kPanoramaLists) {
@@ -634,22 +628,19 @@ void ExpectPanoramaListsScoreExactly(VectorMetric metric, bool shared) {
       off += n;
     }
     stream.Finish(out);
-    out.Flush();
     bytes = out.Position();
   }
   EXPECT_EQ(bytes, setting.RecordCount(total) * setting.record_size);
 
-  auto stats = MakeQuantizerStats(VectorQuantization::None, d,
-                                  SerializeStats(*writer), metric,
-                                  /*row_major=*/false, !shared);
+  const auto blob = SerializeStats(*writer);
+  auto stats = MakeQuantizerStats(VectorQuantization::None, d, blob, metric);
   ASSERT_NE(stats, nullptr);
   auto codebook = stats->MakeCodebook(query);
   ASSERT_NE(codebook, nullptr);
-  bool lanes = false;
   size_t off = 0;
   for (size_t c = 0; c < lists.size(); ++c) {
     const size_t n = kPanoramaLists[c];
-    lanes |= lists[c].lane0 != 0;
+    EXPECT_EQ(lists[c].lane0, 0u);
     ClusterScorer scorer{codebook,
                          file,
                          lists[c].pay_start,
@@ -663,11 +654,10 @@ void ExpectPanoramaListsScoreExactly(VectorMetric metric, bool shared) {
       const size_t m = std::min<size_t>(kPostingBlock, n - b);
       scorer.Block(b, m, kNoPrune, windowed.data() + b);
     }
-    ResolveEnum<VectorMetric>(metric, [&]<VectorMetric M> {
+    Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
       for (size_t i = 0; i < n; ++i) {
-        const score_t want = ComputeDistance<EffectiveQuantMetric(M)>(
-          query.data(), points.data() + (off + i) * d,
-          static_cast<uint16_t>(d));
+        const score_t want =
+          ComputeDistance<M>(query.data(), points.data() + (off + i) * d, d);
         EXPECT_NEAR(scores[i], want, 2e-3 * (1.f + std::fabs(want)))
           << "list " << c << " row " << i;
         EXPECT_EQ(windowed[i], scores[i]) << "list " << c << " row " << i;
@@ -675,23 +665,6 @@ void ExpectPanoramaListsScoreExactly(VectorMetric metric, bool shared) {
     });
     off += n;
   }
-  EXPECT_EQ(lanes, shared);
-}
-
-}  // namespace
-
-TEST_P(panorama_quantizer_test, every_list_ends_its_own_batches) {
-  ExpectPanoramaListsScoreExactly(GetParam(), /*shared=*/false);
-}
-
-TEST_P(panorama_quantizer_test, reads_lists_that_share_batches) {
-  if (!AddFailurePointDebugging("ivf_panorama_shared_batches")) {
-    GTEST_SKIP() << "needs fault injection to write the older layout";
-  }
-  absl::Cleanup disarm = [] {
-    RemoveFailurePointDebugging("ivf_panorama_shared_batches");
-  };
-  ExpectPanoramaListsScoreExactly(GetParam(), /*shared=*/true);
 }
 
 // L1 is absent on purpose: a rotation does not preserve it, so the writer
@@ -754,14 +727,12 @@ TEST_P(rabitq_quantizer_test, roundtrip_ranking_across_dims) {
             size_t{d} * d * sizeof(float));  // never a dense matrix
   writer->SetClusterCentroid(centroid.data());
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), n);
-    out.Flush();
   }
 
   std::vector<float> query(d, 0.f);
@@ -801,14 +772,12 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_l2) {
   ASSERT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), n);
-    out.Flush();
   }
 
   // Query closest to p0 (distance 0.5), then p1 (2.5), then p2 (18.5).
@@ -866,14 +835,12 @@ TEST(rabitq_quantizer_test, roundtrip_ranking_matches_exact_inner_product) {
   ASSERT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), n);
-    out.Flush();
   }
 
   const std::vector<float> query{3.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
@@ -907,14 +874,12 @@ std::vector<score_t> RaBitQRoundtrip(uint32_t d, uint32_t nb_bits,
   EXPECT_NE(writer, nullptr);
   writer->SetClusterCentroid(centroid.data());
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), n);
-    out.Flush();
   }
 
   const bstring blob = SerializeStats(*writer);
@@ -986,19 +951,17 @@ TEST(rabitq_quantizer_test, one_bit_scores_comparable_across_clusters) {
     {.kind = VectorQuantization::RaBitQ, .nb_bits = 1}, d, metric);
   ASSERT_NE(writer, nullptr);
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   PayloadStream::Cluster cl1;
   PayloadStream::Cluster cl2;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     PayloadStream stream{*writer};
     writer->SetClusterCentroid(c1.data());
     cl1 = stream.Add(out, points1.data(), 2);
     writer->SetClusterCentroid(c2.data());
     cl2 = stream.Add(out, points2.data(), 2);
     stream.Finish(out);
-    out.Flush();
   }
 
   std::vector<float> query(d, 5.f);
@@ -1171,19 +1134,17 @@ TEST(pq_quantizer_test, l2_scores_comparable_across_clusters) {
   }
   writer->Train(train.data(), train.size() / d);
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   PayloadStream::Cluster cl1;
   PayloadStream::Cluster cl2;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     PayloadStream stream{*writer};
     writer->SetClusterCentroid(c1.data());
     cl1 = stream.Add(out, points1.data(), 2);
     writer->SetClusterCentroid(c2.data());
     cl2 = stream.Add(out, points2.data(), 2);
     stream.Finish(out);
-    out.Flush();
   }
 
   std::vector<float> query(d, 0.f);
@@ -1237,14 +1198,12 @@ TEST(pq_quantizer_test, cluster_spans_multiple_fastscan_blocks_with_odd_m) {
   writer->SetClusterCentroid(centroid.data());
   writer->Train(points.data(), n);
 
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t pay_start;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     pay_start = out.Position();
     EncodeCluster(*writer, out, points.data(), n);
-    out.Flush();
   }
 
   const std::vector<float> query{1.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
@@ -1339,13 +1298,12 @@ void ExpectSharedGroupsMatchSoloClusters(
   ASSERT_EQ(centroids.size(), sizes.size() * d);
   ASSERT_EQ(SerializeStats(*make()), SerializeStats(*make()));
 
-  SimpleMemoryAccounter memory;
-  MemoryFile shared_file{memory};
+  duckdb::MemoryStream shared_file;
   std::vector<PayloadStream::Cluster> spans;
   auto shared_w = make();
   uint64_t shared_bytes = 0;
   {
-    MemoryIndexOutput out{shared_file};
+    auto& out = shared_file;
     PayloadStream stream{*shared_w};
     size_t off = 0;
     for (size_t c = 0; c < sizes.size(); ++c) {
@@ -1354,7 +1312,6 @@ void ExpectSharedGroupsMatchSoloClusters(
       off += sizes[c];
     }
     stream.Finish(out);
-    out.Flush();
     shared_bytes = out.Position();
   }
   // The whole point: one padded group for the stream, not one per cluster.
@@ -1382,15 +1339,14 @@ void ExpectSharedGroupsMatchSoloClusters(
     const float* cen = centroids.data() + c * d;
     shares = shares || spans[c].lane0 != 0;
 
-    MemoryFile solo_file{memory};
+    duckdb::MemoryStream solo_file;
     auto solo_w = make();
     uint64_t solo_start = 0;
     {
-      MemoryIndexOutput out{solo_file};
+      auto& out = solo_file;
       solo_w->SetClusterCentroid(cen);
       solo_start =
         EncodeCluster(*solo_w, out, points.data() + off * d, sizes[c]);
-      out.Flush();
     }
     auto solo_stats =
       MakeQuantizerStats(quant, d, SerializeStats(*solo_w), metric);
@@ -1489,6 +1445,83 @@ TEST(pq_quantizer_test, tail_group_padding_is_zero) {
               sizeof(norms));
   for (size_t i = n - kFastScanBbs; i < kFastScanBbs; ++i) {
     EXPECT_EQ(norms[i], 0.f) << "slot " << i;
+  }
+}
+
+TEST(pq_quantizer_test, subspace_errors_survive_the_stats_roundtrip) {
+  constexpr uint32_t d = 32;
+  constexpr uint32_t pq_m = 4;
+  constexpr size_t n = 512;
+  const auto pts = MakeSpread(d, n, 41);
+  const auto query = MakeSpread(d, 1, 43);
+  const std::vector<float> cen(d, 0.f);
+  for (const bool row_major : {false, true}) {
+    auto writer =
+      MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+                          VectorMetric::L2Sqr, 0, row_major);
+    ASSERT_NE(writer, nullptr);
+    writer->Train(pts.data(), n);
+    writer->SetClusterCentroid(cen.data());
+    const bstring blob = SerializeStats(*writer);
+    const auto errors_of = [&](std::span<const byte_type> stats_blob) {
+      auto stats = MakeQuantizerStats(VectorQuantization::PQ, d, stats_blob,
+                                      VectorMetric::L2Sqr, row_major);
+      EXPECT_NE(stats, nullptr);
+      auto reader = MakeQuantizerReader(stats->MakeCodebook(query));
+      EXPECT_NE(reader, nullptr);
+      reader->StartCluster(cen.data());
+      std::vector<score_t> scores{-40.f, -30.f, -20.f};
+      std::vector<score_t> errors(scores.size(), -1.f);
+      reader->BlockErrors({}, scores, errors.data());
+      return errors;
+    };
+    for (const auto e : errors_of(blob)) {
+      EXPECT_TRUE(std::isfinite(e)) << "row_major " << row_major;
+      EXPECT_GT(e, 0.f) << "row_major " << row_major;
+    }
+    const std::span<const byte_type> without_errors{
+      blob.data(), blob.size() - pq_m * sizeof(float)};
+    for (const auto e : errors_of(without_errors)) {
+      EXPECT_EQ(e, std::numeric_limits<score_t>::infinity())
+        << "row_major " << row_major;
+    }
+  }
+}
+
+TEST(pq_quantizer_test, l2_error_is_twice_the_inner_product_error) {
+  constexpr uint32_t d = 32;
+  constexpr uint32_t pq_m = 4;
+  constexpr size_t n = 512;
+  const auto pts = MakeSpread(d, n, 41);
+  const auto query = MakeSpread(d, 1, 43);
+  const std::vector<float> cen(d, 0.f);
+  for (const bool row_major : {false, true}) {
+    const auto errors_of = [&](VectorMetric metric) {
+      auto writer =
+        MakeQuantizerWriter({.kind = VectorQuantization::PQ, .pq_m = pq_m}, d,
+                            metric, 0, row_major);
+      EXPECT_NE(writer, nullptr);
+      writer->Train(pts.data(), n);
+      writer->SetClusterCentroid(cen.data());
+      const bstring blob = SerializeStats(*writer);
+      auto stats =
+        MakeQuantizerStats(VectorQuantization::PQ, d, blob, metric, row_major);
+      EXPECT_NE(stats, nullptr);
+      auto reader = MakeQuantizerReader(stats->MakeCodebook(query));
+      EXPECT_NE(reader, nullptr);
+      reader->StartCluster(cen.data());
+      std::vector<score_t> scores{-40.f, -30.f, -20.f};
+      std::vector<score_t> errors(scores.size(), -1.f);
+      reader->BlockErrors({}, scores, errors.data());
+      return errors;
+    };
+    const auto l2 = errors_of(VectorMetric::L2Sqr);
+    const auto ip = errors_of(VectorMetric::InnerProduct);
+    for (size_t i = 0; i < l2.size(); ++i) {
+      EXPECT_GT(ip[i], 0.f) << "row_major " << row_major;
+      EXPECT_EQ(l2[i], l2.front()) << "row_major " << row_major;
+      EXPECT_FLOAT_EQ(l2[i], 2.f * ip[i]) << "row_major " << row_major;
+    }
   }
 }
 
@@ -1743,16 +1776,14 @@ TEST_P(code_rekey_test, encode_into_matches_encode) {
   if (QuantizerNeedsCentroid(quant)) {
     writer->SetClusterCentroid(centroid.data());
   }
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t start = 0;
   uint64_t end = 0;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     start = out.Position();
     writer->Encode(out, points.data(), n);
     writer->Finish(out);
-    out.Flush();
     end = out.Position();
   }
   ExpectBytesEq(ReadPayload(file, start, end), f.codes);
@@ -2039,6 +2070,91 @@ TEST_P(code_rekey_test, gathered_scores_are_chunking_invariant) {
     << disagree << " of " << pairs << " pairs ordered differently";
 }
 
+TEST_P(code_rekey_test, score_errors_track_the_estimate_error) {
+  const auto quant = GetParam().quant;
+  const auto nb_bits = GetParam().nb_bits;
+  constexpr uint32_t d = 128;
+  constexpr size_t n = 64;
+  constexpr size_t kQueries = 4;
+  const auto points = MakeSpread(d, n, 31);
+  const auto queries = MakeSpread(d, kQueries, 37);
+  const std::vector<float> centroid(d, 0.f);
+  std::vector<uint32_t> ids(n);
+  for (uint32_t i = 0; i < n; ++i) {
+    ids[i] = i;
+  }
+  for (const VectorMetric metric :
+       {VectorMetric::InnerProduct, VectorMetric::L2Sqr}) {
+    const auto f = BuildCodes(quant, d, nb_bits, metric, points, n, centroid,
+                              GetParam().half_bit, GetParam().query_bits);
+    double miss = 0;
+    double spread = 0;
+    for (size_t q = 0; q < kQueries; ++q) {
+      const std::span<const float> query{queries.data() + q * d, d};
+      auto reader = MakeKeyedReader(f, query, centroid.data());
+      std::vector<score_t> scores(n, 0.f);
+      std::vector<score_t> errors(n, -1.f);
+      reader->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
+                              scores.data());
+      reader->ScoreErrors(f.codes.data(), f.record_size, ids, scores,
+                          errors.data());
+      for (size_t i = 0; i < n; ++i) {
+        ASSERT_TRUE(std::isfinite(errors[i]) && errors[i] >= 0.f)
+          << "metric " << static_cast<int>(metric) << " row " << i;
+        double exact = 0;
+        for (size_t j = 0; j < d; ++j) {
+          const double x = points[i * d + j];
+          exact += metric == VectorMetric::InnerProduct
+                     ? double{query[j]} * x
+                     : -(double{query[j]} - x) * (double{query[j]} - x);
+        }
+        miss += (exact - scores[i]) * (exact - scores[i]);
+        spread += double{errors[i]} * errors[i];
+      }
+    }
+    ASSERT_GT(spread, 0.0) << "metric " << static_cast<int>(metric);
+    const double ratio = std::sqrt(miss / spread);
+    EXPECT_GT(ratio, 0.2) << "metric " << static_cast<int>(metric);
+    EXPECT_LT(ratio, 5.0) << "metric " << static_cast<int>(metric);
+  }
+}
+
+TEST_P(code_rekey_test, block_errors_match_score_errors) {
+  const auto quant = GetParam().quant;
+  const auto nb_bits = GetParam().nb_bits;
+  constexpr uint32_t d = 128;
+  constexpr size_t n = 64;
+  const auto points = MakeSpread(d, n, 47);
+  const auto query = MakeSpread(d, 1, 53);
+  const std::vector<float> centroid(d, 0.f);
+  std::vector<uint32_t> ids(n);
+  for (uint32_t i = 0; i < n; ++i) {
+    ids[i] = i;
+  }
+  for (const VectorMetric metric :
+       {VectorMetric::InnerProduct, VectorMetric::L2Sqr}) {
+    const auto f = BuildCodes(quant, d, nb_bits, metric, points, n, centroid,
+                              GetParam().half_bit, GetParam().query_bits);
+    auto reader = MakeKeyedReader(f, query, centroid.data());
+    std::vector<score_t> by_id(n, 0.f);
+    reader->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
+                            by_id.data());
+    auto by_block = by_id;
+    std::vector<score_t> id_errors(n, -1.f);
+    std::vector<score_t> block_errors(n, -1.f);
+    reader->ScoreErrors(f.codes.data(), f.record_size, ids, by_id,
+                        id_errors.data());
+    reader->BlockErrors({f.codes.data(), n * f.record_size}, by_block,
+                        block_errors.data());
+    for (size_t i = 0; i < n; ++i) {
+      EXPECT_EQ(by_id[i], by_block[i])
+        << "metric " << static_cast<int>(metric) << " row " << i;
+      EXPECT_EQ(id_errors[i], block_errors[i])
+        << "metric " << static_cast<int>(metric) << " row " << i;
+    }
+  }
+}
+
 INSTANTIATE_TEST_SUITE_P(
   quants, code_rekey_test,
   ::testing::Values(
@@ -2084,7 +2200,7 @@ std::string BoundCaseName(const ::testing::TestParamInfo<BoundCase>& info) {
 float ExactScore(VectorMetric metric, const float* q, const float* x,
                  uint32_t d) {
   float out = 0.f;
-  ResolveEnum<VectorMetric>(metric, [&]<VectorMetric M>() {
+  Resolve(metric, [&]<VectorMetric M>() {
     out = ComputeDistance<M>(q, x, static_cast<uint16_t>(d));
   });
   return out;
@@ -2702,16 +2818,14 @@ TEST(hnsw_pq_quantizer_test, encode_into_matches_encode) {
                         VectorMetric::InnerProduct, 0, /*row_major=*/true);
   ASSERT_NE(writer, nullptr);
   writer->Train(points.data(), std::min(n, writer->TrainSamples(n)));
-  SimpleMemoryAccounter memory;
-  MemoryFile file{memory};
+  duckdb::MemoryStream file;
   uint64_t start = 0;
   uint64_t end = 0;
   {
-    MemoryIndexOutput out{file};
+    auto& out = file;
     start = out.Position();
     writer->Encode(out, points.data(), n);
     writer->Finish(out);
-    out.Flush();
     end = out.Position();
   }
   ExpectBytesEq(ReadPayload(file, start, end), f.codes);

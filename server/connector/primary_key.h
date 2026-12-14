@@ -20,19 +20,17 @@
 
 #pragma once
 
-#include <absl/base/internal/endian.h>
-
-#include <bit>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/index/field_meta.hpp>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "server/utils/primary_key.h"
+#include "catalog/entry/inverted_index.h"
+#include "connector/column_id.h"
 
 namespace sdb::connector::primary_key {
 
@@ -46,33 +44,22 @@ struct PKColumn {
   duckdb::LogicalType type;
 };
 
-void PreparePKFormats(duckdb::DataChunk& chunk,
-                      std::span<const PKColumn> columns,
-                      std::vector<duckdb::UnifiedVectorFormat>& formats);
+// The chunk slot a declared-key column arrives in, with the name to report it
+// under, the type its values are keyed by, and the dictionary layout the index
+// wrote them under: a value is only found again under the layout it was
+// written with, so the layout belongs to the key column, not to a caller.
+struct KeySlot {
+  duckdb::idx_t input_col_idx;
+  std::string name;
+  duckdb::LogicalType type;
+  ColumnId column;
+  irs::DictLayout layout;
+};
 
-void Create(std::span<const duckdb::UnifiedVectorFormat> formats,
-            std::span<const PKColumn> columns, duckdb::idx_t row,
-            std::string& key);
+std::vector<KeySlot> KeySlots(const duckdb::TableCatalogEntry& entry,
+                              const catalog::InvertedIndexConfig& config);
 
-// The synthetic rowid of a generated-PK relation, encoded exactly as `Create`
-// encodes the BIGINT column that materialises it.
-inline void AppendGenerated(std::string& key, uint64_t value) {
-  AppendSigned(key, static_cast<int64_t>(value));
-}
-
-inline duckdb::string_t SignedKeyTerm(int64_t value) noexcept {
-  static_assert(sizeof(int64_t) <= duckdb::string_t::INLINE_LENGTH);
-  char buf[sizeof(int64_t)];
-  absl::big_endian::Store(buf, value);
-  buf[0] = static_cast<char>(static_cast<uint8_t>(buf[0]) ^ 0x80);
-  return duckdb::string_t{buf, sizeof buf};
-}
-
-inline duckdb::string_t GeneratedKeyTerm(uint64_t generated_id) noexcept {
-  return SignedKeyTerm(std::bit_cast<int64_t>(generated_id));
-}
-
-// The leading bytes every row key of one source file shares.
-std::string PkFilePrefix(uint64_t file_id);
+void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
+                   duckdb::idx_t count);
 
 }  // namespace sdb::connector::primary_key

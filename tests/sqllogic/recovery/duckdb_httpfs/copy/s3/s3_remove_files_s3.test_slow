@@ -1,0 +1,95 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test RemoveFiles functionality via COPY OVERWRITE on S3
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+CALL enable_logging('HTTP');
+
+foreach url_style path vhost
+
+statement ok
+SET s3_url_style='${url_style}'
+
+# Step 1: Clean up any leftover files from previous test runs (OVERWRITE clears the directory)
+# and create initial partitioned file (part_col=1)
+statement ok
+COPY (SELECT 1 as part_col, 'initial_1' as value) TO 's3://test-bucket/${__DATABASE__}/remove_files_test' (FORMAT PARQUET, PARTITION_BY (part_col), OVERWRITE);
+
+statement ok
+COPY (SELECT 2 as part_col, 'initial_2' as value) TO 's3://test-bucket/${__DATABASE__}/remove_files_test' (FORMAT PARQUET, PARTITION_BY (part_col), OVERWRITE_OR_IGNORE);
+
+# Step 2: Verify both partitions exist
+query
+SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/remove_files_test/**/*.parquet')
+----
+2
+
+query
+SELECT part_col, value FROM 's3://test-bucket/${__DATABASE__}/remove_files_test/**/*.parquet' ORDER BY part_col
+----
+1	initial_1
+2	initial_2
+
+# Step 3: OVERWRITE with completely different data (part_col=99)
+# This should delete all existing files via RemoveFiles and create new ones
+statement ok
+COPY (SELECT 99 as part_col, 'new_data' as value) TO 's3://test-bucket/${__DATABASE__}/remove_files_test' (FORMAT PARQUET, PARTITION_BY (part_col), OVERWRITE);
+
+# Step 4: Verify OLD partitions are removed
+query
+SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/remove_files_test/part_col=1/*.parquet')
+----
+0
+
+query
+SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/remove_files_test/part_col=2/*.parquet')
+----
+0
+
+# Step 5: Verify only NEW partition exists
+query
+SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/remove_files_test/**/*.parquet')
+----
+1
+
+query
+SELECT part_col, value FROM 's3://test-bucket/${__DATABASE__}/remove_files_test/**/*.parquet'
+----
+99	new_data
+
+endloop
+
+# every logged request must carry a User-Agent that identifies duckdb
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.headers['User-Agent'] IS NULL
+   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+----
+0

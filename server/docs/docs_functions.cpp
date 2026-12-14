@@ -27,28 +27,28 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/replacement_scan.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -257,8 +257,8 @@ struct BindData final : duckdb::TableFunctionData {
   Args args;
   Claim claim;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<BindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<BindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -358,11 +358,11 @@ Content Needed(std::span<const Column> columns) {
            : Content::Omit;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> Bind(
+std::unique_ptr<duckdb::FunctionData> Bind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  auto bind = duckdb::make_uniq<BindData>();
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto bind = std::make_unique<BindData>();
   bind->table = &input.info->Cast<TableInfo>().table;
   const auto& table = *bind->table;
   for (const auto column : table.columns) {
@@ -389,11 +389,11 @@ duckdb::unique_ptr<duckdb::FunctionData> Bind(
   return std::move(bind);
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<BindData>();
   const auto& table = *bind.table;
-  auto state = duckdb::make_uniq<State>();
+  auto state = std::make_unique<State>();
   for (const auto id : input.column_ids) {
     SDB_ASSERT(id < table.columns.size());
     state->columns.push_back(table.columns[id]);
@@ -503,7 +503,7 @@ std::optional<std::string> PathPrefix(const duckdb::LogicalGet& get,
 
 template<typename Match>
 auto Find(Match match, const duckdb::LogicalGet& get,
-          const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters)
+          const std::vector<std::unique_ptr<duckdb::Expression>>& filters)
   -> decltype(match(get, *filters.front())) {
   for (const auto& filter : filters) {
     if (auto value = match(get, *filter)) {
@@ -515,7 +515,7 @@ auto Find(Match match, const duckdb::LogicalGet& get,
 
 void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
               duckdb::FunctionData* bind_data,
-              duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters) {
+              std::vector<std::unique_ptr<duckdb::Expression>>& filters) {
   auto& claim = bind_data->Cast<BindData>().claim;
   if (!claim.paths.empty() || claim.prefix) {
     return;
@@ -529,7 +529,7 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
   }
 }
 
-duckdb::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
+std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   duckdb::ClientContext&, duckdb::ReplacementScanInput& input,
   duckdb::optional_ptr<duckdb::ReplacementScanData>) {
   if (!absl::EqualsIgnoreCase(input.schema_name,
@@ -543,13 +543,12 @@ duckdb::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   if (table == kTables.end()) {
     return nullptr;
   }
-  auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
-  ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto ref = std::make_unique<duckdb::TableFunctionRef>();
+  ref->function = std::make_unique<duckdb::FunctionExpression>(
     duckdb::QualifiedName{
-      duckdb::Identifier::SystemCatalog(),
-      duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}},
+      {duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}}},
       duckdb::Identifier{table->name}},
-    duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
   return std::move(ref);
 }
 
@@ -563,7 +562,7 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
          arity <= table.arguments.size(); ++arity) {
-      duckdb::vector<duckdb::LogicalType> arguments;
+      std::vector<duckdb::LogicalType> arguments;
       for (const auto id : table.arguments.first(arity)) {
         arguments.emplace_back(id);
       }
@@ -573,7 +572,7 @@ void RegisterDocsFunctions(duckdb::DatabaseInstance& db) {
       if (table.path_claims) {
         function.pushdown_complex_filter = Pushdown;
       }
-      function.function_info = duckdb::make_shared_ptr<TableInfo>(table);
+      function.function_info = std::make_shared<TableInfo>(table);
       set.AddFunction(std::move(function));
     }
     loader.RegisterFunction(std::move(set));

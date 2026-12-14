@@ -1,0 +1,102 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 2
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl values
+	(1, 'a'),
+	(2, 'b'),
+	(3, 'c'),
+	(4, 'd'),
+	(5, 'e');
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.tbl order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+
+statement ok
+set variable last_snapshot = (
+	select snapshot_id::BIGINT from iceberg_snapshots(
+		'my_datalake.default_${__DATABASE__}.tbl'
+	) order by timestamp_ms
+	offset 0 limit 1
+)
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.tbl AT (VERSION => getvariable('last_snapshot')) order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+
+statement ok
+begin transaction
+
+# Create the first delete on the table
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.tbl
+WHERE id IN (2, 4);
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.tbl order by id;
+----
+1	a
+3	c
+5	e
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.tbl AT (VERSION => getvariable('last_snapshot')) order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+
+statement ok
+abort
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.tbl order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e

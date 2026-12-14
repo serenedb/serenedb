@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test reproducible example in #5132
+
+statement ok
+create table test as select 42 i
+
+statement ok
+prepare q1 as SELECT cast(? AS VARCHAR) FROM test
+
+query
+execute q1('oops')
+----
+oops

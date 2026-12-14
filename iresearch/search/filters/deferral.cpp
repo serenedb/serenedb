@@ -23,30 +23,31 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/common.hpp"
 #include "iresearch/search/filters/filter_optimizer.hpp"
-#include "iresearch/search/filters/geo_filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/search/filters/wildcard_ngram_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
+
+#ifndef IRESEARCH_NO_GEO
+#include "iresearch/search/filters/geo_filter.hpp"
+#endif
 
 namespace irs::optimizer {
 namespace {
 
 using irs::utils::downCast;
 
-duckdb::LogicalType StoredColumnType(const IndexReader& reader,
+duckdb::LogicalType StoredColumnType(std::span<const SegmentView> segments,
                                      field_id column) {
-  for (const auto& segment : reader) {
-    const auto* col_reader = segment.GetColReader();
-    if (const auto* stored =
-          col_reader ? col_reader->Column(column) : nullptr) {
+  for (const auto& segment : segments) {
+    if (const auto* stored = segment.Column(column)) {
       return stored->Type();
     }
   }
@@ -56,7 +57,7 @@ duckdb::LogicalType StoredColumnType(const IndexReader& reader,
 Filter::ptr PartsConjunction(const ByPhrase& phrase,
                              const OptimizeContext& ctx) {
   const auto* scorer = ScorerOf(phrase, ctx);
-  const bool constant = scorer && scorer->type() == Type<ConstantScore>::id();
+  const bool constant = IsConstantScore(scorer);
   if (scorer && !constant && !IsUnscored(*scorer)) {
     return nullptr;
   }
@@ -64,7 +65,8 @@ Filter::ptr PartsConjunction(const ByPhrase& phrase,
   bool all_unscored = once;
   auto conjunction = std::make_unique<BooleanFilter>();
   for (const auto& info : phrase.options()) {
-    auto part = PartFilter(phrase.field_id(), info.part, constant);
+    auto part =
+      PartFilter(phrase.field_id(), phrase.dict(), info.part, constant);
     if (once && ByPhraseOptions::KindOf(info.part) == SlotKind::Expansion) {
       part->SetScorer(&Unscored::Instance());
     } else {
@@ -92,7 +94,7 @@ bool DeferPhrase(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (!field_limits::valid(column)) {
     return false;
   }
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (!type.IsValid()) {
     return false;
   }
@@ -112,12 +114,13 @@ bool DeferPhrase(Filter::ptr& slot, const OptimizeContext& ctx) {
   return true;
 }
 
+#ifndef IRESEARCH_NO_GEO
 template<typename GeoType, DeferredKind Kind>
 bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& geo = downCast<GeoType>(*slot);
   auto& options = *geo.mutable_options();
   const auto column = options.store_field_id;
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
@@ -130,6 +133,7 @@ bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   ctx.deferral->filters.emplace_back(Kind, &geo, column, std::move(type));
   return true;
 }
+#endif
 
 bool DeferWildcard(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& wildcard = downCast<ByWildcardNGram>(*slot);
@@ -138,7 +142,7 @@ bool DeferWildcard(Filter::ptr& slot, const OptimizeContext& ctx) {
     return false;
   }
   const auto column = options.store_field_id;
-  auto type = StoredColumnType(ctx.deferral->reader, column);
+  auto type = StoredColumnType(ctx.deferral->segments, column);
   if (!type.IsValid()) {
     return false;
   }
@@ -156,12 +160,14 @@ bool Defer(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (type == Type<ByWildcardNGram>::id()) {
     return DeferWildcard(slot, ctx);
   }
+#ifndef IRESEARCH_NO_GEO
   if (type == Type<GeoFilter>::id()) {
     return DeferGeo<GeoFilter, DeferredKind::Geo>(slot, ctx);
   }
   if (type == Type<GeoDistanceFilter>::id()) {
     return DeferGeo<GeoDistanceFilter, DeferredKind::GeoDistance>(slot, ctx);
   }
+#endif
   return false;
 }
 

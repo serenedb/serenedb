@@ -25,12 +25,13 @@
 #include <tuple>
 
 #include "iresearch/analysis/process_tokens.hpp"
+#include "iresearch/analysis/sql_tokenizer.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
 
-class SqlPredicate;
+struct TokenizerOptions;
 
 class FilterTokensTokenizer final
   : public TypedTokenizer<FilterTokensTokenizer>,
@@ -42,20 +43,19 @@ class FilterTokensTokenizer final
     size_t min_length{0};
     size_t max_length{0};
     std::string predicate;
+    std::shared_ptr<BoundSqlExpression> bound;
   };
-  static ptr Make(Options opts);
+  static constexpr TokenTraits kTraits{
+    .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "filter_tokens";
   }
 
-  explicit FilterTokensTokenizer(Options opts);
+  FilterTokensTokenizer(const Options& options, const MakeContext& ctx);
   ~FilterTokensTokenizer() override;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true, .offsets = true, .stable = true, .keeps_ascii = true};
-  }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return {.ascii = _by_length};
@@ -87,5 +87,7 @@ class FilterTokensTokenizer final
   bool _by_length;
   std::unique_ptr<SqlPredicate> _predicate;
 };
+
+extern template class TypedTokenizer<FilterTokensTokenizer>;
 
 }  // namespace irs::analysis

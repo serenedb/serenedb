@@ -58,33 +58,17 @@ statement ok
 INSERT INTO m VALUES (4, 'delta',      400,  'note four',  40, 'red leaf')
 
 
-statement ok
-VACUUM (REFRESH_TABLE) m
-
-
 # ---- 1. INDEXED-only column projection: pushdown filter + rocksdb lookup ----
 # `body` is indexed but not INCLUDE'd -> EXPLAIN shows `Lookup: rocksdb`
 # and the projection comes through bare (no annotation when everything
 # is from one source).
 query
-EXPLAIN SELECT pk, body FROM m_idx WHERE body @@ ts_phrase('alpha');
+EXPLAIN (FORMAT compact) SELECT pk, body FROM m_idx WHERE body @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────╮
-│ Projections: pk, body   │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: m_idx            │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: body, pk   │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: pk, body
+  Index Filter:
+    Term {Field: body(string); Value: alpha}
 
 
 query
@@ -96,24 +80,12 @@ pk	body
 
 # `tag` (numeric-indexed only) -- same story.
 query
-EXPLAIN SELECT pk, tag FROM m_idx WHERE tag = 100;
+EXPLAIN (FORMAT compact) SELECT pk, tag FROM m_idx WHERE tag = 100;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────╮
-│ Projections: pk, tag    │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: m_idx            │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: tag(numeric) │ │
-│ │ Value: 100          │ │
-│ ╰─────────────────────╯ │
-│ Projections: tag, pk    │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: pk, tag
+  Index Filter:
+    Term {Field: tag(numeric); Value: 100}
 
 
 query
@@ -125,20 +97,12 @@ pk	tag
 
 # ---- 2. INCLUDE-only projection: cs (i), no rocksdb lookup needed ----
 query
-EXPLAIN SELECT note, extra FROM m_idx WHERE body @@ ts_phrase('alpha');
+EXPLAIN (FORMAT compact) SELECT note, extra FROM m_idx WHERE body @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: m_idx            │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: note,      │
-│              extra      │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: note, extra
+  Index Filter:
+    Term {Field: body(string); Value: alpha}
 
 
 query
@@ -152,27 +116,13 @@ pk	note	extra
 # IS NULL on INCLUDE-only column: residual FILTER above the index scan
 # (no posting list for `note` -- DuckDB evaluates against the cs value).
 query
-EXPLAIN SELECT pk, note FROM m_idx
+EXPLAIN (FORMAT compact) SELECT pk, note FROM m_idx
 WHERE body @@ ts_phrase('cat') AND note IS NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────╮
-│ Projections: pk, note       │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: m_idx                │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: cat          │     │
-│ ╰─────────────────────╯     │
-│ Column Filter: note IS NULL │
-│ Projections: note (i),      │
-│              pk (l)         │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Column Filter: (note IS NULL); Projections: pk, note
+  Index Filter:
+    Term {Field: body(string); Value: cat}
 
 
 query
@@ -189,33 +139,13 @@ pk	note
 # Per-column annotations:  body/tag/pk -> (l) (rocksdb lookup),
 # note/extra -> (i) (cs), dual -> (i) (cs, since INCLUDE'd too).
 query
-EXPLAIN SELECT pk, body, tag, note, extra, dual FROM m_idx
+EXPLAIN (FORMAT compact) SELECT pk, body, tag, note, extra, dual FROM m_idx
 WHERE body @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────╮
-│ Projections: pk, body,  │
-│              tag, note, │
-│              extra,     │
-│              dual       │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: m_idx            │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: body (l),  │
-│              pk (l),    │
-│              tag (l),   │
-│              note (i),  │
-│              extra (i), │
-│              dual (i)   │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: pk, body, tag, note, extra, dual
+  Index Filter:
+    Term {Field: body(string); Value: alpha}
 
 
 query
@@ -231,25 +161,12 @@ pk	body	tag	note	extra	dual
 # scan), AND projection comes from cs (`dual (i)`). This combines the
 # two roles into one declaration.
 query
-EXPLAIN SELECT pk, dual FROM m_idx WHERE dual @@ ts_phrase('red');
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM m_idx WHERE dual @@ ts_phrase('red');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────╮
-│ Projections: pk, dual   │
-│ ~1 row                  │
-╰────────────┬────────────╯
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: m_idx            │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: dual(string) │ │
-│ │ Value: red          │ │
-│ ╰─────────────────────╯ │
-│ Projections: dual (i),  │
-│              pk (l)     │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    Term {Field: dual(string); Value: red}
 
 
 query
@@ -265,25 +182,12 @@ pk	dual
 # `AND[Term(dual(null)=)]` inside the iresearch filter and NO residual
 # FILTER node.
 query
-EXPLAIN SELECT pk, dual FROM m_idx WHERE dual IS NULL;
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM m_idx WHERE dual IS NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────╮
-│ Projections: pk, dual  │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: m_idx           │
-│ Lookup: table          │
-│ Index Filter:          │
-│ ╭─ Term ────────────╮  │
-│ │ Field: dual(null) │  │
-│ │ Value:            │  │
-│ ╰───────────────────╯  │
-│ Projections: dual (i), │
-│              pk (l)    │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: m_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    Term {Field: dual(null); Value: }
 
 
 query

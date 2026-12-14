@@ -20,13 +20,16 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/parallel/interrupt.hpp>
 #include <exception>
+#include <functional>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,14 +41,16 @@
 
 namespace sdb::pg {
 
-inline constexpr size_t kCopyBatchBytes = 64 << 10;
+inline constexpr size_t kCopyBatchBytes = 1 << 20;
+inline constexpr size_t kCopyStreamBatchesPerThread = 4;
 inline constexpr size_t kCopyBatchesInFlight = 64;
-inline constexpr size_t kCopyWakeBacklog = 4;
 
 struct CopyBatch {
   uint64_t seq = 0;
+  uint64_t offset = 0;
   std::vector<std::string_view> segments;
   std::deque<std::string> owned;
+  std::shared_ptr<void> owner;
   size_t bytes = 0;
 
   void AddView(std::string_view rows) {
@@ -54,6 +59,7 @@ struct CopyBatch {
   }
 
   void AddOwned(std::string rows) {
+    rows.reserve(rows.size() + message::kChunkPadding);
     AddView(owned.emplace_back(std::move(rows)));
   }
 
@@ -61,17 +67,9 @@ struct CopyBatch {
 };
 
 struct CopyInTarget {
-  bool binary = false;
-  char delim = '\t';
-  std::string null_str = "\\N";
-  bool header = false;
+  std::string source;
   std::vector<duckdb::LogicalType> types;
-};
-
-enum class CopyTake : uint8_t {
-  Batches,
-  End,
-  Blocked,
+  std::vector<std::string> names;
 };
 
 class CopyBatchLease;
@@ -83,42 +81,48 @@ class CopyInBatches {
   CopyInBatches(const CopyInBatches&) = delete;
   CopyInBatches& operator=(const CopyInBatches&) = delete;
 
+  void OnStarve(std::function<void()> callback) {
+    _on_starve = std::move(callback);
+  }
+  void UsePool(message::ChunkPool* pool) noexcept { _pool = pool; }
+  bool Starving() const;
+  bool Pending() const;
   bool NeedSpace();
   auto SpaceReady(yaclib::IExecutor& io) noexcept { return _space.AwaitOn(io); }
   void ResetSpace() noexcept { _space.Reset(); }
-  size_t RetainedBytes() const;
   void Push(std::unique_ptr<CopyBatch> batch, message::Chain released);
   void Release(message::Chain released);
-  void Flush();
   void Finish();
   void Fail(std::exception_ptr error);
   void Abort();
   bool Aborted() const;
+  void Nudge();
+  bool Ended() const;
+  size_t Capacity() const noexcept { return _capacity; }
 
-  CopyTake Take(duckdb::TableFunctionInput& input, size_t max,
-                std::vector<CopyBatchLease>& out);
-  bool TryTake(size_t max, std::vector<CopyBatchLease>& out);
   CopyBatchLease Next();
+  bool ParkUntilPush(const duckdb::InterruptState& state);
+  void Parked() const;
+  void WakeParked();
   void Done(uint64_t seq);
 
  private:
-  using Lock = duckdb::annotated_unique_lock<duckdb::annotated_mutex>;
+  using Lock = std::unique_lock<absl::Mutex>;
 
   struct Released {
     uint64_t seq;
     message::Chain chunks;
   };
 
-  static bool CanPark(const duckdb::TableFunctionInput& input);
-
   bool Full() const;
-  bool TakeReady(size_t max, std::vector<CopyBatchLease>& out);
-  std::vector<duckdb::InterruptState> TakeOneWaiter()
-    DUCKDB_REQUIRES(_waiters.lock);
-  std::vector<duckdb::InterruptState> TakeWaitersIfQueued()
-    DUCKDB_REQUIRES(_waiters.lock);
-  void ThrowIfFailed(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
-  void WaitForPush(Lock& lock) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
+  std::vector<duckdb::InterruptState> TakeWaiters(uint64_t count)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_waiters.lock);
+  std::vector<duckdb::InterruptState> TakeAllWaiters()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_waiters.lock);
+  void Starve() const;
+  void ThrowIfFailed(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  bool SpinForPush(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void WaitForPush(Lock& lock) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
   duckdb::StateWithBlockableTasks _waiters;
   const uint64_t _capacity;
@@ -129,12 +133,17 @@ class CopyInBatches {
   uint64_t _taken = 0;
   uint64_t _watermark = 0;
   uint64_t _outstanding = 0;
-  size_t _retained_bytes = 0;
+  uint64_t _parked = 0;
   std::exception_ptr _error;
   bool _finished = false;
   bool _aborted = false;
+  bool _nudged = false;
   bool _space_waiter = false;
   yaclib::OneShotEvent _space;
+  std::function<void()> _on_starve;
+  message::ChunkPool* _pool = nullptr;
+  std::atomic<uint64_t> _changes{0};
+  std::atomic<int64_t> _last_push{0};
 };
 
 class CopyBatchLease {

@@ -7,30 +7,22 @@ CREATE TABLE t (c1 VARCHAR PRIMARY KEY, c2 INT);
 
 
 query
-EXPLAIN select * from t;
+EXPLAIN (FORMAT compact) select * from t;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ────────────╮
-│ Table: t              │
-│ Type: Sequential Scan │
-│ Projections: c1, c2   │
-│ ~0 rows               │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=0) Table: t; Projections: c1, c2
 
 
 query
-EXPLAIN INSERT INTO t VALUES ('text', 42);
+EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text', 42);
 ----
 QUERY PLAN
-╭─ BATCH_INSERT ─────╮
-╰──────────┬─────────╯
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+INSERT
+  COLUMN_DATA_SCAN (est=1)
 
 
 query error db error: ERROR: table "t" has 2 columns but 1 values were supplied
-EXPLAIN INSERT INTO t VALUES ('text');
+EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text');
 
 
 statement error

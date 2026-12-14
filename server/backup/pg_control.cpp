@@ -1,0 +1,219 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "backup/pg_control.h"
+
+#include <absl/crc/crc32c.h>
+#include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
+#include <openssl/rand.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <string>
+
+#include "catalog/database_directory.h"
+#include "pg/version.h"
+
+namespace sdb::backup {
+namespace {
+
+#include "pg/catalog/generated/pg_control.gen.inc"
+
+constexpr int32_t kWalLevelReplica = 1;
+constexpr uint32_t kBlockSize = 8192;
+
+static_assert(sizeof(ControlFileData) <= kPgControlMaxSafeSize);
+static_assert(kMockAuthNonceLen == kMockNonceLen);
+
+uint32_t ControlCrc(const ControlFileData& data) {
+  return static_cast<uint32_t>(absl::ComputeCrc32c(std::string_view{
+    reinterpret_cast<const char*>(&data), offsetof(ControlFileData, crc)}));
+}
+
+ControlFileData MakeControl(const ControlState& state) {
+  ControlFileData data{};
+  const auto now = absl::ToUnixSeconds(absl::Now());
+  data.system_identifier = state.system_identifier;
+  data.pg_control_version = kPgControlVersion;
+  data.catalog_version_no = kCatalogVersionNo;
+  data.state = DbState::kDbInProduction;
+  data.time = now;
+  data.check_point = state.checkpoint;
+  data.check_point_copy.redo = state.checkpoint;
+  data.check_point_copy.this_time_line_id = kTimeline;
+  data.check_point_copy.prev_time_line_id = kTimeline;
+  data.check_point_copy.full_page_writes = true;
+  data.check_point_copy.wal_level = kWalLevelReplica;
+  data.check_point_copy.time = now;
+  data.unlogged_lsn = kFirstNormalUnloggedLsn;
+  data.wal_level = kWalLevelReplica;
+  data.max_connections = 100;
+  data.max_worker_processes = 8;
+  data.max_wal_senders = 10;
+  data.max_locks_per_xact = 64;
+  data.max_align = 8;
+  data.float_format = kFloatformatValue;
+  data.blcksz = kBlockSize;
+  data.relseg_size = 131072;
+  data.xlog_blcksz = kBlockSize;
+  data.xlog_seg_size = kWalSegmentSize;
+  data.name_data_len = 64;
+  data.index_max_keys = 32;
+  data.toast_max_chunk_size = 1996;
+  data.loblksize = 2048;
+  data.float8_by_val = true;
+  data.default_char_signedness = true;
+  std::memcpy(data.mock_authentication_nonce.data(), state.mock_nonce.data(),
+              kMockNonceLen);
+  data.crc = ControlCrc(data);
+  return data;
+}
+
+uint64_t ClockPosition() {
+  return static_cast<uint64_t>(absl::ToUnixMicros(absl::Now()));
+}
+
+}  // namespace
+
+MockNonce NewMockNonce() {
+  MockNonce nonce{};
+  SDB_ENSURE(RAND_bytes(nonce.data(), static_cast<int>(nonce.size())) == 1,
+             "could not generate the mock authentication nonce");
+  return nonce;
+}
+
+std::optional<ControlState> ReadPgControl(const std::string& directory) {
+  auto& fs = catalog::StorageFileSystem();
+  const auto path = fs.JoinPath(directory, kPgControlFile);
+  const auto handle =
+    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
+                        duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
+  if (!handle) {
+    return std::nullopt;
+  }
+  ControlFileData data{};
+  const auto size = handle->Read(&data, sizeof(data));
+  if (static_cast<size_t>(size) < sizeof(data) ||
+      data.pg_control_version != kPgControlVersion ||
+      data.crc != ControlCrc(data)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("\"", path, "\" is not a valid SereneDB control file"));
+  }
+  ControlState state{.system_identifier = data.system_identifier,
+                     .checkpoint = data.check_point};
+  std::memcpy(state.mock_nonce.data(), data.mock_authentication_nonce.data(),
+              kMockNonceLen);
+  return state;
+}
+
+void WritePgControl(const std::string& directory, const ControlState& state) {
+  auto& fs = catalog::StorageFileSystem();
+  const auto path = fs.JoinPath(directory, kPgControlFile);
+  fs.CreateDirectoryExtended(
+    fs.JoinPath(path, ".."),
+    {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+  std::string buffer(kPgControlFileSize, '\0');
+  const auto data = MakeControl(state);
+  std::memcpy(buffer.data(), &data, sizeof(data));
+  irs::WriteWhole(fs, path, buffer, true);
+}
+
+std::string OpenPgVersion(const std::string& directory) {
+  auto& fs = catalog::StorageFileSystem();
+  auto path = fs.JoinPath(directory, kPgVersionFile);
+  if (!fs.FileExists(path)) {
+    irs::WriteWhole(fs, path, absl::StrCat(pg::kPgMajorVersion, "\n"), true);
+  }
+  return path;
+}
+
+PositionSource& PositionSource::Instance() {
+  static PositionSource gSource;
+  return gSource;
+}
+
+void PositionSource::Adopt(const std::string& directory,
+                           const UniqueId& server_id,
+                           const MockNonce& mock_nonce, bool fresh) {
+  ControlState state{.system_identifier = server_id.High(),
+                     .mock_nonce = mock_nonce};
+  if (!directory.empty()) {
+    const auto control = fresh ? std::nullopt : ReadPgControl(directory);
+    if (control && control->system_identifier != state.system_identifier) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
+        ERR_MSG("the snapshot belongs to the server with system identifier ",
+                state.system_identifier, ", and ", kPgControlFile,
+                " to the server with system identifier ",
+                control->system_identifier));
+    }
+    if (control) {
+      state.checkpoint = control->checkpoint;
+    }
+    if (control != state) {
+      WritePgControl(directory, state);
+    }
+  }
+  absl::MutexLock lock{&_mutex};
+  _directory = directory;
+  _server_id = server_id;
+  _state = state;
+}
+
+MockNonce PositionSource::GetMockNonce() {
+  absl::MutexLock lock{&_mutex};
+  if (_state) {
+    return _state->mock_nonce;
+  }
+  if (!_volatile_nonce) {
+    _volatile_nonce = NewMockNonce();
+  }
+  return *_volatile_nonce;
+}
+
+UniqueId PositionSource::ServerId() {
+  absl::MutexLock lock{&_mutex};
+  SDB_ASSERT(_state);
+  return _server_id;
+}
+
+uint64_t PositionSource::Issue() {
+  absl::MutexLock lock{&_mutex};
+  SDB_ASSERT(_state);
+  auto next = *_state;
+  next.checkpoint = std::max(ClockPosition(), _state->checkpoint + 1);
+  if (!_directory.empty()) {
+    WritePgControl(_directory, next);
+  }
+  _state = next;
+  return next.checkpoint;
+}
+
+}  // namespace sdb::backup

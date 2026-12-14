@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Test Enum -> Enum invalid conversion
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TYPE mood_2 AS ENUM ('1', '2', '3');
+
+statement ok
+CREATE TABLE m (
+    m mood
+);
+
+statement ok
+CREATE TABLE m_2 (
+    m mood_2
+);
+
+statement ok
+insert into m_2 values ('1')
+
+statement error
+insert into m SELECT * FROM m_2
+----
+<slt:ignore>T: You will need to rewrite or cast the expression.<slt:ignore>

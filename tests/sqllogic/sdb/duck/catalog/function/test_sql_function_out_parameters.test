@@ -1,0 +1,92 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: OUT and INOUT parameters of a SQL function make its result
+
+statement ok
+CREATE FUNCTION split(IN a INTEGER, OUT b INTEGER, OUT c VARCHAR) LANGUAGE sql AS 'SELECT a + 1, a::VARCHAR';
+
+query
+SELECT * FROM split(5);
+----
+6	5
+
+query
+SELECT split(5);
+----
+(6,5)
+
+query
+SELECT split(5).c;
+----
+5
+
+query
+SELECT (split(5)).*;
+----
+6	5
+
+query
+SELECT ((SELECT {'a': 1, 'b': 2})).*;
+----
+1	2
+
+statement ok
+CREATE FUNCTION shifted(result INTEGER, OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT result, result + 1';
+
+statement ok
+CREATE FUNCTION next_pair(x INTEGER, OUT a INTEGER, OUT b INTEGER) LANGUAGE sql RETURN (x, x + 1);
+
+statement ok
+CREATE FUNCTION doubled(a INTEGER, OUT b BIGINT) LANGUAGE sql AS 'SELECT a * 2';
+
+query
+SELECT doubled(4), typeof(doubled(4));
+----
+8	BIGINT
+
+query
+SELECT b FROM doubled(4);
+----
+8
+
+query
+SELECT x, typeof(x) FROM doubled(4) AS x;
+----
+8	BIGINT
+
+statement ok
+CREATE FUNCTION swap(INOUT a INTEGER, OUT b VARCHAR) LANGUAGE sql AS 'SELECT a * 10, a::VARCHAR';
+
+statement ok
+CREATE FUNCTION upto(a INTEGER, OUT n INTEGER) RETURNS SETOF INTEGER LANGUAGE sql AS 'SELECT * FROM range(1, a + 1)';
+
+query
+SELECT n, typeof(n) FROM upto(2) ORDER BY 1;
+----
+1	INTEGER
+2	INTEGER
+
+statement error OUT and INOUT arguments aren't allowed in TABLE functions
+CREATE FUNCTION bad(a INTEGER, OUT b INTEGER) RETURNS TABLE(c INTEGER) LANGUAGE sql AS 'SELECT 1';
+
+statement error Final statement returns too many columns
+CREATE FUNCTION too_wide(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT 1, 2, 3';
+
+statement error Final statement returns too few columns
+CREATE FUNCTION too_narrow(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT 1';
+
+statement ok
+CREATE FUNCTION empty_pair(OUT a INTEGER, OUT b VARCHAR) LANGUAGE sql AS 'SELECT 1, ''x'' WHERE false';
+
+statement ok
+CREATE FUNCTION two_rows(OUT a INTEGER, OUT b INTEGER) LANGUAGE sql AS 'SELECT * FROM (VALUES (1, 2), (3, 4)) t ORDER BY 1';
+
+statement ok
+CREATE FUNCTION random_pair(OUT a DOUBLE, OUT b DOUBLE) LANGUAGE sql AS 'SELECT r, r FROM (SELECT random() AS r)';
+
+query
+SELECT a = b FROM random_pair();
+----
+t

@@ -21,9 +21,9 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -42,7 +42,7 @@ class PreparedStatementData;
 namespace sdb::network::pg {
 
 // Per-execution contract between the session and the wire collector: the
-// session arms a pointer to this in the SereneDBClientState before PendingQuery
+// session arms a pointer to this in the ConnectionContext before PendingQuery
 // (the get_result_collector hook reads it while the executor is initialized,
 // synchronously inside PendingQuery) and disarms right after.
 //
@@ -73,7 +73,7 @@ class WireSinkContext {
   };
 
   // Set by the hook; GetResult builds the placeholder result through it.
-  duckdb::weak_ptr<duckdb::ClientContext> context;
+  std::weak_ptr<duckdb::ClientContext> context;
 
   // --- set by the session before PendingQuery ---
   // _send, the direct-mode target; also the splice destination for chains.
@@ -88,11 +88,11 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  bool discard_rows = false;
   // Set by the hook when it takes this context; the session gates the wire
-  // drain on it (a non-QUERY_RESULT statement leaves the context unused).
+  // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
+  // context unused).
   bool engaged = false;
-  // Output formats for this portal (empty = all text) and the settings
-  // template the lstates clone (buffer/types_cache filled per lstate).
   std::vector<sdb::pg::VarFormat> formats;
   sdb::pg::SerializationContext proto;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
@@ -102,6 +102,7 @@ class WireSinkContext {
   // inherits Direct/Parallel + zero-copy.
   RowEncoding row_encoding = RowEncoding::DataRow;
   bool copy_binary_header = false;
+  bool duckdb_rendering = false;
 
   // Paged Execute (protocol max_rows>0): force single-threaded Direct mode and
   // cap emitted rows at row_budget. The sink suspends (BLOCKED) when the budget
@@ -130,10 +131,12 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
+    discard_rows = false;
     engaged = false;
     proto = sdb::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;
     copy_binary_header = false;
+    duckdb_rendering = false;
     mode = Mode::Direct;
     paged = false;
     row_budget.store(0, std::memory_order_relaxed);
@@ -210,9 +213,9 @@ class WireSinkContext {
 };
 
 // get_result_collector hook: returns the wire collector when a WireSinkContext
-// is armed in the SereneDBClientState and the statement returns rows; falls
+// is armed in the ConnectionContext and the statement returns rows; falls
 // back to DuckDB's stock collector choice otherwise.
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data);
 
 }  // namespace sdb::network::pg

@@ -1,0 +1,24 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: Test issue 16968 - A not descriptive error message when value of BLOB is passed to JSON function
+
+query
+select from_hex('aa')::json;
+----
+"\\\\xAA"
+
+query
+select json(from_hex('aa'));
+----
+"\\\\xAA"
+
+query
+select '1101'::BIT::JSON
+----
+"1101"
+
+query
+select json('1101'::BIT)
+----
+"1101"

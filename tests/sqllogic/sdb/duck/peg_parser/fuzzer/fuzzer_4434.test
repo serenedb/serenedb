@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Fix empty subscript expression leading to internal error
+
+statement error
+n''''+ST�&6>ttacrotablesampimportleT�&6>tta�rordeT�Niqeger[], e�tfilter%
+                  t_not_currorderent;
+----
+<slt:ignore>Empty subscript '[]' is not allowed<slt:ignore>
+
+
+statement error
+[1,2,3][];
+----
+<slt:ignore>Empty subscript '[]' is not allowed<slt:ignore>

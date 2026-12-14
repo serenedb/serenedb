@@ -1,0 +1,116 @@
+show-column-names false
+
+# description: Test collations with string functions.
+
+statement ok
+create table tbl (a varchar, b varchar);
+
+statement ok
+insert into tbl values ('ö', '>>>>>ö<<<<<'), ('o', '>>>>>o<<<<<'), ('p', '>>>>>p<<<<<');
+
+query
+select a from tbl where contains(b collate nocase, 'O') order by all
+----
+o
+
+# test propagation of collation through string functions
+query
+select concat(a collate noaccent, a) from tbl order by all;
+----
+öö
+oo
+pp
+
+query
+select lower(a collate noaccent) from tbl order by all;
+----
+ö
+o
+p
+
+query
+select upper(a collate noaccent) from tbl order by all;
+----
+Ö
+O
+P
+
+query
+select trim(b collate noaccent, '<>') from tbl order by all
+----
+ö
+o
+p
+
+query
+select ltrim(b collate noaccent, '<>') from tbl order by all
+----
+ö<<<<<
+o<<<<<
+p<<<<<
+
+query
+select rtrim(b collate noaccent, '<>') from tbl order by all
+----
+>>>>>ö
+>>>>>o
+>>>>>p
+
+query
+select repeat(a collate noaccent, 10) from tbl order by all;
+----
+öööööööööö
+oooooooooo
+pppppppppp
+
+query
+select left(b collate noaccent, 6) from tbl order by all;
+----
+>>>>>ö
+>>>>>o
+>>>>>p
+
+query
+select right(b collate noaccent, 6) from tbl order by all;
+----
+ö<<<<<
+o<<<<<
+p<<<<<
+
+query
+select right(left(b collate noaccent, 6), 1) from tbl order by all;
+----
+ö
+o
+p
+
+query
+select reverse(a collate noaccent) from tbl order by all;
+----
+ö
+o
+p
+
+# test pushing collations
+query
+select a from tbl where contains(b collate noaccent, 'o') order by all
+----
+o
+ö
+
+query
+select a from tbl where contains(b, 'ö' collate noaccent) order by all
+----
+o
+ö
+
+query
+select a from tbl where contains(b collate nocase, 'O') order by all
+----
+o
+
+query
+select a from tbl where starts_with(b collate noaccent, '>>>>>o') order by all
+----
+o
+ö

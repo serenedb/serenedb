@@ -1,0 +1,98 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test variant_exists with shredded VARIANT values
+
+statement ok
+CREATE TABLE variants(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO variants VALUES
+    -- partially shredded
+	(1, {'z': 9, 'a': 1, 'b': 2}::VARIANT),
+	-- VARIANT_NULL
+	(2, {'a': 10, 'b': NULL}::VARIANT),
+	-- missing value in shredded schema
+	(3, {'a': 20}::VARIANT),
+	(4, {'z': 40}::VARIANT),
+	-- root with different type than shredded schema
+	(5, 42::VARIANT),
+	-- SQL-NULL
+	(6, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_exists(v, 'b'), variant_exists(v, 'z') FROM variants ORDER BY id;
+----
+t	t
+t	f
+f	f
+f	t
+f	f
+NULL	NULL
+
+query
+SELECT variant_exists(v, ['b', 'z', 'missing']) FROM variants ORDER BY id;
+----
+{t,t,f}
+{t,f,f}
+{f,f,f}
+{f,t,f}
+{f,f,f}
+NULL
+
+# --- Fully consistent object VARIANT ---
+
+statement ok
+CREATE TABLE fully_shredded_objects(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO fully_shredded_objects VALUES
+	(1, {'a': 1, 'b': 2}::VARIANT),
+	(2, {'a': 3, 'b': 4}::VARIANT),
+	(3, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM fully_shredded_objects;
+----
+SHREDDED_VECTOR
+
+query
+SELECT variant_exists(v, 'b'), variant_exists(v, 'missing')
+FROM fully_shredded_objects
+ORDER BY id;
+----
+t	f
+t	f
+NULL	NULL

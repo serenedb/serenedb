@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test merge into with partitions
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.my_timeseries;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_timeseries (ts TIMESTAMP, x DOUBLE PRECISION);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.my_timeseries SET PARTITIONED BY (year(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.my_timeseries VALUES ('2025-09-15',42)
+
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.my_timeseries
+    USING (
+        SELECT
+            '2025-09-17'::TIMESTAMP as ts,
+            42::DOUBLE PRECISION as x
+    ) AS timeseries_updates
+    ON my_datalake.default_${__DATABASE__}.my_timeseries.ts = timeseries_updates.ts
+    WHEN NOT MATCHED THEN INSERT;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.my_timeseries ORDER BY ts
+----
+2025-09-15 00:00:00	42.0
+2025-09-17 00:00:00	42.0

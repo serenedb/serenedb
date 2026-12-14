@@ -1,0 +1,169 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS iins_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS iins_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE iins_src_${__DATABASE__};
+
+
+statement ok
+USE iins_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA iins_outer;
+
+
+statement ok
+CREATE SCHEMA iins_outer.iins_inner;
+
+
+statement ok
+CREATE TABLE iins_outer.iins_inner.iins_t (id INT, body TEXT);
+
+
+statement ok
+INSERT INTO iins_outer.iins_inner.iins_t VALUES (1, 'pudge goes mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE VIEW iins_outer.iins_inner.iins_v AS SELECT id, body FROM iins_outer.iins_inner.iins_t;
+
+
+statement ok
+CREATE INDEX iins_tidx ON iins_outer.iins_inner.iins_t USING inverted (id, body);
+
+
+statement ok
+CREATE INDEX iins_vidx ON iins_outer.iins_inner.iins_v USING inverted (id, body);
+
+
+query
+SELECT (SELECT count(*) FROM iins_outer.iins_inner.iins_tidx) AS t,
+  (SELECT count(*) FROM iins_outer.iins_inner.iins_vidx) AS v;
+----
+t	v
+2	2
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/iins_export';
+
+
+statement ok
+CREATE DATABASE iins_dst_${__DATABASE__};
+
+
+statement ok
+USE iins_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/iins_export';
+
+
+query
+SELECT schema_name, index_name FROM sdb_indexes() WHERE database_name = current_database() ORDER BY index_name;
+----
+schema_name	index_name
+iins_inner	iins_tidx
+iins_inner	iins_vidx
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iins_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE iins_dst_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA iins_dict_outer;
+
+
+statement ok
+CREATE SCHEMA iins_dict_outer.iins_dict_inner;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_outer.iins_dict_inner.iins_own AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iins_dict_outer.iins_dict_inner.iins_dt VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iins_own_idx ON iins_dict_outer.iins_dict_inner.iins_dt USING inverted (id, body iins_own);
+
+
+query
+SELECT id FROM iins_dict_outer.iins_dict_inner.iins_own_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+CREATE SCHEMA iins_dict_inner;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_inner.iins_other AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt2 (id INT PRIMARY KEY, body TEXT);
+
+
+statement error
+CREATE INDEX iins_other_idx ON iins_dict_outer.iins_dict_inner.iins_dt2 USING inverted (id, body iins_other);
+----
+db error: ERROR: Unknown opclass 'iins_other' on column 'body': no text dictionary by that name in schema 'iins_dict_outer.iins_dict_inner'
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_dict_inner.iins_shadowed AS keyword();
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iins_shadowed AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE iins_dict_outer.iins_dict_inner.iins_dt3 (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+INSERT INTO iins_dict_outer.iins_dict_inner.iins_dt3 VALUES (1, 'Pudge Goes Mid'), (2, 'arelav is skuf');
+
+
+statement ok
+CREATE INDEX iins_shadowed_idx ON iins_dict_outer.iins_dict_inner.iins_dt3 USING inverted (id, body iins_shadowed);
+
+
+query
+SELECT id FROM iins_dict_outer.iins_dict_inner.iins_shadowed_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id
+1
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY iins_dict_inner.iins_shadowed;

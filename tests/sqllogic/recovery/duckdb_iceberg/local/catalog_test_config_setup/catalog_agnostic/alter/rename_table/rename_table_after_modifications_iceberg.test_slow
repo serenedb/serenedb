@@ -1,0 +1,100 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.renamed_table;
+
+statement ok
+begin transaction
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rename_table(
+	a VARCHAR,
+	b BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
+	'test', true
+)
+
+statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_table
+
+# DUCKDB_ERROR: Table with name renamed_table does not exist!
+statement error
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+
+# Transaction invalidated, needs to be separate statements
+statement ok
+abort
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rename_table(
+	a VARCHAR,
+	b BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
+	'test', true
+)
+
+# DUCKDB_ERROR: Table with name renamed_table does not exist!
+statement error
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+
+statement ok
+begin transaction
+
+query
+select * from my_datalake.default_${__DATABASE__}.rename_table
+----
+test	t
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_table
+
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+test	t
+
+statement error Table with name rename_table does not exist!
+select * from my_datalake.default_${__DATABASE__}.rename_table
+
+statement ok
+commit
+
+statement error Table with name rename_table does not exist!
+select * from my_datalake.default_${__DATABASE__}.rename_table
+
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+test	t

@@ -1,0 +1,26 @@
+target_sources(
+    iresearch
+    PRIVATE
+        column_extract.cpp
+        doc_removal.cpp
+        docs_mask/chunks.cpp
+        document_mask.cpp
+        field_meta.cpp
+        file_names.cpp
+        hit_batcher.cpp
+        inverter/columnar_flush.cpp
+        inverter/fields_inverter.cpp
+        iterators.cpp
+        merge_writer.cpp
+        norm.cpp
+        segment.cpp
+        segment_list.cpp
+        segment_meta.cpp
+        segment_patches.cpp
+        segment_reader.cpp
+        segment_session.cpp
+        segment_view.cpp
+        segment_writer.cpp
+        storage_versions.cpp
+        table_filter_iterator.cpp
+)

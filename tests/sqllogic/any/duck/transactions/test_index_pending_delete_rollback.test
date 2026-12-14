@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test index with pending deletes that are rolled back
+
+# we can create an index with pending deletes
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+# delete a value
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+DELETE FROM integers WHERE i=1
+
+# we can create an index with pending deletes
+connection con1
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+connection con2
+query
+SELECT COUNT(*) FROM integers WHERE i=1
+----
+0
+
+# now we rollback
+connection con2
+statement ok
+ROLLBACK
+
+query
+SELECT COUNT(*) FROM integers WHERE i=1
+----
+1

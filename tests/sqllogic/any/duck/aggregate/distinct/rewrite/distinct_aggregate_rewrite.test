@@ -1,0 +1,225 @@
+show-column-names false
+
+# description: DISTINCT aggregate logical rewrites
+
+statement ok
+CREATE TABLE distinct_rewrite AS
+	SELECT i % 4 AS g, CASE WHEN i % 5 = 0 THEN NULL ELSE i % 7 END AS x, i % 11 AS y
+	FROM range(100) tbl(i);
+
+# ungrouped shared distinct input
+query
+SELECT count(DISTINCT x), sum(DISTINCT x), avg(DISTINCT x) FROM distinct_rewrite;
+----
+7	21	3
+
+# grouped shared distinct input
+query
+SELECT g, count(DISTINCT x), sum(DISTINCT x)
+FROM distinct_rewrite
+GROUP BY g
+ORDER BY g;
+----
+0	7	21
+1	7	21
+2	7	21
+3	7	21
+
+# ungrouped mixed distinct/non-distinct aggregates
+query
+SELECT count(DISTINCT x), count(DISTINCT y), sum(DISTINCT x), sum(y)
+FROM distinct_rewrite;
+----
+7	11	21	495
+
+# grouped mixed distinct/non-distinct aggregates
+query
+SELECT g, count(DISTINCT x), sum(y)
+FROM distinct_rewrite
+GROUP BY g
+ORDER BY g;
+----
+0	7	122
+1	7	125
+2	7	128
+3	7	120
+
+statement ok
+CREATE TABLE distinct_rewrite_nulls(g INTEGER, x INTEGER, y INTEGER);
+
+statement ok
+INSERT INTO distinct_rewrite_nulls VALUES
+	(NULL, NULL, 1),
+	(NULL, NULL, 2),
+	(1, NULL, 3),
+	(1, 4, 4),
+	(1, 4, 5),
+	(2, 5, 6),
+	(2, NULL, 7);
+
+statement ok
+CREATE TABLE distinct_rewrite_order(g INTEGER, s VARCHAR, y INTEGER, keep BOOLEAN);
+
+statement ok
+INSERT INTO distinct_rewrite_order VALUES
+	(1, 'a', 2, true),
+	(1, 'b', 1, false),
+	(1, 'b', 4, true),
+	(1, 'c', 3, true),
+	(2, 'a', 5, false),
+	(2, 'd', 1, true),
+	(2, 'd', 2, true),
+	(3, NULL, 3, true);
+
+# distinct aggregate ORDER BY derived from its argument
+query
+SELECT string_agg(DISTINCT s, ',' ORDER BY unicode(s) DESC)
+FROM distinct_rewrite_order;
+----
+d,c,b,a
+
+# filtered grouped list aggregates must see empty inputs, not artificial left-join NULLs
+query
+SELECT g, list(DISTINCT s ORDER BY s) FILTER (WHERE keep AND y < 0)
+FROM distinct_rewrite_order
+GROUP BY g
+ORDER BY g;
+----
+1	NULL
+2	NULL
+3	NULL
+
+statement ok
+CREATE TABLE distinct_rewrite_filter_errors(g INTEGER, value VARCHAR, keep BOOLEAN);
+
+statement ok
+INSERT INTO distinct_rewrite_filter_errors VALUES (1, 'bad', false), (1, '1', true);
+
+# FILTER does not suppress evaluation errors in aggregate arguments
+statement error
+SELECT count(DISTINCT value::INTEGER) FILTER (WHERE keep)
+FROM distinct_rewrite_filter_errors;
+
+statement error
+SELECT g, count(DISTINCT value::INTEGER) FILTER (WHERE keep)
+FROM distinct_rewrite_filter_errors
+GROUP BY g;
+
+statement ok
+CREATE TABLE part(p_partkey BIGINT NOT NULL, p_brand VARCHAR NOT NULL, p_type VARCHAR NOT NULL,
+                  p_size INTEGER NOT NULL);
+
+statement ok
+CREATE TABLE partsupp(ps_partkey BIGINT NOT NULL, ps_suppkey BIGINT NOT NULL);
+
+statement ok
+CREATE TABLE supplier(s_suppkey BIGINT NOT NULL, s_comment VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO part VALUES
+	(1, 'Brand#11', 'SMALL BRUSHED', 49),
+	(2, 'Brand#11', 'SMALL BRUSHED', 49),
+	(3, 'Brand#45', 'SMALL BRUSHED', 49),
+	(4, 'Brand#22', 'MEDIUM POLISHED STEEL', 14),
+	(5, 'Brand#22', 'LARGE BRUSHED', 3),
+	(6, 'Brand#33', 'LARGE BRUSHED', 2);
+
+statement ok
+INSERT INTO partsupp VALUES
+	(1, 10), (1, 20), (2, 10), (2, 30),
+	(3, 60), (4, 70), (5, 40), (5, 50), (6, 80);
+
+statement ok
+INSERT INTO supplier VALUES
+	(10, 'regular supplier'),
+	(20, 'Customer service Complaints pending'),
+	(30, 'regular supplier'),
+	(40, 'regular supplier'),
+	(50, 'regular supplier'),
+	(60, 'regular supplier'),
+	(70, 'regular supplier'),
+	(80, 'regular supplier');
+
+statement ok
+CREATE TABLE distinct_rewrite_grouping_sets(course VARCHAR, type VARCHAR, value INTEGER);
+
+statement ok
+INSERT INTO distinct_rewrite_grouping_sets VALUES
+	('CS', 'B', 1),
+	('CS', 'P', 1),
+	('CS', 'P', 2),
+	('Math', 'M', 2),
+	('Math', 'M', 2),
+	('Math', NULL, 3);
+
+statement ok
+CREATE SEQUENCE distinct_rewrite_seq_count START 1;
+
+statement ok
+CREATE SEQUENCE distinct_rewrite_seq_sum START 1;
+
+# each volatile DISTINCT argument is staged and evaluated once per row
+query
+SELECT count(DISTINCT nextval('distinct_rewrite_seq_count')),
+       sum(DISTINCT nextval('distinct_rewrite_seq_sum'))
+FROM range(4);
+----
+4	10
+
+query
+SELECT currval('distinct_rewrite_seq_count'), currval('distinct_rewrite_seq_sum');
+----
+4	4
+
+statement ok
+CREATE SEQUENCE distinct_rewrite_seq_filter START 1;
+
+# volatile FILTER expressions are staged before branch fan-out
+query
+SELECT count(DISTINCT i) FILTER (WHERE nextval('distinct_rewrite_seq_filter') % 2 = 0),
+       sum(i)
+FROM range(5) tbl(i);
+----
+2	10
+
+query
+SELECT currval('distinct_rewrite_seq_filter');
+----
+5
+
+statement ok
+CREATE SEQUENCE distinct_rewrite_seq_filtered_arg START 1;
+
+# volatile arguments are evaluated even when a non-volatile FILTER rejects every row
+query
+SELECT count(DISTINCT nextval('distinct_rewrite_seq_filtered_arg')) FILTER (WHERE false)
+FROM range(4);
+----
+0
+
+query
+SELECT currval('distinct_rewrite_seq_filtered_arg');
+----
+4
+
+statement ok
+CREATE SEQUENCE distinct_rewrite_seq_grouping_sets START 1;
+
+# grouping-set expansion stages volatile DISTINCT inputs before UNION fan-out
+query
+SELECT g, count(DISTINCT nextval('distinct_rewrite_seq_grouping_sets')), GROUPING(g)
+FROM (VALUES (1), (2), (1)) tbl(g)
+GROUP BY CUBE(g)
+ORDER BY GROUPING(g), g;
+----
+1	2	0
+2	1	0
+NULL	3	1
+
+query
+SELECT currval('distinct_rewrite_seq_grouping_sets');
+----
+3
+
+statement ok
+PRAGMA explain_output='optimized_only';

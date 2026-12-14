@@ -1,0 +1,88 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test ARRAY syntax
+
+# scalar array syntax
+query
+SELECT ARRAY[1,2], ARRAY[NULL], ARRAY['hello', 'world'], ARRAY[]
+----
+{1,2}	{NULL}	{hello,world}	{}
+
+# nested usage
+query
+SELECT ARRAY[ARRAY[1,2]], ARRAY[ARRAY[ARRAY[1, 2], ARRAY[2, 3]], ARRAY[ARRAY[5], ARRAY[3, 4]]];
+----
+{{1,2}}	{{{1,2},{2,3}},{{5},{3,4}}}
+
+# many elements
+query
+SELECT ARRAY[1,2,3,4,5,6,7,8,9,10,NULL]
+----
+{1,2,3,4,5,6,7,8,9,10,NULL}
+
+# non-constant elements
+query
+SELECT ARRAY[1, i] FROM range(3) tbl(i) ORDER BY i
+----
+{1,0}
+{1,1}
+{1,2}
+
+# use in WHERE clause
+query
+SELECT ARRAY[i] FROM range(3) tbl(i) WHERE (ARRAY[i])[1] == 1
+----
+{1}
+
+# conversion failure (mixed types)
+statement error Could not convert string
+SELECT ARRAY[i, 'hello'] FROM generate_series(0,2) tbl(i) WHERE (ARRAY[i])[1] == 1
+
+# conversion failure (nested mixed types)
+statement error Cannot deduce template type
+SELECT ARRAY[ARRAY[1], ARRAY['hello']]
+
+# array casts
+query
+SELECT ARRAY[1]::BIGINT[]
+----
+{1}
+
+query
+SELECT ARRAY[1]::BIGINT ARRAY
+----
+{1}
+
+# multi-level array casts
+query
+SELECT ARRAY[[1, 2], [3, 4]]::BIGINT[][]
+----
+{{1,2},{3,4}}
+
+# this doesn't work: int[][] to bigint[]
+statement error
+SELECT ARRAY[[1, 2], [3, 4]]::BIGINT[]
+
+# however, this does work
+# casting to varchar[] or varchar
+# will just convert the individual values
+query
+SELECT ARRAY[[1, 2], [3, 4]]::VARCHAR[]
+----
+{"[1, 2]","[3, 4]"}
+
+# double unnest
+statement error not supported
+SELECT UNNEST(UNNEST(ARRAY[[1, 2], [3, 4]]::VARCHAR[][]))
+
+query rowsort
+SELECT UNNEST(ARRAY[[1, 2], [3, 4]]::VARCHAR[])
+----
+[1, 2]
+[3, 4]
+
+query
+SELECT ARRAY[[1, 2], [3, 4]]::VARCHAR
+----
+[[1, 2], [3, 4]]

@@ -1,0 +1,94 @@
+show-column-names false
+
+control substitution on
+
+# description: Test bloom filters on DECIMAL types (issue #23916)
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Create a parquet file with DECIMAL(18,2) values (stored as INT64 in Parquet)
+# and DECIMAL(4,2) values (stored as INT32 in Parquet).
+# Values are even multiples of 2, so odd values like 1.00 are never in the data.
+statement ok
+COPY (
+    SELECT
+        (2 * (i % 2048))::DECIMAL(18,2) AS dec_int64,
+        (2 * (i % 50))::DECIMAL(4,2) AS dec_int32,
+        i
+    FROM range(8192) t(i)
+) TO '${__TEST_DIR__}/bloom_decimal.parquet' (
+    FORMAT parquet,
+    ROW_GROUP_SIZE 2048,
+    DICTIONARY_SIZE_LIMIT 4096,
+    BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001
+);
+
+# Verify bloom filters are written for both decimal columns
+query
+SELECT column_id, BOOL_AND(bloom_filter_offset > 4), BOOL_AND(bloom_filter_length > 1)
+FROM parquet_metadata('${__TEST_DIR__}/bloom_decimal.parquet')
+WHERE column_id IN (0, 1)
+GROUP BY column_id
+ORDER BY column_id;
+----
+0	t	t
+1	t	t
+
+# -------------------------------------------------------------------
+# DECIMAL(18,2) stored as INT64 — bloom filter probe tests
+# -------------------------------------------------------------------
+
+# Value that exists: bloom filter must NOT exclude it (no false negatives)
+query
+SELECT BOOL_AND(NOT bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_decimal.parquet', 'dec_int64', 0.00::DECIMAL(18,2));
+----
+t
+
+# Value within range but not in data (odd value): bloom filter should exclude
+query
+SELECT BOOL_AND(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_decimal.parquet', 'dec_int64', 1.00::DECIMAL(18,2));
+----
+t
+
+# -------------------------------------------------------------------
+# DECIMAL(4,2) stored as INT32 — bloom filter probe tests
+# -------------------------------------------------------------------
+
+# Value that exists: bloom filter must NOT exclude it (no false negatives)
+query
+SELECT BOOL_AND(NOT bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_decimal.parquet', 'dec_int32', 0.00::DECIMAL(4,2));
+----
+t
+
+# -------------------------------------------------------------------
+# Row group pruning via the scanner (the actual bug from issue #23916)
+# -------------------------------------------------------------------
+
+# INT64 decimal: query for a value NOT in the data — should return 0 rows
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_decimal.parquet' WHERE dec_int64 = 1.00::DECIMAL(18,2);
+----
+0
+
+# INT64 decimal: query for a value that IS in the data — should return results
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_decimal.parquet' WHERE dec_int64 = 0.00::DECIMAL(18,2);
+----
+4
+
+# INT32 decimal: query for a value NOT in the data — should return 0 rows
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_decimal.parquet' WHERE dec_int32 = 1.00::DECIMAL(4,2);
+----
+0
+
+# INT32 decimal: query for a value that IS in the data — should return results
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_decimal.parquet' WHERE dec_int32 = 0.00::DECIMAL(4,2);
+----
+164

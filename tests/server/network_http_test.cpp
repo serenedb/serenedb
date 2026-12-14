@@ -63,9 +63,31 @@ class EchoHandler final : public network::HttpHandler {
                         network::http::HttpResponseWriter& writer) override {
     std::string body;
     for (const auto buffer : request.body) {
-      body.append(static_cast<const char*>(buffer.data()), buffer.size());
+      body.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
     }
     writer.Json(network::http::HttpStatus::Ok, body);
+    return yaclib::MakeTask();
+  }
+};
+
+class StreamedHandler final : public network::HttpHandler {
+ public:
+  yaclib::Task<> Handle(network::RequestContext&, const network::HttpRequest&,
+                        network::http::HttpResponseWriter& writer) override {
+    writer.WriteHead(network::http::HttpStatus::Ok, "text/plain", 5);
+    writer.Write("hello");
+    writer.Finish();
+    return yaclib::MakeTask();
+  }
+};
+
+class ChunkedHandler final : public network::HttpHandler {
+ public:
+  yaclib::Task<> Handle(network::RequestContext&, const network::HttpRequest&,
+                        network::http::HttpResponseWriter& writer) override {
+    writer.WriteHeadChunked(network::http::HttpStatus::Ok, "text/plain");
+    writer.Write("hello");
+    writer.Finish();
     return yaclib::MakeTask();
   }
 };
@@ -195,6 +217,61 @@ TEST(NetworkHttp, BodyEcho) {
     "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n"
     "Connection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n");
   EXPECT_NE(chunked.find("\r\n\r\nhello world"), std::string::npos);
+}
+
+TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
+  network::HttpRouter router;
+  RegisterFixtures(router);
+  router.Add(network::HttpMethod::Post, "/echo",
+             std::make_unique<EchoHandler>());
+  HttpServerHarness harness{router};
+
+  const std::string responses = Roundtrip(
+    harness.server,
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\n\r\nabc"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n"
+    "2\r\nde\r\n0\r\n\r\n"
+    "GET /ping HTTP/1.1\r\nHost: t\r\n\r\n"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 2\r\n"
+    "Expect: 100-continue\r\n\r\nfg"
+    "POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 2\r\n"
+    "Expect: something\r\n\r\nhi"
+    "GET /ping HTTP/1.1\r\nHost: t\r\n\r\n");
+  size_t pos = 0;
+  for (const std::string_view expected :
+       {"HTTP/1.1 200", "\r\n\r\nabc", "HTTP/1.1 200", "\r\n\r\nde",
+        "HTTP/1.1 200", R"("status":"ok")", "HTTP/1.1 100 Continue",
+        "HTTP/1.1 200", "\r\n\r\nfg", "HTTP/1.1 417"}) {
+    pos = responses.find(expected, pos);
+    ASSERT_NE(pos, std::string::npos) << expected << " in " << responses;
+    pos += expected.size();
+  }
+  EXPECT_EQ(responses.find("HTTP/1.1", pos), std::string::npos) << responses;
+}
+
+TEST(NetworkHttp, ResponsesWithoutExtraHeaders) {
+  network::HttpRouter router;
+  RegisterFixtures(router);
+  router.Add(network::HttpMethod::Get, "/streamed",
+             std::make_unique<StreamedHandler>());
+  router.Add(network::HttpMethod::Get, "/chunked",
+             std::make_unique<ChunkedHandler>());
+  HttpServerHarness harness{router};
+
+  const auto body_of = [&](std::string_view path) {
+    const std::string response = Roundtrip(
+      harness.server, std::string{"GET "} + std::string{path} +
+                        " HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n");
+    EXPECT_TRUE(response.starts_with("HTTP/1.1 200")) << response;
+    const auto separator = response.find("\r\n\r\n");
+    return separator == std::string::npos ? std::string{}
+                                          : response.substr(separator + 4);
+  };
+  EXPECT_EQ(body_of("/ping"), R"({"status":"ok"})");
+  EXPECT_EQ(body_of("/streamed"), "hello");
+  const std::string chunked = body_of("/chunked");
+  EXPECT_NE(chunked.find("\r\nhello\r\n"), std::string::npos) << chunked;
+  EXPECT_TRUE(chunked.ends_with("0\r\n\r\n")) << chunked;
 }
 
 TEST(NetworkHttp, ShutdownWithOpenKeepAliveConnection) {

@@ -1,0 +1,262 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+# description: Test basic interval usage
+
+# 2 years
+query
+SELECT INTERVAL '2 years'
+----
+interval
+2 years
+
+query
+SELECT INTERVAL '2 years'::VARCHAR
+----
+varchar
+2 years
+
+# 2 years one minute
+query
+SELECT INTERVAL '2Y 1 M';
+----
+interval
+2 years 00:01:00
+
+# 2 years 4 days one minute 3 seconds 20 milliseconds 16 microseconds
+query
+SELECT INTERVAL '2Y 1 month 1 M 3S 20mS 16uS';
+----
+interval
+2 years 1 mon 00:01:03.020016
+
+query
+SELECT INTERVAL '2Y 1 month 02:01:03.020016';
+----
+interval
+2 years 1 mon 02:01:03.020016
+
+query
+SELECT INTERVAL '2Y 1 month 1M 3S 20mS 16uS'::VARCHAR;
+----
+varchar
+2 years 1 mon 00:01:03.020016
+
+query
+SELECT INTERVAL '2 yr 1 mon 1 min 3 sec 20 msec 16 usec';
+----
+interval
+2 years 1 mon 00:01:03.020016
+
+query
+SELECT INTERVAL '2 yrs 1 mons 1 mins 3 secs 20 msecs 16 usecs';
+----
+interval
+2 years 1 mon 00:01:03.020016
+
+# -2 years +4 days 5 hours 1 minute 3 seconds 20 milliseconds 16 microseconds
+query
+SELECT INTERVAL '-2Y 4 days 5 Hours 1 MinUteS 3S 20mS 16uS';
+----
+interval
+-2 years +4 days 05:01:03.020016
+
+query
+SELECT INTERVAL '-2Y 4 days 5 Hours 1 MinUteS 3S 20mS 16uS'::VARCHAR;
+----
+varchar
+-2 years +4 days 05:01:03.020016
+
+query
+SELECT INTERVAL '-2yr 4 d 5 hr 1 min 3 second 20 msecond 16 usecond';
+----
+interval
+-2 years +4 days 05:01:03.020016
+
+query
+SELECT INTERVAL '-2yrs 4 d 5 hrs 1 mins 3 seconds 20 mseconds 16 useconds'::VARCHAR;
+----
+varchar
+-2 years +4 days 05:01:03.020016
+
+# test ago usage
+query
+SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago'::VARCHAR;
+----
+varchar
+-2 years -4 days -00:01:03.020016
+
+query
+SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago  '::VARCHAR;
+----
+varchar
+-2 years -4 days -00:01:03.020016
+
+statement error
+SELECT interval '-2147483648 months' AS without_ago,
+       interval '-2147483648 months ago' AS with_ago,
+       interval '-2147483648 months' = interval '-2147483648 months ago' AS are_equal;
+----
+<REGEX>:.*interval field value out of range.*
+
+
+# Issue #25072: negating INT64_MIN with ago is out of range
+statement error
+SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
+----
+db error: ERROR: invalid input syntax for type interval: "-9223372036854775800 microseconds -8 microseconds ago"
+
+
+query
+SELECT INTERVAL '-9223372036854775807 microseconds ago' = INTERVAL '9223372036854775807 microseconds',
+       INTERVAL '9223372036854775807 microseconds ago' = INTERVAL '-9223372036854775807 microseconds';
+----
+?column?	?column?
+t	t
+
+# months and hours, with optional @
+query
+SELECT INTERVAL '@2mons 1H';
+----
+interval
+2 mons 01:00:00
+
+# Parse hms format
+query
+select interval '05:12:34.567890' as test_interval;
+----
+test_interval
+05:12:34.56789
+
+# Issue #8512 - Parse negative hms format
+query
+select interval '-05:12:34.567890' as test_interval;
+----
+test_interval
+-05:12:34.56789
+
+# Issue #9631 - Parse hms > 24:00:00
+query
+SELECT ('35:10:00'::interval);
+----
+interval
+35:10:00
+
+# Three digits
+query
+select '876:54:32.101234'::INTERVAL, '-876:54:32.101234'::INTERVAL;
+----
+interval	interval
+876:54:32.101234	-876:54:32.101234
+
+# Nine digits should succeed
+query
+select '999999999:54:32.101234'::INTERVAL, '-999999999:54:32.101234'::INTERVAL;
+----
+interval	interval
+999999999:54:32.101234	-999999999:54:32.101234
+
+# Ten digits (hour is signed 32 bits internally)
+statement error
+select '9999999999:54:32.101234'::INTERVAL;
+----
+db error: ERROR: interval field value out of range: "9999999999:54:32.101234"
+
+
+statement error
+select '-9999999999:54:32.101234'::INTERVAL;
+----
+db error: ERROR: invalid input syntax for type interval: "-9999999999:54:32.101234"
+
+
+# the ISO 8601 interval format is accepted, as in PostgreSQL
+query
+SELECT INTERVAL 'P2MT1H1M';
+----
+interval
+2 mons 01:01:00
+
+# we can add together intervals
+query
+SELECT INTERVAL '2 month' + INTERVAL '1 month 3 days';
+----
+?column?
+3 mons 3 days
+
+# or subtract them
+query
+SELECT INTERVAL '2 month' - INTERVAL '1 month 3 days';
+----
+?column?
+1 mon -3 days
+
+# we can, however, multiply/divide intervals by integers
+query
+SELECT INTERVAL '1 year 2 days 2 seconds' * 2;
+----
+?column?
+2 years 4 days 00:00:04
+
+# multiplication can be done both ways
+query
+SELECT 2 * INTERVAL '1 year 2 days 2 seconds';
+----
+?column?
+2 years 4 days 00:00:04
+
+query
+SELECT INTERVAL '1 year 2 days 2 seconds' / 2;
+----
+?column?
+6 mons 1 day 00:00:01
+
+# invalid intervals
+# empty interval
+statement error
+SELECT INTERVAL '';
+----
+db error: ERROR: invalid input syntax for type interval: ""
+
+
+statement error
+SELECT INTERVAL '   	';
+----
+db error: ERROR: invalid input syntax for type interval: "   	"
+
+
+# no number
+statement error
+SELECT INTERVAL 'years';
+----
+db error: ERROR: invalid input syntax for type interval: "years"
+
+
+statement error
+SELECT INTERVAL '-years';
+----
+db error: ERROR: invalid input syntax for type interval: "-years"
+
+
+# gibberish
+statement error
+SELECT INTERVAL 'aergjaerghiuaehrgiuhaerg';
+----
+db error: ERROR: invalid input syntax for type interval: "aergjaerghiuaehrgiuhaerg"
+
+
+# overflow in year
+statement error
+SELECT INTERVAL '100000000000000000year';
+----
+<REGEX>:.*interval field value out of range.*
+
+
+# overflow in days
+statement error
+SELECT INTERVAL '100000000000000000days';
+----
+<REGEX>:.*interval field value out of range.*
+
+
+statement error
+SELECT INTERVAL '1294967296days 1294967296days';
+----
+<REGEX>:.*interval field value out of range.*

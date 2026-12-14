@@ -24,19 +24,26 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+#include <iresearch/common/fault_points.hpp>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
+#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/docs/make.hpp"
+#include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/vector_similarity_query.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/debugging.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 namespace {
@@ -138,38 +145,35 @@ void WithHnswDist(const HnswData& data, std::span<const float> query,
     fn(dist);
     return;
   }
-  ResolveEnum<VectorMetric>(
-    EffectiveQuantMetric(metric), [&]<VectorMetric M>() {
-      if constexpr (M == VectorMetric::L2Sqr ||
-                    M == VectorMetric::InnerProduct) {
-        if (panorama) {
-          HnswPanoramaDist<M> dist{.base = data.vectors.data(),
-                                   .d = d,
-                                   .q = panorama->rotated.data(),
-                                   .tails = panorama->tails.data(),
-                                   .norms = data.norms.data()};
-          fn(dist);
-          return;
-        }
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M>() {
+    if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
+      if (panorama) {
+        HnswPanoramaDist<M> dist{.base = data.vectors.data(),
+                                 .d = d,
+                                 .q = panorama->rotated.data(),
+                                 .tails = panorama->tails.data(),
+                                 .norms = data.norms.data()};
+        fn(dist);
+        return;
       }
-      HnswQueryDist<M> dist{
-        .base = data.vectors.data(), .d = d, .q = query.data()};
-      fn(dist);
-    });
+    }
+    HnswQueryDist<M> dist{
+      .base = data.vectors.data(), .d = d, .q = query.data()};
+    fn(dist);
+  });
 }
 
 std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
-                                  const SubReader& segment) {
-  const auto it_mask = segment.MaskedDocs();
-  const auto end =
-    doc_limits::min() + static_cast<doc_id_t>(segment.docs_count());
+                                  const SegmentView& segment) {
+  const auto* mask = segment.Deleted();
+  const auto end = doc_limits::min() + static_cast<doc_id_t>(segment.Docs());
   std::vector<ScoreDoc> hits;
   hits.reserve(found.size());
   for (const auto& c : found) {
     const auto doc = static_cast<doc_id_t>(c.node) + doc_limits::min();
     SDB_ENSURE(doc >= doc_limits::min() && doc < end,
                "an hnsw hit is outside its segment");
-    if (it_mask.Contains(doc)) {
+    if (mask && mask->Contains(doc)) {
       continue;
     }
     hits.push_back({.score = c.score, .doc = doc});
@@ -179,23 +183,63 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
   return hits;
 }
 
+std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
+                                  const SegmentView& segment,
+                                  std::span<const score_t> spreads,
+                                  std::vector<score_t>& spread_out) {
+  SDB_ASSERT(spreads.size() == found.size());
+  std::vector<uint32_t> order(found.size());
+  std::iota(order.begin(), order.end(), 0);
+  absl::c_sort(order, [&](uint32_t l, uint32_t r) {
+    return found[l].node < found[r].node;
+  });
+  const auto* mask = segment.Deleted();
+  const auto end = doc_limits::min() + static_cast<doc_id_t>(segment.Docs());
+  std::vector<ScoreDoc> hits;
+  hits.reserve(found.size());
+  spread_out.clear();
+  spread_out.reserve(found.size());
+  for (const auto i : order) {
+    const auto doc = static_cast<doc_id_t>(found[i].node) + doc_limits::min();
+    SDB_ENSURE(doc >= doc_limits::min() && doc < end,
+               "an hnsw hit is outside its segment");
+    if (mask && mask->Contains(doc)) {
+      continue;
+    }
+    hits.push_back({.score = found[i].score, .doc = doc});
+    spread_out.push_back(spreads[i]);
+  }
+  return hits;
+}
+
 struct WalkFilterScratch {
   HnswVisited known;
   HnswVisited pass;
   std::vector<doc_id_t> ask;
   std::vector<uint32_t> keep;
+  uint64_t asked = 0;
+  uint64_t admitted = 0;
 };
+
+inline constexpr double kHnswStallSlack = 5;
 
 class WalkFilter {
  public:
-  WalkFilter(detail::TableFilter& table, doc_id_t docs_count,
-             WalkFilterScratch& s)
+  WalkFilter(detail::TableFilter& table, doc_id_t docs_count, size_t visits,
+             double stall_share, WalkFilterScratch& s)
     : _table{&table},
       _s{s},
+      _stall_share{stall_share},
       _docs_count{docs_count},
       _points{table.PointReads() != detail::PointRead::None} {
-    _s.known.Reset(docs_count);
-    _s.pass.Reset(docs_count);
+    _s.known.Reset(docs_count, visits, HnswWalks::One);
+    _s.pass.Reset(docs_count, visits, HnswWalks::One);
+  }
+
+  bool Stalled() const noexcept {
+    return static_cast<double>(_s.admitted * kHnswAdaptiveScarcity) +
+             kHnswStallSlack <=
+           static_cast<double>(_s.asked) * _stall_share;
   }
 
   WalkFilter(const WalkFilter&) = delete;
@@ -226,6 +270,8 @@ class WalkFilter {
     for (uint32_t i = 0; i < kept; ++i) {
       _s.pass.Set(ask[i] - doc_limits::min());
     }
+    _s.asked += ask.size();
+    _s.admitted += kept;
   }
 
   bool operator()(uint32_t node) const {
@@ -233,8 +279,10 @@ class WalkFilter {
       return false;
     }
     if (!_s.known.TestAndSet(node)) {
+      ++_s.asked;
       if (_table->Admits(node + doc_limits::min())) {
         _s.pass.Set(node);
+        ++_s.admitted;
       }
     }
     return _s.pass.Test(node);
@@ -243,6 +291,7 @@ class WalkFilter {
  private:
   detail::TableFilter* _table;
   WalkFilterScratch& _s;
+  double _stall_share;
   doc_id_t _docs_count;
   bool _points;
 };
@@ -268,6 +317,8 @@ class InnerAndTableFilter {
     return _inner->Contains(node + doc_limits::min()) && (*_table)(node);
   }
 
+  bool Stalled() const noexcept { return _table->Stalled(); }
+
  private:
   detail::LazyBitset* _inner;
   const WalkFilter* _table;
@@ -282,31 +333,51 @@ static_assert(
     f.Prepare(std::span<const uint32_t>{});
   }, "InnerAndTableFilter::Prepare must match it too");
 
-inline constexpr long double kWalkShare = 0.25L;
+inline constexpr double kWalkShare = 0.25;
 
-long double HnswWalkNodes(uint64_t matches, uint32_t ef, uint32_t m0,
-                          uint64_t nodes) noexcept {
+double HnswWalkNodes(uint64_t matches, uint32_t ef, uint32_t m0,
+                     uint64_t nodes) noexcept {
   if (matches == 0) {
-    return static_cast<long double>(nodes);
+    return static_cast<double>(nodes);
   }
-  return kWalkShare * static_cast<long double>(ef) * m0 * nodes /
-         static_cast<long double>(matches);
+  return kWalkShare * static_cast<double>(ef) * m0 * nodes /
+         static_cast<double>(matches);
 }
 
-inline constexpr long double kProbeFoldRatio = 4096;
+inline constexpr double kProbeFoldRatio = 4096;
 
-inline constexpr long double kPointReadFoldRatio = 32;
+inline constexpr double kPointReadFoldRatio = 32;
 
-inline constexpr long double kVectorPointReadFoldRatio = 456;
-
-inline constexpr uint32_t kCountSampleWindows = 8;
+inline constexpr double kVectorPointReadFoldRatio = 456;
 
 inline constexpr uint64_t kHnswColumnScanShare = 16;
 
-inline constexpr long double kWalkCandidateOverhead = 192;
+inline constexpr double kWalkCandidateOverhead = 192;
 
-long double ScanCandidateCost(uint32_t record_size) noexcept {
-  const auto r = static_cast<long double>(record_size);
+inline constexpr uint64_t kPostingsPerFoldedWord = 4;
+
+uint64_t AllDocsClauses(const QueryBuilder& query) noexcept {
+  if (query.Kind() != QueryKind::Boolean) {
+    return 0;
+  }
+  const auto& boolean = irs::utils::downCast<BooleanQuery>(query);
+  uint64_t clauses = 0;
+  for (const auto occur : {Occur::Must, Occur::Should, Occur::MustNot}) {
+    clauses += boolean.Bucket(occur).all_docs.size();
+    for (const auto& child : boolean.Queries(occur)) {
+      clauses += AllDocsClauses(*child);
+    }
+  }
+  return clauses;
+}
+
+uint64_t FoldPostings(const QueryBuilder& query, doc_id_t docs_count) noexcept {
+  return query.Postings() + AllDocsClauses(query) * kPostingsPerFoldedWord *
+                              detail::SegmentWords(docs_count);
+}
+
+double ScanCandidateCost(uint32_t record_size) noexcept {
+  const auto r = static_cast<double>(record_size);
   return r / (r + kWalkCandidateOverhead);
 }
 
@@ -323,19 +394,17 @@ uint32_t HnswCandidateBytes(uint32_t record_size, uint32_t d,
 inline constexpr uint64_t kTwoHopAdmittedNeighbours = 2;
 
 bool HnswBridgeRejected(uint32_t record_size, uint32_t m0) noexcept {
-  return static_cast<long double>(record_size) >
-         static_cast<long double>(m0) * sizeof(uint32_t) +
-           kWalkCandidateOverhead;
+  return static_cast<double>(record_size) >
+         static_cast<double>(m0) * sizeof(uint32_t) + kWalkCandidateOverhead;
 }
 
-long double HnswTwoHopShare(uint64_t matches, uint64_t nodes, uint32_t m0,
-                            uint32_t record_size) noexcept {
-  const auto p = std::min<long double>(
-    1, static_cast<long double>(matches) / static_cast<long double>(nodes));
+double HnswTwoHopShare(uint64_t matches, uint64_t nodes, uint32_t m0,
+                       uint32_t record_size) noexcept {
+  const auto p = std::min<double>(
+    1, static_cast<double>(matches) / static_cast<double>(nodes));
   const auto crossed =
-    static_cast<long double>(m0) * sizeof(uint32_t) + kWalkCandidateOverhead;
-  const auto scored =
-    static_cast<long double>(record_size) + kWalkCandidateOverhead;
+    static_cast<double>(m0) * sizeof(uint32_t) + kWalkCandidateOverhead;
+  const auto scored = static_cast<double>(record_size) + kWalkCandidateOverhead;
   return p + (1 - p) * crossed / scored;
 }
 
@@ -344,12 +413,12 @@ bool HnswPreferScan(uint64_t matches, uint32_t ef, uint32_t m0, uint64_t nodes,
   if (matches == 0 || nodes == 0) {
     return true;
   }
-  long double walk = HnswWalkNodes(matches, ef, m0, nodes);
+  double walk = HnswWalkNodes(matches, ef, m0, nodes);
   if (two_hop && matches * m0 >= kTwoHopAdmittedNeighbours * nodes) {
     walk *= HnswTwoHopShare(matches, nodes, m0, record_size);
   }
-  const long double scan =
-    static_cast<long double>(matches) * ScanCandidateCost(record_size);
+  const double scan =
+    static_cast<double>(matches) * ScanCandidateCost(record_size);
   return scan <= walk;
 }
 
@@ -358,6 +427,7 @@ struct HnswFilterPlan {
   HnswWalk walk = HnswWalk::Through;
   bool two_hop = false;
   bool ask_per_hop = false;
+  double read_cost = 0;
 };
 
 HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
@@ -381,12 +451,12 @@ HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
     point_read == detail::PointRead::Row      ? kPointReadFoldRatio
     : point_read == detail::PointRead::Vector ? kVectorPointReadFoldRatio
                                               : kProbeFoldRatio;
-  plan.ask_per_hop =
-    table && mode == HnswFilterMode::Walk &&
-    (column_filter == HnswColumnFilter::Read ||
-     (column_filter == HnswColumnFilter::Auto &&
-      HnswWalkNodes(matches, ef, graph.M0(), graph.Size()) * probe_ratio <=
-        static_cast<long double>(graph.Size())));
+  plan.read_cost =
+    HnswWalkNodes(matches, ef, graph.M0(), graph.Size()) * probe_ratio;
+  plan.ask_per_hop = table && mode == HnswFilterMode::Walk &&
+                     (column_filter == HnswColumnFilter::Read ||
+                      (column_filter == HnswColumnFilter::Auto &&
+                       plan.read_cost <= static_cast<double>(graph.Size())));
   switch (mode) {
     case HnswFilterMode::Walk:
       plan.walk = plan.two_hop && !plan.ask_per_hop ? HnswWalk::TwoHop
@@ -460,29 +530,52 @@ std::vector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
   return seeds;
 }
 
-template<typename Dist>
-void HnswScanTopK(detail::LazyBitset& set, const HnswGraph& graph, Dist& dist,
-                  uint32_t ef, HnswSearchScratch& s) {
+auto SetDocs(detail::LazyBitset& set) {
+  return [&set](auto&& visit) {
+    for (auto doc = set.Probe(doc_limits::min()); !doc_limits::eof(doc);
+         doc = set.Probe(doc + 1)) {
+      visit(doc);
+    }
+  };
+}
+
+auto IndexDocs(const QueryBuilder& inner, detail::TableFilter* table,
+               doc_id_t docs_count) {
+  return [&inner, table, docs_count](auto&& visit) {
+    const auto root = docs::MakeRoot(inner, {});
+    SlackBuf<doc_id_t, detail::kWindowDocs, doc_limits::kDocsSlack> docs;
+    const auto end = doc_limits::min() + docs_count;
+    for (auto min = doc_limits::min(); min < end; min += detail::kWindowDocs) {
+      auto n =
+        root->Run(min, std::min(min + detail::kWindowDocs, end), docs.data());
+      if (table) {
+        n = table->Narrow(docs.data(), nullptr, n);
+      }
+      for (uint32_t i = 0; i < n; ++i) {
+        visit(docs[i]);
+      }
+    }
+  };
+}
+
+template<typename Dist, typename Docs>
+void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
+                  HnswSearchScratch& s) {
   constexpr size_t kBatch = 256;
   s.nearest.clear();
   s.batch.clear();
-  const auto size = graph.Size();
   size_t limit = std::min<size_t>(kBatch, ef);
-  for (auto doc = set.Probe(doc_limits::min()); !doc_limits::eof(doc);
-       doc = set.Probe(doc + 1)) {
+  docs([&](doc_id_t doc) {
     const auto node = static_cast<uint32_t>(doc - doc_limits::min());
-    if (node >= size) {
-      break;
+    SDB_ASSERT(node < graph.Size());
+    if (graph.LevelOf(node) != 0) {
+      s.batch.push_back(node);
+      if (s.batch.size() == limit) {
+        HnswAdmit(dist, ef, s);
+        limit = std::min(kBatch, 2 * limit);
+      }
     }
-    if (graph.LevelOf(node) == 0) {
-      continue;
-    }
-    s.batch.push_back(node);
-    if (s.batch.size() == limit) {
-      HnswAdmit(dist, ef, s);
-      limit = std::min(kBatch, 2 * limit);
-    }
-  }
+  });
   if (!s.batch.empty()) {
     HnswAdmit(dist, ef, s);
   }
@@ -490,27 +583,36 @@ void HnswScanTopK(detail::LazyBitset& set, const HnswGraph& graph, Dist& dist,
 
 }  // namespace
 
-HnswQuery::HnswQuery(const SubReader& segment,
-                     std::shared_ptr<const HnswData> data,
+HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
                      const VectorFilterOptions& opts, uint32_t record_size,
                      HnswSearchLimits limits, score_t boost,
-                     QueryBuilder::ptr&& inner, AnnQueryCache* cache)
-  : QueryBuilderImpl{segment},
-    _data{std::move(data)},
+                     QueryBuilder::ptr&& inner, QueryBuilder::ptr&& index_part,
+                     AnnQueryCache* cache)
+  : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
+                     QueryKind::Ann},
+    _data{&data},
     _cache{cache},
     _inner{std::move(inner)},
-    _exact{segment.Column(opts.centroids_id)},
+    _index_part{std::move(index_part)},
+    _index_part_postings{
+      opts.index_part && _index_part
+        ? FoldPostings(*_index_part, static_cast<doc_id_t>(segment.Docs()))
+        : segment.Docs() - segment.LiveDocs()},
+    _exact{segment.Column(opts.column_id)},
     _query{opts.query.size(),
            [&](float& slot, size_t i) noexcept { slot = opts.query[i]; }},
     _metric{opts.metric},
     _d{static_cast<uint32_t>(opts.query.size())},
     _record_size{record_size},
     _ef{limits.ef},
+    _top_k{opts.top_k},
+    _rescore_width{opts.rescore_width},
     _threshold{limits.threshold},
     _max_results{limits.max_results},
     _boost{boost},
     _filter_mode{opts.hnsw_filter_mode},
     _column_filter{opts.hnsw_column_filter},
+    _has_column_part{opts.has_column_part},
     _inclusive{limits.inclusive} {
   if (_metric == VectorMetric::Cosine) {
     duckdb::L2NormalizeOp::Operation(_query.data(), _query.data(), _d);
@@ -520,14 +622,14 @@ HnswQuery::HnswQuery(const SubReader& segment,
 template<typename Dist>
 void HnswQuery::RunRadius(Dist& dist, detail::TableFilter* table,
                           HnswSearchScratch& scratch) const {
-  ResolveBool(_inclusive, [&]<bool Inclusive>() {
+  Resolve(_inclusive, [&]<bool Inclusive>() {
     if (!_inner && !table) {
       HnswSearchRadius<Inclusive>(_data->graph, dist, _threshold, _max_results,
                                   scratch);
       return;
     }
     auto set = detail::MakeDocSet(
-      _inner.get(), static_cast<doc_id_t>(_segment.docs_count()), table);
+      _inner.get(), static_cast<doc_id_t>(_segment.Docs()), table);
     HnswSearchRadius<Inclusive>(_data->graph, dist, _threshold, _max_results,
                                 scratch, AdmitIn(set));
   });
@@ -535,30 +637,62 @@ void HnswQuery::RunRadius(Dist& dist, detail::TableFilter* table,
 
 template<typename Dist>
 void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
+                            detail::TableFilter* columns,
                             HnswSearchScratch& scratch) const {
   SDB_ASSERT(_ef != 0 && (_inner || table));
+  SDB_ASSERT(!columns || _inner);
   const auto& graph = _data->graph;
-  const auto docs_count = static_cast<doc_id_t>(_segment.docs_count());
+  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  const auto record = HnswCandidateBytes(_record_size, _d, _data->stats.get());
+  const QueryBuilder* inner = _inner.get();
+  auto* const index_table = table;
   std::optional<detail::LazyBitset> probe;
   uint64_t matches = 0;
-  bool bounded = true;
-  if (table || _inner->Kind() == QueryKind::Boolean) {
-    probe.emplace(detail::MakeDocSet(_inner.get(), docs_count, table));
-    matches =
-      table ? probe->EstimateCount(kCountSampleWindows) : probe->Count();
-    bounded = probe->Filled() >= probe->End();
-  } else {
-    matches = _inner->EstimateMax();
+  const auto reads = [&](uint64_t estimate) {
+    const auto plan = PlanHnswFilter(_filter_mode, _column_filter, graph,
+                                     record, _ef, estimate, columns);
+    return plan.ask_per_hop &&
+           (_column_filter == HnswColumnFilter::Read ||
+            plan.read_cost + static_cast<double>(_index_part_postings) <
+              static_cast<double>(FoldPostings(*_inner, docs_count)));
+  };
+  const auto expected = [rest = table ? table->Share() : 1.0](uint64_t count) {
+    return static_cast<uint64_t>(
+      std::llround(static_cast<double>(count) * rest));
+  };
+  uint64_t most = docs_count;
+  bool by_columns = false;
+  if (columns && reads(_inner->EstimateMax())) {
+    matches = expected(_inner->EstimateMatches());
+    by_columns = reads(matches);
+    if (by_columns) {
+      SDB_IF_FAILURE("irs::HnswReadsColumns") {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      }
+      most = _inner->EstimateMax();
+      inner = _index_part.get();
+      table = columns;
+    }
   }
-  const auto plan =
-    PlanHnswFilter(_filter_mode, _column_filter, graph,
-                   HnswCandidateBytes(_record_size, _d, _data->stats.get()),
-                   _ef, matches, table);
+  if (!by_columns) {
+    if (!inner) {
+      matches = expected(docs_count);
+    } else if (!table && inner->Kind() == QueryKind::Boolean &&
+               inner->EstimateMin() != inner->EstimateMax()) {
+      probe.emplace(detail::MakeDocSet(inner, docs_count, nullptr));
+      matches = most = probe->Count();
+    } else {
+      matches = expected(inner->EstimateMatches());
+      most = inner->EstimateMax();
+    }
+  }
+  const auto plan = PlanHnswFilter(_filter_mode, _column_filter, graph, record,
+                                   _ef, matches, table);
   if (plan.ask_per_hop) {
     probe.reset();
   }
   auto set = probe ? std::move(*probe)
-                   : detail::MakeDocSet(_inner.get(), docs_count,
+                   : detail::MakeDocSet(inner, docs_count,
                                         plan.ask_per_hop ? nullptr : table);
   const auto admit = AdmitIn(set);
   uint64_t budget = matches;
@@ -566,13 +700,13 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
     std::min(1.0, static_cast<double>(matches) /
                     static_cast<double>(std::max<uint64_t>(1, graph.Size())));
   const auto walked = [&](bool complete) {
-    return complete && (scratch.nearest.size() >= _ef ||
-                        (bounded && scratch.nearest.size() >= matches));
+    return complete &&
+           (scratch.nearest.size() >= _ef || scratch.nearest.size() >= most);
   };
   const auto run = [&](const auto& acc) {
     bool done = false;
     if (plan.walks) {
-      ResolveEnum<HnswWalk>(plan.walk, [&]<HnswWalk Walk>() {
+      Resolve(plan.walk, [&]<HnswWalk Walk>() {
         done =
           walked(HnswSearchTopK<Walk>(graph, dist, _ef, scratch, acc, budget));
       });
@@ -581,18 +715,31 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   };
   if (plan.ask_per_hop) {
     WalkFilterScratch walk_scratch;
-    const WalkFilter walk_filter{*table, docs_count, walk_scratch};
+    const WalkFilter walk_filter{
+      *table, docs_count, HnswWalkVisits(_ef, graph.M0()),
+      by_columns && _column_filter == HnswColumnFilter::Auto
+        ? scratch.admit_share
+        : 0.0,
+      walk_scratch};
     const bool done =
-      _inner ? run(InnerAndTableFilter{set, walk_filter, walk_scratch})
-             : run(walk_filter);
+      inner ? run(InnerAndTableFilter{set, walk_filter, walk_scratch})
+            : run(walk_filter);
     if (done) {
       return;
     }
+    if (walk_filter.Stalled()) {
+      SDB_IF_FAILURE("irs::HnswColumnsStalled") {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      }
+      RunFiltered(dist, index_table, nullptr, scratch);
+      return;
+    }
     table->Rewind();
-    set = detail::MakeDocSet(_inner.get(), docs_count, table);
+    set = detail::MakeDocSet(inner, docs_count, table);
   } else if (run(admit)) {
     return;
-  } else if (plan.two_hop && plan.walk == HnswWalk::TwoHop &&
+  } else if (((plan.two_hop && plan.walk == HnswWalk::TwoHop) ||
+              plan.walk == HnswWalk::Adaptive) &&
              scratch.scored < budget) {
     budget -= scratch.scored;
     const auto seeds = AdmittedSeeds(set, graph, 2 * _ef);
@@ -604,28 +751,36 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   SDB_IF_FAILURE("irs::HnswFilteredScan") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  HnswScanTopK(set, graph, dist, _ef, scratch);
+  if (inner && set.Filled() == doc_limits::min()) {
+    HnswScanTopK(IndexDocs(*inner, table, docs_count), graph, dist, _ef,
+                 scratch);
+  } else {
+    HnswScanTopK(SetDocs(set), graph, dist, _ef, scratch);
+  }
 }
 
-void HnswQuery::PrepareDistance() const {
-  absl::call_once(_distance_prepared, [&] {
+const HnswQuery::PreparedDistance& HnswQuery::Distance() const {
+  return _distance.Get([&] {
+    PreparedDistance prepared;
     std::span<const float> query = _query;
     if (_data->rotation) {
-      _panorama =
+      prepared.panorama =
         RotateQuery(_cache, _data->rotation, _data->byte_rotation, _query);
-      query = _panorama->rotated;
+      query = prepared.panorama->rotated;
     }
     if (_data->stats) {
-      _codebook = _ef == 0 ? _data->stats->MakeRangeCodebook(query)
-                           : QueryCodebook(_cache, *_data->stats, query);
-      SDB_ASSERT(_codebook);
+      prepared.codebook = _ef == 0
+                            ? _data->stats->MakeRangeCodebook(query)
+                            : QueryCodebook(_cache, *_data->stats, query);
+      SDB_ASSERT(prepared.codebook);
     }
+    return prepared;
   });
 }
 
 bool HnswQuery::ScansByColumn() const {
   if (_ef == 0 || !_exact || !_data->rotation || !_inner ||
-      _inner->Kind() == QueryKind::Boolean || !_segment.GetColReader()) {
+      _inner->Kind() == QueryKind::Boolean) {
     return false;
   }
   const auto matches = _inner->EstimateMax();
@@ -645,36 +800,93 @@ bool HnswQuery::ScansByColumn() const {
 }
 
 void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
-  auto set = detail::MakeDocSet(_inner.get(),
-                                static_cast<doc_id_t>(_segment.docs_count()));
-  detail::RawVectorReader reader{*_exact, *_segment.GetColReader(), _d};
+  SDB_ASSERT(_inner);
+  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  detail::RawVectorReader reader{*_exact, _segment.Base().Reader(), _d};
   reader.SetQuery(_query, _metric);
   std::vector<doc_id_t> docs;
   HnswColumnDist dist{.reader = &reader, .docs = &docs};
-  HnswScanTopK(set, _data->graph, dist, _ef, s);
+  HnswScanTopK(IndexDocs(*_inner, nullptr, docs_count), _data->graph, dist, _ef,
+               s);
 }
 
-std::vector<ScoreDoc> HnswQuery::RunSearch(detail::TableFilter* table) const {
+void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
+                      std::vector<score_t>& spreads) const {
+  auto& nearest = scratch.nearest;
+  const size_t n = nearest.size();
+  if (n == 0) {
+    return;
+  }
+  auto& ids = scratch.batch;
+  auto& scores = scratch.scores;
+  ids.resize(n);
+  scores.resize(3 * n);
+  for (size_t i = 0; i < n; ++i) {
+    ids[i] = nearest[i].node;
+    scores[i] = nearest[i].score;
+  }
+  const std::span<score_t> estimates{scores.data(), n};
+  score_t* errors = scores.data() + n;
+  reader.ScoreErrors(_data->codes.data(), _record_size, ids, estimates, errors);
+  const auto z = _rescore_width;
+  auto floor = std::numeric_limits<score_t>::lowest();
+  if (_top_k != 0 && n > _top_k) {
+    const std::span<score_t> lower{scores.data() + 2 * n, n};
+    for (size_t i = 0; i < n; ++i) {
+      lower[i] = estimates[i] - z * errors[i];
+    }
+    const auto kth = lower.begin() + (_top_k - 1);
+    absl::c_nth_element(lower, kth, std::greater{});
+    floor = *kth;
+  }
+  size_t kept = 0;
+  spreads.clear();
+  for (size_t i = 0; i < n; ++i) {
+    const auto spread = z * errors[i];
+    if (estimates[i] + spread < floor) {
+      continue;
+    }
+    nearest[kept++] = {.score = estimates[i], .node = ids[i]};
+    spreads.push_back(spread);
+  }
+  nearest.resize(kept);
+}
+
+std::vector<ScoreDoc> HnswQuery::RunSearch(
+  detail::TableFilter* table, detail::TableFilter* columns,
+  std::vector<score_t>* spreads) const {
   HnswSearchScratch scratch;
+  std::vector<score_t> widened;
+  bool wide = false;
   if (table && !table->Foldable()) {
     table = nullptr;
+  }
+  if (!_has_column_part || (columns && !columns->Foldable())) {
+    columns = nullptr;
   }
   if (!table && ScansByColumn()) {
     ScanColumn(scratch);
     return CollectHits(scratch.nearest, _segment);
   }
-  PrepareDistance();
-  WithHnswDist(*_data, _query, _codebook, _panorama.get(), _metric, _d,
-               _record_size, [&](auto& dist) {
+  const auto& distance = Distance();
+  WithHnswDist(*_data, _query, distance.codebook, distance.panorama.get(),
+               _metric, _d, _record_size, [&](auto& dist) {
                  if (_ef == 0) {
                    RunRadius(dist, table, scratch);
                  } else if (_inner || table) {
-                   RunFiltered(dist, table, scratch);
+                   RunFiltered(dist, table, columns, scratch);
                  } else {
                    HnswSearchTopK(_data->graph, dist, _ef, scratch);
                  }
+                 if constexpr (requires { dist.qr; }) {
+                   if (spreads && _ef != 0 && _rescore_width > 0.f) {
+                     Widen(*dist.qr, scratch, widened);
+                     wide = true;
+                   }
+                 }
                });
-  auto hits = CollectHits(scratch.nearest, _segment);
+  auto hits = wide ? CollectHits(scratch.nearest, _segment, widened, *spreads)
+                   : CollectHits(scratch.nearest, _segment);
   if (_ef == 0 && _data->stats && _exact && !hits.empty()) {
     RerankExactDistances(_segment, *_exact, _d, _query, _metric, hits);
     std::erase_if(hits, [&](const ScoreDoc& hit) {

@@ -1,8 +1,9 @@
 """Concurrent OTLP/HTTP and Elasticsearch _bulk ingestion on one server.
 
-Writers on separate keep-alive connections interleave every OTLP signal and
-_bulk into two indexes, while readers query over pg-wire and _search. Then the
-server must still be alive and every row must be readable.
+Writers, each with a keep-alive connection to the OTLP listener and one to the
+Elasticsearch listener, interleave every OTLP signal and _bulk into two
+indexes, while readers query over pg-wire and _search. Then the server must
+still be alive and every row must be readable.
 """
 
 from __future__ import annotations
@@ -10,15 +11,13 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import socket
-import subprocess
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psycopg
 import pytest
+from serened import Serened  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -55,39 +54,9 @@ DOCS_PER_BULK = 50
 READERS = 3
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 # A TSan build exits 66 once it has findings to report, and CI reads those from
 # the sanitizer logs rather than the exit status, so it is not a test signal.
 _CLEAN_EXITS = (0, -15) + ((66,) if os.environ.get("TSAN_OPTIONS") else ())
-
-
-def _wait_http(port: int, deadline: float) -> None:
-    while True:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=2):
-                return
-        except OSError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.2)
-
-
-def _connect(port: int, deadline: float) -> psycopg.Connection:
-    while True:
-        try:
-            return psycopg.connect(
-                host="127.0.0.1", port=port, user="postgres", dbname="postgres",
-                autocommit=True,
-            )
-        except psycopg.OperationalError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.2)
 
 
 def _body(fixture: str, content_type: str) -> bytes:
@@ -106,30 +75,23 @@ def _call(conn: http.client.HTTPConnection, method: str, path: str,
 
 @pytest.fixture
 def server(tmp_path: Path):
-    pg_port, http_port = _free_port(), _free_port()
-    listen = (f"postgres://127.0.0.1:{pg_port},"
-              f"http://127.0.0.1:{http_port}?api=otel&api=es")
-    proc = subprocess.Popen(
-        [SERENED_BIN, str(tmp_path), f"--listen={listen}"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
-    pg = _connect(pg_port, time.monotonic() + 60)
-    # The HTTP listener binds independently of pg-wire, so pg answering does
-    # not mean this one is up yet -- under a sanitizer the gap is seconds.
-    _wait_http(http_port, time.monotonic() + 60)
+    serened = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                      log_path=str(tmp_path / "serened.log"),
+                      http=("api=otel", "api=es"))
+    serened.start()
+    pg = psycopg.connect(serened.dsn(), autocommit=True)
     try:
-        yield proc, pg, http_port
+        yield serened.proc, pg, *serened.http_ports
     finally:
         pg.close()
-        proc.terminate()
-        _, stderr = proc.communicate(timeout=60)
-        assert proc.returncode in _CLEAN_EXITS, stderr.decode(errors="replace")
+        returncode = serened.graceful_stop(timeout=60)
+        serened.stop()
+        assert returncode in _CLEAN_EXITS, serened.log.tail(0)
 
 
 def _counts(pg: psycopg.Connection) -> dict[str, int]:
     counts = {}
     for table in OTEL_TABLES:
-        pg.execute(f"VACUUM (REFRESH_TABLE) {table}")
         counts[table] = pg.execute(
             f"SELECT count(*) FROM {table}").fetchone()[0]
     return counts
@@ -146,51 +108,55 @@ def _bulk_payload(writer: int, round_: int) -> str:
 
 
 def test_concurrent_otel_and_es_ingest(server) -> None:
-    proc, pg, http_port = server
+    proc, pg, otel_port, es_port = server
 
-    setup = http.client.HTTPConnection("127.0.0.1", http_port, timeout=120)
+    otel = http.client.HTTPConnection("127.0.0.1", otel_port, timeout=120)
+    es = http.client.HTTPConnection("127.0.0.1", es_port, timeout=120)
     mapping = json.dumps({"mappings": {"properties": {
         "n": {"type": "integer"}, "writer": {"type": "integer"},
         "title": {"type": "text"}}}}).encode()
     for index in INDEXES:
-        assert _call(setup, "PUT", f"/{index}", mapping)[0] == 200
+        assert _call(es, "PUT", f"/{index}", mapping)[0] == 200
 
     before = _counts(pg)
     for path, fixture, content_type in OTLP:
-        status, body = _call(setup, "POST", path,
+        status, body = _call(otel, "POST", path,
                              _body(fixture, content_type), content_type)
         assert status == 200, (path, fixture, body)
     per_round = {t: n - before[t] for t, n in _counts(pg).items()}
     assert all(per_round[t] > 0 for t in OTEL_TABLES), per_round
-    setup.close()
+    otel.close()
+    es.close()
     start = _counts(pg)
 
     stop = threading.Event()
     failures: list[str] = []
 
     def writer(w: int) -> None:
-        conn = http.client.HTTPConnection("127.0.0.1", http_port, timeout=120)
+        otel = http.client.HTTPConnection("127.0.0.1", otel_port, timeout=120)
+        es = http.client.HTTPConnection("127.0.0.1", es_port, timeout=120)
         try:
             for r in range(ROUNDS):
                 for path, fixture, content_type in OTLP:
-                    status, body = _call(conn, "POST", path,
+                    status, body = _call(otel, "POST", path,
                                          _body(fixture, content_type),
                                          content_type)
                     if status != 200:
                         failures.append(f"{path} {fixture}: {status} {body!r}")
                 index = INDEXES[(w + r) % len(INDEXES)]
-                status, body = _call(conn, "POST", f"/{index}/_bulk",
+                status, body = _call(es, "POST", f"/{index}/_bulk",
                                      _bulk_payload(w, r).encode(),
                                      "application/x-ndjson")
                 reply = json.loads(body) if status == 200 else {}
                 if status != 200 or reply.get("errors"):
                     failures.append(f"_bulk {index}: {status} {body[:500]!r}")
         finally:
-            conn.close()
+            otel.close()
+            es.close()
 
     def reader() -> None:
-        pg_conn = _connect(pg.info.port, time.monotonic() + 60)
-        http_conn = http.client.HTTPConnection("127.0.0.1", http_port,
+        pg_conn = psycopg.connect(pg.info.dsn, autocommit=True)
+        http_conn = http.client.HTTPConnection("127.0.0.1", es_port,
                                                timeout=120)
         try:
             while not stop.is_set():
@@ -225,7 +191,7 @@ def test_concurrent_otel_and_es_ingest(server) -> None:
     for table in OTEL_TABLES:
         assert counts[table] - start[table] == per_round[table] * WRITERS * ROUNDS, table
 
-    check = http.client.HTTPConnection("127.0.0.1", http_port, timeout=120)
+    check = http.client.HTTPConnection("127.0.0.1", es_port, timeout=120)
     assert _call(check, "POST", "/_refresh")[0] == 200
     expected_docs = {index: 0 for index in INDEXES}
     for w in range(WRITERS):

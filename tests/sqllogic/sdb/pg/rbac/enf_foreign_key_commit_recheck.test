@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE fkcr_parent (id INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkcr_child (pid INTEGER);
+
+
+statement ok
+INSERT INTO fkcr_parent VALUES (1), (2);
+
+
+statement ok
+INSERT INTO fkcr_child VALUES (1);
+
+
+connection c_alter
+statement ok
+BEGIN;
+
+
+connection c_alter
+statement ok
+ALTER TABLE fkcr_child ADD FOREIGN KEY (pid) REFERENCES fkcr_parent (id);
+
+
+connection c_delete
+statement ok
+DELETE FROM fkcr_parent WHERE id = 1;
+
+
+connection c_alter
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "fkcr_child" violates foreign key constraint "fkcr_child_pid_fkey"
+DETAIL: Key (pid)=(1) is not present in table "fkcr_parent".
+
+
+query
+SELECT count(*) AS n FROM pg_constraint WHERE conrelid = 'fkcr_child'::regclass AND contype = 'f';
+----
+n
+0
+
+
+statement ok
+DROP TABLE fkcr_child;
+
+
+statement ok
+DROP TABLE fkcr_parent;

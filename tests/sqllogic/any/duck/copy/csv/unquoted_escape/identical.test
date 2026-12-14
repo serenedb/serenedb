@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+# description: Ensure that the identical quote & escape case works as before and is not affected by the handling of unquoted escaped values.
+
+query rowsort
+SELECT concat('#', columns(*), '#') FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/unquoted_escape/identical.csv', quote = '"', escape = '"', sep = ',', strict_mode = false);
+----
+##	#"ij",kl#
+##	#a""b#
+#c""d#	##
+#ef,"gh"#	##
+#mn"#	#op""#

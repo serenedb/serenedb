@@ -37,10 +37,6 @@ CREATE INDEX union_ext_num_idx ON union_ext_expr
   USING inverted(union_extract(u, 'num'));
 
 
-statement ok
-VACUUM (REFRESH_TABLE) union_ext_expr;
-
-
 # Phrase search on the string member -- only rows whose active member is `str`
 # and matches are returned (num-tagged rows have a NULL str, so they drop out).
 query
@@ -62,21 +58,13 @@ id
 
 # The filter is served from the index as a Term over the extracted field.
 query
-EXPLAIN SELECT id FROM union_ext_str_idx
+EXPLAIN (FORMAT compact) SELECT id FROM union_ext_str_idx
   WHERE union_extract(u, 'str') @@ ts_phrase('banana');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: union_ext_str_idx                   │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Term ─────────────────────────────────╮ │
-│ │ Field: union_extract(u, 'str')(string) │ │
-│ │ Value: banana                          │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: union_ext_str_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: union_extract(u, 'str')(string); Value: banana}
 
 
 # Equality on the integer member.

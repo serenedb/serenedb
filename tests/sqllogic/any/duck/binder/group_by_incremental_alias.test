@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Issue #7880: Group By incremental alias issues
+
+statement ok
+create table my_functions as select 'my_name' as function_name;
+
+query
+select
+    function_name as raw,
+    replace(raw, '_', ' ') as prettier
+from my_functions
+group by all;
+----
+my_name	my name

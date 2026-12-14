@@ -22,24 +22,21 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <utility>
 #include <vector>
 
+#include "connector/duckdb_pg_text_copy.h"
 #include "pg/command_tag.h"
-#include "pg/pg_types.h"
+#include "pg/copy_binary.h"
 #include "pg/protocol.h"
 #include "pg/sql_utils.h"
-#include "query/utils.h"
-#include "server/utils/dtoa.h"
+#include "pg/types/mapping.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -54,171 +51,9 @@ constexpr size_t kInt16 = 2;     // a big-endian int16 wire field
 constexpr size_t kInt32 = 4;     // a big-endian int32 wire field
 constexpr size_t kFrameHeader = kFrameTag + kInt32;  // type byte + length
 
-// PGCOPY header: 11-byte signature, int32 flags (0), int32 header-extension
-// length (0).
-constexpr std::string_view kPgCopyHeader{
-  "PGCOPY\n\xFF\r\n\0"
-  "\0\0\0\0"
-  "\0\0\0\0",
-  19};
-
-int DuckExceptionToErrcode(duckdb::ExceptionType type) {
-  switch (type) {
-    case duckdb::ExceptionType::SYNTAX:
-    case duckdb::ExceptionType::PARSER:
-    case duckdb::ExceptionType::EXPRESSION:
-      return ERRCODE_SYNTAX_ERROR;
-    case duckdb::ExceptionType::CATALOG:
-      return ERRCODE_UNDEFINED_TABLE;
-    case duckdb::ExceptionType::BINDER:
-      return ERRCODE_UNDEFINED_COLUMN;
-    case duckdb::ExceptionType::CONVERSION:
-      return ERRCODE_INVALID_TEXT_REPRESENTATION;
-    case duckdb::ExceptionType::MISMATCH_TYPE:
-    case duckdb::ExceptionType::INVALID_TYPE:
-    case duckdb::ExceptionType::DECIMAL:
-      return ERRCODE_DATA_EXCEPTION;
-    case duckdb::ExceptionType::OUT_OF_RANGE:
-      return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
-    // Bad input value/argument, setting value, or configuration are user
-    // errors, not internal_error (XX000) -- e.g. SET with an uncastable value,
-    // or an out-of-range option. PG report invalid_parameter_value here.
-    case duckdb::ExceptionType::INVALID_INPUT:
-    case duckdb::ExceptionType::SETTINGS:
-    case duckdb::ExceptionType::INVALID_CONFIGURATION:
-      return ERRCODE_INVALID_PARAMETER_VALUE;
-    case duckdb::ExceptionType::DIVIDE_BY_ZERO:
-      return ERRCODE_DIVISION_BY_ZERO;
-    case duckdb::ExceptionType::CONSTRAINT:
-      return ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION;
-    case duckdb::ExceptionType::DEPENDENCY:
-      return ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST;
-    case duckdb::ExceptionType::PERMISSION:
-      return ERRCODE_INSUFFICIENT_PRIVILEGE;
-    case duckdb::ExceptionType::TRANSACTION:
-      return ERRCODE_T_R_SERIALIZATION_FAILURE;
-    case duckdb::ExceptionType::OUT_OF_MEMORY:
-      return ERRCODE_OUT_OF_MEMORY;
-    case duckdb::ExceptionType::NOT_IMPLEMENTED:
-    case duckdb::ExceptionType::MISSING_EXTENSION:
-    case duckdb::ExceptionType::AUTOLOAD:
-      return ERRCODE_FEATURE_NOT_SUPPORTED;
-    case duckdb::ExceptionType::PARAMETER_NOT_RESOLVED:
-    case duckdb::ExceptionType::PARAMETER_NOT_ALLOWED:
-      return ERRCODE_INDETERMINATE_DATATYPE;
-    case duckdb::ExceptionType::CONNECTION:
-    case duckdb::ExceptionType::IO:
-    case duckdb::ExceptionType::NETWORK:
-    case duckdb::ExceptionType::HTTP:
-      return ERRCODE_CONNECTION_EXCEPTION;
-    case duckdb::ExceptionType::INTERRUPT:
-      return ERRCODE_QUERY_CANCELED;
-    default:
-      return ERRCODE_INTERNAL_ERROR;
-  }
-}
-
-// Refine the SQLSTATE from the structured extra_info DuckDB attaches to
-// catalog/binder errors: the bare ExceptionType collapses undefined_table /
-// undefined_column / undefined_function / undefined_schema (and the duplicate_*
-// counterparts) into one code each, which PG distinguishes.
-int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
-  const auto& extra = error.ExtraInfo();
-  const auto subtype_it = extra.find("error_subtype");
-  const std::string_view subtype =
-    subtype_it != extra.end() ? subtype_it->second : std::string_view{};
-  if (error.Type() == duckdb::ExceptionType::CATALOG) {
-    if (subtype == "WRONG_OBJECT_TYPE") {
-      return ERRCODE_WRONG_OBJECT_TYPE;
-    }
-    if (subtype == "UNSUPPORTED") {
-      return ERRCODE_FEATURE_NOT_SUPPORTED;
-    }
-    const auto kind_it = extra.find("type");
-    const std::string_view kind =
-      kind_it != extra.end() ? kind_it->second : std::string_view{};
-    const bool dup = subtype == "ENTRY_ALREADY_EXISTS";
-    if (kind == "Schema") {
-      return dup ? ERRCODE_DUPLICATE_SCHEMA : ERRCODE_UNDEFINED_SCHEMA;
-    }
-    if (kind == "Database") {
-      return dup ? ERRCODE_DUPLICATE_DATABASE : ERRCODE_UNDEFINED_DATABASE;
-    }
-    if (kind == "Column") {
-      return dup ? ERRCODE_DUPLICATE_COLUMN : ERRCODE_UNDEFINED_COLUMN;
-    }
-    // "Scalar Function", "Aggregate Function", "Table Function", ...
-    if (kind.find("Function") != std::string_view::npos) {
-      return dup ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
-    }
-    if (kind == "Type") {
-      return dup ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
-    }
-    if (kind == "prepared statement") {
-      return dup ? ERRCODE_DUPLICATE_PSTATEMENT
-                 : ERRCODE_INVALID_SQL_STATEMENT_NAME;
-    }
-    if (kind == "configuration parameter") {
-      // Unknown GUC -- DuckDB throws CatalogException::MissingEntry(
-      // "configuration parameter", ...) for SET / RESET / current_setting. PG
-      // reports undefined_object (42704), not undefined_table.
-      return ERRCODE_UNDEFINED_OBJECT;
-    }
-    // Table / View / Sequence / Index and the untyped fallback: a relation.
-    return dup ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_TABLE;
-  }
-  if (error.Type() == duckdb::ExceptionType::BINDER) {
-    if (subtype == "NO_MATCHING_FUNCTION") {
-      return ERRCODE_UNDEFINED_FUNCTION;
-    }
-    if (const auto kind_it = extra.find("type");
-        kind_it != extra.end() && kind_it->second == "prepared statement") {
-      return ERRCODE_INVALID_SQL_STATEMENT_NAME;
-    }
-    if (subtype == "UNSUPPORTED") {
-      return ERRCODE_FEATURE_NOT_SUPPORTED;
-    }
-    const std::string_view binder_msg = error.RawMessage();
-    if (absl::StrContainsIgnoreCase(binder_msg, "ambiguous")) {
-      return ERRCODE_AMBIGUOUS_COLUMN;
-    }
-    if (absl::StrContainsIgnoreCase(binder_msg,
-                                    "must appear in the GROUP BY")) {
-      return ERRCODE_GROUPING_ERROR;
-    }
-    return ERRCODE_UNDEFINED_COLUMN;
-  }
-  if (error.Type() == duckdb::ExceptionType::CONSTRAINT) {
-    const std::string_view msg = error.RawMessage();
-    if (absl::StrContainsIgnoreCase(msg, "not null")) {
-      return ERRCODE_NOT_NULL_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "foreign key")) {
-      return ERRCODE_FOREIGN_KEY_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "check constraint")) {
-      return ERRCODE_CHECK_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "unique") ||
-        absl::StrContainsIgnoreCase(msg, "primary key") ||
-        absl::StrContainsIgnoreCase(msg, "duplicate")) {
-      return ERRCODE_UNIQUE_VIOLATION;
-    }
-    return ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION;
-  }
-  if (error.Type() == duckdb::ExceptionType::SEQUENCE) {
-    if (subtype == "NOT_YET_DEFINED") {
-      return ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
-    }
-    if (subtype == "LIMIT_REACHED") {
-      return ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED;
-    }
-    if (subtype == "OUT_OF_BOUNDS") {
-      return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
-    }
-  }
-  return DuckExceptionToErrcode(error.Type());
-}
+constexpr size_t kMaxShortMessage = 30000;
+constexpr size_t kMaxCopyColumns =
+  (kMaxShortMessage - kInt32 - 1 - kInt16) / kInt16;
 
 void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
   w.Write({&tag, 1});
@@ -226,168 +61,109 @@ void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
   w.Write(kNull);
 }
 
-}  // namespace
-
-void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    std::span<const sdb::pg::SerializationFunction> serializers,
-                    sdb::pg::SerializationContext& context, duckdb::idx_t begin,
-                    duckdb::idx_t end) {
-  const auto columns = static_cast<uint16_t>(chunk.ColumnCount());
-  auto& decoded = context.decoded;
-  decoded.clear();
-  decoded.resize(columns);
-  for (uint16_t column = 0; column < columns; ++column) {
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
-                                             decoded[column]);
-  }
-  // One 'D' message per row, each carrying its own length + field count. The
-  // Writer rewinds the row if a serializer throws partway (no truncated bytes
-  // reach the client).
-  for (duckdb::idx_t row = begin; row < end; ++row) {
-    message::Writer writer{out};
-    context.writer = &writer;
-    auto* prefix = writer.Alloc(kFrameHeader + kInt16);
-    for (uint16_t column = 0; column < columns; ++column) {
-      serializers[column](context, decoded[column], row);
-    }
-    sdb::pg::CheckMessageSize(writer.Written() - kFrameTag);
-    prefix[0] = PQ_MSG_DATA_ROW;
-    absl::big_endian::Store32(
-      prefix + kFrameTag, static_cast<int32_t>(writer.Written() - kFrameTag));
-    absl::big_endian::Store16(prefix + kFrameHeader, columns);
-    writer.Commit(false);
-  }
-}
-
-template<RowEncoding Encoding>
-void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    std::span<const sdb::pg::SerializationFunction> serializers,
-                    sdb::pg::SerializationContext& context,
-                    bool binary_header) {
-  const auto rows = chunk.size();
-  if (rows == 0) {
-    return;
-  }
-  const auto columns = static_cast<uint16_t>(chunk.ColumnCount());
-  auto& decoded = context.decoded;
-  decoded.clear();
-  decoded.resize(columns);
-  for (uint16_t column = 0; column < columns; ++column) {
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], rows,
-                                             decoded[column]);
-  }
-  for (duckdb::idx_t row = 0; row < rows; ++row) {
-    message::Writer writer{out};
-    context.writer = &writer;
-    auto* prefix = writer.Alloc(kFrameHeader);
-    if constexpr (Encoding == RowEncoding::CopyBinary) {
-      if (binary_header && row == 0) {
-        writer.Write(kPgCopyHeader);
-      }
-      // PGCOPY row: int16 field count, then the binary fields.
-      absl::big_endian::Store16(writer.Alloc(kInt16), columns);
-      for (uint16_t column = 0; column < columns; ++column) {
-        serializers[column](context, decoded[column], row);
-      }
-    } else {
-      static_assert(Encoding == RowEncoding::CopyText,
-                    "WriteCopyChunk is for the COPY encodings only");
-      // PG-text row: TAB-separated fields, terminated by \n.
-      for (uint16_t column = 0; column < columns; ++column) {
-        if (column > 0) {
-          writer.Write({&context.copy_delim, 1});
-        }
-        serializers[column](context, decoded[column], row);
-      }
-      writer.Write("\n");
-    }
-    sdb::pg::CheckMessageSize(writer.Written() - kFrameTag);
-    prefix[0] = PQ_MSG_COPY_DATA;
-    absl::big_endian::Store32(
-      prefix + kFrameTag, static_cast<int32_t>(writer.Written() - kFrameTag));
-    writer.Commit(false);
-  }
-}
-
-template void WriteCopyChunk<RowEncoding::CopyBinary>(
-  message::Buffer&, const duckdb::DataChunk&,
-  std::span<const sdb::pg::SerializationFunction>,
-  sdb::pg::SerializationContext&, bool);
-template void WriteCopyChunk<RowEncoding::CopyText>(
-  message::Buffer&, const duckdb::DataChunk&,
-  std::span<const sdb::pg::SerializationFunction>,
-  sdb::pg::SerializationContext&, bool);
-
-void WriteCopyOutResponse(message::Buffer& out, bool binary, int16_t columns) {
+void WriteCopyResponse(message::Buffer& out, char type, bool binary,
+                       size_t columns) {
+  CheckCopyColumns(columns);
   message::Writer w{out};
   const auto code = static_cast<int16_t>(binary ? 1 : 0);
-  const auto formats_bytes =
-    columns > 0 ? static_cast<size_t>(columns) * kInt16 : size_t{0};
+  const auto formats_bytes = columns * kInt16;
   auto* data = w.Alloc(kFrameHeader + 1 + kInt16 + formats_bytes);
-  data[0] = PQ_MSG_COPY_OUT_RESPONSE;
+  data[0] = type;
   absl::big_endian::Store32(
     data + kFrameTag,
     static_cast<int32_t>(kInt32 + 1 + kInt16 + formats_bytes));
   data[kFrameHeader] = binary ? 1 : 0;  // overall format
-  absl::big_endian::Store16(data + kFrameHeader + 1, columns);  // column count
-  for (int16_t i = 0; i < columns; ++i) {
-    absl::big_endian::Store16(
-      data + kFrameHeader + 1 + kInt16 + static_cast<size_t>(i) * kInt16, code);
+  absl::big_endian::Store16(data + kFrameHeader + 1,
+                            static_cast<int16_t>(columns));  // column count
+  for (size_t i = 0; i < columns; ++i) {
+    absl::big_endian::Store16(data + kFrameHeader + 1 + kInt16 + i * kInt16,
+                              code);
   }
   w.Commit(false);
 }
 
+}  // namespace
+
+void CheckCopyColumns(size_t columns) {
+  sdb::pg::CheckColumnCount(columns, kMaxCopyColumns);
+}
+
+void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
+                    sdb::pg::ChunkSerializer& serializer,
+                    sdb::pg::SerializationContext& context, duckdb::idx_t begin,
+                    duckdb::idx_t end) {
+  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  serializer.Write(out, context, chunk, begin, end,
+                   {.tag = PQ_MSG_DATA_ROW, .field_count = true});
+}
+
+template<RowEncoding Encoding>
+void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
+                    sdb::pg::ChunkSerializer& serializer,
+                    sdb::pg::SerializationContext& context,
+                    bool binary_header) {
+  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  if constexpr (Encoding == RowEncoding::CopyBinary) {
+    serializer.Write(
+      out, context, chunk, 0, chunk.size(),
+      {
+        .tag = PQ_MSG_COPY_DATA,
+        .field_count = true,
+        .first = binary_header ? sdb::pg::kPgCopyHeader : std::string_view{},
+      });
+  } else {
+    static_assert(Encoding == RowEncoding::CopyText,
+                  "WriteCopyChunk is for the COPY encodings only");
+    serializer.Write(out, context, chunk, 0, chunk.size(),
+                     {
+                       .tag = PQ_MSG_COPY_DATA,
+                       .delimited = true,
+                       .after = context.copy_newline,
+                     });
+  }
+}
+
+template void WriteCopyChunk<RowEncoding::CopyBinary>(
+  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
+  sdb::pg::SerializationContext&, bool);
+template void WriteCopyChunk<RowEncoding::CopyText>(
+  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
+  sdb::pg::SerializationContext&, bool);
+
+void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns) {
+  WriteCopyResponse(out, PQ_MSG_COPY_OUT_RESPONSE, binary, columns);
+}
+
 void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
-  auto& head = *first.head;
+  auto* chunk = first.head;
+  while (chunk->Size() == 0) {
+    chunk = chunk->Next();
+  }
+  auto& head = *chunk;
   const auto* frame = head.WritableData() + head.GetBegin();
   SDB_ASSERT(head.Size() >= kFrameHeader && frame[0] == PQ_MSG_COPY_DATA);
   message::Writer w{out};
   auto* prefix = w.Alloc(kFrameHeader);
   prefix[0] = PQ_MSG_COPY_DATA;
-  absl::big_endian::Store32(
-    prefix + kFrameTag,
-    absl::big_endian::Load32(frame + kFrameTag) + kPgCopyHeader.size());
-  w.Write(kPgCopyHeader);
+  absl::big_endian::Store32(prefix + kFrameTag,
+                            absl::big_endian::Load32(frame + kFrameTag) +
+                              sdb::pg::kPgCopyHeader.size());
+  w.Write(sdb::pg::kPgCopyHeader);
   w.Commit(false);
   head.SetBegin(head.GetBegin() + kFrameHeader);
   first.bytes -= kFrameHeader;
 }
 
-void WriteCopyTextHeader(message::Buffer& out,
-                         std::span<const duckdb::Identifier> names,
-                         char delim) {
+void WriteCopyHeader(message::Buffer& out,
+                     std::span<const duckdb::Identifier> names,
+                     sdb::pg::SerializationContext& context,
+                     const duckdb::CopyFormatOptions& options) {
   message::Writer w{out};
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
-  bool first = true;
-  for (const auto& name : names) {
-    if (!first) {
-      *w.Alloc(1) = delim;
-    }
-    first = false;
-    for (const char c : name.GetIdentifierName()) {
-      switch (c) {
-        case '\\':
-          w.Write("\\\\");
-          break;
-        case '\n':
-          w.Write("\\n");
-          break;
-        case '\r':
-          w.Write("\\r");
-          break;
-        case '\t':
-          w.Write("\\t");
-          break;
-        default:
-          if (c == delim) {
-            *w.Alloc(1) = '\\';
-          }
-          *w.Alloc(1) = c;
-      }
-    }
-  }
-  *w.Alloc(1) = '\n';
+  auto* const writer = std::exchange(context.writer, &w);
+  sdb::connector::SerializeCopyHeader(context, options, names);
+  context.writer = writer;
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(
     prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
@@ -399,9 +175,9 @@ void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header) {
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
   if (binary_header) {
-    w.Write(kPgCopyHeader);
+    w.Write(sdb::pg::kPgCopyHeader);
   }
-  absl::big_endian::Store16(w.Alloc(kInt16), static_cast<int16_t>(-1));
+  absl::big_endian::Store16(w.Alloc(kInt16), sdb::pg::kPgCopyTrailer);
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(
     prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
@@ -516,6 +292,7 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
                          std::span<const sdb::pg::VarFormat> formats) {
+  sdb::pg::CheckColumnCount(types.size());
   message::Writer w{out};
   const auto num_fields = static_cast<uint16_t>(types.size());
   const auto start = w.Written();
@@ -523,9 +300,7 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   const auto default_format =
     formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
-    // ToAlias is a pure view (substr of the name); write it straight out,
-    // no per-query vector<string> of owned copies.
-    w.Write(query::ToAlias(names[i].GetIdentifierName()));
+    w.Write(names[i].GetIdentifierName());
     w.Write(kNull);
     absl::big_endian::Store32(w.Alloc(kInt32), 0);
     absl::big_endian::Store16(w.Alloc(kInt16), 0);
@@ -543,12 +318,6 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
   w.Commit(false);
 }
 
-void WriteCommandComplete(message::Buffer& out,
-                          const duckdb::PreparedStatement& prepared,
-                          uint64_t rows) {
-  WriteCommandComplete(out, sdb::pg::BuildCommandTag(prepared), rows);
-}
-
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows) {
   message::Writer w{out};
@@ -558,7 +327,7 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
   if (tag.rowcount) {
     // PG appends the affected/returned count straight into the frame: " 0 <n>"
     // for INSERT (the legacy oid field, always 0), " <n>" for the rest.
-    w.Write(utils::kIntStrMaxLen + 3, [&](auto* data) {
+    w.Write(sdb::pg::kIntStrMaxLen + 3, [&](auto* data) {
       char* buf = reinterpret_cast<char*>(data);
       char* ptr = buf;
       *ptr++ = ' ';
@@ -566,7 +335,7 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
         *ptr++ = '0';
         *ptr++ = ' ';
       }
-      ptr = absl::numbers_internal::FastIntToBuffer(rows, ptr);
+      ptr = duckdb::NumberText::WriteUnsigned(rows, ptr);
       return static_cast<size_t>(ptr - buf);
     });
   }
@@ -660,76 +429,6 @@ void WriteNoticeResponse(message::Buffer& out,
     notice);
 }
 
-irs::pg::SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
-  // DuckDB reports running a statement in an aborted explicit transaction as a
-  // generic TransactionException (40001 by type); postgres flags it 25P02. The
-  // message is the stable ErrorManager::INVALIDATED_TRANSACTION text.
-  if (error.Type() == duckdb::ExceptionType::TRANSACTION &&
-      error.RawMessage().starts_with("current transaction is aborted")) {
-    return irs::pg::SqlErrorData{
-      .errcode = ERRCODE_IN_FAILED_SQL_TRANSACTION,
-      .errmsg = error.RawMessage(),
-    };
-  }
-  if (error.Type() == duckdb::ExceptionType::TRANSACTION) {
-    const auto& extra = error.ExtraInfo();
-    const auto subtype_it = extra.find("error_subtype");
-    const std::string_view subtype =
-      subtype_it != extra.end() ? subtype_it->second : std::string_view{};
-    if (subtype == "CROSS_DATABASE_WRITE") {
-      return irs::pg::SqlErrorData{.errcode = ERRCODE_FEATURE_NOT_SUPPORTED,
-                                   .errmsg = error.RawMessage()};
-    }
-    if (subtype == "READ_ONLY") {
-      return irs::pg::SqlErrorData{.errcode = ERRCODE_READ_ONLY_SQL_TRANSACTION,
-                                   .errmsg = error.RawMessage()};
-    }
-    if (subtype == "TRANSACTION_LOCAL_CHANGES") {
-      return irs::pg::SqlErrorData{.errcode = ERRCODE_ACTIVE_SQL_TRANSACTION,
-                                   .errmsg = error.RawMessage()};
-    }
-  }
-  // An interrupted query is DuckDB "Interrupted!"; report postgres's wording.
-  const bool interrupted = error.Type() == duckdb::ExceptionType::INTERRUPT;
-  irs::pg::SqlErrorData data{
-    .errcode = DuckExceptionToErrcode(error),
-    .errmsg = !interrupted ? error.RawMessage()
-              : error.RawMessage() == "Query exceeded maximum execution time"
-                ? "canceling statement due to statement timeout"
-                : "canceling statement due to user request",
-  };
-  // PG's error Position is a 1-based offset into the query; DuckDB records a
-  // 0-based one in extra_info["position"]. This is a byte offset -- exact for
-  // ASCII; PG counts characters, so a multibyte query would need the query
-  // text to convert it precisely (left as a followup).
-  if (auto it = error.ExtraInfo().find("position");
-      it != error.ExtraInfo().end()) {
-    int pos = 0;
-    if (absl::SimpleAtoi(it->second, &pos)) {
-      data.cursorpos = pos + 1;
-    }
-  }
-  if (auto it = error.ExtraInfo().find("detail");
-      it != error.ExtraInfo().end()) {
-    data.errdetail = it->second;
-  }
-  if (auto it = error.ExtraInfo().find("hint"); it != error.ExtraInfo().end()) {
-    data.errhint = it->second;
-  }
-  return data;
-}
-
-irs::pg::SqlErrorData ToSqlError(const std::exception& exception) {
-  if (const auto* sql = dynamic_cast<const irs::SqlException*>(&exception)) {
-    return sql->error();
-  }
-  if (const auto* duck = dynamic_cast<const duckdb::Exception*>(&exception)) {
-    return DuckErrorToSqlData(duckdb::ErrorData{*duck});
-  }
-  return irs::pg::SqlErrorData{.errcode = ERRCODE_INTERNAL_ERROR,
-                               .errmsg = exception.what()};
-}
-
 void WriteEmptyFrame(message::Buffer& out, char type) {
   message::Writer w{out};
   auto* data = w.Alloc(kFrameHeader);
@@ -740,6 +439,7 @@ void WriteEmptyFrame(message::Buffer& out, char type) {
 
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids) {
+  sdb::pg::CheckParameterCount(oids.size());
   message::Writer w{out};
   const auto count = static_cast<uint16_t>(oids.size());
   auto* prefix = w.Alloc(kFrameHeader + kInt16);
@@ -766,23 +466,8 @@ void WriteAuthRequest(message::Buffer& out, int32_t code,
   w.Commit(false);
 }
 
-void WriteCopyInResponse(message::Buffer& out, bool binary, int16_t columns) {
-  message::Writer w{out};
-  const auto code = static_cast<int16_t>(binary ? 1 : 0);
-  const auto formats_bytes =
-    columns > 0 ? static_cast<size_t>(columns) * kInt16 : size_t{0};
-  auto* data = w.Alloc(kFrameHeader + 1 + kInt16 + formats_bytes);
-  data[0] = PQ_MSG_COPY_IN_RESPONSE;
-  absl::big_endian::Store32(
-    data + kFrameTag,
-    static_cast<int32_t>(kInt32 + 1 + kInt16 + formats_bytes));
-  data[kFrameHeader] = binary ? 1 : 0;  // overall format
-  absl::big_endian::Store16(data + kFrameHeader + 1, columns);  // column count
-  for (int16_t i = 0; i < columns; ++i) {
-    absl::big_endian::Store16(
-      data + kFrameHeader + 1 + kInt16 + static_cast<size_t>(i) * kInt16, code);
-  }
-  w.Commit(false);
+void WriteCopyInResponse(message::Buffer& out, bool binary, size_t columns) {
+  WriteCopyResponse(out, PQ_MSG_COPY_IN_RESPONSE, binary, columns);
 }
 
 void WriteReadyForQuery(message::Buffer& out, char txn_status) {

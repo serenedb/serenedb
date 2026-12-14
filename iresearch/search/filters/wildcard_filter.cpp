@@ -23,52 +23,39 @@
 #include "wildcard_filter.hpp"
 
 #include "iresearch/search/detail/term_acceptor.hpp"
-#include "iresearch/search/filters/automaton_filter.hpp"
-#include "iresearch/search/filters/prefix_filter.hpp"
-#include "iresearch/search/filters/term_filter.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 
 namespace irs {
 
-QueryBuilder::ptr ByWildcard::PrepareSegment(const SubReader&,
+QueryBuilder::ptr ByWildcard::PrepareSegment(const SegmentView&,
                                              const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByWildcard must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerWildcard(irs::field_id id, bytes_view term, score_t boost) {
+Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
+                          const ByWildcardOptions& options, score_t boost) {
+  const FieldTarget target{
+    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
   bstring buf;
   return ExecuteWildcard(
-    buf, term,
-    [&](bytes_view term) -> Filter::ptr {
-      auto filter = std::make_unique<ByTerm>();
-      *filter->mutable_field_id() = id;
-      filter->mutable_options()->term = term;
-      filter->SetBoost(boost);
-      return filter;
-    },
-    [&](bytes_view term) -> Filter::ptr {
-      auto filter = std::make_unique<ByPrefix>();
-      *filter->mutable_field_id() = id;
-      filter->mutable_options()->term = term;
-      filter->SetBoost(boost);
-      return filter;
-    },
-    [&](bytes_view term) -> Filter::ptr {
-      auto filter = std::make_unique<AutomatonFilter>();
-      *filter->mutable_field_id() = id;
-      *filter->mutable_options() =
-        AutomatonOptions{term, PatternKind::Wildcard};
-      filter->SetBoost(boost);
-      return filter;
+    buf, options.term, options.bytes,
+    [&](bytes_view term) { return target.Term(term); },
+    [&](bytes_view prefix) { return target.Prefix(prefix); },
+    [&](bytes_view pattern) {
+      return target.Automaton(pattern, WildcardPattern(options.bytes));
     });
 }
 
-Filter::ptr CreateByWildcard(irs::field_id id, bytes_view term, score_t boost) {
+Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
+                             score_t boost, bool bytes) {
   auto filter = std::make_unique<ByWildcard>();
   *filter->mutable_field_id() = id;
+  *filter->mutable_dict() = dict;
   filter->mutable_options()->term = term;
+  filter->mutable_options()->bytes = bytes;
   filter->SetBoost(boost);
   return filter;
 }
@@ -76,7 +63,7 @@ Filter::ptr CreateByWildcard(irs::field_id id, bytes_view term, score_t boost) {
 TermPredicate::ptr ByWildcard::CompileTermPredicate() const {
   bstring buf;
   return ExecuteWildcard(
-    buf, options().term,
+    buf, options().term, options().bytes,
     [](bytes_view term) -> TermPredicate::ptr {
       return MakeTermPredicate(
         [term = bstring{term}](bytes_view key) { return key == term; });
@@ -86,8 +73,9 @@ TermPredicate::ptr ByWildcard::CompileTermPredicate() const {
         return key.starts_with(prefix);
       });
     },
-    [](bytes_view pattern) -> TermPredicate::ptr {
-      const auto source = MakePatternSource(pattern, PatternKind::Wildcard);
+    [&](bytes_view pattern) -> TermPredicate::ptr {
+      const auto source =
+        MakePatternSource(pattern, WildcardPattern(options().bytes));
       return source->ok() ? source->Predicate() : nullptr;
     });
 }

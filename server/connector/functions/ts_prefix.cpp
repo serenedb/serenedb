@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -45,8 +45,7 @@ void FromPrefix(BoolTarget parent, const FilterContext& ctx,
   }
   auto& filter = AddMaybeNegated<irs::ByPrefix>(parent, ctx, column_info);
   filter.SetBoost(ctx.boost);
-  *filter.mutable_field_id() =
-    PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR);
+  SetField(filter, column_info);
   auto& pf_opts = *filter.mutable_options();
   pf_opts.term.assign(irs::ViewCast<irs::byte_type>(std::string_view{prefix}));
 }

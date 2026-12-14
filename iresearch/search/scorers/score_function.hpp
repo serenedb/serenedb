@@ -25,6 +25,8 @@
 #include <limits>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -46,6 +48,14 @@ enum class ScoreMergeType {
   Sum,
 
   Max,
+};
+
+using MergeAxis =
+  ArrayAxis<std::array{ScoreMergeType::Max, ScoreMergeType::Sum}>;
+
+template<>
+struct AxisFor<ScoreMergeType> {
+  using Type = MergeAxis;
 };
 
 struct ScoreOperator : memory::Managed {
@@ -71,6 +81,63 @@ struct ScoreOperator : memory::Managed {
 
   virtual void ScorePostingBlock(score_t* res) const noexcept {
     SDB_ASSERT(false);
+  }
+};
+
+template<typename Derived, bool PostingBlock = true>
+struct ScoreOperatorOf : ScoreOperator {
+  score_t Score() const noexcept final {
+    if constexpr (requires(const Derived& self) { self.ScoreOne(); }) {
+      return Self().ScoreOne();
+    } else {
+      score_t res{};
+      Self().ScoreImpl(&res, 1);
+      return res;
+    }
+  }
+
+  void Score(score_t* res, scores_size_t n) const noexcept final {
+    Self().ScoreImpl(res, n);
+  }
+  void ScoreSum(score_t* res, scores_size_t n) const noexcept final {
+    Self().template ScoreImpl<ScoreMergeType::Sum>(res, n);
+  }
+  void ScoreMax(score_t* res, scores_size_t n) const noexcept final {
+    Self().template ScoreImpl<ScoreMergeType::Max>(res, n);
+  }
+
+  void ScoreBlock(score_t* res) const noexcept final {
+    ScoreBlockOf<ScoreMergeType::Noop>(res);
+  }
+  void ScoreSumBlock(score_t* res) const noexcept final {
+    ScoreBlockOf<ScoreMergeType::Sum>(res);
+  }
+  void ScoreMaxBlock(score_t* res) const noexcept final {
+    ScoreBlockOf<ScoreMergeType::Max>(res);
+  }
+
+  void ScorePostingBlock(score_t* res) const noexcept final {
+    if constexpr (PostingBlock) {
+      Self().ScoreImpl(res, kPostingBlock);
+    } else {
+      ScoreOperator::ScorePostingBlock(res);
+    }
+  }
+
+ private:
+  template<ScoreMergeType M>
+  IRS_FORCE_INLINE void ScoreBlockOf(score_t* res) const noexcept {
+    if constexpr (requires(const Derived& self, score_t* out) {
+                    self.template ScoreBlockImpl<M>(out);
+                  }) {
+      Self().template ScoreBlockImpl<M>(res);
+    } else {
+      Self().template ScoreImpl<M>(res, kScoreBlock);
+    }
+  }
+
+  const Derived& Self() const noexcept {
+    return static_cast<const Derived&>(*this);
   }
 };
 

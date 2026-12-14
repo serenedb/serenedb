@@ -1,0 +1,207 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: ALTER SET DEFAULT recursively lowers STRUCT defaults
+
+# Default value of the setting
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = NULL;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_default_struct;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.alter_default_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(x INTEGER)
+	) DEFAULT NULL
+) WITH ('format-version' = 3);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct
+	values (
+		1,
+		{
+			'a': 'seed',
+			'nested': {
+				'x': 1
+			}
+		}
+	);
+
+# Partial struct, missing 'nested'
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct
+	values (
+		10,
+		{
+			'a': 'seed2'
+		}
+	);
+
+# Entirely missing struct
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct(id)
+	values (
+		11
+	);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.alter_default_struct
+	alter column payload set default {
+		'a': 'altered',
+		'nested': {'x': 42}
+	};
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct values
+	(2, DEFAULT),
+	(3, {
+		'nested': {
+			'x': 7
+		}
+	});
+
+query
+select id, payload
+from my_datalake.default_${__DATABASE__}.alter_default_struct
+order by all;
+----
+1	(seed,"(1)")
+2	NULL
+3	(,"(7)")
+10	(seed2,)
+11	NULL
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.alter_default_struct
+	alter column payload set default NULL;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct values
+	(4, DEFAULT),
+	(5, NULL);
+
+query
+select id, payload
+from my_datalake.default_${__DATABASE__}.alter_default_struct
+where id >= 4
+order by all;
+----
+4	NULL
+5	NULL
+10	(seed2,)
+11	NULL
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.alter_default_struct;
+
+# Now test with reinterpreting struct default 'null' as {}
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.alter_default_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(x INTEGER)
+	) DEFAULT NULL
+) WITH ('format-version' = 3);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct
+	values (
+		1,
+		{
+			'a': 'seed',
+			'nested': {
+				'x': 1
+			}
+		}
+	);
+
+# Partial struct, missing 'nested'
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct
+	values (
+		10,
+		{
+			'a': 'seed2'
+		}
+	);
+
+# Entirely missing struct
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct(id)
+	values (
+		11
+	);
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.alter_default_struct
+	alter column payload set default {
+		'a': 'altered',
+		'nested': {'x': 42}
+	};
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct values
+	(2, DEFAULT),
+	(3, {
+		'nested': {
+			'x': 7
+		}
+	});
+
+query
+select id, payload
+from my_datalake.default_${__DATABASE__}.alter_default_struct
+order by all;
+----
+1	(seed,"(1)")
+2	(altered,"(42)")
+3	(,"(7)")
+10	(seed2,"()")
+11	(,"()")
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.alter_default_struct
+	alter column payload set default NULL;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_default_struct values
+	(4, DEFAULT),
+	(5, NULL);
+
+query
+select id, payload
+from my_datalake.default_${__DATABASE__}.alter_default_struct
+where id >= 4
+order by all;
+----
+4	(altered,"(42)")
+5	NULL
+10	(seed2,"()")
+11	(,"()")
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.alter_default_struct;
+
+# Reset the value, since it's a global static
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = NULL;

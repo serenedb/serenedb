@@ -1,0 +1,109 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET threads=1;
+
+statement ok
+SET preserve_insertion_order=false;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (
+  user_id INT,
+  partition_id INT
+) PARTITIONED BY (partition_id) WITH (
+  'write.parquet.row-group-size-bytes' = '200000'
+);
+
+query
+SELECT * FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.my_table')
+WHERE key = 'write.parquet.row-group-size-bytes';
+----
+write.parquet.row-group-size-bytes	200000
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table
+SELECT i, i % 10
+FROM range(100_000) t(i);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE parquet_filepath = (
+  SELECT file_path
+  FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.my_table')
+  LIMIT 1
+);
+
+query
+SELECT count(row_group_bytes)
+FROM parquet_metadata(getvariable('parquet_filepath'));
+----
+2
+
+statement ok
+commit
+
+# Now test with human-readable format
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (
+  user_id INT,
+  partition_id INT
+) PARTITIONED BY (partition_id) WITH (
+  'write.parquet.row-group-size-bytes' = '200KB'
+);
+
+# FIXME: to be good citizens, we should probably transform to a non-human-readable representation (not formatted with KB)
+query
+SELECT * FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.my_table')
+WHERE key = 'write.parquet.row-group-size-bytes';
+----
+write.parquet.row-group-size-bytes	200KB
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table
+SELECT i, i % 10
+FROM range(100_000) t(i);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE parquet_filepath = (
+  SELECT file_path
+  FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.my_table')
+  LIMIT 1
+);
+
+query
+SELECT count(row_group_bytes)
+FROM parquet_metadata(getvariable('parquet_filepath'));
+----
+2
+
+statement ok
+commit

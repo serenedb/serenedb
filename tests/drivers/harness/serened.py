@@ -20,13 +20,41 @@ PROTO_V3 = 196608
 DEFAULT_START_TIMEOUT = 120.0
 
 
-def free_port():
-    s = socket.socket()
+def reserve_port():
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("", 0))
+    return sock
+
+
+def listens_on(pid, ports):
+    if not os.path.isdir("/proc/self/fd"):
+        return True
+    fd_dir = f"/proc/{pid}/fd"
     try:
-        s.bind(("", 0))
-        return s.getsockname()[1]
-    finally:
-        s.close()
+        names = os.listdir(fd_dir)
+    except OSError:
+        return False
+    sockets = set()
+    for name in names:
+        try:
+            target = os.readlink(os.path.join(fd_dir, name))
+        except OSError:
+            continue
+        if target.startswith("socket:["):
+            sockets.add(target[len("socket:["):-1])
+    listening = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(table) as fh:
+                next(fh, None)
+                for line in fh:
+                    fields = line.split()
+                    if fields[3] == "0A" and fields[9] in sockets:
+                        listening.add(int(fields[1].rsplit(":", 1)[1], 16))
+        except OSError:
+            continue
+    return set(ports) <= listening
 
 
 def _startup_packet(user, database):
@@ -77,11 +105,18 @@ class ServerLog:
 
 
 class Serened:
-    def __init__(self, binary, port=None, datadir=None, datadir_root=None,
+    def __init__(self, binary, datadir=None, datadir_root=None,
                  extra_args=(), log_path=None, ready=None, env=None,
-                 prefix="serened-", auth_timeout="600s"):
+                 prefix="serened-", auth_timeout="600s", host="127.0.0.1",
+                 http=None):
         self.binary = str(binary)
-        self.port = port or free_port()
+        self.host = host
+        self.http = (http,) if isinstance(http, str) else tuple(http or ())
+        self.reserved = [reserve_port() for _ in range(1 + len(self.http))]
+        self.ports = [sock.getsockname()[1] for sock in self.reserved]
+        self.port = self.ports[0]
+        self.http_ports = self.ports[1:]
+        self.http_port = self.http_ports[0] if self.http_ports else None
         self.owns_datadir = datadir is None
         self.datadir = datadir or tempfile.mkdtemp(prefix=prefix, dir=datadir_root)
         self.extra_args = list(extra_args)
@@ -100,8 +135,10 @@ class Serened:
                 f"connect_timeout={connect_timeout}")
 
     def argv(self):
-        return [self.binary, self.datadir,
-                f"--listen=postgres://0.0.0.0:{self.port}",
+        listen = f"postgres://{self.host}:{self.port}"
+        for params, port in zip(self.http, self.http_ports):
+            listen += f",http://{self.host}:{port}?{params}"
+        return [self.binary, self.datadir, f"--listen={listen}",
                 f"--auth_timeout={self.auth_timeout}"] + self.extra_args
 
     def start(self, timeout=DEFAULT_START_TIMEOUT):
@@ -129,10 +166,14 @@ class Serened:
                     f"serened exited {rc} during startup; log tail:\n"
                     + (self.log.tail(0)[-2000:] if self.log else "(no log)")
                 )
-            if self.ready("127.0.0.1", self.port):
+            if self.ready("127.0.0.1", self.port) and listens_on(self.proc.pid, self.ports):
                 return self
             time.sleep(0.3)
-        raise RuntimeError(f"serened did not come up in {timeout}s on port {self.port}")
+        self.kill()
+        raise RuntimeError(
+            f"serened did not come up in {timeout}s on port {self.port}; log tail:\n"
+            + (self.log.tail(0)[-2000:] if self.log else "(no log)")
+        )
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -174,15 +215,31 @@ class Serened:
         return self.start(timeout=timeout)
 
     def stop(self, keep_datadir=False):
+        died = self.proc is not None and self.proc.poll() not in (None, 0)
+        self.graceful_stop(timeout=30)
         self.kill()
+        for sock in self.reserved:
+            sock.close()
         if self._log_fh:
             try:
                 self._log_fh.close()
             except OSError:
                 pass
             self._log_fh = None
+        if died:
+            self.keep_logs()
         if self.owns_datadir and not keep_datadir:
             shutil.rmtree(self.datadir, ignore_errors=True)
+
+    def keep_logs(self):
+        dest = os.environ.get("SDB_DRV_JUNIT")
+        if not dest or not self.log_path:
+            return
+        os.makedirs(dest, exist_ok=True)
+        for generation in range(1, self.generation + 1):
+            path = self.log_path if generation == 1 else f"{self.log_path}.{generation}"
+            if os.path.exists(path):
+                shutil.copy(path, os.path.join(dest, f"serened-{self.port}-{generation}.log"))
 
     def preserve_datadir(self, dest_root):
         os.makedirs(dest_root, exist_ok=True)

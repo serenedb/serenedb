@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test uhugeint aggregates
+
+statement ok
+CREATE TABLE hugeints(g INTEGER, h UHUGEINT);
+
+statement ok
+INSERT INTO hugeints VALUES (1, 42), (2, 1267650600228229401496703205376), (2, 0), (1, '8');
+
+# min, max, first, sum
+# ungrouped aggregate
+query
+SELECT MIN(h), MAX(h), SUM(h), FIRST(h), LAST(h) FROM hugeints;
+----
+0	1267650600228229401496703205376	1.2676506002282294e+30	42	8
+
+# grouped aggregate
+query
+SELECT g, MIN(h), MAX(h), SUM(h), FIRST(h), LAST(h) FROM hugeints GROUP BY g ORDER BY 1;
+----
+1	8	42	50	42	8
+2	0	1267650600228229401496703205376	1.2676506002282294e+30	1267650600228229401496703205376	0
+
+# first aggr gets confused otherwise
+statement ok
+PRAGMA threads=1
+
+# ungrouped aggregate
+query
+SELECT FIRST(h), LAST(h) FROM hugeints;
+----
+42	8
+
+# grouped aggregate
+query
+SELECT g, FIRST(h), LAST(h) FROM hugeints GROUP BY g ORDER BY 1;
+----
+1	42	8
+2	1267650600228229401496703205376	0

@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+CREATE TABLE long_records_src (
+  id INTEGER,
+  a INTEGER[],
+  r STRUCT(k INTEGER, v VARCHAR, w VARCHAR),
+  rs STRUCT(k INTEGER, v VARCHAR)[],
+  m MAP(VARCHAR, INTEGER[])
+);
+
+statement ok
+INSERT INTO long_records_src
+SELECT i,
+       list_transform(range(i % 40), lambda x: CASE WHEN x % 7 = 3 THEN NULL ELSE x * i END),
+       {'k': i,
+        'v': repeat('x', i % 90) || ', "q" \ (' || i || ')',
+        'w': CASE WHEN i % 4 = 0 THEN NULL WHEN i % 4 = 1 THEN '' ELSE repeat('"', i % 70) END},
+       [{'k': i, 'v': repeat(',', i % 80)}, {'k': NULL, 'v': repeat('\', i % 66) || '"'}],
+       MAP {'key ' || repeat('"', i % 3): range(i % 20)}
+FROM range(3000) r(i);
+
+statement ok
+COPY long_records_src TO '${__TEST_DIR__}/long_records.txt';
+
+statement ok
+CREATE TABLE long_records_dst AS SELECT * FROM long_records_src WHERE false;
+
+statement ok
+COPY long_records_dst FROM '${__TEST_DIR__}/long_records.txt';
+
+query II
+SELECT (SELECT count(*) FROM (FROM long_records_src EXCEPT ALL FROM long_records_dst)),
+       (SELECT count(*) FROM (FROM long_records_dst EXCEPT ALL FROM long_records_src));
+----
+count	count
+0	0
+
+statement ok
+COPY long_records_src TO '${__TEST_DIR__}/long_records.csv' (FORMAT csv, HEADER);
+
+statement ok
+DELETE FROM long_records_dst;
+
+statement ok
+COPY long_records_dst FROM '${__TEST_DIR__}/long_records.csv' (FORMAT csv, HEADER);
+
+query II
+SELECT (SELECT count(*) FROM (FROM long_records_src EXCEPT ALL FROM long_records_dst)),
+       (SELECT count(*) FROM (FROM long_records_dst EXCEPT ALL FROM long_records_src));
+----
+count	count
+0	0
+
+statement ok
+CREATE TABLE csv_header_names ("plain" INTEGER, "x,y" INTEGER, "say ""hi""" INTEGER, "\." INTEGER);
+
+statement ok
+INSERT INTO csv_header_names VALUES (1, 2, 3, 4);
+
+statement ok
+COPY csv_header_names TO '${__TEST_DIR__}/csv_header_names.csv' (FORMAT csv, HEADER);
+
+query
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/csv_header_names.csv');
+----
+line
+plain,"x,y","say ""hi""",\\.
+1,2,3,4
+
+statement ok
+COPY (SELECT 1 AS "\.") TO '${__TEST_DIR__}/csv_header_marker.csv' (FORMAT csv, HEADER);
+
+query
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/csv_header_marker.csv');
+----
+line
+"\\."
+1
+
+statement ok
+DROP TABLE csv_header_names;
+
+statement ok
+DROP TABLE long_records_src;
+
+statement ok
+DROP TABLE long_records_dst;

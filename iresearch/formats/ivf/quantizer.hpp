@@ -23,6 +23,8 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -30,26 +32,23 @@
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
 class ColumnReader;
 class ReadContext;
-class DataOutput;
-class IndexOutput;
 
 struct PayloadBlockSetting {
   uint32_t group_size = 1;
   uint32_t record_size = 0;
   bool padded = true;
+  uint32_t alignment = 1;
 
   size_t RecordCount(size_t docs) const noexcept {
     return padded ? (docs + group_size - 1) / group_size * group_size : docs;
   }
 };
-
-using TrainFanout =
-  absl::FunctionRef<void(size_t, absl::FunctionRef<void(size_t)>)>;
 
 struct QuantizerScanCost {
   uint32_t bytes = 0;
@@ -67,7 +66,7 @@ class QuantizerWriter {
   virtual void Train(const float* vecs, size_t n) = 0;
 
   virtual void TrainParallel(const float* vecs, size_t n,
-                             TrainFanout /*fanout*/) {
+                             Parallel /*parallel*/) {
     Train(vecs, n);
   }
 
@@ -79,7 +78,8 @@ class QuantizerWriter {
 
   virtual PayloadBlockSetting BlockSetting() const noexcept = 0;
 
-  virtual void Encode(IndexOutput& out, const float* vecs, size_t n) = 0;
+  virtual void Encode(duckdb::WriteStream& out, const float* vecs,
+                      size_t n) = 0;
 
   virtual bool EncodeInto(byte_type* /*dst*/, const float* /*vecs*/,
                           size_t /*n*/) {
@@ -92,13 +92,13 @@ class QuantizerWriter {
 
   virtual uint32_t EncodeWidth() const noexcept { return 1; }
 
-  virtual void EndList(IndexOutput& /*out*/) {}
+  virtual void EndList(duckdb::WriteStream& /*out*/) {}
 
-  virtual void Finish(IndexOutput& out) = 0;
+  virtual void Finish(duckdb::WriteStream& out) = 0;
 
   virtual uint32_t PendingLanes() const noexcept { return 0; }
 
-  virtual void Serialize(DataOutput& out) const = 0;
+  virtual void Serialize(duckdb::WriteStream& out) const = 0;
 
   virtual VectorQuantization Kind() const noexcept = 0;
 
@@ -132,6 +132,13 @@ class QuantizerReader {
                                       score_t /*threshold*/, score_t* /*out*/) {
     return false;
   }
+
+  virtual void ScoreErrors(const byte_type* base, uint32_t record_size,
+                           std::span<const uint32_t> ids,
+                           std::span<score_t> scores, score_t* errors) = 0;
+
+  virtual void BlockErrors(std::span<const byte_type> block,
+                           std::span<score_t> scores, score_t* errors) = 0;
 
   virtual bool Decode(const byte_type* /*code*/, float* /*out*/) const {
     return false;
@@ -218,7 +225,11 @@ std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
 
 std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
   VectorQuantization quant, uint32_t d, std::span<const byte_type> stats,
-  VectorMetric metric, bool row_major = false, bool list_batches = false);
+  VectorMetric metric, bool row_major = false);
+
+std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
+  duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
+  VectorMetric metric, bool row_major = false);
 
 std::unique_ptr<QuantizerReader> MakeQuantizerReader(
   const std::shared_ptr<const QuantizerCodebook>& codebook);

@@ -1,0 +1,61 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+onlyif duckdb
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+statement ok
+create table t1(g GEOMETRY);
+
+statement ok
+INSERT INTO t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+# Check stats
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+statement ok
+CHECKPOINT
+
+# Stats should be the same
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+# Now restart, to ensure persistence
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Stats should be the same
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+query
+SELECT ST_AsText(g) FROM t1;
+----
+POINT (1 2)
+
+# If we insert a non-point geometry, it should not be shredded
+statement ok
+INSERT INTO t1 VALUES ('LINESTRING(0 0, 1 1)'::GEOMETRY);
+
+query rowsort
+select * from t1;
+----
+LINESTRING (0 0, 1 1)
+POINT (1 2)
+
+statement ok
+checkpoint;

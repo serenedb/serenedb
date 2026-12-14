@@ -53,7 +53,6 @@ struct ThreadSlot {
 
 	~ThreadSlot() {
 		if (slot) {
-			slot->pointer.store(nullptr, std::memory_order_release);
 			slot->taken.store(false, std::memory_order_release);
 		}
 	}

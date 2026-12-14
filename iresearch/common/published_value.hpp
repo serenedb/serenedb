@@ -31,8 +31,8 @@ public:
 	PublishedValue(const PublishedValue &) = delete;
 	PublishedValue &operator=(const PublishedValue &) = delete;
 	~PublishedValue() {
-		delete current.load(std::memory_order_acquire);
-		for (auto node = retired.load(std::memory_order_acquire); node;) {
+		delete current.load(std::memory_order_relaxed);
+		for (auto node = retired.load(std::memory_order_relaxed); node;) {
 			auto next = node->next;
 			delete node;
 			node = next;
@@ -40,7 +40,7 @@ public:
 	}
 
 	idx_t Version() const {
-		return version.load(std::memory_order_acquire);
+		return version.load(std::memory_order_relaxed);
 	}
 
 	template <class F>
@@ -48,7 +48,7 @@ public:
 		const auto observed = version.load(std::memory_order_acquire);
 		auto &slot = HazardPointer::Slot();
 		D_ASSERT(!slot.load(std::memory_order_relaxed));
-		const auto node = Protect(slot, current.load(std::memory_order_acquire));
+		const auto node = Protect(slot, current.load(std::memory_order_relaxed));
 		absl::Cleanup release = [&] {
 			HazardPointer::Released(node);
 			slot.store(nullptr, std::memory_order_release);
@@ -63,7 +63,7 @@ public:
 		D_ASSERT(!slot.load(std::memory_order_relaxed));
 		absl::Cleanup release = [&] { slot.store(nullptr, std::memory_order_release); };
 		Node *fresh = nullptr;
-		auto node = Protect(slot, current.load(std::memory_order_acquire));
+		auto node = Protect(slot, current.load(std::memory_order_relaxed));
 		while (true) {
 			const bool replace = replaces(node ? &node->value : nullptr);
 			HazardPointer::Released(node);
@@ -74,7 +74,7 @@ public:
 			if (!fresh) {
 				fresh = new Node {make(), nullptr};
 			}
-			if (current.compare_exchange_strong(node, fresh, std::memory_order_acq_rel, std::memory_order_acquire)) {
+			if (current.compare_exchange_strong(node, fresh, std::memory_order_release, std::memory_order_relaxed)) {
 				break;
 			}
 			node = Protect(slot, node);
@@ -87,7 +87,7 @@ public:
 	}
 
 	void Clear() {
-		const auto node = current.exchange(nullptr, std::memory_order_acq_rel);
+		const auto node = current.exchange(nullptr, std::memory_order_acquire);
 		version.fetch_add(1, std::memory_order_release);
 		if (node) {
 			Retire(node);
@@ -134,29 +134,24 @@ private:
 
 	void Reclaim() {
 		auto node = retired.exchange(nullptr, std::memory_order_acquire);
-		idx_t taken = 0;
-		for (auto it = node; it; it = it->next) {
-			taken += Bytes(*it);
-		}
-		retired_bytes.fetch_sub(taken, std::memory_order_relaxed);
 		const bool fenced = HazardPointer::ReclaimFence();
 		vector<const void *> held;
 		if (fenced) {
 			HazardPointer::Collect(held);
 		}
-		idx_t kept = 0;
+		idx_t freed = 0;
 		while (node) {
 			const auto next = node->next;
 			if (!fenced || absl::c_binary_search(held, static_cast<const void *>(node))) {
-				kept += Bytes(*node);
 				Push(node);
 			} else {
+				freed += Bytes(*node);
 				HazardPointer::Reclaimed(node);
 				delete node;
 			}
 			node = next;
 		}
-		retired_bytes.fetch_add(kept, std::memory_order_relaxed);
+		retired_bytes.fetch_sub(freed, std::memory_order_relaxed);
 	}
 
 	atomic<idx_t> version {0};

@@ -368,6 +368,12 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
 
   auto& get = plan->Cast<duckdb::LogicalGet>();
   for (const auto& column_id : get.GetColumnIds()) {
+    if (column_id.IsVirtualColumn()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot create an index on the virtual column \"",
+                get.GetColumnName(column_id).GetIdentifierName(), "\""));
+    }
     const auto position = column_id.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
     info->scan_types.emplace_back(get.returned_types[position]);

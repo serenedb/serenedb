@@ -272,7 +272,7 @@ std::optional<NameList> SplitNames(std::string_view text) {
   }
   while (true) {
     std::string name;
-    if (text[pos] == '"') {
+    if (text.substr(pos).starts_with('"')) {
       if (!duckdb::StringUtil::TryParseQuotedString(text, pos, name)) {
         return std::nullopt;
       }

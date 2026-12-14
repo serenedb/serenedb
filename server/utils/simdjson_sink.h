@@ -40,6 +40,10 @@ namespace sdb::utils {
 
 class JsonParser {
  public:
+  JsonParser() = default;
+  JsonParser(const JsonParser&) = delete;
+  JsonParser& operator=(const JsonParser&) = delete;
+
   simdjson::error_code Parse(std::string_view text) {
     _copy.resize_and_overwrite(
       text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {

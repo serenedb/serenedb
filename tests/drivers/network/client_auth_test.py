@@ -878,6 +878,10 @@ def run(binary):
               login(f"{local} user=alice", groups), "jwt:db-admins")
         check("http jwt, an array claim as a bearer",
               bearer_login(srv.http_port, groups), (200, "jwt:db-admins"))
+        check("jwt, an array claim with an entry that is not a string",
+              login(f"{local} user=alice",
+                    issuer.token(dict(jwt_claims, groups=[7, "db-admins"]))),
+              "jwt:db-admins")
         check("jwt, an array claim no map line accepts", cleartext_login(
             socket_path, "alice",
             issuer.token(dict(jwt_claims, groups=["readers"])).encode()),
@@ -887,11 +891,14 @@ def run(binary):
         secret = os.urandom(32)
         keys = os.path.join(pki, "jwks.json")
         with open(keys, "w") as out:
-            json.dump({"keys": [{"kty": "oct", "kid": "hs",
+            json.dump({"keys": [7, {"kty": 7}, {"kty": "oct", "kid": 7, "k": 7},
+                                {"kty": "oct", "kid": "hs",
                                  "k": b64url(secret)}]}, out)
-        su(f"SET hba = 'local all all jwt map=mail jwt_jwks_path={keys} "
-           f"jwt_issuers={issuer.url} jwt_audiences=db-api'")
-        check("jwt, hs256 with a secret from a key file",
+        key_file_rule = (f"jwt map=mail jwt_jwks_path={keys} "
+                         f"jwt_issuers={issuer.url}")
+        su(f"SET hba = 'local all all {key_file_rule} jwt_audiences=db-api'")
+        check("jwt, hs256 with a secret from a key file that also holds "
+              "entries that are no keys",
               login(f"{local} user=alice",
                     hs256_token(jwt_claims, secret, "hs")),
               "jwt:alice@example.com")
@@ -900,6 +907,22 @@ def run(binary):
                     hs256_token(dict(jwt_claims, identity="bob@example.com"),
                                 secret, "hs")),
               "jwt:alice@example.com")
+        check("jwt, a key id that is not a string names no key",
+              login(f"{local} user=alice", hs256_token(jwt_claims, secret, 7)),
+              "jwt:alice@example.com")
+        check("jwt, an audience list with an entry that is not a string",
+              login(f"{local} user=alice",
+                    hs256_token(dict(jwt_claims, aud=[7, "db-api"]), secret,
+                                "hs")),
+              "jwt:alice@example.com")
+        su(f"SET hba = 'local all all {key_file_rule} "
+           "jwt_audiences=alice@example.com jwt_matching_claim_key=aud'")
+        check("jwt, an identity claim that is also the audience",
+              login(f"{local} user=alice",
+                    hs256_token(dict(jwt_claims, aud="alice@example.com"),
+                                secret, "hs")),
+              "jwt:alice@example.com")
+        su(f"SET hba = 'local all all {key_file_rule} jwt_audiences=db-api'")
         rotated = os.urandom(32)
         with open(keys, "w") as out:
             json.dump({"keys": [{"kty": "oct", "kid": "hs",

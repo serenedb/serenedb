@@ -23,14 +23,19 @@ std::string TimestampCastErrorMessage(SRC input) {
 	return "Could not convert Timestamp to higher precision.";
 }
 
+template <class SRC, class DST>
+[[gnu::noinline]] bool TimestampCastFailure(SRC input, CastParameters &parameters) {
+	HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters);
+	return false;
+}
+
 struct TryCastTimestampErrorMessage {
 	template <class SRC, class DST>
 	static bool Operation(SRC input, DST &result, CastParameters &parameters) {
-		if (TryCast::Operation(input, result, parameters.strict)) {
+		if (DUCKDB_LIKELY(TryCast::Operation(input, result, parameters.strict))) {
 			return true;
 		}
-		HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters);
-		return false;
+		return TimestampCastFailure<SRC, DST>(input, parameters);
 	}
 };
 

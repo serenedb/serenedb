@@ -27,7 +27,6 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
-POSTGRES_SETTINGS = ("-c", "synchronous_commit=off", "-c", "backend_flush_after=256kB")
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
                "K1SZFPTOtr/KBHBeksoGMGw==")
@@ -375,7 +374,7 @@ class ServiceSet:
         image = f"serenedb/serenedb-test-postgres:{fixture_image_tag('postgres')}"
         name = self._run("postgres", image, "-c", "wal_level=logical",
                          "-c", "max_replication_slots=64", "-c", "max_wal_senders=64",
-                         "-c", "max_connections=1000", *POSTGRES_SETTINGS, ports=(5432,),
+                         "-c", "max_connections=1000", "-c", "fsync=off", ports=(5432,),
                          extra=["-v", f"{sock}:/var/run/postgresql",
                                 "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
                                 "-e", "POSTGRES_INITDB_ARGS=--no-sync",

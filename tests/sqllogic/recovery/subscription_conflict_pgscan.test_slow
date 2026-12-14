@@ -152,7 +152,7 @@ CALL postgres_execute('rcon_${__DATABASE__}', 'INSERT INTO rcon_multi VALUES (70
 
 
 statement ok
-CREATE TABLE rcon_target AS SELECT lsn FROM postgres_query('rcon_${__DATABASE__}', 'SELECT pg_current_wal_insert_lsn()::text AS lsn');
+CREATE TABLE rcon_target AS SELECT lsn FROM postgres_query('rcon_${__DATABASE__}', 'SELECT pg_current_wal_lsn()::text AS lsn');
 
 
 statement ok retry 20 backoff 250ms

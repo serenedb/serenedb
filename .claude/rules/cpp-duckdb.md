@@ -7,8 +7,9 @@ paths:
 
 DuckDB and its extensions, moved into `iresearch/` and patched heavily: every directory there but IResearch's `analysis`, `index`, `search`, `store` and `utils`, and part of `formats` and `parser`, which hold both. Write it like our code ([cpp-serenedb.md](cpp-serenedb.md)), using DuckDB's own types where its APIs take them, and know what we changed:
 
-- `unordered_map`/`unordered_set` are `absl::node_hash_map`/`node_hash_set`, and so is everything built on them (`case_insensitive_map_t`, ...): look up with the `string_view` you have, never a temporary string.
-- `duckdb::mutex` is `absl::Mutex`: wait with `Await`/`LockWhen`, never a condition variable or a yield loop.
+- DuckDB's wrappers and aliases of `std` types (`duckdb::vector`, `unique_ptr`, `make_uniq`, `string`, `mutex`, ...) are gone: use the `std`, `absl` and `irs::containers` types, and rewrite the names in code ported from upstream.
+- Maps keyed by strings (`case_insensitive_map_t`, ...) are `irs::containers::NodeHashMap`: look up with the `string_view` you have, never a temporary string.
+- A wait on an `absl::Mutex` is `Await`/`LockWhen`, never a condition variable or a yield loop.
 - A race only TSan can see uses `StoreRacy`/`LoadRacy`/`FillRacy` (`iresearch/common/atomic.hpp`).
 
 ## Code

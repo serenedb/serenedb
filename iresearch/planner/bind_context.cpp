@@ -579,7 +579,7 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 					continue;
 				}
 				if (!using_binding.primary_binding.IsSet()) {
-					auto coalesce =
+					std::unique_ptr<ParsedExpression> coalesce =
 					    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
 					for (auto &child_binding : using_binding.bindings) {
 						coalesce->Cast<OperatorExpression>().GetChildrenMutable().push_back(
@@ -590,7 +590,7 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 						new_select_list.push_back(std::move(coalesce));
 					}
 				} else {
-					auto new_expr = std::make_unique<ColumnRefExpression>(
+					std::unique_ptr<ParsedExpression> new_expr = std::make_unique<ColumnRefExpression>(
 					    column_name, using_binding.primary_binding);
 					if (HandleRename(expr, qualified_column, new_expr, star_state)) {
 						new_select_list.push_back(std::move(new_expr));

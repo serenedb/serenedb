@@ -39,7 +39,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
-namespace duckdb {
+using namespace duckdb;
 
 template class std::unique_ptr<SQLStatement>;
 template class std::unique_ptr<AlterStatement>;
@@ -144,18 +144,17 @@ template class std::shared_ptr<ColumnDataAllocator>;
 template class std::shared_ptr<PreparedStatementData>;
 template class std::weak_ptr<Pipeline>;
 
-} // namespace duckdb
 
 #define INSTANTIATE_VECTOR(VECTOR_DEFINITION)                                                                          \
-	template duckdb::VECTOR_DEFINITION::size_type duckdb::VECTOR_DEFINITION::size() const;                             \
-	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::operator[](                         \
-	    duckdb::VECTOR_DEFINITION::size_type n) const;                                                                 \
-	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::operator[](                               \
-	    duckdb::VECTOR_DEFINITION::size_type n);                                                                       \
-	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::back() const;                       \
-	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::back();                                   \
-	template duckdb::VECTOR_DEFINITION::const_reference duckdb::VECTOR_DEFINITION::front() const;                      \
-	template duckdb::VECTOR_DEFINITION::reference duckdb::VECTOR_DEFINITION::front();
+	template VECTOR_DEFINITION::size_type VECTOR_DEFINITION::size() const;                             \
+	template VECTOR_DEFINITION::const_reference VECTOR_DEFINITION::operator[](                         \
+	    VECTOR_DEFINITION::size_type n) const;                                                                 \
+	template VECTOR_DEFINITION::reference VECTOR_DEFINITION::operator[](                               \
+	    VECTOR_DEFINITION::size_type n);                                                                       \
+	template VECTOR_DEFINITION::const_reference VECTOR_DEFINITION::back() const;                       \
+	template VECTOR_DEFINITION::reference VECTOR_DEFINITION::back();                                   \
+	template VECTOR_DEFINITION::const_reference VECTOR_DEFINITION::front() const;                      \
+	template VECTOR_DEFINITION::reference VECTOR_DEFINITION::front();
 
 INSTANTIATE_VECTOR(std::vector<duckdb::ColumnDefinition>)
 INSTANTIATE_VECTOR(std::vector<duckdb::JoinCondition>)

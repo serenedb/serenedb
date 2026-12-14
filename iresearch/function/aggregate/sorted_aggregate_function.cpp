@@ -221,7 +221,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 	}
 
 	explicit SortedAggregateFinalizeState(const SortedAggregateBindData &order_bind)
-	    : std::thread(order_bind.context), context(order_bind.context, thread, nullptr), agg_state(StateSize(order_bind)),
+	    : thread(order_bind.context), context(order_bind.context, thread, nullptr), agg_state(StateSize(order_bind)),
 	      agg_state_vec(Value::POINTER(CastPointerToValue(agg_state.data())), count_t(1)) {
 		auto &buffer_allocator = BufferManager::GetBufferManager(order_bind.context).GetBufferAllocator();
 		rows.Initialize(buffer_allocator, {order_bind.buffered_struct_type});

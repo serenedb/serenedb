@@ -90,10 +90,10 @@ char *strdup(const char *);
 #define fileno                _fileno
 #define F_OK                  0
 #define MAXINT                INT_MAX
-#define THREAD                __declspec(std::thread)
+#define THREAD                __declspec(thread)
 #define MIN_MULTI_NODE_ROWS   100000
 #define MIN_MULTI_THREAD_ROWS 5000
-#define THREAD                __declspec(std::thread)
+#define THREAD                __declspec(thread)
 /* Lines added by Chuck McDevitt for WIN32 support */
 #ifndef _POSIX_
 #ifndef S_ISREG

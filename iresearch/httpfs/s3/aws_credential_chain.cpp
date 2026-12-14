@@ -21,6 +21,7 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <mutex>
 
 namespace duckdb {
 

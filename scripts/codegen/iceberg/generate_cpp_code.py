@@ -588,7 +588,7 @@ class CPPClass:
                     'if (error.empty()) {',
                     'break;',
                     '} else {',
-                    f'{item.name} = {"nullptr" if is_recursive else "nullopt"};',
+                    f'{item.name} = {"nullptr" if is_recursive else "std::nullopt"};',
                     '}',
                 ]
             )
@@ -620,7 +620,7 @@ class CPPClass:
                     f'error = {item.name}->TryFromJSON(obj);',
                     'if (error.empty()) {',
                     '} else {',
-                    f'{item.name} = {"nullptr" if is_recursive else "nullopt"};',
+                    f'{item.name} = {"nullptr" if is_recursive else "std::nullopt"};',
                     '}',
                 ]
             )
@@ -776,7 +776,7 @@ class CPPClass:
     def generate_nullable_assignment(self, schema: Property, target: str, source: str) -> List[str]:
         uses_optional_wrapper = self.uses_optional_wrapper(schema)
         result = [f'if ({source}.IsNull()) {{']
-        result.append(f'{target} = {"nullopt" if uses_optional_wrapper else "nullptr"};')
+        result.append(f'{target} = {"std::nullopt" if uses_optional_wrapper else "nullptr"};')
         result.append('} else {')
         if uses_optional_wrapper:
             temporary = f'{target}_tmp'

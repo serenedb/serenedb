@@ -1686,7 +1686,7 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 	}
 	const auto bytes = FileReadTarget::TotalSize(targets);
 	{
-		std::unique_lock<absl::Mutex> guard(read_lock);
+		absl::MutexLock guard(read_lock);
 		const auto has_room = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return reading == 0 || reading + bytes <= MAX_BURST;
 		};
@@ -1695,11 +1695,11 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 			const auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 				return turn == read_turn && awaited_reads == 0 && has_room();
 			};
-			guard.mutex()->Await(absl::Condition(&admitted));
+			read_lock.Await(absl::Condition(&admitted));
 			read_turn++;
 		} else {
 			awaited_reads++;
-			guard.mutex()->Await(absl::Condition(&has_room));
+			read_lock.Await(absl::Condition(&has_room));
 			awaited_reads--;
 		}
 		reading += bytes;

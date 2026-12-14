@@ -27,6 +27,7 @@
 #include <unistd.h>
 #if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
 #include <pthread.h>
+#include <mutex>
 #endif
 #endif
 

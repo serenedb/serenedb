@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/identifier.hpp"
 #include <string>
 #include <memory>
 #include <vector>

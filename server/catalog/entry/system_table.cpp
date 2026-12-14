@@ -197,7 +197,7 @@ SystemViewEntry::SystemViewEntry(duckdb::Catalog& catalog,
 
 std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
   const {
-  return _view.columns.atomic_load();
+  return std::atomic_load(&_view.columns);
 }
 
 void SystemViewEntry::BindView(duckdb::ClientContext& context,
@@ -206,7 +206,8 @@ void SystemViewEntry::BindView(duckdb::ClientContext& context,
     return;
   }
   duckdb::ViewCatalogEntry::BindView(context, action);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  std::atomic_store(&_view.columns,
+                    duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void SystemViewEntry::UpdateBinding(
@@ -217,7 +218,8 @@ void SystemViewEntry::UpdateBinding(
     return;
   }
   duckdb::ViewCatalogEntry::UpdateBinding(types, names);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  std::atomic_store(&_view.columns,
+                    duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void MountSystemSchemas(SereneDBCatalog& catalog) {

@@ -32,7 +32,7 @@ struct FormatArgument {
 	}
 	explicit FormatArgument(double value) : type(FormatArgumentType::DOUBLE), floating(value) {
 	}
-	explicit FormatArgument(std::string_view value) : type(FormatArgumentType::STRING), boolean(false), std::string(value) {
+	explicit FormatArgument(std::string_view value) : type(FormatArgumentType::STRING), boolean(false), string(value) {
 	}
 
 	FormatArgumentType type;

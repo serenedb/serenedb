@@ -37,6 +37,7 @@
 #include <yaclib/exe/executor.hpp>
 
 #include "server/utils/message_buffer.h"
+#include <mutex>
 
 namespace sdb::pg {
 

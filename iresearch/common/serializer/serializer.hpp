@@ -347,16 +347,6 @@ protected:
 		self.OnListEnd();
 	}
 
-	template <class T>
-	void WriteValue(this auto &self, const std::vector<T> &vec) {
-		auto count = vec.size();
-		self.OnListBegin(count);
-		for (auto &item : vec) {
-			self.WriteValue(item);
-		}
-		self.OnListEnd();
-	}
-
 	// UnorderedSet
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>

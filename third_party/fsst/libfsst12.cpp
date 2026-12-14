@@ -62,7 +62,7 @@ std::ostream& operator<<(std::ostream& out, const Symbol& s) {
 #define FSST_SAMPLETARGET (1<<17) 
 #define FSST_SAMPLEMAXSZ ((long) 2*FSST_SAMPLETARGET) 
 
-SymbolMap *buildSymbolMap(Counters& counters, long sampleParam, std::vector<ulong>& sample, const ulong len[], const u8* line[]) {
+SymbolMap *buildSymbolMap(Counters& counters, long sampleParam, vector<ulong>& sample, const ulong len[], const u8* line[]) {
    ulong sampleSize = max(sampleParam, FSST_SAMPLEMAXSZ); // if sampleParam is negative, we need to ignore part of the last line
    SymbolMap *st = new SymbolMap(), *bestMap = new SymbolMap();
    long bestGain = -sampleSize; // worst case (everything exception)
@@ -138,9 +138,9 @@ SymbolMap *buildSymbolMap(Counters& counters, long sampleParam, std::vector<ulon
 
    auto makeMap = [&](SymbolMap *st, Counters &counters) {
       // hashmap of c (needed because we can generate duplicate candidates)
-      irs::containers::NodeHashSet<Symbol> cands;
+      unordered_set<Symbol> cands;
 
-      auto addOrInc = [&](irs::containers::NodeHashSet<Symbol> &cands, Symbol s, u32 count) {
+      auto addOrInc = [&](unordered_set<Symbol> &cands, Symbol s, u32 count) {
          auto it = cands.find(s);
          s.gain = s.length()*count;
          if (it != cands.end()) {
@@ -177,7 +177,7 @@ SymbolMap *buildSymbolMap(Counters& counters, long sampleParam, std::vector<ulon
 
       // insert candidates into priority queue (by gain)
       auto cmpGn = [](const Symbol& q1, const Symbol& q2) { return q1.gain < q2.gain; };
-      std::priority_queue<Symbol,std::vector<Symbol>,decltype(cmpGn)> pq(cmpGn);
+      priority_queue<Symbol,vector<Symbol>,decltype(cmpGn)> pq(cmpGn);
       for (auto& q : cands)
          pq.push(q);
 
@@ -265,7 +265,7 @@ static inline ulong compressBulk(SymbolMap &symbolMap, ulong nlines, const ulong
    return curLine;
 }
 
-long makeSample(std::vector<ulong> &sample, ulong nlines, const ulong len[]) {
+long makeSample(vector<ulong> &sample, ulong nlines, const ulong len[]) {
    ulong i, sampleRnd = 1, sampleProb = 256, sampleSize = 0, totSize = 0;
    ulong sampleTarget = FSST_SAMPLETARGET;
 
@@ -303,11 +303,11 @@ long makeSample(std::vector<ulong> &sample, ulong nlines, const ulong len[]) {
 
 using namespace libfsst12; 
 extern "C" duckdb_fsst12_encoder_t* duckdb_fsst12_create(ulong n, const ulong lenIn[], const u8 *strIn[], int dummy) {
-   std::vector<ulong> sample;
+   vector<ulong> sample;
    (void) dummy;
    long sampleSize = makeSample(sample, n?n:1, lenIn); // careful handling of input to get a right-size and representative sample
    Encoder *encoder = new Encoder();
-   encoder->symbolMap = std::shared_ptr<SymbolMap>(buildSymbolMap(encoder->counters, sampleSize, sample, lenIn, strIn));
+   encoder->symbolMap = shared_ptr<SymbolMap>(buildSymbolMap(encoder->counters, sampleSize, sample, lenIn, strIn));
    return (duckdb_fsst12_encoder_t*) encoder;
 }
 

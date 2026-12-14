@@ -17,6 +17,7 @@ HEADER = '''//===---------------------------------------------------------------
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 

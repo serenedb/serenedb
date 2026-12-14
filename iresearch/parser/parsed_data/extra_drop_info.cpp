@@ -23,7 +23,7 @@ ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info)
 }
 
 std::unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
-	return std::move(std::make_unique<ExtraDropSecretInfo>(*this));
+	return std::make_unique<ExtraDropSecretInfo>(*this);
 }
 
 ExtraDropDiscardInfo::ExtraDropDiscardInfo() : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO) {

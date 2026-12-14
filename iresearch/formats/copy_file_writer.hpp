@@ -11,6 +11,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/compressed_file_system.hpp"
 #include <absl/synchronization/mutex.h>
+#include <mutex>
 #include "iresearch/common/serializer/async_file_writer.hpp"
 #include "iresearch/function/copy_function.hpp"
 

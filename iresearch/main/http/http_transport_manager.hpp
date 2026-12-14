@@ -144,8 +144,7 @@ private:
 	std::unique_ptr<HTTPResponse> PerformRequest(Session &session, BaseRequest &request) ABSL_LOCKS_EXCLUDED(lock);
 	Lease Acquire(Session &session, HTTPParams &params, const std::string &origin) ABSL_LOCKS_EXCLUDED(lock);
 	Reservation ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const std::string &origin,
-	                                const HTTPTransportConfig &transport_config,
-	                                std::unique_lock<absl::Mutex> &guard) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	                                const HTTPTransportConfig &transport_config) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void PrepareClient(Reservation &reservation, HTTPTransportManagerState &state, HTTPParams &params,
 	                   const std::string &origin) ABSL_LOCKS_EXCLUDED(lock);
 	void Release(Lease &lease) noexcept ABSL_LOCKS_EXCLUDED(lock);

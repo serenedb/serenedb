@@ -1580,7 +1580,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(LogicalGet &get, std::uniq
 		// if we have performed pushdown extract and we have filter expressions we might have adjusted the filter
 		// expressions remove the table filters and push a filter, then try to re-push the filters with the new set of
 		// projections
-		auto filter = std::make_unique<LogicalFilter>();
+		std::unique_ptr<LogicalOperator> filter = std::make_unique<LogicalFilter>();
 		filter->expressions = std::move(filter_expressions);
 		filter->children.push_back(std::move(op_ref));
 		get.table_filters.ClearFilters();

@@ -99,7 +99,7 @@ public:
 	explicit HTTPClientPool(idx_t capacity);
 
 	//! May release the manager lock while waiting; reserve with refreshed parameters before unlocking.
-	void WaitForAdmission(std::unique_lock<absl::Mutex> &guard, bool owns_capacity);
+	void WaitForAdmission(absl::Mutex &lock, bool owns_capacity);
 	void Close() noexcept;
 	bool IsClosed() const;
 	bool HasAdmissionResource() const;

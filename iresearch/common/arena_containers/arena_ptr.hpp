@@ -23,7 +23,4 @@ struct arena_deleter { // NOLINT: match stl case
 template <class T>
 using arena_ptr = std::unique_ptr<T, arena_deleter<T>>;
 
-template <class T>
-using unsafe_arena_ptr = std::unique_ptr<T, arena_deleter<T>, false>;
-
 } // namespace duckdb

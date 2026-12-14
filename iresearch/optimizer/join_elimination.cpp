@@ -201,7 +201,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 		// after traversed children, here check whether any distinct group added in children
 		irs::containers::NodeHashMap<TableIndex, DistinctGroupRef> ref_table_columns;
 		for (idx_t proj_idx = 0; proj_idx < projection.expressions.size(); proj_idx++) {
-			auto &expression = projection.expressions.get(proj_idx);
+			auto &expression = projection.expressions[proj_idx];
 			if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
 				auto &col_ref = expression->Cast<BoundColumnRefExpression>();
 				auto distinct_group_it = pipe_info.distinct_groups.find(col_ref.Binding().table_index);

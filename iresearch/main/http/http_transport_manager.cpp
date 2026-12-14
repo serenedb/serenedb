@@ -395,11 +395,10 @@ void HTTPTransportManager::ValidateStateLocked(const HTTPTransportManagerState &
 
 HTTPTransportManager::Reservation
 HTTPTransportManager::ReserveClientLocked(HTTPTransportManagerState &state, ClientKey key, const std::string &origin,
-                                          const HTTPTransportConfig &transport_config,
-                                          std::unique_lock<absl::Mutex> &guard) {
+                                          const HTTPTransportConfig &transport_config) {
 	D_ASSERT(state.reuse_policy != HTTPTransportReusePolicy::CLIENT_FREE);
 	ValidateStateLocked(state);
-	clients.WaitForAdmission(guard, HTTPTransportCapacityGuard::CurrentThreadOwnsCapacity(*this));
+	clients.WaitForAdmission(lock, HTTPTransportCapacityGuard::CurrentThreadOwnsCapacity(*this));
 	ValidateStateLocked(state);
 
 	key.connection_epoch = state.connection_epoch;
@@ -443,8 +442,8 @@ HTTPTransportManager::Lease HTTPTransportManager::Acquire(Session &session, HTTP
 
 	Reservation reservation;
 	{
-		std::unique_lock<absl::Mutex> guard(lock);
-		reservation = ReserveClientLocked(state, key, origin, transport_config, guard);
+		absl::MutexLock guard(lock);
+		reservation = ReserveClientLocked(state, key, origin, transport_config);
 	}
 	try {
 		if (reservation.PrepareBucket(origin, transport_config)) {

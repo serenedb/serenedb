@@ -149,7 +149,7 @@ static std::unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, 
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return std::move(std::make_unique<EnableLoggingBindData>());
+	return std::make_unique<EnableLoggingBindData>();
 }
 
 static std::unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,

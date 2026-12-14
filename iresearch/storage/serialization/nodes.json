@@ -302,8 +302,7 @@
   {
     "class": "BaseReservoirSampling",
     "includes": [
-      "iresearch/execution/reservoir_sample.hpp",
-      "iresearch/common/queue.hpp"
+      "iresearch/execution/reservoir_sample.hpp"
     ],
     "members": [
       {

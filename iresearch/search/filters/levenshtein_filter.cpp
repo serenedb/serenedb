@@ -65,7 +65,7 @@ struct AggregatedStatsVisitor : util::Noncopyable {
   AggregatedStatsVisitor(MultiTermState& state,
                          BlendedTermsCollector* collector, uint32_t thread,
                          const byte_type* stats) noexcept
-    : state{state}, collector{collector}, std::thread{thread}, stats{stats} {}
+    : state{state}, collector{collector}, thread{thread}, stats{stats} {}
 
   void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);

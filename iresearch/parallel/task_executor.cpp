@@ -224,8 +224,8 @@ void TaskExecutor::FinishTask() {
 void TaskExecutor::WaitForProgress() {
 	static constexpr auto WAIT = absl::Milliseconds(1);
 	TaskScheduler::BlockingScope blocking;
-	std::unique_lock<absl::Mutex> lk(token->producer_lock);
-	token->producer_cv.WaitWithTimeout(lk.mutex(), WAIT);
+	absl::MutexLock lk(token->producer_lock);
+	token->producer_cv.WaitWithTimeout(&token->producer_lock, WAIT);
 }
 
 void TaskExecutor::DrainTasks(idx_t limit) {
@@ -233,13 +233,13 @@ void TaskExecutor::DrainTasks(idx_t limit) {
 	std::shared_ptr<Task> task_from_producer;
 	while (true) {
 		{
-			std::unique_lock<absl::Mutex> lk(token->producer_lock);
+			absl::MutexLock lk(token->producer_lock);
 			if (total_tasks - completed_tasks < limit) {
 				break;
 			}
 			if (!scheduler.GetTaskFromProducerLocked(*token, task_from_producer)) {
 				TaskScheduler::BlockingScope blocking;
-				token->producer_cv.Wait(lk.mutex());
+				token->producer_cv.Wait(&token->producer_lock);
 				continue;
 			}
 		}

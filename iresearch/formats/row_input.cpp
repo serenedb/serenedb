@@ -1,6 +1,7 @@
 #include "iresearch/formats/row_input.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
@@ -349,17 +350,19 @@ void FileRowSource::ProduceAhead(idx_t until) const {
 }
 
 idx_t FileRowSource::View(idx_t offset, idx_t want, std::vector<RowView> &views) const {
-	std::unique_lock<absl::Mutex> guard(ahead_lock);
+	absl::MutexLock guard(ahead_lock);
 	const auto await = [&](const absl::Condition &condition) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		if (executor) {
-			guard.unlock();
+			ahead_lock.unlock();
+			absl::Cleanup relock = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+				ahead_lock.lock();
+			};
 			std::shared_ptr<Task> task;
 			if (executor->GetTask(task)) {
 				task->Execute(TaskExecutionMode::PROCESS_ALL);
 			}
-			guard.lock();
 		}
-		guard.mutex()->Await(condition);
+		ahead_lock.Await(condition);
 	};
 	const auto idle = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return !producing;

@@ -3,6 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/formats/row_remote.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include <mutex>
 
 namespace duckdb {
 

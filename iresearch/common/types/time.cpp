@@ -411,7 +411,7 @@ bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second, int32_t mic
 	if (second < 0 || second > 60) {
 		return false;
 	}
-	if (microseconds < 0 || std::chrono::microseconds > 1000000) {
+	if (microseconds < 0 || microseconds > 1000000) {
 		return false;
 	}
 	return true;

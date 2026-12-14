@@ -1,0 +1,246 @@
+control substitution on
+
+# DOCS_TEST: s3_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET (
+#|     TYPE s3,
+#|     KEY_ID '⟨AKIAIOSFODNN7EXAMPLE⟩',
+#|     SECRET '⟨wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY⟩',
+#|     REGION '⟨us-east-1⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET s3_import_iceberg_${__DATABASE__} (
+    TYPE s3,
+    SCOPE 's3://docs-example-s3-import-iceberg',
+    KEY_ID 'AKIAIOSFODNN7EXAMPLE',
+    SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    REGION 'us-east-1'
+);
+
+# DOCS_TEST: iceberg_scan_s3
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/cookbook_network_cloud_storage_s3_iceberg_import_example_005_1_iceberg_table_file.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM iceberg_scan('s3://⟨bucket⟩/⟨iceberg_table_folder⟩/metadata/⟨id⟩.metadata.json');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/cookbook_network_cloud_storage_s3_iceberg_import_example_005_1_iceberg_table_file.parquet');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_none
+
+# DOCS_TEST_RAW
+#| CREATE SERVER dev_lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse '⟨warehouse⟩',
+#|     uri 'http://localhost:8181',
+#|     authorization_type 'none'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_001 (i INTEGER);
+
+# DOCS_TEST: example_static_token
+
+# DOCS_TEST_RAW
+#| CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse '⟨warehouse⟩',
+#|     uri '⟨https://catalog.example.com/api/catalog⟩',
+#|     authorization_type 'oauth2',
+#|     token '⟨access token⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_002 (i INTEGER);
+
+# DOCS_TEST: example_client_credentials
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET catalog_oauth (
+#|     TYPE ICEBERG,
+#|     CLIENT_ID '⟨client id⟩',
+#|     CLIENT_SECRET '⟨client secret⟩',
+#|     OAUTH2_SERVER_URI '⟨https://idp.example.com/realms/lake/protocol/openid-connect/token⟩',
+#|     OAUTH2_SCOPE 'PRINCIPAL_ROLE:ALL'
+#| );
+#|
+#| CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse '⟨warehouse⟩',
+#|     uri '⟨https://catalog.example.com/api/catalog⟩',
+#|     secret 'catalog_oauth'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_003 (i INTEGER);
+
+# DOCS_TEST: example_secret_sa
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     PROVIDER google,
+#|     CLIENT_EMAIL '⟨engine@my-project.iam.gserviceaccount.com⟩',
+#|     PRIVATE_KEY '⟨-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----\n⟩',
+#|     PRIVATE_KEY_ID '⟨a1b2c3d4...⟩',
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_biglake_001 (i INTEGER);
+
+# DOCS_TEST: example_google_vm
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     PROVIDER google,
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_005 (i INTEGER);
+
+# DOCS_TEST: example_google_adc
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     OAUTH2_GRANT_TYPE 'refresh_token',
+#|     OAUTH2_SERVER_URI 'https://oauth2.googleapis.com/token',
+#|     CLIENT_ID '⟨client_id from the ADC file⟩',
+#|     CLIENT_SECRET '⟨client_secret from the ADC file⟩',
+#|     REFRESH_TOKEN '⟨refresh_token from the ADC file⟩',
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_006 (i INTEGER);
+
+# DOCS_TEST: example_sigv4_s3tables
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET aws (
+#|     TYPE S3,
+#|     KEY_ID '⟨AKIA...⟩',
+#|     SECRET '⟨aws secret access key⟩',
+#|     REGION '⟨us-east-1⟩'
+#| );
+#|
+#| CREATE SERVER tables FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse 'arn:aws:s3tables:⟨us-east-1⟩:⟨123456789012⟩:bucket/⟨my-table-bucket⟩',
+#|     endpoint_type 's3_tables',
+#|     secret 'aws'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_007 (i INTEGER);
+
+# DOCS_TEST: example_sigv4_glue
+
+# DOCS_TEST_RAW
+#| CREATE SERVER glue FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse '⟨123456789012⟩',
+#|     endpoint_type 'glue',
+#|     secret 'aws'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_008 (i INTEGER);
+
+# DOCS_TEST: example_vended
+
+# DOCS_TEST_RAW
+#| CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse '⟨warehouse⟩',
+#|     uri '⟨https://catalog.example.com/api/catalog⟩',
+#|     secret 'catalog_oauth'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_iceauth_009 (i INTEGER);
+
+# DOCS_TEST: example_secret_hmac
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcs_data (
+#|     TYPE GCS,
+#|     KEY_ID '⟨GOOG1E...⟩',
+#|     SECRET '⟨hmac secret⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_biglake_004 (i INTEGER);
+
+# DOCS_TEST: example_server
+
+# DOCS_TEST_RAW
+#| CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
+#|     warehouse 'bl://projects/⟨my-project⟩/catalogs/⟨my-catalog⟩',
+#|     uri 'https://biglake.googleapis.com/iceberg/v1/restcatalog',
+#|     secret 'gcp',
+#|     access_delegation_mode 'none'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_biglake_005 (i INTEGER);
+
+# DOCS_TEST: example_query
+
+# DOCS_TEST_RAW
+#| SELECT count(*) FROM lake.⟨namespace⟩.⟨table⟩;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_biglake_006 (i INTEGER);
+
+# DOCS_TEST: example_write
+
+# DOCS_TEST_RAW
+#| CREATE SCHEMA lake.analytics;
+#|
+#| CREATE TABLE lake.analytics.events (id INTEGER, payload TEXT);
+#|
+#| INSERT INTO lake.analytics.events VALUES (1, 'hello iceberg');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_biglake_007 (i INTEGER);

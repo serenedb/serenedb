@@ -46,7 +46,6 @@ struct PhraseWordStat {
 
 bool IsStandalone(const ByPhraseOptions& phrase) noexcept;
 bool HasPatternParts(const ByPhraseOptions& phrase) noexcept;
-bool HasOpenGap(const ByPhraseOptions& phrase) noexcept;
 std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
                                             const TermReader& reader);
 std::vector<PhraseWordStat> PhraseWordStats(

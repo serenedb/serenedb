@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/search/detail/phrase_open_gap_matcher.hpp>
+#include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <random>
 #include <span>
@@ -39,21 +40,27 @@ namespace ord = irs::detail::open_gap;
 namespace ref = tests::phrase_ref;
 using value_t = irs::PosAttr::value_t;
 using Slots = std::vector<std::vector<value_t>>;
+using Gaps = std::vector<ref::Gap>;
 using Spans = std::vector<std::pair<value_t, value_t>>;
 
 constexpr value_t kOpen = irs::pos_limits::kOpenGap;
 
-ord::Gap Exact(value_t d) { return {d, d}; }
-ord::Gap Range(value_t lo, value_t hi) { return {lo, hi}; }
-ord::Gap Open(value_t lo) { return {lo, kOpen}; }
+ref::Gap Exact(value_t d) { return {d, d}; }
+ref::Gap Range(value_t lo, value_t hi) { return {lo, hi}; }
+ref::Gap Open(value_t lo) { return {lo, kOpen}; }
 
-std::string Describe(const Slots& slots, const std::vector<ord::Gap>& gaps) {
+auto GapOf(const Gaps& gaps) {
+  return [&](size_t i) -> const ref::Gap& { return gaps[i]; };
+}
+
+std::string Describe(const Slots& slots, const Gaps& gaps) {
   std::string out;
   for (size_t i = 0; i < slots.size(); ++i) {
     if (i > 0) {
-      out += gaps[i].hi == kOpen ? " [" + std::to_string(gaps[i].lo) + ",inf] "
-                                 : " [" + std::to_string(gaps[i].lo) + "," +
-                                     std::to_string(gaps[i].hi) + "] ";
+      out += gaps[i].offs_max == kOpen
+               ? " [" + std::to_string(gaps[i].offs_min) + ",inf] "
+               : " [" + std::to_string(gaps[i].offs_min) + "," +
+                   std::to_string(gaps[i].offs_max) + "] ";
     }
     out += "{";
     for (const auto p : slots[i]) {
@@ -64,32 +71,30 @@ std::string Describe(const Slots& slots, const std::vector<ord::Gap>& gaps) {
   return out;
 }
 
-ord::Result RunSpans(const Slots& slots, const std::vector<ord::Gap>& gaps,
-                     ord::Scratch& scratch, Spans& spans) {
+irs::detail::MatchResult MatchOf(const Slots& slots, const Gaps& gaps,
+                                 bool early_exit, Spans& spans) {
   spans.clear();
-  if (slots.size() < 2) {
-    return {};
-  }
-  ord::VectorSource source{slots, scratch.next};
-  scratch.walk.resize(gaps.size() - 1);
-  return ord::Match<false, false>(
-    source, gaps, ord::MinExtent(gaps), false, scratch.walk,
-    [&](value_t start, value_t end, uint32_t, uint32_t) {
-      spans.emplace_back(start, end);
-    });
+  irs::detail::slop::MatchScratch scratch;
+  irs::detail::slop::SpanCursors cursors{slots, scratch};
+  std::vector<ord::Slot<false>> chains(slots.size());
+  return ord::Match<false, false>(cursors, std::span{chains}, GapOf(gaps),
+                                  early_exit, [&](const ord::Chain& chain) {
+                                    spans.emplace_back(chain.start, chain.end);
+                                  });
 }
 
-void Check(const Slots& slots, const std::vector<ord::Gap>& gaps) {
-  SCOPED_TRACE(Describe(slots, gaps));
-  std::vector<ref::Gap> ref_gaps;
-  for (const auto g : gaps) {
-    ref_gaps.push_back({g.lo, g.hi});
-  }
-  const auto expected = ref::Enumerate(slots, ref_gaps);
+bool Exists(const Slots& slots, const Gaps& gaps) {
+  irs::detail::slop::MatchScratch scratch;
+  irs::detail::slop::SpanCursors cursors{slots, scratch};
+  return ord::Exists(cursors, slots.size(), GapOf(gaps));
+}
 
-  ord::Scratch scratch;
+void Check(const Slots& slots, const Gaps& gaps) {
+  SCOPED_TRACE(Describe(slots, gaps));
+  const auto expected = ref::Enumerate(slots, gaps);
+
   Spans spans;
-  const auto res = RunSpans(slots, gaps, scratch, spans);
+  const auto res = MatchOf(slots, gaps, false, spans);
   EXPECT_EQ(res.any, expected.matched);
   EXPECT_EQ(res.freq, expected.freq);
   EXPECT_NEAR(res.weight, expected.weight, 1e-9);
@@ -99,18 +104,20 @@ void Check(const Slots& slots, const std::vector<ord::Gap>& gaps) {
   }
   EXPECT_EQ(spans, expected_spans);
 
-  const auto early = ord::Run(slots, gaps, true, scratch);
+  const auto early = MatchOf(slots, gaps, true, spans);
   EXPECT_EQ(early.any, expected.matched);
-  if (early.any) {
-    EXPECT_EQ(early.freq, 1U);
+  EXPECT_EQ(early.freq, expected.matched ? 1U : 0U);
+
+  if (absl::c_all_of(std::span{gaps}.subspan(1), [](const ref::Gap& gap) {
+        return gap.offs_max == kOpen;
+      })) {
+    EXPECT_EQ(Exists(slots, gaps), expected.matched);
   }
 }
 
-void ExpectSpans(const Slots& slots, const std::vector<ord::Gap>& gaps,
-                 const Spans& want) {
-  ord::Scratch scratch;
+void ExpectSpans(const Slots& slots, const Gaps& gaps, const Spans& want) {
   Spans spans;
-  const auto res = RunSpans(slots, gaps, scratch, spans);
+  const auto res = MatchOf(slots, gaps, false, spans);
   EXPECT_EQ(spans, want);
   EXPECT_EQ(res.freq, want.size());
   EXPECT_EQ(res.any, !want.empty());
@@ -124,62 +131,55 @@ struct At {
 
 using BoostedSlots = std::vector<std::vector<At>>;
 
-class BoostedSource {
+class BoostedCursors {
  public:
-  explicit BoostedSource(const BoostedSlots& slots)
-    : _slots{slots}, _next(slots.size()), _boost(slots.size()) {}
+  explicit BoostedCursors(const BoostedSlots& slots)
+    : _slots{slots}, _next(slots.size()) {}
 
-  value_t Next(size_t i) {
-    if (_next[i] == _slots[i].size()) {
-      return irs::pos_limits::eof();
+  value_t Start(size_t i) const { return Value(i); }
+
+  value_t Advance(size_t i) {
+    ++_next[i];
+    return Value(i);
+  }
+
+  value_t Seek(size_t i, value_t target) {
+    while (Value(i) < target) {
+      ++_next[i];
     }
-    const auto& at = _slots[i][_next[i]++];
-    _boost[i] = at.boost;
-    return at.pos;
+    return Value(i);
   }
 
-  value_t Seek(size_t, value_t) {
-    ADD_FAILURE();
-    return irs::pos_limits::eof();
-  }
-
-  uint32_t StartOffset(size_t) const noexcept { return 0; }
-
-  uint32_t EndOffset(size_t) const noexcept { return 0; }
-
-  irs::score_t Boost(size_t i) const noexcept { return _boost[i]; }
+  irs::score_t Boost(size_t i) const { return _slots[i][_next[i]].boost; }
 
  private:
+  value_t Value(size_t i) const {
+    return _next[i] != _slots[i].size() ? _slots[i][_next[i]].pos
+                                        : irs::pos_limits::eof();
+  }
+
   const BoostedSlots& _slots;
   std::vector<size_t> _next;
-  std::vector<irs::score_t> _boost;
 };
 
-ord::Result MatchBoosted(const BoostedSlots& slots,
-                         const std::vector<ord::Gap>& gaps) {
-  value_t min_extent = 1;
-  for (size_t i = 1; i != gaps.size(); ++i) {
-    min_extent += gaps[i].lo;
-  }
-  BoostedSource source{slots};
-  std::vector<ord::WalkSlot<true>> levels(gaps.size() - 1);
-  return ord::Match<false, true>(source, gaps, min_extent, false, levels,
-                                 [](auto, auto, auto, auto) {});
+irs::detail::MatchResult MatchBoosted(const BoostedSlots& slots,
+                                      const Gaps& gaps) {
+  BoostedCursors cursors{slots};
+  std::vector<ord::Slot<true>> chains(slots.size());
+  return ord::Match<false, true>(cursors, std::span{chains}, GapOf(gaps), false,
+                                 [](const ord::Chain&) {});
 }
 
-irs::score_t ReferenceBoost(const BoostedSlots& slots,
-                            const std::vector<ord::Gap>& gaps) {
+irs::score_t ReferenceBoost(const BoostedSlots& slots, const Gaps& gaps) {
   Slots positions;
-  std::vector<ref::Gap> ref_gaps;
-  for (size_t i = 0; i != slots.size(); ++i) {
-    auto& slot = positions.emplace_back();
-    for (const auto at : slots[i]) {
-      slot.push_back(at.pos);
+  for (const auto& slot : slots) {
+    auto& out = positions.emplace_back();
+    for (const auto at : slot) {
+      out.push_back(at.pos);
     }
-    ref_gaps.push_back({gaps[i].lo, gaps[i].hi});
   }
   irs::score_t best = 0.f;
-  for (const auto span : ref::Enumerate(positions, ref_gaps).spans) {
+  for (const auto span : ref::Enumerate(positions, gaps).spans) {
     std::vector<At> chain(slots.size());
     auto walk = [&](auto& self, size_t i) -> void {
       if (i == slots.size()) {
@@ -194,8 +194,7 @@ irs::score_t ReferenceBoost(const BoostedSlots& slots,
       }
       for (const auto at : slots[i]) {
         if (i == 0 ? at.pos != span.start
-                   : !ord::Reaches(gaps[i], chain[i - 1].pos, at.pos) ||
-                       int64_t{at.pos} - chain[i - 1].pos < gaps[i].lo) {
+                   : !ref::Fits(gaps[i], chain[i - 1].pos, at.pos)) {
           continue;
         }
         chain[i] = at;
@@ -264,17 +263,17 @@ TEST(PhraseOpenGapMatcher, EmptySlotNeverMatches) {
 TEST(PhraseOpenGapMatcher, EarlyExitReportsAny) {
   const Slots hit{{1, 5}, {3, 8}};
   const Slots miss{{9}, {3, 8}};
-  const std::vector<ord::Gap> gaps{{0, 0}, Open(1)};
-  ord::Scratch scratch;
-  EXPECT_TRUE(ord::Run(hit, gaps, true, scratch).any);
-  EXPECT_FALSE(ord::Run(miss, gaps, true, scratch).any);
+  const Gaps gaps{{0, 0}, Open(1)};
+  Spans spans;
+  EXPECT_TRUE(MatchOf(hit, gaps, true, spans).any);
+  EXPECT_FALSE(MatchOf(miss, gaps, true, spans).any);
 }
 
 TEST(PhraseOpenGapMatcher, WeightDecaysWithWidth) {
   const Slots slots{{1, 10}, {2, 30}};
-  const std::vector<ord::Gap> gaps{{0, 0}, Open(1)};
-  ord::Scratch scratch;
-  const auto res = ord::Run(slots, gaps, false, scratch);
+  const Gaps gaps{{0, 0}, Open(1)};
+  Spans spans;
+  const auto res = MatchOf(slots, gaps, false, spans);
   EXPECT_EQ(res.freq, 2U);
   EXPECT_DOUBLE_EQ(res.weight, 1.0 + 1.0 / 20.0);
   Check(slots, gaps);
@@ -299,7 +298,7 @@ TEST(PhraseOpenGapMatcher, RandomAgainstReference) {
       }
     }
 
-    std::vector<ord::Gap> gaps(n, ord::Gap{0, 0});
+    Gaps gaps(n, ref::Gap{0, 0});
     for (size_t i = 1; i < n; ++i) {
       switch (uniform(0, 2)) {
         case 0: {
@@ -315,7 +314,7 @@ TEST(PhraseOpenGapMatcher, RandomAgainstReference) {
       }
     }
     if (absl::c_none_of(std::span{gaps}.subspan(1),
-                        [](ord::Gap g) { return g.hi == kOpen; })) {
+                        [](ref::Gap g) { return g.offs_max == kOpen; })) {
       gaps[uniform(1, n - 1)] = Open(uniform(0, 3));
     }
     Check(slots, gaps);
@@ -328,16 +327,16 @@ TEST(PhraseOpenGapMatcher, RandomAgainstReference) {
 TEST(PhraseOpenGapMatcher, LongPhraseKeepsTheStackFlat) {
   constexpr size_t kSlots = 200'000;
   const Slots slots(kSlots, std::vector<value_t>{1});
-  std::vector<ord::Gap> gaps(kSlots, Open(0));
+  Gaps gaps(kSlots, Open(0));
   gaps[0] = {0, 0};
-  ord::Scratch scratch;
-  const auto res = ord::Run(slots, gaps, false, scratch);
+  Spans spans;
+  const auto res = MatchOf(slots, gaps, false, spans);
   EXPECT_EQ(res.freq, 1U);
   EXPECT_DOUBLE_EQ(res.weight, 1.0);
 }
 
 TEST(PhraseOpenGapMatcher, StrongerAlternativeWinsInsideTheSpan) {
-  const std::vector<ord::Gap> gaps{{0, 0}, Open(1), Range(1, 2)};
+  const Gaps gaps{{0, 0}, Open(1), Range(1, 2)};
   const BoostedSlots exact_first{{{1, 1.f}}, {{2, 1.f}, {3, 0.5f}}, {{4, 1.f}}};
   const BoostedSlots fuzzy_first{{{1, 1.f}}, {{2, 0.5f}, {3, 1.f}}, {{4, 1.f}}};
   for (const auto* slots : {&exact_first, &fuzzy_first}) {
@@ -348,7 +347,7 @@ TEST(PhraseOpenGapMatcher, StrongerAlternativeWinsInsideTheSpan) {
 }
 
 TEST(PhraseOpenGapMatcher, StrongerAlternativeMustReachTheNextWord) {
-  const std::vector<ord::Gap> gaps{{0, 0}, Open(1), Range(1, 2)};
+  const Gaps gaps{{0, 0}, Open(1), Range(1, 2)};
   const BoostedSlots slots{{{1, 1.f}}, {{2, 1.f}, {3, 0.5f}}, {{5, 1.f}}};
   const auto res = MatchBoosted(slots, gaps);
   EXPECT_EQ(res.freq, 1U);
@@ -372,12 +371,12 @@ TEST(PhraseOpenGapMatcher, RandomBoostsAgainstReference) {
         }
       }
     }
-    std::vector<ord::Gap> gaps(n, ord::Gap{0, 0});
+    Gaps gaps(n, ref::Gap{0, 0});
     for (size_t i = 1; i < n; ++i) {
       const value_t lo = uniform(0, 2);
       gaps[i] = uniform(0, 1) == 0 ? Open(lo) : Range(lo, lo + uniform(0, 3));
     }
-    gaps[uniform(1, n - 1)].hi = kOpen;
+    gaps[uniform(1, n - 1)].offs_max = kOpen;
     const auto res = MatchBoosted(slots, gaps);
     ASSERT_FLOAT_EQ(res.boost, ReferenceBoost(slots, gaps)) << iter;
   }

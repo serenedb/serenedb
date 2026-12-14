@@ -32,6 +32,7 @@
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
@@ -55,10 +56,9 @@ class PhraseQuery : public QueryBuilder {
                                    [](const auto& pos) {
                                      return pos.offs_max != pos.offs_min;
                                    })},
-      has_open{this->positions.size() > 1 &&
-               absl::c_any_of(this->positions, [](const auto& pos) {
-                 return pos_limits::IsOpenGap(pos.offs_max);
-               })} {
+      has_open{absl::c_any_of(this->positions, [](const auto& pos) {
+        return pos_limits::IsOpenGap(pos.offs_max);
+      })} {
     uint32_t least = std::numeric_limits<uint32_t>::max();
     const double docs_count =
       static_cast<double>(std::max<uint64_t>(segment.Docs(), 1));

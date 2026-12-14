@@ -78,12 +78,12 @@ void PhraseCheck::AutomatonMatch::Reset() {
   _at = 0;
 }
 
-PhraseCheck::PositionsMatch::PositionsMatch(const CompiledPhrase& phrase) {
-  if (phrase.open) {
-    for (const auto& slot : phrase.slots) {
-      _gaps.emplace_back(slot.offs_min, slot.offs_max);
-    }
-  }
+void PhraseCheck::EarliestMatch::Reset(const CompiledPhrase& phrase,
+                                       uint32_t anchors) {
+  _least = 0;
+  _next = 0;
+  _anchors = phrase.anchor ? anchors : 0;
+  _anchor_pos = 0;
 }
 
 void PhraseCheck::PositionsMatch::Reset(const CompiledPhrase& phrase,
@@ -101,16 +101,15 @@ PhraseCheck::PhraseCheck(const CompiledPhrase& phrase,
                          bool count)
   : _tokenizer{tokenizer()},
     _anchor{_analyzer.Batch()},
-    _positions{phrase},
     _state{.phrase = &phrase, .count = count},
     _dense{!_tokenizer->Traits().explicit_pos},
-    _all_open{phrase.open &&
-              absl::c_all_of(std::span{phrase.slots}.subspan(1),
-                             [](const auto& slot) {
-                               return pos_limits::IsOpenGap(slot.offs_max);
-                             })},
-    _anchored{phrase.anchor && !(phrase.open && count) &&
-              !(_all_open && phrase.anchor->slot + 1 != phrase.slots.size())} {}
+    _ordered{phrase.open &&
+             absl::c_all_of(std::span{phrase.slots}.subspan(1),
+                            [](const auto& slot) {
+                              return slot.offs_min != 0 &&
+                                     pos_limits::IsOpenGap(slot.offs_max);
+                            })},
+    _anchored{phrase.anchor && !(phrase.open && (count || _ordered))} {}
 
 PhraseVerdict PhraseCheck::Check(duckdb::idx_t row, uint32_t anchors) {
   Start(_anchored, anchors);
@@ -144,9 +143,9 @@ void PhraseCheck::Start(bool anchored, uint32_t anchors) {
   } else if (phrase.automaton && !_state.count) {
     _route = Route::Automaton;
     _automaton.Reset();
-  } else if (_all_open && !_state.count) {
+  } else if (_ordered && !_state.count) {
     _route = Route::Earliest;
-    _earliest.Reset();
+    _earliest.Reset(phrase, anchors);
   } else {
     _route = Route::Positions;
     _positions.Reset(phrase, anchors);
@@ -264,69 +263,56 @@ bool PhraseCheck::AnchorMatch::Hit(size_t at, State& state) {
 template<bool Right>
 uint64_t PhraseCheck::AnchorMatch::Ways(uint32_t slot, size_t at,
                                         State& state) {
-  const auto end_slot =
-    static_cast<uint32_t>(Right ? state.phrase->slots.size() - 1 : 0);
-  if (slot == end_slot) {
+  const auto& phrase = *state.phrase;
+  const auto last = static_cast<uint32_t>(Right ? phrase.slots.size() - 1 : 0);
+  if (slot == last) {
     return 1;
   }
-  _frames.clear();
-  WaysFrame frame{.at = at, .cursor = at, .slot = slot};
+  uint64_t ways = 0;
+  _forks.clear();
+  Walk walk{.at = at, .cursor = at, .slot = slot};
   while (true) {
-    if (NextNeighbor<Right>(frame, state)) {
-      const auto next = Right ? frame.slot + 1 : frame.slot - 1;
-      if (next != end_slot) {
-        _frames.push_back(frame);
-        frame = {.at = frame.cursor, .cursor = frame.cursor, .slot = next};
+    const auto other = Right ? walk.slot + 1 : walk.slot - 1;
+    const auto& next = phrase.slots[other];
+    const auto& gap = Right ? next : phrase.slots[walk.slot];
+    const uint64_t pos = PosAt(walk.at);
+    auto j = walk.cursor;
+    bool moved = false;
+    while (!moved && (Right ? ++j < _end : j-- > _carry_base)) {
+      const uint64_t p = PosAt(j);
+      const auto distance = Right ? p - pos : pos - p;
+      if (distance > gap.offs_max) {
+        break;
+      }
+      if (Over(state)) {
+        return 0;
+      }
+      if (distance < gap.offs_min || p == walk.accepted ||
+          !Accepts(phrase, next, TermAt(j))) {
         continue;
       }
-      ++frame.ways;
-      if (state.count) {
-        continue;
+      walk.accepted = p;
+      moved = other != last;
+      if (!moved) {
+        ++ways;
+        if (!state.count) {
+          return ways;
+        }
       }
     }
-    if (_overran) {
-      return 0;
-    }
-    if (!ResumeParent(frame, state.count)) {
-      return frame.ways;
-    }
-  }
-}
-
-template<bool Right>
-bool PhraseCheck::AnchorMatch::NextNeighbor(WaysFrame& frame, State& state) {
-  const auto& phrase = *state.phrase;
-  const auto& next = phrase.slots[Right ? frame.slot + 1 : frame.slot - 1];
-  const auto& gap = Right ? next : phrase.slots[frame.slot];
-  const uint64_t pos = PosAt(frame.at);
-  for (auto j = frame.cursor; Right ? ++j < _end : j-- > _carry_base;) {
-    const uint64_t p = PosAt(j);
-    const auto distance = Right ? p - pos : pos - p;
-    if (distance > gap.offs_max || Over(state)) {
-      return false;
-    }
-    if (distance < gap.offs_min || p == frame.accepted ||
-        !Accepts(phrase, next, TermAt(j))) {
-      continue;
-    }
-    frame.accepted = p;
-    frame.cursor = j;
-    return true;
-  }
-  return false;
-}
-
-bool PhraseCheck::AnchorMatch::ResumeParent(WaysFrame& frame, bool count) {
-  while (!_frames.empty()) {
-    const auto ways = frame.ways;
-    frame = _frames.back();
-    _frames.pop_back();
-    frame.ways += ways;
-    if (count || frame.ways == 0) {
-      return true;
+    if (moved) {
+      if (gap.offs_min != gap.offs_max) {
+        walk.cursor = j;
+        _forks.push_back(walk);
+      }
+      walk = {.at = j, .cursor = j, .slot = other};
+    } else if (_forks.empty()) {
+      return ways;
+    } else {
+      walk = _forks.back();
+      _forks.pop_back();
     }
   }
-  return false;
 }
 
 bool PhraseCheck::AnchorMatch::Over(State& state) noexcept {
@@ -389,42 +375,32 @@ void PhraseCheck::AutomatonMatch::Step(uint64_t mask, State& state) {
   }
 }
 
-void PhraseCheck::EarliestMatch::Resolve(State& state) {
-  const auto& slots = state.phrase->slots;
-  const auto n = static_cast<uint32_t>(slots.size());
-  while (_next < n && (_next == 0 || _at >= _last + slots[_next].offs_min) &&
-         absl::c_linear_search(_accepted, _next)) {
-    _last = _at;
-    ++_next;
-  }
-  _accepted.clear();
-  if (_next == n) {
-    state.freq = 1;
-    state.done = true;
-  }
-}
-
 void PhraseCheck::EarliestMatch::Feed(const TokenBatch& batch, uint32_t from,
                                       State& state) {
+  const auto& phrase = *state.phrase;
   for (auto i = from; i != batch.count; ++i) {
+    const auto& term = batch.terms[i];
     const auto pos = batch.pos[i];
-    if (pos != _at) {
-      Resolve(state);
-      if (state.done) {
+    if (pos >= _least && Accepts(phrase, phrase.slots[_next], term)) {
+      if (++_next == phrase.slots.size()) {
+        state.freq = 1;
+        state.done = true;
         return;
       }
-      _at = pos;
+      _least = uint64_t{pos} + phrase.slots[_next].offs_min;
+      if (_anchors != 0 && _next > phrase.anchor->slot) {
+        _anchors = 0;
+      }
     }
-    ForEachAccepting(*state.phrase, batch.terms[i],
-                     [&](uint32_t slot) { _accepted.emplace_back(slot); });
+    if (_anchors != 0 && pos != _anchor_pos &&
+        *phrase.slots[phrase.anchor->slot].word == term) {
+      _anchor_pos = pos;
+      if (--_anchors == 0) {
+        state.done = true;
+        return;
+      }
+    }
   }
-}
-
-PhraseVerdict PhraseCheck::EarliestMatch::Finish(State& state) {
-  if (!state.done) {
-    Resolve(state);
-  }
-  return Verdict(state);
 }
 
 void PhraseCheck::PositionsMatch::Feed(const TokenBatch& batch, uint32_t from,
@@ -454,7 +430,20 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
   if (absl::c_any_of(_slots, [](const auto& slot) { return slot.empty(); })) {
     return {};
   }
-  const auto scaled = [&](const auto& res) -> PhraseVerdict {
+  if (phrase.open || (n > 1 && phrase.slop.max != 0)) {
+    detail::slop::SpanCursors cursors{_slots, _scratch};
+    const auto res = [&] {
+      if (!phrase.open) {
+        return detail::slop::Sweep<0>(cursors, phrase.slop.offsets,
+                                      phrase.slop.max, phrase.slop.pairs,
+                                      _scratch, !state.count, [] {});
+      }
+      _chains.resize(n);
+      return detail::open_gap::Match<false, false>(
+        cursors, std::span{_chains},
+        [&](size_t i) -> const auto& { return phrase.slots[i]; }, !state.count,
+        [](const auto&) {});
+    }();
     if (!res.any) {
       return {};
     }
@@ -462,19 +451,9 @@ PhraseVerdict PhraseCheck::PositionsMatch::Finish(State& state) {
       return {.freq = 1};
     }
     return {
-      .freq = detail::slop::FreqOf(res),
-      .scale = detail::slop::ScaleOf(res),
+      .freq = detail::FreqOf(res),
+      .scale = detail::ScaleOf(res),
     };
-  };
-  if (phrase.open) {
-    return scaled(
-      detail::open_gap::Run(_slots, _gaps, !state.count, _open_gap));
-  }
-  if (n > 1 && phrase.slop.max != 0) {
-    detail::slop::SpanCursors cursors{_slots, _scratch};
-    return scaled(detail::slop::Sweep<0>(cursors, phrase.slop.offsets,
-                                         phrase.slop.max, phrase.slop.pairs,
-                                         _scratch, !state.count, [] {}));
   }
 
   _valid.clear();

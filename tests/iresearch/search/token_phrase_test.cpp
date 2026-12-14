@@ -601,6 +601,42 @@ TEST(PhraseCheckTest, counted_open_gaps_stop_after_the_last_anchor) {
   }
 }
 
+TEST(PhraseCheckTest, words_in_order_stop_after_the_last_anchor) {
+  irs::ByPhraseOptions phrase;
+  PushTerm(phrase, "a", 0, 0);
+  PushTerm(phrase, "bb", 1, irs::pos_limits::kOpenGap);
+  PushTerm(phrase, "c", 1, irs::pos_limits::kOpenGap);
+  const irs::CompiledPhrase compiled{phrase, {}, {}};
+  ASSERT_TRUE(compiled.anchor);
+  ASSERT_EQ(1U, compiled.anchor->slot);
+  irs::PhraseCheck check{compiled, TextOf<ProgressWords>(), false};
+  struct Case {
+    std::string text;
+    bool matched = false;
+    bool stops = false;
+  };
+  const auto tail = Repeat("a", 20'000);
+  const Case kCases[] = {
+    {absl::StrCat("bb x bb a ", tail, " c"), false, true},
+    {absl::StrCat("bb a bb ", tail, " c"), true, false},
+    {absl::StrCat("a bb bb ", tail), false, false},
+    {absl::StrCat("bb a bb c ", tail), true, true},
+  };
+  for (const auto& c : kCases) {
+    SCOPED_TRACE(c.text.substr(0, 12));
+    irs::PhraseVerdict verdict;
+    ProgressWords::emitted = 0;
+    EXPECT_EQ(
+      c.matched,
+      CheckText(check, c.text, verdict, duckdb::LogicalType::VARCHAR, 2));
+    if (c.stops) {
+      EXPECT_LT(ProgressWords::emitted, 1000U);
+    } else {
+      EXPECT_LT(20'000U, ProgressWords::emitted);
+    }
+  }
+}
+
 TEST(PhraseCheckTest, open_gap_after_the_anchor_scans_a_row_once) {
   irs::ByPhraseOptions phrase;
   PushTerm(phrase, "aa", 0, 0);

@@ -31,9 +31,15 @@
 namespace tests::phrase_ref {
 
 struct Gap {
-  uint32_t lo;
-  uint32_t hi;
+  uint32_t offs_min;
+  uint32_t offs_max;
 };
+
+inline bool Fits(const Gap& gap, uint32_t from, uint32_t to) {
+  const auto distance = int64_t{to} - int64_t{from};
+  return distance >= gap.offs_min &&
+         (irs::pos_limits::IsOpenGap(gap.offs_max) || distance <= gap.offs_max);
+}
 
 struct Span {
   uint32_t start;
@@ -64,15 +70,8 @@ inline Result Enumerate(const std::vector<std::vector<uint32_t>>& slots,
       return;
     }
     for (const uint32_t pos : slots[i]) {
-      if (i > 0) {
-        const int64_t d = int64_t{pos} - int64_t{placement[i - 1]};
-        if (d < int64_t{gaps[i].lo}) {
-          continue;
-        }
-        if (gaps[i].hi != irs::pos_limits::kOpenGap &&
-            d > int64_t{gaps[i].hi}) {
-          continue;
-        }
+      if (i > 0 && !Fits(gaps[i], placement[i - 1], pos)) {
+        continue;
       }
       placement[i] = pos;
       self(self, i + 1);
@@ -93,7 +92,7 @@ inline Result Enumerate(const std::vector<std::vector<uint32_t>>& slots,
 
   int64_t min_extent = 1;
   for (size_t i = 1; i < n; ++i) {
-    min_extent += gaps[i].lo;
+    min_extent += gaps[i].offs_min;
   }
   for (const Span s : res.spans) {
     const int64_t width = int64_t{s.end} - int64_t{s.start} + 1;

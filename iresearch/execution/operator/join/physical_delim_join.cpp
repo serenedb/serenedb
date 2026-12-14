@@ -2,6 +2,8 @@
 
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 PhysicalDelimJoin::PhysicalDelimJoin(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
@@ -29,7 +31,7 @@ vector<const_reference<PhysicalOperator>> PhysicalDelimJoin::GetSources() const 
 
 InsertionOrderPreservingMap<string> PhysicalDelimJoin::ParamsToString() const {
 	auto result = join.ParamsToString();
-	result["Delim Index"] = StringUtil::Format("%llu", delim_idx.GetIndex());
+	result["Delim Index"] = absl::StrCat(delim_idx.GetIndex());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

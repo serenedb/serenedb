@@ -382,8 +382,7 @@ public:
 	void PushOutputMode();
 	void PopOutputMode();
 	void OutputCSV(const char *z, int bSep);
-	string EscapeCString(const string &z);
-	string GetSchemaLine(const string &str, const string &tail);
+	string EscapeCString(std::string_view z);
 	bool SetOutputMode(const string &mode, const char *tbl_name);
 	bool ImportData(const vector<string> &args);
 	bool SetOutputFile(const vector<string> &args, OutputCommand output_command);
@@ -410,14 +409,6 @@ public:
 	void Print(duckdb::string_t str);
 	void Print(const char *str);
 	void Print(const string &str);
-	template <typename... ARGS>
-	void PrintF(PrintOutput stream, const string &str, ARGS... params) {
-		Print(stream, StringUtil::Format(str, params...));
-	}
-	template <typename... ARGS>
-	void PrintF(const string &str, ARGS... params) {
-		PrintF(PrintOutput::STDOUT, str, std::forward<ARGS>(params)...);
-	}
 	bool ColumnTypeIsInteger(const char *type);
 	unique_ptr<ShellRenderer> GetRenderer();
 	unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
@@ -431,7 +422,7 @@ public:
 
 	void PrintDatabaseError(const string &zErr);
 	//! Print an error, either with its location in the query (default) or as JSON (agent mode)
-	void PrintDatabaseError(ErrorData error, const string &query = string());
+	void PrintDatabaseError(ErrorData error, const string &query = {});
 	int RunInitialCommand(const char *sql, bool bail);
 	//! Expand `{parameter|default}` placeholders in a command using the parameters set on the command line
 	bool ExpandCommandParameters(const string &command, string &result);

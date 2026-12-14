@@ -1,6 +1,8 @@
 #include "iresearch/parser/parsed_data/create_replication_origin_info.hpp"
 
-#include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
@@ -16,8 +18,8 @@ unique_ptr<CreateInfo> CreateReplicationOriginInfo::Copy() const {
 }
 
 string CreateReplicationOriginInfo::ToString() const {
-	return "SELECT pg_replication_origin_create(" +
-	       KeywordHelper::WriteQuoted(GetQualifiedName().Name().GetIdentifierName(), '\'') + ");";
+	return absl::StrCat("SELECT pg_replication_origin_create(",
+	                    SQLString::ToString(GetQualifiedName().Name().GetIdentifierName()), ");");
 }
 
 } // namespace duckdb

@@ -60,7 +60,7 @@ void SetString(duckdb::Vector& vec, duckdb::idx_t i, std::string_view v) {
 
 struct CatalogSetRow {
   std::string schema;
-  std::string entry_type;
+  std::string_view entry_type;
   std::string name;
   uint64_t entry_oid = 0;
   bool visible = false;

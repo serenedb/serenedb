@@ -46,13 +46,13 @@ static std::wstring winUtf8ToUnicode(const string &zText) {
 static string winUnicodeToUtf8(const std::wstring &zWideText) {
 	int nByte = WideCharToMultiByte(CP_UTF8, 0, zWideText.c_str(), zWideText.size(), 0, 0, 0, 0);
 	if (nByte == 0) {
-		return string();
+		return {};
 	}
 	string result(nByte, '\0');
 	auto zText = (LPSTR)result.data();
 	auto conversion_result = WideCharToMultiByte(CP_UTF8, 0, zWideText.c_str(), zWideText.size(), zText, nByte, 0, 0);
 	if (conversion_result != nByte) {
-		return string();
+		return {};
 	}
 	return result;
 }
@@ -88,14 +88,14 @@ static string winUnicodeToMbcs(const std::wstring &zWideText, bool useAnsi) {
 
 	int nChar = WideCharToMultiByte(codepage, 0, zWideText.c_str(), zWideText.size(), 0, 0, 0, 0);
 	if (nChar == 0) {
-		return string();
+		return {};
 	}
 	string result(nChar, '\0');
 	auto zMbcsText = (LPSTR)result.data();
 	auto conversion_result =
 	    WideCharToMultiByte(codepage, 0, zWideText.c_str(), zWideText.size(), zMbcsText, nChar, 0, 0);
 	if (nChar != conversion_result) {
-		return string();
+		return {};
 	}
 	return result;
 }

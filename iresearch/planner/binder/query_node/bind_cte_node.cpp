@@ -1,4 +1,3 @@
-#include "iresearch/parser/query_node/cte_node.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
@@ -120,7 +119,6 @@ void CTEBindState::Bind(CTEBinding &binding) {
 	// we are lazily binding the CTE
 	// we need to bind it as if we were binding it during PrepareCTE
 	query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
-	query_binder->SetCanContainNulls(true);
 	if (trigger) {
 		query_binder->BindAsTriggerBody(*trigger);
 	}

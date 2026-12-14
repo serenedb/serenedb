@@ -1,5 +1,7 @@
 #include "iresearch/parser/constraints/check_constraint.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CheckConstraint::CheckConstraint(unique_ptr<ParsedExpression> expression)
@@ -7,7 +9,7 @@ CheckConstraint::CheckConstraint(unique_ptr<ParsedExpression> expression)
 }
 
 string CheckConstraint::ToString() const {
-	return "CHECK(" + expression->ToString() + ")";
+	return absl::StrCat("CHECK(", expression->ToString(), ")");
 }
 
 unique_ptr<Constraint> CheckConstraint::Copy() const {

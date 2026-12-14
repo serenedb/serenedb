@@ -12,6 +12,8 @@
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 VirtualFileSystem::VirtualFileSystem() : VirtualFileSystem(FileSystem::CreateLocal()) {
@@ -214,8 +216,8 @@ void VirtualFileSystem::SyncFiles(const vector<string> &paths, optional_ptr<File
 	vector<Batch> batches;
 	for (auto &path : paths) {
 		auto &fs = FindFileSystem(path);
-		auto batch = std::find_if(batches.begin(), batches.end(),
-		                          [&](const Batch &entry) { return RefersToSameObject(entry.first.get(), fs); });
+		auto batch =
+		    absl::c_find_if(batches, [&](const Batch &entry) { return RefersToSameObject(entry.first.get(), fs); });
 		if (batch == batches.end()) {
 			batch = batches.emplace(batches.end(), fs, vector<string>());
 		}

@@ -139,7 +139,7 @@ statement ok
 USE eios_dst_${__DATABASE__};
 
 
-statement ok
+statement count 0
 IMPORT DATABASE '${__TEST_DIR__}/eios';
 
 

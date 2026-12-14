@@ -15,7 +15,7 @@
 #include "iresearch/function/table/arrow/enum/arrow_type_info_type.hpp"
 #include "iresearch/function/table/arrow/enum/arrow_datetime_type.hpp"
 #include "iresearch/function/table/arrow/enum/arrow_variable_size_type.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -39,7 +39,7 @@ public:
 		D_ASSERT(dynamic_cast<TARGET *>(this));
 		if (type != TARGET::TYPE) {
 			throw InternalException("Failed to cast ArrowTypeInfo, type mismatch (expected: %s, got: %s)",
-			                        EnumUtil::ToString(TARGET::TYPE), EnumUtil::ToString(type));
+			                        magic_enum::enum_name(TARGET::TYPE), magic_enum::enum_name(type));
 		}
 		return reinterpret_cast<TARGET &>(*this);
 	}
@@ -48,7 +48,7 @@ public:
 		D_ASSERT(dynamic_cast<const TARGET *>(this));
 		if (type != TARGET::TYPE) {
 			throw InternalException("Failed to cast ArrowTypeInfo, type mismatch (expected: %s, got: %s)",
-			                        EnumUtil::ToString(TARGET::TYPE), EnumUtil::ToString(type));
+			                        magic_enum::enum_name(TARGET::TYPE), magic_enum::enum_name(type));
 		}
 		return reinterpret_cast<const TARGET &>(*this);
 	}

@@ -29,7 +29,6 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -216,6 +215,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   : duckdb::ClientContext{db.shared_from_this(), identity.temporary},
     _user{identity.user},
     _system_user{identity.system_user},
+    _login_claims{identity.claims},
     _database_id{identity.database_id},
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
@@ -229,6 +229,10 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
+  if (!_login_claims.empty()) {
+    SetSetting("request.jwt.claims", _login_claims);
+    KeepSettingAsDefault("request.jwt.claims");
+  }
   _progress->pid = _backend_pid;
   _progress->datid = static_cast<int64_t>(_database_id);
   _progress->user = _user;
@@ -553,8 +557,8 @@ void ConnectionContext::ValidateIsolationLevel(
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("transaction isolation level \"",
-              duckdb::EnumUtil::ToChars(level), "\" is not supported"),
+      ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
+              "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
   }
   if (IsExplicitTransaction() && HadQueryInTransaction() &&

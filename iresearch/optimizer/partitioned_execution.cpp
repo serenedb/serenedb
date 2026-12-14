@@ -12,6 +12,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/function/partition_stats.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PartitionedExecution::PartitionedExecution(Optimizer &optimizer_p, unique_ptr<LogicalOperator> &root_p)
@@ -97,7 +99,7 @@ PartitionedExecutionHandleColumnRemoval(const LogicalOperatorType type, vector<P
 		columns.erase(it, columns.end()); // Have to remove from the first non-colref onward
 		return columns.end();
 	default:
-		throw NotImplementedException("PartitionedExecutionHandleColumnRemoval for %s", EnumUtil::ToString(type));
+		throw NotImplementedException("PartitionedExecutionHandleColumnRemoval for %s", magic_enum::enum_name(type));
 	}
 }
 
@@ -187,7 +189,7 @@ static bool PartitionedExecutionMinMaxEqual(const BaseStatistics &stats) {
 		return StringStats::Min(stats) == StringStats::Max(stats);
 	default:
 		throw NotImplementedException("PartitionedExecutionMinMaxEqual for %s",
-		                              EnumUtil::ToString(stats.GetStatsType()));
+		                              magic_enum::enum_name(stats.GetStatsType()));
 	}
 }
 
@@ -241,7 +243,7 @@ static void PartitionedExecutionAddStatsNodes(const BaseStatistics &stats, const
 		break;
 	default:
 		throw NotImplementedException("PartitionedExecutionAddStatsNodes for %s",
-		                              EnumUtil::ToString(stats.GetStatsType()));
+		                              magic_enum::enum_name(stats.GetStatsType()));
 	}
 
 	stats_nodes.emplace_back(std::move(min), NumericCast<int64_t>(count));
@@ -338,7 +340,7 @@ PartitionedExecutionComputeRanges(LogicalOperator &op, vector<PartitionedExecuti
 	vector<vector<PartitionedExecutionRange>> column_ranges;
 	for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
 		auto &stats_nodes = column_stats_nodes[col_idx];
-		std::sort(stats_nodes.begin(), stats_nodes.end());
+		absl::c_sort(stats_nodes);
 
 		column_ranges.emplace_back();
 		auto &ranges = column_ranges[col_idx];
@@ -426,7 +428,7 @@ PartitionedExecutionComputeRanges(LogicalOperator &op, vector<PartitionedExecuti
 
 	auto &max_ranges = column_ranges[max_col_idx];
 	if (columns[max_col_idx].order_type == OrderType::DESCENDING) {
-		std::reverse(max_ranges.begin(), max_ranges.end()); // Reverse for DESC order
+		absl::c_reverse(max_ranges); // Reverse for DESC order
 	}
 
 	return make_pair(max_col_idx, std::move(max_ranges));

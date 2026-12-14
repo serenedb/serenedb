@@ -1,8 +1,9 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/main/config.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -17,13 +18,13 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type, storage_t i
 string BoundReferenceExpression::ToString() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return StringUtil::Format("#%llu (%s)", index, return_type.ToString());
+		return absl::StrCat("#", index, " (", return_type.ToString(), ")");
 	}
 #endif
 	if (!alias.empty()) {
 		return alias.GetIdentifierName();
 	}
-	return "#" + to_string(index);
+	return absl::StrCat("#", index);
 }
 
 bool BoundReferenceExpression::Equals(const BaseExpression &other_p) const {

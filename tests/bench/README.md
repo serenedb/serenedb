@@ -1,7 +1,7 @@
 # Benchmarks
 
-- `micro/`: microbenchmarks of single functions, run through `serenedb-bench-micro` ([.claude/rules/cpp.md](../../.claude/rules/cpp.md), "Performance").
-- `search-benchmark-game/`: the two tools of the search benchmark game, `search-benchmark-game-build` and `search-benchmark-game-query`.
+- `micro/`: microbenchmarks of single functions, run through `serenedb bench-micro` in a build with `SDB_BENCH_MICRO` ([.claude/rules/cpp.md](../../.claude/rules/cpp.md), "Performance").
+- `search-benchmark-game/`: the two tools of the search benchmark game, `search-benchmark-game-build` and `search-benchmark-game-query`: links to `serenedb` in a build with `SDB_BENCH_MICRO`, or standalone executables in an `IRESEARCH_BENCH` build.
 - Every directory with a `bench.py`: an end-to-end benchmark the `bench` suite of `scripts/ci/test.py` runs. It names a dataset, how to load it and the cases to time: `clickbench`, `searchbench`, `search-benchmark-game` and `vectorbench`.
 
 ## Running

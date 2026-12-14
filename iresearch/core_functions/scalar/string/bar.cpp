@@ -57,7 +57,7 @@ static string_t BarScalarFunction(double x, double min, double max, double max_w
 
 	const idx_t integer_max_width = (idx_t)max_width;
 	if (used_blocks < integer_max_width) {
-		result += std::string(integer_max_width - used_blocks, ' ');
+		result.append(integer_max_width - used_blocks, ' ');
 	}
 	return string_t(result);
 }

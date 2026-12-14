@@ -18,6 +18,7 @@
 #include "iresearch/parallel/callback_async_task.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -140,10 +141,10 @@ TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext
                                                                     const char *error_message) {
 	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
 	if (!r.success) {
-		string extra_text = StringUtil::Format(" (%s/%s used)", StringUtil::BytesToHumanReadableString(GetUsedMemory()),
-		                                       StringUtil::BytesToHumanReadableString(GetMaxMemory()));
-		extra_text += InMemoryWarning();
-		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta), extra_text);
+		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
+		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
+		                                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)",
+		                                        InMemoryWarning()));
 	}
 	return std::move(r.reservation);
 }
@@ -633,7 +634,7 @@ vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
 string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	return fs.JoinPath(temporary_directory.path,
-	                   temporary_directory.handle->GetFilePrefix() + "block-" + to_string(id) + ".block");
+	                   absl::StrCat(temporary_directory.handle->GetFilePrefix(), "block-", id, ".block"));
 }
 
 void StandardBufferManager::RequireTemporaryDirectory() {

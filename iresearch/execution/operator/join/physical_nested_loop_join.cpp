@@ -455,7 +455,7 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(ExecutionContext &con
 	case JoinType::RIGHT:
 		return ResolveComplexJoin(context, input, chunk, state_p);
 	default:
-		throw NotImplementedException("Unimplemented type " + JoinTypeToString(join_type) + " for nested loop join!");
+		throw NotImplementedException("Unimplemented type %s for nested loop join!", magic_enum::enum_name(join_type));
 	}
 }
 

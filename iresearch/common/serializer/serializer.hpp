@@ -8,7 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
+#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
+#include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
 #include "iresearch/common/serializer/serialization_data.hpp"
@@ -31,17 +33,6 @@
 #include "iresearch/common/storage_compatibility.hpp"
 
 namespace duckdb {
-inline constexpr field_id_t SERENEDB_FIELD_ID_BASE = 16384;
-inline constexpr uint8_t SERENEDB_ENUM_VALUE_BASE = 200;
-
-template <class T>
-constexpr bool IsSereneDBEnumValue(T value) {
-	constexpr bool extended = std::is_same_v<T, AlterTableType> || std::is_same_v<T, AlterType> ||
-	                          std::is_same_v<T, AlterSchemaType> || std::is_same_v<T, AlterSequenceType> ||
-	                          std::is_same_v<T, AlterScalarFunctionType> || std::is_same_v<T, CatalogType> ||
-	                          std::is_same_v<T, TableColumnType>;
-	return extended && static_cast<uint8_t>(value) >= SERENEDB_ENUM_VALUE_BASE;
-}
 
 class SerializationOptions {
 public:
@@ -65,14 +56,6 @@ public:
 
 	bool ShouldSerialize(StorageVersion version_added) const {
 		return ShouldSerializeInternal(version_added);
-	}
-
-	void RequireSereneDBStorageVersion(const char *what) const {
-		auto &compatibility = options.storage_compatibility;
-		if (!IsSereneDBStorageVersion(compatibility.GetStorageVersionCompatibility())) {
-			throw NotImplementedException("Cannot write %s to a database file with DuckDB storage version %s", what,
-			                              compatibility.duckdb_version);
-		}
 	}
 
 	class List {
@@ -275,13 +258,13 @@ public:
 protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
-		if (IsSereneDBEnumValue(value)) {
-			self.RequireSereneDBStorageVersion(EnumUtil::ToChars(value));
-		}
 		if (self.options.serialize_enum_as_string) {
-			// Use the enum serializer to lookup tostring function
-			auto str = EnumUtil::ToChars(value);
-			self.WriteValue(str);
+			const auto name = magic_enum::enum_name(value);
+			if (name.empty()) {
+				throw NotImplementedException("Enum value: unrecognized enum value \"%d\" for enum \"%s\"",
+				                              static_cast<int64_t>(value), magic_enum::enum_type_name<T>());
+			}
+			self.WriteValue(name);
 		} else {
 			// Use the underlying type
 			self.WriteValue(static_cast<typename std::underlying_type<T>::type>(value));

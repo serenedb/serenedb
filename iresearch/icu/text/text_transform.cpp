@@ -9,7 +9,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -99,7 +98,7 @@ void NormalizeInPlace(NormalizationForm form, TransformBuffer &buffer) {
 }
 
 bool ContainsCapitalSigma(const std::vector<uint32_t> &text) {
-	return std::find(text.begin(), text.end(), CAPITAL_SIGMA) != text.end();
+	return absl::c_linear_search(text, CAPITAL_SIGMA);
 }
 
 uint32_t PrecedingContext(const uint8_t *text, size_t end) {

@@ -41,7 +41,7 @@ public:
 
 protected:
 	// Base primitives
-	KeywordMatcher &Keyword(const string &keyword) const;
+	KeywordMatcher &Keyword(std::string_view keyword) const;
 	ListMatcher &List() const;
 	ListMatcher &List(vector<reference<Matcher>> matchers) const;
 	ChoiceMatcher &Choice(vector<reference<Matcher>> &&matchers) const;
@@ -64,7 +64,7 @@ protected:
 	                       vector<reference<Matcher>> &parameters);
 
 private:
-	optional_ptr<const CompiledGrammarRule> GetRule(const string &name) const;
+	optional_ptr<const CompiledGrammarRule> GetRule(std::string_view name) const;
 
 private:
 	MatcherAllocator &allocator;

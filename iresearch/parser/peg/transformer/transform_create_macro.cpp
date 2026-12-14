@@ -31,7 +31,8 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/algorithm/container.h>
-#include <charconv>
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ static void ReplacePositionalParams(unique_ptr<ParsedExpression> &expr, const ve
 		auto &param = expr->Cast<ParameterExpression>();
 		const auto &param_id = param.Identifier().GetIdentifierName();
 		idx_t idx = 0;
-		auto [ptr, ec] = std::from_chars(param_id.data(), param_id.data() + param_id.size(), idx);
+		auto [ptr, ec] = fast_float::from_chars(param_id.data(), param_id.data() + param_id.size(), idx);
 		if (ec == std::errc() && ptr == param_id.data() + param_id.size() && idx >= 1 && idx <= param_names.size()) {
 			auto replacement =
 			    make_uniq<ColumnRefExpression>(param_names[idx - 1], Identifier(DummyBinding::DUMMY_NAME));
@@ -214,14 +215,14 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			bool reset_all_config = false;
 			PEGTransformerFactory::CollectConfigClause(transformer, decorator_choice, set_config, reset_config,
 			                                           reset_all_config);
-			for (auto &entry : set_config) {
+			for (const std::string_view entry : set_config) {
 				const auto key = Settings::ConfigKey(entry);
 				if (!StringUtil::CIEquals(key, "search_path")) {
 					throw NotImplementedException({{"detail", "A function can set only search_path."}},
 					                              "SET of parameter \"%s\" on a function is not supported",
-					                              StringUtil::Lower(string(key)));
+					                              StringUtil::Lower(key));
 				}
-				macro_function.config = {"search_path" + entry.substr(key.size())};
+				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;
 			}
 			if (reset_all_config || absl::c_any_of(reset_config, [](const string &key) {
@@ -369,8 +370,8 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 			if (parameter.ambiguous_bare_type) {
 				if (sql_body) {
 					auto pos_name = parameter.mode == 'o'
-					                    ? Identifier("column" + std::to_string(output_names.size() + 1))
-					                    : Identifier("$" + std::to_string(macro_function->parameters.size() + 1));
+					                    ? Identifier(absl::StrCat("column", output_names.size() + 1))
+					                    : Identifier(absl::StrCat("$", macro_function->parameters.size() + 1));
 					parameter.type = LogicalType::UNBOUND(
 					    make_uniq<TypeExpression>(parameter.name, vector<unique_ptr<ParsedExpression>>()));
 					parameter.name = pos_name;
@@ -388,7 +389,7 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 			macro_function->parameter_modes.push_back(parameter.mode);
 			if (parameter.mode != 'i') {
 				output_names.push_back(parameter.ambiguous_bare_type && sql_body
-				                           ? "column" + std::to_string(output_names.size() + 1)
+				                           ? absl::StrCat("column", output_names.size() + 1)
 				                           : parameter.name.GetIdentifierName());
 				output_types.push_back(parameter.type);
 			}

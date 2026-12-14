@@ -3,7 +3,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/to_string.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -99,7 +101,7 @@ JoinRelationSet &JoinRelationSetManager::GetJoinRelation(const unordered_set<Rel
 	for (auto &entry : bindings) {
 		relations[count++] = entry;
 	}
-	std::sort(relations.get(), relations.get() + count);
+	absl::c_sort(std::span {relations.get(), count});
 	return GetJoinRelation(std::move(relations), count);
 }
 

@@ -85,16 +85,19 @@ bool HazardPointer::ReclaimFence() {
 	return syscall(__NR_membarrier, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0, 0) == 0;
 }
 
-void HazardPointer::Collect(vector<const void *> &held) {
-	held.clear();
+HazardPointer::Held::Held() {
+	if (!ReclaimFence()) {
+		all = true;
+		return;
+	}
 	for (auto block = blocks.load(std::memory_order_acquire); block; block = block->next) {
 		for (const auto &slot : block->slots) {
 			if (const auto pointer = slot.pointer.load(std::memory_order_acquire)) {
-				held.push_back(pointer);
+				pointers.push_back(pointer);
 			}
 		}
 	}
-	absl::c_sort(held);
+	absl::c_sort(pointers, std::less<>());
 }
 
 } // namespace duckdb

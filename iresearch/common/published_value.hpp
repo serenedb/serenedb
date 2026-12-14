@@ -8,15 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/assert.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/hazard_pointer.hpp"
 #include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
-
-#include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 namespace duckdb {
 
@@ -46,28 +41,19 @@ public:
 	template <class F>
 	idx_t Read(F &&f) const {
 		const auto observed = version.load(std::memory_order_acquire);
-		auto &slot = HazardPointer::Slot();
-		D_ASSERT(!slot.load(std::memory_order_relaxed));
-		const auto node = Protect(slot, current.load(std::memory_order_relaxed));
-		absl::Cleanup release = [&] {
-			HazardPointer::Released(node);
-			slot.store(nullptr, std::memory_order_release);
-		};
+		HazardPointer hazard;
+		const auto node = hazard.Protect(current);
 		f(node ? &node->value : nullptr);
 		return observed;
 	}
 
 	template <class REPLACES, class MAKE>
 	bool Publish(REPLACES &&replaces, MAKE &&make) {
-		auto &slot = HazardPointer::Slot();
-		D_ASSERT(!slot.load(std::memory_order_relaxed));
-		absl::Cleanup release = [&] { slot.store(nullptr, std::memory_order_release); };
+		HazardPointer hazard;
 		Node *fresh = nullptr;
-		auto node = Protect(slot, current.load(std::memory_order_relaxed));
+		auto node = hazard.Protect(current);
 		while (true) {
-			const bool replace = replaces(node ? &node->value : nullptr);
-			HazardPointer::Released(node);
-			if (!replace) {
+			if (!replaces(node ? &node->value : nullptr)) {
 				delete fresh;
 				return false;
 			}
@@ -77,7 +63,7 @@ public:
 			if (current.compare_exchange_strong(node, fresh, std::memory_order_release, std::memory_order_relaxed)) {
 				break;
 			}
-			node = Protect(slot, node);
+			node = hazard.Protect(current);
 		}
 		version.fetch_add(1, std::memory_order_release);
 		if (node) {
@@ -106,18 +92,6 @@ private:
 		return sizeof(Node) + PublishedBytes(node.value);
 	}
 
-	Node *Protect(atomic<const void *> &slot, Node *node) const {
-		while (true) {
-			slot.store(node, std::memory_order_relaxed);
-			HazardPointer::ProtectFence();
-			const auto again = current.load(std::memory_order_acquire);
-			if (again == node) {
-				return node;
-			}
-			node = again;
-		}
-	}
-
 	void Push(Node *node) {
 		node->next = retired.load(std::memory_order_relaxed);
 		while (!retired.compare_exchange_weak(node->next, node, std::memory_order_release, std::memory_order_relaxed)) {
@@ -134,15 +108,11 @@ private:
 
 	void Reclaim() {
 		auto node = retired.exchange(nullptr, std::memory_order_acquire);
-		const bool fenced = HazardPointer::ReclaimFence();
-		vector<const void *> held;
-		if (fenced) {
-			HazardPointer::Collect(held);
-		}
+		const HazardPointer::Held held;
 		idx_t freed = 0;
 		while (node) {
 			const auto next = node->next;
-			if (!fenced || absl::c_binary_search(held, static_cast<const void *>(node))) {
+			if (held.Contains(node)) {
 				Push(node);
 			} else {
 				freed += Bytes(*node);

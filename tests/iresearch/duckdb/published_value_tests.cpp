@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <atomic>
 #include <iresearch/common/published_value.hpp>
@@ -161,22 +159,35 @@ TEST(PublishedValueTest, RetiredValuesAreFreedByTheirSize) {
   EXPECT_EQ(Counted::live, 0);
 }
 
-TEST(PublishedValueTest, EveryThreadHasItsOwnSlot) {
+TEST(PublishedValueTest, EveryThreadProtectsItsOwnPointer) {
   constexpr size_t kThreads = 200;
-  std::vector<const void*> slots(kThreads);
-  std::latch acquired{kThreads};
+  std::vector<int> objects(kThreads);
+  std::vector<std::atomic<int*>> sources(kThreads);
+  std::latch protecting{kThreads};
+  std::latch checked{1};
   std::vector<std::thread> threads;
   for (size_t i = 0; i < kThreads; ++i) {
+    sources[i] = &objects[i];
     threads.emplace_back([&, i] {
-      slots[i] = &duckdb::HazardPointer::Slot();
-      acquired.arrive_and_wait();
+      duckdb::HazardPointer hazard;
+      EXPECT_EQ(hazard.Protect(sources[i]), &objects[i]);
+      protecting.count_down();
+      checked.wait();
     });
   }
+  protecting.wait();
+  const duckdb::HazardPointer::Held held;
+  for (const auto& object : objects) {
+    EXPECT_TRUE(held.Contains(&object));
+  }
+  checked.count_down();
   for (auto& thread : threads) {
     thread.join();
   }
-  absl::c_sort(slots);
-  EXPECT_EQ(absl::c_adjacent_find(slots), slots.end());
+  const duckdb::HazardPointer::Held after;
+  for (const auto& object : objects) {
+    EXPECT_FALSE(after.Contains(&object));
+  }
 }
 
 TEST(PublishedValueTest, ReadersSeeWholeValuesWhileWritersPublish) {

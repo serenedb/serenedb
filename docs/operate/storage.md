@@ -92,7 +92,7 @@ Reads and listings are `GET`; the check that the `store` directory of a tablespa
 
 ## Integrity
 
-Every upload to S3 carries the CRC32C checksum of the whole file, which the store checks against the bytes it received before it keeps the object; an upload that does not match fails, and the flush or merge that wrote it fails with it. `SET s3_upload_checksum = false` turns the checksums off for S3-compatible stores that refuse them.
+Every upload to S3 carries the CRC32C checksum of the whole file, which the store checks against the bytes it received before it keeps the object; an upload that does not match fails, and the flush or merge that wrote it fails with it. Google Cloud Storage and Cloudflare R2 take no such checksum, so uploads to them carry none, whether a `gs://` or `r2://` path or the endpoint of an `s3` secret names the store. `SET s3_upload_checksum = false` turns the checksums off for other S3-compatible stores that refuse them.
 
 Every read of an index file asks for the version of the object the index found when it opened the file. A file that was replaced in the bucket after that fails the query with an error saying the file changed after it was opened, instead of returning other bytes.
 

@@ -202,7 +202,7 @@ void ConstantVector::Reference(Vector &vector, count_t count, const Vector &sour
 			result = make_buffer<StandardVectorBuffer>(row, count, type_size);
 		}
 		result->SetVectorType(VectorType::CONSTANT_VECTOR);
-		result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(owner));
+		result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(owner));
 		vector.SetBuffer(std::move(result));
 		break;
 	}

@@ -57,7 +57,7 @@ namespace {
 // One es_*() call per request, driven cooperatively (RunQuery yields the
 // scheduler worker between executor slices). A failed call has already been
 // written out as an ES error envelope when this resolves null.
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunSql(
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
   RequestContext& ctx, std::string_view sql, http::HttpResponseWriter& writer,
   std::string_view index = {}, bool writes = false) {
   auto result = co_await ctx.RunQuery(sql, writes);

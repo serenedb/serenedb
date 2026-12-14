@@ -1,4 +1,4 @@
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
@@ -42,7 +42,7 @@ uint8_t MatcherToken::ComputeClasses() const {
 	return result;
 }
 
-TokenizerBehavior::TokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens) : sql(sql), tokens(tokens) {
+TokenizerBehavior::TokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens) : sql(sql), tokens(tokens) {
 }
 
 Tokenizer::Tokenizer(const PEGKeywordHelper &keyword_helper_p)
@@ -235,9 +235,9 @@ void Tokenizer::PushOperatorToken(TokenizerBehavior &behavior, idx_t start, idx_
 	}
 }
 
-static const array<bool, 256> &KeywordCharacters() {
+static const std::array<bool, 256> &KeywordCharacters() {
 	static const auto table = [] {
-		array<bool, 256> result {};
+		std::array<bool, 256> result {};
 		for (idx_t c = 0; c < result.size(); c++) {
 			result[c] = Tokenizer::CharacterIsKeyword(static_cast<char>(c));
 		}

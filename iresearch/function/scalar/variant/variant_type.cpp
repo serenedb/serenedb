@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-static void WriteTypeResult(const optional<VariantNode> &node, VectorWriter<string_t> &types_writer) {
+static void WriteTypeResult(const std::optional<VariantNode> &node, VectorWriter<string_t> &types_writer) {
 	if (!node) {
 		types_writer.WriteNull();
 		return;

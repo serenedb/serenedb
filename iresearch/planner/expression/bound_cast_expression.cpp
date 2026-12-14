@@ -10,7 +10,7 @@ namespace duckdb {
 
 enum class CastBindSource : uint8_t { CONTEXT, DEFAULT };
 
-static unique_ptr<Expression> AddCastExpressionInternal(unique_ptr<Expression> expr, const LogicalType &target_type,
+static std::unique_ptr<Expression> AddCastExpressionInternal(std::unique_ptr<Expression> expr, const LogicalType &target_type,
                                                         BoundCastInfo bound_cast, bool try_cast,
                                                         CastBindSource bind_source, optional_ptr<Binder> binder) {
 	if (ExpressionBinder::GetExpressionReturnType(*expr) == target_type) {
@@ -32,7 +32,7 @@ static unique_ptr<Expression> AddCastExpressionInternal(unique_ptr<Expression> e
 	return cast;
 }
 
-static unique_ptr<Expression> AddCastToTypeInternal(unique_ptr<Expression> expr, const LogicalType &target_type,
+static std::unique_ptr<Expression> AddCastToTypeInternal(std::unique_ptr<Expression> expr, const LogicalType &target_type,
                                                     CastFunctionSet &cast_functions, GetCastFunctionInput &get_input,
                                                     bool try_cast, CastBindSource bind_source,
                                                     optional_ptr<Binder> binder) {
@@ -88,7 +88,7 @@ static unique_ptr<Expression> AddCastToTypeInternal(unique_ptr<Expression> expr,
 	                                 binder);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(std::unique_ptr<Expression> expr,
                                                                  const LogicalType &target_type, bool try_cast) {
 	CastFunctionSet default_set;
 	GetCastFunctionInput get_input;
@@ -97,7 +97,7 @@ unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(unique_ptr<Expr
 	                             CastBindSource::DEFAULT, nullptr);
 }
 
-static unique_ptr<Expression> AddContextCastToType(ClientContext &context, unique_ptr<Expression> expr,
+static std::unique_ptr<Expression> AddContextCastToType(ClientContext &context, std::unique_ptr<Expression> expr,
                                                    const LogicalType &target_type, bool try_cast,
                                                    optional_ptr<Binder> binder) {
 	auto &cast_functions = DBConfig::GetConfig(context).GetCastFunctions();
@@ -107,17 +107,17 @@ static unique_ptr<Expression> AddContextCastToType(ClientContext &context, uniqu
 	                             CastBindSource::CONTEXT, binder);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddCastToType(ClientContext &context, unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(ClientContext &context, std::unique_ptr<Expression> expr,
                                                           const LogicalType &target_type, bool try_cast) {
 	return AddContextCastToType(context, std::move(expr), target_type, try_cast, nullptr);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddCastToType(Binder &binder, unique_ptr<Expression> expr,
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(Binder &binder, std::unique_ptr<Expression> expr,
                                                           const LogicalType &target_type, bool try_cast) {
 	return AddContextCastToType(binder.context, std::move(expr), target_type, try_cast, &binder);
 }
 
-unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(ClientContext &context, unique_ptr<Expression> expr) {
+std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(ClientContext &context, std::unique_ptr<Expression> expr) {
 	if (expr->GetReturnType().id() != LogicalTypeId::ARRAY) {
 		return expr;
 	}

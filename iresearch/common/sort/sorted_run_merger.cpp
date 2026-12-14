@@ -1,9 +1,9 @@
 #include "iresearch/common/sorting/sorted_run_merger.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/common/thread_annotation.hpp"
+#include <absl/base/thread_annotations.h>
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types/row/block_iterator.hpp"
@@ -21,7 +21,7 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Sorted Run Merger Utility
 //===--------------------------------------------------------------------===//
-static idx_t SortedRunsTotalCount(const vector<unique_ptr<SortedRun>> &sorted_runs) {
+static idx_t SortedRunsTotalCount(const std::vector<std::unique_ptr<SortedRun>> &sorted_runs) {
 	idx_t total_count = 0;
 	for (const auto &sorted_run : sorted_runs) {
 		D_ASSERT(sorted_run->finalized);
@@ -49,7 +49,7 @@ public:
 	}
 
 public:
-	unsafe_vector<SortedRunPartitionBoundary> &GetRunBoundaries() DUCKDB_REQUIRES(lock) {
+	std::vector<SortedRunPartitionBoundary> &GetRunBoundaries() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		return run_boundaries;
 	}
 
@@ -62,14 +62,14 @@ public:
 	}
 
 public:
-	annotated_mutex lock;
+	absl::Mutex lock;
 
 private:
-	unsafe_vector<SortedRunPartitionBoundary> run_boundaries DUCKDB_GUARDED_BY(lock);
-	atomic<bool> begin_computed;
+	std::vector<SortedRunPartitionBoundary> run_boundaries ABSL_GUARDED_BY(lock);
+	std::atomic<bool> begin_computed;
 
 public:
-	atomic<bool> scanned;
+	std::atomic<bool> scanned;
 };
 
 enum class SortedRunMergerTask : uint8_t {
@@ -107,10 +107,10 @@ private:
 	void ComputePartitionBoundaries(SortedRunMergerGlobalState &gstate, const optional_idx &p_idx);
 	template <class STATE>
 	void ComputePartitionBoundariesSwitch(SortedRunMergerGlobalState &gstate, const optional_idx &p_idx,
-	                                      unsafe_vector<STATE> &states);
+	                                      std::vector<STATE> &states);
 	template <class STATE, SortKeyType SORT_KEY_TYPE>
 	void TemplatedComputePartitionBoundaries(SortedRunMergerGlobalState &gstate, const optional_idx &p_idx,
-	                                         unsafe_vector<STATE> &states);
+	                                         std::vector<STATE> &states);
 
 	//! Acquires lower partition boundaries from the global state
 	void AcquirePartitionBoundaries(SortedRunMergerGlobalState &gstate);
@@ -118,9 +118,9 @@ private:
 	//! Merge the partition to obtain the next chunk
 	void MergePartition(SortedRunMergerGlobalState &gstate);
 	template <class STATE>
-	void MergePartitionSwitch(SortedRunMergerGlobalState &gstate, unsafe_vector<STATE> &states);
+	void MergePartitionSwitch(SortedRunMergerGlobalState &gstate, std::vector<STATE> &states);
 	template <class STATE, SortKeyType SORT_KEY_TYPE>
-	void TemplatedMergePartition(SortedRunMergerGlobalState &gstate, unsafe_vector<STATE> &states);
+	void TemplatedMergePartition(SortedRunMergerGlobalState &gstate, std::vector<STATE> &states);
 
 	//! Scan from the merged partition
 	void ScanPartition(SortedRunMergerGlobalState &gstate, DataChunk &chunk);
@@ -130,7 +130,7 @@ private:
 	//! Materialize the merge
 	void MaterializePartition(SortedRunMergerGlobalState &gstate);
 	template <SortKeyType SORT_KEY_TYPE>
-	unique_ptr<SortedRun> TemplatedMaterializePartition(SortedRunMergerGlobalState &gstate);
+	std::unique_ptr<SortedRun> TemplatedMaterializePartition(SortedRunMergerGlobalState &gstate);
 
 public:
 	//! Types for templating
@@ -142,11 +142,11 @@ public:
 
 private:
 	//! Computed run boundaries
-	unsafe_vector<SortedRunPartitionBoundary> run_boundaries;
+	std::vector<SortedRunPartitionBoundary> run_boundaries;
 
 	//! States for the iterator types
-	unsafe_vector<BlockIteratorState<BlockIteratorStateType::IN_MEMORY>> in_memory_states;
-	unsafe_vector<BlockIteratorState<BlockIteratorStateType::EXTERNAL>> external_states;
+	std::vector<BlockIteratorState<BlockIteratorStateType::IN_MEMORY>> in_memory_states;
+	std::vector<BlockIteratorState<BlockIteratorStateType::EXTERNAL>> external_states;
 
 	//! Allocation for merging/scanning the partition
 	AllocatedData merged_partition;
@@ -178,7 +178,7 @@ public:
 		// Initialize partitions
 		partitions.resize(num_partitions);
 		for (idx_t partition_idx = 0; partition_idx < num_partitions; partition_idx++) {
-			partitions[partition_idx] = make_uniq<SortedRunMergePartition>(merger, partition_idx);
+			partitions[partition_idx] = std::make_unique<SortedRunMergePartition>(merger, partition_idx);
 		}
 	}
 
@@ -186,7 +186,7 @@ public:
 	bool AssignTask(SortedRunMergerLocalState &lstate) {
 		D_ASSERT(!lstate.partition_idx.IsValid());
 		D_ASSERT(lstate.task == SortedRunMergerTask::FINISHED);
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (next_partition_idx == num_partitions) {
 			return false; // Nothing left to do
 		}
@@ -205,7 +205,7 @@ public:
 		}
 
 		// Have to do this under lock, but other threads don't have to wait
-		unique_lock<mutex> guard(destroy_lock, std::try_to_lock);
+		std::unique_lock<absl::Mutex> guard(destroy_lock, std::try_to_lock);
 		if (!guard.owns_lock()) {
 			return;
 		}
@@ -247,14 +247,14 @@ public:
 			idx_t begin_idx = 0;
 			if (destroy_partition_idx != 0) {
 				auto &begin_partition = *partitions[destroy_partition_idx];
-				const annotated_lock_guard<annotated_mutex> partition_guard(begin_partition.lock);
+				const absl::MutexLock partition_guard(begin_partition.lock);
 				begin_idx = begin_partition.GetRunBoundaries()[run_idx].end;
 			}
 
 			idx_t end_idx = merger.sorted_runs[run_idx]->Count();
 			if (end_partition_idx != num_partitions) {
 				auto &end_partition = *partitions[end_partition_idx];
-				const annotated_lock_guard<annotated_mutex> partition_guard(end_partition.lock);
+				const absl::MutexLock partition_guard(end_partition.lock);
 				end_idx = end_partition.GetRunBoundaries()[run_idx].end;
 			}
 
@@ -297,16 +297,16 @@ public:
 	const SortKeyType sort_key_type;
 
 	idx_t next_partition_idx;
-	vector<unique_ptr<SortedRunMergePartition>> partitions;
-	atomic<idx_t> total_scanned;
+	std::vector<std::unique_ptr<SortedRunMergePartition>> partitions;
+	std::atomic<idx_t> total_scanned;
 	//! Rows scanned so far, updated per chunk (for progress)
-	atomic<idx_t> progress_scanned;
+	std::atomic<idx_t> progress_scanned;
 
-	mutex destroy_lock;
+	absl::Mutex destroy_lock;
 	idx_t destroy_partition_idx;
 
-	mutex materialized_partition_lock;
-	vector<unique_ptr<SortedRun>> materialized_partitions;
+	absl::Mutex materialized_partition_lock;
+	std::vector<std::unique_ptr<SortedRun>> materialized_partitions;
 };
 
 //===--------------------------------------------------------------------===//
@@ -411,7 +411,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 	auto &current_partition = *gstate.partitions[p_idx.GetIndex()];
 	bool begin_computed;
 	{
-		const annotated_lock_guard<annotated_mutex> current_partition_guard(current_partition.lock);
+		const absl::MutexLock current_partition_guard(current_partition.lock);
 		begin_computed = current_partition.GetBeginComputed();
 		run_boundaries = current_partition.GetRunBoundaries();
 	}
@@ -423,7 +423,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 			if (!prev_partition.GetBeginComputed()) {
 				continue;
 			}
-			const annotated_lock_guard<annotated_mutex> prev_partition_guard(prev_partition.lock);
+			const absl::MutexLock prev_partition_guard(prev_partition.lock);
 			const auto &prev_partition_run_boundaries = prev_partition.GetRunBoundaries();
 			for (idx_t run_idx = 0; run_idx < gstate.num_runs; run_idx++) {
 				run_boundaries[run_idx].begin = prev_partition_run_boundaries[run_idx].begin;
@@ -452,7 +452,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 	if (p_idx.GetIndex() != gstate.num_partitions - 1) {
 		auto &next_partition = *gstate.partitions[p_idx.GetIndex() + 1];
 		if (!next_partition.GetBeginComputed()) {
-			annotated_lock_guard<annotated_mutex> next_partition_guard(next_partition.lock);
+			absl::MutexLock next_partition_guard(next_partition.lock);
 			if (!next_partition.GetBeginComputed()) {
 				auto &next_partition_run_boundaries = next_partition.GetRunBoundaries();
 				for (idx_t run_idx = 0; run_idx < gstate.num_runs; run_idx++) {
@@ -467,7 +467,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 
 	// Set the computed end partition boundaries of the current partition
 	{
-		annotated_lock_guard<annotated_mutex> current_partition_guard(current_partition.lock);
+		absl::MutexLock current_partition_guard(current_partition.lock);
 		auto &current_partition_run_boundaries = current_partition.GetRunBoundaries();
 		for (idx_t run_idx = 0; run_idx < gstate.num_runs; run_idx++) {
 			const auto &computed_boundary = run_boundaries[run_idx];
@@ -480,7 +480,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 template <class STATE>
 void SortedRunMergerLocalState::ComputePartitionBoundariesSwitch(SortedRunMergerGlobalState &gstate,
                                                                  const optional_idx &p_idx,
-                                                                 unsafe_vector<STATE> &states) {
+                                                                 std::vector<STATE> &states) {
 	switch (sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
 	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
@@ -503,7 +503,7 @@ static idx_t ComputeBoundaryDelta(const idx_t &total_remaining, const idx_t &k,
 template <class STATE, SortKeyType SORT_KEY_TYPE>
 void SortedRunMergerLocalState::TemplatedComputePartitionBoundaries(SortedRunMergerGlobalState &gstate,
                                                                     const optional_idx &p_idx,
-                                                                    unsafe_vector<STATE> &states) {
+                                                                    std::vector<STATE> &states) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	using BLOCK_ITERATOR = block_iterator_t<STATE, SORT_KEY>;
 
@@ -521,9 +521,9 @@ void SortedRunMergerLocalState::TemplatedComputePartitionBoundaries(SortedRunMer
 	idx_t total_remaining = (p_idx.GetIndex() + 1) * gstate.merger.partition_size;
 
 	// Initialize iterators, and track of which runs are actively being used in the computation, i.e., not yet fixed
-	unsafe_vector<BLOCK_ITERATOR> run_iterators;
+	std::vector<BLOCK_ITERATOR> run_iterators;
 	run_iterators.reserve(gstate.num_runs);
-	unsafe_vector<idx_t> active_run_idxs;
+	std::vector<idx_t> active_run_idxs;
 	active_run_idxs.reserve(gstate.num_runs);
 	for (idx_t run_idx = 0; run_idx < gstate.num_runs; run_idx++) {
 		auto &state = states[run_idx];
@@ -550,7 +550,7 @@ void SortedRunMergerLocalState::TemplatedComputePartitionBoundaries(SortedRunMer
 		// Compute step size for each run: ceil(total_remaining / k), or less if run has less remaining
 		auto min_idx = active_run_idxs[0];
 		auto min_delta = ComputeBoundaryDelta(total_remaining, k, run_boundaries[min_idx]);
-		reference<SORT_KEY> min_value = run_iterators[min_idx][run_boundaries[min_idx].begin + min_delta - 1];
+		std::reference_wrapper<SORT_KEY> min_value = run_iterators[min_idx][run_boundaries[min_idx].begin + min_delta - 1];
 		for (idx_t i = 1; i < active_run_idxs.size(); i++) {
 			const auto &active_run_idx = active_run_idxs[i];
 			const auto &run_boundary = run_boundaries[active_run_idx];
@@ -591,7 +591,7 @@ void SortedRunMergerLocalState::AcquirePartitionBoundaries(SortedRunMergerGlobal
 	auto &current_partition = *gstate.partitions[partition_idx.GetIndex()];
 	if (current_partition.GetBeginComputed()) {
 		// Begin has been computed, boundaries are ready to use. Copy to local
-		annotated_lock_guard<annotated_mutex> guard(current_partition.lock);
+		absl::MutexLock guard(current_partition.lock);
 		run_boundaries = current_partition.GetRunBoundaries();
 		return;
 	}
@@ -602,7 +602,7 @@ void SortedRunMergerLocalState::AcquirePartitionBoundaries(SortedRunMergerGlobal
 	task = SortedRunMergerTask::ACQUIRE_BOUNDARIES;
 
 	// Copy to local
-	annotated_lock_guard<annotated_mutex> guard(current_partition.lock);
+	absl::MutexLock guard(current_partition.lock);
 	D_ASSERT(current_partition.GetBeginComputed());
 	run_boundaries = current_partition.GetRunBoundaries();
 }
@@ -622,7 +622,7 @@ void SortedRunMergerLocalState::MergePartition(SortedRunMergerGlobalState &gstat
 }
 
 template <class STATE>
-void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState &gstate, unsafe_vector<STATE> &states) {
+void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState &gstate, std::vector<STATE> &states) {
 	switch (sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
 	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
@@ -637,7 +637,7 @@ void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState 
 
 template <class STATE, SortKeyType SORT_KEY_TYPE>
 void SortedRunMergerLocalState::TemplatedMergePartition(SortedRunMergerGlobalState &gstate,
-                                                        unsafe_vector<STATE> &states) {
+                                                        std::vector<STATE> &states) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	using BLOCK_ITERATOR = block_iterator_t<STATE, SORT_KEY>;
 
@@ -712,7 +712,7 @@ void SortedRunMergerLocalState::TemplatedScanPartition(SortedRunMergerGlobalStat
 }
 
 void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState &gstate) {
-	unique_ptr<SortedRun> sorted_run;
+	std::unique_ptr<SortedRun> sorted_run;
 	switch (sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
 	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
@@ -726,7 +726,7 @@ void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState 
 	}
 
 	// Add to global state
-	lock_guard<mutex> guard(gstate.materialized_partition_lock);
+	absl::MutexLock guard(gstate.materialized_partition_lock);
 	if (gstate.materialized_partitions.size() < partition_idx.GetIndex() + 1) {
 		gstate.materialized_partitions.resize(partition_idx.GetIndex() + 1);
 	}
@@ -734,7 +734,7 @@ void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState 
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(SortedRunMergerGlobalState &gstate) {
+std::unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(SortedRunMergerGlobalState &gstate) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto merged_partition_keys = reinterpret_cast<SORT_KEY *>(merged_partition.get()) + merged_partition_index;
 
@@ -798,7 +798,7 @@ unique_ptr<SortedRun> SortedRunMergerLocalState::TemplatedMaterializePartition(S
 //===--------------------------------------------------------------------===//
 // Sorted Run Merger
 //===--------------------------------------------------------------------===//
-SortedRunMerger::SortedRunMerger(const Sort &sort_p, vector<unique_ptr<SortedRun>> &&sorted_runs_p,
+SortedRunMerger::SortedRunMerger(const Sort &sort_p, std::vector<std::unique_ptr<SortedRun>> &&sorted_runs_p,
                                  idx_t partition_size_p, bool external_p, bool is_index_sort_p, idx_t memory_budget_p)
     : scheduler(TaskScheduler::GetScheduler(*sort_p.client_context.db)), sort(sort_p),
       sorted_runs(std::move(sorted_runs_p)), total_count(SortedRunsTotalCount(sorted_runs)),
@@ -813,15 +813,15 @@ SortedRunMerger::~SortedRunMerger() {
 	}
 }
 
-unique_ptr<LocalSourceState> SortedRunMerger::GetLocalSourceState(ExecutionContext &,
+std::unique_ptr<LocalSourceState> SortedRunMerger::GetLocalSourceState(ExecutionContext &,
                                                                   GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<SortedRunMergerGlobalState>();
-	annotated_lock_guard<annotated_mutex> guard(gstate.lock);
-	return make_uniq<SortedRunMergerLocalState>(gstate);
+	absl::MutexLock guard(gstate.lock);
+	return std::make_unique<SortedRunMergerLocalState>(gstate);
 }
 
-unique_ptr<GlobalSourceState> SortedRunMerger::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<SortedRunMergerGlobalState>(context, *this);
+std::unique_ptr<GlobalSourceState> SortedRunMerger::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<SortedRunMergerGlobalState>(context, *this);
 }
 
 SourceResultType SortedRunMerger::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
@@ -887,10 +887,10 @@ SourceResultType SortedRunMerger::MaterializeSortedRun(ExecutionContext &, Opera
 	return res;
 }
 
-unique_ptr<SortedRun> SortedRunMerger::GetSortedRun(GlobalSourceState &global_state) {
+std::unique_ptr<SortedRun> SortedRunMerger::GetSortedRun(GlobalSourceState &global_state) {
 	auto &gstate = global_state.Cast<SortedRunMergerGlobalState>();
 	D_ASSERT(total_count != 0);
-	lock_guard<mutex> guard(gstate.materialized_partition_lock);
+	absl::MutexLock guard(gstate.materialized_partition_lock);
 	if (gstate.materialized_partitions.empty()) {
 		return nullptr;
 	}

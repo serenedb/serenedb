@@ -39,7 +39,7 @@ static const case_insensitive_set_t spatial_predicate_map = {
     "ST_DWithin",
 };
 
-static const case_insensitive_map_t<string> spatial_predicate_inverse_map = {
+static const case_insensitive_map_t<std::string> spatial_predicate_inverse_map = {
     {"ST_Equals", "ST_Equals"},
     {"&&", "&&"},                                     // Symmetric
     {"ST_Intersects_Extent", "ST_Intersects_Extent"}, // Symmetric
@@ -56,11 +56,11 @@ static const case_insensitive_map_t<string> spatial_predicate_inverse_map = {
     {"ST_DWithin", "ST_DWithin"},                     // Symmetric (when distance is constant)
 };
 
-static bool HasInversePredicate(const string &func_name) {
+static bool HasInversePredicate(const std::string &func_name) {
 	return spatial_predicate_inverse_map.find(func_name) != spatial_predicate_inverse_map.end();
 }
 
-static unique_ptr<Expression> GetInversePredicate(ClientContext &context, unique_ptr<Expression> expr) {
+static std::unique_ptr<Expression> GetInversePredicate(ClientContext &context, std::unique_ptr<Expression> expr) {
 	auto &func = expr->Cast<BoundFunctionExpression>();
 
 	const auto it = spatial_predicate_inverse_map.find(func.Function().GetName().GetIdentifierName());
@@ -83,8 +83,8 @@ static unique_ptr<Expression> GetInversePredicate(ClientContext &context, unique
 	return std::move(func_expr);
 }
 
-static bool IsSpatialJoinPredicate(const unique_ptr<Expression> &expr, const unordered_set<TableIndex> &left_bindings,
-                                   const unordered_set<TableIndex> &right_bindings, bool &needs_flipping) {
+static bool IsSpatialJoinPredicate(const std::unique_ptr<Expression> &expr, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                   const irs::containers::NodeHashSet<TableIndex> &right_bindings, bool &needs_flipping) {
 
 	const auto total_side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
 
@@ -143,7 +143,7 @@ static bool IsSpatialJoinPredicate(const unique_ptr<Expression> &expr, const uno
 
 // Look through GEOMETRY->GEOMETRY casts down to a plain column reference
 static bool TryGetProbeColumnBinding(const Expression &expr, ColumnBinding &binding) {
-	reference<const Expression> current = expr;
+	std::reference_wrapper<const Expression> current = expr;
 	while (BoundCastExpression::IsCast(current.get())) {
 		auto &child = BoundCastExpression::Child(current.get().Cast<BoundFunctionExpression>());
 		if (child.GetReturnType().id() != LogicalTypeId::GEOMETRY) {
@@ -178,12 +178,12 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 
 	// Reuse the core traversal to find the LogicalGet(s) the probe column maps to (through projections, filters, etc.)
-	vector<JoinFilterPushdownColumn> columns;
+	std::vector<JoinFilterPushdownColumn> columns;
 	JoinFilterPushdownColumn column;
 	column.probe_column_index = probe_binding;
 	columns.push_back(column);
 
-	vector<PushdownFilterTarget> targets;
+	std::vector<PushdownFilterTarget> targets;
 	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[0], std::move(columns), targets);
 
 	for (auto &target : targets) {
@@ -194,7 +194,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 				continue;
 			}
 			if (!get.dynamic_filters) {
-				get.dynamic_filters = make_shared_ptr<DynamicTableFilterSet>();
+				get.dynamic_filters = std::make_shared<DynamicTableFilterSet>();
 			}
 			SpatialJoinPushdownTarget pushdown_target;
 			pushdown_target.dynamic_filters = get.dynamic_filters;
@@ -205,7 +205,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 }
 
-static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
@@ -239,8 +239,8 @@ static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<Log
 	// Get the table indexes that are reachable from the left and right children
 	const auto &left_child = cmp_join.children[0];
 	const auto &right_child = cmp_join.children[1];
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*left_child, left_bindings);
 	LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
@@ -256,7 +256,7 @@ static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<Log
 	}
 
 	// Cool. Now pull up the join condition into a filter, and create a spatial join
-	auto spatial_join = make_uniq<LogicalSpatialJoin>(cmp_join.join_type);
+	auto spatial_join = std::make_unique<LogicalSpatialJoin>(cmp_join.join_type);
 	spatial_join->spatial_predicate = std::move(expr);
 	spatial_join->children = std::move(cmp_join.children);
 	spatial_join->expressions = std::move(cmp_join.expressions);
@@ -286,7 +286,7 @@ static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, unique_ptr<Log
 	return true;
 }
 
-static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static void TrySwapAnyJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	// We only care about ANY_JOIN operators
@@ -313,7 +313,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 	}
 
 	// Inspect the join condition
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.push_back(any_join.condition->Copy()); // TODO: Maybe move instead of copy
 
 	// Split by AND
@@ -322,16 +322,16 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 	// Get the table indexes that are reachable from the left and right children
 	auto &left_child = any_join.children[0];
 	auto &right_child = any_join.children[1];
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*left_child, left_bindings);
 	LogicalJoin::GetTableReferences(*right_child, right_bindings);
 
 	// The spatial join condition
-	unique_ptr<Expression> spatial_pred_expr = nullptr;
+	std::unique_ptr<Expression> spatial_pred_expr = nullptr;
 
 	// Extra predicates that are not spatial predicates
-	vector<unique_ptr<Expression>> extra_predicates;
+	std::vector<std::unique_ptr<Expression>> extra_predicates;
 
 	// Now, check each expression to see if it contains a spatial predicate
 	for (auto &expr : expressions) {
@@ -362,7 +362,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 	}
 
 	// Cool, now we have spatial join conditions. Proceed to create a new LogicalSpatialJoin operator
-	auto spatial_join = make_uniq<LogicalSpatialJoin>(any_join.join_type);
+	auto spatial_join = std::make_unique<LogicalSpatialJoin>(any_join.join_type);
 
 	// Steal the properties from the any-join
 	spatial_join->spatial_predicate = std::move(spatial_pred_expr);
@@ -389,7 +389,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 
 	if (spatial_join->join_type == JoinType::INNER && !extra_predicates.empty()) {
 		// Create a filter on top of the spatial join for the extra predicates
-		auto filter = make_uniq<LogicalFilter>();
+		auto filter = std::make_unique<LogicalFilter>();
 		filter->expressions = std::move(extra_predicates);
 		filter->children.push_back(std::move(spatial_join));
 
@@ -402,7 +402,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOpe
 	plan = std::move(spatial_join);
 }
 
-static void InsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static void InsertSpatialJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	if (TrySwapComparisonJoin(input, plan)) {
 		return;
 	}
@@ -410,7 +410,7 @@ static void InsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<Logical
 	TrySwapAnyJoin(input, plan);
 }
 
-static void TryInsertSpatialJoin(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+static void TryInsertSpatialJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
 
 	InsertSpatialJoin(input, plan);
 

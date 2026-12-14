@@ -54,7 +54,7 @@ static void LeftFunction(DataChunk &args, ExpressionState &state, Vector &result
 	StringVector::AddHeapReference(result, str_vec);
 }
 
-static unique_ptr<BaseStatistics> LeftPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> LeftPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &children = input.expr.GetChildren();
 	D_ASSERT(children.size() == 2);
 	if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {

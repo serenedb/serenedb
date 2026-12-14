@@ -215,7 +215,7 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
     };
     const auto emit_macros =
       [&](std::string_view kind_name,
-          const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>&
+          const std::vector<std::unique_ptr<duckdb::MacroFunction>>&
             macros) {
         for (const auto& macro : macros) {
           emit(kind_name, Parameters(*macro), Exact(*macro), 'f',

@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include "iresearch/common/deque.hpp"
+#include <deque>
 #include "iresearch/main/http/http_transport_config.hpp"
 #include "iresearch/main/http/http_util.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -39,9 +39,9 @@ private:
 
 	struct ClientBucket {
 		ClientKey key;
-		string origin;
+		std::string origin;
 		HTTPTransportConfig transport_config;
-		vector<unique_ptr<HTTPClient>> idle_clients;
+		std::vector<std::unique_ptr<HTTPClient>> idle_clients;
 		//! Includes creating, leased, destroying, and idle clients.
 		idx_t reserved_clients = 0;
 		optional_idx non_empty_index;
@@ -78,10 +78,10 @@ public:
 	struct Reservation {
 	public:
 		//! Prepares exclusively owned storage outside the lock; returns whether adoption is needed.
-		bool PrepareBucket(const string &origin, const HTTPTransportConfig &transport_config);
+		bool PrepareBucket(const std::string &origin, const HTTPTransportConfig &transport_config);
 
 		BucketHandle bucket;
-		unique_ptr<HTTPClient> client;
+		std::unique_ptr<HTTPClient> client;
 		ReservationKind kind = ReservationKind::NEW_CLIENT;
 		//! The reservation's place among all of the pool's, which its client keeps (HTTPClient::reuse_order)
 		uint64_t order = 0;
@@ -99,17 +99,17 @@ public:
 	explicit HTTPClientPool(idx_t capacity);
 
 	//! May release the manager lock while waiting; reserve with refreshed parameters before unlocking.
-	void WaitForAdmission(annotated_unique_lock<annotated_mutex> &guard, bool owns_capacity);
+	void WaitForAdmission(std::unique_lock<absl::Mutex> &guard, bool owns_capacity);
 	void Close() noexcept;
 	bool IsClosed() const;
 	bool HasAdmissionResource() const;
 	//! Reserve storage before increasing the admission limit
 	void SetCapacity(idx_t new_capacity);
 	idx_t GetCapacity() const;
-	Reservation Reserve(const ClientKey &key, const string &origin, const HTTPTransportConfig &transport_config,
+	Reservation Reserve(const ClientKey &key, const std::string &origin, const HTTPTransportConfig &transport_config,
 	                    bool cacheable);
 	void AdoptPreparedBucket(Reservation &reservation);
-	void Return(BucketHandle bucket, unique_ptr<HTTPClient> client);
+	void Return(BucketHandle bucket, std::unique_ptr<HTTPClient> client);
 	Reservation TakeIdleForDisposal(IdleFilter filter, idx_t first = DConstants::INVALID_INDEX, uint64_t second = 0);
 	DetachedBucket FinishDestruction(BucketHandle bucket);
 
@@ -118,10 +118,10 @@ public:
 
 private:
 	void RemoveAdmissionWaiter(AdmissionWaiter &waiter);
-	ClientBucketMap::iterator FindBucket(const ClientKey &key, const string &origin,
+	ClientBucketMap::iterator FindBucket(const ClientKey &key, const std::string &origin,
 	                                     const HTTPTransportConfig &transport_config);
 	ClientBucketMap::node_type ExtractBucket(ClientBucket &bucket);
-	unique_ptr<HTTPClient> TakeIdleClient(ClientBucket &bucket);
+	std::unique_ptr<HTTPClient> TakeIdleClient(ClientBucket &bucket);
 	void AddNonEmptyBucket(ClientBucket &bucket);
 	void RemoveNonEmptyBucket(ClientBucket &bucket);
 	static bool MatchesFilter(const ClientKey &key, IdleFilter filter, idx_t first, uint64_t second);
@@ -132,8 +132,8 @@ private:
 	idx_t reserved_clients = 0;
 	ClientBucketMap client_buckets;
 	//! Nonempty buckets permit constant-time arbitrary eviction.
-	vector<optional_ptr<ClientBucket>> non_empty_buckets;
-	deque<optional_ptr<AdmissionWaiter>> admission_waiters;
+	std::vector<optional_ptr<ClientBucket>> non_empty_buckets;
+	std::deque<optional_ptr<AdmissionWaiter>> admission_waiters;
 	bool closed = false;
 	uint64_t reservations = 0;
 };

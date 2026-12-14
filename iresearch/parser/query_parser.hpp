@@ -52,6 +52,7 @@
 #include "iresearch/utils/type_limits.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 

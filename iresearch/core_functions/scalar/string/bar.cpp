@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-static string_t BarScalarFunction(double x, double min, double max, double max_width, string &result) {
+static string_t BarScalarFunction(double x, double min, double max, double max_width, std::string &result) {
 	static const char *FULL_BLOCK = UnicodeBar::FullBlock();
 	static const char *const *PARTIAL_BLOCKS = UnicodeBar::PartialBlocks();
 	static const idx_t PARTIAL_BLOCKS_COUNT = UnicodeBar::PartialBlocksCount();
@@ -67,7 +67,7 @@ static void BarFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	const auto &x_arg = args.data[0];
 	const auto &min_arg = args.data[1];
 	const auto &max_arg = args.data[2];
-	string buffer;
+	std::string buffer;
 
 	auto &heap = StringVector::GetStringHeap(result);
 	if (args.ColumnCount() == 3) {

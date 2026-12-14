@@ -22,7 +22,7 @@ struct JobSchedule {
 	Value randomize = Value::INTERVAL(interval_t {0, 0, 0});
 	bool concurrent = false;
 
-	string ToString() const;
+	std::string ToString() const;
 
 	bool operator==(const JobSchedule &rhs) const;
 

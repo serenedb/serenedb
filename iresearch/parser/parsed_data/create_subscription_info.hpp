@@ -15,8 +15,8 @@
 namespace duckdb {
 
 struct SubscriptionRelation {
-	string schema;
-	string table;
+	std::string schema;
+	std::string table;
 	uint8_t state = 'i';
 	uint64_t lsn = 0;
 	//! Names this relation's initial synchronization in the subscription's shared state
@@ -34,9 +34,9 @@ struct SubscriptionRelation {
 struct CreateSubscriptionInfo : public CreateInfo {
 	CreateSubscriptionInfo();
 
-	string conninfo;
-	vector<string> publications;
-	string slot_name;
+	std::string conninfo;
+	std::vector<std::string> publications;
+	std::string slot_name;
 	bool enabled = true;
 	bool binary = false;
 	bool copy_data = true;
@@ -45,20 +45,20 @@ struct CreateSubscriptionInfo : public CreateInfo {
 	bool password_required = true;
 	bool run_as_owner = false;
 	bool failover = false;
-	string origin = "any";
-	string synchronous_commit = "off";
-	string streaming = "off";
-	vector<SubscriptionRelation> relations;
+	std::string origin = "any";
+	std::string synchronous_commit = "off";
+	std::string streaming = "off";
+	std::vector<SubscriptionRelation> relations;
 	uint64_t remote_lsn = 0;
 	uint64_t skip_lsn = 0;
 	case_insensitive_map_t<Value> options;
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

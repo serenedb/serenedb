@@ -304,7 +304,7 @@ struct Counters {
 
 // an encoder is a symbolmap plus some bufferspace, needed during map construction as well as compression 
 struct Encoder {
-   shared_ptr<SymbolMap> symbolMap; // symbols, plus metadata and data structures for quick compression (shortCode,hashTab, etc)
+   std::shared_ptr<SymbolMap> symbolMap; // symbols, plus metadata and data structures for quick compression (shortCode,hashTab, etc)
    union {
       Counters counters;     // for counting symbol occurences during map construction
    };

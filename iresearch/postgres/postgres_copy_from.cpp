@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-void PostgresConnection::BeginCopyFrom(ClientContext &context, const string &query, ExecStatusType expected_result) {
+void PostgresConnection::BeginCopyFrom(ClientContext &context, const std::string &query, ExecStatusType expected_result) {
 	PostgresResult pg_res(PQExecute(context, query.c_str()));
 	auto result = pg_res.res;
 	if (!result || PQresultStatus(result) != expected_result) {

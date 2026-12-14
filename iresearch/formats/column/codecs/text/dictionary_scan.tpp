@@ -434,7 +434,7 @@ struct DictionaryScan final : SegmentScanState {
                      CachedDictionary(segment.cache_slot)} {}
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
-                 const duckdb::shared_ptr<DecodedDictionary>& cached)
+                 const std::shared_ptr<DecodedDictionary>& cached)
     : entries{segment, std::move(handle), !cached},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
@@ -463,10 +463,10 @@ struct DictionaryScan final : SegmentScanState {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
+      view, std::make_unique<duckdb::VectorBufferHolder>(
               owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<ImmutablePayloads>());
+      view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
       duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
@@ -500,7 +500,7 @@ struct DictionaryScan final : SegmentScanState {
       cache_slot.cache->Put(
         SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
+        std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }
 
@@ -623,7 +623,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool ResolveIn(
-    std::span<const duckdb::unique_ptr<duckdb::Expression>> children,
+    std::span<const std::unique_ptr<duckdb::Expression>> children,
     EntryRanges& out) {
     const uint64_t n = entries.header.entry_count;
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*children[0]) ||
@@ -662,7 +662,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   bool ResolveBound(const duckdb::Expression& expr,
-                    duckdb::shared_ptr<duckdb::DynamicFilterData> data,
+                    std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
     const auto& fn = duckdb::ExpressionFilter::GetOptionalFilterChild(expr)
                        ->Cast<duckdb::BoundFunctionExpression>();
@@ -931,7 +931,7 @@ struct DictionaryScan final : SegmentScanState {
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;
-  duckdb::shared_ptr<duckdb::DynamicFilterData> bound;
+  std::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;
 };
 

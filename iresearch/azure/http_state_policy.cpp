@@ -1,7 +1,6 @@
 #include "iresearch/azure/http_state_policy.hpp"
 #include <azure/core/http/http.hpp>
 #include <fast_float/fast_float.h>
-#include "iresearch/common/shared_ptr.hpp"
 #include <memory>
 #include <string>
 #include <utility>
@@ -10,7 +9,7 @@ const static std::string CONTENT_LENGTH = "content-length";
 
 namespace duckdb {
 
-HttpStatePolicy::HttpStatePolicy(shared_ptr<AzureHTTPState> http_state) : http_state(std::move(http_state)) {
+HttpStatePolicy::HttpStatePolicy(std::shared_ptr<AzureHTTPState> http_state) : http_state(std::move(http_state)) {
 }
 
 std::unique_ptr<Azure::Core::Http::RawResponse>

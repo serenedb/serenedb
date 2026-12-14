@@ -28,7 +28,7 @@ public:
 	}
 
 	//! The timestamp/version at which to read this table entry (if any)
-	unique_ptr<AtClause> at_clause;
+	std::unique_ptr<AtClause> at_clause;
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -51,11 +51,11 @@ public:
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 
 private:
 	//! Qualified name of the base table (catalog.schema.table).

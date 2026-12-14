@@ -38,17 +38,17 @@ class LogicalOperator {
 
 public:
 	explicit LogicalOperator(LogicalOperatorType type);
-	LogicalOperator(LogicalOperatorType type, vector<unique_ptr<Expression>> expressions);
+	LogicalOperator(LogicalOperatorType type, std::vector<std::unique_ptr<Expression>> expressions);
 	virtual ~LogicalOperator();
 
 	//! The type of the logical operator
 	LogicalOperatorType type;
 	//! The set of children of the operator
-	vector<unique_ptr<LogicalOperator>> children;
+	std::vector<std::unique_ptr<LogicalOperator>> children;
 	//! The set of expressions contained within the operator, if any
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! The types returned by this logical operator. Set by calling LogicalOperator::ResolveTypes.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! Estimated Cardinality
 	idx_t estimated_cardinality;
 	bool has_estimated_cardinality;
@@ -56,14 +56,14 @@ public:
 public:
 	virtual LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
 	                                         const LogicalPlanVerificationPath &path);
-	virtual vector<ColumnBinding> GetColumnBindings();
+	virtual std::vector<ColumnBinding> GetColumnBindings();
 	virtual TableIndex GetRootIndex();
-	static string ColumnBindingsToString(const vector<ColumnBinding> &bindings);
-	static vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx, idx_t column_count);
-	static vector<LogicalType> MapTypes(const vector<LogicalType> &types,
-	                                    const vector<ProjectionIndex> &projection_map);
-	static vector<ColumnBinding> MapBindings(const vector<ColumnBinding> &types,
-	                                         const vector<ProjectionIndex> &projection_map);
+	static std::string ColumnBindingsToString(const std::vector<ColumnBinding> &bindings);
+	static std::vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx, idx_t column_count);
+	static std::vector<LogicalType> MapTypes(const std::vector<LogicalType> &types,
+	                                    const std::vector<ProjectionIndex> &projection_map);
+	static std::vector<ColumnBinding> MapBindings(const std::vector<ColumnBinding> &types,
+	                                         const std::vector<ProjectionIndex> &projection_map);
 
 	//! Resolve the types of the logical operator and its children
 	void ResolveOperatorTypes();
@@ -76,25 +76,25 @@ public:
 	//! Returns true if this operator or any of its descendants contains a volatile expression
 	bool HasVolatileExpressions() const;
 
-	virtual string GetName() const;
-	virtual InsertionOrderPreservingMap<string> ParamsToString() const;
+	virtual std::string GetName() const;
+	virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
 	//! Structured operator info: defaults to wrapping ParamsToString (see PhysicalOperator::ParamsToValue)
 	virtual InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const;
-	virtual string ToString(optional_ptr<ClientContext> context = nullptr,
+	virtual std::string ToString(optional_ptr<ClientContext> context = nullptr,
 	                        const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
 	//! Debug method: verify that the integrity of expressions & child nodes are maintained
 	virtual void Verify(ClientContext &context);
 
-	void AddChild(unique_ptr<LogicalOperator> child);
+	void AddChild(std::unique_ptr<LogicalOperator> child);
 	virtual idx_t EstimateCardinality(ClientContext &context);
 	void SetEstimatedCardinality(idx_t _estimated_cardinality);
-	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<string> &result) const;
+	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result) const;
 	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
-	virtual unique_ptr<LogicalOperator> Copy(ClientContext &context) const;
+	virtual std::unique_ptr<LogicalOperator> Copy(ClientContext &context) const;
 
 	virtual bool RequireOptimizer() const {
 		return true;
@@ -110,14 +110,14 @@ public:
 	}
 
 	//! Returns the set of table indexes of this operator
-	virtual vector<TableIndex> GetTableIndex() const;
+	virtual std::vector<TableIndex> GetTableIndex() const;
 
 protected:
 	//! Resolve types for this specific operator
 	virtual void ResolveTypes() = 0;
 	virtual optional_ptr<LogicalOperator> GetBindingChild();
-	virtual void DeriveColumnBindings(vector<ColumnBinding> &bindings);
-	vector<ColumnBinding> GetDerivedColumnBindings();
+	virtual void DeriveColumnBindings(std::vector<ColumnBinding> &bindings);
+	std::vector<ColumnBinding> GetDerivedColumnBindings();
 
 public:
 	template <class TARGET>

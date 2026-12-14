@@ -133,7 +133,7 @@ void MatchJson(
   }
 }
 
-duckdb::JSONPathTree MakeTree(duckdb::vector<duckdb::JSONPathStep> steps) {
+duckdb::JSONPathTree MakeTree(std::vector<duckdb::JSONPathStep> steps) {
   duckdb::JSONPathTree tree;
   tree.Add(steps, 0);
   return tree;
@@ -201,7 +201,7 @@ duckdb::LogicalType PathType(PathArgs args) {
 }
 
 struct PgPathData final : duckdb::FunctionData {
-  PgPathData(PathArgs args_p, duckdb::vector<duckdb::Value> constants_p,
+  PgPathData(PathArgs args_p, std::vector<duckdb::Value> constants_p,
              bool constant_p)
     : args{args_p}, constants{std::move(constants_p)}, constant{constant_p} {
     if (constant) {
@@ -210,8 +210,8 @@ struct PgPathData final : duckdb::FunctionData {
     }
   }
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<PgPathData>(args, constants, constant);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<PgPathData>(args, constants, constant);
   }
 
   bool Equals(const duckdb::FunctionData& other_p) const final {
@@ -249,7 +249,7 @@ struct PgPathData final : duckdb::FunctionData {
   }
 
   PathArgs args;
-  duckdb::vector<duckdb::Value> constants;
+  std::vector<duckdb::Value> constants;
   bool constant;
   bool null = false;
   PgJsonPath path;
@@ -257,20 +257,20 @@ struct PgPathData final : duckdb::FunctionData {
 };
 
 template<PathArgs Args>
-duckdb::unique_ptr<duckdb::FunctionData> JsonExtractBind(
+std::unique_ptr<duckdb::FunctionData> JsonExtractBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& arguments = input.GetArguments();
-  duckdb::vector<duckdb::Value> constants;
+  std::vector<duckdb::Value> constants;
   constants.reserve(arguments.size() - 1);
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     auto value = input.TryGetConstant(i);
     if (!value) {
-      return duckdb::make_uniq<PgPathData>(
-        Args, duckdb::vector<duckdb::Value>{}, false);
+      return std::make_unique<PgPathData>(
+        Args, std::vector<duckdb::Value>{}, false);
     }
     constants.push_back(value->DefaultCastAs(PathType(Args)));
   }
-  return duckdb::make_uniq<PgPathData>(Args, std::move(constants), true);
+  return std::make_unique<PgPathData>(Args, std::move(constants), true);
 }
 
 bool ValidatingCast(const duckdb::Expression& expr) {
@@ -292,15 +292,15 @@ duckdb::JSONReadFlags ReadFlags(bool validated) {
 struct JsonFunctionState final : duckdb::FunctionLocalState {
   JsonFunctionState(duckdb::Allocator& allocator, duckdb::JSONReadFlags flags)
     : parser{flags, allocator},
-      results{duckdb::make_shared_ptr<duckdb::ArenaAllocator>(allocator)} {
+      results{std::make_shared<duckdb::ArenaAllocator>(allocator)} {
     texts.arena = results.get();
     types.arena = results.get();
   }
 
-  static duckdb::unique_ptr<duckdb::FunctionLocalState> Init(
+  static std::unique_ptr<duckdb::FunctionLocalState> Init(
     duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
     duckdb::FunctionData*) {
-    return duckdb::make_uniq<JsonFunctionState>(
+    return std::make_unique<JsonFunctionState>(
       duckdb::BufferAllocator::Get(state.GetContext()),
       ReadFlags(ValidatingCast(*expr.GetChildren()[0])));
   }
@@ -314,13 +314,13 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
     results->Reset();
     duckdb::StringVector::AddAuxiliaryData(
       vector,
-      duckdb::make_uniq<duckdb::SharedDataHolder<duckdb::ArenaAllocator>>(
+      std::make_unique<duckdb::SharedDataHolder<duckdb::ArenaAllocator>>(
         results));
     return *results;
   }
 
   duckdb::JSONTreeParser parser;
-  duckdb::shared_ptr<duckdb::ArenaAllocator> results;
+  std::shared_ptr<duckdb::ArenaAllocator> results;
   duckdb::JSONStringWriter writer{
     duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   PgJsonPath path;
@@ -413,7 +413,7 @@ void JsonExtractFunction(duckdb::DataChunk& args,
 
 template<JSONPathOutput Output, PathArgs Args>
 duckdb::ScalarFunction MakeExtractFunction(
-  std::string_view name, duckdb::vector<duckdb::LogicalType> arguments,
+  std::string_view name, std::vector<duckdb::LogicalType> arguments,
   bool special_nulls = true) {
   duckdb::ScalarFunction function{duckdb::Identifier{name},
                                   std::move(arguments),
@@ -621,8 +621,8 @@ enum class JsonSetFunction : uint8_t {
 struct JsonSetData final : duckdb::FunctionData {
   explicit JsonSetData(bool validated_p) : validated{validated_p} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<JsonSetData>(validated);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<JsonSetData>(validated);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -789,10 +789,10 @@ bool ValidatedInput(const duckdb::TableFunctionBindInput& input) {
 }
 
 template<JsonSetFunction Function>
-duckdb::unique_ptr<duckdb::FunctionData> JsonSetBind(
+std::unique_ptr<duckdb::FunctionData> JsonSetBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   if constexpr (Function == JsonSetFunction::ArrayElements) {
     names.emplace_back("value");
     return_types.push_back(duckdb::LogicalType::JSON());
@@ -808,13 +808,13 @@ duckdb::unique_ptr<duckdb::FunctionData> JsonSetBind(
     names.emplace_back("json_object_keys");
     return_types.push_back(duckdb::LogicalType::VARCHAR);
   }
-  return duckdb::make_uniq<JsonSetData>(ValidatedInput(input));
+  return std::make_unique<JsonSetData>(ValidatedInput(input));
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitJsonSetState(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonSetState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<JsonSetState>(
+  return std::make_unique<JsonSetState>(
     duckdb::BufferAllocator::Get(context.client),
     ReadFlags(input.bind_data->Cast<JsonSetData>().validated));
 }
@@ -954,8 +954,8 @@ struct JsonRecordBindData final : duckdb::FunctionData {
   explicit JsonRecordBindData(RecordLayout layout)
     : layout{std::move(layout)} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<JsonRecordBindData>(layout);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<JsonRecordBindData>(layout);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -1010,7 +1010,7 @@ class RecordWriter {
     const auto fields = _layout.Fields();
     std::vector<duckdb::LogicalType> types(fields.size(),
                                            duckdb::LogicalType::VARCHAR);
-    duckdb::vector<bool> staged;
+    std::vector<bool> staged;
     _field_nodes.reserve(fields.size());
     for (const auto& field : fields) {
       staged.push_back(field.kind == FieldKind::Cast);
@@ -1385,10 +1385,10 @@ struct JsonRecordState final : duckdb::LocalTableFunctionState {
   duckdb::idx_t next_row = 0;
 };
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<JsonRecordState>(
+  return std::make_unique<JsonRecordState>(
     context.client, input.bind_data->Cast<JsonRecordBindData>().layout);
 }
 
@@ -1497,21 +1497,21 @@ const duckdb::LogicalType& RowType(const duckdb::LogicalType& type,
   return type;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
+std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto& children = duckdb::StructType::GetChildTypes(
     RowType(input.input_table_types[0], "json_populate_recordset"));
   for (const auto& [name, type] : children) {
     names.push_back(name);
     return_types.push_back(type);
   }
-  return duckdb::make_uniq<JsonRecordBindData>(RecordLayout{children});
+  return std::make_unique<JsonRecordBindData>(RecordLayout{children});
 }
 
 duckdb::TableFunction MakeJsonPopulateRecordsetFunction(
-  const duckdb::vector<duckdb::LogicalType>& arguments) {
+  const std::vector<duckdb::LogicalType>& arguments) {
   duckdb::TableFunction function{duckdb::Identifier{"json_populate_recordset"},
                                  arguments,
                                  nullptr,
@@ -1537,19 +1537,19 @@ struct JsonPopulateRecordState final : duckdb::FunctionLocalState {
   std::vector<std::optional<JsonValue>> record;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
+std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& type =
     RowType(input.GetArguments()[0]->GetReturnType(), "json_populate_record");
   input.GetBoundFunction().SetReturnType(type);
-  return duckdb::make_uniq<JsonRecordBindData>(
+  return std::make_unique<JsonRecordBindData>(
     RecordLayout{duckdb::StructType::GetChildTypes(type)});
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
+std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<JsonPopulateRecordState>(
+  return std::make_unique<JsonPopulateRecordState>(
     state.GetContext(), bind_data->Cast<JsonRecordBindData>().layout);
 }
 
@@ -1694,7 +1694,7 @@ void JsonObjectFromRowsFunction(duckdb::DataChunk& args,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> JsonObjectFromTextBind(
+std::unique_ptr<duckdb::FunctionData> JsonObjectFromTextBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto text = input.TryGetConstant(0);
   bool rows = false;
@@ -1828,8 +1828,8 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   {
     duckdb::TableFunctionSet set{"json_populate_recordset"};
     for (const auto& arguments :
-         {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
-          duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
                                               duckdb::LogicalType::BOOLEAN}}) {
       set.AddFunction(MakeJsonPopulateRecordsetFunction(arguments));
     }
@@ -1838,8 +1838,8 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   {
     duckdb::ScalarFunctionSet set{"json_populate_record"};
     for (const auto& arguments :
-         {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
-          duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
                                               duckdb::LogicalType::BOOLEAN}}) {
       duckdb::ScalarFunction function{
         "json_populate_record",     arguments,

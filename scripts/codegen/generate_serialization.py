@@ -109,12 +109,12 @@ SWITCH_STATEMENT_FORMAT = (
 )
 
 DESERIALIZE_ELEMENT_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<{property_type}>({property_id}, "{property_key}"{property_default});\n'
-DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
+DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_CLASS_FORMAT = '\tdeserializer.ReadProperty<{property_type}>({property_id}, "{property_key}", result{assignment}{property_name}{property_default});\n'
-DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = unique_ptr_cast<{base_property}, {derived_property}>(std::move({property_name}));\n'
+DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = irs::utils::downCast<{derived_property}>(std::move({property_name}));\n'
 
 MOVE_LIST = [
-    "string",
+    "std::string",
     "Identifier",
     "RoleSpec",
     "ParsedExpression*",
@@ -133,7 +133,7 @@ def is_container(type):
 
 
 def is_pointer(type):
-    return type.endswith("*") or type.startswith("shared_ptr<")
+    return type.endswith("*") or type.startswith("std::shared_ptr<")
 
 
 def is_zeroable(type):
@@ -160,7 +160,7 @@ def requires_move(type):
 
 
 def replace_pointer(type):
-    return re.sub("([a-zA-Z0-9]+)[*]", "unique_ptr<\\1>", type)
+    return re.sub("([a-zA-Z0-9]+)[*]", "std::unique_ptr<\\1>", type)
 
 
 def get_default_argument(default_value):
@@ -313,7 +313,7 @@ def has_default_by_default(type):
         if "CSVOption" in type:
             return False
         return True
-    if type == "string":
+    if type == "std::string":
         return True
     if type in ("Identifier", "duckdb::Identifier", "RoleSpec"):
         # Identifier behaves like string: the empty identifier is its default

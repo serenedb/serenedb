@@ -2037,9 +2037,9 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -2083,7 +2083,7 @@ std::shared_ptr<const irs::ColumnPatch> MergePatch(
 void CheckPatchedFilter(duckdb::ClientContext& context,
                         const irs::ColumnReader& col, irs::ReadContext& ctx,
                         const ValueOf& value_of,
-                        duckdb::unique_ptr<duckdb::Expression> predicate,
+                        std::unique_ptr<duckdb::Expression> predicate,
                         irs::NullCheckKind null_check,
                         const std::function<bool(const duckdb::Value&)>& keep) {
   const duckdb::ExpressionFilter filter{std::move(predicate)};
@@ -2275,8 +2275,8 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
         const duckdb::ExpressionFilter eq{
           duckdb::BoundComparisonExpression::Create(
             duckdb::ExpressionType::COMPARE_EQUAL,
-            duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-            duckdb::make_uniq<duckdb::BoundConstantExpression>(value))};
+            std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+            std::make_unique<duckdb::BoundConstantExpression>(value))};
         ASSERT_NE(eq.CheckStatistics(rg),
                   duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE)
           << "zonemap of row " << g;
@@ -2288,15 +2288,15 @@ TEST_F(ColumnReaderTest, PatchedColumnsReadTheirPatchedValues) {
         *con.context, patched, r.Ctx(), model,
         duckdb::BoundComparisonExpression::Create(
           duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-          duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0),
-          duckdb::make_uniq<duckdb::BoundConstantExpression>(c.bound)),
+          std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0),
+          std::make_unique<duckdb::BoundConstantExpression>(c.bound)),
         irs::NullCheckKind::None,
         [&](const duckdb::Value& v) { return !v.IsNull() && v >= c.bound; });
       ASSERT_FALSE(HasFatalFailure());
-      auto is_null = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+      auto is_null = std::make_unique<duckdb::BoundOperatorExpression>(
         duckdb::ExpressionType::OPERATOR_IS_NULL, duckdb::LogicalType::BOOLEAN);
       is_null->GetChildrenMutable().push_back(
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(c.type, 0));
+        std::make_unique<duckdb::BoundReferenceExpression>(c.type, 0));
       CheckPatchedFilter(*con.context, patched, r.Ctx(), model,
                          std::move(is_null), irs::NullCheckKind::IsNull,
                          [](const duckdb::Value& v) { return v.IsNull(); });
@@ -2347,7 +2347,7 @@ TEST_F(ColumnReaderTest, NestedGathersMatchScan) {
          return duckdb::Value{
            duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT)};
        }
-       duckdb::vector<duckdb::Value> items;
+       std::vector<duckdb::Value> items;
        for (uint64_t i = 0; i < g % 5; ++i) {
          items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g + i)));
        }
@@ -3394,7 +3394,7 @@ TEST_F(ColumnReaderTest, SegmentRoundTripTuple) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kT = 9;
   const auto ttype =
-    duckdb::LogicalType::TUPLE(duckdb::vector<duckdb::LogicalType>{
+    duckdb::LogicalType::TUPLE(std::vector<duckdb::LogicalType>{
       duckdb::LogicalType::BIGINT, duckdb::LogicalType::DOUBLE});
   ASSERT_EQ(ttype.id(), duckdb::LogicalTypeId::TUPLE);
 
@@ -4070,10 +4070,10 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedList) {
   const auto ltype = duckdb::LogicalType::LIST(inner);
 
   auto make_row = [&](uint64_t g) {
-    duckdb::vector<duckdb::Value> inner_lists;
+    std::vector<duckdb::Value> inner_lists;
     const uint64_t n = 1 + (g % 3);  // 1..3 inner lists per outer row
     for (uint64_t i = 0; i < n; ++i) {
-      duckdb::vector<duckdb::Value> ints;
+      std::vector<duckdb::Value> ints;
       for (uint64_t j = 0; j < ((g + i) % 3); ++j) {
         ints.push_back(duckdb::Value::BIGINT(
           static_cast<int64_t>(g * 100000 + i * 100 + j)));
@@ -4129,7 +4129,7 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveInUnevenChunksReadBack) {
   constexpr irs::field_id kL = 21;
   const auto ltype = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
   const auto make_row = [](uint64_t g) {
-    duckdb::vector<duckdb::Value> items;
+    std::vector<duckdb::Value> items;
     for (uint64_t j = 0; j <= g % 3; ++j) {
       items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g * 4 + j)));
     }
@@ -4177,7 +4177,7 @@ TEST_F(ColumnReaderTest, ListsUnderANamedDeltaReadBackARowGroupOfEmptyLists) {
     SCOPED_TRACE(child.ToString());
     const auto ltype = duckdb::LogicalType::LIST(child);
     const auto make_row = [&](uint64_t g) {
-      duckdb::vector<duckdb::Value> items;
+      std::vector<duckdb::Value> items;
       if (g / STANDARD_VECTOR_SIZE != 1) {
         for (uint64_t j = 0; j <= g % 3; ++j) {
           items.push_back(duckdb::Value::BIGINT(static_cast<int64_t>(g * 4 + j))
@@ -4233,10 +4233,10 @@ TEST_F(ColumnReaderTest, SegmentRoundTripNestedArray) {
   const auto ltype = duckdb::LogicalType::LIST(arr);
 
   auto make_row = [&](uint64_t g) {
-    duckdb::vector<duckdb::Value> arrays;
+    std::vector<duckdb::Value> arrays;
     const uint64_t n = 1 + (g % 3);
     for (uint64_t i = 0; i < n; ++i) {
-      duckdb::vector<duckdb::Value> ints;
+      std::vector<duckdb::Value> ints;
       for (uint64_t j = 0; j < kDim; ++j) {
         ints.push_back(duckdb::Value::BIGINT(
           static_cast<int64_t>(g * 100000 + i * 100 + j)));
@@ -6891,7 +6891,7 @@ std::vector<duckdb::Value> ExtractVariantPath(
   duckdb::ClientContext& dctx, std::span<const std::string_view> path,
   const duckdb::LogicalType& scan_type) {
   auto state = col.InitScan(ctx);
-  duckdb::vector<duckdb::VariantPathComponent> components;
+  std::vector<duckdb::VariantPathComponent> components;
   components.reserve(path.size());
   for (const auto& f : path) {
     components.emplace_back(std::string{f});
@@ -6995,7 +6995,7 @@ TEST_F(ColumnReaderTest, VariantExtractPathMixedShredding) {
   ASSERT_TRUE(col.RgLeafOk(state, 2));
   ASSERT_FALSE(col.RgLeafOk(state, 3));
 
-  duckdb::vector<duckdb::VariantPathComponent> components;
+  std::vector<duckdb::VariantPathComponent> components;
   components.emplace_back(std::string{"a"});
 
   std::vector<duckdb::Value> actual;
@@ -7837,9 +7837,9 @@ TEST_F(ColumnReaderTest, FilterGathersSkipBlocksWithoutOfferedRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -7900,13 +7900,13 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
   const auto compare = [](Cmp cmp, std::string_view key) {
     return duckdb::BoundComparisonExpression::Create(
       cmp,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value{std::string{key}}));
   };
   const auto either = [&] {
-    auto any = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    auto any = std::make_unique<duckdb::BoundConjunctionExpression>(
       Cmp::CONJUNCTION_OR);
     any->GetChildrenMutable().push_back(
       compare(Cmp::COMPARE_EQUAL, "tenant-1"));
@@ -7916,13 +7916,13 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
   };
   struct Conjunction {
     std::string name;
-    std::function<duckdb::unique_ptr<duckdb::Expression>()> make;
+    std::function<std::unique_ptr<duckdb::Expression>()> make;
     std::function<bool(std::string_view)> holds;
   };
   const Conjunction conjunctions[] = {
     {"range first",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(
          compare(Cmp::COMPARE_GREATERTHAN, "tenant-150"));
@@ -7932,7 +7932,7 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
      [](std::string_view v) { return v == "tenant-200"; }},
     {"either first",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(either());
        all->GetChildrenMutable().push_back(
@@ -7942,7 +7942,7 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
      [](std::string_view v) { return v == "tenant-200"; }},
     {"disjoint",
      [&] {
-       auto all = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+       auto all = std::make_unique<duckdb::BoundConjunctionExpression>(
          Cmp::CONJUNCTION_AND);
        all->GetChildrenMutable().push_back(
          compare(Cmp::COMPARE_LESSTHAN, "tenant-100"));
@@ -8006,9 +8006,9 @@ TEST_F(ColumnReaderTest, DictionaryFiltersOnBlobsMatchTheValues) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_EQUAL,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BLOB, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(key))};
+      std::make_unique<duckdb::BoundConstantExpression>(key))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
@@ -8296,9 +8296,9 @@ TEST_F(ColumnReaderTest, FilterWindowsThatPassTheColumnEndFilterItsRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BIGINT, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::BIGINT(100)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9012,9 +9012,9 @@ TEST_F(ColumnReaderTest, RangeFiltersOnSortedLz4DictionariesMatchTheValues) {
     const duckdb::ExpressionFilter filter{
       duckdb::BoundComparisonExpression::Create(
         cmp,
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::VARCHAR, 0),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{bound}))};
     auto filter_state =
       duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9095,9 +9095,9 @@ TEST_F(ColumnReaderTest,
     const duckdb::ExpressionFilter filter{
       duckdb::BoundComparisonExpression::Create(
         cmp,
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::VARCHAR, 0),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{bound}))};
     auto filter_state =
       duckdb::TableFilterState::Initialize(*con.context, filter);
@@ -9437,9 +9437,9 @@ TEST_F(ColumnReaderTest, FiltersAcrossTheEndOfAValidityBlockReadTheirRows) {
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::BIGINT, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::BIGINT(500)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);

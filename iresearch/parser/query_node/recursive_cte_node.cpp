@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-string RecursiveCTENode::ToString() const {
+std::string RecursiveCTENode::ToString() const {
 	return absl::StrCat(cte_map.ToString(), "(", left->ToString(), ")", union_all ? " UNION ALL " : " UNION ", "(",
 	                    right->ToString(), ")");
 }
@@ -36,8 +36,8 @@ bool RecursiveCTENode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> RecursiveCTENode::Copy() const {
-	auto result = make_uniq<RecursiveCTENode>();
+std::unique_ptr<QueryNode> RecursiveCTENode::Copy() const {
+	auto result = std::make_unique<RecursiveCTENode>();
 	result->ctename = ctename;
 	result->union_all = union_all;
 	result->left = left->Copy();

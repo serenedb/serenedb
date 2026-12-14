@@ -130,7 +130,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	D_ASSERT(op.children.size() == 1);
 
 	op.estimated_cardinality = op.EstimateCardinality(context);
-	reference<PhysicalOperator> plan = CreatePlan(*op.children[0]);
+	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
 #ifdef DEBUG
 	for (auto &expr : op.expressions) {
 		D_ASSERT(expr->IsWindow());
@@ -145,14 +145,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	types.resize(input_width);
 
 	// Identify streaming windows, partitioned windows and degenerate frames (0,1)
-	using Columns = vector<column_t>;
+	using Columns = std::vector<column_t>;
 	const bool enable_optimizer = Settings::Get<EnableOptimizerSetting>(context);
 	const bool can_stream = enable_optimizer && (plan.get().GetSources().size() == 1);
-	vector<idx_t> blocking_windows;
-	vector<idx_t> streaming_windows;
-	vector<idx_t> partitioned_windows;
-	vector<idx_t> degenerate_frames;
-	vector<Columns> partitioned_columns;
+	std::vector<idx_t> blocking_windows;
+	std::vector<idx_t> streaming_windows;
+	std::vector<idx_t> partitioned_windows;
+	std::vector<idx_t> degenerate_frames;
+	std::vector<Columns> partitioned_columns;
 	for (idx_t expr_idx = 0; expr_idx < op.expressions.size(); expr_idx++) {
 		auto &wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
 		Columns partition_columns;
@@ -181,7 +181,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 	//	Find the widest partitioning supported by the input
 	if (!partitioned_windows.empty()) {
-		vector<idx_t> remaining;
+		std::vector<idx_t> remaining;
 		auto widest = *absl::c_max_element(partitioned_windows, [&](const idx_t lhs, const idx_t rhs) {
 			return partitioned_columns[lhs].size() < partitioned_columns[rhs].size();
 		});
@@ -199,8 +199,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	absl::c_sort(blocking_windows);
 
 	// Process the window functions by sharing the partition/order definitions
-	unordered_map<idx_t, idx_t> projection_map;
-	vector<vector<idx_t>> window_expressions;
+	irs::containers::NodeHashMap<idx_t, idx_t> projection_map;
+	std::vector<std::vector<idx_t>> window_expressions;
 	idx_t special_count = 0;
 	auto output_pos = input_width;
 	auto &special_windows = streaming_windows.empty() ? partitioned_windows : streaming_windows;
@@ -212,8 +212,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 		// Find all functions that share the partitioning of the first remaining expression
 		auto over_idx = remaining[0];
 
-		vector<idx_t> matching;
-		vector<idx_t> unprocessed;
+		std::vector<idx_t> matching;
+		std::vector<idx_t> unprocessed;
 		for (const auto &expr_idx : remaining) {
 			D_ASSERT(op.expressions[expr_idx]->GetExpressionClass() == ExpressionClass::BOUND_WINDOW);
 			auto &wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
@@ -275,7 +275,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	for (idx_t i = 0; i < window_expressions.size(); ++i) {
 		// Extract the matching expressions
 		const auto &matching = window_expressions[i];
-		vector<unique_ptr<Expression>> select_list;
+		std::vector<std::unique_ptr<Expression>> select_list;
 		for (const auto &expr_idx : matching) {
 			select_list.emplace_back(std::move(op.expressions[expr_idx]));
 			types.emplace_back(op.types[input_width + expr_idx]);
@@ -303,21 +303,21 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 	// Put everything back into place if it moved
 	if (degenerate_frames.empty() && plan.get().types.size() == op.types.size() &&
 	    absl::c_all_of(projection_map,
-	                   [](const pair<const idx_t, idx_t> &entry) { return entry.first == entry.second; })) {
+	                   [](const std::pair<const idx_t, idx_t> &entry) { return entry.first == entry.second; })) {
 		return plan;
 	}
-	vector<unique_ptr<Expression>> select_list(op.types.size());
+	std::vector<std::unique_ptr<Expression>> select_list(op.types.size());
 	// The inputs don't move
 	for (idx_t i = 0; i < input_width; ++i) {
-		select_list[i] = make_uniq<BoundReferenceExpression>(op.types[i], i);
+		select_list[i] = std::make_unique<BoundReferenceExpression>(op.types[i], i);
 	}
 	// The outputs have been rearranged
 	for (const auto &p : projection_map) {
-		select_list[p.first] = make_uniq<BoundReferenceExpression>(op.types[p.first], p.second);
+		select_list[p.first] = std::make_unique<BoundReferenceExpression>(op.types[p.first], p.second);
 	}
 	// Evaluate the degenerate functions as scalar window functions
 	FunctionBinder binder(context);
-	const vector<LogicalType> input_types(op.types.begin(), op.types.begin() + NumericCast<int64_t>(input_width));
+	const std::vector<LogicalType> input_types(op.types.begin(), op.types.begin() + NumericCast<int64_t>(input_width));
 	for (const auto &expr_idx : degenerate_frames) {
 		auto &wexpr = op.expressions[expr_idx]->Cast<BoundWindowExpression>();
 		select_list[input_width + expr_idx] = binder.BindScalarWindowFunction(wexpr, input_types);

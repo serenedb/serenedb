@@ -1046,7 +1046,7 @@ void ApplyOpclassToEntry(
     ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
   ValidateColumn(label, value_type, dict->Config());
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+  std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
   try {
     tokenizer = dict->Bind(context, ColumnInput(value_type));
   } catch (const std::exception& e) {
@@ -1171,7 +1171,7 @@ void ValidateConstantParts(const duckdb::Expression& expr,
 std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   const duckdb::IndexCatalogEntry& entry, duckdb::ClientContext& context,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& exprs) {
+  const std::vector<std::unique_ptr<duckdb::Expression>>& exprs) {
   const auto* search_table =
     dynamic_cast<const catalog::SearchTableEntry*>(&relation);
   const auto relation_column_ids = KeyColumnIds(relation, entry.column_ids);
@@ -1315,7 +1315,7 @@ std::vector<ColumnId> KeyColumnIds(const duckdb::CatalogEntry& relation,
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>&
+  const std::vector<std::unique_ptr<duckdb::Expression>>&
     bound_expressions,
   const duckdb::LogicalType& generated_pk_type) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;

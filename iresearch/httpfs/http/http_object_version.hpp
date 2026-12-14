@@ -9,7 +9,7 @@ enum class HTTPObjectVersionType : uint8_t { NONE, S3_VERSION_ID, GCS_GENERATION
 class HTTPObjectVersion {
 public:
 	HTTPObjectVersion() = default;
-	HTTPObjectVersion(HTTPObjectVersionType type_p, string value_p) : type(type_p), value(std::move(value_p)) {
+	HTTPObjectVersion(HTTPObjectVersionType type_p, std::string value_p) : type(type_p), value(std::move(value_p)) {
 		D_ASSERT(type != HTTPObjectVersionType::NONE && !value.empty());
 	}
 
@@ -20,13 +20,13 @@ public:
 	HTTPObjectVersionType GetType() const {
 		return type;
 	}
-	const string &GetValue() const {
+	const std::string &GetValue() const {
 		return value;
 	}
 
 private:
 	HTTPObjectVersionType type = HTTPObjectVersionType::NONE;
-	string value;
+	std::string value;
 };
 
 } // namespace duckdb

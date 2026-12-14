@@ -38,9 +38,9 @@
 
 namespace duckdb {
 
-static void ReplacePositionalParamsInQuery(QueryNode &node, const vector<Identifier> &param_names);
+static void ReplacePositionalParamsInQuery(QueryNode &node, const std::vector<Identifier> &param_names);
 
-static void ReplacePositionalParams(unique_ptr<ParsedExpression> &expr, const vector<Identifier> &param_names) {
+static void ReplacePositionalParams(std::unique_ptr<ParsedExpression> &expr, const std::vector<Identifier> &param_names) {
 	if (!expr) {
 		return;
 	}
@@ -51,7 +51,7 @@ static void ReplacePositionalParams(unique_ptr<ParsedExpression> &expr, const ve
 		auto [ptr, ec] = fast_float::from_chars(param_id.data(), param_id.data() + param_id.size(), idx);
 		if (ec == std::errc() && ptr == param_id.data() + param_id.size() && idx >= 1 && idx <= param_names.size()) {
 			auto replacement =
-			    make_uniq<ColumnRefExpression>(param_names[idx - 1], Identifier(DummyBinding::DUMMY_NAME));
+			    std::make_unique<ColumnRefExpression>(param_names[idx - 1], Identifier(DummyBinding::DUMMY_NAME));
 			replacement->SetAlias(expr->GetAlias());
 			expr = std::move(replacement);
 			return;
@@ -61,19 +61,19 @@ static void ReplacePositionalParams(unique_ptr<ParsedExpression> &expr, const ve
 		ReplacePositionalParamsInQuery(*expr->Cast<SubqueryExpression>().SubqueryMutable()->node, param_names);
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
+	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
 }
 
-static void ReplacePositionalParamsInQuery(QueryNode &node, const vector<Identifier> &param_names) {
+static void ReplacePositionalParamsInQuery(QueryNode &node, const std::vector<Identifier> &param_names) {
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
+	    node, [&](std::unique_ptr<ParsedExpression> &child) { ReplacePositionalParams(child, param_names); });
 }
 
 static void ApplyPositionalParamRewrite(MacroFunction &macro) {
 	if (macro.parameters.empty()) {
 		return;
 	}
-	vector<Identifier> param_name_list;
+	std::vector<Identifier> param_name_list;
 	for (auto &p : macro.parameters) {
 		if (p->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			param_name_list.push_back(p->Cast<ColumnRefExpression>().GetColumnName());
@@ -92,13 +92,13 @@ static void ApplyPositionalParamRewrite(MacroFunction &macro) {
 	}
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateMacroStmt(
-    PEGTransformer &transformer, const bool &macro_or_function, const optional<bool> &if_not_exists,
-    const QualifiedName &qualified_name, vector<unique_ptr<MacroFunction>> macro_definition) {
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateMacroStmt(
+    PEGTransformer &transformer, const bool &macro_or_function, const std::optional<bool> &if_not_exists,
+    const QualifiedName &qualified_name, std::vector<std::unique_ptr<MacroFunction>> macro_definition) {
 	// MacroOrFunction forwards a bool meaning is_procedure (PROCEDURE vs MACRO/FUNCTION).
 	const bool is_procedure = macro_or_function;
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
 
 	info->SetQualifiedName(qualified_name);
 
@@ -165,7 +165,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 				    PEGTransformerFactory::ExtractResultFromParens(ret_table_list.Child<ListParseResult>(1));
 				auto colid_type_list = PEGTransformerFactory::ExtractParseResultsFromList(inner_list);
 				for (auto colid_type : colid_type_list) {
-					auto entry = transformer.Transform<pair<Identifier, LogicalType>>(colid_type);
+					auto entry = transformer.Transform<std::pair<Identifier, LogicalType>>(colid_type);
 					macro_function.return_names.push_back(entry.first.GetIdentifierName());
 					macro_function.return_types.push_back(std::move(entry.second));
 				}
@@ -180,7 +180,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 				macro_function.return_types.push_back(transformer.Transform<LogicalType>(returns_choice));
 			}
 		} else if (decorator_name == "LanguageClause") {
-			const string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
+			const std::string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
 			if (!absl::EqualsIgnoreCase(language, "sql")) {
 				throw NotImplementedException("language \"%s\" is not supported", language);
 			}
@@ -212,8 +212,8 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 				macro_function.stability = FunctionStability::VOLATILE;
 			}
 		} else if (decorator_name == "AlterRoleConfig") {
-			vector<string> set_config;
-			vector<string> reset_config;
+			std::vector<std::string> set_config;
+			std::vector<std::string> reset_config;
 			bool reset_all_config = false;
 			PEGTransformerFactory::CollectConfigClause(transformer, decorator_choice, set_config, reset_config,
 			                                           reset_all_config);
@@ -227,7 +227,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;
 			}
-			if (reset_all_config || absl::c_any_of(reset_config, [](const string &key) {
+			if (reset_all_config || absl::c_any_of(reset_config, [](const std::string &key) {
 				    return absl::EqualsIgnoreCase(key, "search_path");
 			    })) {
 				macro_function.config.clear();
@@ -242,12 +242,12 @@ static void WrapStrictBody(MacroFunction &macro_function) {
 		return;
 	}
 	auto null_argument = [&]() {
-		unique_ptr<ParsedExpression> result;
+		std::unique_ptr<ParsedExpression> result;
 		for (auto &parameter : macro_function.parameters) {
-			unique_ptr<ParsedExpression> is_null =
-			    make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, parameter->Copy());
+			std::unique_ptr<ParsedExpression> is_null =
+			    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL, parameter->Copy());
 			if (result) {
-				result = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(result),
+				result = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_OR, std::move(result),
 				                                          std::move(is_null));
 			} else {
 				result = std::move(is_null);
@@ -255,13 +255,13 @@ static void WrapStrictBody(MacroFunction &macro_function) {
 		}
 		return result;
 	};
-	auto filter_rows = [&](unique_ptr<QueryNode> body) {
-		auto inner = make_uniq<SelectStatement>();
+	auto filter_rows = [&](std::unique_ptr<QueryNode> body) {
+		auto inner = std::make_unique<SelectStatement>();
 		inner->node = std::move(body);
-		auto node = make_uniq<SelectNode>();
-		node->select_list.push_back(make_uniq<StarExpression>());
-		node->from_table = make_uniq<SubqueryRef>(std::move(inner));
-		node->where_clause = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_NOT, null_argument());
+		auto node = std::make_unique<SelectNode>();
+		node->select_list.push_back(std::make_unique<StarExpression>());
+		node->from_table = std::make_unique<SubqueryRef>(std::move(inner));
+		node->where_clause = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, null_argument());
 		return node;
 	};
 	if (macro_function.type == MacroType::TABLE_MACRO) {
@@ -276,7 +276,7 @@ static void WrapStrictBody(MacroFunction &macro_function) {
 		return;
 	}
 	macro_function.source = scalar.expression->ToString();
-	auto checked = make_uniq<CaseExpression>();
+	auto checked = std::make_unique<CaseExpression>();
 	CaseCheck check;
 	check.when_expr = null_argument();
 	check.then_expr = ConstantExpression::FromValue(Value());
@@ -291,8 +291,8 @@ static void MoveMacroProperties(MacroFunction &source, MacroFunction &target) {
 	target.type = type;
 }
 
-static unique_ptr<MacroFunction> TableMacro(MacroFunction &source, unique_ptr<QueryNode> query_node) {
-	auto table_macro = make_uniq<TableMacroFunction>();
+static std::unique_ptr<MacroFunction> TableMacro(MacroFunction &source, std::unique_ptr<QueryNode> query_node) {
+	auto table_macro = std::make_unique<TableMacroFunction>();
 	table_macro->query_node = std::move(query_node);
 	MoveMacroProperties(source, *table_macro);
 	return std::move(table_macro);
@@ -317,7 +317,7 @@ static bool IsSameResultType(const LogicalType &declared, const LogicalType &out
 	       IsSameResultType(ArrayType::GetChildType(declared), ArrayType::GetChildType(output));
 }
 
-static void CheckOutputResultType(const LogicalType &declared, const vector<LogicalType> &output_types) {
+static void CheckOutputResultType(const LogicalType &declared, const std::vector<LogicalType> &output_types) {
 	if (output_types.size() > 1) {
 		if (!declared.IsUnbound() || TypeName(declared) != "record") {
 			throw ParserException("function result type must be record because of OUT parameters");
@@ -331,7 +331,7 @@ static void CheckOutputResultType(const LogicalType &declared, const vector<Logi
 	}
 }
 
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTransformer &transformer,
+std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTransformer &transformer,
                                                                           ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 
@@ -341,13 +341,13 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 	// FunctionDecorator* (Repeat).
 	auto &body_pr = list_pr.Child<ListParseResult>(2);
 	auto &body_choice = body_pr.Child<ChoiceParseResult>(0);
-	auto macro_function = transformer.Transform<unique_ptr<MacroFunction>>(body_choice.GetResult());
+	auto macro_function = transformer.Transform<std::unique_ptr<MacroFunction>>(body_choice.GetResult());
 	auto &parameters_pr = ExtractResultFromParens(list_pr.Child<ListParseResult>(0)).Cast<OptionalParseResult>();
 	// Collect parameters up front but defer applying them; bare `TYPE` params need to know whether LANGUAGE was
 	// specified to pick PG vs DuckDB semantics.
-	vector<MacroParameter> parameters;
+	std::vector<MacroParameter> parameters;
 	if (parameters_pr.HasResult()) {
-		parameters = transformer.Transform<vector<MacroParameter>>(parameters_pr.GetResult());
+		parameters = transformer.Transform<std::vector<MacroParameter>>(parameters_pr.GetResult());
 	}
 	// FunctionDecorator* is wrapped in an OptionalParseResult(RepeatParseResult). We allow decorators both BEFORE and
 	// AFTER the body to accept both PG-style orderings.
@@ -366,8 +366,8 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 	if (!parameters.empty()) {
 		bool default_value_found = false;
 		identifier_set_t parameter_names;
-		vector<string> output_names;
-		vector<LogicalType> output_types;
+		std::vector<std::string> output_names;
+		std::vector<LogicalType> output_types;
 		for (auto &parameter : parameters) {
 			if (parameter.ambiguous_bare_type) {
 				if (sql_body) {
@@ -375,9 +375,9 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 					                    ? Identifier(absl::StrCat("column", output_names.size() + 1))
 					                    : Identifier(absl::StrCat("$", macro_function->parameters.size() + 1));
 					parameter.type = LogicalType::UNBOUND(
-					    make_uniq<TypeExpression>(parameter.name, vector<unique_ptr<ParsedExpression>>()));
+					    std::make_unique<TypeExpression>(parameter.name, std::vector<std::unique_ptr<ParsedExpression>>()));
 					parameter.name = pos_name;
-					parameter.expression = make_uniq<ColumnRefExpression>(pos_name);
+					parameter.expression = std::make_unique<ColumnRefExpression>(pos_name);
 				} else {
 					parameter.type = LogicalType::UNKNOWN;
 				}
@@ -402,7 +402,7 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 				auto default_expr = std::move(parameter.expression);
 				default_expr->SetAlias(parameter.name);
 				macro_function->default_parameters[parameter.name] = std::move(default_expr);
-				macro_function->parameters.push_back(make_uniq<ColumnRefExpression>(parameter.name));
+				macro_function->parameters.push_back(std::make_unique<ColumnRefExpression>(parameter.name));
 				default_value_found = true;
 			} else {
 				if (default_value_found) {
@@ -441,7 +441,7 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 					throw ParserException("Function body must contain exactly one statement");
 				}
 				auto &stmt = *parser.statements[0];
-				unique_ptr<QueryNode> body_node;
+				std::unique_ptr<QueryNode> body_node;
 				switch (stmt.type) {
 				case StatementType::SELECT_STATEMENT:
 					body_node = std::move(stmt.Cast<SelectStatement>().node);
@@ -467,15 +467,15 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 
 	if (decorator_info.returns_set && macro_function->type == MacroType::SCALAR_MACRO) {
 		auto &scalar = macro_function->Cast<ScalarMacroFunction>();
-		auto row = make_uniq<SelectNode>();
+		auto row = std::make_unique<SelectNode>();
 		if (scalar.return_names.size() > 1) {
-			auto fields = make_uniq<StarExpression>();
+			auto fields = std::make_unique<StarExpression>();
 			fields->ExpressionMutable() = std::move(scalar.expression);
 			row->select_list.emplace_back(std::move(fields));
 		} else {
 			row->select_list.emplace_back(std::move(scalar.expression));
 		}
-		row->from_table = make_uniq<EmptyTableRef>();
+		row->from_table = std::make_unique<EmptyTableRef>();
 		macro_function = TableMacro(*macro_function, std::move(row));
 	}
 
@@ -491,30 +491,30 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 	if (is_scalar_returns && macro_function->type == MacroType::TABLE_MACRO) {
 		auto &table_macro = macro_function->Cast<TableMacroFunction>();
 		if (table_macro.query_node) {
-			auto inner_stmt = make_uniq<SelectStatement>();
+			auto inner_stmt = std::make_unique<SelectStatement>();
 			inner_stmt->node = std::move(table_macro.query_node);
 			if (table_macro.return_names.size() > 1) {
-				vector<unique_ptr<ParsedExpression>> fields;
+				std::vector<std::unique_ptr<ParsedExpression>> fields;
 				const Identifier record_alias("0_record");
-				auto body_ref = make_uniq<SubqueryRef>(std::move(inner_stmt), record_alias);
+				auto body_ref = std::make_unique<SubqueryRef>(std::move(inner_stmt), record_alias);
 				for (auto &name : table_macro.return_names) {
-					auto field = make_uniq<ColumnRefExpression>(Identifier(name), record_alias);
+					auto field = std::make_unique<ColumnRefExpression>(Identifier(name), record_alias);
 					field->SetAlias(Identifier(name));
 					fields.emplace_back(std::move(field));
 					body_ref->column_name_alias.emplace_back(name);
 				}
-				auto record = make_uniq<SelectNode>();
+				auto record = std::make_unique<SelectNode>();
 				record->select_list.emplace_back(
-				    make_uniq<FunctionExpression>(Identifier("struct_pack"), std::move(fields)));
+				    std::make_unique<FunctionExpression>(Identifier("struct_pack"), std::move(fields)));
 				record->from_table = std::move(body_ref);
-				inner_stmt = make_uniq<SelectStatement>();
+				inner_stmt = std::make_unique<SelectStatement>();
 				inner_stmt->node = std::move(record);
 			}
-			auto subquery = make_uniq<SubqueryExpression>();
+			auto subquery = std::make_unique<SubqueryExpression>();
 			subquery->SubqueryMutable() = std::move(inner_stmt);
 			subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 
-			auto scalar_macro = make_uniq<ScalarMacroFunction>(std::move(subquery));
+			auto scalar_macro = std::make_unique<ScalarMacroFunction>(std::move(subquery));
 			scalar_macro->query_body = true;
 			MoveMacroProperties(table_macro, *scalar_macro);
 			macro_function = std::move(scalar_macro);
@@ -525,45 +525,45 @@ unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(PEGTra
 	return macro_function;
 }
 
-unique_ptr<MacroFunction>
+std::unique_ptr<MacroFunction>
 PEGTransformerFactory::TransformTableMacroDefinition(PEGTransformer &transformer,
-                                                     unique_ptr<SelectStatement> select_statement_internal) {
-	auto result = make_uniq<TableMacroFunction>();
+                                                     std::unique_ptr<SelectStatement> select_statement_internal) {
+	auto result = std::make_unique<TableMacroFunction>();
 	result->query_node = std::move(select_statement_internal->node);
 	return std::move(result);
 }
 
-unique_ptr<MacroFunction>
+std::unique_ptr<MacroFunction>
 PEGTransformerFactory::TransformScalarMacroDefinition(PEGTransformer &transformer,
-                                                      unique_ptr<ParsedExpression> expression) {
-	auto result = make_uniq<ScalarMacroFunction>();
+                                                      std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<ScalarMacroFunction>();
 	result->expression = std::move(expression);
 	return std::move(result);
 }
 
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformAsMacroBody(PEGTransformer &transformer,
-                                                                      unique_ptr<MacroFunction> macro_definition_body) {
+std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformAsMacroBody(PEGTransformer &transformer,
+                                                                      std::unique_ptr<MacroFunction> macro_definition_body) {
 	return macro_definition_body;
 }
 
 // AtomicMacroBody <- 'BEGIN' 'ATOMIC' SelectStatementInternal ';'? 'END'
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformAtomicMacroBody(
-    PEGTransformer &transformer, unique_ptr<SelectStatement> select_statement_internal, const bool &has_result) {
-	auto result = make_uniq<TableMacroFunction>();
+std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformAtomicMacroBody(
+    PEGTransformer &transformer, std::unique_ptr<SelectStatement> select_statement_internal, const bool &has_result) {
+	auto result = std::make_unique<TableMacroFunction>();
 	result->query_node = std::move(select_statement_internal->node);
 	return std::move(result);
 }
 
 // ReturnMacroBody <- 'RETURN' Expression
-unique_ptr<MacroFunction> PEGTransformerFactory::TransformReturnMacroBody(PEGTransformer &transformer,
-                                                                          unique_ptr<ParsedExpression> expression) {
-	auto result = make_uniq<ScalarMacroFunction>();
+std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformReturnMacroBody(PEGTransformer &transformer,
+                                                                          std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<ScalarMacroFunction>();
 	result->expression = std::move(expression);
 	return std::move(result);
 }
 
-vector<MacroParameter> PEGTransformerFactory::TransformMacroParameters(PEGTransformer &transformer,
-                                                                       vector<MacroParameter> macro_parameter) {
+std::vector<MacroParameter> PEGTransformerFactory::TransformMacroParameters(PEGTransformer &transformer,
+                                                                       std::vector<MacroParameter> macro_parameter) {
 	return macro_parameter;
 }
 
@@ -585,7 +585,7 @@ char PEGTransformerFactory::TransformVariadicArgMode(PEGTransformer &transformer
 
 MacroParameter PEGTransformerFactory::TransformDefaultParameter(PEGTransformer &transformer,
                                                                 MacroParameter parameter_signature,
-                                                                unique_ptr<ParsedExpression> expression) {
+                                                                std::unique_ptr<ParsedExpression> expression) {
 	parameter_signature.expression = std::move(expression);
 	parameter_signature.is_default = true;
 	return parameter_signature;
@@ -593,7 +593,7 @@ MacroParameter PEGTransformerFactory::TransformDefaultParameter(PEGTransformer &
 
 MacroParameter PEGTransformerFactory::TransformModeParameter(PEGTransformer &transformer, char func_arg_mode,
                                                              const Identifier &type_func_name,
-                                                             const optional<LogicalType> &type) {
+                                                             const std::optional<LogicalType> &type) {
 	auto result = TransformSimpleParameter(transformer, type_func_name, type);
 	result.mode = func_arg_mode;
 	return result;
@@ -601,10 +601,10 @@ MacroParameter PEGTransformerFactory::TransformModeParameter(PEGTransformer &tra
 
 MacroParameter PEGTransformerFactory::TransformSimpleParameter(PEGTransformer &transformer,
                                                                const Identifier &type_func_name,
-                                                               const optional<LogicalType> &type) {
+                                                               const std::optional<LogicalType> &type) {
 	MacroParameter result;
 	result.name = Identifier(type_func_name);
-	result.expression = make_uniq<ColumnRefExpression>(Identifier(type_func_name));
+	result.expression = std::make_unique<ColumnRefExpression>(Identifier(type_func_name));
 	if (type) {
 		result.type = *type;
 	} else {
@@ -624,7 +624,7 @@ void PEGTransformerFactory::TransformRoutineKind(ParseResult &kind, bool &includ
 }
 
 bool PEGTransformerFactory::TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
-                                                           vector<LogicalType> &types) {
+                                                           std::vector<LogicalType> &types) {
 	if (!signature.HasResult()) {
 		return false;
 	}
@@ -644,10 +644,10 @@ bool PEGTransformerFactory::TransformFunctionArgumentTypes(PEGTransformer &trans
 	return true;
 }
 
-unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttributesStmt(PEGTransformer &transformer,
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttributesStmt(PEGTransformer &transformer,
                                                                                   ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto result = make_uniq<AlterFunctionAttributesInfo>(
+	auto result = std::make_unique<AlterFunctionAttributesInfo>(
 	    AlterEntryData(transformer.Transform<QualifiedName>(list_pr.GetChild(1)), OnEntryNotFound::THROW_EXCEPTION));
 	TransformRoutineKind(list_pr.GetChild(0), result->include_functions, result->include_procedures);
 	result->has_func_args =

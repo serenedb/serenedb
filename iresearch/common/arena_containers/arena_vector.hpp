@@ -13,9 +13,9 @@
 namespace duckdb {
 
 template <class T>
-using arena_vector = vector<T, true, arena_stl_allocator<T>>;
+using arena_vector = std::vector<T, true, arena_stl_allocator<T>>;
 
 template <class T>
-using unsafe_arena_vector = vector<T, false, arena_stl_allocator<T>>;
+using unsafe_arena_vector = std::vector<T, false, arena_stl_allocator<T>>;
 
 } // namespace duckdb

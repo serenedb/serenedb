@@ -12,17 +12,17 @@ namespace duckdb {
 QueryErrorContext::QueryErrorContext(const ParsedExpression &expr) : query_location(expr.GetQueryLocation()) {
 }
 
-string QueryErrorContext::Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
+std::string QueryErrorContext::Format(std::string_view query, std::string_view error_message, optional_idx error_loc,
                                  idx_t error_length, bool add_line_indicator) {
 	static constexpr idx_t MAX_LINE_RENDER_WIDTH = 120;
 	if (!error_loc.IsValid()) {
 		// no location in query provided
-		return string(error_message);
+		return std::string(error_message);
 	}
 	idx_t error_location = error_loc.GetIndex();
 	if (error_location >= query.size()) {
 		// out of bounds
-		return string(error_message);
+		return std::string(error_message);
 	}
 	// count the line numbers until the error location
 	// and set the start position as the first character of that line
@@ -62,9 +62,9 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	// we want to render at most 80 characters in total, with the error_location located in the middle
 	const char *buf = query.data() + start_pos;
 	idx_t len = end_pos - start_pos;
-	vector<idx_t> render_widths;
-	vector<idx_t> positions;
-	vector<idx_t> natural_break;
+	std::vector<idx_t> render_widths;
+	std::vector<idx_t> positions;
+	std::vector<idx_t> natural_break;
 	if (Utf8Proc::IsValid(buf, len)) {
 		// for unicode awareness, we traverse the graphemes of the current line and keep track of their render widths
 		// and of their position in the string
@@ -143,7 +143,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			break;
 		}
 	}
-	string line_indicator;
+	std::string line_indicator;
 	if (add_line_indicator) {
 		line_indicator = absl::StrCat("LINE ", line_number, ": ");
 	}
@@ -175,7 +175,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 	// now first print the error message plus the current line (or a subset of the line)
 	// print arrows pointing at the error location
 	return absl::StrCat(error_message, "\n\n", line_indicator, begin_trunc, query.substr(start_pos, end_pos - start_pos),
-	                    end_trunc, "\n", string(error_render_width, ' '), string(caret_width, '^'));
+	                    end_trunc, "\n", std::string(error_render_width, ' '), std::string(caret_width, '^'));
 }
 
 } // namespace duckdb

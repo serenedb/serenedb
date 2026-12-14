@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -18,7 +18,7 @@
 namespace duckdb {
 
 template <class T>
-using json_function_t = optional<T> (*)(const JSONNode *, JSONFunctionLocalState &, Vector &);
+using json_function_t = std::optional<T> (*)(const JSONNode *, JSONFunctionLocalState &, Vector &);
 
 template <JSONPathOutput OUTPUT>
 struct JSONPathResult {
@@ -55,11 +55,11 @@ public:
 			});
 			return;
 		}
-		unique_ptr<Vector> paths;
+		std::unique_ptr<Vector> paths;
 		if (args.data[1].GetType().id() == LogicalTypeId::VARCHAR) {
-			paths = make_uniq<Vector>(Vector::Ref(args.data[1]));
+			paths = std::make_unique<Vector>(Vector::Ref(args.data[1]));
 		} else {
-			paths = make_uniq<Vector>(LogicalTypeId::VARCHAR);
+			paths = std::make_unique<Vector>(LogicalTypeId::VARCHAR);
 			VectorOperations::DefaultCast(args.data[1], *paths, args.size(), true);
 		}
 		const bool integral = args.data[1].GetType().IsIntegral();
@@ -131,7 +131,7 @@ public:
 	template <class T>
 	static void UnaryExecute(DataChunk &args, ExpressionState &state, Vector &result, const json_function_t<T> fun) {
 		auto &lstate = JSONFunctionLocalState::ResetAndGet(state);
-		UnaryExecutor::Execute<string_t, T>(args.data[0], result, [&](string_t input) -> optional<T> {
+		UnaryExecutor::Execute<string_t, T>(args.data[0], result, [&](string_t input) -> std::optional<T> {
 			auto &root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);
 			return fun(&root, lstate, result);
 		});
@@ -162,20 +162,20 @@ private:
 	}
 
 	template <JSONPathOutput OUTPUT>
-	static optional<typename JSONPathResult<OUTPUT>::T>
+	static std::optional<typename JSONPathResult<OUTPUT>::T>
 	Emit(const JSONPathMatches<typename JSONPathValue<OUTPUT>::T> &matches, idx_t path) {
 		if constexpr (OUTPUT == JSONPathOutput::EXISTS) {
 			return static_cast<bool>(matches.found[path]);
 		} else {
 			if (!matches.found[path]) {
-				return nullopt;
+				return std::nullopt;
 			}
 			return JSONPathResult<OUTPUT>::Convert(matches.values[path]);
 		}
 	}
 
 	template <JSONPathOutput OUTPUT>
-	static optional<typename JSONPathResult<OUTPUT>::T>
+	static std::optional<typename JSONPathResult<OUTPUT>::T>
 	Match(JSONFunctionLocalState &lstate, JSONPathMatches<typename JSONPathValue<OUTPUT>::T> &matches,
 	      const string_t &input, const JSONPathTree &tree) {
 		Walk<OUTPUT>(lstate, matches, input, tree);

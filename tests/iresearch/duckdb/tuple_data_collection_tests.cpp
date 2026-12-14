@@ -85,7 +85,7 @@ void CheckPartitionedRows(duckdb::PartitionedTupleData& data,
 TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
   auto db = duckdb::DuckDB::CreateEmpty();
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  auto layout = duckdb::make_shared_ptr<duckdb::TupleDataLayout>();
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize({duckdb::LogicalType::VARCHAR},
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   duckdb::TupleDataCollection rows{buffer_manager, layout,
@@ -144,10 +144,10 @@ TEST(TupleDataCollection,
   duckdb::Connection connection{*db};
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
 
-  const duckdb::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                   duckdb::LogicalType::VARCHAR,
                                                   duckdb::LogicalType::HASH};
-  auto layout = duckdb::make_shared_ptr<duckdb::TupleDataLayout>();
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize(types,
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 

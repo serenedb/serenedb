@@ -63,7 +63,7 @@ bool HTTPClientPool::HasAdmissionResource() const {
 	return reserved_clients < capacity || (reserved_clients == capacity && !non_empty_buckets.empty());
 }
 
-void HTTPClientPool::WaitForAdmission(annotated_unique_lock<annotated_mutex> &guard, bool owns_capacity) {
+void HTTPClientPool::WaitForAdmission(std::unique_lock<absl::Mutex> &guard, bool owns_capacity) {
 	if (closed) {
 		throw InvalidInputException("HTTP transport manager is closed");
 	}
@@ -75,7 +75,7 @@ void HTTPClientPool::WaitForAdmission(annotated_unique_lock<annotated_mutex> &gu
 	}
 	AdmissionWaiter waiter;
 	admission_waiters.emplace_back(waiter);
-	auto admitted = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+	auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return closed || (admission_waiters.front().get() == &waiter && HasAdmissionResource());
 	};
 	guard.mutex()->Await(absl::Condition(&admitted));
@@ -106,7 +106,7 @@ bool HTTPClientPool::IsClosed() const {
 	return closed;
 }
 
-HTTPClientPool::Reservation HTTPClientPool::Reserve(const ClientKey &key, const string &origin,
+HTTPClientPool::Reservation HTTPClientPool::Reserve(const ClientKey &key, const std::string &origin,
                                                     const HTTPTransportConfig &transport_config, bool cacheable) {
 	D_ASSERT(!closed);
 	D_ASSERT(HasAdmissionResource());
@@ -142,7 +142,7 @@ HTTPClientPool::Reservation HTTPClientPool::Reserve(const ClientKey &key, const 
 	return result;
 }
 
-bool HTTPClientPool::Reservation::PrepareBucket(const string &origin, const HTTPTransportConfig &transport_config) {
+bool HTTPClientPool::Reservation::PrepareBucket(const std::string &origin, const HTTPTransportConfig &transport_config) {
 	if (!cacheable || bucket.IsValid()) {
 		return false;
 	}
@@ -186,7 +186,7 @@ void HTTPClientPool::AdoptPreparedBucket(Reservation &reservation) {
 	reservation.bucket = BucketHandle(inserted->second);
 }
 
-void HTTPClientPool::Return(BucketHandle handle, unique_ptr<HTTPClient> client) {
+void HTTPClientPool::Return(BucketHandle handle, std::unique_ptr<HTTPClient> client) {
 	D_ASSERT(handle.IsValid());
 	D_ASSERT(client);
 	auto &bucket = *handle.bucket;
@@ -195,7 +195,7 @@ void HTTPClientPool::Return(BucketHandle handle, unique_ptr<HTTPClient> client) 
 	// the idle clients stay in the order they were given out, the last one first to be reused
 	const auto later =
 	    absl::c_upper_bound(bucket.idle_clients, client->reuse_order,
-	                        [](uint64_t order, const unique_ptr<HTTPClient> &idle) { return order < idle->reuse_order; });
+	                        [](uint64_t order, const std::unique_ptr<HTTPClient> &idle) { return order < idle->reuse_order; });
 	bucket.idle_clients.insert(later, std::move(client));
 	if (was_empty) {
 		AddNonEmptyBucket(bucket);
@@ -240,7 +240,7 @@ bool HTTPClientPool::IsEmpty() const {
 	return reserved_clients == 0 && client_buckets.empty() && non_empty_buckets.empty() && admission_waiters.empty();
 }
 
-HTTPClientPool::ClientBucketMap::iterator HTTPClientPool::FindBucket(const ClientKey &key, const string &origin,
+HTTPClientPool::ClientBucketMap::iterator HTTPClientPool::FindBucket(const ClientKey &key, const std::string &origin,
                                                                      const HTTPTransportConfig &transport_config) {
 	auto entry = client_buckets.find(key);
 	if (entry == client_buckets.end() ||
@@ -275,7 +275,7 @@ void HTTPClientPool::RemoveNonEmptyBucket(ClientBucket &bucket) {
 	bucket.non_empty_index.SetInvalid();
 }
 
-unique_ptr<HTTPClient> HTTPClientPool::TakeIdleClient(ClientBucket &bucket) {
+std::unique_ptr<HTTPClient> HTTPClientPool::TakeIdleClient(ClientBucket &bucket) {
 	D_ASSERT(!bucket.idle_clients.empty());
 	auto result = std::move(bucket.idle_clients.back());
 	bucket.idle_clients.pop_back();

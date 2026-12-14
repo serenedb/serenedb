@@ -19,19 +19,19 @@
 namespace duckdb {
 
 namespace {
-void AssignFieldOverflowErrorOrThrow(std::string_view input, string *error_message) {
+void AssignFieldOverflowErrorOrThrow(std::string_view input, std::string *error_message) {
 	HandleCastError::AssignError(absl::StrCat("interval field value out of range: \"", input, "\""),
 	                             error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
 }
 } // namespace
 
-bool Interval::FromString(const string &str, interval_t &result) {
-	string error_message;
+bool Interval::FromString(const std::string &str, interval_t &result) {
+	std::string error_message;
 	return Interval::FromCString(str.c_str(), str.size(), result, &error_message, false);
 }
 
 template <class T>
-bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64_t multiplier, string *error_message,
+bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64_t multiplier, std::string *error_message,
                          double fraction = 0) {
 	int64_t addition;
 	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition)) {
@@ -61,7 +61,7 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 	return true;
 }
 
-bool Interval::FromCString(const char *str, idx_t len, interval_t &result, string *error_message, bool strict) {
+bool Interval::FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict) {
 	const std::string_view input(str, len);
 	idx_t pos = 0;
 	idx_t start_pos;
@@ -474,10 +474,10 @@ posix_interval:
 	}
 }
 
-string Interval::ToString(const interval_t &interval) {
+std::string Interval::ToString(const interval_t &interval) {
 	char buffer[IntervalToStringCast::MAX_LENGTH];
 	idx_t length = IntervalToStringCast::Format(interval, buffer);
-	return string(buffer, length);
+	return std::string(buffer, length);
 }
 
 int64_t Interval::GetMilli(const interval_t &val) {

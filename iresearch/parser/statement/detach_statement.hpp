@@ -20,14 +20,14 @@ public:
 public:
 	DetachStatement();
 
-	unique_ptr<DetachInfo> info;
+	std::unique_ptr<DetachInfo> info;
 
 protected:
 	DetachStatement(const DetachStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

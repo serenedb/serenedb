@@ -19,7 +19,7 @@ class Pipeline;
 class ExecutionContext {
 public:
 	ExecutionContext(ClientContext &client_p, ThreadContext &thread_p, optional_ptr<Pipeline> pipeline_p)
-	    : client(client_p), thread(thread_p), pipeline(pipeline_p) {
+	    : client(client_p), std::thread(thread_p), pipeline(pipeline_p) {
 	}
 
 	//! The client-global context; caution needs to be taken when used in parallel situations

@@ -30,7 +30,7 @@ SQL_TYPE_MAP = {
     "BIGINT": "int64_t",
     "BOOLEAN": "bool",
     "DOUBLE": "double",
-    "VARCHAR": "string",
+    "VARCHAR": "std::string",
 }
 
 
@@ -171,10 +171,10 @@ class Setting:
             return type[len('ENUM<') : -1]
         if type.endswith('[]'):
             subtype = self._get_setting_type(type[:-2])
-            return "vector<" + subtype + ">"
+            return "std::vector<" + subtype + ">"
         if type.startswith('MAP(') and type.endswith(')'):
             key_type, value_type = self._get_map_child_types(type)
-            return "unordered_map<" + self._get_setting_type(key_type) + ", " + self._get_setting_type(value_type) + ">"
+            return "irs::containers::NodeHashMap<" + self._get_setting_type(key_type) + ", " + self._get_setting_type(value_type) + ">"
         return SQL_TYPE_MAP[type]
 
     # validate and return the correct type format

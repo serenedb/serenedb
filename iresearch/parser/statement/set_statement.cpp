@@ -15,7 +15,7 @@ SetStatement::SetStatement(Identifier name_p, SetScope scope_p, SetType type_p)
 
 // Set Variable
 
-SetVariableStatement::SetVariableStatement(Identifier name_p, unique_ptr<ParsedExpression> value_p, SetScope scope_p)
+SetVariableStatement::SetVariableStatement(Identifier name_p, std::unique_ptr<ParsedExpression> value_p, SetScope scope_p)
     : SetStatement(std::move(name_p), scope_p, SetType::SET), value(std::move(value_p)) {
 }
 
@@ -23,8 +23,8 @@ SetVariableStatement::SetVariableStatement(const SetVariableStatement &other)
     : SetStatement(other), value(other.value->Copy()) {
 }
 
-unique_ptr<SQLStatement> SetVariableStatement::Copy() const {
-	return unique_ptr<SetVariableStatement>(new SetVariableStatement(*this));
+std::unique_ptr<SQLStatement> SetVariableStatement::Copy() const {
+	return std::unique_ptr<SetVariableStatement>(new SetVariableStatement(*this));
 }
 
 static std::string_view ScopePrefix(SetScope scope) {
@@ -52,7 +52,7 @@ static bool IsSearchPathList(const Identifier &name, const ParsedExpression &val
 	return literal.kind == LiteralKind::STRING && !literal.text.empty();
 }
 
-string SetVariableStatement::ToString() const {
+std::string SetVariableStatement::ToString() const {
 	return absl::StrCat("SET ", ScopePrefix(scope), SQLIdentifier::ToString(name), " TO ",
 	                    IsSearchPathList(name, *value)
 	                        ? CatalogSearchEntry::ListToString(
@@ -67,11 +67,11 @@ ResetVariableStatement::ResetVariableStatement(Identifier name_p, SetScope scope
     : SetStatement(std::move(name_p), scope_p, SetType::RESET) {
 }
 
-unique_ptr<SQLStatement> ResetVariableStatement::Copy() const {
-	return unique_ptr<ResetVariableStatement>(new ResetVariableStatement(*this));
+std::unique_ptr<SQLStatement> ResetVariableStatement::Copy() const {
+	return std::unique_ptr<ResetVariableStatement>(new ResetVariableStatement(*this));
 }
 
-string ResetVariableStatement::ToString() const {
+std::string ResetVariableStatement::ToString() const {
 	return absl::StrCat("RESET ", ScopePrefix(scope), name.empty() ? "ALL" : SQLIdentifier::ToString(name), ";");
 }
 

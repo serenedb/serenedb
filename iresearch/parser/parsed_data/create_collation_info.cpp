@@ -10,8 +10,8 @@ CreateCollationInfo::CreateCollationInfo(Identifier name_p, ScalarFunction funct
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateCollationInfo::Copy() const {
-	auto result = make_uniq<CreateCollationInfo>(GetCollationName(), function, combinable, not_required_for_equality);
+std::unique_ptr<CreateInfo> CreateCollationInfo::Copy() const {
+	auto result = std::make_unique<CreateCollationInfo>(GetCollationName(), function, combinable, not_required_for_equality);
 	CopyProperties(*result);
 	return std::move(result);
 }

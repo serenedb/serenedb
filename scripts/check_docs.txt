@@ -29,7 +29,6 @@ reference/sql/statements/transactions.md copied
 reference/sql/statements/unpivot.md copied
 reference/sql/statements/update.md copied
 reference/sql/types/enum.md copied
-reference/sql/types/geometry.md copied
 reference/sql/types/map.md copied
 reference/sql/types/numeric.md copied
 reference/sql/types/text.md copied

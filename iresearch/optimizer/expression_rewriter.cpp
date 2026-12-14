@@ -22,6 +22,7 @@ namespace duckdb {
 struct RewriteFrame {
 	std::reference_wrapper<std::unique_ptr<Expression>> expr;
 	bool is_root;
+	bool in_root_conjunction;
 	bool children_visited;
 	optional_ptr<Expression> parent;
 	optional_idx parent_frame;
@@ -105,7 +106,7 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, 
                                                       bool &changes_made, bool is_root) {
 	std::vector<RewriteFrame> stack;
 	std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> children;
-	stack.push_back({expr, is_root, false});
+	stack.push_back({expr, is_root, is_root, false});
 
 	while (!stack.empty()) {
 		SDB_IF_FAILURE("slow_expression_rewrite") {
@@ -123,8 +124,10 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, 
 			CollectChildren(*current_expr, children);
 			const auto parent = current_expr.get();
 			const optional_idx parent_frame(stack.size() - 1);
+			const bool in_root_conjunction =
+			    frame.in_root_conjunction && parent->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION;
 			for (idx_t i = children.size(); i > 0; i--) {
-				stack.push_back({children[i - 1], false, false, parent, parent_frame});
+				stack.push_back({children[i - 1], false, in_root_conjunction, false, parent, parent_frame});
 			}
 			continue;
 		}
@@ -132,6 +135,7 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, 
 			changes_made = true;
 		}
 		current_parent = frame.parent;
+		in_root_conjunction = frame.in_root_conjunction;
 		child_throws = frame.child_throws;
 		child_not_foldable = frame.child_not_foldable;
 		throws = false;

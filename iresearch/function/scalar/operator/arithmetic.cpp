@@ -1375,7 +1375,7 @@ std::unique_ptr<BaseStatistics> PropagateIntegerDivisionStats(ClientContext &con
 	return stats;
 }
 
-unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateIntegerDivideStats(ClientContext &context, FunctionStatisticsInput &input) {
 	return PropagateIntegerDivisionStats<TryDivideOperator, DividePropagateStatistics, DivideOperator>(context, input);
 }
 
@@ -1425,7 +1425,7 @@ struct ModuloPropagateStatistics {
 	}
 };
 
-unique_ptr<BaseStatistics> PropagateIntegerModuloStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateIntegerModuloStats(ClientContext &context, FunctionStatisticsInput &input) {
 	return PropagateIntegerDivisionStats<ModuloOperator, ModuloPropagateStatistics, ModuloOperator>(context, input);
 }
 

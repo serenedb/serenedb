@@ -145,7 +145,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
 	if (HandleVectorCastError::NeedsMessage(data.vector_cast_data)) {
 		return VectorDecimalCastOperator<TryCastToDecimal>::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
-	return HandleVectorCastError::Operation<RESULT_TYPE>(string(), mask, idx, data.vector_cast_data);
+	return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx, data.vector_cast_data);
 }
 
 struct IntegerToDecimalOperator {

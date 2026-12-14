@@ -47,6 +47,7 @@ class Store;
 
 enum class TableChange : uint8_t {
   Layout,
+  Keys,
   Schema,
 };
 

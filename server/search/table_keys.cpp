@@ -58,20 +58,6 @@ const irs::TermReader* KeyField(const irs::SegmentView& sub,
   return nullptr;
 }
 
-const catalog::SearchTableEntry* TableByOid(
-  const catalog::SearchTableEntry& table, duckdb::idx_t oid,
-  duckdb::CatalogTransaction transaction) {
-  if (!oid) {
-    return nullptr;
-  }
-  const auto entry =
-    table.catalog.Cast<catalog::BaseCatalog>().Oids().Find(transaction, oid);
-  if (!entry || !catalog::IsSearchTable(*entry)) {
-    return nullptr;
-  }
-  return &entry->Cast<catalog::SearchTableEntry>();
-}
-
 const catalog::SearchTableEntry* ReferencedTable(
   const catalog::SearchTableEntry& table,
   const duckdb::ForeignKeyConstraint& fk,
@@ -79,7 +65,9 @@ const catalog::SearchTableEntry* ReferencedTable(
   if (fk.info.type == duckdb::ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
     return &table;
   }
-  return TableByOid(table, catalog::ReferencedTableOid(table, fk), transaction);
+  const auto entry = table.catalog.Cast<catalog::BaseCatalog>().FindRelation(
+    transaction, catalog::ReferencedTableOid(table, fk));
+  return dynamic_cast<const catalog::SearchTableEntry*>(entry.get());
 }
 
 const duckdb::Constraint* ReferencedKey(
@@ -203,9 +191,9 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
 const catalog::SearchTableEntry* ReferencedTable(
   const catalog::SearchTableEntry& table, const KeySpec& spec,
   duckdb::CatalogTransaction transaction) {
-  return TableByOid(table,
-                    spec.self_reference ? table.oid : spec.referenced_table,
-                    transaction);
+  const auto entry = table.catalog.Cast<catalog::BaseCatalog>().FindRelation(
+    transaction, spec.self_reference ? table.oid : spec.referenced_table);
+  return dynamic_cast<const catalog::SearchTableEntry*>(entry.get());
 }
 
 std::vector<ReferencingKey> LiveReferencing(
@@ -222,11 +210,12 @@ std::vector<ReferencingKey> LiveReferencing(
         })) {
       continue;
     }
-    auto entry = oids.Find(transaction, reference->table);
-    if (!entry || !catalog::IsSearchTable(*entry)) {
+    auto* found = dynamic_cast<catalog::SearchTableEntry*>(
+      oids.Find(transaction, reference->table).get());
+    if (!found) {
       continue;
     }
-    auto& child = entry->Cast<catalog::SearchTableEntry>();
+    auto& child = *found;
     const auto& specs = child.KeySpecs();
     const auto spec = absl::c_find_if(specs, [&](const KeySpec& candidate) {
       return candidate.kind == KeyKind::Reference &&

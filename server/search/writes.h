@@ -45,6 +45,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "catalog/entry/inverted_index.h"
@@ -53,6 +54,7 @@
 #include "connector/constraint_keys.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/hot_keys.h"
+#include "search/row_constraints.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 #include "search/store_commit.h"
@@ -109,12 +111,13 @@ struct StoreWrites {
   size_t checked_segments = 0;
   std::optional<LiveSegments> checked;
   bool merge_inserted = false;
-  struct VerifiedKey {
-    KeySpec spec;
-    std::shared_ptr<const StoreVersion> state;
+  struct PendingConstraintCheck {
+    std::variant<KeySpec, RowConstraint> constraint;
     const catalog::SearchTableEntry* table = nullptr;
+    std::shared_ptr<const StoreVersion> checked_version;
   };
-  std::vector<VerifiedKey> verified_keys;
+  std::vector<PendingConstraintCheck> pending_constraint_checks;
+  const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
@@ -333,6 +336,11 @@ class Writes {
                        const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
+  void AddPendingCheck(const catalog::SearchTableEntry& table,
+                       RowConstraint constraint);
+
+  void CatchUpPendingChecks(duckdb::ClientContext& context, const Store& store);
+
   void PrepareCommit(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
   bool CrossTable() const;
@@ -351,18 +359,23 @@ class Writes {
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
+  const std::shared_ptr<const StoreVersion>& SnapshotState(
+    const StoreWrites& w);
   Tick Snapshot() const noexcept {
     return _snapshot.load(std::memory_order_acquire);
   }
   void Adopt(StoreWrites& w, const catalog::SearchTableEntry& table);
-  void AddIndexKeys(StoreWrites& w, const catalog::SearchTableEntry& table);
+  void AddKeys(StoreWrites& w, const catalog::SearchTableEntry& table);
   void Flush(duckdb::ClientContext& context, StoreWrites& w);
   StoreWrites* Related(const Store& store, StoreWrites& w);
   // The catalog as it is now, with this transaction's own changes.
+  duckdb::CatalogTransaction Latest(duckdb::Catalog& catalog) const {
+    return duckdb::CatalogTransaction{catalog.GetDatabase(), _session,
+                                      duckdb::VisibilityBound::AllCommitted()};
+  }
   duckdb::CatalogTransaction Latest(
     const catalog::SearchTableEntry& table) const {
-    return duckdb::CatalogTransaction{table.catalog.GetDatabase(), _session,
-                                      duckdb::VisibilityBound::AllCommitted()};
+    return Latest(table.catalog);
   }
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);
@@ -379,6 +392,14 @@ class Writes {
                         const duckdb::RoleAccess& role, StoreWrites& w,
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
+  void CatchUpRows(duckdb::ClientContext& context, StoreWrites& w);
+  const catalog::SearchTableEntry* UncheckedConstraintsEntry(
+    const StoreWrites& w) const;
+  bool StillDeclared(const StoreWrites::PendingConstraintCheck& check) const;
+  uint64_t CheckSince(duckdb::ClientContext& context, StoreWrites& w,
+                      const StoreWrites::PendingConstraintCheck& check,
+                      const LiveSegments& now);
+  void FinishPendingChecks(duckdb::ClientContext& context, StoreWrites& w);
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
     duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     const catalog::SearchTableEntry& table, const KeySpec& spec);

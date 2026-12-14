@@ -744,16 +744,12 @@ bool OnSpanRight(const Range<T>& left, const Multirange<T>& right) {
 }
 
 template<typename T>
-class RangeReader {
+class RangeReader : RangeFlagsReader {
  public:
   explicit RangeReader(const duckdb::RecursiveUnifiedVectorFormat& range)
-    : _nonempty{range, kRangeNonemptyChild},
-      _lower_finite{range, kRangeLowerFiniteChild},
+    : RangeFlagsReader{range},
       _lower{range, kRangeLowerChild},
-      _lower_exclusive{range, kRangeLowerExclusiveChild},
-      _upper_infinite{range, kRangeUpperInfiniteChild},
-      _upper{range, kRangeUpperChild},
-      _upper_inclusive{range, kRangeUpperInclusiveChild} {}
+      _upper{range, kRangeUpperChild} {}
 
   Range<T> operator[](duckdb::idx_t index) const {
     const bool lower_finite = _lower_finite[index];
@@ -771,13 +767,8 @@ class RangeReader {
   }
 
  private:
-  FieldReader<bool> _nonempty;
-  FieldReader<bool> _lower_finite;
   FieldReader<T> _lower;
-  FieldReader<bool> _lower_exclusive;
-  FieldReader<bool> _upper_infinite;
   FieldReader<T> _upper;
-  FieldReader<bool> _upper_inclusive;
 };
 
 template<typename T>

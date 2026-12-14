@@ -128,7 +128,7 @@ class RangeFlagsReader {
     return flags;
   }
 
- private:
+ protected:
   ranges::FieldReader<bool> _nonempty;
   ranges::FieldReader<bool> _lower_finite;
   ranges::FieldReader<bool> _lower_exclusive;

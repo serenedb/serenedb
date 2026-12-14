@@ -164,42 +164,15 @@ Value BelowInt64AcrossLowWord(uint64_t g) {
                           : duckdb::hugeint_t{-1, step - 32});
 }
 
-Value OffsetFrom(int64_t first, uint64_t g) {
-  return Value::HUGEINT(
-    duckdb::hugeint_t{first + static_cast<int64_t>(g % 64)});
-}
-
 Value PastLowWord(const LogicalType& type, uint64_t g) {
-  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
-    return Value::HUGEINT(duckdb::hugeint_t{1, g % 64});
-  }
-  return Value::UHUGEINT(duckdb::uhugeint_t{1, g % 64});
-}
-
-Value Offset36Scaled(const LogicalType& type, uint64_t g) {
-  const auto offset = (Mix(g) >> 28) * 1000;
-  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
-    return Value::HUGEINT(duckdb::hugeint_t{static_cast<int64_t>(offset)});
-  }
-  return Value::UHUGEINT(duckdb::uhugeint_t{offset});
-}
-
-Value Offset40(const LogicalType& type, uint64_t g) {
-  const auto offset = Mix(g) >> 24;
-  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
-    return Value::HUGEINT(duckdb::hugeint_t{static_cast<int64_t>(offset)});
-  }
-  return Value::UHUGEINT(duckdb::uhugeint_t{offset});
+  return Value::UHUGEINT(duckdb::uhugeint_t{1, g % 64}).DefaultCastAs(type);
 }
 
 Value ScaledOffset(const LogicalType& type, uint64_t g, uint64_t factor) {
-  const auto step = static_cast<int64_t>(g % 2048) - 1024;
-  if (type.id() == duckdb::LogicalTypeId::HUGEINT) {
-    return Value::HUGEINT(
-      duckdb::hugeint_t{step * static_cast<int64_t>(factor)});
-  }
-  return Value::UHUGEINT(
-    duckdb::uhugeint_t{static_cast<uint64_t>(step + 1024) * factor});
+  const int64_t lowest =
+    type.id() == duckdb::LogicalTypeId::HUGEINT ? -1024 : 0;
+  return Int(type, (lowest + static_cast<int64_t>(g % 2048)) *
+                     static_cast<int64_t>(factor));
 }
 
 class ColCodecPathsTest : public TestBase {
@@ -716,10 +689,13 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
                return ScaledOffset(type, g, uint64_t{1} << 33);
              }});
       Check({name("offsets wider than 32 bits"), type, COMPRESSION_BITPACKING,
-             Periodic, [&](uint64_t g) { return Offset40(type, g); }});
+             Periodic, [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>(Mix(g) >> 24));
+             }});
       Check({name("offsets wider than 32 bits scaled by a 32-bit factor"), type,
-             COMPRESSION_BITPACKING, Periodic,
-             [&](uint64_t g) { return Offset36Scaled(type, g); }});
+             COMPRESSION_BITPACKING, Periodic, [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>((Mix(g) >> 28) * 1000));
+             }});
       Check({name("offsets past the low word under one high word"), type,
              COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return PastLowWord(type, g); }});
@@ -735,9 +711,11 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
              COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return BelowInt64AcrossLowWord(g); }});
       Check({name("offsets below zero"), type, COMPRESSION_BITPACKING, Periodic,
-             [&](uint64_t g) { return OffsetFrom(-64, g); }});
+             [&](uint64_t g) {
+               return Int(type, static_cast<int64_t>(g % 64) - 64);
+             }});
       Check({name("offsets from zero"), type, COMPRESSION_BITPACKING, Periodic,
-             [&](uint64_t g) { return OffsetFrom(0, g); }});
+             [&](uint64_t g) { return Int(type, g % 64); }});
     }
     if (size <= sizeof(int64_t)) {
       Check({name("near the maximum"), type, COMPRESSION_BITPACKING, Periodic,

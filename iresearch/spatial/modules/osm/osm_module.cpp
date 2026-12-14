@@ -11,6 +11,7 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
@@ -36,6 +37,7 @@ int32_t ReadInt32BigEndian(data_ptr_t ptr) {
 
 struct BindData final : TableFunctionData {
 	std::string file_name;
+	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 
 	explicit BindData(std::string file_name) : file_name(std::move(file_name)) {
 	}
@@ -92,6 +94,10 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto file_name = StringValue::Get(input.inputs[0]);
 	context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);
 	auto result = std::make_unique<BindData>(file_name);
+	auto compression = input.named_parameters.find("file_compression");
+	if (compression != input.named_parameters.end()) {
+		result->compression = ParseFileCompressionOption(compression->second);
+	}
 	return std::move(result);
 }
 
@@ -147,20 +153,35 @@ class GlobalState final : public GlobalTableFunctionState {
 	absl::Mutex lock;
 	std::unique_ptr<FileHandle> handle;
 	idx_t file_size;
-	idx_t offset;
 	bool done;
 	idx_t blob_index;
 	std::atomic<idx_t> bytes_read;
 	idx_t max_threads;
 
+	bool ReadPart(data_ptr_t target, idx_t size, const char *part, bool allow_eof = false) {
+		idx_t offset = 0;
+		while (offset < size) {
+			auto count = NumericCast<idx_t>(handle->Read(target + offset, size - offset));
+			if (count == 0) {
+				if (allow_eof && offset == 0) {
+					return false;
+				}
+				throw ParserException("Unexpected end of file when reading %s", part);
+			}
+			offset += count;
+		}
+		bytes_read += size;
+		return true;
+	}
+
 public:
 	GlobalState(std::unique_ptr<FileHandle> handle, idx_t file_size, idx_t max_threads)
-	    : handle(std::move(handle)), file_size(file_size), offset(0), done(false), blob_index(0), bytes_read(0),
+	    : handle(std::move(handle)), file_size(file_size), done(false), blob_index(0), bytes_read(0),
 	      max_threads(max_threads) {
 	}
 
 	double GetProgress() const {
-		return 100 * ((double)bytes_read / (double)file_size);
+		return file_size ? 100.0 * bytes_read.load() / file_size : -1.0;
 	}
 
 	idx_t MaxThreads() const override {
@@ -173,10 +194,6 @@ public:
 		if (done) {
 			return nullptr;
 		}
-		if (offset >= file_size) {
-			done = true;
-			return nullptr;
-		}
 
 		auto &buffer_manager = BufferManager::GetBufferManager(context);
 
@@ -186,21 +203,19 @@ public:
 		//    serialized Blob message (size is given in the header)
 
 		// Read the length of the BlobHeader
-		char header_length_be[4];
-		handle->Read(header_length_be, sizeof(int32_t), offset);
-		offset += sizeof(int32_t);
-
-		const auto header_length = ReadInt32BigEndian(data_ptr_cast(header_length_be));
-
-		// Sanity check
-		if (offset + header_length > file_size) {
-			throw ParserException("Unexpected end of file when reading BlobHeader");
+		data_t header_length_be[4];
+		if (!ReadPart(header_length_be, sizeof(header_length_be), "BlobHeader length", true)) {
+			done = true;
+			return nullptr;
+		}
+		const auto header_length = ReadInt32BigEndian(header_length_be);
+		if (header_length <= 0 || header_length >= 64 * 1024) {
+			throw ParserException("Invalid OSM BlobHeader length");
 		}
 
 		// Read the BlobHeader
 		auto header_buffer = buffer_manager.GetBufferAllocator().Allocate(header_length);
-		handle->Read(header_buffer.get(), header_length, offset);
-		offset += header_length;
+		ReadPart(header_buffer.get(), header_length, "BlobHeader");
 
 		ProtobufReader reader(char_ptr_cast(header_buffer.get()), header_length);
 
@@ -220,16 +235,24 @@ public:
 		auto blob_length = reader.ReadInt32(); // size of the next blob
 
 		// Sanity check
-		if (offset + blob_length > file_size) {
-			throw ParserException("Unexpected end of file when reading Blob");
+		if (blob_length <= 0) {
+			throw ParserException("Invalid OSM Blob length");
 		}
 
 		// Read the Blob
-		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(blob_length);
-		handle->Read(blob_buffer.get(), blob_length, offset);
-		offset += blob_length;
-
-		bytes_read = offset;
+		const auto size = NumericCast<idx_t>(blob_length);
+		if (file_size && size > file_size - bytes_read.load()) {
+			throw ParserException("Unexpected end of file when reading Blob");
+		}
+		auto capacity = file_size ? size : MinValue<idx_t>(size, 1024 * 1024);
+		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(capacity);
+		ReadPart(blob_buffer.get(), capacity, "Blob");
+		while (capacity < size) {
+			auto next = MinValue(size, capacity * 2);
+			blob_buffer.Reallocate(next);
+			ReadPart(blob_buffer.get() + capacity, next - capacity, "Blob");
+			capacity = next;
+		}
 
 		return std::make_unique<OsmBlob>(type, std::move(blob_buffer), blob_length, blob_index++);
 	}
@@ -241,8 +264,8 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, Tab
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto file_name = bind_data.file_name;
 
-	auto handle = fs.OpenFile(file_name, FileFlags::FILE_FLAGS_READ | FileLockType::READ_LOCK);
-	auto file_size = handle->GetFileSize();
+	auto handle = fs.OpenFile(file_name, FileFlags::FILE_FLAGS_READ | FileLockType::READ_LOCK | bind_data.compression);
+	auto file_size = handle->CanSeek() ? handle->GetFileSize() : 0;
 
 	auto max_threads = TaskScheduler::QueryThreads(context);
 
@@ -250,7 +273,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, Tab
 
 	// Read the first blob to get the header
 	auto blob = global_state->GetNextBlob(context);
-	if (blob->type != FileBlockType::Header) {
+	if (!blob || blob->type != FileBlockType::Header) {
 		throw ParserException("First blob in file is not a header");
 	}
 
@@ -845,8 +868,7 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input,
                                                optional_ptr<ReplacementScanData> data) {
 	auto &table_name = input.table_name;
-	// Check if the table name ends with .osm.pbf
-	if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".osm.pbf")) {
+	if (!absl::EndsWithIgnoreCase(FilePathWithoutCompression(table_name), ".osm.pbf")) {
 		return nullptr;
 	}
 
@@ -898,8 +920,11 @@ constexpr const char *DOC_EXAMPLE = R"(
 //  Register
 //------------------------------------------------------------------------------
 void RegisterOSMModule(ExtensionLoader &loader) {
-	TableFunction read("ST_ReadOSM", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR), Execute, Bind,
-	                   InitGlobal, InitLocal);
+	FunctionSignature signature;
+	signature.AddPositionalOnly("path", LogicalType::VARCHAR).WithTypedKwargs("options", [](TypedKwargs &options) {
+		options.Add("file_compression", LogicalType::VARCHAR);
+	});
+	TableFunction read("ST_ReadOSM", std::move(signature), Execute, Bind, InitGlobal, InitLocal);
 
 	read.get_partition_data = GetPartitionData;
 	read.table_scan_progress = Progress;

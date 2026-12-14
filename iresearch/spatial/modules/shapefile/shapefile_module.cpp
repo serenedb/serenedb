@@ -7,6 +7,7 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -126,10 +127,14 @@ struct EncodingUtil {
 // File System Hooks
 //======================================================================================================================
 struct ShapefileIO {
-	explicit ShapefileIO(FileSystem &fs_p) : fs(fs_p) {
+	explicit ShapefileIO(FileSystem &fs_p, std::string source_p = {},
+	                     FileCompressionType compression_p = FileCompressionType::AUTO_DETECT)
+	    : fs(fs_p), source(std::move(source_p)), compression(std::move(compression_p)) {
 	}
 
 	FileSystem &fs;
+	std::string source;
+	FileCompressionType compression;
 	std::string error;
 	ErrorData open_error;
 };
@@ -137,10 +142,19 @@ struct ShapefileIO {
 SAFile DuckDBShapefileOpen(void *userData, const char *filename, const char *access_mode) {
 	auto &io = *static_cast<ShapefileIO *>(userData);
 	try {
-		const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS;
+		auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS;
+		if (absl::EndsWithIgnoreCase(filename, ".shp")) {
+			flags.SetCompression(io.compression);
+			if (!io.source.empty()) {
+				filename = io.source.c_str();
+			}
+		}
 		auto file_handle = io.fs.OpenFile(filename, flags);
 		if (!file_handle) {
 			return nullptr;
+		}
+		if (!file_handle->CanSeek()) {
+			throw IOException("Reading a Shapefile requires a seekable file");
 		}
 		return reinterpret_cast<SAFile>(file_handle.release());
 	} catch (std::exception &ex) {
@@ -312,6 +326,8 @@ struct ST_ReadSHP {
 	//------------------------------------------------------------------------------------------------------------------
 	struct ShapefileBindData final : TableFunctionData {
 		std::string file_name;
+		std::string source;
+		FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 		int shape_count;
 		int shape_type;
 		double min_bound[4];
@@ -329,11 +345,19 @@ struct ST_ReadSHP {
 	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
 	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 
-		const std::string_view file_name = StringValue::Get(input.inputs[0]);
+		const auto &source = StringValue::Get(input.inputs[0]);
+		const auto file_name = FilePathWithoutCompression(source);
 		auto result = std::make_unique<ShapefileBindData>(file_name);
+		auto compression = input.named_parameters.find("file_compression");
+		if (compression != input.named_parameters.end()) {
+			result->compression = ParseFileCompressionOption(compression->second);
+		}
+		if (source != file_name || result->compression.IsCompressed()) {
+			result->source = source;
+		}
 
 		auto &fs = FileSystem::GetFileSystem(context);
-		ShapefileIO io(fs);
+		ShapefileIO io(fs, result->source, result->compression);
 		auto shp_handle = OpenSHPFile(io, result->file_name);
 
 		// Get info about the geometry
@@ -464,9 +488,10 @@ struct ST_ReadSHP {
 		ArenaAllocator arena;
 		std::vector<idx_t> column_ids;
 
-		explicit ShapefileGlobalState(ClientContext &context, const std::string &file_name, std::vector<idx_t> column_ids_p)
-		    : shape_idx(0), io(FileSystem::GetFileSystem(context)), arena(BufferAllocator::Get(context)),
+		explicit ShapefileGlobalState(ClientContext &context, const ShapefileBindData &bind, std::vector<idx_t> column_ids_p)
+		    : shape_idx(0), io(FileSystem::GetFileSystem(context), bind.source, bind.compression), arena(BufferAllocator::Get(context)),
 		      column_ids(std::move(column_ids_p)) {
+			const auto &file_name = bind.file_name;
 			shp_handle = OpenSHPFile(io, file_name);
 
 			// Remove file extension and replace with .dbf
@@ -477,7 +502,7 @@ struct ST_ReadSHP {
 
 	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<ShapefileBindData>();
-		auto result = std::make_unique<ShapefileGlobalState>(context, bind_data.file_name, input.column_ids);
+		auto result = std::make_unique<ShapefileGlobalState>(context, bind_data, input.column_ids);
 		return std::move(result);
 	}
 
@@ -912,8 +937,7 @@ struct ST_ReadSHP {
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input,
 	                                               optional_ptr<ReplacementScanData> data) {
 		auto &table_name = input.table_name;
-		// Check if the table name ends with .shp
-		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
+		if (ParseFileNameExtensions(table_name).format != "shp") {
 			return nullptr;
 		}
 
@@ -930,7 +954,7 @@ struct ST_ReadSHP {
 	static void Register(ExtensionLoader &loader) {
 		FunctionSignature signature;
 		signature.AddParameter("file_name", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
-			options.Add("encoding", LogicalType::VARCHAR);
+			options.Add("encoding", LogicalType::VARCHAR).Add("file_compression", LogicalType::VARCHAR);
 		});
 
 		TableFunction read_func("ST_ReadSHP", std::move(signature), Execute, Bind, InitGlobal);

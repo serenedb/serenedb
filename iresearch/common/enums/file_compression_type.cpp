@@ -109,6 +109,11 @@ FileNameExtensions ParseFileNameExtensions(std::string_view path) {
 	return {dot == std::string::npos ? std::string() : absl::AsciiStrToLower(name.substr(dot + 1)), std::move(compression)};
 }
 
+std::string_view FilePathWithoutCompression(std::string_view path) {
+	path = FilePathWithoutQuery(path);
+	return ParseFileNameExtensions(path).compression.IsCompressed() ? path.substr(0, path.rfind('.')) : path;
+}
+
 FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof) {
 	constexpr std::string_view gzip = "\x1f\x8b";
 	constexpr std::string_view zstd = "\x28\xb5\x2f\xfd";

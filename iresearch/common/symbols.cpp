@@ -80,7 +80,6 @@ template class std::unique_ptr<NotNullConstraint>;
 template class std::unique_ptr<CheckConstraint>;
 template class std::unique_ptr<UniqueConstraint>;
 template class std::unique_ptr<ForeignKeyConstraint>;
-// template class unique_ptr<TableRef>;
 template class std::unique_ptr<BaseTableRef>;
 template class std::unique_ptr<JoinRef>;
 template class std::unique_ptr<SubqueryRef>;
@@ -191,23 +190,7 @@ template struct std::atomic<uint64_t>;
 #endif
 
 template class std::bitset<STANDARD_VECTOR_SIZE>;
-// template class duckdb::unordered_map<duckdb::PhysicalOperator *, duckdb::ProfilingNode *>;
 template class std::stack<duckdb::PhysicalOperator *>;
 
-/* -pedantic does not like this
-#define INSTANTIATE_UNORDERED_MAP(MAP_DEFINITION)                                                                      \
-    template MAP_DEFINITION::mapped_type &MAP_DEFINITION::operator[](MAP_DEFINITION::key_type &&k);                    \
-    template MAP_DEFINITION::mapped_type &MAP_DEFINITION::operator[](const MAP_DEFINITION::key_type &k);
-
-using catalog_map = duckdb::unordered_map<duckdb::string, duckdb::unique_ptr<duckdb::CatalogEntry>>;
-INSTANTIATE_UNORDERED_MAP(catalog_map)
-*/
-
-// template class duckdb::unordered_map<duckdb::string, uint64_t>;
-// template class duckdb::unordered_map<duckdb::string, duckdb::vector<duckdb::string>>;
-// template class duckdb::unordered_map<duckdb::string, std::pair<uint64_t, duckdb::Expression *>>;
-// template class duckdb::unordered_map<duckdb::string, duckdb::TableBinding>;
-// template class duckdb::unordered_map<duckdb::string, duckdb::SelectStatement *>;
-// template class duckdb::unordered_map<uint64_t, uint64_t>;
 
 #endif

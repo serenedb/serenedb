@@ -153,9 +153,8 @@ struct CopyKind {
 // Portal / PageCursor / PortalState live in protocol_state.h (with the stores
 // that own them).
 
-class PgWireSession final
-  : public StreamTransport<PgWireSession>,
-    public duckdb::enable_shared_from_this<PgWireSession> {
+class PgWireSession final : public StreamTransport<PgWireSession>,
+                            public std::enable_shared_from_this<PgWireSession> {
  public:
   using Deps = PgServerContext;
 
@@ -192,6 +191,17 @@ class PgWireSession final
   }
 
   void OnDeadline() { Stop(); }
+
+  yaclib::Task<LoginStatus> Password(std::string& password);
+  yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed);
+  yaclib::Task<LoginStatus> Token(std::string& token);
+  yaclib::Task<LoginStatus> RefuseToken(const hba::OauthOptions& options);
+  yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,
+                                 std::string_view user,
+                                 std::string_view password);
+  yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
+                            std::string_view user, std::string_view password);
+  yaclib::Task<std::string> Ident();
 
  protected:
   class CopyDataOutput final : public connector::CopyOutput {
@@ -237,20 +247,9 @@ class PgWireSession final
   bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
-  yaclib::Task<bool> ReadCleartextPassword(std::string& password);
-  yaclib::Task<bool> AuthenticatePassword(hba::Method method);
-  yaclib::Task<bool> AuthenticateCleartext(const Credential& credential);
-  yaclib::Task<bool> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<bool> AuthenticateScram(ScramVerifier verifier, bool doomed);
-  yaclib::Task<bool> AuthenticatePeer(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateIdent(const hba::Rule& rule,
-                                       std::string& authn_id);
-  yaclib::Task<bool> AuthenticateLdap(const hba::Rule& rule,
-                                      std::string& authn_id);
-  yaclib::Task<bool> AuthenticateRadius(const hba::Rule& rule);
-  yaclib::Task<bool> AuthenticateOauth(const hba::Rule& rule,
-                                       std::string& authn_id);
+  yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
+  yaclib::Task<LoginStatus> AuthenticateScram(ScramVerifier verifier,
+                                              bool doomed);
 
   yaclib::Task<> Serve();
   // The post-bring-up command loop: assemble one frame, dispatch it, resolve
@@ -268,20 +267,20 @@ class PgWireSession final
   // error. The caller owns `pending` storage (a portal retains it to keep a
   // paged StreamQueryResult's executor state alive). A wire context routes rows
   // to the socket during the drive and is fully drained before Execute.
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> DriveToResult(
-    duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> DriveToResult(
+    duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
     ClosingPending& pending, std::shared_ptr<WireSinkContext> wire);
   yaclib::Task<> RunSimpleQuery(std::string_view query);
-  yaclib::Task<> RunCopy(duckdb::unique_ptr<duckdb::SQLStatement> statement,
+  yaclib::Task<> RunCopy(std::unique_ptr<duckdb::SQLStatement> statement,
                          CopyKind copy);
   yaclib::Task<> RunCopyFromStdin(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement);
+    std::unique_ptr<duckdb::SQLStatement> statement);
   yaclib::Task<> RunCopyToStdout(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
+    std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   // COPY ... TO STDOUT for DuckDB-native formats (csv/json/parquet/...): DuckDB
   // writes the bytes, the session frames them.
   yaclib::Task<> RunCopyToStdoutViaFormat(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
+    std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                    CopyFormat format);
   void HandleParse(std::string_view payload);
@@ -309,17 +308,17 @@ class PgWireSession final
   StatementPtr& FindStatement(std::string_view name);
   void RegisterUnprepared(
     Statement& statement, std::string_view name, std::string_view query,
-    const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& body);
+    const std::vector<std::unique_ptr<duckdb::SQLStatement>>& body);
   void DescribeStatement(Statement& stmt);
   void DescribePortal(Portal& portal);
   PlanPtr ResolvePlan(Statement& stmt, const PlanPtr& plan,
                       std::span<const duckdb::Value> values);
-  duckdb::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement,
+  std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
+    std::unique_ptr<duckdb::SQLStatement> statement,
     duckdb::optional_ptr<
       const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
       hints = nullptr,
-    const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
+    const std::shared_ptr<duckdb::PreparedStatementEntry>& entry = nullptr,
     bool custom = false);
   BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
                          std::string_view statement_name,
@@ -329,19 +328,19 @@ class PgWireSession final
   std::string_view UserName() const;
   bool SetupConnection();
   void SendStartupBurst();
-  duckdb::unique_ptr<duckdb::QueryResult> PendingQueryEnsured(
-    duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
+  std::unique_ptr<duckdb::QueryResult> PendingQueryEnsured(
+    duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
     std::shared_ptr<WireSinkContext> wire);
   // Single-lifecycle variant for the simple protocol: bind and execution share
   // one duckdb query (and one transaction), so plan-held catalog references
   // stay valid end-to-end. RowDescription is written by the collector hook
   // (wire->announce_rowdesc), the only post-bind point that precedes task
   // start.
-  duckdb::unique_ptr<duckdb::QueryResult> PendingStatementEnsured(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement,
+  std::unique_ptr<duckdb::QueryResult> PendingStatementEnsured(
+    std::unique_ptr<duckdb::SQLStatement> statement,
     const std::shared_ptr<WireSinkContext>& wire);
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> DriveStatementToResult(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> DriveStatementToResult(
+    std::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
     std::shared_ptr<WireSinkContext> wire);
   // Builds an armed per-execution wire-sink contract (see wire_collector.h).
   std::shared_ptr<WireSinkContext> MakeWireContext(
@@ -386,6 +385,7 @@ class PgWireSession final
   std::span<const hba::Subnet> _proxy_from;
   hba::HostLookup _host;
   std::string _system_user;
+  std::string _claims;
   irs::pg::FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command
   // loop applies it after the handler; COPY FROM STDIN consumes it early (so
@@ -396,12 +396,12 @@ class PgWireSession final
   // Connection settings version last reflected into _reported_params; gates the
   // per-command ParameterStatus poll in ReportChangedParameters.
   uint64_t _reported_settings_version = 0;
-  duckdb::unique_ptr<duckdb::Connection> _conn;
+  std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
-  duckdb::shared_ptr<CpuResumer> _feeder_task;
+  std::shared_ptr<CpuResumer> _feeder_task;
   std::atomic<bool> _feeder_done{true};
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.

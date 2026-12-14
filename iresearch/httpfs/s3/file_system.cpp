@@ -117,7 +117,7 @@ bool S3FileSystem::CanHandleFile(const std::string& path) {
   return Match(path, aliases).has_value();
 }
 
-duckdb::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
+std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto [object, store] = Open(file.path, opener);
@@ -138,8 +138,8 @@ duckdb::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
       store->SetRegion(region->second.ToString());
     }
   }
-  auto handle = duckdb::make_uniq<RemoteHandle>(*this, file, flags, store,
-                                                std::move(object.key));
+  auto handle = std::make_unique<RemoteHandle>(*this, file, flags, store,
+                                               std::move(object.key));
   handle->requested = std::move(object.version);
   handle->pin_versions = true;
   handle->fallback = false;
@@ -189,7 +189,7 @@ void S3FileSystem::RemoveFile(const std::string& path,
 }
 
 void S3FileSystem::RemoveFiles(
-  const duckdb::vector<std::string>& paths,
+  const std::vector<std::string>& paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   struct Batch {
     std::shared_ptr<S3Store> store;
@@ -269,7 +269,7 @@ void S3FileSystem::RemoveDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto path = DirectoryPath(directory);
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
   List(path, true, true, opener,
        [&](duckdb::OpenFileInfo& file) { paths.push_back(path + file.path); });
   RemoveFiles(paths, opener);
@@ -305,7 +305,7 @@ bool S3FileSystem::ListFilesExtended(
   return List(directory, options.recursive, false, opener, callback);
 }
 
-duckdb::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
+std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
@@ -314,8 +314,8 @@ duckdb::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   auto config = Resolve(opener, path);
   if (config.compatibility ||
       Display(path, config).find_first_of("*[\\") == std::string::npos) {
-    return duckdb::make_uniq<duckdb::SimpleMultiFileList>(
-      duckdb::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
+    return std::make_unique<duckdb::SimpleMultiFileList>(
+      std::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }
   const auto prefix = config.route.prefix;
   auto [object, store] = Open(path, opener, std::move(config));
@@ -330,8 +330,8 @@ duckdb::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
     .suffix =
       object.query.empty() ? std::string{} : absl::StrCat("?", object.query),
   };
-  return duckdb::make_uniq<ListingGlob>(std::move(target),
-                                        std::move(object.key), opener);
+  return std::make_unique<ListingGlob>(std::move(target), std::move(object.key),
+                                       opener);
 }
 
 }  // namespace irs::httpfs::s3

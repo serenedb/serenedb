@@ -47,6 +47,7 @@ class HttpServerHarness {
  public:
   explicit HttpServerHarness(network::HttpRouter& router)
     : _context{.router = router} {
+    router.Build();
     _context.cancel = &_cancel;
     _context.sessions = &_sessions;
     _pool.Start();

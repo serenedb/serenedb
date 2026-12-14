@@ -25,14 +25,24 @@ select mod(42, 0)
 
 
 # unless error_on_division_by_zero is disabled
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
+onlyif duckdb
 query
 select mod(42, 0)
 ----
 NULL
 
+skipif duckdb
+query error
+select mod(42, 0)
+----
+db error: ERROR: Division by zero in expression mod(42, 0). Use TRY(...) to return NULL for this expression.
+
+
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=true;
 

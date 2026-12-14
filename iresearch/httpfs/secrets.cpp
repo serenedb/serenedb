@@ -59,7 +59,7 @@ int64_t NowMs() {
     duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-duckdb::vector<std::string> DefaultScope(std::string_view type) {
+std::vector<std::string> DefaultScope(std::string_view type) {
   if (type == "s3") {
     return {"s3://", "s3n://", "s3a://"};
   }
@@ -72,12 +72,12 @@ duckdb::vector<std::string> DefaultScope(std::string_view type) {
   return {""};
 }
 
-duckdb::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
+std::unique_ptr<duckdb::KeyValueSecret> MakeSecret(
   const duckdb::CreateSecretInput& input) {
   auto scope = input.scope.empty()
                  ? DefaultScope(static_cast<const std::string&>(input.type))
                  : input.scope;
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);
   secret->redact_keys = {"secret", "session_token", "http_proxy_password"};
   return secret;
@@ -99,7 +99,7 @@ duckdb::Value MapToStruct(const duckdb::Value& map) {
 duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
   duckdb::child_list_t<duckdb::Value> fields;
   for (const auto& [name, value] : input.options) {
-    fields.emplace_back(duckdb::StringUtil::Lower(name), value);
+    fields.emplace_back(absl::AsciiStrToLower(name), value);
   }
   return duckdb::Value::STRUCT(std::move(fields));
 }
@@ -134,7 +134,7 @@ bool ApplyCommon(const duckdb::CreateSecretInput& input,
              name == "endpoint" || name == "kms_key_id") {
     secret.secret_map[duckdb::Identifier{name}] = value.ToString();
   } else if (name == "url_style") {
-    auto style = duckdb::StringUtil::Lower(value.ToString());
+    auto style = absl::AsciiStrToLower(value.ToString());
     s3::ParseStyle(style);
     secret.secret_map["url_style"] = std::move(style);
   } else if (name == "use_ssl" || name == "verify_ssl" ||
@@ -168,21 +168,20 @@ void ApplyDefaults(const duckdb::CreateSecretInput& input,
   secret.secret_map["url_style"] = "path";
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
+std::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto secret = MakeSecret(input);
   ApplyDefaults(input, *secret);
   bool refresh = false;
   for (const auto& [option, value] : input.options) {
-    const auto name = duckdb::StringUtil::Lower(option);
+    const auto name = absl::AsciiStrToLower(option);
     if (name == "refresh" || name == "refresh_info") {
       if (refresh) {
         throw duckdb::InvalidInputException(
           "Can not set `refresh` and `refresh_info` at the same time");
       }
-      refresh =
-        name == "refresh_info" ||
-        duckdb::StringUtil::Lower(value.GetValue<std::string>()) == "auto";
+      refresh = name == "refresh_info" ||
+                absl::AsciiStrToLower(value.GetValue<std::string>()) == "auto";
       secret->redact_keys.insert("refresh_info");
       if (name == "refresh") {
         secret->secret_map["refresh"] = duckdb::Value{"auto"};
@@ -201,7 +200,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
   return secret;
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateWithoutCredentials(
+std::unique_ptr<duckdb::BaseSecret> CreateWithoutCredentials(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   return MakeSecret(input);
 }
@@ -253,7 +252,7 @@ std::string ChainError(const aws::ChainOptions& options) {
   return message;
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
+std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
   duckdb::ClientContext& context, duckdb::CreateSecretInput& input) {
   if (!duckdb::Settings::Get<duckdb::EnableExternalAccessSetting>(context)) {
     throw duckdb::PermissionException(
@@ -261,7 +260,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
       "disabled (enable_external_access)");
   }
   aws::ChainOptions options{
-    .chain = duckdb::StringUtil::Lower(Parameter(input, "chain")),
+    .chain = absl::AsciiStrToLower(Parameter(input, "chain")),
     .profile = aws::ProfileName(Parameter(input, "profile")),
     .assume_role_arn = Parameter(input, "assume_role_arn"),
     .external_id = Parameter(input, "external_id"),
@@ -270,8 +269,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
     .region = Parameter(input, "region"),
     .proxy = Proxy(context, input),
   };
-  const auto validation =
-    duckdb::StringUtil::Lower(Parameter(input, "validation"));
+  const auto validation = absl::AsciiStrToLower(Parameter(input, "validation"));
   if (!validation.empty() && validation != "exists" && validation != "none") {
     throw duckdb::InvalidInputException("Unknown AWS validation mode: `%s`",
                                         validation);
@@ -281,7 +279,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
       "Must pass CHAIN value when passing ASSUME_ROLE_ARN");
   }
   const auto refresh_text = Parameter(input, "refresh");
-  const auto refresh = duckdb::StringUtil::Lower(refresh_text);
+  const auto refresh = absl::AsciiStrToLower(refresh_text);
   bool refreshing = true;
   if (refresh == "none" || refresh == "false" || refresh == "off" ||
       refresh == "0") {
@@ -352,11 +350,11 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
   return secret;
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateGcsChain(
+std::unique_ptr<duckdb::BaseSecret> CreateGcsChain(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto secret = MakeSecret(input);
   for (const auto& [option, value] : input.options) {
-    const auto name = duckdb::StringUtil::Lower(option);
+    const auto name = absl::AsciiStrToLower(option);
     if (!ApplyCommon(input, *secret, name, value)) {
       throw duckdb::InvalidInputException(
         "Unknown named parameter passed to CreateSecretFunctionInternal: " +
@@ -366,12 +364,12 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateGcsChain(
   return secret;
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateGoogle(
+std::unique_ptr<duckdb::BaseSecret> CreateGoogle(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     input.scope, input.type, input.provider, input.name);
   const auto provider =
-    duckdb::StringUtil::Lower(static_cast<const std::string&>(input.provider));
+    absl::AsciiStrToLower(static_cast<const std::string&>(input.provider));
   auto require = [&](std::string_view name, std::string_view label) {
     auto value = Parameter(input, name);
     if (value.empty()) {
@@ -424,20 +422,20 @@ void SetCommonParameters(duckdb::CreateSecretFunction& function,
   }
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> TokenSecret(
+std::unique_ptr<duckdb::BaseSecret> TokenSecret(
   const duckdb::CreateSecretInput& input, std::string token) {
   auto scope = input.scope;
   if (scope.empty()) {
     scope.push_back("hf://");
   }
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);
   secret->secret_map["token"] = std::move(token);
   secret->redact_keys = {"token"};
   return secret;
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateHfFromConfig(
+std::unique_ptr<duckdb::BaseSecret> CreateHfFromConfig(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   return TokenSecret(input, Parameter(input, "token"));
 }
@@ -463,7 +461,7 @@ std::string RequireFirstLine(const std::string& path, std::string_view source) {
   return std::move(*line);
 }
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateHfFromChain(
+std::unique_ptr<duckdb::BaseSecret> CreateHfFromChain(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   if (const char* token = std::getenv("HF_TOKEN")) {
     return TokenSecret(input, token);
@@ -567,10 +565,11 @@ bool RefreshSecret(duckdb::ClientContext& context,
     duckdb::ErrorData error{ex};
     throw duckdb::Exception(
       error.Type(),
-      duckdb::StringUtil::Format(
-        "Exception thrown while trying to refresh secret %s. To fix this, "
-        "please recreate or remove the secret and try again. Error: '%s'",
-        secret.GetName(), error.Message()));
+      absl::StrCat("Exception thrown while trying to refresh secret ",
+                   duckdb::SQLQuotedIdentifier::ToString(secret.GetName()),
+                   ". To fix this, please recreate or remove the secret and "
+                   "try again. Error: '",
+                   error.Message(), "'"));
   }
 }
 

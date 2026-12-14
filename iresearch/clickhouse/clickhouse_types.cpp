@@ -358,7 +358,7 @@ template<typename T>
 void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
                  std::string_view clickhouse_type) {
   UnifiedVectorFormat format;
-  vector.ToUnifiedFormat(count, format);
+  vector.ToUnifiedFormat(format);
   const auto* values = UnifiedVectorFormat::GetData<T>(format);
   for (idx_t row = 0; row < count; ++row) {
     const auto index = format.sel->get_index(row);
@@ -400,7 +400,7 @@ template<typename T>
 void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
                idx_t count) {
   UnifiedVectorFormat format;
-  source.ToUnifiedFormat(count, format);
+  source.ToUnifiedFormat(format);
   const auto* values = UnifiedVectorFormat::GetData<T>(format);
   const auto* names = FlatVector::GetData<string_t>(labels.labels);
   auto* out = FlatVector::GetDataMutable<string_t>(target);
@@ -484,7 +484,7 @@ void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
     }
     return;
   }
-  source.Flatten(count);
+  source.Flatten();
   FlatVector::SetValidity(target, FlatVector::Validity(source));
   switch (target.GetType().id()) {
     case LogicalTypeId::LIST:
@@ -498,7 +498,7 @@ void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
       if (target.GetType().id() == LogicalTypeId::LIST) {
         ClickHouseConvert(context, &type->children[0], from, to, size);
       } else {
-        from.Flatten(size);
+        from.Flatten();
         FlatVector::SetValidity(to, FlatVector::Validity(from));
         for (idx_t i = 0; i < 2; ++i) {
           ClickHouseConvert(context, &type->children[i],

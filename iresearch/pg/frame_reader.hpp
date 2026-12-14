@@ -61,6 +61,7 @@ class FrameReader {
  private:
   duckdb::message::Buffer& _recv;
   std::string _scratch;
+  duckdb::message::ReadCursor _wait;
 };
 
 inline std::optional<FrameHead> FrameReader::Peek(FrameKind kind) const {
@@ -69,8 +70,8 @@ inline std::optional<FrameHead> FrameReader::Peek(FrameKind kind) const {
   std::array<uint8_t, kFrameHeader> bytes;
   if (const auto front = _recv.Front(); front.size() >= header) {
     std::memcpy(bytes.data(), front.data(), header);
-  } else if (_recv.ReadableSize() >= header) {
-    _recv.ReadableView(header).CopyTo(bytes.data());
+  } else if (const auto view = _recv.ReadableView(header); !view.Empty()) {
+    view.CopyTo(bytes.data());
   } else {
     return std::nullopt;
   }
@@ -105,10 +106,11 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
   }
   const size_t total =
     (kind == FrameKind::Typed ? kFrameTag : 0) + head->length;
-  if (_recv.ReadableSize() < total) {
+  const auto view = _recv.ReadableView(total, _wait);
+  if (view.Empty()) {
     return {};
   }
-  const auto flat = _recv.ReadableView(total).Copy(_scratch);
+  const auto flat = view.Copy(_scratch);
   _recv.Consume(total);
   const auto split = ParseFrame(flat, kind, max_len);
   return Frame{

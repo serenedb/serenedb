@@ -117,7 +117,7 @@ void FillBatch(duckdb::Vector& vec, const Layout& layout, uint64_t base,
   }
 }
 
-void Check(const duckdb::unique_ptr<duckdb::QueryResult>& r) {
+void Check(const std::unique_ptr<duckdb::QueryResult>& r) {
   if (r->HasError()) {
     std::fprintf(stderr, "validity_codecs: %s\n", r->GetError().c_str());
     std::abort();

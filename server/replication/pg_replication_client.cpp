@@ -68,6 +68,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
 #include "replication/repl_source.h"
@@ -953,8 +954,7 @@ void PgReplicationClient::UpdateDefinition(
   absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit) {
   const auto& current = RequireSubscription();
   auto definition =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
+    irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
   edit(*definition);
   duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
   alter.SetQualifiedName(duckdb::QualifiedName(current.name));
@@ -1336,7 +1336,7 @@ bool PgReplicationClient::FlushCommit() {
 
 void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   auto& context = *_conn->context;
-  std::vector<duckdb::reference<duckdb::TableCatalogEntry>> tables;
+  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
   std::vector<duckdb::idx_t> owners;
   const auto add = [&](duckdb::TableCatalogEntry& table, duckdb::idx_t owner) {
     if (absl::c_none_of(tables, [&](const auto& member) {
@@ -1383,11 +1383,11 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
     locals.emplace_back(&table.get());
   }
   for (auto& sequence : sequences) {
-    auto statement = duckdb::make_uniq<duckdb::AlterStatement>();
-    statement->info = duckdb::make_uniq<duckdb::RestartSequenceInfo>(
+    auto statement = std::make_unique<duckdb::AlterStatement>();
+    statement->info = std::make_unique<duckdb::RestartSequenceInfo>(
       duckdb::AlterEntryData(std::move(sequence),
                              duckdb::OnEntryNotFound::THROW_EXCEPTION),
-      duckdb::optional<int64_t>());
+      std::optional<int64_t>());
     auto prepared = _conn->Prepare(std::move(statement));
     if (prepared->HasError()) {
       prepared->GetErrorObject().Throw();
@@ -1463,7 +1463,7 @@ bool PgReplicationClient::RunBatch() {
   _batch.ResetTouched();
   std::optional<duckdb::ColumnDataCollection> retained;
   if (shape.op != 'D' && relation.unique_keys.size() > 1) {
-    duckdb::vector<duckdb::LogicalType> types;
+    std::vector<duckdb::LogicalType> types;
     types.reserve(shape.keys.size() + shape.cols.size());
     for (const auto i : shape.keys) {
       types.push_back(relation.columns[i].type);

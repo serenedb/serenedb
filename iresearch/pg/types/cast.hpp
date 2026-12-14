@@ -37,7 +37,7 @@ struct InputState : duckdb::FunctionLocalState {
   std::optional<irs::pg::SqlErrorData> error;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitInput(
   duckdb::CastLocalStateParameters& parameters);
 
 void InputError(irs::pg::SqlErrorData&& error,
@@ -73,7 +73,7 @@ class TextInput final {
 
   bool _reports;
   duckdb::BoundCastInfo _cast;
-  duckdb::unique_ptr<duckdb::FunctionLocalState> _state;
+  std::unique_ptr<duckdb::FunctionLocalState> _state;
   duckdb::VectorCache _cache;
   duckdb::Vector _source;
   duckdb::Vector _result;

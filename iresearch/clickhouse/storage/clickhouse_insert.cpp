@@ -46,7 +46,7 @@ bool HasTime(const ClickHouseType& type) {
 
 struct InsertState final : GlobalSinkState {
   InsertState(ClientContext& context, ClickHouseTableEntry& table,
-              vector<LogicalType> sent)
+              std::vector<LogicalType> sent)
     : table{table},
       writer{context, sent, StringsToIdentifiers(table.Columns().names),
              table.Params().compression} {
@@ -78,7 +78,7 @@ struct InsertState final : GlobalSinkState {
 
   ClickHouseTableEntry& table;
   std::string sql;
-  vector<const ClickHouseType*> targets;
+  std::vector<const ClickHouseType*> targets;
   DataChunk cast;
   ClickHouseArrowWriter writer;
   idx_t count = 0;
@@ -96,13 +96,13 @@ ClickHouseInsert::ClickHouseInsert(PhysicalPlan& physical_plan,
 ClickHouseInsert::ClickHouseInsert(PhysicalPlan& physical_plan,
                                    LogicalOperator& op,
                                    SchemaCatalogEntry& schema,
-                                   unique_ptr<BoundCreateTableInfo> info)
+                                   std::unique_ptr<BoundCreateTableInfo> info)
   : PhysicalOperator{physical_plan, PhysicalOperatorType::EXTENSION, op.types,
                      1},
     _schema{&schema},
     _info{std::move(info)} {}
 
-unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
+std::unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
   ClientContext& context) const {
   optional_ptr<CatalogEntry> table = _table.get_mutable();
   if (!table) {
@@ -110,11 +110,11 @@ unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
     table = schema.CreateTable(schema.GetCatalogTransaction(context), *_info);
   }
   auto& entry = table->Cast<ClickHouseTableEntry>();
-  vector<LogicalType> sent;
+  std::vector<LogicalType> sent;
   for (const auto& type : entry.Columns().types) {
     sent.push_back(ClickHouseSendType(type));
   }
-  return make_uniq<InsertState>(context, entry, std::move(sent));
+  return std::make_unique<InsertState>(context, entry, std::move(sent));
 }
 
 SinkResultType ClickHouseInsert::Sink(ExecutionContext& context,
@@ -129,7 +129,7 @@ SinkResultType ClickHouseInsert::Sink(ExecutionContext& context,
   ClickHouseCast(context.client, chunk, state.cast, count);
   for (idx_t i = 0; i < state.targets.size(); ++i) {
     if (state.targets[i]) {
-      state.cast.data[i].Flatten(count);
+      state.cast.data[i].Flatten();
       CheckClickHouseRange(*state.targets[i], state.cast.data[i], count);
     }
   }
@@ -153,16 +153,17 @@ SourceResultType ClickHouseInsert::GetDataInternal(ExecutionContext&,
                                                    OperatorSourceInput&) const {
   const auto& state = sink_state->Cast<InsertState>();
   chunk.SetChildCardinality(1);
-  chunk.SetValue(0, 0, Value::BIGINT(static_cast<int64_t>(state.count)));
+  chunk.data[0].SetValue(0, Value::BIGINT(static_cast<int64_t>(state.count)));
   return SourceResultType::FINISHED;
 }
 
-string ClickHouseInsert::GetName() const {
+std::string ClickHouseInsert::GetName() const {
   return _table ? "CLICKHOUSE_INSERT" : "CLICKHOUSE_CREATE_TABLE_AS";
 }
 
-InsertionOrderPreservingMap<string> ClickHouseInsert::ParamsToString() const {
-  InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> ClickHouseInsert::ParamsToString()
+  const {
+  InsertionOrderPreservingMap<std::string> result;
   result["Table Name"] = _table
                            ? _table->name.GetIdentifierName()
                            : _info->Base().GetTableName().GetIdentifierName();

@@ -10,7 +10,6 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"
@@ -24,6 +23,7 @@
 #include "iresearch/planner/table_binding.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -44,12 +44,12 @@ optional_idx Binder::BoundRole() const {
 	return &caller != &duckdb::Role(context) && !caller.IsSystem() ? optional_idx(caller.role) : optional_idx();
 }
 
-shared_ptr<const vector<CatalogSearchEntry>> Binder::BoundSearchPath() const {
+std::shared_ptr<const std::vector<CatalogSearchEntry>> Binder::BoundSearchPath() const {
 	auto &path = entry_retriever.FunctionSearchPath();
 	if (!path) {
 		return nullptr;
 	}
-	return shared_ptr<const vector<CatalogSearchEntry>>(path, &path->GetSetPaths());
+	return std::shared_ptr<const std::vector<CatalogSearchEntry>>(path, &path->GetSetPaths());
 }
 
 const RoleAccess &Binder::FunctionBodyRole(optional_idx owner, const CatalogEntry &routine) {
@@ -90,7 +90,7 @@ void Binder::Execute(const MacroCatalogEntry &function, const MacroFunction &ove
 }
 
 void Binder::RequireIndexCalls(TableCatalogEntry &table, const RelationChecks &checks,
-                               optional_ptr<const vector<PhysicalIndex>> changed) {
+                               optional_ptr<const std::vector<PhysicalIndex>> changed) {
 	if (!checks.role) {
 		return;
 	}
@@ -137,7 +137,7 @@ BinderScope::~BinderScope() {
 	binder.binds_function_body = binds_function_body;
 }
 
-void BinderScope::UseFunctionSearchPath(const vector<string> &config, const Catalog &catalog) {
+void BinderScope::UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog) {
 	caller_path.emplace(binder.context);
 	binder.EntryRetriever().SwapSearchPath(*caller_path);
 	binder.UseFunctionSearchPath(config, catalog, *caller_path);
@@ -152,7 +152,7 @@ static bool OtherDatabase(ClientContext &context, const CatalogSearchEntry &entr
 	return !IsInvalidCatalog(catalog) && catalog != database && !DatabaseManager::Get(context).IsReservedName(catalog);
 }
 
-bool Binder::OwnsSearchPath(const vector<string> &config, const Catalog &catalog, optional_idx owner) {
+bool Binder::OwnsSearchPath(const std::vector<std::string> &config, const Catalog &catalog, optional_idx owner) {
 	const bool anchored =
 	    (owner.IsValid() || catalog.Compatibility() == SqlCompatibility::POSTGRES) && !SessionCatalog(catalog);
 	const bool other_user = owner.IsValid() && owner.GetIndex() != Role().role;
@@ -164,11 +164,11 @@ bool Binder::OwnsSearchPath(const vector<string> &config, const Catalog &catalog
 	                                        absl::c_any_of(entry_retriever.GetSearchPath().GetSetPaths(), other)));
 }
 
-void Binder::UseFunctionSearchPath(const vector<string> &config, const Catalog &catalog,
+void Binder::UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog,
                                    const CatalogEntryRetriever &caller) {
 	const auto session = caller.DefaultCatalog();
 	const auto database = SessionCatalog(catalog) ? session : catalog.GetName();
-	vector<CatalogSearchEntry> paths;
+	std::vector<CatalogSearchEntry> paths;
 	if (config.empty()) {
 		for (auto path : caller.GetSearchPath().GetSetPaths()) {
 			if (IsInvalidCatalog(path.GetCatalog()) || path.GetCatalog() == session) {
@@ -180,7 +180,7 @@ void Binder::UseFunctionSearchPath(const vector<string> &config, const Catalog &
 		}
 	}
 	if (!config.empty()) {
-		paths = CatalogSearchEntry::ParseList(string(Settings::ConfigValue(config.front())));
+		paths = CatalogSearchEntry::ParseList(Settings::ConfigValue(config.front()));
 		for (auto &path : paths) {
 			if (path.GetCatalog().empty()) {
 				path.SetCatalog(database);
@@ -346,9 +346,9 @@ void Binder::RequireParentCreate(SchemaCatalogEntry &schema) {
 void Binder::RefuseSystemTablespace(const CatalogEntry &entry) {
 	if (entry.type == CatalogType::TABLESPACE_ENTRY && entry.internal) {
 		throw NotImplementedException(
-		    unordered_map<string, string> {
+		    irs::containers::NodeHashMap<std::string, std::string> {
 		        {"detail", "A system tablespace cannot be renamed, given to another owner or granted on."}},
-		    StringUtil::Format("tablespace \"%s\" is a system tablespace", entry.name.GetIdentifierName()));
+		    absl::StrCat("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"));
 	}
 }
 

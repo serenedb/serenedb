@@ -95,14 +95,14 @@ void Fill(duckdb::Vector& ids, duckdb::Vector& payloads, size_t run,
 LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
   constexpr size_t kChunkRows = 100;
   auto chunks =
-    std::make_shared<std::vector<duckdb::unique_ptr<duckdb::DataChunk>>>();
+    std::make_shared<std::vector<std::unique_ptr<duckdb::DataChunk>>>();
   for (size_t at = 0; at < count; at += kChunkRows) {
     const auto size = std::min(kChunkRows, count - at);
-    auto& chunk = *chunks->emplace_back(duckdb::make_uniq<duckdb::DataChunk>());
+    auto& chunk = *chunks->emplace_back(std::make_unique<duckdb::DataChunk>());
     chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
-    chunk.SetCardinality(size);
+    chunk.SetCardinalityUnsafe(size);
   }
   LoggedRows rows{.first = 7, .columns = {1, 2}, .chunks = chunks->size()};
   rows.scan = [chunks](sdb::search::ChunkVisit visit) {
@@ -455,17 +455,6 @@ TEST(SearchLogEntry, ASegmentIsReadAcrossBuilds) {
     ASSERT_TRUE(logged);
     EXPECT_EQ(data, logged->version);
   }
-}
-
-TEST(SearchLogEntry, ASegmentOfADuckDBStorageVersionIsRefused) {
-  const tests::FakeBuild build{2, 1, 2};
-  const auto refusal = Refusal(Record(Added(duckdb::StorageVersion::V1_4_0)),
-                               tests::SdbVersion(2));
-  EXPECT_NE(refusal.find("segment 0000000000000007 has storage version 67, "
-                         "and this build reads storage versions sdb_v1 "
-                         "through sdb_v2"),
-            std::string::npos)
-    << refusal;
 }
 
 TEST(SearchLogEntry, AReplayWithoutATableChecksNoSegment) {

@@ -505,8 +505,8 @@ struct SystemFilter {
 struct SystemPrune {
   uint32_t column;
   const duckdb::TableFilter* filter;
-  duckdb::unique_ptr<duckdb::TableFilterState> state;
-  duckdb::unique_ptr<duckdb::BaseStatistics> stats;
+  std::unique_ptr<duckdb::TableFilterState> state;
+  std::unique_ptr<duckdb::BaseStatistics> stats;
 };
 
 struct SystemVector {
@@ -1058,7 +1058,7 @@ class SystemScan {
   uint64_t _viewer = 0;
   const duckdb::CatalogEntry* _columns_of = nullptr;
   bool _all_columns = false;
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> _roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> _roles;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
   std::vector<SystemConstant> _constants;
@@ -1454,9 +1454,9 @@ class SystemScanState final : public duckdb::GlobalTableFunctionState {
 };
 
 template<typename T>
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> SystemScanInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> SystemScanInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  return duckdb::make_uniq<SystemScanState<T>>(context, input);
+  return std::make_unique<SystemScanState<T>>(context, input);
 }
 
 template<typename T>

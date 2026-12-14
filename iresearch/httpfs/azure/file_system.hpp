@@ -42,7 +42,7 @@ class AzureFileSystem final : public RemoteFileSystem {
                   duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool TryRemoveFile(const std::string& path,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final;
-  void RemoveFiles(const duckdb::vector<std::string>& paths,
+  void RemoveFiles(const std::vector<std::string>& paths,
                    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   void CreateDirectory(const std::string& directory,
                        duckdb::optional_ptr<duckdb::FileOpener> opener) final;
@@ -57,7 +57,7 @@ class AzureFileSystem final : public RemoteFileSystem {
     duckdb::optional_ptr<duckdb::ErrorData> error) final;
 
  protected:
-  duckdb::unique_ptr<RemoteHandle> CreateHandle(
+  std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 
@@ -67,7 +67,7 @@ class AzureFileSystem final : public RemoteFileSystem {
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }
-  duckdb::unique_ptr<duckdb::MultiFileList> GlobFilesExtended(
+  std::unique_ptr<duckdb::MultiFileList> GlobFilesExtended(
     const std::string& path, const duckdb::FileGlobInput& input,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool SupportsGlobExtended() const final { return true; }

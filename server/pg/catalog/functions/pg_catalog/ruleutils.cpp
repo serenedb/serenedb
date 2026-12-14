@@ -122,7 +122,7 @@ std::string OptionValue(std::string_view value) {
   if (!RequiresQuotes(value)) {
     return std::string{value};
   }
-  return duckdb::KeywordHelper::WriteQuoted(value, '\'');
+  return duckdb::SQLString::ToString(value);
 }
 
 std::string Options(
@@ -259,7 +259,7 @@ Definition ConstraintDefinition(const Session& session, int64_t oid) {
   const auto& table = *owner;
   const auto found = absl::c_find_if(
     table.GetConstraints(),
-    [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+    [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
       return constraint->oid == static_cast<duckdb::idx_t>(oid) &&
              IsPgConstraint(constraint);
     });
@@ -654,10 +654,10 @@ Definition BuiltinResult(const Session& session,
   return builtin.retset ? absl::StrCat("SETOF ", type) : std::string{type};
 }
 
-duckdb::optional<duckdb::string_t> Emit(duckdb::Vector& result,
-                                        const Definition& definition) {
+std::optional<duckdb::string_t> Emit(duckdb::Vector& result,
+                                     const Definition& definition) {
   if (!definition) {
-    return duckdb::nullopt;
+    return std::nullopt;
   }
   return duckdb::StringVector::AddString(result, *definition);
 }

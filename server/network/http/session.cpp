@@ -59,12 +59,6 @@ yaclib::Future<> HttpSession::Run() {
   };
   if (co_await Negotiate()) {
     _peer = Peer();
-    if (const auto ruleset = pg::hba::GetHbaRuleset();
-        _login && _auth.Enabled() && !_peer.is_local &&
-        ruleset->resolves_host) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      pg::hba::ResolveHost(*ruleset, _peer.address, _host);
-    }
     CaptureNetwork();
     co_await Serve();
   }
@@ -82,10 +76,11 @@ void HttpSession::OnDeadline() {
 
 yaclib::Task<std::optional<H1Event>> HttpSession::ReadHead() {
   for (;;) {
-    const size_t avail = _recv.ReadableSize();
-    if (const size_t parsed = _codec.HeadSize(); avail > parsed) {
-      auto unparsed = _recv.ReadableView();
-      unparsed.RemovePrefix(parsed);
+    auto unparsed = _recv.ReadableView();
+    const auto seen = unparsed.end().Position();
+    const bool started = !unparsed.Empty();
+    unparsed.RemovePrefix(_codec.HeadSize());
+    if (!unparsed.Empty()) {
       const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
       if (fed.event != H1Event::NeedMore) {
         co_return fed.event;
@@ -95,8 +90,8 @@ yaclib::Task<std::optional<H1Event>> HttpSession::ReadHead() {
       }
     }
     SetDeadline(Clock::now() +
-                (avail != 0 ? gHttpBodyTimeout : gHttpKeepAliveTimeout));
-    if (!co_await AwaitMoreBytes(avail)) {
+                (started ? gHttpBodyTimeout : gHttpKeepAliveTimeout));
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return std::nullopt;
     }
   }
@@ -108,8 +103,8 @@ yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request, size_t& pinned) {
     _dechunk.Clear();
     message::Writer writer{_dechunk};
     for (;;) {
-      const size_t avail = _recv.ReadableSize();
-      if (avail != 0) {
+      const auto seen = _recv.ReadableEnd();
+      if (_recv.Readable()) {
         const auto body = _codec.DecodeBody(_recv.Front(), writer);
         _recv.Consume(body.consumed);
         if (body.error) {
@@ -123,7 +118,7 @@ yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request, size_t& pinned) {
         }
       }
       SetDeadline(Clock::now() + gHttpBodyTimeout);
-      if (!co_await AwaitMoreBytes(avail)) {
+      if (!co_await AwaitMoreBytes(seen)) {
         co_return false;
       }
     }
@@ -133,18 +128,19 @@ yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request, size_t& pinned) {
   }
   const size_t head = _codec.HeadSize();
   const auto length = static_cast<size_t>(_codec.ContentLength());
+  pinned = head + length;
+  message::ReadCursor cursor;
   for (;;) {
-    const size_t avail = _recv.ReadableSize();
-    if (avail >= head + length) {
+    const auto seen = _recv.ReadableEnd();
+    request.body = _recv.ReadableView(pinned, cursor);
+    if (!request.body.Empty()) {
       break;
     }
     SetDeadline(Clock::now() + gHttpBodyTimeout);
-    if (!co_await AwaitMoreBytes(avail)) {
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return false;
     }
   }
-  pinned = head + length;
-  request.body = _recv.ReadableView(pinned);
   request.body.RemovePrefix(head);
   co_return true;
 }
@@ -225,8 +221,8 @@ yaclib::Task<> HttpSession::Serve() {
       http::HttpResponseWriter writer{_send, *this, keep_alive, head_only};
       bool close = false;
       do {
-        const auto negotiated = http::NegotiateContentCoding(
-          request.Header(HttpHeader::AcceptEncoding));
+        const auto& negotiated =
+          NegotiateCoding(request.Header(HttpHeader::AcceptEncoding));
         if (negotiated.acceptance == http::Acceptance::Malformed) {
           writer.Error(http::HttpStatus::BadRequest, "bad_accept_encoding");
           co_await DrainSendOnTask();
@@ -255,26 +251,10 @@ yaclib::Task<> HttpSession::Serve() {
           break;
         }
 
-        std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
-          bool allowed = _cors_origins == "*";
-          if (!allowed) {
-            for (std::string_view o :
-                 absl::StrSplit(_cors_origins, ',', absl::SkipEmpty())) {
-              if (absl::StripAsciiWhitespace(o) == origin) {
-                allowed = true;
-                break;
-              }
-            }
-          }
-          if (allowed) {
-            cors_headers =
-              _cors_origins == "*"
-                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
-                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
-                               "\r\nAccess-Control-Allow-Credentials: "
-                               "true\r\nVary: Origin\r\n");
+          if (const auto cors_headers = CorsHeaders(origin);
+              !cors_headers.empty()) {
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
@@ -290,19 +270,56 @@ yaclib::Task<> HttpSession::Serve() {
           }
         }
 
-        auto auth =
-          _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
-                                      _peer, _database, _host)
-                 : http::AuthResult{};
-        if (auth.status != http::HttpStatus::None) {
-          writer.Fixed(auth.status, http::kJsonContentType,
-                       R"({"error":"unauthorized"})",
-                       "WWW-Authenticate: Basic realm=\"serenedb\"\r\n");
+        auto refused = http::HttpStatus::None;
+        if (_login) {
+          const auto authorization = request.Header(HttpHeader::Authorization);
+          const auto digest = Sha256(authorization);
+          if (!KnownLogin(digest)) {
+            const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
+            auto login = co_await http::Authenticate(
+              _credentials, authorization, _anonymous_role, _peer,
+              DatabaseName(), _host, *this);
+            refused = login.status;
+            if (refused == http::HttpStatus::None) {
+              if (_conn && login.context == _identity) {
+                _conn_checked = false;
+              } else if (_conn) {
+                ReleaseConnection();
+              }
+              _authorization_digest = digest;
+              _identity = std::move(login.context);
+              _login_auth_epoch = auth_epoch;
+              _login_valid_until = login.valid_until;
+            }
+          }
+        }
+        if (refused != http::HttpStatus::None) {
+          std::shared_ptr<const pg::hba::Ruleset> ruleset;
+          const pg::hba::Rule* token_rule = nullptr;
+          if (pg::hba::HasTokenRules()) {
+            ruleset = pg::hba::GetHbaRuleset();
+            const auto find = [&] {
+              return pg::TokenRule(*ruleset, _peer, DatabaseName(), _host);
+            };
+            token_rule = ruleset->resolves_host && !_peer.is_local
+                           ? co_await this->Offload(find)
+                           : find();
+          }
+          if (token_rule) {
+            const auto refusal =
+              http::Refuse(*token_rule, request, _tls_context != nullptr);
+            writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
+                         refusal.headers);
+          } else {
+            writer.Fixed(refused, http::kJsonContentType,
+                         http::kUnauthorizedBody, http::kBasicChallenge);
+          }
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
-        } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(std::move(auth.context.user), route.session);
+        } else if (const auto route = _router.Match(request, _route);
+                   route.handler) {
+          BindUser(route.session, request);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {

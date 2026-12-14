@@ -359,7 +359,7 @@ void Store::Pack() {
     if (entry->Piece() || files.kinds == 0) {
       continue;
     }
-    duckdb::vector<std::string> paths;
+    std::vector<std::string> paths;
     for (const auto& name : irs::SegmentFileNames(files)) {
       paths.push_back(fs.JoinPath(_root, name));
     }
@@ -680,7 +680,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     }
     auto& rows = delta.rows.emplace_back(LoggedRows{.first = entry->first});
     std::vector<const irs::ColumnReader*> readers;
-    duckdb::vector<duckdb::LogicalType> types;
+    std::vector<duckdb::LogicalType> types;
     for (const auto* column : entry->View().Columns()) {
       if (stored.contains(column->Id())) {
         readers.push_back(column);
@@ -1046,7 +1046,7 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
   }
   for (auto& piece : _replay.Cut()) {
     replays.ScheduleTask(
-      duckdb::make_uniq<RecoveryTask>(replays, [this, &context, &piece] {
+      std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
         piece.written = ReplayPiece(context, _replay.Chunks(piece));
       }));
   }

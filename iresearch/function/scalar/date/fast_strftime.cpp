@@ -30,7 +30,7 @@
 
 namespace duckdb {
 
-bool FastStrftime::Compile(const string &format_string) {
+bool FastStrftime::Compile(const std::string &format_string) {
 	ops.clear();
 	literals.clear();
 	granularity = Interval::MICROS_PER_DAY;

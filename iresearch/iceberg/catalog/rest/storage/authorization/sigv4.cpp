@@ -13,13 +13,17 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4_utils.hpp"
 #include "iresearch/httpfs/secrets.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <mutex>
+
 namespace duckdb {
 
 namespace {
 
 //! Detect the scheme from a host string, defaulting to HTTPS
-bool DetectHttps(const string &host) {
-	return !StringUtil::StartsWith(StringUtil::Lower(host), "http://");
+bool DetectHttps(std::string_view host) {
+	return !absl::StartsWithIgnoreCase(host, "http://");
 }
 
 } // namespace
@@ -28,18 +32,18 @@ SIGV4Authorization::SIGV4Authorization(AttachedDatabase &db)
     : IcebergAuthorization(db, IcebergAuthorizationType::SIGV4) {
 }
 
-unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
+std::unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedDatabase &db,
                                                                        IcebergAttachOptions &input) {
-	auto result = make_uniq<SIGV4Authorization>(db);
+	auto result = std::make_unique<SIGV4Authorization>(db);
 
-	unordered_map<string, Value> remaining_options;
+	irs::containers::NodeHashMap<std::string, Value> remaining_options;
 	for (auto &entry : input.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			if (!result->secret.empty()) {
 				throw InvalidInputException("Duplicate 'secret' option detected!");
 			}
-			result->secret = StringUtil::Lower(entry.second.ToString());
+			result->secret = absl::AsciiStrToLower(entry.second.ToString());
 		} else if (lower_name == "sigv4_service") {
 			result->sigv4_service = entry.second.ToString();
 		} else if (lower_name == "sigv4_region") {
@@ -58,9 +62,9 @@ unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedD
 AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEndpointBuilder &endpoint_builder) {
 	AWSInput aws_input;
 
-	auto host = endpoint_builder.GetHost();
+	const auto &host = endpoint_builder.GetHost();
 	aws_input.use_https = DetectHttps(host);
-	auto stripped_host = StripScheme(host);
+	const auto stripped_host = StripScheme(host);
 
 	// AWS service and region: use explicit overrides if provided, otherwise parse from host
 	if (!sigv4_service.empty()) {
@@ -78,8 +82,9 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 	auto decomposed_host = DecomposeHost(stripped_host);
 	aws_input.authority = decomposed_host.authority;
 
-	for (auto &component : decomposed_host.path_components) {
-		aws_input.path_segments.push_back(component);
+	aws_input.path_segments.reserve(decomposed_host.path_components.size() + endpoint_builder.path_components.size());
+	for (const auto component : decomposed_host.path_components) {
+		aws_input.path_segments.emplace_back(component);
 	}
 	for (auto &component : endpoint_builder.path_components) {
 		aws_input.path_segments.push_back(component.raw);
@@ -92,7 +97,7 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 	const auto &kv_secret = secret_entry->secret->Cast<KeyValueSecret>();
 	auto text = [&](const char *key) {
 		auto value = kv_secret.TryGetValue(key);
-		return value.IsNull() ? string() : value.ToString();
+		return value.IsNull() ? std::string() : value.ToString();
 	};
 	aws_input.key_id = text("key_id");
 	aws_input.secret = text("secret");
@@ -101,7 +106,7 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 	return aws_input;
 }
 
-unique_ptr<SecretEntry> SIGV4Authorization::CurrentSecret(ClientContext &context) const {
+std::unique_ptr<SecretEntry> SIGV4Authorization::CurrentSecret(ClientContext &context) const {
 	auto entry = IcebergCatalog::GetStorageSecret(context, secret);
 	if (!irs::httpfs::Expiring(entry->secret->Cast<KeyValueSecret>())) {
 		return entry;
@@ -116,7 +121,7 @@ unique_ptr<SecretEntry> SIGV4Authorization::CurrentSecret(ClientContext &context
 
 irs::http::Response SIGV4Authorization::Request(irs::http::Method method, ClientContext &context,
                                                      const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-                                                     const string &data) {
+                                                     const std::string &data) {
 	// Note: For SIGV4, custom headers should be added BEFORE signing so they're included in the signature
 	// Merge extra HTTP headers first
 	for (auto &entry : extra_http_headers) {

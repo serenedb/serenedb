@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -33,6 +34,7 @@
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <openssl/param_build.h>
 #include <openssl/rsa.h>
 #include <simdjson.h>
@@ -47,11 +49,17 @@
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/serializer.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <tuple>
 #include <vector>
 
+#include "catalog/transaction.h"
+#include "network/credentials.h"
+#include "network/pg/auth_file.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::pg {
@@ -67,6 +75,8 @@ std::string Shown(std::string_view rest) {
            ? std::string(1, c)
            : absl::StrFormat("0x%02x", static_cast<uint8_t>(c));
 }
+
+}  // namespace
 
 std::string_view BearerToken(std::string_view header) {
   if (header.empty()) {
@@ -97,6 +107,8 @@ std::string_view BearerToken(std::string_view header) {
   return token;
 }
 
+namespace {
+
 struct KeyFree {
   void operator()(EVP_PKEY* key) const noexcept { EVP_PKEY_free(key); }
 };
@@ -106,6 +118,7 @@ using Key = std::unique_ptr<EVP_PKEY, KeyFree>;
 struct Jwk {
   std::string kid;
   Key key;
+  std::string secret;
 };
 
 struct Provider {
@@ -226,6 +239,203 @@ Key EdKey(std::string_view curve, std::string_view x) {
     raw.size())};
 }
 
+struct Text {
+  std::string value;
+};
+
+template<typename Context>
+  requires requires(Context ctx) { ctx.io().Type(); }
+void SerdeRead(Context ctx, Text& text) {
+  auto& json = ctx.io();
+  text.value.clear();
+  if (json.Type() == utils::JsonSource::JsonType::string) {
+    text.value = json.ReadStringView();
+  }
+}
+
+struct Number {
+  std::optional<double> value;
+};
+
+template<typename Context>
+  requires requires(Context ctx) { ctx.io().Type(); }
+void SerdeRead(Context ctx, Number& number) {
+  auto& json = ctx.io();
+  number.value.reset();
+  if (json.Type() == utils::JsonSource::JsonType::number) {
+    number.value = json.ReadDouble();
+  }
+}
+
+struct Names {
+  std::vector<std::string> values;
+};
+
+template<typename Context>
+  requires requires(Context ctx) { ctx.io().Type(); }
+void SerdeRead(Context ctx, Names& names) {
+  auto& json = ctx.io();
+  names.values.clear();
+  const auto type = json.Type();
+  if (type == utils::JsonSource::JsonType::string) {
+    names.values.push_back(json.ReadString());
+  } else if (type == utils::JsonSource::JsonType::array) {
+    json.ForEachListElement([&] {
+      if (json.Type() == utils::JsonSource::JsonType::string) {
+        names.values.push_back(json.ReadString());
+      }
+    });
+  }
+}
+
+struct DiscoveryDocument {
+  Text issuer;
+  Text jwks_uri;
+};
+
+struct WebKey {
+  Text kty;
+  Text kid;
+  Text n;
+  Text e;
+  Text crv;
+  Text x;
+  Text y;
+  Text k;
+};
+
+struct KeyEntry {
+  WebKey key;
+};
+
+template<typename Context>
+  requires requires(Context ctx) { ctx.io().Type(); }
+void SerdeRead(Context ctx, KeyEntry& entry) {
+  auto& json = ctx.io();
+  if (json.Type() == utils::JsonSource::JsonType::object) {
+    irs::utils::ReadObject(json, entry.key);
+  }
+}
+
+struct WebKeySet {
+  std::optional<std::vector<KeyEntry>> keys;
+};
+
+struct TokenClaims {
+  Text iss;
+  Names aud;
+  Number exp;
+  Number nbf;
+  Names scope;
+  Names scp;
+};
+
+template<typename T>
+bool ReadJson(utils::JsonParser& json, std::string_view text, T& out) {
+  if (json.Parse(text) != simdjson::SUCCESS) {
+    return false;
+  }
+  try {
+    utils::JsonSource source{json.Document()};
+    irs::utils::ReadObject(source, out);
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+template<typename F>
+bool ForEachField(simdjson::ondemand::document& doc, F&& read) {
+  simdjson::ondemand::object object;
+  if (doc.get_object().get(object) != simdjson::SUCCESS) {
+    return false;
+  }
+  for (auto field : object) {
+    std::string_view key;
+    simdjson::ondemand::value value;
+    if (field.unescaped_key().get(key) != simdjson::SUCCESS ||
+        field.value().get(value) != simdjson::SUCCESS) {
+      return false;
+    }
+    read(key, value);
+  }
+  return true;
+}
+
+void ReadText(simdjson::ondemand::value& value, std::string& out) {
+  std::string_view text;
+  if (value.get_string().get(text) == simdjson::SUCCESS) {
+    out = text;
+  } else {
+    out.clear();
+  }
+}
+
+std::vector<std::string> Identities(simdjson::ondemand::document& doc,
+                                    std::string_view claim) {
+  std::vector<std::string> identities;
+  const bool read = ForEachField(
+    doc, [&](std::string_view key, simdjson::ondemand::value& value) {
+      if (key != claim) {
+        return;
+      }
+      identities.clear();
+      std::string_view text;
+      if (value.get_string().get(text) == simdjson::SUCCESS) {
+        if (!text.empty()) {
+          identities.emplace_back(text);
+        }
+        return;
+      }
+      simdjson::ondemand::array list;
+      if (value.get_array().get(list) != simdjson::SUCCESS) {
+        return;
+      }
+      for (auto item : list) {
+        if (item.get_string().get(text) == simdjson::SUCCESS && !text.empty()) {
+          identities.emplace_back(text);
+        }
+      }
+    });
+  if (!read) {
+    identities.clear();
+  }
+  return identities;
+}
+
+bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
+  utils::JsonParser json;
+  WebKeySet set;
+  if (jwks.empty() || !ReadJson(json, jwks, set) || !set.keys) {
+    return false;
+  }
+  for (const auto& [entry] : *set.keys) {
+    const auto& type = entry.kty.value;
+    const auto& curve = entry.crv.value;
+    Key key;
+    std::string secret;
+    if (type == "RSA") {
+      if (!entry.n.value.empty() && !entry.e.value.empty()) {
+        key = RsaKey(entry.n.value, entry.e.value);
+      }
+    } else if (type == "EC") {
+      if (!curve.empty() && !entry.x.value.empty() && !entry.y.value.empty()) {
+        key = EcKey(curve, entry.x.value, entry.y.value);
+      }
+    } else if (type == "OKP") {
+      if (!curve.empty() && !entry.x.value.empty()) {
+        key = EdKey(curve, entry.x.value);
+      }
+    } else if (type == "oct" && secrets && !entry.k.value.empty()) {
+      std::ignore = absl::WebSafeBase64Unescape(entry.k.value, &secret);
+    }
+    if (key || !secret.empty()) {
+      keys.emplace_back(entry.kid.value, std::move(key), std::move(secret));
+    }
+  }
+  return true;
+}
+
 std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   const bool well_known = options.issuer.contains("/.well-known/");
   const auto discovery_url =
@@ -233,12 +443,12 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
       ? options.issuer
       : absl::StrCat(options.issuer, "/.well-known/openid-configuration");
   const auto discovery = Fetch(discovery_url);
-  simdjson::dom::parser parser;
-  simdjson::dom::element document;
-  std::string_view issuer;
-  std::string_view jwks_uri;
-  if (discovery.empty() || parser.parse(discovery).get(document) ||
-      document["issuer"].get(issuer) || document["jwks_uri"].get(jwks_uri)) {
+  utils::JsonParser json;
+  DiscoveryDocument document;
+  auto& issuer = document.issuer.value;
+  const auto& jwks_uri = document.jwks_uri.value;
+  if (discovery.empty() || !ReadJson(json, discovery, document) ||
+      issuer.empty() || jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
     return nullptr;
@@ -249,42 +459,30 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
     return nullptr;
   }
   auto provider = std::make_shared<Provider>();
-  provider->issuer = issuer;
-  const auto jwks = Fetch(std::string{jwks_uri});
-  simdjson::dom::array keys;
-  if (jwks.empty() || parser.parse(jwks).get(document) ||
-      document["keys"].get(keys)) {
+  provider->issuer = std::move(issuer);
+  if (!ParseKeys(Fetch(jwks_uri), false, provider->keys)) {
     SDB_INFO(GENERAL, "OAuth key set \"", jwks_uri, "\" has no keys");
     return nullptr;
   }
-  for (const auto entry : keys) {
-    std::string_view type;
-    std::string_view id;
-    std::string_view curve;
-    std::string_view first;
-    std::string_view second;
-    if (entry["kty"].get(type)) {
-      continue;
-    }
-    std::ignore = entry["kid"].get(id);
-    Key key;
-    if (type == "RSA") {
-      if (!entry["n"].get(first) && !entry["e"].get(second)) {
-        key = RsaKey(first, second);
-      }
-    } else if (type == "EC") {
-      if (!entry["crv"].get(curve) && !entry["x"].get(first) &&
-          !entry["y"].get(second)) {
-        key = EcKey(curve, first, second);
-      }
-    } else if (type == "OKP") {
-      if (!entry["crv"].get(curve) && !entry["x"].get(first)) {
-        key = EdKey(curve, first);
-      }
-    }
-    if (key) {
-      provider->keys.emplace_back(std::string{id}, std::move(key));
-    }
+  return provider;
+}
+
+std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
+  const bool file = options.jwks_url.empty();
+  std::string jwks;
+  if (!file) {
+    jwks = Fetch(options.jwks_url);
+  } else if (const auto error =
+               ReadAuthConfig("JWT key set", options.jwks_path, jwks);
+             !error.empty()) {
+    SDB_INFO(GENERAL, error);
+    return nullptr;
+  }
+  auto provider = std::make_shared<Provider>();
+  if (!ParseKeys(jwks, file, provider->keys)) {
+    SDB_INFO(GENERAL, "JWT key set \"",
+             file ? options.jwks_path : options.jwks_url, "\" has no keys");
+    return nullptr;
   }
   return provider;
 }
@@ -292,32 +490,37 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
 struct ProviderEntry {
   std::shared_ptr<const Provider> provider;
   std::optional<std::chrono::steady_clock::time_point> loaded;
+  uint64_t version = 0;
   bool idle = true;
 };
 
 struct Providers {
   absl::Mutex mutex;
-  irs::containers::NodeHashMap<std::string, ProviderEntry> by_issuer
+  irs::containers::NodeHashMap<std::string, ProviderEntry> by_source
     ABSL_GUARDED_BY(mutex);
 };
 
-std::shared_ptr<const Provider> GetProvider(const hba::OauthOptions& options,
-                                            bool refresh) {
+std::shared_ptr<const Provider> GetProvider(
+  std::string_view source, uint64_t version, bool refresh,
+  absl::FunctionRef<std::shared_ptr<const Provider>()> load) {
   static Providers gProviders;
   ProviderEntry* entry = nullptr;
   std::shared_ptr<const Provider> cached;
   {
     absl::MutexLock lock{&gProviders.mutex};
-    entry = &gProviders.by_issuer[options.issuer];
-    cached = entry->provider;
+    entry = &gProviders.by_source[source];
+    const auto current = [&] {
+      return entry->version == version ? entry->provider : nullptr;
+    };
+    cached = current();
     if (cached && (!refresh || !entry->idle)) {
       return cached;
     }
     gProviders.mutex.Await(absl::Condition(&entry->idle));
-    cached = entry->provider;
+    cached = current();
     const auto now = std::chrono::steady_clock::now();
-    if ((cached && !refresh) ||
-        (entry->loaded && now - *entry->loaded < kKeyRefreshInterval)) {
+    if ((cached && !refresh) || (entry->version == version && entry->loaded &&
+                                 now - *entry->loaded < kKeyRefreshInterval)) {
       return cached;
     }
     entry->idle = false;
@@ -329,14 +532,43 @@ std::shared_ptr<const Provider> GetProvider(const hba::OauthOptions& options,
     entry->idle = true;
     if (loaded) {
       entry->provider = loaded;
+      entry->version = version;
     }
   };
-  loaded = LoadProvider(options);
+  loaded = load();
   return loaded ? loaded : cached;
 }
 
-bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
+const EVP_MD* ShaDigest(std::string_view bits) {
+  return bits == "256"   ? EVP_sha256()
+         : bits == "384" ? EVP_sha384()
+         : bits == "512" ? EVP_sha512()
+                         : nullptr;
+}
+
+bool VerifyHmac(const Jwk& jwk, std::string_view algorithm,
+                std::string_view input, std::string_view signature) {
+  const auto* digest = ShaDigest(algorithm.substr(2));
+  uint8_t mac[EVP_MAX_MD_SIZE];
+  unsigned size = 0;
+  return digest && !jwk.secret.empty() &&
+         HMAC(digest, jwk.secret.data(), static_cast<int>(jwk.secret.size()),
+              reinterpret_cast<const uint8_t*>(input.data()), input.size(), mac,
+              &size) &&
+         irs::pg::ConstantTimeEqual(
+           {mac, size}, {reinterpret_cast<const uint8_t*>(signature.data()),
+                         signature.size()});
+}
+
+bool VerifySignature(const Jwk& jwk, std::string_view algorithm,
                      std::string_view input, std::string_view signature) {
+  if (algorithm.size() == 5 && algorithm.starts_with("HS")) {
+    return VerifyHmac(jwk, algorithm, input, signature);
+  }
+  EVP_PKEY* key = jwk.key.get();
+  if (!key) {
+    return false;
+  }
   const int type = EVP_PKEY_get_base_id(key);
   const EVP_MD* digest = nullptr;
   int padding = 0;
@@ -349,11 +581,7 @@ bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
     if (algorithm.size() != 5) {
       return false;
     }
-    const auto bits = algorithm.substr(2);
-    digest = bits == "256"   ? EVP_sha256()
-             : bits == "384" ? EVP_sha384()
-             : bits == "512" ? EVP_sha512()
-                             : nullptr;
+    digest = ShaDigest(algorithm.substr(2));
     const auto family = algorithm.substr(0, 2);
     if (!digest) {
       return false;
@@ -405,34 +633,17 @@ bool VerifySignature(EVP_PKEY* key, std::string_view algorithm,
            input.size()) == 1;
 }
 
-bool HasAudience(simdjson::dom::element claims, std::string_view audience) {
-  std::string_view value;
-  if (!claims["aud"].get(value)) {
-    return value == audience;
-  }
-  simdjson::dom::array list;
-  if (claims["aud"].get(list)) {
-    return false;
-  }
-  for (const auto item : list) {
-    if (!item.get(value) && value == audience) {
-      return true;
-    }
-  }
-  return false;
+bool HasAudience(const TokenClaims& claims, std::string_view audience) {
+  return absl::c_linear_search(claims.aud.values, audience);
 }
 
-bool HasScopes(simdjson::dom::element claims, std::string_view required) {
+bool HasScopes(const TokenClaims& claims, std::string_view required) {
   std::vector<std::string_view> granted;
-  std::string_view text;
-  simdjson::dom::array list;
-  if (!claims["scope"].get(text) || !claims["scp"].get(text)) {
-    granted = absl::StrSplit(text, ' ', absl::SkipEmpty());
-  } else if (!claims["scp"].get(list)) {
-    for (const auto item : list) {
-      if (!item.get(text)) {
-        granted.push_back(text);
-      }
+  for (const auto& value :
+       claims.scope.values.empty() ? claims.scp.values : claims.scope.values) {
+    for (const std::string_view scope :
+         absl::StrSplit(value, ' ', absl::SkipEmpty())) {
+      granted.push_back(scope);
     }
   }
   for (const std::string_view scope :
@@ -587,83 +798,184 @@ std::string OauthErrorChallenge(const hba::OauthOptions& options) {
   return std::string{json.View()};
 }
 
-std::string ValidateBearer(const hba::OauthOptions& options,
-                           std::string_view auth) {
-  const auto token = BearerToken(auth);
-  if (token.empty()) {
-    return {};
-  }
-  const auto reject = [](std::string_view reason) {
-    SDB_INFO(GENERAL, "OAuth bearer token rejected: ", reason);
-    return std::string{};
-  };
+namespace {
+
+struct TokenRules {
+  std::string_view what;
+  absl::FunctionRef<std::shared_ptr<const Provider>(bool refresh)> keys;
+  absl::FunctionRef<bool(std::string_view issuer, const Provider& provider)>
+    issuer;
+  absl::FunctionRef<bool(const TokenClaims& claims)> audience;
+  std::string_view scope;
+  std::string_view identity;
+};
+
+bool SplitToken(std::string_view token, std::string_view& signed_part,
+                std::string& header, std::string& payload,
+                std::string& signature) {
   const std::vector<std::string_view> parts = absl::StrSplit(token, '.');
-  std::string header;
-  std::string payload;
-  std::string signature;
   if (parts.size() != 3 || !absl::WebSafeBase64Unescape(parts[0], &header) ||
       !absl::WebSafeBase64Unescape(parts[1], &payload) ||
       !absl::WebSafeBase64Unescape(parts[2], &signature)) {
+    return false;
+  }
+  signed_part = token.substr(0, parts[0].size() + 1 + parts[1].size());
+  return true;
+}
+
+VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
+  if (token.empty()) {
+    return {};
+  }
+  const auto reject = [&](std::string_view reason) {
+    SDB_INFO(GENERAL, rules.what, " rejected: ", reason);
+    return VerifiedToken{};
+  };
+  std::string_view input;
+  std::string header;
+  std::string payload;
+  std::string signature;
+  if (!SplitToken(token, input, header, payload, signature)) {
     return reject("not a signed JWT");
   }
-  simdjson::dom::parser parser;
-  simdjson::dom::element element;
-  std::string_view value;
-  if (parser.parse(header).get(element) || element["alg"].get(value)) {
-    return reject("the token header names no algorithm");
-  }
-  const std::string algorithm{value};
+  utils::JsonParser json;
+  std::string algorithm;
   std::string key_id;
-  if (!element["kid"].get(value)) {
-    key_id = value;
+  if (json.Parse(header) != simdjson::SUCCESS ||
+      !ForEachField(
+        json.Document(),
+        [&](std::string_view key, simdjson::ondemand::value& value) {
+          if (key == "alg") {
+            ReadText(value, algorithm);
+          } else if (key == "kid") {
+            ReadText(value, key_id);
+          }
+        }) ||
+      algorithm.empty()) {
+    return reject("the token header names no algorithm");
   }
   const auto candidate = [&](const Jwk& jwk) {
     return key_id.empty() || jwk.kid == key_id;
   };
-  auto provider = GetProvider(options, false);
+  auto provider = rules.keys(false);
   if (!provider || !absl::c_any_of(provider->keys, candidate)) {
-    provider = GetProvider(options, true);
+    provider = rules.keys(true);
   }
   if (!provider) {
-    return reject("the issuer's keys are unavailable");
+    return reject("the signing keys are unavailable");
   }
-  const auto input = token.substr(0, parts[0].size() + 1 + parts[1].size());
   if (!absl::c_any_of(provider->keys, [&](const Jwk& jwk) {
         return candidate(jwk) &&
-               VerifySignature(jwk.key.get(), algorithm, input, signature);
+               VerifySignature(jwk, algorithm, input, signature);
       })) {
     return reject("the signature does not verify");
   }
-  simdjson::dom::element claims;
-  std::string_view issuer;
-  std::string_view subject;
-  double expires = 0;
-  double not_before = 0;
+  TokenClaims claims;
+  if (!ReadJson(json, payload, claims)) {
+    return reject("the token payload is malformed");
+  }
   const double now = std::chrono::duration<double>(
                        std::chrono::system_clock::now().time_since_epoch())
                        .count();
-  if (parser.parse(payload).get(claims)) {
-    return reject("the token payload is not JSON");
-  }
-  if (claims["iss"].get(issuer) || issuer != provider->issuer) {
+  const auto& expires = claims.exp.value;
+  const auto& not_before = claims.nbf.value;
+  if (claims.iss.value.empty() || !rules.issuer(claims.iss.value, *provider)) {
     return reject("the token is from another issuer");
   }
-  if (!options.audience.empty() && !HasAudience(claims, options.audience)) {
+  if (!rules.audience(claims)) {
     return reject("the token is for another audience");
   }
-  if (claims["exp"].get(expires) || expires <= now) {
+  if (!expires || *expires <= now) {
     return reject("the token has expired");
   }
-  if (!claims["nbf"].get(not_before) && not_before > now) {
+  if (not_before && *not_before > now) {
     return reject("the token is not valid yet");
   }
-  if (!HasScopes(claims, options.scope)) {
+  if (!HasScopes(claims, rules.scope)) {
     return reject("the token lacks a required scope");
   }
-  if (claims["sub"].get(subject) || subject.empty()) {
-    return reject("the token names no subject");
+  json.Document().rewind();
+  auto identities = Identities(json.Document(), rules.identity);
+  if (identities.empty()) {
+    return reject(absl::StrCat("the token has no \"", rules.identity,
+                               "\" claim with a name"));
   }
-  return std::string{subject};
+  const double expires_us = *expires * 1'000'000;
+  return {
+    .identities = std::move(identities),
+    .expires = expires_us < 0x1p63 ? static_cast<int64_t>(expires_us)
+                                   : std::numeric_limits<int64_t>::max(),
+    .claims = std::move(payload),
+  };
+}
+
+}  // namespace
+
+VerifiedToken ValidateBearer(const hba::OauthOptions& options,
+                             std::string_view token) {
+  return Verify({
+                  .what = "OAuth bearer token",
+                  .keys =
+                    [&](bool refresh) {
+                      return GetProvider(options.issuer, 0, refresh,
+                                         [&] { return LoadProvider(options); });
+                    },
+                  .issuer =
+                    [](std::string_view issuer, const Provider& provider) {
+                      return issuer == provider.issuer;
+                    },
+                  .audience =
+                    [&](const TokenClaims& claims) {
+                      return options.audience.empty() ||
+                             HasAudience(claims, options.audience);
+                    },
+                  .scope = options.scope,
+                  .identity = "sub",
+                },
+                token);
+}
+
+VerifiedToken ValidateJwt(const hba::JwtOptions& options,
+                          std::string_view token) {
+  const bool file = options.jwks_url.empty();
+  const auto source =
+    absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
+  const uint64_t version = file ? catalog::Transactions::Get().AuthEpoch() : 0;
+  return Verify({
+                  .what = "JWT",
+                  .keys =
+                    [&](bool refresh) {
+                      return GetProvider(source, version, refresh,
+                                         [&] { return LoadJwtKeys(options); });
+                    },
+                  .issuer =
+                    [&](std::string_view issuer, const Provider&) {
+                      return absl::c_linear_search(options.issuers, issuer);
+                    },
+                  .audience =
+                    [&](const TokenClaims& claims) {
+                      return absl::c_any_of(
+                        options.audiences, [&](const std::string& audience) {
+                          return HasAudience(claims, audience);
+                        });
+                    },
+                  .identity = options.matching_claim_key,
+                },
+                token);
+}
+
+std::vector<std::string> UnverifiedIdentities(std::string_view token,
+                                              std::string_view claim) {
+  std::string_view input;
+  std::string header;
+  std::string payload;
+  std::string signature;
+  utils::JsonParser json;
+  if (!SplitToken(token, input, header, payload, signature) ||
+      json.Parse(payload) != simdjson::SUCCESS) {
+    return {};
+  }
+  return Identities(json.Document(), claim);
 }
 
 }  // namespace sdb::network::pg

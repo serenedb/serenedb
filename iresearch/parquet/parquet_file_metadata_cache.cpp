@@ -1,7 +1,6 @@
 #include "iresearch/parquet/parquet_file_metadata_cache.hpp"
 
 #include <memory>
-#include <unordered_map>
 #include <utility>
 
 #include "iresearch/common/enums/cache_validation_mode.hpp"
@@ -10,27 +9,26 @@
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 
 namespace duckdb {
 
-ParquetFileMetadataCache::ParquetFileMetadataCache(unique_ptr<ParquetFooterView> footer_p, CachingFileHandle &handle,
-                                                   unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
-                                                   string encryption_key_hash_p, idx_t footer_size)
+ParquetFileMetadataCache::ParquetFileMetadataCache(std::unique_ptr<ParquetFooterView> footer_p, CachingFileHandle &handle,
+                                                   std::unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
+                                                   std::string encryption_key_hash_p, idx_t footer_size)
     : footer(std::move(footer_p)), metadata(&footer->root), geo_metadata(std::move(geo_metadata)),
       crypto_metadata(encrypted ? &footer->crypto : nullptr), encryption_key_hash(std::move(encryption_key_hash_p)),
       footer_size(footer_size), validation(handle.GetValidationInfo()) {
 }
 
-string ParquetFileMetadataCache::ObjectType() {
+std::string ParquetFileMetadataCache::ObjectType() {
 	return "parquet_metadata";
 }
 
-string ParquetFileMetadataCache::GetObjectType() {
+std::string ParquetFileMetadataCache::GetObjectType() {
 	return ObjectType();
 }
 
@@ -55,8 +53,8 @@ bool ParquetFileMetadataCache::IsEncrypted() const {
 	return crypto_metadata != nullptr;
 }
 
-bool ParquetFileMetadataCache::CanUseMetadataStatistics(const shared_ptr<ParquetEncryptionConfig> &encryption_config,
-                                                        optional_ptr<const string> provided_key_hash) const {
+bool ParquetFileMetadataCache::CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,
+                                                        optional_ptr<const std::string> provided_key_hash) const {
 	if (!IsEncrypted()) {
 		// This can run from planner paths before ParquetReader validates the encryption configuration.
 		return !encryption_config;
@@ -67,9 +65,9 @@ bool ParquetFileMetadataCache::CanUseMetadataStatistics(const shared_ptr<Parquet
 	return encryption_key_hash == *provided_key_hash;
 }
 
-string ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
+std::string ParquetFileMetadataCache::CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
                                                          const EncryptionUtil &encryption_util) {
-	string result(CryptoHash::GetHexDigestSize(CryptoHashFunction::SHA256), '\0');
+	std::string result(CryptoHash::GetHexDigestSize(CryptoHashFunction::SHA256), '\0');
 	const auto &footer_key = encryption_config.GetFooterKey();
 	encryption_util.HashHex(CryptoHashFunction::SHA256, const_data_ptr_cast(footer_key.data()), footer_key.size(),
 	                        &result[0]);

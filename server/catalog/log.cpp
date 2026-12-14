@@ -182,8 +182,8 @@ void WriteWalHeader(duckdb::FileHandle& file) {
   file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> CreateChunkFile(
-  duckdb::FileSystem& fs, const std::string& path) {
+std::unique_ptr<duckdb::FileHandle> CreateChunkFile(duckdb::FileSystem& fs,
+                                                    const std::string& path) {
   auto file =
     fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
                         duckdb::FileFlags::FILE_FLAGS_WRITE |
@@ -627,7 +627,7 @@ std::string Log::ChunkPath(uint64_t number) const {
   return _fs.JoinPath(_dir, ChunkName(number));
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
+std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
   return _fs.OpenFile(ChunkPath(number), duckdb::FileFlags::FILE_FLAGS_READ |
                                            duckdb::FileFlags::FILE_FLAGS_WRITE);
 }
@@ -787,7 +787,7 @@ void Log::PrepareNext() {
     _preparing = true;
     number = _next_number;
   }
-  duckdb::unique_ptr<duckdb::FileHandle> file;
+  std::unique_ptr<duckdb::FileHandle> file;
   bool ready = false;
   absl::Cleanup done = [&] {
     if (!ready && file) {

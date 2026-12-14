@@ -95,7 +95,7 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
       }
       if (unique.HasIndex()) {
         keys.push_back(
-          columns.GetColumn(unique.GetIndex()).GetName().GetIdentifierName());
+          columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName());
       } else {
         for (const auto& name : unique.GetColumnNames()) {
           keys.push_back(name.GetIdentifierName());
@@ -109,12 +109,11 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
     " (");
   for (idx_t i = 0; i < columns.LogicalColumnCount(); ++i) {
     const auto& column = columns.GetColumn(LogicalIndex{i});
-    const auto name = column.GetName().GetIdentifierName();
+    const auto& name = column.Name().GetIdentifierName();
     const bool nullable =
       !absl::c_linear_search(not_null, i) && !absl::c_linear_search(keys, name);
     absl::StrAppend(&sql, i == 0 ? "" : ", ", ClickHouseQuoteIdentifier(name),
-                    " ",
-                    LogicalTypeToClickHouseType(column.GetType(), nullable));
+                    " ", LogicalTypeToClickHouseType(column.Type(), nullable));
     if (const auto value = ConstantDefault(column); !value.empty()) {
       absl::StrAppend(&sql, " DEFAULT ", value);
     }
@@ -132,7 +131,7 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
 
 void StripCatalog(QueryNode& node, const Identifier& catalog);
 
-void StripCatalog(unique_ptr<ParsedExpression>& expression,
+void StripCatalog(std::unique_ptr<ParsedExpression>& expression,
                   const Identifier& catalog) {
   if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     auto& subquery = expression->Cast<SubqueryExpression>();
@@ -147,8 +146,9 @@ void StripCatalog(unique_ptr<ParsedExpression>& expression,
     }
   }
   ParsedExpressionIterator::EnumerateChildren(
-    *expression,
-    [&](unique_ptr<ParsedExpression>& child) { StripCatalog(child, catalog); });
+    *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+      StripCatalog(child, catalog);
+    });
 }
 
 void StripCatalog(TableRef& ref, const Identifier& catalog) {
@@ -171,7 +171,9 @@ void StripCatalog(TableRef& ref, const Identifier& catalog) {
 void StripCatalog(QueryNode& node, const Identifier& catalog) {
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
-    [&](unique_ptr<ParsedExpression>& child) { StripCatalog(child, catalog); },
+    [&](std::unique_ptr<ParsedExpression>& child) {
+      StripCatalog(child, catalog);
+    },
     [&](TableRef& ref) { StripCatalog(ref, catalog); });
 }
 
@@ -188,7 +190,7 @@ std::string CreateViewSql(const Identifier& catalog, std::string_view database,
     " AS ", select.ToString());
 }
 
-unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
+std::unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
   try {
     auto expressions =
       Parser::GetBuiltinParser().ParseExpressionList(std::string{text});
@@ -242,7 +244,7 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
   info.SetSchema(Identifier{_database});
   info.SetName(Identifier{std::string{name}});
   ClickHouseColumns columns;
-  vector<Identifier> keys;
+  std::vector<Identifier> keys;
   try {
     ReadClickHouse(
       context, catalog.Cast<ClickHouseCatalog>().params,
@@ -284,7 +286,7 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
   }
   if (!keys.empty()) {
     info.constraints.push_back(
-      make_uniq<UniqueConstraint>(std::move(keys), true));
+      std::make_unique<UniqueConstraint>(std::move(keys), true));
   }
   entry = std::make_unique<ClickHouseTableEntry>(catalog, *this, info,
                                                  std::move(columns));
@@ -382,8 +384,8 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction,
       const auto& column = alter.Cast<AddColumnInfo>().new_column;
       sql = absl::StrCat(
         "ALTER TABLE ", table, " ADD COLUMN ",
-        ClickHouseQuoteIdentifier(column.GetName().GetIdentifierName()), " ",
-        LogicalTypeToClickHouseType(column.GetType(), true));
+        ClickHouseQuoteIdentifier(column.Name().GetIdentifierName()), " ",
+        LogicalTypeToClickHouseType(column.Type(), true));
       break;
     }
     case AlterTableType::REMOVE_COLUMN:

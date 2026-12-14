@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/strings/match.h>
 #include <magic_enum/magic_enum.hpp>
 #include <array>
 #include <span>
@@ -57,7 +58,7 @@ constexpr E EnumFromString(std::string_view value) {
 		return *result;
 	}
 	for (const auto &alias : kEnumAliases<E>) {
-		if (StringUtil::CIEquals(alias.name, value)) {
+		if (absl::EqualsIgnoreCase(alias.name, value)) {
 			return alias.value;
 		}
 	}

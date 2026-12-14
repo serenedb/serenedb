@@ -174,11 +174,11 @@ void FileState::Abandon() {
   _probing = false;
 }
 
-duckdb::shared_ptr<QueryState> QueryState::Get(
+std::shared_ptr<QueryState> QueryState::Get(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
   if (!context) {
-    return duckdb::make_shared_ptr<QueryState>();
+    return std::make_shared<QueryState>();
   }
   return context->registered_state->GetOrCreate<QueryState>("http_state");
 }
@@ -211,10 +211,11 @@ void QueryState::QueryEnd(duckdb::ClientContext&) {
   _files.clear();
 }
 
-void QueryState::WriteProfilingInformation(std::ostream& out) {
+void QueryState::WriteProfilingInformation(std::string* out) {
   constexpr duckdb::idx_t kWidth = 35;
   auto line = [&](std::string_view text) {
-    out << "││" << duckdb::QueryProfiler::DrawPadded(text, kWidth) << "││\n";
+    absl::StrAppend(out, "││", duckdb::QueryProfiler::DrawPadded(text, kWidth),
+                    "││\n");
   };
   auto box = [&](std::string_view title, const http::Stats& counters,
                  size_t methods) {
@@ -222,14 +223,16 @@ void QueryState::WriteProfilingInformation(std::ostream& out) {
       return counters.requests[static_cast<size_t>(method)].load(
         std::memory_order_relaxed);
     };
-    out << "┌─────────────────────────────────────┐\n";
-    out << "│┌───────────────────────────────────┐│\n";
+    absl::StrAppend(out, "┌─────────────────────────────────────┐\n",
+                    "│┌───────────────────────────────────┐│\n");
     line(title);
-    out << "││                                   ││\n";
-    line("in: " + duckdb::StringUtil::BytesToHumanReadableString(
-                    counters.bytes_received.load(std::memory_order_relaxed)));
-    line("out: " + duckdb::StringUtil::BytesToHumanReadableString(
-                     counters.bytes_sent.load(std::memory_order_relaxed)));
+    absl::StrAppend(out, "││                                   ││\n");
+    line(absl::StrCat(
+      "in: ", duckdb::StringUtil::BytesToHumanReadableString(
+                counters.bytes_received.load(std::memory_order_relaxed))));
+    line(absl::StrCat("out: ",
+                      duckdb::StringUtil::BytesToHumanReadableString(
+                        counters.bytes_sent.load(std::memory_order_relaxed))));
     constexpr std::pair<std::string_view, http::Method> kRows[] = {
       {"#HEAD: ", http::Method::Head},
       {"#GET: ", http::Method::Get},
@@ -242,8 +245,8 @@ void QueryState::WriteProfilingInformation(std::ostream& out) {
     for (size_t i = 0; i != methods; ++i) {
       line(absl::StrCat(kRows[i].first, count(kRows[i].second)));
     }
-    out << "│└───────────────────────────────────┘│\n";
-    out << "└─────────────────────────────────────┘\n";
+    absl::StrAppend(out, "│└───────────────────────────────────┘│\n",
+                    "└─────────────────────────────────────┘\n");
   };
   if (stats_used.load(std::memory_order_relaxed)) {
     box("HTTPFS HTTP Stats", stats, 7);
@@ -397,10 +400,10 @@ bool RemoteHandle::Estimate(duckdb::NetworkThroughputEstimate& result) const {
   return true;
 }
 
-duckdb::shared_ptr<MetadataCache> RemoteFileSystem::GlobalCache() {
+std::shared_ptr<MetadataCache> RemoteFileSystem::GlobalCache() {
   absl::MutexLock lock{&_cache_mutex};
   if (!_global) {
-    _global = duckdb::make_shared_ptr<MetadataCache>(true);
+    _global = std::make_shared<MetadataCache>(true);
   }
   return _global;
 }
@@ -422,7 +425,7 @@ bool RemoteFileSystem::ProbeWithRange(const Failure& failure) const {
   return failure.status != 404 && failure.status != 301;
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
+std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto handle = OpenRemote(file, flags, opener);
@@ -433,7 +436,7 @@ duckdb::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   return handle;
 }
 
-duckdb::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
+std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   SDB_ASSERT(flags.Compression() == duckdb::FileCompressionType::UNCOMPRESSED);
@@ -528,7 +531,7 @@ void RemoteFileSystem::Finalize(RemoteHandle& handle) {
 void RemoteFileSystem::Initialize(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Configure(handle, opener);
-  duckdb::shared_ptr<MetadataCache> cache;
+  std::shared_ptr<MetadataCache> cache;
   if (duckdb::FileOpener::TryGetDatabase(opener)) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
@@ -1154,10 +1157,11 @@ int64_t RemoteFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
   return nr_bytes;
 }
 
-void RemoteFileSystem::WriteHeld(
-  duckdb::FileHandle& handle, duckdb::data_ptr_t buffer, duckdb::idx_t nr_bytes,
-  duckdb::idx_t location, uint32_t crc32c,
-  duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+void RemoteFileSystem::WriteHeld(duckdb::FileHandle& handle,
+                                 duckdb::data_ptr_t buffer,
+                                 duckdb::idx_t nr_bytes, duckdb::idx_t location,
+                                 uint32_t crc32c,
+                                 std::unique_ptr<duckdb::FileWriteHold> hold) {
   WriteAt(handle.Cast<RemoteHandle>(), buffer, nr_bytes, location, crc32c,
           std::move(hold));
 }
@@ -1165,7 +1169,7 @@ void RemoteFileSystem::WriteHeld(
 void RemoteFileSystem::WriteAt(RemoteHandle& handle,
                                duckdb::const_data_ptr_t data, uint64_t size,
                                uint64_t location, uint32_t crc32c,
-                               duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+                               std::unique_ptr<duckdb::FileWriteHold> hold) {
   if (!handle.flags.OpenForWriting() || !handle.upload) {
     throw duckdb::NotImplementedException("Writing to '%s' is not supported",
                                           handle.path);
@@ -1223,11 +1227,11 @@ std::string RemoteFileSystem::GetVersionTag(duckdb::FileHandle& handle) {
   return meta.etag;
 }
 
-duckdb::optional<duckdb::timestamp_t> RemoteFileSystem::GetCacheValidUntil(
+std::optional<duckdb::timestamp_t> RemoteFileSystem::GetCacheValidUntil(
   duckdb::FileHandle& handle) {
   auto until = handle.Cast<RemoteHandle>().ValidUntil();
-  return until ? duckdb::optional<duckdb::timestamp_t>{*until}
-               : duckdb::optional<duckdb::timestamp_t>{};
+  return until ? std::optional<duckdb::timestamp_t>{*until}
+               : std::optional<duckdb::timestamp_t>{};
 }
 
 duckdb::FileType RemoteFileSystem::GetFileType(duckdb::FileHandle& handle) {

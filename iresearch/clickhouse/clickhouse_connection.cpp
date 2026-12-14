@@ -269,7 +269,6 @@ ClientProperties WriterProperties(ClientContext& context) {
   auto properties = context.GetClientProperties();
   properties.arrow_offset_size = ArrowOffsetSize::REGULAR;
   properties.arrow_use_list_view = false;
-  properties.produce_arrow_string_view = false;
   properties.arrow_lossless_conversion = false;
   return properties;
 }
@@ -436,17 +435,18 @@ void ClickHouseCast(ClientContext& context, DataChunk& source,
 
 ClickHouseResult::ClickHouseResult(
   ClientContext& context, const ClickHouseConnectionParams& params,
-  const ClickHouseRequest& request, const vector<LogicalType>* types,
+  const ClickHouseRequest& request, const std::vector<LogicalType>* types,
   std::span<const ClickHouseType* const> sources)
   : _context{context},
     _exchange{&context, params, request},
     _sources{sources},
-    _state{make_uniq<ArrowArrayWrapper>(), context} {
+    _state{std::make_unique<ArrowArrayWrapper>(), context} {
   if (Message() != ArrowIpcMessageType::SCHEMA) {
     _exchange.Fail("the response has no Arrow schema");
   }
   auto schema = ArrowIpcDecodeSchema(_message.schema);
-  _decoder = make_uniq<ArrowIpcDecoder>(schema, BufferAllocator::Get(_context));
+  _decoder =
+    std::make_unique<ArrowIpcDecoder>(schema, BufferAllocator::Get(_context));
   _schema = std::move(schema.schema);
   const auto columns = static_cast<idx_t>(_schema->n_children);
   if (types) {
@@ -472,7 +472,7 @@ ClickHouseResult::ClickHouseResult(
   if (_cast) {
     _wire.Initialize(
       _context,
-      vector<LogicalType>(
+      std::vector<LogicalType>(
         wire.begin(), wire.begin() + static_cast<ptrdiff_t>(_types.size())));
   }
 }
@@ -505,7 +505,7 @@ ArrowIpcMessageType ClickHouseResult::Message() {
   _body = {};
   if (_message.body_length > 0) {
     const auto length = static_cast<idx_t>(_message.body_length);
-    auto buffer = make_shared_ptr<AllocatedData>(
+    auto buffer = std::make_shared<AllocatedData>(
       BufferAllocator::Get(_context).Allocate(length));
     fill({reinterpret_cast<char*>(buffer->get()), length});
     _body.data = buffer->get();
@@ -531,7 +531,7 @@ bool ClickHouseResult::NextBatch() {
   if (type != ArrowIpcMessageType::RECORD_BATCH) {
     _exchange.Fail("the response has an unexpected Arrow message");
   }
-  auto batch = make_shared_ptr<ArrowArrayWrapper>();
+  auto batch = std::make_shared<ArrowArrayWrapper>();
   _decoder->DecodeBatch(_message, _body, {}, batch->arrow_array);
   _state.chunk = std::move(batch);
   _state.Reset();
@@ -562,10 +562,9 @@ bool ClickHouseResult::Next(DataChunk& out) {
   return true;
 }
 
-ClickHouseArrowWriter::ClickHouseArrowWriter(ClientContext& context,
-                                             vector<LogicalType> types,
-                                             const vector<Identifier>& names,
-                                             ClickHouseCompression compression)
+ClickHouseArrowWriter::ClickHouseArrowWriter(
+  ClientContext& context, std::vector<LogicalType> types,
+  const std::vector<Identifier>& names, ClickHouseCompression compression)
   : _serializer{WriterProperties(context), BufferAllocator::Get(context),
                 ext_arrow::ArrowIpcCompressionOptions{
                   .type = WriterCodec(compression)}},

@@ -1105,8 +1105,8 @@ void Exchange::Log() {
         absl::StrAppend(&it->second, ", ", value);
       }
     });
-    duckdb::vector<duckdb::Value> keys;
-    duckdb::vector<duckdb::Value> values;
+    std::vector<duckdb::Value> keys;
+    std::vector<duckdb::Value> values;
     for (auto& [name, value] : fields) {
       keys.emplace_back(std::move(name));
       values.emplace_back(std::move(value));

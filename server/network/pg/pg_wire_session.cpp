@@ -65,7 +65,6 @@
 #include "catalog/cluster.h"
 #include "network/pg/bind_decoder.h"
 #include "network/pg/hba.h"
-#include "network/pg/ident_client.h"
 #include "network/pg/ident_map.h"
 #include "network/pg/ldap_client.h"
 #include "network/pg/login.h"
@@ -206,7 +205,7 @@ inline duckdb::QueryParameters DrivenQuery() {
   return parameters;
 }
 
-inline duckdb::unique_ptr<duckdb::QueryResult> FinishDrive(
+inline std::unique_ptr<duckdb::QueryResult> FinishDrive(
   ClosingPending& pending) {
   auto result = pending->TakeCollectorResult();
   if (!result) {
@@ -379,25 +378,25 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
 // source SELECT for `COPY (query) TO`; for `COPY table TO` it is null until
 // bind, so synthesize `SELECT [cols|*] FROM [catalog.][schema.]table` exactly
 // as Binder::Bind(CopyStatement) does. Consumes the CopyStatement's nodes.
-inline duckdb::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
+inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
   duckdb::CopyStatement& copy) {
-  auto select = duckdb::make_uniq<duckdb::SelectStatement>();
+  auto select = std::make_unique<duckdb::SelectStatement>();
   if (copy.info->select_statement) {
     select->node = std::move(copy.info->select_statement);
     return std::move(select);
   }
-  auto ref = duckdb::make_uniq<duckdb::BaseTableRef>();
+  auto ref = std::make_unique<duckdb::BaseTableRef>();
   const auto& qualified = copy.info->GetQualifiedName();
   ref->SetQualifiedName(qualified.Catalog(), qualified.Schema(),
                         qualified.Name());
-  auto node = duckdb::make_uniq<duckdb::SelectNode>();
+  auto node = std::make_unique<duckdb::SelectNode>();
   node->from_table = std::move(ref);
   if (copy.info->select_list.empty()) {
-    node->select_list.push_back(duckdb::make_uniq<duckdb::StarExpression>());
+    node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   } else {
     for (auto& name : copy.info->select_list) {
       node->select_list.push_back(
-        duckdb::make_uniq<duckdb::ColumnRefExpression>(name));
+        std::make_unique<duckdb::ColumnRefExpression>(name));
     }
   }
   select->node = std::move(node);
@@ -429,7 +428,7 @@ inline constexpr auto kReportParams = std::to_array<std::string_view>({
 
 yaclib::Task<Frame> PgWireSession::NextFrame(FrameKind kind, uint32_t max_len) {
   for (;;) {
-    const auto seen = this->_recv.ReadableSize();
+    const auto seen = this->_recv.ReadableEnd();
     if (auto frame = _frames.TryAssemble(kind, max_len);
         frame.status != FrameStatus::NeedMore) {
       co_return frame;
@@ -477,6 +476,7 @@ bool PgWireSession::SetupConnection() {
     MakeConnection(irs::Runtime::Get().Db(),
                    {.user = user,
                     .system_user = _system_user,
+                    .claims = _claims,
                     .role = role,
                     .database = DatabaseName(),
                     .database_id = database_id,
@@ -614,8 +614,8 @@ void PgWireSession::SendStartupBurst() {
   WriteReadyForQuery(this->_send, 'I');
 }
 
-duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
-  duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
+std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
+  duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
   if (prepared.GetStatementType() == duckdb::StatementType::COPY_STATEMENT ||
       prepared.GetStatementType() == duckdb::StatementType::CREATE_STATEMENT) {
@@ -647,8 +647,8 @@ duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
   return pending;
 }
 
-duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement,
+std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
+  std::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
   FillContext(*_connection_ctx, wire->proto);
@@ -665,9 +665,9 @@ duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
   return pending;
 }
 
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>>
 PgWireSession::DriveStatementToResult(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
+  std::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
   std::shared_ptr<WireSinkContext> wire) {
   pending = PendingStatementEnsured(std::move(statement), wire);
   ThrowIfError(*pending);
@@ -882,93 +882,39 @@ yaclib::Task<bool> PgWireSession::Authenticate() {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
 
-  const auto ruleset = hba::GetHbaRuleset();
   const auto peer = this->Peer();
-  const auto decision = [&] {
-    std::optional<duckdb::TaskScheduler::BlockingScope> blocking;
-    if (ruleset->resolves_host && !peer.is_local) {
-      blocking.emplace();
-    }
-    return DecideLogin(*ruleset, peer, UserName(), DatabaseName(), _host);
-  }();
-  const auto method = decision.method;
-  if (method == hba::Method::ImplicitReject || method == hba::Method::Reject) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-      ERR_MSG(method == hba::Method::Reject
-                ? "pg_hba.conf rejects connection for host \""
-                : "no pg_hba.conf entry for host \"",
-              peer.is_local ? std::string{"[local]"} : peer.address.to_string(),
-              "\", user \"", UserName(), "\", database \"", DatabaseName(),
-              "\", ", peer.is_ssl ? "SSL encryption" : "no encryption"));
-  }
-  const auto& rule = *decision.rule;
-  PeerCertificate cert;
-  if (rule.clientcert != hba::ClientCert::Off) {
-    if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
+  auto result =
+    co_await Login(peer, UserName(), DatabaseName(), _host, *this, *this);
+  switch (result.status) {
+    case LoginStatus::kOk:
+      _system_user = std::move(result.system_user);
+      _claims = std::move(result.claims);
+      co_return true;
+    case LoginStatus::kNoRule:
+    case LoginStatus::kRejected:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+        ERR_MSG(
+          result.status == LoginStatus::kRejected
+            ? "pg_hba.conf rejects connection for host \""
+            : "no pg_hba.conf entry for host \"",
+          peer.is_local ? std::string{"[local]"} : peer.address.to_string(),
+          "\", user \"", UserName(), "\", database \"", DatabaseName(), "\", ",
+          peer.is_ssl ? "SSL encryption" : "no encryption"));
+    case LoginStatus::kNoCertificateStore:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                       ERR_MSG("client certificates can only be checked if a "
                               "root certificate store is available"));
-    }
-    cert = ReadPeerCertificate(peer.ssl);
-    if (!cert.verified) {
+    case LoginStatus::kNoCertificate:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("connection requires a valid client certificate"));
-    }
+    case LoginStatus::kFailed:
+      co_return AuthFailed(result.method);
+    case LoginStatus::kAnswered:
+      co_return false;
   }
-
-  std::string authn_id;
-  bool ok = false;
-  switch (method) {
-    case hba::Method::Trust:
-      ok = true;
-      break;
-    case hba::Method::Password:
-    case hba::Method::Md5:
-    case hba::Method::Scram:
-      ok = co_await AuthenticatePassword(method);
-      authn_id = UserName();
-      break;
-    case hba::Method::Peer:
-      ok = co_await AuthenticatePeer(rule, authn_id);
-      break;
-    case hba::Method::Ident:
-      ok = co_await AuthenticateIdent(rule, authn_id);
-      break;
-    case hba::Method::Ldap:
-      ok = co_await AuthenticateLdap(rule, authn_id);
-      break;
-    case hba::Method::Cert:
-      ok = true;
-      authn_id = cert.dn;
-      break;
-    case hba::Method::Radius:
-      ok = co_await AuthenticateRadius(rule);
-      authn_id = UserName();
-      break;
-    case hba::Method::Oauth:
-      ok = co_await AuthenticateOauth(rule, authn_id);
-      break;
-    case hba::Method::ImplicitReject:
-    case hba::Method::Reject:
-    case hba::Method::Gss:
-    case hba::Method::Sspi:
-    case hba::Method::Pam:
-    case hba::Method::Bsd:
-      SDB_UNREACHABLE();
-  }
-  if (!ok) {
-    co_return false;
-  }
-  if (rule.clientcert == hba::ClientCert::VerifyFull &&
-      !CertificateMatches(rule, cert, UserName())) {
-    co_return AuthFailed(method);
-  }
-  if (!authn_id.empty()) {
-    _system_user = absl::StrCat(hba::MethodName(method), ":", authn_id);
-  }
-  co_return true;
+  SDB_UNREACHABLE();
 }
 
 bool PgWireSession::AuthFailed(hba::Method method) {
@@ -1001,6 +947,9 @@ bool PgWireSession::AuthFailed(hba::Method method) {
       break;
     case hba::Method::Oauth:
       what = "OAuth bearer authentication failed for user \"";
+      break;
+    case hba::Method::Jwt:
+      what = "JWT authentication failed for user \"";
       break;
     case hba::Method::ImplicitReject:
     case hba::Method::Reject:
@@ -1039,19 +988,19 @@ yaclib::Task<bool> PgWireSession::ReadAuthMessage(uint32_t max_length,
   co_return true;
 }
 
-yaclib::Task<bool> PgWireSession::ReadCleartextPassword(std::string& password) {
+yaclib::Task<LoginStatus> PgWireSession::Password(std::string& password) {
   if (!this->_stream.IsTls() && !_allow_cleartext) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("cleartext password authentication requires TLS")));
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   WriteAuthRequest(this->_send, 3, "");
   co_await this->Flush();
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", password)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   while (!password.empty() && password.back() == '\0') {
     password.pop_back();
@@ -1060,103 +1009,47 @@ yaclib::Task<bool> PgWireSession::ReadCleartextPassword(std::string& password) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PASSWORD),
                     ERR_MSG("empty password returned by client"));
   }
-  co_return true;
+  co_return LoginStatus::kOk;
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticatePassword(hba::Method method) {
+yaclib::Task<LoginStatus> PgWireSession::Prove(hba::Method method,
+                                               bool doomed) {
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
-  bool ok = false;
+  const auto mock = [&] {
+    return _credentials ? _credentials->MockScram(UserName())
+                        : MockScramVerifier(UserName(), {});
+  };
   if (method == hba::Method::Password) {
-    ok =
-      co_await AuthenticateCleartext(credential ? *credential : Credential{});
-  } else if (method == hba::Method::Md5 && credential && credential->md5) {
-    ok = co_await AuthenticateMd5(*credential->md5);
-  } else if (credential && credential->scram) {
-    ok = co_await AuthenticateScram(*credential->scram, false);
-  } else {
-    ok = co_await AuthenticateScram(_credentials
-                                      ? _credentials->MockScram(UserName())
-                                      : MockScramVerifier(UserName(), {}),
-                                    true);
+    std::string password;
+    if (const auto status = co_await Password(password);
+        status != LoginStatus::kOk) {
+      co_return status;
+    }
+    const auto verify = [&](const Credential& stored) {
+      return VerifyCleartext(stored, UserName(), password);
+    };
+    const bool ok =
+      credential ? verify(*credential) : verify({.scram = mock()});
+    co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
   }
-  if (ok && ReadRoleLogin(UserName()).password_expired) {
-    co_return AuthFailed(method);
+  if (method == hba::Method::Md5 && credential && !credential->md5.empty()) {
+    co_return co_await AuthenticateMd5(credential->md5);
   }
-  co_return ok;
+  if (credential && credential->scram) {
+    co_return co_await AuthenticateScram(*credential->scram, doomed);
+  }
+  co_return co_await AuthenticateScram(mock(), true);
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticatePeer(const hba::Rule& rule,
-                                                   std::string& authn_id) {
-  if (this->IsLocal()) {
-    ucred credentials{};
-    socklen_t length = sizeof(credentials);
-    if (getsockopt(this->_stream.Lowest().native_handle(), SOL_SOCKET,
-                   SO_PEERCRED, &credentials, &length) != 0) {
-      SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
-      co_return AuthFailed(hba::Method::Peer);
-    }
-    {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      authn_id = LocalUserName(credentials.uid);
-    }
-    if (!authn_id.empty() &&
-        hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-      co_return true;
-    }
-  }
-  co_return AuthFailed(hba::Method::Peer);
-}
-
-yaclib::Task<bool> PgWireSession::AuthenticateIdent(const hba::Rule& rule,
-                                                    std::string& authn_id) {
-  if (!this->IsLocal()) {
-    asio_ns::ip::tcp::endpoint local;
-    asio_ns::ip::tcp::endpoint remote;
-    if (this->Proxied() || !this->TcpEndpoints(local, remote)) {
-      SDB_INFO(GENERAL, "ident authentication needs a direct TCP connection");
-      co_return AuthFailed(hba::Method::Ident);
-    }
-    authn_id =
-      QueryIdent(this->_stream.Executor(), local, remote, _auth_timeout);
-    if (!authn_id.empty() &&
-        hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-      co_return true;
-    }
-  }
-  co_return AuthFailed(hba::Method::Ident);
-}
-
-yaclib::Task<bool> PgWireSession::AuthenticateLdap(const hba::Rule& rule,
-                                                   std::string& authn_id) {
-  std::string password;
-  if (!co_await ReadCleartextPassword(password)) {
-    co_return false;
-  }
-  authn_id = LdapLogin(this->_stream.Executor(), rule.ldap, UserName(),
-                       password, _auth_timeout);
-  co_return !authn_id.empty() || AuthFailed(hba::Method::Ldap);
-}
-
-yaclib::Task<bool> PgWireSession::AuthenticateRadius(const hba::Rule& rule) {
-  std::string password;
-  if (!co_await ReadCleartextPassword(password)) {
-    co_return false;
-  }
-  co_return RadiusLogin(this->_stream.Executor(), rule.radius, UserName(),
-                        password) ||
-    AuthFailed(hba::Method::Radius);
-}
-
-yaclib::Task<bool> PgWireSession::AuthenticateOauth(const hba::Rule& rule,
-                                                    std::string& authn_id) {
+yaclib::Task<LoginStatus> PgWireSession::Token(std::string& token) {
   static constexpr std::string_view kMechanism = "OAUTHBEARER";
   WriteAuthRequest(this->_send, 10,
                    std::string_view{"OAUTHBEARER\0", kMechanism.size() + 2});
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "SASL", message)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const auto initial = ParseSaslInitialResponse(message);
   if (initial.mechanism.empty()) {
@@ -1167,42 +1060,51 @@ yaclib::Task<bool> PgWireSession::AuthenticateOauth(const hba::Rule& rule,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("unsupported SASL mechanism: ", initial.mechanism));
   }
-  const auto auth = ParseOauthBearer(initial.data);
-  authn_id = ValidateBearer(rule.oauth, auth);
-  if (!authn_id.empty() &&
-      hba::CheckUserMap(rule.map, UserName(), authn_id, IsRoleMember)) {
-    co_return true;
-  }
-  WriteAuthRequest(this->_send, 11, OauthErrorChallenge(rule.oauth));
+  token = BearerToken(ParseOauthBearer(initial.data));
+  co_return LoginStatus::kOk;
+}
+
+yaclib::Task<LoginStatus> PgWireSession::RefuseToken(
+  const hba::OauthOptions& options) {
+  WriteAuthRequest(this->_send, 11, OauthErrorChallenge(options));
   co_await this->Flush();
+  std::string message;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", message)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   if (message != "\x01") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("malformed OAUTHBEARER message"),
                     ERR_DETAIL("Client did not send a kvsep response."));
   }
-  co_return AuthFailed(hba::Method::Oauth);
+  co_return LoginStatus::kFailed;
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateCleartext(
-  const Credential& credential) {
-  std::string given;
-  if (!co_await ReadCleartextPassword(given)) {
-    co_return false;
-  }
-  co_return VerifyCleartext(credential, UserName(), given) ||
-    AuthFailed(hba::Method::Password);
+yaclib::Task<std::string> PgWireSession::Ldap(const hba::LdapOptions& options,
+                                              std::string_view user,
+                                              std::string_view password) {
+  co_return LdapLogin(this->_stream.Executor(), options, user, password,
+                      _auth_timeout);
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateMd5(std::string stored_md5) {
+yaclib::Task<bool> PgWireSession::Radius(const hba::RadiusOptions& options,
+                                         std::string_view user,
+                                         std::string_view password) {
+  co_return RadiusLogin(this->_stream.Executor(), options, user, password);
+}
+
+yaclib::Task<std::string> PgWireSession::Ident() {
+  return this->QueryClientIdent(_auth_timeout);
+}
+
+yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
+  std::string stored_md5) {
   uint8_t salt[4];
   if (!RandomBytes(salt)) {
     WriteFatalResponse(this->_send,
                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                                       ERR_MSG("could not generate md5 salt")));
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   WriteAuthRequest(
     this->_send, 5,
@@ -1210,20 +1112,20 @@ yaclib::Task<bool> PgWireSession::AuthenticateMd5(std::string stored_md5) {
   co_await this->Flush();
   std::string given;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", given)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   while (!given.empty() && given.back() == '\0') {
     given.pop_back();
   }
   const std::string want = BuildMd5Response(stored_md5, salt);
-  co_return ConstantTimeEqual(
+  const bool ok = ConstantTimeEqual(
     {reinterpret_cast<const uint8_t*>(given.data()), given.size()},
-    {reinterpret_cast<const uint8_t*>(want.data()), want.size()}) ||
-    AuthFailed(hba::Method::Md5);
+    {reinterpret_cast<const uint8_t*>(want.data()), want.size()});
+  co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
-                                                    bool doomed) {
+yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
+  ScramVerifier verifier, bool doomed) {
   const auto fail = [&](int code, auto&&... msg) {
     WriteFatalResponse(
       this->_send,
@@ -1245,25 +1147,25 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
 
   std::string first;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", first)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const auto initial = ParseSaslInitialResponse(first);
   if (initial.mechanism.empty()) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SASL initial response");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const bool plus = initial.mechanism == "SCRAM-SHA-256-PLUS";
   if (initial.mechanism != "SCRAM-SHA-256" &&
       !(plus && this->_stream.IsTls())) {
     fail(ERRCODE_PROTOCOL_VIOLATION,
          "unsupported SASL mechanism: ", initial.mechanism);
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const std::string_view client_first = initial.data;
   const auto parsed = ParseScramClientFirst(client_first);
   if (!parsed) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const auto cbind_flag = parsed->cbind_flag;
   std::string cbind_data;
@@ -1271,40 +1173,40 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
     if (!plus || cbind_flag.substr(2) != "tls-server-end-point") {
       fail(ERRCODE_PROTOCOL_VIOLATION,
            "unsupported SCRAM channel binding type");
-      co_return false;
+      co_return LoginStatus::kAnswered;
     }
     cbind_data =
       irs::network::EndPointBinding(SSL_get_certificate(this->_stream.Tls()));
     if (cbind_data.empty()) {
       fail(ERRCODE_INTERNAL_ERROR, "channel binding data unavailable");
-      co_return false;
+      co_return LoginStatus::kAnswered;
     }
   } else if (cbind_flag == "n" || cbind_flag == "y") {
     if (plus) {
       fail(ERRCODE_PROTOCOL_VIOLATION,
            "SCRAM-SHA-256-PLUS selected without channel binding");
-      co_return false;
+      co_return LoginStatus::kAnswered;
     }
     if (cbind_flag == "y" && this->_stream.IsTls()) {
       // We advertised -PLUS, so a binding-capable client that declined it
       // signals a possible downgrade -- reject (RFC 5802 gs2-cbind-flag "y").
       fail(ERRCODE_PROTOCOL_VIOLATION, "channel binding required");
-      co_return false;
+      co_return LoginStatus::kAnswered;
     }
   } else {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM channel binding flag");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   if (!parsed->authzid.empty()) {
     fail(ERRCODE_FEATURE_NOT_SUPPORTED, "authorization identity not supported");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const std::string gs2_header{parsed->gs2_header};
   const std::string client_first_bare{parsed->client_first_bare};
   const auto r_pos = client_first_bare.find("r=");
   if (r_pos == std::string::npos) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   std::string_view client_nonce{client_first_bare};
   client_nonce.remove_prefix(r_pos + 2);
@@ -1319,7 +1221,7 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
   uint8_t raw_nonce[kScramServerNonceBytes];
   if (!RandomBytes(raw_nonce)) {
     fail(ERRCODE_INTERNAL_ERROR, "could not generate nonce");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const std::string combined_nonce = absl::StrCat(
     client_nonce, absl::Base64Escape({reinterpret_cast<const char*>(raw_nonce),
@@ -1332,12 +1234,12 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
 
   std::string client_final;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", client_final)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const auto parsed_final = ParseScramClientFinal(client_final);
   if (!parsed_final) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const std::string_view without_proof = parsed_final->without_proof;
   const std::string_view proof_b64 = parsed_final->proof;
@@ -1345,24 +1247,24 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
   const std::string_view r_value = parsed_final->nonce;
   if (r_value != combined_nonce) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM nonce mismatch");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   std::string expected_cbind = gs2_header;
   expected_cbind.append(cbind_data.begin(), cbind_data.end());
   const auto cbind = Base64Decode(c_value);
   if (!cbind || *cbind != expected_cbind) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM channel binding check failed");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const auto proof = Base64Decode(proof_b64);
   if (!proof || proof->size() != static_cast<size_t>(kScramKeyLen)) {
     fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM proof");
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   const std::string auth_message =
     absl::StrCat(client_first_bare, ",", server_first, ",", without_proof);
   if (!VerifyClientProof(verifier, auth_message, *proof) || doomed) {
-    co_return AuthFailed(hba::Method::Scram);
+    co_return LoginStatus::kFailed;
   }
   const auto signature = ScramServerSignature(verifier, auth_message);
   WriteAuthRequest(
@@ -1370,7 +1272,7 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
     absl::StrCat(
       "v=", absl::Base64Escape({reinterpret_cast<const char*>(signature.data()),
                                 signature.size()})));
-  co_return true;
+  co_return LoginStatus::kOk;
 }
 
 yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
@@ -1407,6 +1309,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
                        : step.tag;
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
+    wire->discard_rows = !step.ends_raw;
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
@@ -1421,7 +1324,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       ReleaseDeallocated();
     }
     const auto return_type = result->GetStatementProperties().return_type;
-    if (return_type == duckdb::StatementReturnType::QUERY_RESULT) {
+    if (wire->engaged) {
       WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
       continue;
@@ -1469,11 +1372,9 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
   }
 }
 
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
-PgWireSession::DriveToResult(duckdb::PreparedStatement& prepared,
-                             duckdb::vector<duckdb::Value>& values,
-                             ClosingPending& pending,
-                             std::shared_ptr<WireSinkContext> wire) {
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>> PgWireSession::DriveToResult(
+  duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
+  ClosingPending& pending, std::shared_ptr<WireSinkContext> wire) {
   pending = PendingQueryEnsured(prepared, values, wire);
   ThrowIfError(*pending);
   const auto status = co_await DriveQuery(*pending, wire.get());
@@ -1493,7 +1394,7 @@ PgWireSession::DriveToResult(duckdb::PreparedStatement& prepared,
 // takes over the recv-consumer role; the SessionTask itself is parked in
 // DriveQuery for the duration, so the single-consumer invariant holds.
 yaclib::Task<> PgWireSession::RunCopyFromStdin(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement) {
+  std::unique_ptr<duckdb::SQLStatement> statement) {
   const auto format =
     statement ? ClassifyCopy(*statement).format : CopyFormat::Other;
   // Consume the command frame early so the feeder starts past it, and hand
@@ -1541,7 +1442,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                       irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
-    _feeder_task = duckdb::make_shared_ptr<CpuResumer>(
+    _feeder_task = std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
   irs::pg::CopyInBatches batches{window};
@@ -1564,7 +1465,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   // to the command-loop boundary -- this is the reason for the exception_ptr,
   // not laziness.
   std::exception_ptr error;
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   duckdb::StatementReturnType return_type{};
   try {
     // COPY prepare now is defer to execution.
@@ -1603,7 +1504,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
 // may run it inside PendingQuery -- so it must already be committed), the
 // trailer (binary only) + CopyDone + the COPY-N tag after the drive.
 yaclib::Task<> PgWireSession::RunCopyToStdout(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
   auto& copy = statement->Cast<duckdb::CopyStatement>();
   const auto bound_info =
@@ -1638,7 +1539,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
       WriteCopyHeader(this->_send, prepared->GetNames(), wire->proto, options);
     }
   }
-  duckdb::vector<duckdb::Value> params;
+  std::vector<duckdb::Value> params;
   ClosingPending pending;
   co_await DriveToResult(*prepared, params, pending, wire);
 
@@ -1655,7 +1556,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
 }
 
 yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   ThrowIfError(*prepared);
@@ -1670,7 +1571,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   absl::Cleanup detach = [this] {
     _connection_ctx->SetSideChannel<sdb::connector::CopyOutput>(nullptr);
   };
-  duckdb::vector<duckdb::Value> params;
+  std::vector<duckdb::Value> params;
   ClosingPending pending;
   auto result = co_await DriveToResult(*prepared, params, pending, nullptr);
   WriteCopyDone(this->_send);
@@ -1907,7 +1808,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   // and bound at Execute via RunCopyFromStdin. Everything else binds the
   // already-parsed statement now, so the common path parses once.
   duckdb::ParseIterator parser{*_conn->context, query};
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> extracted;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> extracted;
   sdb::pg::CommandTag tag;
   try {
     if (parser.Peek()) {
@@ -2062,7 +1963,7 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
                             " parameter formats but ", params, " parameters"));
   }
 
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   values.reserve(params);
   irs::pg::DeserializeContext dctx;
   irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
@@ -2229,11 +2130,11 @@ void PgWireSession::ReleaseDeallocated() {
 
 void PgWireSession::RegisterUnprepared(
   Statement& statement, std::string_view name, std::string_view query,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& body) {
+  const std::vector<std::unique_ptr<duckdb::SQLStatement>>& body) {
   if (name.empty()) {
     return;
   }
-  auto unbound = duckdb::make_uniq<duckdb::MultiStatement>();
+  auto unbound = std::make_unique<duckdb::MultiStatement>();
   for (const auto& part : body) {
     unbound->statements.push_back(part->Copy());
   }
@@ -2415,13 +2316,12 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
   return result;
 }
 
-duckdb::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement,
+std::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
+  std::unique_ptr<duckdb::SQLStatement> statement,
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
     hints,
-  const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry,
-  bool custom) {
+  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom) {
   const auto internal = _connection_ctx->InternalStatements();
   if (!entry) {
     return _conn->Prepare(std::move(statement), hints);
@@ -2527,7 +2427,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
 }
 
 yaclib::Task<> PgWireSession::RunCopy(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyKind copy) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyKind copy) {
   if (copy.dir == CopyDir::FromStdin) {
     // COPY FROM STDIN: RunCopyFromStdin brings the feeder live before the
     // sniff.
@@ -2684,7 +2584,7 @@ yaclib::Task<> PgWireSession::ExecuteCompound(Portal& portal) {
   // ExecutePrepared, which emits the one CommandComplete.
   _txn_state->Arm();
   const auto& body = portal.stmt->GetCompound();
-  duckdb::vector<duckdb::Value> no_params;
+  std::vector<duckdb::Value> no_params;
   for (duckdb::idx_t i = 0; i + 1 < body.size(); ++i) {
     auto prepared = PrepareInternal(body[i]->Copy());
     ThrowIfError(*prepared);

@@ -35,7 +35,7 @@ TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
   auto con = irs::Runtime::Get().CreateConnection();
   auto create = con->Query("CREATE DATABASE dx");
   ASSERT_FALSE(create->HasError()) << create->GetError();
-  duckdb::shared_ptr<duckdb::AttachedDatabase> owner;
+  std::shared_ptr<duckdb::AttachedDatabase> owner;
   for (auto& attached :
        duckdb::DatabaseManager::Get(*con->context).GetDatabases()) {
     if (attached->GetName() == "dx") {

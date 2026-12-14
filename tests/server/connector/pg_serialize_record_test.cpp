@@ -205,8 +205,8 @@ Value Generate(const LogicalType& type, std::mt19937_64& rng,
 Value Entries(const LogicalType& type, std::mt19937_64& rng, idx_t count) {
   const auto& key = duckdb::MapType::KeyType(type);
   const auto& value = duckdb::MapType::ValueType(type);
-  duckdb::vector<Value> keys;
-  duckdb::vector<Value> values;
+  std::vector<Value> keys;
+  std::vector<Value> values;
   for (idx_t i = 0; i < count; ++i) {
     keys.push_back(key.id() == duckdb::LogicalTypeId::VARCHAR
                      ? Value{absl::StrCat("key number ", i)}
@@ -222,7 +222,7 @@ Value Shaped(const LogicalType& type, std::mt19937_64& rng,
     return Entries(type, rng, dimensions[depth]);
   }
   const auto& element = ElementOf(type);
-  duckdb::vector<Value> items;
+  std::vector<Value> items;
   for (idx_t i = 0; i < dimensions[depth]; ++i) {
     items.push_back(Dimensional(element)
                       ? Generate(element, rng, false, &dimensions, depth + 1)
@@ -265,7 +265,7 @@ Value Generate(const LogicalType& type, std::mt19937_64& rng, bool nullable,
     case VARCHAR:
       return Value{Text(rng)};
     case STRUCT: {
-      duckdb::vector<Value> fields;
+      std::vector<Value> fields;
       for (const auto& [_, child] : duckdb::StructType::GetChildTypes(type)) {
         fields.push_back(Generate(child, rng));
       }
@@ -319,14 +319,13 @@ Shape Make(std::vector<LogicalType> types, uint64_t seed) {
       *shape.chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
     chunk.Initialize(
       duckdb::Allocator::DefaultAllocator(),
-      duckdb::vector<LogicalType>{shape.types.begin(), shape.types.end()},
-      kRows);
+      std::vector<LogicalType>{shape.types.begin(), shape.types.end()}, kRows);
     for (size_t column = 0; column < shape.types.size(); ++column) {
       for (idx_t row = 0; row < kRows; ++row) {
-        chunk.SetValue(column, row, Generate(shape.types[column], rng));
+        chunk.data[column].SetValue(row, Generate(shape.types[column], rng));
       }
     }
-    chunk.SetCardinality(kRows);
+    chunk.SetCardinalityUnsafe(kRows);
   }
   return shape;
 }
@@ -518,9 +517,9 @@ std::string FieldOf(const LogicalType& type, const Value& value,
   auto ctx = Context();
   const auto vector = Holding(type, value);
   duckdb::DataChunk chunk;
-  chunk.InitializeEmpty(duckdb::vector<LogicalType>{type});
+  chunk.InitializeEmpty(std::vector<LogicalType>{type});
   chunk.data[0].Reference(vector);
-  chunk.SetCardinality(1);
+  chunk.SetCardinalityUnsafe(1);
   const std::vector<LogicalType> types{type};
   const std::vector<VarFormat> formats{format};
   irs::pg::ChunkSerializer serializer{types, formats, ctx};

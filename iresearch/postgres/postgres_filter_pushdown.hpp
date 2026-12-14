@@ -20,8 +20,8 @@ public:
 
 	static TableFilterPushdown SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id, TableFilter &filter);
 
-	static string TransformFilters(const vector<column_t> &column_ids, optional_ptr<TableFilterSet> filters,
-	                               const vector<string> &names);
+	static std::string TransformFilters(const std::vector<column_t> &column_ids, optional_ptr<TableFilterSet> filters,
+	                               const std::vector<std::string> &names);
 
 private:
 	// TODO

@@ -23,8 +23,8 @@ public:
 	//! Column index this constraint pertains to
 	PhysicalIndex index;
 
-	unique_ptr<BoundConstraint> Copy() const override {
-		return make_uniq<BoundNotNullConstraint>(index);
+	std::unique_ptr<BoundConstraint> Copy() const override {
+		return std::make_unique<BoundNotNullConstraint>(index);
 	}
 };
 

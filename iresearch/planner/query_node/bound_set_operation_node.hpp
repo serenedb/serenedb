@@ -22,9 +22,9 @@ public:
 	//! whether the ALL modifier was used or not
 	bool setop_all = false;
 	//! The bound children
-	vector<BoundStatement> bound_children;
+	std::vector<BoundStatement> bound_children;
 	//! Child binders
-	vector<shared_ptr<Binder>> child_binders;
+	std::vector<std::shared_ptr<Binder>> child_binders;
 
 	//! Index used by the set operation
 	TableIndex setop_index;

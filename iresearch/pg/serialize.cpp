@@ -404,13 +404,34 @@ T InfinityToWire(T value, Finite finite) {
   return finite(value);
 }
 
+template<typename T>
+[[gnu::cold]] T OutOfRangeToWire(T value, std::string_view type) {
+  return InfinityToWire(value, [&](T) -> T {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG(type, " out of range"));
+  });
+}
+
+template<typename T, int64_t kGap, int64_t kScale>
+T ShiftToWire(T value, std::string_view type) {
+  constexpr int64_t kLow = kScale == 1
+                             ? std::numeric_limits<T>::min() + 1 + kGap
+                             : std::numeric_limits<T>::min() / kScale + kGap;
+  constexpr int64_t kHigh = kScale == 1
+                              ? std::numeric_limits<T>::max() - 1
+                              : std::numeric_limits<T>::max() / kScale + kGap;
+  if (kLow <= value && value <= kHigh) [[likely]] {
+    return static_cast<T>((value - kGap) * kScale);
+  }
+  return OutOfRangeToWire(value, type);
+}
+
 int64_t TimestampSecondsToWire(int64_t value) {
-  return InfinityToWire(value,
-                        [](int64_t v) { return (v - kGapSec) * 1'000'000; });
+  return ShiftToWire<int64_t, kGapSec, 1'000'000>(value, "timestamp");
 }
 
 int64_t TimestampMillisToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return (v - kGapMs) * 1000; });
+  return ShiftToWire<int64_t, kGapMs, 1000>(value, "timestamp");
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
@@ -418,12 +439,11 @@ int64_t TimestampNanosToWire(int64_t value) {
 }
 
 int64_t TimestampMicrosToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return v - kGapUs; });
+  return ShiftToWire<int64_t, kGapUs, 1>(value, "timestamp");
 }
 
 int32_t DateDaysToWire(int32_t days) {
-  return InfinityToWire(
-    days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
+  return ShiftToWire<int32_t, kGapDays, 1>(days, "date");
 }
 
 template<typename T, int64_t (*kToWire)(int64_t)>
@@ -1460,7 +1480,7 @@ class RecordNode final : public TextNode {
   std::string _separator;
   std::string _close;
   std::string _null_text;
-  duckdb::vector<TextColumn> _columns;
+  std::vector<TextColumn> _columns;
   duckdb::TextNestedColumn _column;
 };
 
@@ -1805,7 +1825,9 @@ class ExactNode final : public TextNode {
  private:
   static void Size(const TextColumn& column, duckdb::idx_t begin,
                    duckdb::idx_t count, uint32_t* sizes) {
-    const auto& self = *static_cast<const ExactNode*>(column.state);
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
+    const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
@@ -1818,7 +1840,9 @@ class ExactNode final : public TextNode {
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
                     duckdb::idx_t count, char** cursors) {
-    const auto& self = *static_cast<const ExactNode*>(column.state);
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
+    const ExactNode& self = *static_cast<const ExactNode*>(column.state);
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -1878,7 +1902,9 @@ class AppendedNode final : public TextNode {
  private:
   static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
                    std::string& scratch, duckdb::idx_t* offsets) {
-    const auto& self = *static_cast<const AppendedNode*>(state);
+    // Not auto: clang misses uses through a dependent auto and calls
+    // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
+    const AppendedNode& self = *static_cast<const AppendedNode*>(state);
     const duckdb::VectorRows rows{self._args.data->unified};
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
@@ -2200,11 +2226,11 @@ void ThrowTooManyColumns(size_t columns, size_t limit) {
     ERR_DETAIL("The row has ", columns, " columns."));
 }
 
-void ThrowTooManyParameters(size_t parameters) {
+void ThrowTooManyParameters(size_t parameters, size_t limit) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                   ERR_MSG("statement exceeds maximum allowed number of "
                           "parameters (",
-                          kMaxParameters, ")"),
+                          limit, ")"),
                   ERR_DETAIL("The statement has ", parameters, " parameters."));
 }
 
@@ -2434,7 +2460,7 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
   auto& decoded = context.decoded;
   decoded.resize(columns);
   for (size_t column = 0; column < columns; ++column) {
-    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
                                              decoded[column]);
   }
   context.decoded_begin = begin;

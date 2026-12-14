@@ -61,7 +61,7 @@ struct SqlOracle::Impl {
   }
 
   duckdb::Connection con;
-  std::unordered_map<std::string, duckdb::unique_ptr<duckdb::PreparedStatement>>
+  std::unordered_map<std::string, std::unique_ptr<duckdb::PreparedStatement>>
     prepared;
 };
 
@@ -105,7 +105,7 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
     return out;
   }
   try {
-    duckdb::vector<duckdb::Value> params;
+    std::vector<duckdb::Value> params;
     params.emplace_back(std::string{value});
     auto result = stmt->Execute(params);
     if (result->HasError()) {

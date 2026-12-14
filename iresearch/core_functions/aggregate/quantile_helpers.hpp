@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/quantile_enum.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
 namespace duckdb {
@@ -46,19 +45,19 @@ struct QuantileValue {
 struct QuantileBindData : public FunctionData {
 	QuantileBindData();
 	explicit QuantileBindData(const Value &quantile_p);
-	explicit QuantileBindData(const vector<Value> &quantiles_p);
+	explicit QuantileBindData(const std::vector<Value> &quantiles_p);
 	QuantileBindData(const QuantileBindData &other);
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
 
 	static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
 	                      const BoundAggregateFunction &function);
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function);
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function);
 
-	vector<QuantileValue> quantiles;
-	vector<idx_t> order;
+	std::vector<QuantileValue> quantiles;
+	std::vector<idx_t> order;
 	bool desc;
 };
 

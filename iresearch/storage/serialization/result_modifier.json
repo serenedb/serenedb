@@ -34,8 +34,7 @@
         "type": "LimitValueType",
         "default": "LimitValueType::ROW_COUNT"
       }
-    ],
-    "use_legacy_serialization": "v2.0.0"
+    ]
   },
   {
     "class": "DistinctModifier",
@@ -45,7 +44,7 @@
       {
         "id": 200,
         "name": "distinct_on_targets",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -57,28 +56,9 @@
       {
         "id": 200,
         "name": "orders",
-        "type": "vector<OrderByNode>"
+        "type": "std::vector<OrderByNode>"
       }
     ]
-  },
-  {
-    "class": "LegacyLimitPercentModifier",
-    "base": "ResultModifier",
-    "enum": "LEGACY_LIMIT_PERCENT_MODIFIER",
-    "members": [
-      {
-        "id": 200,
-        "name": "limit",
-        "type": "ParsedExpression*"
-      },
-      {
-        "id": 201,
-        "name": "offset",
-        "type": "ParsedExpression*"
-      }
-    ],
-    "constructor": ["limit", "offset"],
-    "constructor_method": "LegacyLimitPercentModifier::DeserializeLegacyLimitPercentModifier"
   },
   {
     "class": "BoundOrderModifier",
@@ -89,7 +69,7 @@
       {
         "id": 100,
         "name": "orders",
-        "type": "vector<BoundOrderByNode>"
+        "type": "std::vector<BoundOrderByNode>"
       }
     ]
   }

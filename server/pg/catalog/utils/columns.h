@@ -45,7 +45,7 @@
 
 namespace sdb::pg {
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view);
 int16_t ViewAttnum(duckdb::ClientContext& context,
                    duckdb::ViewCatalogEntry& view,
@@ -89,7 +89,7 @@ inline const duckdb::ParsedExpression& DefaultExpression(
 }
 
 inline bool IsPgConstraint(
-  const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+  const std::unique_ptr<duckdb::Constraint>& constraint) {
   return constraint->oid != 0 &&
          (constraint->type != duckdb::ConstraintType::FOREIGN_KEY ||
           constraint->Cast<duckdb::ForeignKeyConstraint>().info.type !=
@@ -99,12 +99,12 @@ inline bool IsPgConstraint(
 inline auto KeyIndexes(const duckdb::TableCatalogEntry& table) {
   return table.GetConstraints() |
          std::views::filter(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+           [](const std::unique_ptr<duckdb::Constraint>& constraint) {
              return constraint->type == duckdb::ConstraintType::UNIQUE &&
                     constraint->Cast<duckdb::UniqueConstraint>().index_oid != 0;
            }) |
          std::views::transform(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint)
+           [](const std::unique_ptr<duckdb::Constraint>& constraint)
              -> const duckdb::UniqueConstraint& {
              return constraint->Cast<duckdb::UniqueConstraint>();
            });

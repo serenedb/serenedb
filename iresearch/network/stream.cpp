@@ -241,8 +241,9 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
                      options.max_version, "|", options.crl_dir, "|",
                      options.key_password);
   if (!AppendFile(key, options.verify ? options.ca_file : std::string_view{})) {
-    error = absl::StrCat("error setting certificate verify locations: CAfile: ",
-                         options.ca_file);
+    error =
+      absl::StrCat("SSL: error setting certificate verify locations: CAfile: ",
+                   options.ca_file);
     return nullptr;
   }
   const bool crl_found = AppendFile(key, options.crl_file);
@@ -290,9 +291,9 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     if (!options.ca_file.empty()) {
       if (SSL_CTX_load_verify_locations(
             context, std::string{options.ca_file}.c_str(), nullptr) != 1) {
-        return fail(
-          absl::StrCat("error setting certificate verify locations: CAfile: ",
-                       options.ca_file));
+        return fail(absl::StrCat(
+          "SSL: error setting certificate verify locations: CAfile: ",
+          options.ca_file));
       }
     } else if (std::getenv(X509_get_default_cert_file_env()) != nullptr ||
                std::getenv(X509_get_default_cert_dir_env()) != nullptr) {

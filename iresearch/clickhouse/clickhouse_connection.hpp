@@ -113,10 +113,10 @@ class ClickHouseResult {
   ClickHouseResult(ClientContext& context,
                    const ClickHouseConnectionParams& params,
                    const ClickHouseRequest& request,
-                   const vector<LogicalType>* types = nullptr,
+                   const std::vector<LogicalType>* types = nullptr,
                    std::span<const ClickHouseType* const> sources = {});
 
-  const vector<LogicalType>& Types() const noexcept { return _types; }
+  const std::vector<LogicalType>& Types() const noexcept { return _types; }
   bool Next(DataChunk& out);
   idx_t Rows() const noexcept { return _rows; }
 
@@ -130,10 +130,10 @@ class ClickHouseResult {
   std::string _metadata;
   ArrowIpcMessage _message;
   ArrowIpcBody _body;
-  unique_ptr<ArrowIpcDecoder> _decoder;
+  std::unique_ptr<ArrowIpcDecoder> _decoder;
   ArrowSchemaWrapper _schema;
   ArrowTableSchema _arrow;
-  vector<LogicalType> _types;
+  std::vector<LogicalType> _types;
   ArrowScanLocalState _state;
   DataChunk _wire;
   bool _cast = false;
@@ -158,8 +158,8 @@ void ReadClickHouse(ClientContext& context,
 
 class ClickHouseArrowWriter {
  public:
-  ClickHouseArrowWriter(ClientContext& context, vector<LogicalType> types,
-                        const vector<Identifier>& names,
+  ClickHouseArrowWriter(ClientContext& context, std::vector<LogicalType> types,
+                        const std::vector<Identifier>& names,
                         ClickHouseCompression compression);
 
   void Append(DataChunk& chunk);
@@ -174,7 +174,7 @@ class ClickHouseArrowWriter {
   ext_arrow::ColumnDataCollectionSerializer _serializer;
   ext_arrow::ArrowIpcBytes _schema;
   std::string _end;
-  unique_ptr<ArrowAppender> _appender;
+  std::unique_ptr<ArrowAppender> _appender;
   std::vector<ext_arrow::ArrowIpcBytes> _batches;
   idx_t _rows = 0;
   idx_t _size = 0;

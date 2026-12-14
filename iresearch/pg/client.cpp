@@ -295,13 +295,14 @@ bool Connection::Flush() {
 
 bool Connection::TakeFrame(char& type, std::string_view& payload) {
   Release();
-  if (_copy_left != 0) {
-    const auto skip = std::min<uint64_t>(_copy_left, _in.ReadableSize());
-    _in.Consume(skip);
-    _copy_left -= skip;
-    if (_copy_left != 0) {
+  while (_copy_left != 0) {
+    const auto front = _in.Front();
+    if (front.empty()) {
       return false;
     }
+    const auto skip = std::min<uint64_t>(_copy_left, front.size());
+    _in.Consume(skip);
+    _copy_left -= skip;
   }
   const auto frame = _frames.TryAssemble(FrameKind::Typed, kMaxMessage);
   if (frame.status == FrameStatus::Ok) {

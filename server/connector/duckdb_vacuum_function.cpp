@@ -101,8 +101,8 @@ struct VacuumBindData final : public duckdb::FunctionData {
   std::string schema;
   std::string catalog;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    auto copy = duckdb::make_uniq<VacuumBindData>();
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    auto copy = std::make_unique<VacuumBindData>();
     copy->option = option;
     copy->name = name;
     copy->schema = schema;
@@ -116,11 +116,11 @@ struct VacuumBindData final : public duckdb::FunctionData {
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> VacuumBind(
+std::unique_ptr<duckdb::FunctionData> VacuumBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  auto data = duckdb::make_uniq<VacuumBindData>();
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto data = std::make_unique<VacuumBindData>();
 
   if (input.inputs.size() >= 1 && !input.inputs[0].IsNull()) {
     data->option = input.inputs[0].GetValue<std::string>();
@@ -287,11 +287,11 @@ struct InvertedStep {
 };
 
 // Every base table of `database`, or of one schema of it when `schema` is set.
-std::vector<duckdb::reference<duckdb::TableCatalogEntry>>
+std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>>
 CollectMaintainTargets(
   duckdb::ClientContext& context, duckdb::Catalog& database,
   duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
-  std::vector<duckdb::reference<duckdb::TableCatalogEntry>> out;
+  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> out;
   const duckdb::CatalogEntryRetriever retriever{context};
   const auto collect = [&](duckdb::SchemaCatalogEntry& tables) {
     const auto view = retriever.View(tables);
@@ -530,7 +530,7 @@ void VacuumExecute(duckdb::ClientContext& context,
   DispatchStores(context, conn_ctx, verb->action, verb->scope, target,
                  progress);
 
-  output.SetCardinality(0);
+  output.SetCardinalityUnsafe(0);
 }
 
 // PRAGMA sdb_vacuum('option', 'name', 'schema', 'catalog')

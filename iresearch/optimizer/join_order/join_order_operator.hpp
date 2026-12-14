@@ -9,8 +9,8 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/joinside.hpp"
@@ -26,8 +26,8 @@ struct JoinOrderConflictRule {
 	    : trigger(trigger_p), requirement(requirement_p) {
 	}
 
-	reference<JoinRelationSet> trigger;
-	reference<JoinRelationSet> requirement;
+	std::reference_wrapper<JoinRelationSet> trigger;
+	std::reference_wrapper<JoinRelationSet> requirement;
 };
 
 //! Conflict descriptor for a binary operator occurrence in the original join tree.
@@ -38,7 +38,7 @@ struct JoinOrderConflictRule {
 struct JoinOrderOperator {
 	JoinOrderOperator(idx_t index_p, JoinOrderOperatorType type_p, JoinRelationSet &left_relations_p,
 	                  JoinRelationSet &right_relations_p, JoinRelationSet &syntactic_set_p,
-	                  vector<JoinCondition> conditions_p)
+	                  std::vector<JoinCondition> conditions_p)
 	    : index(index_p), type(type_p), left_relations(left_relations_p), right_relations(right_relations_p),
 	      syntactic_set(syntactic_set_p), total_set(syntactic_set_p), left_total_set(syntactic_set_p),
 	      right_total_set(syntactic_set_p), conditions(std::move(conditions_p)) {
@@ -47,21 +47,21 @@ struct JoinOrderOperator {
 	idx_t index;
 	JoinOrderOperatorType type;
 	//! Tables below the operator's original left and right inputs.
-	reference<JoinRelationSet> left_relations;
-	reference<JoinRelationSet> right_relations;
+	std::reference_wrapper<JoinRelationSet> left_relations;
+	std::reference_wrapper<JoinRelationSet> right_relations;
 	//! SES, TES, and their orientation-specific partitions.
-	reference<JoinRelationSet> syntactic_set;
-	reference<JoinRelationSet> total_set;
-	reference<JoinRelationSet> left_total_set;
-	reference<JoinRelationSet> right_total_set;
-	vector<JoinOrderConflictRule> conflict_rules;
+	std::reference_wrapper<JoinRelationSet> syntactic_set;
+	std::reference_wrapper<JoinRelationSet> total_set;
+	std::reference_wrapper<JoinRelationSet> left_total_set;
+	std::reference_wrapper<JoinRelationSet> right_total_set;
+	std::vector<JoinOrderConflictRule> conflict_rules;
 	//! Operators originally below the left and right inputs, used while constructing CD-C rules.
-	vector<reference<JoinOrderOperator>> left_operators;
-	vector<reference<JoinOrderOperator>> right_operators;
+	std::vector<std::reference_wrapper<JoinOrderOperator>> left_operators;
+	std::vector<std::reference_wrapper<JoinOrderOperator>> right_operators;
 	//! Complete semantic conditions owned by this operator occurrence.
-	vector<JoinCondition> conditions;
+	std::vector<JoinCondition> conditions;
 	//! Predicate copies used only for cardinality estimation and query-graph connectivity.
-	vector<idx_t> costing_predicate_indices;
+	std::vector<idx_t> costing_predicate_indices;
 	//! Whether the complete conditions must be applied by this operator occurrence. This is decided before conflict
 	//! rule simplification, which can erase conflicts already absorbed by the syntactic eligibility set.
 	bool must_apply_as_operator = false;
@@ -69,8 +69,8 @@ struct JoinOrderOperator {
 
 class JoinOrderConflictDetector {
 public:
-	static void Build(vector<unique_ptr<JoinOrderOperator>> &operators, JoinRelationSetManager &set_manager,
-	                  const unordered_map<TableIndex, RelationIndex> &relation_mapping,
+	static void Build(std::vector<std::unique_ptr<JoinOrderOperator>> &operators, JoinRelationSetManager &set_manager,
+	                  const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping,
 	                  optional_ptr<ClientContext> context = nullptr);
 	static bool IsApplicable(const JoinOrderOperator &op, const JoinRelationSet &left, const JoinRelationSet &right);
 	static bool MustApplyAsOperator(const JoinOrderOperator &op);

@@ -8,9 +8,11 @@
 
 #pragma once
 
-#include "iresearch/postgres/postgres_utils.hpp"
+#include <fast_float/fast_float.h>
 
-#include <absl/strings/numbers.h>
+#include <string_view>
+
+#include "iresearch/postgres/postgres_utils.hpp"
 
 namespace duckdb {
 
@@ -19,19 +21,16 @@ public:
 	irs::pg::Result result;
 
 public:
-	string GetString(idx_t row, idx_t col) {
-		return string(GetValueInternal(row, col));
+	std::string GetString(idx_t row, idx_t col) {
+		return std::string(GetValueInternal(row, col));
 	}
 	string_t GetStringRef(idx_t row, idx_t col) {
 		auto value = GetValueInternal(row, col);
 		return string_t(value.data(), static_cast<uint32_t>(value.size()));
 	}
 
-	int32_t GetInt32(idx_t row, idx_t col) {
-		return ParseInteger<int32_t>(GetValueInternal(row, col));
-	}
 	int64_t GetInt64(idx_t row, idx_t col) {
-		return ParseInteger<int64_t>(GetValueInternal(row, col));
+		return ParseInt64(GetValueInternal(row, col));
 	}
 	bool GetBool(idx_t row, idx_t col) {
 		return GetValueInternal(row, col) == "t";
@@ -50,10 +49,10 @@ public:
 	}
 
 private:
-	template <typename T>
-	static T ParseInteger(std::string_view text) {
-		T value = 0;
-		return absl::SimpleAtoi(text, &value) ? value : 0;
+	static int64_t ParseInt64(std::string_view text) {
+		int64_t value = 0;
+		fast_float::from_chars(text.data(), text.data() + text.size(), value);
+		return value;
 	}
 
 	std::string_view GetValueInternal(idx_t row, idx_t col) {

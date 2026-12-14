@@ -43,8 +43,8 @@ class ClickHouseCatalog final : public Catalog {
   const ClickHouseConnectionParams params;
 
   void Initialize(bool) final {}
-  string GetCatalogType() final { return "clickhouse"; }
-  optional<Identifier> GetDefaultSchema() const final {
+  std::string GetCatalogType() final { return "clickhouse"; }
+  std::optional<Identifier> GetDefaultSchema() const final {
     return Identifier{params.database};
   }
 
@@ -74,13 +74,13 @@ class ClickHouseCatalog final : public Catalog {
                                   PhysicalPlanGenerator& planner,
                                   LogicalMergeInto& op,
                                   PhysicalOperator& plan) final;
-  unique_ptr<LogicalOperator> BindCreateIndex(
+  std::unique_ptr<LogicalOperator> BindCreateIndex(
     Binder& binder, CreateStatement& stmt, TableCatalogEntry& table,
-    unique_ptr<LogicalOperator> plan) final;
+    std::unique_ptr<LogicalOperator> plan) final;
 
   DatabaseSize GetDatabaseSize(ClientContext& context) final;
   bool InMemory() final { return false; }
-  string GetDBPath() final;
+  std::string GetDBPath() final;
   bool Supports(RemoteCapability capability) const final {
     return capability == RemoteCapability::IS_REMOTE;
   }

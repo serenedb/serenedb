@@ -53,7 +53,7 @@ void Write(sdb::message::Buffer& buffer, std::string_view data) {
 }
 
 bool Aliases(sdb::message::Buffer& buffer, std::string_view view) {
-  for (const auto piece : buffer.ReadableView(buffer.ReadableSize())) {
+  for (const auto piece : buffer.ReadableView()) {
     const auto bytes = sdb::message::AsChars(piece);
     if (std::less_equal<>{}(bytes.data(), view.data()) &&
         std::less<>{}(view.data(), bytes.data() + bytes.size())) {
@@ -81,10 +81,9 @@ struct Connection {
   HeadResult ReadHead(std::string_view input, size_t step = 4096) {
     HeadResult result;
     for (;;) {
-      const size_t avail = recv.ReadableSize();
-      if (avail > codec.HeadSize()) {
-        auto unparsed = recv.ReadableView();
-        unparsed.RemovePrefix(codec.HeadSize());
+      auto unparsed = recv.ReadableView();
+      unparsed.RemovePrefix(codec.HeadSize());
+      if (!unparsed.Empty()) {
         const auto fed =
           codec.ParseHead(sdb::message::AsChars(*unparsed.begin()));
         if (fed.event == H1Event::Head) {
@@ -252,6 +251,23 @@ TEST(NetworkH1Codec, DecodeChunkedBodyWithTrailers) {
   EXPECT_EQ(result.request.Header("x-checksum"), "");
 }
 
+TEST(NetworkH1Codec, RejectsMalformedChunkedBody) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  connection.recv.Consume(result.head_size);
+
+  sdb::message::Buffer out{256, 4096};
+  sdb::message::Writer writer{out};
+  const auto step = connection.codec.DecodeBody("zz\r\nhello\r\n", writer);
+  EXPECT_TRUE(step.error);
+  EXPECT_FALSE(step.done);
+  EXPECT_EQ(std::to_underlying(connection.codec.ErrorStatus()), 400);
+  EXPECT_TRUE(connection.codec.DecodeBody("0\r\n\r\n", writer).error);
+  writer.Commit(false);
+}
+
 TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {
   Connection connection;
   const HeadResult result = connection.ReadHead(
@@ -333,12 +349,36 @@ TEST(MessageSequenceView, RemovePrefixAndContiguous) {
   EXPECT_NE(first.Contiguous(scratch).data(), scratch.data());
 }
 
+TEST(MessageSequenceView, EmptyBufferHasNothingReadable) {
+  sdb::message::Buffer buffer{16, 16};
+  EXPECT_FALSE(buffer.Readable());
+  EXPECT_TRUE(buffer.ReadableView(0).Empty());
+  EXPECT_TRUE(buffer.ReadableView().Empty());
+}
+
 TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {
   sdb::message::Buffer buffer{16, 16};
   Write(buffer, "0123456789abcdef");
   buffer.Consume(16);
   Write(buffer, "next");
-  EXPECT_EQ(buffer.ReadableSize(), 4u);
+  EXPECT_TRUE(buffer.ReadableView(5).Empty());
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView(4).begin()), "next");
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView().begin()), "next");
+}
+
+TEST(MessageSequenceView, ReadableViewResumesFromCursor) {
+  sdb::message::Buffer buffer{16, 16};
+  Write(buffer, "0123");
+  buffer.Consume(2);
+  const std::string_view rest = "456789abcdefghijklmnopqrstuvwxyz";
+  sdb::message::ReadCursor cursor;
+  std::string scratch;
+  for (size_t i = 0; i < rest.size(); i += 3) {
+    EXPECT_TRUE(buffer.ReadableView(35, cursor).Empty());
+    Write(buffer, rest.substr(i, 3));
+  }
+  EXPECT_TRUE(buffer.ReadableView(35, cursor).Empty());
+  Write(buffer, "!");
+  EXPECT_EQ(buffer.ReadableView(35, cursor).Copy(scratch),
+            "23456789abcdefghijklmnopqrstuvwxyz!");
 }

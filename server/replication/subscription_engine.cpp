@@ -43,6 +43,7 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "replication/settings.h"
@@ -64,8 +65,7 @@ bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
   return running == target;
 }
 
-duckdb::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
-  std::string_view name) {
+std::shared_ptr<duckdb::AttachedDatabase> FindDatabase(std::string_view name) {
   auto& manager = duckdb::DatabaseManager::Get(irs::Runtime::Get().Db());
   auto database = manager.GetDatabase(duckdb::Identifier{name});
   if (!database || !catalog::IsSereneDB(database->GetCatalog())) {
@@ -142,16 +142,15 @@ std::optional<ReplicationTarget> ResolveTarget(std::string_view database,
   if (!attached) {
     return std::nullopt;
   }
-  duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> config;
-  ReadCommitted(*attached, subscription,
-                [&](const catalog::SubscriptionCatalogEntry& entry) {
-                  if (entry.Config().enabled) {
-                    config =
-                      duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
-                        entry.GetInfo());
-                  }
-                });
+  std::unique_ptr<duckdb::CreateSubscriptionInfo> config;
+  ReadCommitted(
+    *attached, subscription,
+    [&](const catalog::SubscriptionCatalogEntry& entry) {
+      if (entry.Config().enabled) {
+        config =
+          irs::utils::downCast<duckdb::CreateSubscriptionInfo>(entry.GetInfo());
+      }
+    });
   if (!config) {
     return std::nullopt;
   }
@@ -393,9 +392,8 @@ void SubscriptionEngine::Disable(std::string_view database,
       return;
     }
     auto& current = entry->Cast<catalog::SubscriptionCatalogEntry>();
-    auto definition = duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                              duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
+    auto definition =
+      irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
     definition->enabled = false;
     duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
     alter.SetQualifiedName(duckdb::QualifiedName(current.name));

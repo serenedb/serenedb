@@ -426,7 +426,7 @@ TEST(AzureStoreTest, SpeaksTheDataLakeProtocol) {
   EXPECT_EQ(store.UploadBegin("out.csv", false, true), "created");
   store.Upload("out.csv", "created", 2, first.size(), {&two, 1}, 0, false);
   store.Upload("out.csv", "created", 1, 0, {&one, 1}, 0, false);
-  const httpfs::UploadPart parts[] = {{"1", ""}, {"2", ""}};
+  const httpfs::UploadPart parts[] = {{"1"}, {"2"}};
   EXPECT_EQ(
     store.UploadComplete("out.csv", "created", parts, 0, 11, false, true, true),
     "\"0xflushed\"");

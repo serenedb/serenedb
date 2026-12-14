@@ -8,31 +8,32 @@
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-static unique_ptr<QueryNode> ExtractQueryNode(unique_ptr<SQLStatement> stmt) {
+static std::unique_ptr<QueryNode> ExtractQueryNode(std::unique_ptr<SQLStatement> stmt) {
 	switch (stmt->type) {
 	case StatementType::INSERT_STATEMENT:
-		return unique_ptr_cast<InsertQueryNode, QueryNode>(std::move(stmt->Cast<InsertStatement>().node));
+		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<InsertStatement>().node));
 	case StatementType::UPDATE_STATEMENT:
-		return unique_ptr_cast<UpdateQueryNode, QueryNode>(std::move(stmt->Cast<UpdateStatement>().node));
+		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<UpdateStatement>().node));
 	case StatementType::DELETE_STATEMENT:
-		return unique_ptr_cast<DeleteQueryNode, QueryNode>(std::move(stmt->Cast<DeleteStatement>().node));
+		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<DeleteStatement>().node));
 	case StatementType::MERGE_INTO_STATEMENT:
-		return unique_ptr_cast<MergeQueryNode, QueryNode>(std::move(stmt->Cast<MergeIntoStatement>().node));
+		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<MergeIntoStatement>().node));
 	default:
 		throw ParserException("Trigger body must be an INSERT, UPDATE, or DELETE statement");
 	}
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTriggerStmt(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const Identifier &trigger_name,
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTriggerStmt(
+    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const Identifier &trigger_name,
     const TriggerTiming &trigger_timing, const TriggerEventInfo &trigger_event,
-    unique_ptr<BaseTableRef> base_table_name, const optional<TriggerTableReferencingInfo> &referencing_clause,
-    const optional<TriggerForEach> &for_each_clause, unique_ptr<SQLStatement> trigger_body) {
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateTriggerInfo>();
+    std::unique_ptr<BaseTableRef> base_table_name, const std::optional<TriggerTableReferencingInfo> &referencing_clause,
+    const std::optional<TriggerForEach> &for_each_clause, std::unique_ptr<SQLStatement> trigger_body) {
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateTriggerInfo>();
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	info->SetTriggerName(trigger_name);
 	info->timing = trigger_timing;
@@ -86,15 +87,15 @@ TriggerEventInfo PEGTransformerFactory::TransformTriggerEventUpdate(PEGTransform
 }
 
 TriggerEventInfo PEGTransformerFactory::TransformTriggerEventUpdateOf(PEGTransformer &transformer,
-                                                                      const vector<string> &trigger_column_list) {
+                                                                      const std::vector<std::string> &trigger_column_list) {
 	TriggerEventInfo result;
 	result.event_type = TriggerEventType::UPDATE_EVENT;
 	result.columns = StringsToIdentifiers(trigger_column_list);
 	return result;
 }
 
-vector<string> PEGTransformerFactory::TransformTriggerColumnList(PEGTransformer &transformer,
-                                                                 const vector<Identifier> &col_id) {
+std::vector<std::string> PEGTransformerFactory::TransformTriggerColumnList(PEGTransformer &transformer,
+                                                                 const std::vector<Identifier> &col_id) {
 	return IdentifiersToStrings(col_id);
 }
 
@@ -115,7 +116,7 @@ TriggerTableReferencingInfo PEGTransformerFactory::TransformReferencingOldTableA
 TriggerTableReferencingInfo
 PEGTransformerFactory::TransformReferencingClause(PEGTransformer &transformer,
                                                   const TriggerTableReferencingInfo &referencing_item,
-                                                  const optional<TriggerTableReferencingInfo> &referencing_item_1) {
+                                                  const std::optional<TriggerTableReferencingInfo> &referencing_item_1) {
 	auto result = referencing_item;
 	if (!referencing_item_1) {
 		return result;

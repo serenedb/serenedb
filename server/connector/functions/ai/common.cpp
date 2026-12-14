@@ -51,6 +51,7 @@
 #include <utility>
 
 #include "query/config.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
@@ -88,11 +89,10 @@ bool IsRetryable(uint16_t status) {
 }
 
 bool IsQuotaExhausted(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::object error;
-  if (doc["error"].get_object().get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get_object().get(error) != simdjson::SUCCESS) {
     return false;
   }
   auto is_quota = [&](std::string_view key) {
@@ -171,11 +171,10 @@ std::string ReadableText(std::string_view text) {
 }
 
 std::string ProviderError(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::value error;
-  if (doc["error"].get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get(error) != simdjson::SUCCESS) {
     return ReadableText(body);
   }
   std::string_view message;
@@ -355,13 +354,9 @@ class Sender {
       const auto size = response.body.size();
       response.body.append(simdjson::SIMDJSON_PADDING, '\0');
       const std::string_view raw{response.body.data(), size};
-      simdjson::ondemand::document doc;
       simdjson::ondemand::object reply;
-      if (_parser
-              .iterate(simdjson::padded_string_view{raw.data(), size,
-                                                    response.body.size()})
-              .get(doc) != simdjson::SUCCESS ||
-          doc.get_object().get(reply) != simdjson::SUCCESS) {
+      if (_json.Parse(raw, response.body.size()) != simdjson::SUCCESS ||
+          _json.Document().get_object().get(reply) != simdjson::SUCCESS) {
         ThrowBadReply(endpoint.fn, "response is not valid JSON", raw);
       }
       if (!endpoint.usage_key.empty()) {
@@ -389,7 +384,7 @@ class Sender {
   }
 
   const AIExecution& _exec;
-  simdjson::ondemand::parser _parser;
+  utils::JsonParser _json;
 };
 
 struct FetchState {
@@ -452,7 +447,7 @@ struct FetchState {
 
   void Join() {
     for (;;) {
-      duckdb::shared_ptr<duckdb::Task> task;
+      std::shared_ptr<duckdb::Task> task;
       if (scheduler.GetTaskFromProducer(*token, task)) {
         task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
         continue;
@@ -483,7 +478,7 @@ struct FetchState {
   AIWork& work;
   std::span<Response> out;
   duckdb::TaskScheduler& scheduler;
-  duckdb::unique_ptr<duckdb::ProducerToken> token;
+  std::unique_ptr<duckdb::ProducerToken> token;
   std::atomic_size_t next = 0;
   std::atomic_bool stop = false;
   absl::Mutex mutex;
@@ -493,15 +488,13 @@ struct FetchState {
 
 class FetchTask final : public duckdb::Task {
  public:
-  FetchTask(duckdb::shared_ptr<FetchState> state,
-            std::unique_ptr<Sender> sender)
+  FetchTask(std::shared_ptr<FetchState> state, std::unique_ptr<Sender> sender)
     : _state{std::move(state)}, _sender{std::move(sender)} {}
 
-  static void Schedule(const duckdb::shared_ptr<FetchState>& state,
+  static void Schedule(const std::shared_ptr<FetchState>& state,
                        std::unique_ptr<Sender> sender) {
     state->scheduler.ScheduleTask(
-      *state->token,
-      duckdb::make_shared_ptr<FetchTask>(state, std::move(sender)),
+      *state->token, std::make_shared<FetchTask>(state, std::move(sender)),
       duckdb::TaskSchedulerType::ASYNC);
   }
 
@@ -530,11 +523,11 @@ class FetchTask final : public duckdb::Task {
   std::string TaskType() const final { return "AIFetchTask"; }
 
  private:
-  duckdb::shared_ptr<FetchState> _state;
+  std::shared_ptr<FetchState> _state;
   std::unique_ptr<Sender> _sender;
 };
 
-void TopUp(const duckdb::shared_ptr<FetchState>& state) {
+void TopUp(const std::shared_ptr<FetchState>& state) {
   auto& s = *state;
   auto& query = s.exec.query;
   const auto remaining =
@@ -558,7 +551,7 @@ void TopUp(const duckdb::shared_ptr<FetchState>& state) {
 }
 
 void Fetch(const AIExecution& exec, AIWork& work, std::span<Response> out) {
-  auto state = duckdb::make_shared_ptr<FetchState>(exec, work, out);
+  auto state = std::make_shared<FetchState>(exec, work, out);
   auto& limiter = exec.query.limiter;
   {
     absl::Cleanup join = [&] {
@@ -600,10 +593,10 @@ void AIExecute(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   work->Finish(result);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
+std::unique_ptr<duckdb::FunctionLocalState> AIInitLocal(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<AILocalState>(
+  return std::make_unique<AILocalState>(
     state.GetContext(), bind_data->Cast<AIFunctionData>().endpoint);
 }
 

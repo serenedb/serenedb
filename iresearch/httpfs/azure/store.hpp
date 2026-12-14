@@ -97,7 +97,7 @@ class AzureStore final : public Store {
   const std::string _root;
   const std::string _refresh_path;
   const Layout _layout;
-  duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
+  std::weak_ptr<duckdb::DatabaseInstance> _db;
 };
 
 }  // namespace irs::httpfs::azure

@@ -58,7 +58,7 @@ class ClickHouseExtensionCallback final : public ExtensionCallback {
  public:
   void OnConnectionOpened(ClientContext& context) final {
     context.registered_state->Insert(
-      "clickhouse_extension", make_shared_ptr<ClickHouseExtensionState>());
+      "clickhouse_extension", std::make_shared<ClickHouseExtensionState>());
   }
 };
 
@@ -77,8 +77,9 @@ void RegisterClickhouseScannerExtension(ExtensionLoader& loader) {
   auto& instance = loader.GetDatabaseInstance();
   auto& config = DBConfig::GetConfig(instance);
   StorageExtension::Register(config, "clickhouse",
-                             make_shared_ptr<ClickHouseStorageExtension>());
-  instance.GetLogManager().RegisterLogType(make_uniq<ClickHouseQueryLogType>());
+                             std::make_shared<ClickHouseStorageExtension>());
+  instance.GetLogManager().RegisterLogType(
+    std::make_unique<ClickHouseQueryLogType>());
 
   config.AddExtensionOption(
     "ch_binary_as_blob",
@@ -102,7 +103,7 @@ void RegisterClickhouseScannerExtension(ExtensionLoader& loader) {
   optimizer.optimize_function = OptimizeClickHouse;
   OptimizerExtension::Register(config, std::move(optimizer));
   ExtensionCallback::Register(config,
-                              make_shared_ptr<ClickHouseExtensionCallback>());
+                              std::make_shared<ClickHouseExtensionCallback>());
 }
 
 }  // namespace duckdb

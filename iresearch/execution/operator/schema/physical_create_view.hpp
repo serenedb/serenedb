@@ -19,14 +19,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_VIEW;
 
 public:
-	explicit PhysicalCreateView(PhysicalPlan &physical_plan, unique_ptr<CreateViewInfo> info,
+	explicit PhysicalCreateView(PhysicalPlan &physical_plan, std::unique_ptr<CreateViewInfo> info,
 	                            idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_VIEW, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateViewInfo> info;
+	std::unique_ptr<CreateViewInfo> info;
 
 public:
 	// Source interface

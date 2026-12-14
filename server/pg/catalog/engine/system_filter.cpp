@@ -250,7 +250,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
-        children, [&](const duckdb::unique_ptr<duckdb::Expression>& child) {
+        children, [&](const std::unique_ptr<duckdb::Expression>& child) {
           return Capture(*child, condition);
         });
     }
@@ -457,7 +457,7 @@ void SystemScan::Compile(duckdb::column_t column,
   }
   const bool passes =
     !compiled.texts.Empty()
-      ? (meta.zero_default ? compiled.texts.Passes(std::string_view{})
+      ? (meta.zero_default ? compiled.texts.Passes("")
                            : compiled.texts.PassesNull())
       : (meta.zero_default ? compiled.numbers.Passes(int64_t{0})
                            : compiled.numbers.PassesNull());

@@ -34,13 +34,13 @@ class ClickHouseInsert final : public PhysicalOperator {
                    TableCatalogEntry& table);
   ClickHouseInsert(PhysicalPlan& physical_plan, LogicalOperator& op,
                    SchemaCatalogEntry& schema,
-                   unique_ptr<BoundCreateTableInfo> info);
+                   std::unique_ptr<BoundCreateTableInfo> info);
 
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const final;
   bool IsSource() const final { return true; }
 
-  unique_ptr<GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
     ClientContext& context) const final;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input) const final;
@@ -50,13 +50,13 @@ class ClickHouseInsert final : public PhysicalOperator {
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return false; }
 
-  string GetName() const final;
-  InsertionOrderPreservingMap<string> ParamsToString() const final;
+  std::string GetName() const final;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
  private:
   optional_ptr<TableCatalogEntry> _table;
   optional_ptr<SchemaCatalogEntry> _schema;
-  unique_ptr<BoundCreateTableInfo> _info;
+  std::unique_ptr<BoundCreateTableInfo> _info;
 };
 
 }  // namespace duckdb

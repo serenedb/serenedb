@@ -25,6 +25,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - Overrides are `final`, not `override`.
 - Leading return types, a trailing one only where the leading form can't be written; one-line methods in the header; no default arguments on virtual functions (they bind statically).
 - `Type var;` for a class type with a default constructor, never `Type var{};`; scalars, pointers and trivial aggregates get an initializer. Braced init over parentheses and `make_pair`, designated initializers for aggregates, `emplace_back` with aggregate members positionally, trailing commas in multi-line initializer lists and enums.
+- A value chosen by a `switch` or an `if`/`else` chain is a `const` initialized by an immediately invoked lambda that returns from each branch (`const auto name = [&] -> std::string_view { switch (type) { ... } }();`), never a variable declared first and assigned in every branch.
 - `template <typename T>`, never `class` (`fix-template-typename`); `static_assert` over concepts unless an overload set needs constraints; no SFINAE; an `auto` parameter when the type needs no name.
 - A const/non-const accessor pair is one deducing-`this` template.
 - `[[nodiscard]]` on guards, awaitables and results a caller must check; `noexcept` on destructors and moves, elsewhere only when truly non-throwing.
@@ -83,9 +84,9 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 - **A new C++ file:** add it to its target in the nearest `CMakeLists.txt` (`scripts/find_unused_sources.py` lists the files nothing builds).
 - **A new template instantiation** (a query kind, phrase match, input type, deletion-mask kind, codec): add a value to its `sdb_instantiation_axis`, or a new `sdb_instantiate` over the axes it varies on, in its target's `CMakeLists.txt` (`cmake/SereneDBUtils.cmake`); never a hand-written `.cpp` per instantiation or a macro list.
 - **A runtime choice between template arguments:** `Resolve(value, f)` over an axis from `iresearch/utils/dispatch.hpp` (a `bool`, an enum, or your own axis with `Of` and `Call`); never a hand-written switch or if-chain that calls a template. The lambda is `IRS_FORCE_INLINE` where it runs during execution (per block, doc, batch or value), plain in one-time paths such as plan building and factories.
-- **A setting:** define it in `server/query/config_variables.cpp` and document it in the table in `docs/configuration/overview.md`.
+- **A setting:** define it in `server/query/config_variables.cpp` and document it in its group's table under All settings in `docs/reference/settings.md`.
 - **A serened flag:** `python3 tests/drivers/python/cli_help.py override --bin <build>/bin/serened` regenerates the CLI reference the docs render.
-- **What pg_catalog and information_schema support:** update `docs/compatibility/system-table-compatibility.md`; a test generated from it checks its claims.
-- **A type mapping in `iresearch/pg/types/mapping.cpp`:** update `docs/compatibility/data-type-compatibility.md`, then run `python3 scripts/generate_pg_catalog.py`.
+- **What pg_catalog and information_schema support:** update `docs/reference/system-catalogs/pg-catalog.md`; a test generated from it checks its claims.
+- **A type mapping in `iresearch/pg/types/mapping.cpp`:** update `docs/reference/postgresql-compatibility/data-types.md`, then run `python3 scripts/generate_pg_catalog.py`.
 - **Generated tables:** the unicode tables come from `scripts/generate_unicode_tables.py`; `server/pg/catalog/generated/` and `iresearch/pg/catalog/generated/` from `scripts/generate_pg_catalog.py`, which reads PostgreSQL's catalog sources in the `third_party/postgres` submodule.
 - **Anything written to disk:** [storage.md](storage.md).

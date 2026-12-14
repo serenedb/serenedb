@@ -3,7 +3,7 @@
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
@@ -17,12 +17,12 @@ namespace {
 
 struct ArrowKvMetadataRow {
 	Value field_path;
-	string key;
-	string value;
+	std::string key;
+	std::string value;
 };
 
 struct ArrowKvMetadataBindData : public TableFunctionData {
-	shared_ptr<MultiFileList> files;
+	std::shared_ptr<MultiFileList> files;
 };
 
 struct ArrowKvMetadataGlobalState : public GlobalTableFunctionState {
@@ -32,19 +32,19 @@ struct ArrowKvMetadataGlobalState : public GlobalTableFunctionState {
 		return file_count;
 	}
 
-	mutex lock;
+	absl::Mutex lock;
 	MultiFileListScanData scan;
 	idx_t file_count;
 };
 
 struct ArrowKvMetadataLocalState : public LocalTableFunctionState {
-	string file_name;
-	vector<ArrowKvMetadataRow> rows;
+	std::string file_name;
+	std::vector<ArrowKvMetadataRow> rows;
 	idx_t next_row = 0;
 };
 
 // Collects the metadata of a schema node and of its children, addressed by field path
-void CollectMetadata(const ArrowSchema *schema, vector<Value> &path, vector<ArrowKvMetadataRow> &rows) {
+void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::vector<ArrowKvMetadataRow> &rows) {
 	auto field_path =
 	    path.empty() ? Value(LogicalType::LIST(LogicalType::VARCHAR)) : Value::LIST(LogicalType::VARCHAR, path);
 	for (auto &entry : ArrowMetadataRead(schema->metadata)) {
@@ -56,7 +56,7 @@ void CollectMetadata(const ArrowSchema *schema, vector<Value> &path, vector<Arro
 	}
 	for (int64_t i = 0; i < schema->n_children; i++) {
 		auto child = schema->children[i];
-		string name = child->name ? child->name : "";
+		std::string name = child->name ? child->name : "";
 		name.resize(Utf8Proc::MakeValid(&name[0], name.size()));
 		path.emplace_back(name);
 		CollectMetadata(child, path, rows);
@@ -64,9 +64,9 @@ void CollectMetadata(const ArrowSchema *schema, vector<Value> &path, vector<Arro
 	}
 }
 
-unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input, vector<LogicalType> &return_types,
-                              vector<Identifier> &names) {
-	auto result = make_uniq<ArrowKvMetadataBindData>();
+std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input, std::vector<LogicalType> &return_types,
+                              std::vector<Identifier> &names) {
+	auto result = std::make_unique<ArrowKvMetadataBindData>();
 	auto multi_file_reader = MultiFileReader::CreateDefault("arrow_kv_metadata");
 	result->files = multi_file_reader->CreateFileList(context, input.inputs[0]);
 	names = {"file_name", "field_path", "key", "value"};
@@ -75,16 +75,16 @@ unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &in
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
+std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<ArrowKvMetadataBindData>();
-	auto result = make_uniq<ArrowKvMetadataGlobalState>(bind_data.files->GetTotalFileCount());
+	auto result = std::make_unique<ArrowKvMetadataGlobalState>(bind_data.files->GetTotalFileCount());
 	bind_data.files->InitializeScan(result->scan);
 	return std::move(result);
 }
 
-unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+std::unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
                                               GlobalTableFunctionState *global_state) {
-	return make_uniq<ArrowKvMetadataLocalState>();
+	return std::make_unique<ArrowKvMetadataLocalState>();
 }
 
 void Function(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
@@ -94,7 +94,7 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 	while (state.next_row == state.rows.size()) {
 		OpenFileInfo file;
 		{
-			lock_guard<mutex> guard(global_state.lock);
+			absl::MutexLock guard(global_state.lock);
 			if (!bind_data.files->Scan(global_state.scan, file)) {
 				return;
 			}
@@ -106,7 +106,7 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 		factory.InitReader();
 		// The footer is the schema of record of a file, which the scan reads first too
 		static_cast<IPCFileStreamReader &>(*factory.reader).TryReadFooter();
-		vector<Value> path;
+		std::vector<Value> path;
 		CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
 	}
 	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);

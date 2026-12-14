@@ -45,14 +45,14 @@ struct RegInputState final : irs::pg::InputState {
   Session session;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<RegInputState>(parameters);
+  return std::make_unique<RegInputState>(parameters);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRegCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitRegCast(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<SessionState>(
+  return std::make_unique<SessionState>(
     parameters.context.get(), parameters.bound_role, parameters.search_path);
 }
 

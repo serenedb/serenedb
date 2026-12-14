@@ -504,7 +504,7 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
   sel.set_index(5, 2);
   vec.Slice(sel, 6);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(6, fmt);
+  vec.ToUnifiedFormat(fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
   const doc_id_t d = 10;
@@ -607,7 +607,7 @@ TEST(InverterColumnKeywordTest, MatchesPerValue) {
         duckdb::string_t{vals[i].data(), static_cast<uint32_t>(vals[i].size())};
     }
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(kDocs, fmt);
+    vec.ToUnifiedFormat(fmt);
     ASSERT_TRUE(col->InvertKeywordBlock(fmt, static_cast<uint32_t>(kDocs),
                                         doc_limits::min()));
 
@@ -849,6 +849,43 @@ TEST(InverterRejectTest, NonMonotonicPosLeavesLogUntouched) {
   fill(doc0 + 1, {"charlie", "delta"}, {5, 3});
   ASSERT_FALSE(a->InvertBlock(*batch, {{runs}}));
   ASSERT_EQ("the tokenizer produced invalid token positions", a->Error());
+  ASSERT_EQ(log_size, a->Log().Size());
+  ASSERT_EQ(doc_slots, a->Log().DocTokens().Size());
+
+  fill(doc0 + 2, {"echo"}, {1});
+  ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
+  fill(doc0 + 2, {"echo"}, {1});
+  ASSERT_TRUE(b->InvertBlock(*batch, {{runs}}));
+
+  AssertSameScatter(*a, *b, mem);
+}
+
+TEST(InverterRejectTest, PosPastTheLimitLeavesLogUntouched) {
+  const auto features = IndexFeatures::Freq | IndexFeatures::Pos;
+  auto mem = DefaultMemory();
+  FieldsInverter inv_a{mem};
+  FieldsInverter inv_b{mem};
+  auto* a = inv_a.Emplace(1, StringLayout::kStrings, features);
+  auto* b = inv_b.Emplace(1, StringLayout::kStrings, features);
+  a->Configure({.explicit_pos = true});
+  b->Configure({.explicit_pos = true});
+
+  auto batch = std::make_unique<TokenBatch>();
+  std::vector<DocRun> runs;
+  const RejectFill fill{*batch, runs};
+  const auto doc0 = doc_limits::min();
+
+  fill(doc0, {"alpha", "bravo"}, {1, pos_limits::max()});
+  ASSERT_TRUE(a->InvertBlock(*batch, {{runs}}));
+  fill(doc0, {"alpha", "bravo"}, {1, pos_limits::max()});
+  ASSERT_TRUE(b->InvertBlock(*batch, {{runs}}));
+
+  const auto log_size = a->Log().Size();
+  const auto doc_slots = a->Log().DocTokens().Size();
+  fill(doc0 + 1, {"charlie", "delta"}, {1, pos_limits::max() + 1});
+  ASSERT_FALSE(a->InvertBlock(*batch, {{runs}}));
+  ASSERT_EQ("the document has more than 2147483647 token positions",
+            a->Error());
   ASSERT_EQ(log_size, a->Log().Size());
   ASSERT_EQ(doc_slots, a->Log().DocTokens().Size());
 
@@ -1374,8 +1411,8 @@ TEST(InverterEndToEndTest, NullBlockUvfAllValidMaskCreatesNoField) {
     validity.SetInvalid(0);
     validity.SetValid(0);
     duckdb::UnifiedVectorFormat fmt;
-    vec.ToUnifiedFormat(3, fmt);
-    ASSERT_FALSE(fmt.validity.AllValid());
+    vec.ToUnifiedFormat(fmt);
+    ASSERT_FALSE(fmt.validity.CannotHaveNull());
 
     ASSERT_TRUE(doc.WithField(
       kKeyword, StringLayout::kStrings, IndexFeatures::None,
@@ -1410,7 +1447,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       slots[2] = duckdb::string_t{"c", 1};
       duckdb::FlatVector::ValidityMutable(vec).SetInvalid(1);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
 
       ASSERT_TRUE(doc.WithField(
         kKeyword, StringLayout::kStrings, IndexFeatures::None,
@@ -1434,7 +1471,7 @@ TEST(InverterEndToEndTest, NullBlockUvfInvalidRows) {
       sel.set_index(2, 0);
       vec.Slice(sel, 3);
       duckdb::UnifiedVectorFormat fmt;
-      vec.ToUnifiedFormat(3, fmt);
+      vec.ToUnifiedFormat(fmt);
       ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), fmt.sel);
 
       ASSERT_TRUE(doc.WithField(kKeyword, StringLayout::kStrings,
@@ -2095,7 +2132,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(2);
   duckdb::FlatVector::ValidityMutable(vec).SetInvalid(5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(kN, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const auto first = doc_limits::min();
   auto* uvf = inv.Emplace(1, NumericLayout::kNumbers, IndexFeatures::None);
@@ -2137,7 +2174,7 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   }
   base.Slice(sel, 6);
   duckdb::UnifiedVectorFormat dict_fmt;
-  base.ToUnifiedFormat(6, dict_fmt);
+  base.ToUnifiedFormat(dict_fmt);
   ASSERT_NE(duckdb::FlatVector::IncrementalSelectionVector(), dict_fmt.sel);
 
   auto* dict_field =
@@ -2186,7 +2223,7 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   sel.set_index(4, 2);
   vec.Slice(sel, 5);
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(5, fmt);
+  vec.ToUnifiedFormat(fmt);
 
   const doc_id_t d = 10;
   docs_of.PushBools(fmt, 5, d);

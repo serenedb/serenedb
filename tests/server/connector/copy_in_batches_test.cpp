@@ -557,7 +557,7 @@ void ReadConcurrently(bool viewed) {
                                              (r + 1) * region - offset);
           duckdb::idx_t got = 0;
           if (viewed) {
-            duckdb::vector<duckdb::RowView> views;
+            std::vector<duckdb::RowView> views;
             got = stream.View(offset, want, views);
             auto expected = offset;
             for (const auto& view : views) {

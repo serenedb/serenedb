@@ -1,12 +1,17 @@
 #include "iresearch/formats/arrow_ipc.hpp"
 
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/block_codecs.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstring>
-#include <mutex>
+#include <ranges>
 
 namespace duckdb {
 
@@ -34,7 +39,7 @@ const char *ArrowIpcCodecName(ArrowIpcCodec codec) {
 
 namespace {
 
-[[noreturn]] void ThrowIpc(const string &message) {
+[[noreturn]] void ThrowIpc(std::string_view message) {
 	throw IOException("Arrow IPC: %s", message);
 }
 
@@ -117,7 +122,7 @@ int16_t UnitOf(char unit) {
 	}
 }
 
-string IntFormat(int32_t bit_width, bool is_signed) {
+std::string IntFormat(int32_t bit_width, bool is_signed) {
 	switch (bit_width) {
 	case 8:
 		return is_signed ? "c" : "C";
@@ -128,16 +133,16 @@ string IntFormat(int32_t bit_width, bool is_signed) {
 	case 64:
 		return is_signed ? "l" : "L";
 	default:
-		ThrowIpc(StringUtil::Format("an integer of %d bits is not supported", bit_width));
+		ThrowIpc(absl::StrCat("an integer of ", bit_width, " bits is not supported"));
 	}
 }
 
-string IntTableFormat(FlatBufferTable table) {
+std::string IntTableFormat(FlatBufferTable table) {
 	return IntFormat(table.Scalar<int32_t>(0, 0), table.Scalar<uint8_t>(1, 0) != 0);
 }
 
 //! The format of a Field's type, and the flags the type adds
-string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
+std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 	switch (type_id) {
 	case TYPE_NULL:
 		return "n";
@@ -165,12 +170,12 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 		const auto scale = type.Scalar<int32_t>(1, 0);
 		const auto bit_width = type.Scalar<int32_t>(2, 128);
 		if (bit_width != 32 && bit_width != 64 && bit_width != 128 && bit_width != 256) {
-			ThrowIpc(StringUtil::Format("a decimal of %d bits is not supported", bit_width));
+			ThrowIpc(absl::StrCat("a decimal of ", bit_width, " bits is not supported"));
 		}
 		if (bit_width == 128) {
-			return StringUtil::Format("d:%d,%d", precision, scale);
+			return absl::StrCat("d:", precision, ",", scale);
 		}
-		return StringUtil::Format("d:%d,%d,%d", precision, scale, bit_width);
+		return absl::StrCat("d:", precision, ",", scale, ",", bit_width);
 	}
 	case TYPE_DATE:
 		switch (type.Scalar<int16_t>(0, 1)) {
@@ -187,10 +192,12 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 		if (bit_width != ((unit == 's' || unit == 'm') ? 32 : 64)) {
 			ThrowIpc("a time's bit width does not match its unit");
 		}
-		return string("tt") + unit;
+		return std::string {'t', 't', unit};
 	}
-	case TYPE_TIMESTAMP:
-		return string("ts") + UnitChar(type.Scalar<int16_t>(0, 0)) + ":" + string(type.String(1));
+	case TYPE_TIMESTAMP: {
+		const char unit = UnitChar(type.Scalar<int16_t>(0, 0));
+		return absl::StrCat("ts", std::string_view(&unit, 1), ":", type.String(1));
+	}
 	case TYPE_INTERVAL:
 		switch (type.Scalar<int16_t>(0, 0)) {
 		case 0:
@@ -212,23 +219,21 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 			ThrowIpc("a union mode is invalid");
 		}
 		auto ids = type.Vector(1, sizeof(int32_t));
-		string format = mode == 0 ? "+us:" : "+ud:";
-		for (idx_t i = 0; i < ids.Size(); i++) {
-			format += (i ? "," : "") + std::to_string(ids.Scalar<int32_t>(i));
-		}
-		return format;
+		return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, ids.Size()), ",",
+		                                  [&](std::string *out, idx_t i) { absl::StrAppend(out, ids.Scalar<int32_t>(i)); }));
 	}
 	case TYPE_FIXED_BINARY:
-		return StringUtil::Format("w:%d", type.Scalar<int32_t>(0, 0));
+		return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));
 	case TYPE_FIXED_LIST:
-		return StringUtil::Format("+w:%d", type.Scalar<int32_t>(0, 0));
+		return absl::StrCat("+w:", type.Scalar<int32_t>(0, 0));
 	case TYPE_MAP:
 		if (type.Scalar<uint8_t>(0, 0)) {
 			flags |= ARROW_FLAG_MAP_KEYS_SORTED;
 		}
 		return "+m";
 	case TYPE_DURATION:
-		return string("tD") + UnitChar(type.Scalar<int16_t>(0, 1));
+		return std::string {'t', 'D', UnitChar(type.Scalar<int16_t>(0, 1))};
 	case TYPE_LARGE_BINARY:
 		return "Z";
 	case TYPE_LARGE_UTF8:
@@ -246,13 +251,13 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 	case TYPE_LARGE_LIST_VIEW:
 		return "+vL";
 	default:
-		ThrowIpc(StringUtil::Format("type %d is not supported", type_id));
+		ThrowIpc(absl::StrCat("type ", type_id, " is not supported"));
 	}
 }
 
-string DecodeMetadata(FlatBufferTable table, idx_t field) {
+std::string DecodeMetadata(FlatBufferTable table, idx_t field) {
 	const auto entries = table.Vector(field, sizeof(uint32_t));
-	vector<pair<std::string_view, std::string_view>> pairs;
+	std::vector<std::pair<std::string_view, std::string_view>> pairs;
 	pairs.reserve(entries.Size());
 	for (idx_t i = 0; i < entries.Size(); i++) {
 		const auto entry = entries.Table(i);
@@ -261,7 +266,7 @@ string DecodeMetadata(FlatBufferTable table, idx_t field) {
 	return ArrowMetadataEncode(pairs);
 }
 
-void DecodeField(FlatBufferTable field, ArrowSchema &out, vector<int64_t> &dictionary_ids, idx_t depth) {
+void DecodeField(FlatBufferTable field, ArrowSchema &out, std::vector<int64_t> &dictionary_ids, idx_t depth) {
 	if (depth > MAX_DEPTH) {
 		ThrowIpc("fields are nested too deeply");
 	}
@@ -270,20 +275,20 @@ void DecodeField(FlatBufferTable field, ArrowSchema &out, vector<int64_t> &dicti
 	const auto type_format =
 	    TypeFormat(field.Scalar<uint8_t>(FIELD_TYPE_TYPE, TYPE_NONE), field.Table(FIELD_TYPE), type_flags);
 	auto children = field.Vector(FIELD_CHILDREN, sizeof(uint32_t));
-	auto name = string(field.String(FIELD_NAME));
+	auto name = std::string(field.String(FIELD_NAME));
 	auto metadata = DecodeMetadata(field, FIELD_METADATA);
 	auto dictionary = field.Table(FIELD_DICTIONARY);
 	ArrowSchema *value = &out;
 	if (dictionary.Exists()) {
 		auto index_type = dictionary.Table(1);
-		const auto index_format = index_type.Exists() ? IntTableFormat(index_type) : string("i");
+		const auto index_format = index_type.Exists() ? IntTableFormat(index_type) : "i";
 		if (dictionary.Scalar<uint8_t>(2, 0)) {
 			flags |= ARROW_FLAG_DICTIONARY_ORDERED;
 		}
 		ArrowSchemaInitOwned(out, index_format, std::move(name), 0, flags, std::move(metadata));
 		dictionary_ids.push_back(dictionary.Scalar<int64_t>(0, 0));
 		value = &ArrowSchemaAddDictionary(out);
-		ArrowSchemaInitOwned(*value, type_format, string(), children.Size(), ARROW_FLAG_NULLABLE | type_flags);
+		ArrowSchemaInitOwned(*value, type_format, {}, children.Size(), ARROW_FLAG_NULLABLE | type_flags);
 	} else {
 		ArrowSchemaInitOwned(out, type_format, std::move(name), children.Size(), flags | type_flags,
 		                     std::move(metadata));
@@ -293,8 +298,8 @@ void DecodeField(FlatBufferTable field, ArrowSchema &out, vector<int64_t> &dicti
 	}
 }
 
-vector<ArrowIpcBlock> DecodeBlocks(FlatBufferVector blocks) {
-	vector<ArrowIpcBlock> result(blocks.Size());
+std::vector<ArrowIpcBlock> DecodeBlocks(FlatBufferVector blocks) {
+	std::vector<ArrowIpcBlock> result(blocks.Size());
 	if (!result.empty()) {
 		memcpy(result.data(), blocks.Element(0), result.size() * sizeof(ArrowIpcBlock));
 	}
@@ -320,8 +325,8 @@ idx_t ParseNumber(const char *&format) {
 
 //! Fills the layout of a field from its format
 void LayoutOf(const char *format, ArrowIpcField &field) {
-	const string text(format);
-	field.format = text;
+	field.format = format;
+	const std::string_view text = field.format;
 	const auto fixed = [&](idx_t width, idx_t swap) {
 		field.layout = ArrowIpcLayout::FIXED;
 		field.width = width;
@@ -378,7 +383,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		return fixed(8, 4);
 	} else if (text == "tin") {
 		return fixed(16, SWAP_MONTH_DAY_NANO);
-	} else if (text.rfind("d:", 0) == 0) {
+	} else if (text.starts_with("d:")) {
 		const char *cursor = format + 2;
 		ParseNumber(cursor);
 		if (*cursor++ != ',') {
@@ -394,7 +399,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 			ThrowIpc("a decimal format is malformed");
 		}
 		return fixed(bits / 8, bits / 8);
-	} else if (text.rfind("w:", 0) == 0) {
+	} else if (text.starts_with("w:")) {
 		const char *cursor = format + 2;
 		const auto width = ParseNumber(cursor);
 		if (*cursor) {
@@ -417,7 +422,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		field.layout = ArrowIpcLayout::LARGE_LIST_VIEW;
 		field.ipc_buffers = 3;
 		return;
-	} else if (text.rfind("+w:", 0) == 0) {
+	} else if (text.starts_with("+w:")) {
 		const char *cursor = format + 3;
 		field.width = ParseNumber(cursor);
 		if (*cursor) {
@@ -433,7 +438,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 	} else if (text == "+r") {
 		field.layout = ArrowIpcLayout::RUN_END;
 		return;
-	} else if (text.rfind("+us:", 0) == 0 || text.rfind("+ud:", 0) == 0) {
+	} else if (text.starts_with("+us:") || text.starts_with("+ud:")) {
 		const bool dense = text[2] == 'd';
 		field.layout = dense ? ArrowIpcLayout::DENSE_UNION : ArrowIpcLayout::SPARSE_UNION;
 		field.ipc_buffers = dense ? 2 : 1;
@@ -452,7 +457,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		}
 		return;
 	}
-	ThrowIpc(StringUtil::Format("the format \"%s\" is not supported", text));
+	ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"));
 }
 
 bool HasValidity(ArrowIpcLayout layout) {
@@ -474,7 +479,7 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
 	ArrowIpcMessage result;
 	result.version = message.Scalar<int16_t>(MESSAGE_VERSION, 0);
 	if (result.version < ARROW_IPC_METADATA_V4 || result.version > ARROW_IPC_METADATA_V5) {
-		ThrowIpc(StringUtil::Format("metadata version %d is not supported, expected V4 or V5", result.version + 1));
+		ThrowIpc(absl::StrCat("metadata version ", result.version + 1, " is not supported, expected V4 or V5"));
 	}
 	const auto type = message.Scalar<uint8_t>(MESSAGE_HEADER_TYPE, 0);
 	if (type > uint8_t(ArrowIpcMessageType::SPARSE_TENSOR)) {
@@ -548,7 +553,7 @@ ArrowIpcSchema ArrowIpcDecodeSchema(FlatBufferTable schema) {
 	}
 	auto fields = schema.Vector(SCHEMA_FIELDS, sizeof(uint32_t));
 	auto &root = result.schema.arrow_schema;
-	ArrowSchemaInitOwned(root, "+s", string(), fields.Size(), 0, DecodeMetadata(schema, SCHEMA_METADATA));
+	ArrowSchemaInitOwned(root, "+s", {}, fields.Size(), 0, DecodeMetadata(schema, SCHEMA_METADATA));
 	for (idx_t i = 0; i < fields.Size(); i++) {
 		DecodeField(fields.Table(i), *root.children[i], result.dictionary_ids, 1);
 	}
@@ -577,7 +582,7 @@ ArrowIpcFooter ArrowIpcDecodeFooter(const_data_ptr_t data, idx_t size) {
 	return result;
 }
 
-ArrowIpcFieldTree::ArrowIpcFieldTree(const ArrowSchema &schema, const vector<int64_t> &dictionary_ids) {
+ArrowIpcFieldTree::ArrowIpcFieldTree(const ArrowSchema &schema, const std::vector<int64_t> &dictionary_ids) {
 	idx_t next_dictionary = 0;
 	roots.push_back(DConstants::INVALID_INDEX);
 	roots[0] = Add(schema, dictionary_ids, next_dictionary);
@@ -591,7 +596,7 @@ idx_t ArrowIpcFieldTree::DictionaryTree(int64_t id) const {
 	return entry == dictionary_trees.end() ? DConstants::INVALID_INDEX : entry->second;
 }
 
-idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &dictionary_ids, idx_t &next_dictionary) {
+idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const std::vector<int64_t> &dictionary_ids, idx_t &next_dictionary) {
 	const auto index = fields.size();
 	fields.emplace_back();
 	LayoutOf(schema.format, fields[index]);
@@ -615,7 +620,7 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &d
 	idx_t nodes = 1;
 	idx_t buffers = fields[index].ipc_buffers;
 	idx_t views = fields[index].layout == ArrowIpcLayout::VIEW ? 1 : 0;
-	vector<idx_t> children;
+	std::vector<idx_t> children;
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		const auto child = Add(*schema.children[i], dictionary_ids, next_dictionary);
 		children.push_back(child);
@@ -630,7 +635,7 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &d
 	field.subtree_views = views;
 	const auto expected_children = [&](idx_t count) {
 		if (field.children.size() != count) {
-			ThrowIpc(StringUtil::Format("a field of format \"%s\" must have %d children", field.format, count));
+			ThrowIpc(absl::StrCat("a field of format \"", field.format, "\" must have ", count, " children"));
 		}
 	};
 	switch (field.layout) {
@@ -667,8 +672,8 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &d
 //===--------------------------------------------------------------------===//
 
 struct ArrowIpcDictionaries {
-	std::mutex lock;
-	unordered_map<int64_t, shared_ptr<ArrowArrayWrapper>> arrays;
+	absl::Mutex lock;
+	irs::containers::FlatHashMap<int64_t, std::shared_ptr<ArrowArrayWrapper>> arrays ABSL_GUARDED_BY(lock);
 };
 
 struct ArrowIpcDecoder::State {
@@ -683,12 +688,12 @@ struct ArrowIpcDecoder::State {
 namespace {
 
 struct DecodedArrayData {
-	shared_ptr<void> body;
-	vector<AllocatedData> owned;
-	vector<const void *> buffers;
-	vector<idx_t> sizes;
-	vector<int64_t> variadic_sizes;
-	vector<ArrowArray *> children;
+	std::shared_ptr<void> body;
+	std::vector<AllocatedData> owned;
+	std::vector<const void *> buffers;
+	std::vector<idx_t> sizes;
+	std::vector<int64_t> variadic_sizes;
+	std::vector<ArrowArray *> children;
 	ArrowArray *dictionary = nullptr;
 };
 
@@ -717,14 +722,14 @@ void ReleaseSharedDictionary(ArrowArray *array) {
 	if (!array || !array->release) {
 		return;
 	}
-	delete static_cast<shared_ptr<ArrowArrayWrapper> *>(array->private_data);
+	delete static_cast<std::shared_ptr<ArrowArrayWrapper> *>(array->private_data);
 	array->release = nullptr;
 }
 
 //! An array over a shared dictionary's buffers and children that keeps the dictionary alive
-ArrowArray *ShareDictionary(const shared_ptr<ArrowArrayWrapper> &dictionary) {
+ArrowArray *ShareDictionary(const std::shared_ptr<ArrowArrayWrapper> &dictionary) {
 	auto result = new ArrowArray(dictionary->arrow_array);
-	result->private_data = new shared_ptr<ArrowArrayWrapper>(dictionary);
+	result->private_data = new std::shared_ptr<ArrowArrayWrapper>(dictionary);
 	result->release = ReleaseSharedDictionary;
 	return result;
 }
@@ -765,9 +770,9 @@ int64_t LoadOffset(const void *data, idx_t index, int width) {
 	return width == 8 ? LoadValue<int64_t>(data, index) : LoadValue<int32_t>(data, index);
 }
 
-shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField &field, const ArrowArray &head,
+std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField &field, const ArrowArray &head,
                                               const ArrowArray &tail, Allocator &allocator) {
-	auto result = make_shared_ptr<ArrowArrayWrapper>();
+	auto result = std::make_shared<ArrowArrayWrapper>();
 	auto &out = result->arrow_array;
 	auto data = new DecodedArrayData();
 	out.private_data = data;
@@ -907,7 +912,7 @@ idx_t VariadicCount(const ArrowIpcMessage &message, idx_t &variadic) {
 
 ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema &schema, Allocator &allocator)
     : tree(schema.schema.arrow_schema, schema.dictionary_ids), allocator(allocator), big_endian(schema.big_endian),
-      dictionaries(make_shared_ptr<ArrowIpcDictionaries>()), decompressor(make_uniq<BlockDecompressor>()) {
+      dictionaries(std::make_shared<ArrowIpcDictionaries>()), decompressor(std::make_unique<BlockDecompressor>()) {
 	if (schema.dictionary_replacement) {
 		ThrowIpc("the stream uses the unsupported feature DICTIONARY_REPLACEMENT");
 	}
@@ -976,11 +981,11 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 					ThrowIpc("a buffer's uncompressed length is too large");
 				}
 				auto target = allocator.Allocate(MaxValue<idx_t>(static_cast<idx_t>(uncompressed), 1));
-				string error;
+				std::string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
 				                                 static_cast<idx_t>(uncompressed), error)) {
-					ThrowIpc(StringUtil::Format("failed to decompress a buffer with %s: %s",
-					                            ArrowIpcCodecName(message.codec), error));
+					ThrowIpc(absl::StrCat("failed to decompress a buffer with ", ArrowIpcCodecName(message.codec),
+					                      ": ", error));
 				}
 				pointer = target.get();
 				size = static_cast<idx_t>(uncompressed);
@@ -1183,17 +1188,17 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 	}
 
 	if (field.dictionary_id >= 0) {
-		shared_ptr<ArrowArrayWrapper> dictionary;
+		std::shared_ptr<ArrowArrayWrapper> dictionary;
 		{
-			std::lock_guard<std::mutex> guard(dictionaries->lock);
+			const absl::MutexLock guard(dictionaries->lock);
 			auto entry = dictionaries->arrays.find(field.dictionary_id);
 			if (entry != dictionaries->arrays.end()) {
 				dictionary = entry->second;
 			}
 		}
 		if (!dictionary) {
-			ThrowIpc(StringUtil::Format("a record batch uses dictionary %d before its dictionary batch",
-			                            field.dictionary_id));
+			ThrowIpc(
+			    absl::StrCat("a record batch uses dictionary ", field.dictionary_id, " before its dictionary batch"));
 		}
 		data->dictionary = ShareDictionary(dictionary);
 		out.dictionary = data->dictionary;
@@ -1354,23 +1359,21 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray &array, 
 			}
 			return previous;
 		};
-		int64_t previous;
-		switch (run_field.width) {
-		case 2:
-			previous = last_run_end(int16_t());
-			break;
-		case 4:
-			previous = last_run_end(int32_t());
-			break;
-		case 8:
-			previous = last_run_end(int64_t());
-			break;
-		default:
-			if (run_ends.length > 0) {
-				ThrowIpc("run ends must be 16, 32 or 64 bit integers");
+		const auto previous = [&]() -> int64_t {
+			switch (run_field.width) {
+			case 2:
+				return last_run_end(int16_t());
+			case 4:
+				return last_run_end(int32_t());
+			case 8:
+				return last_run_end(int64_t());
+			default:
+				if (run_ends.length > 0) {
+					ThrowIpc("run ends must be 16, 32 or 64 bit integers");
+				}
+				return 0;
 			}
-			previous = 0;
-		}
+		}();
 		if (previous < offset + length) {
 			ThrowIpc("the last run end is before the field's end");
 		}
@@ -1409,7 +1412,7 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray &array, 
 	}
 }
 
-void ArrowIpcDecoder::Validate(const ArrowArray &batch, const vector<idx_t> &columns) const {
+void ArrowIpcDecoder::Validate(const ArrowArray &batch, const std::vector<idx_t> &columns) const {
 	const auto &root = tree.Root();
 	for (idx_t i = 0; i < static_cast<idx_t>(batch.n_children); i++) {
 		const auto column = columns.empty() ? i : columns[i];
@@ -1424,31 +1427,31 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	}
 	const auto tree_index = tree.DictionaryTree(message.dictionary_id);
 	if (tree_index == DConstants::INVALID_INDEX) {
-		ThrowIpc(StringUtil::Format("dictionary %d is used by no field", message.dictionary_id));
+		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id, " is used by no field"));
 	}
 	State state {message, body};
-	auto decoded = make_shared_ptr<ArrowArrayWrapper>();
+	auto decoded = std::make_shared<ArrowArrayWrapper>();
 	const auto root = tree.DictionaryRoot(tree_index);
 	Decode(message, body, root, state, decoded->arrow_array);
 	ValidateField(root, decoded->arrow_array, 0, decoded->arrow_array.length, 1);
-	std::lock_guard<std::mutex> guard(dictionaries->lock);
+	const absl::MutexLock guard(dictionaries->lock);
 	auto &slot = dictionaries->arrays[message.dictionary_id];
 	if (message.is_delta) {
 		if (!slot) {
-			ThrowIpc(StringUtil::Format("a delta of dictionary %d comes before the dictionary", message.dictionary_id));
+			ThrowIpc(absl::StrCat("a delta of dictionary ", message.dictionary_id, " comes before the dictionary"));
 		}
 		slot = AppendDictionary(tree.Field(root), slot->arrow_array, decoded->arrow_array, allocator);
 		return;
 	}
 	if (slot) {
-		ThrowIpc(StringUtil::Format("dictionary %d is replaced, which needs the DICTIONARY_REPLACEMENT feature",
-		                            message.dictionary_id));
+		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id,
+		                      " is replaced, which needs the DICTIONARY_REPLACEMENT feature"));
 	}
 	slot = std::move(decoded);
 }
 
 void ArrowIpcDecoder::DecodeBatch(const ArrowIpcMessage &message, const ArrowIpcBody &body,
-                                  const vector<idx_t> &columns, ArrowArray &out) {
+                                  const std::vector<idx_t> &columns, ArrowArray &out) {
 	if (message.type != ArrowIpcMessageType::RECORD_BATCH) {
 		throw InternalException("DecodeBatch takes a record batch");
 	}
@@ -1468,7 +1471,7 @@ void ArrowIpcDecoder::DecodeBatch(const ArrowIpcMessage &message, const ArrowIpc
 	out.children = nullptr;
 	data->children.reserve(count);
 	State state {message, body};
-	vector<ColumnStart> starts;
+	std::vector<ColumnStart> starts;
 	if (!columns.empty()) {
 		ColumnStarts(message, columns, starts);
 	}
@@ -1581,10 +1584,10 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 	return message.length;
 }
 
-void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage &message, const vector<idx_t> &columns,
-                                   vector<ColumnStart> &starts) const {
+void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage &message, const std::vector<idx_t> &columns,
+                                   std::vector<ColumnStart> &starts) const {
 	const auto &root = tree.Root();
-	const auto count = *std::max_element(columns.begin(), columns.end()) + 1;
+	const auto count = *absl::c_max_element(columns) + 1;
 	if (count > root.children.size()) {
 		throw InternalException("A projected Arrow IPC column is out of range");
 	}
@@ -1598,12 +1601,12 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage &message, const vector<
 	starts[count] = {state.node, state.buffer, state.variadic};
 }
 
-void ArrowIpcDecoder::ColumnRanges(const ArrowIpcMessage &message, const vector<idx_t> &columns,
-                                   vector<pair<idx_t, idx_t>> &ranges) const {
+void ArrowIpcDecoder::ColumnRanges(const ArrowIpcMessage &message, const std::vector<idx_t> &columns,
+                                   std::vector<std::pair<idx_t, idx_t>> &ranges) const {
 	if (columns.empty()) {
 		return;
 	}
-	vector<ColumnStart> starts;
+	std::vector<ColumnStart> starts;
 	ColumnStarts(message, columns, starts);
 	for (const auto column : columns) {
 		const auto begin = starts[column].buffer;
@@ -1629,7 +1632,7 @@ namespace {
 using Ref = FlatBufferBuilder::Ref;
 
 Ref EncodeMetadata(FlatBufferBuilder &builder, const char *metadata) {
-	vector<Ref> entries;
+	std::vector<Ref> entries;
 	ArrowMetadataWalk(
 	    metadata, [&](idx_t count) { entries.reserve(count); },
 	    [&](std::string_view key, std::string_view value) {
@@ -1655,7 +1658,7 @@ Ref UnitTable(FlatBufferBuilder &builder, int16_t unit) {
 }
 
 Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &type_id) {
-	const string format(schema.format);
+	const std::string_view format = schema.format;
 	const auto int_table = [&](int32_t bits, bool is_signed) {
 		type_id = TYPE_INT;
 		builder.StartTable();
@@ -1719,14 +1722,14 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 	} else if (format == "tdD" || format == "tdm") {
 		type_id = TYPE_DATE;
 		return UnitTable(builder, format[2] == 'D' ? 0 : 1);
-	} else if (format.size() == 3 && format.rfind("tt", 0) == 0) {
+	} else if (format.size() == 3 && format.starts_with("tt")) {
 		type_id = TYPE_TIME;
 		const auto unit = UnitOf(format[2]);
 		builder.StartTable();
 		builder.AddScalar<int16_t>(0, unit);
 		builder.AddScalar<int32_t>(1, unit <= 1 ? 32 : 64);
 		return builder.EndTable();
-	} else if (format.size() >= 4 && format.rfind("ts", 0) == 0 && format[3] == ':') {
+	} else if (format.size() >= 4 && format.starts_with("ts") && format[3] == ':') {
 		type_id = TYPE_TIMESTAMP;
 		const auto timezone = format.substr(4);
 		Ref zone = timezone.empty() ? 0 : builder.CreateString(timezone);
@@ -1736,13 +1739,13 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 			builder.AddOffset(1, zone);
 		}
 		return builder.EndTable();
-	} else if (format.size() == 3 && format.rfind("tD", 0) == 0) {
+	} else if (format.size() == 3 && format.starts_with("tD")) {
 		type_id = TYPE_DURATION;
 		return UnitTable(builder, UnitOf(format[2]));
 	} else if (format == "tiM" || format == "tiD" || format == "tin") {
 		type_id = TYPE_INTERVAL;
 		return UnitTable(builder, format[2] == 'M' ? 0 : format[2] == 'D' ? 1 : 2);
-	} else if (format.rfind("d:", 0) == 0) {
+	} else if (format.starts_with("d:")) {
 		type_id = TYPE_DECIMAL;
 		const char *cursor = schema.format + 2;
 		const auto precision = ParseNumber(cursor);
@@ -1758,7 +1761,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		builder.AddScalar<int32_t>(1, NumericCast<int32_t>(scale));
 		builder.AddScalar<int32_t>(2, NumericCast<int32_t>(bits));
 		return builder.EndTable();
-	} else if (format.rfind("w:", 0) == 0) {
+	} else if (format.starts_with("w:")) {
 		type_id = TYPE_FIXED_BINARY;
 		const char *cursor = schema.format + 2;
 		const auto width = ParseNumber(cursor);
@@ -1773,7 +1776,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		return empty(TYPE_LIST_VIEW);
 	} else if (format == "+vL") {
 		return empty(TYPE_LARGE_LIST_VIEW);
-	} else if (format.rfind("+w:", 0) == 0) {
+	} else if (format.starts_with("+w:")) {
 		type_id = TYPE_FIXED_LIST;
 		const char *cursor = schema.format + 3;
 		const auto size = ParseNumber(cursor);
@@ -1789,25 +1792,25 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		return builder.EndTable();
 	} else if (format == "+r") {
 		return empty(TYPE_RUN_END);
-	} else if (format.rfind("+us:", 0) == 0 || format.rfind("+ud:", 0) == 0) {
+	} else if (format.starts_with("+us:") || format.starts_with("+ud:")) {
 		type_id = TYPE_UNION;
 		ArrowIpcField field;
 		LayoutOf(schema.format, field);
-		vector<int32_t> ids(field.union_type_ids.begin(), field.union_type_ids.end());
+		std::vector<int32_t> ids(field.union_type_ids.begin(), field.union_type_ids.end());
 		const auto ids_ref = builder.CreateVector(ids.data(), ids.size(), sizeof(int32_t), sizeof(int32_t));
 		builder.StartTable();
 		builder.AddScalar<int16_t>(0, format[2] == 'd' ? 1 : 0);
 		builder.AddOffset(1, ids_ref);
 		return builder.EndTable();
 	}
-	ThrowIpc(StringUtil::Format("the format \"%s\" cannot be written", format));
+	ThrowIpc(absl::StrCat("the format \"", format, "\" cannot be written"));
 }
 
 Ref EncodeField(FlatBufferBuilder &builder, const ArrowSchema &schema) {
 	if (schema.dictionary) {
 		throw NotImplementedException("Arrow IPC output does not write dictionary encoded fields");
 	}
-	vector<Ref> children;
+	std::vector<Ref> children;
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		children.push_back(EncodeField(builder, *schema.children[i]));
 	}
@@ -1829,7 +1832,7 @@ Ref EncodeField(FlatBufferBuilder &builder, const ArrowSchema &schema) {
 }
 
 Ref EncodeSchemaTable(FlatBufferBuilder &builder, const ArrowSchema &schema, bool compressed_body) {
-	vector<Ref> fields;
+	std::vector<Ref> fields;
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		fields.push_back(EncodeField(builder, *schema.children[i]));
 	}
@@ -1851,7 +1854,7 @@ Ref EncodeSchemaTable(FlatBufferBuilder &builder, const ArrowSchema &schema, boo
 	return builder.EndTable();
 }
 
-string EncodeMessage(FlatBufferBuilder &builder, ArrowIpcMessageType type, Ref header, int64_t body_length) {
+std::string EncodeMessage(FlatBufferBuilder &builder, ArrowIpcMessageType type, Ref header, int64_t body_length) {
 	builder.StartTable();
 	builder.AddScalar<int64_t>(MESSAGE_BODY_LENGTH, body_length);
 	builder.AddOffset(MESSAGE_HEADER, header);
@@ -1862,11 +1865,11 @@ string EncodeMessage(FlatBufferBuilder &builder, ArrowIpcMessageType type, Ref h
 
 } // namespace
 
-string ArrowIpcEncapsulate(std::string_view flatbuffer) {
+std::string ArrowIpcEncapsulate(std::string_view flatbuffer) {
 	const auto padded = AlignValue<idx_t, 8>(flatbuffer.size());
 	const auto length = NumericCast<int32_t>(padded);
 	const auto size = 2 * sizeof(uint32_t) + padded;
-	string result;
+	std::string result;
 	result.resize_and_overwrite(size, [&](char *out, size_t) {
 		memcpy(out, &ARROW_IPC_CONTINUATION, sizeof(uint32_t));
 		memcpy(out + sizeof(uint32_t), &length, sizeof(length));
@@ -1880,13 +1883,13 @@ string ArrowIpcEncapsulate(std::string_view flatbuffer) {
 ArrowIpcEncoder::ArrowIpcEncoder(const ArrowSchema &schema) : tree(schema, {}) {
 }
 
-string ArrowIpcEncoder::EncodeSchema(const ArrowSchema &schema, bool compressed_body) {
+std::string ArrowIpcEncoder::EncodeSchema(const ArrowSchema &schema, bool compressed_body) {
 	FlatBufferBuilder builder;
 	const auto table = EncodeSchemaTable(builder, schema, compressed_body);
 	return EncodeMessage(builder, ArrowIpcMessageType::SCHEMA, table, 0);
 }
 
-string ArrowIpcEncoder::EncodeBatch(const ArrowIpcCollectedBatch &batch, const vector<ArrowIpcBufferSpan> &spans,
+std::string ArrowIpcEncoder::EncodeBatch(const ArrowIpcCollectedBatch &batch, const std::vector<ArrowIpcBufferSpan> &spans,
                                     ArrowIpcCodec codec, int64_t body_length) {
 	D_ASSERT(spans.size() == batch.buffers.size());
 	FlatBufferBuilder builder;
@@ -1910,7 +1913,7 @@ string ArrowIpcEncoder::EncodeBatch(const ArrowIpcCollectedBatch &batch, const v
 	return EncodeMessage(builder, ArrowIpcMessageType::RECORD_BATCH, table, body_length);
 }
 
-string ArrowIpcEncoder::EncodeFooter(const ArrowSchema &schema, const vector<ArrowIpcBlock> &record_batches,
+std::string ArrowIpcEncoder::EncodeFooter(const ArrowSchema &schema, const std::vector<ArrowIpcBlock> &record_batches,
                                      bool compressed_body) {
 	FlatBufferBuilder builder;
 	const auto schema_table = EncodeSchemaTable(builder, schema, compressed_body);
@@ -1921,11 +1924,11 @@ string ArrowIpcEncoder::EncodeFooter(const ArrowSchema &schema, const vector<Arr
 	builder.AddOffset(FOOTER_DICTIONARIES, dictionaries);
 	builder.AddOffset(FOOTER_RECORD_BATCHES, blocks);
 	builder.AddScalar<int16_t>(FOOTER_VERSION, ARROW_IPC_METADATA_V5);
-	return string(builder.Finish(builder.EndTable()));
+	return std::string(builder.Finish(builder.EndTable()));
 }
 
-string ArrowIpcEncoder::EndOfStream() {
-	string result;
+std::string ArrowIpcEncoder::EndOfStream() {
+	std::string result;
 	result.resize_and_overwrite(2 * sizeof(uint32_t), [](char *out, size_t size) {
 		memcpy(out, &ARROW_IPC_CONTINUATION, sizeof(uint32_t));
 		memset(out + sizeof(uint32_t), 0, sizeof(uint32_t));

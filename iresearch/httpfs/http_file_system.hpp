@@ -42,11 +42,11 @@ class HttpFileSystem final : public RemoteFileSystem {
  public:
   std::string GetName() const final { return "HTTPFileSystem"; }
   bool CanHandleFile(const std::string& path) final;
-  duckdb::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                            duckdb::FileOpener* opener) final;
+  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
+                                         duckdb::FileOpener* opener) final;
 
  protected:
-  duckdb::unique_ptr<RemoteHandle> CreateHandle(
+  std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 };
@@ -70,15 +70,15 @@ class HfFileSystem final : public RemoteFileSystem {
  public:
   std::string GetName() const final { return "HuggingFaceFileSystem"; }
   bool CanHandleFile(const std::string& path) final;
-  duckdb::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                            duckdb::FileOpener* opener) final;
+  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
+                                         duckdb::FileOpener* opener) final;
 
   static void ParseListing(std::string_view body,
                            std::vector<std::string>& files,
                            std::vector<std::string>& directories);
 
  protected:
-  duckdb::unique_ptr<RemoteHandle> CreateHandle(
+  std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
 };

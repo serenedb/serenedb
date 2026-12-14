@@ -307,7 +307,7 @@ void RegisterSettings(duckdb::DBConfig& config) {
     "['oss', 'cos']). Can only be set globally; secrets for aliased schemes "
     "need an explicit SCOPE.",
     LogicalType::LIST(LogicalType::VARCHAR),
-    Value::LIST(LogicalType::VARCHAR, duckdb::vector<Value>{}),
+    Value::LIST(LogicalType::VARCHAR, std::vector<Value>{}),
     [](duckdb::ClientContext&, duckdb::SetScope scope, Value& parameter) {
       GlobalOnly(scope, "s3_url_scheme_aliases");
       parameter = s3::NormalizeAliases(parameter);

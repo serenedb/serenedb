@@ -10,9 +10,9 @@ namespace duckdb {
 NoneAuthorization::NoneAuthorization(AttachedDatabase &db) : IcebergAuthorization(db, IcebergAuthorizationType::NONE) {
 }
 
-unique_ptr<IcebergAuthorization> NoneAuthorization::FromAttachOptions(AttachedDatabase &db,
+std::unique_ptr<IcebergAuthorization> NoneAuthorization::FromAttachOptions(AttachedDatabase &db,
                                                                       IcebergAttachOptions &input) {
-	auto result = make_uniq<NoneAuthorization>(db);
+	auto result = std::make_unique<NoneAuthorization>(db);
 
 	// Parse extra_http_headers if provided directly in attach options
 	if (input.options.count("extra_http_headers")) {
@@ -25,7 +25,7 @@ unique_ptr<IcebergAuthorization> NoneAuthorization::FromAttachOptions(AttachedDa
 
 irs::http::Response NoneAuthorization::Request(irs::http::Method method, ClientContext &context,
                                                     const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-                                                    const string &data) {
+                                                    const std::string &data) {
 	// Merge extra HTTP headers
 	for (auto &entry : extra_http_headers) {
 		headers.Insert(entry.first, entry.second);

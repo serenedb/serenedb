@@ -7,7 +7,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <span>
 #include <string_view>
@@ -38,7 +38,7 @@ struct DefaultAcl {
 	idx_t role = 0;
 	idx_t scope = 0;
 	CatalogType objtype = CatalogType::INVALID;
-	vector<AclItem> acl;
+	std::vector<AclItem> acl;
 	idx_t oid = 0;
 
 	bool operator==(const DefaultAcl &rhs) const = default;
@@ -59,7 +59,7 @@ struct ColumnPrivilege {
 
 struct ColumnAcl {
 	Identifier column;
-	vector<AclItem> acl;
+	std::vector<AclItem> acl;
 
 	bool operator==(const ColumnAcl &rhs) const = default;
 
@@ -69,7 +69,7 @@ struct ColumnAcl {
 
 struct Permissions {
 	idx_t owner = 0;
-	vector<AclItem> acl;
+	std::vector<AclItem> acl;
 	bool acl_emptied = false;
 
 	bool operator==(const Permissions &rhs) const = default;
@@ -78,7 +78,7 @@ struct Permissions {
 	}
 
 	static bool TryParsePrivilege(std::string_view keyword, CatalogType acl_class, AclMode &result);
-	static vector<AclItem> AclDefault(CatalogType acl_class, idx_t owner);
+	static std::vector<AclItem> AclDefault(CatalogType acl_class, idx_t owner);
 
 	void AssignOwner(idx_t new_owner, CatalogType objtype, std::span<const DefaultAcl> defaults, optional_idx schema);
 
@@ -87,7 +87,7 @@ struct Permissions {
 };
 
 struct CreatePermissions : Permissions {
-	vector<DefaultAcl> defaults;
+	std::vector<DefaultAcl> defaults;
 
 	using Permissions::operator=;
 	bool operator==(const CreatePermissions &rhs) const = default;
@@ -96,7 +96,7 @@ struct CreatePermissions : Permissions {
 	static CreatePermissions Deserialize(Deserializer &deserializer);
 };
 
-DUCKDB_API std::span<const AclItem> FindColumnAcl(const vector<ColumnAcl> &columns, const Identifier &column);
+DUCKDB_API std::span<const AclItem> FindColumnAcl(const std::vector<ColumnAcl> &columns, const Identifier &column);
 
 struct Grantor {
 	idx_t role = 0;

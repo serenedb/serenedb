@@ -10,7 +10,7 @@
 
 namespace duckdb {
 
-static void GatherDelimScans(PhysicalOperator &op, vector<const_reference<PhysicalOperator>> &delim_scans,
+static void GatherDelimScans(PhysicalOperator &op, std::vector<std::reference_wrapper<const PhysicalOperator>> &delim_scans,
                              idx_t delim_index) {
 	if (op.type == PhysicalOperatorType::DELIM_SCAN) {
 		auto &scan = op.Cast<PhysicalColumnDataScan>();
@@ -30,7 +30,7 @@ PhysicalOperator &PhysicalPlanGenerator::PlanDelimJoin(LogicalComparisonJoin &op
 	// duplicate eliminated join
 	// first gather the scans on the duplicate eliminated data set from the delim side
 	const idx_t delim_idx = op.delim_flipped ? 0 : 1;
-	vector<const_reference<PhysicalOperator>> delim_scans;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> delim_scans;
 	GatherDelimScans(plan.children[delim_idx], delim_scans, ++this->delim_index);
 	if (delim_scans.empty()) {
 		// no duplicate eliminated scans in the delim side!
@@ -38,13 +38,13 @@ PhysicalOperator &PhysicalPlanGenerator::PlanDelimJoin(LogicalComparisonJoin &op
 		// just push the normal join
 		return plan;
 	}
-	vector<LogicalType> delim_types;
-	vector<unique_ptr<Expression>> distinct_groups, distinct_expressions;
+	std::vector<LogicalType> delim_types;
+	std::vector<std::unique_ptr<Expression>> distinct_groups, distinct_expressions;
 	for (auto &delim_expr : op.duplicate_eliminated_columns) {
 		D_ASSERT(delim_expr->GetExpressionType() == ExpressionType::BOUND_REF);
 		auto &bound_ref = delim_expr->Cast<BoundReferenceExpression>();
 		delim_types.push_back(bound_ref.GetReturnType());
-		distinct_groups.push_back(make_uniq<BoundReferenceExpression>(bound_ref.GetReturnType(), bound_ref.Index()));
+		distinct_groups.push_back(std::make_unique<BoundReferenceExpression>(bound_ref.GetReturnType(), bound_ref.Index()));
 	}
 
 	// we still have to create the DISTINCT clause that is used to generate the duplicate eliminated chunk

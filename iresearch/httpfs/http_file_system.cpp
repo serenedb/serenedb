@@ -135,7 +135,7 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
          absl::StartsWith(path, "http://");
 }
 
-duckdb::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
+std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.find('*') != std::string::npos && opener &&
       !Setting(opener, "allow_asterisks_in_http_paths", false)) {
@@ -146,14 +146,14 @@ duckdb::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   return {duckdb::OpenFileInfo{path}};
 }
 
-duckdb::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
+std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   duckdb::FileOpenerInfo info{file.path};
   auto store = std::make_shared<HttpStore>(
     file.path, file.path, HttpOptions(opener, info, kHttpSecret));
-  return duckdb::make_uniq<RemoteHandle>(*this, file, flags, std::move(store),
-                                         file.path);
+  return std::make_unique<RemoteHandle>(*this, file, flags, std::move(store),
+                                        file.path);
 }
 
 HfUrl HfUrl::Parse(std::string_view url) {
@@ -237,14 +237,14 @@ bool HfFileSystem::CanHandleFile(const std::string& path) {
   return absl::StartsWith(path, "hf://");
 }
 
-duckdb::unique_ptr<RemoteHandle> HfFileSystem::CreateHandle(
+std::unique_ptr<RemoteHandle> HfFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto url = ParseHf(file.path, opener);
   auto store = std::make_shared<HttpStore>(url.File(), file.path,
                                            HfOptions(opener, file.path));
-  return duckdb::make_uniq<RemoteHandle>(*this, file, flags, std::move(store),
-                                         file.path);
+  return std::make_unique<RemoteHandle>(*this, file, flags, std::move(store),
+                                        file.path);
 }
 
 void HfFileSystem::ParseListing(std::string_view body,
@@ -266,7 +266,7 @@ void HfFileSystem::ParseListing(std::string_view body,
   }
 }
 
-duckdb::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
+std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   auto url = ParseHf(path, opener);
   const auto wildcard = url.path.find_first_of("*[\\");
@@ -308,7 +308,7 @@ duckdb::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     ParseListing(response.body, files, directories);
   }
   const auto pattern_parts = SplitPath(pattern);
-  duckdb::vector<duckdb::OpenFileInfo> result;
+  std::vector<duckdb::OpenFileInfo> result;
   for (auto& file : files) {
     const auto parts = SplitPath(file);
     if (MatchGlob(parts, pattern_parts, false)) {

@@ -245,7 +245,7 @@ duckdb::Value RandomValue(const duckdb::LogicalType& type,
                                      Mod<int32_t>(bits >> 16, 100),
                                      Mod<int64_t>(bits >> 8, 100'000'000'000));
     case LIST: {
-      duckdb::vector<duckdb::Value> items;
+      std::vector<duckdb::Value> items;
       for (auto i = bits % 4; i > 0; --i) {
         items.push_back(
           rng() % 4 == 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
@@ -555,7 +555,7 @@ std::vector<Case> Cases(const duckdb::LogicalType& type) {
         Same(Value::LIST(integer, {Value::INTEGER(1), Value{integer},
                                    Value::INTEGER(-3)}),
              "{1,NULL,-3}"),
-        Same(Value::LIST(integer, duckdb::vector<Value>{}), "{}"),
+        Same(Value::LIST(integer, std::vector<Value>{}), "{}"),
         Same(Value::LIST(integer, {Value::INTEGER(2147483647)}),
              "{2147483647}"),
         Same(Value::LIST(integer, {Value{integer}}), "{NULL}"),
@@ -592,7 +592,7 @@ void FillCases(Table& table, uint64_t seed) {
   table.types = Types();
   table.chunk.Initialize(
     duckdb::Allocator::DefaultAllocator(),
-    duckdb::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
+    std::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
     kRows);
   for (const auto& type : table.types) {
     auto& cases = table.cases.emplace_back(Cases(type));
@@ -613,10 +613,10 @@ void FillCases(Table& table, uint64_t seed) {
     }
     const auto column = table.picks.size() - 1;
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
-      table.chunk.SetValue(column, row, cases[picks[row]].value);
+      table.chunk.data[column].SetValue(row, cases[picks[row]].value);
     }
   }
-  table.chunk.SetCardinality(kRows);
+  table.chunk.SetCardinalityUnsafe(kRows);
 }
 
 using Texts = std::vector<std::vector<std::optional<std::string_view>>>;
@@ -733,7 +733,7 @@ std::string Reference(irs::pg::SerializationContext& ctx,
   for (size_t column = 0; column < types.size(); ++column) {
     if (formats[column] == VarFormat::Binary) {
       binary[column] = irs::pg::GetSerialization(types[column], ctx);
-      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
                                                decoded[column]);
     }
   }
@@ -900,23 +900,23 @@ std::vector<Mode> Modes() {
 void FillRandom(duckdb::DataChunk& chunk,
                 std::span<const duckdb::LogicalType> types, uint64_t seed) {
   std::mt19937_64 rng{seed};
-  chunk.Initialize(
-    duckdb::Allocator::DefaultAllocator(),
-    duckdb::vector<duckdb::LogicalType>{types.begin(), types.end()}, kRows);
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                   std::vector<duckdb::LogicalType>{types.begin(), types.end()},
+                   kRows);
   for (size_t column = 0; column < types.size(); ++column) {
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
-      chunk.SetValue(column, row, RandomValue(types[column], rng));
+      chunk.data[column].SetValue(row, RandomValue(types[column], rng));
     }
     if (types[column] == duckdb::LogicalType::VARCHAR) {
-      chunk.SetValue(column, kLongStringRow,
-                     duckdb::Value{std::string(70'000, 'x') + "\t\"\\,|."});
+      chunk.data[column].SetValue(
+        kLongStringRow, duckdb::Value{std::string(70'000, 'x') + "\t\"\\,|."});
     }
     if (types[column] == duckdb::LogicalType::BLOB) {
-      chunk.SetValue(column, kLongBlobRow,
-                     duckdb::Value::BLOB_RAW(std::string(40'000, '\\')));
+      chunk.data[column].SetValue(
+        kLongBlobRow, duckdb::Value::BLOB_RAW(std::string(40'000, '\\')));
     }
   }
-  chunk.SetCardinality(kRows);
+  chunk.SetCardinalityUnsafe(kRows);
 }
 
 bool AllBinary(const Mode& mode, size_t columns) {
@@ -1034,13 +1034,13 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   Texts texts(1);
   for (duckdb::idx_t row = 0; row < kRows; ++row) {
     const auto string = kStrings[row % std::size(kStrings)];
-    chunk.SetValue(0, row,
-                   row % 5 == 0 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-                                : duckdb::Value{std::string{string}});
+    chunk.data[0].SetValue(row, row % 5 == 0
+                                  ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                                  : duckdb::Value{std::string{string}});
     texts[0].push_back(row % 5 == 0 ? std::nullopt
                                     : std::optional<std::string_view>{string});
   }
-  chunk.SetCardinality(kRows);
+  chunk.SetCardinalityUnsafe(kRows);
   const Mode mode{
     "csv single column",
     [](irs::pg::SerializationContext& ctx) {
@@ -1060,11 +1060,12 @@ TEST(PgSerializeChunkTest, ArraysCarryTheGivenElementOid) {
       duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR))};
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-  chunk.SetValue(0, 0, duckdb::Value::LIST({duckdb::Value("a")}));
-  chunk.SetValue(1, 0, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {}));
-  chunk.SetValue(
-    2, 0, duckdb::Value::LIST({duckdb::Value::LIST({duckdb::Value("b")})}));
-  chunk.SetCardinality(1);
+  chunk.data[0].SetValue(0, duckdb::Value::LIST({duckdb::Value("a")}));
+  chunk.data[1].SetValue(0,
+                         duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {}));
+  chunk.data[2].SetValue(
+    0, duckdb::Value::LIST({duckdb::Value::LIST({duckdb::Value("b")})}));
+  chunk.SetCardinalityUnsafe(1);
   const std::vector<VarFormat> formats(types.size(), VarFormat::Binary);
   const std::vector<irs::pg::RemoteType> remote{
     {.oid = 1015, .children = {{.oid = 1043}}},
@@ -1094,12 +1095,12 @@ TEST(PgSerializeChunkTest, RecordsCarryTheGivenFieldOids) {
      {"a", duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)}})};
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-  chunk.SetValue(
-    0, 0,
+  chunk.data[0].SetValue(
+    0,
     duckdb::Value::STRUCT({{"t", duckdb::Value("x")},
                            {"v", duckdb::Value("y")},
                            {"a", duckdb::Value::LIST({duckdb::Value("z")})}}));
-  chunk.SetCardinality(1);
+  chunk.SetCardinalityUnsafe(1);
   const std::vector<VarFormat> formats(types.size(), VarFormat::Binary);
   const std::vector<irs::pg::RemoteType> remote{
     {.oid = 16400,
@@ -1126,7 +1127,7 @@ TEST(PgSerializeChunkTest, RecordsCarryTheGivenFieldOids) {
 
 TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {
   duckdb::DataChunk chunk;
-  chunk.SetCardinality(4);
+  chunk.SetCardinalityUnsafe(4);
   auto ctx = Context();
   sdb::message::Buffer out{64, 4096};
   irs::pg::ChunkSerializer serializer{{}, {}, ctx};

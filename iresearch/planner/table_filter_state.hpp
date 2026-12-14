@@ -39,7 +39,7 @@ public:
 	virtual ~TableFilterState() = default;
 
 public:
-	static unique_ptr<TableFilterState> Initialize(ClientContext &context, const TableFilter &filter);
+	static std::unique_ptr<TableFilterState> Initialize(ClientContext &context, const TableFilter &filter);
 
 	//! Whether evaluating the filter can throw. Such a filter must only ever be evaluated on the rows that are still
 	//! selected - evaluating it on the distinct values of a segment (a dictionary, the RLE runs) would raise errors
@@ -69,11 +69,11 @@ public:
 		return executor->GetContext();
 	}
 
-	unique_ptr<ExpressionExecutor> executor;
-	unique_ptr<ExpressionFilterExecutor> fast_executor;
+	std::unique_ptr<ExpressionExecutor> executor;
+	std::unique_ptr<ExpressionFilterExecutor> fast_executor;
 	//! The expression's statistics check compiled once with the state: every scan-time
 	//! CheckStatistics probe routes through it instead of re-walking the expression
-	unique_ptr<ZonemapChecker> zonemap_checker;
+	std::unique_ptr<ZonemapChecker> zonemap_checker;
 	//! Scratch selections reused across FilterSelection calls: the result is
 	//! repointed into the caller's selection, which is always consumed before
 	//! this filter runs again.

@@ -140,10 +140,11 @@ void ThrowCopyRowError(const pg::CopyInTarget& target,
                        const CopyRowError& error, std::string_view position) {
   pg::ThrowInContext(
     error.error,
-    duckdb::CopyContext(
-      target.source, position,
-      error.column == kNoColumn ? std::string{} : target.names[error.column],
-      false, std::string{}));
+    duckdb::CopyContext(target.source, position,
+                        error.column == kNoColumn
+                          ? std::string_view{}
+                          : std::string_view{target.names[error.column]},
+                        false, {}));
 }
 
 size_t BinaryCopyDecoder::Walk(size_t max_rows) {

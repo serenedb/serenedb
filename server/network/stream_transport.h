@@ -32,14 +32,18 @@
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/stream.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/log.hpp>
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
+#include "network/pg/ident_client.h"
 #include "network/pg/login.h"
 #include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
@@ -101,6 +105,39 @@ class StreamTransport : public TransportBase {
   }
 
   auto& Lowest() noexcept { return _stream.Lowest(); }
+
+  yaclib::Task<std::string> PeerName() {
+    if (!IsLocal()) {
+      co_return {};
+    }
+    const auto uid = pg::PeerUid(_stream.Lowest().native_handle());
+    if (!uid) {
+      SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
+      co_return {};
+    }
+    duckdb::TaskScheduler::BlockingScope blocking;
+    co_return pg::LocalUserName(*uid);
+  }
+
+  yaclib::Task<std::string> QueryClientIdent(
+    std::chrono::milliseconds timeout) {
+    if (IsLocal()) {
+      co_return {};
+    }
+    asio_ns::ip::tcp::endpoint local;
+    asio_ns::ip::tcp::endpoint remote;
+    if (Proxied() || !TcpEndpoints(local, remote)) {
+      SDB_INFO(GENERAL, "ident authentication needs a direct TCP connection");
+      co_return {};
+    }
+    co_return pg::QueryIdent(_stream.Executor(), local, remote, timeout);
+  }
+
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> Offload(Func func) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    co_return func();
+  }
 
   void Stop() final {
     if (_stopping.exchange(true, std::memory_order_acq_rel)) {
@@ -185,10 +222,10 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  yaclib::Task<bool> AwaitMoreBytes(size_t seen) {
+  yaclib::Task<bool> AwaitMoreBytes(message::BufferOffset seen) {
     for (;;) {
       Poll();
-      if (_recv.ReadableSize() > seen) {
+      if (_recv.ReadableEnd() != seen) {
         co_return true;
       }
       if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
@@ -198,7 +235,7 @@ class StreamTransport : public TransportBase {
         if (!TryReadNow()) {
           co_return false;
         }
-        if (_recv.ReadableSize() > seen) {
+        if (_recv.ReadableEnd() != seen) {
           co_return true;
         }
       }
@@ -219,12 +256,12 @@ class StreamTransport : public TransportBase {
         SendBroken()) {
       return false;
     }
-    const auto before = _recv.ReadableSize();
+    const auto before = _recv.ReadableEnd();
     if (!TryReadNow()) {
       Stop();
       return false;
     }
-    return _recv.ReadableSize() > before;
+    return _recv.ReadableEnd() != before;
   }
 
   void SetReadSize(size_t block, size_t chunk) noexcept {
@@ -239,6 +276,14 @@ class StreamTransport : public TransportBase {
   bool Proxied() const noexcept { return _proxy_client.has_value(); }
 
   yaclib::Task<bool> Handshake(SSL_CTX* context) {
+    if (_recv.Readable()) {
+      std::string received;
+      for (const auto bytes : _recv.ReadableView()) {
+        received.append(message::AsChars(bytes));
+      }
+      _recv.Consume(received.size());
+      _stream.Inject(received);
+    }
     if (!_stream.AcceptTls(context)) {
       co_return false;
     }
@@ -313,17 +358,22 @@ class StreamTransport : public TransportBase {
     }
     std::array<uint8_t, 256> head;
     for (;;) {
-      const auto have = std::min(_recv.ReadableSize(), head.size());
+      const auto view = _recv.ReadableView();
+      const auto seen = view.end().Position();
       size_t copied = 0;
-      for (auto bytes : _recv.ReadableView(have)) {
-        std::memcpy(head.data() + copied, bytes.data(), bytes.size());
-        copied += bytes.size();
+      for (const auto bytes : view) {
+        const auto take = std::min(bytes.size(), head.size() - copied);
+        std::memcpy(head.data() + copied, bytes.data(), take);
+        copied += take;
+        if (copied == head.size()) {
+          break;
+        }
       }
       const auto parsed =
         ParseProxyHeader(std::span<const uint8_t>{head.data(), copied});
       switch (parsed.status) {
         case ProxyParse::NeedMore:
-          if (copied == head.size() || !co_await AwaitMoreBytes(copied)) {
+          if (copied == head.size() || !co_await AwaitMoreBytes(seen)) {
             co_return false;
           }
           continue;
@@ -441,14 +491,14 @@ class StreamTransport : public TransportBase {
     [this](message::SequenceView view) { OnSendViewReady(view); }};
   std::atomic<size_t> _send_written{0};
   std::atomic<bool> _stopping{false};
-  const duckdb::shared_ptr<CpuResumer> _task;
+  const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }
 
-  static duckdb::shared_ptr<CpuResumer> MakeResumer() {
-    return duckdb::make_shared_ptr<CpuResumer>(
+  static std::shared_ptr<CpuResumer> MakeResumer() {
+    return std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
 

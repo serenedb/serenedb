@@ -20,7 +20,7 @@ public:
 public:
 	PrepareStatement();
 
-	unique_ptr<SQLStatement> statement;
+	std::unique_ptr<SQLStatement> statement;
 	Identifier name;
 	//! Type-only per-parameter hints (e.g. PG protocol Parse OIDs): they pin a parameter's bind type without
 	//! constant-folding it, so the slot is re-bound at execute
@@ -30,7 +30,7 @@ protected:
 	PrepareStatement(const PrepareStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 } // namespace duckdb

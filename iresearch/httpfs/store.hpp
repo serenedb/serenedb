@@ -156,7 +156,6 @@ struct UploadPolicy {
 
 struct UploadPart {
   std::string id;
-  std::string checksum;
 };
 
 class AmbiguousUpload : public duckdb::IOException {

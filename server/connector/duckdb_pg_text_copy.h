@@ -67,7 +67,7 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
 
 std::vector<irs::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
-  const duckdb::vector<duckdb::Identifier>& names);
+  const std::vector<duckdb::Identifier>& names);
 
 void SerializeCopyHeader(irs::pg::SerializationContext& context,
                          const duckdb::CopyFormatOptions& options,

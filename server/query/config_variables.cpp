@@ -395,6 +395,16 @@ void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   conn.SetEffectiveRole(conn.GetSessionRoleId());
 }
 
+void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
+                  duckdb::Value& value) {
+  const auto claims = ConnectionContext::Get(ctx).LoginClaims();
+  if (!claims.empty() && value.ToString() != claims) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG("parameter \"request.jwt.claims\" cannot be changed"));
+  }
+}
+
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
@@ -805,7 +815,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "User name maps (pg_ident.conf syntax) as a single string: one "
         "\"map system-user role\" line per mapping, used by the map= option "
-        "of ident, peer, cert and oauth rules in hba; applied to "
+        "of ident, peer, cert, oauth and jwt rules in hba; applied to "
         "connections opened after the SET. Empty means no maps. "
         "Server-global.",
         [] { return duckdb::Value{""}; },
@@ -905,8 +915,8 @@ constexpr std::pair<std::string_view, VariableDescription>
         "query. Higher values improve recall at the cost of latency. A value "
         "is used as written. -1 (the default) lets the engine choose per "
         "segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is "
-        "the segment's rows over the index's posting size, which keeps recall "
-        "near 0.95 at any LIMIT and segment size.",
+        "the segment's rows over the index's posting size, so the lists "
+        "scanned grow with the LIMIT and the segment size.",
         [] { return duckdb::Value::INTEGER(-1); },
         PositiveOrMinusOne<"sdb_ivf_search_nprobe">,
       },
@@ -1801,6 +1811,17 @@ constexpr std::pair<std::string_view, VariableDescription>
         .default_value = [] { return duckdb::Value{"none"}; },
         .set_callback = SetRoleCallback,
         .reset_callback = ResetRoleCallback,
+      },
+    },
+    {
+      "request.jwt.claims",
+      {
+        kUserSetting,
+        LogicalTypeId::VARCHAR,
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
+        SetJwtClaims,
       },
     },
     {

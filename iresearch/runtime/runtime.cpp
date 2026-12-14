@@ -71,11 +71,10 @@ duckdb::LogLevel ParseLogLevel(std::string_view raw) {
 
 void ConfigureDefaults(duckdb::DBConfig& config) {
   config.options.case_sensitive_database_names = true;
-  config.SetOptionByName("preserve_identifier_case", duckdb::Value{false});
+  config.SetOptionByName("preserve_identifier_case",
+                         duckdb::Value{"lowercase"});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
-  config.SetOptionByName("table_function_identifier_conversion",
-                         duckdb::Value{"DISABLE_IMPLICIT_STRING"});
   // Dependency edges are built from what the binder resolved
   // (CreateInfo::dependencies), so the collection must be on for every bind.
   config.SetOptionByName("enable_view_dependencies",
@@ -92,12 +91,11 @@ void ConfigureDefaults(duckdb::DBConfig& config) {
   config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
   config.SetOptionByName("ieee_floating_point_ops",
                          duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("show_behavior", duckdb::Value("SETTING"));
   config.SetOptionByName("preserve_insertion_order",
                          duckdb::Value::BOOLEAN(false));
 }
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> CreateDb(
+std::shared_ptr<duckdb::DatabaseInstance> CreateDb(
   void (*configure)(duckdb::DBConfig&)) {
   duckdb::DBConfig config;
   ConfigureDefaults(config);
@@ -158,8 +156,8 @@ Runtime::~Runtime() {
   gInstance = nullptr;
 }
 
-duckdb::unique_ptr<duckdb::Connection> Runtime::CreateConnection() {
-  return duckdb::make_uniq<duckdb::Connection>(*_db);
+std::unique_ptr<duckdb::Connection> Runtime::CreateConnection() {
+  return std::make_unique<duckdb::Connection>(*_db);
 }
 
 }  // namespace irs

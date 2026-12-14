@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/parser/statement/external_resource_statement.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -19,11 +19,11 @@ namespace duckdb {
 struct BoundExternalResource {
 	ExternalResourceOperation operation;
 	//! Resource type (provider). Set for CREATE and REGISTER.
-	string type;
+	std::string type;
 	//! Local name: the `AS <name>` alias (CREATE/REGISTER) or the target (DESTROY).
-	string name;
+	std::string name;
 	//! Bound create params. Set for CREATE.
-	unordered_map<string, Value> params;
+	irs::containers::NodeHashMap<std::string, Value> params;
 	//! Bound handle value. Set for REGISTER.
 	Value handle;
 
@@ -45,7 +45,7 @@ public:
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 protected:
 	void ResolveTypes() override;

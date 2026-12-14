@@ -25,6 +25,6 @@
 namespace duckdb {
 
 void OptimizeClickHouse(OptimizerExtensionInput& input,
-                        unique_ptr<LogicalOperator>& plan);
+                        std::unique_ptr<LogicalOperator>& plan);
 
 }  // namespace duckdb

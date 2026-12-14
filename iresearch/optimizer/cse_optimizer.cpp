@@ -26,7 +26,7 @@ struct CSEExpressionInfo {
 
 //! The CSEReplacementState
 struct CSEReplacementState {
-	unordered_map<const Expression *, CSEExpressionInfo> infos;
+	irs::containers::NodeHashMap<const Expression *, CSEExpressionInfo> infos;
 	//! The projection index of the new projection
 	TableIndex projection_index;
 	//! Map of expression -> CSENode
@@ -34,9 +34,9 @@ struct CSEReplacementState {
 	//! Map of column bindings to column indexes in the projection expression list
 	column_binding_map_t<ProjectionIndex> column_map;
 	//! The set of expressions of the resulting projection
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Cached expressions that are kept around so the expression_map always contains valid expressions
-	vector<unique_ptr<Expression>> cached_expressions;
+	std::vector<std::unique_ptr<Expression>> cached_expressions;
 	//! Short circuit argument tracking
 	bool short_circuited = false;
 };
@@ -127,7 +127,7 @@ void CommonSubExpressionOptimizer::CountExpressions(Expression &expr, CSEReplace
 	state.short_circuited = save_short_circuit;
 }
 
-void CommonSubExpressionOptimizer::PerformCSEReplacement(unique_ptr<Expression> &expr_ptr, CSEReplacementState &state) {
+void CommonSubExpressionOptimizer::PerformCSEReplacement(std::unique_ptr<Expression> &expr_ptr, CSEReplacementState &state) {
 	Expression &expr = *expr_ptr;
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &bound_column_ref = expr.Cast<BoundColumnRefExpression>();
@@ -135,7 +135,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(unique_ptr<Expression> 
 		auto column_entry = state.column_map.find(bound_column_ref.Binding());
 		if (column_entry == state.column_map.end()) {
 			// not there yet: push the expression
-			auto new_col_ref = make_uniq<BoundColumnRefExpression>(
+			auto new_col_ref = std::make_unique<BoundColumnRefExpression>(
 			    bound_column_ref.GetAlias(), bound_column_ref.GetReturnType(), bound_column_ref.Binding());
 			auto new_column_index = ColumnBinding::PushExpression(state.expressions, std::move(new_col_ref));
 			state.column_map[bound_column_ref.Binding()] = new_column_index;
@@ -165,7 +165,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(unique_ptr<Expression> 
 				state.cached_expressions.push_back(std::move(expr_ptr));
 			}
 			// replace the original expression with a bound column ref
-			expr_ptr = make_uniq<BoundColumnRefExpression>(alias, type,
+			expr_ptr = std::make_unique<BoundColumnRefExpression>(alias, type,
 			                                               ColumnBinding(state.projection_index, node.column_index));
 			return;
 		}
@@ -173,7 +173,7 @@ void CommonSubExpressionOptimizer::PerformCSEReplacement(unique_ptr<Expression> 
 	// this expression only occurs once, we can't perform CSE elimination
 	// look into the children to see if we can replace them
 	ExpressionIterator::EnumerateChildren(expr,
-	                                      [&](unique_ptr<Expression> &child) { PerformCSEReplacement(child, state); });
+	                                      [&](std::unique_ptr<Expression> &child) { PerformCSEReplacement(child, state); });
 }
 
 void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &op) {
@@ -182,7 +182,7 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &
 	// first we count for each expression with children how many types it occurs
 	CSEReplacementState state;
 	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](unique_ptr<Expression> *child) { CountExpressions(**child, state); });
+	    op, [&](std::unique_ptr<Expression> *child) { CountExpressions(**child, state); });
 	// check if there are any expressions to extract
 	bool perform_replacement = false;
 	for (auto &expr : state.expression_count) {
@@ -200,10 +200,10 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(LogicalOperator &
 	// now we iterate over all the expressions and perform the actual CSE elimination
 
 	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](unique_ptr<Expression> *child) { PerformCSEReplacement(*child, state); });
+	    op, [&](std::unique_ptr<Expression> *child) { PerformCSEReplacement(*child, state); });
 	D_ASSERT(state.expressions.size() > 0);
 	// create a projection node as the child of this node
-	auto projection = make_uniq<LogicalProjection>(state.projection_index, std::move(state.expressions));
+	auto projection = std::make_unique<LogicalProjection>(state.projection_index, std::move(state.expressions));
 	if (op.children[0]->has_estimated_cardinality) {
 		projection->SetEstimatedCardinality(op.children[0]->estimated_cardinality);
 	}

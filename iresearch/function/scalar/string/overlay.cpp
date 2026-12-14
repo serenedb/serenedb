@@ -38,7 +38,7 @@ void OverlayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto input_values = args.data[0].Values<string_t>();
 	auto repl_values = args.data[1].Values<string_t>();
 	auto start_values = args.data[2].Values<int64_t>();
-	optional<VectorIterator<int64_t>> count_values;
+	std::optional<VectorIterator<int64_t>> count_values;
 	if (args.ColumnCount() == 4) {
 		count_values = args.data[3].Values<int64_t>();
 	}

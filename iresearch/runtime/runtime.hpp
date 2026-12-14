@@ -45,7 +45,7 @@ class Runtime final {
   Runtime& operator=(const Runtime&) = delete;
 
   duckdb::DatabaseInstance& Db() noexcept { return *_db; }
-  duckdb::unique_ptr<duckdb::Connection> CreateConnection();
+  std::unique_ptr<duckdb::Connection> CreateConnection();
 
   network::IoThreadPool& IoPool() noexcept { return _io; }
   DuckExecutor& Background() noexcept { return _background; }
@@ -66,7 +66,7 @@ class Runtime final {
   inline static Runtime* gInstance = nullptr;
 
   network::IoThreadPool _io;
-  duckdb::shared_ptr<duckdb::DatabaseInstance> _db;
+  std::shared_ptr<duckdb::DatabaseInstance> _db;
   DuckExecutor _background;
 };
 

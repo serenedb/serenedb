@@ -134,7 +134,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabase(
   duckdb::ClientContext& context, std::string_view name);
 duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   duckdb::ClientContext& context, duckdb::idx_t id);
-std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context);
 
 catalog::CatalogKey FindKeyIndex(const Session& session, uint64_t oid);

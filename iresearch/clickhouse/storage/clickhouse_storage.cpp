@@ -35,8 +35,8 @@
 namespace duckdb {
 namespace {
 
-unique_ptr<SecretEntry> FindSecret(ClientContext& context,
-                                   const std::string& name) {
+std::unique_ptr<SecretEntry> FindSecret(ClientContext& context,
+                                        const std::string& name) {
   auto& manager = SecretManager::Get(context);
   auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
   if (auto secret = manager.GetSecretByName(
@@ -54,10 +54,10 @@ unique_ptr<SecretEntry> FindSecret(ClientContext& context,
   return nullptr;
 }
 
-unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
-                           ClientContext& context, AttachedDatabase& db,
-                           const string&, AttachInfo& info,
-                           AttachOptions& options) {
+std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
+                                ClientContext& context, AttachedDatabase& db,
+                                const std::string&, AttachInfo& info,
+                                AttachOptions& options) {
   if (!Settings::Get<EnableExternalAccessSetting>(context)) {
     throw PermissionException(
       "Attaching ClickHouse databases is disabled through configuration");
@@ -103,12 +103,12 @@ unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
     throw IOException("Failed to connect to ClickHouse at %s:%d: %s",
                       params.host, static_cast<int>(params.Port()), e.what());
   }
-  return make_uniq<ClickHouseCatalog>(db, std::move(params));
+  return std::make_unique<ClickHouseCatalog>(db, std::move(params));
 }
 
-unique_ptr<TransactionManager> CreateTransactionManager(
+std::unique_ptr<TransactionManager> CreateTransactionManager(
   optional_ptr<StorageExtensionInfo>, AttachedDatabase& db, Catalog&) {
-  return make_uniq<ClickHouseTransactionManager>(db);
+  return std::make_unique<ClickHouseTransactionManager>(db);
 }
 
 }  // namespace

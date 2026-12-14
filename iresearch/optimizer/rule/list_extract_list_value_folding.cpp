@@ -8,20 +8,20 @@
 namespace duckdb {
 
 ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
+	auto func = std::make_unique<FunctionExpressionMatcher>();
 	static const case_insensitive_set_view_t functions {"list_extract", "array_extract"};
-	func->function = make_uniq<ManyFunctionMatcher>(&functions);
+	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
 	func->policy = SetMatcher::Policy::ORDERED;
-	auto list = make_uniq<FunctionExpressionMatcher>();
-	list->function = make_uniq<SpecificFunctionMatcher>("list_value");
+	auto list = std::make_unique<FunctionExpressionMatcher>();
+	list->function = std::make_unique<SpecificFunctionMatcher>("list_value");
 	list->policy = SetMatcher::Policy::SOME;
 	func->matchers.push_back(std::move(list));
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	root = std::move(func);
 }
 
-unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperator &op,
-                                                              vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperator &op,
+                                                              std::vector<std::reference_wrapper<Expression>> &bindings,
                                                               bool &changes_made, bool is_root) {
 	auto &extract = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &list = bindings[1].get().Cast<BoundFunctionExpression>();

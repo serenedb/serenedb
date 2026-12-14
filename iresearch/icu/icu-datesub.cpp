@@ -10,11 +10,11 @@
 namespace duckdb {
 
 struct ICUCalendarSub : public ICUDateFunc {
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto part_value = input.TryGetConstant(0);
 		if (part_value && !part_value->IsNull()) {
 			DatePartSpecifier part;
-			if (TryGetDatePartSpecifier(part_value->GetValue<string>(), part) && part == DatePartSpecifier::ERA) {
+			if (TryGetDatePartSpecifier(part_value->GetValue<std::string>(), part) && part == DatePartSpecifier::ERA) {
 				// date_sub is not monotone for eras because era boundaries can occur partway through a year
 				input.GetBoundFunction().SetArgProperties({});
 			}
@@ -129,16 +129,16 @@ struct ICUCalendarSub : public ICUDateFunc {
 				return;
 			}
 			BinaryExecutor::Execute<T, T, int64_t>(startdate_arg, enddate_arg, result,
-			                                       [&](T start_date, T end_date) -> optional<int64_t> {
+			                                       [&](T start_date, T end_date) -> std::optional<int64_t> {
 				                                       if (start_date.IsFinite() && end_date.IsFinite()) {
 					                                       return row(start_date, end_date);
 				                                       } else {
-					                                       return nullopt;
+					                                       return std::nullopt;
 				                                       }
 			                                       });
 		} else {
 			auto row = [&](string_t specifier, T start_date, T end_date) {
-				auto part_func = SubtractFactory(GetDatePartSpecifier(specifier.GetString()));
+				auto part_func = SubtractFactory(GetDatePartSpecifier(specifier.AsView()));
 				return part_func(calendar.get(), start_date, end_date);
 			};
 			if (ICUScalarFast::TryDifferenceDynamic(info, part_arg, startdate_arg, enddate_arg, result, false, row)) {
@@ -146,11 +146,11 @@ struct ICUCalendarSub : public ICUDateFunc {
 			}
 			TernaryExecutor::Execute<string_t, T, T, int64_t>(
 			    part_arg, startdate_arg, enddate_arg, result,
-			    [&](string_t specifier, T start_date, T end_date) -> optional<int64_t> {
+			    [&](string_t specifier, T start_date, T end_date) -> std::optional<int64_t> {
 				    if (start_date.IsFinite() && end_date.IsFinite()) {
 					    return row(specifier, start_date, end_date);
 				    } else {
-					    return nullopt;
+					    return std::nullopt;
 				    }
 			    });
 		}
@@ -306,17 +306,17 @@ struct ICUCalendarDiff : public ICUDateFunc {
 					}
 				}
 				BinaryExecutor::Execute<T, T, int64_t>(startdate_arg, enddate_arg, result,
-				                                       [&](T start_date, T end_date) -> optional<int64_t> {
+				                                       [&](T start_date, T end_date) -> std::optional<int64_t> {
 					                                       if (start_date.IsFinite() && end_date.IsFinite()) {
 						                                       return row(start_date, end_date);
 					                                       } else {
-						                                       return nullopt;
+						                                       return std::nullopt;
 					                                       }
 				                                       });
 			}
 		} else {
 			auto row = [&](string_t specifier, T start_date, T end_date) {
-				const auto part = GetDatePartSpecifier(specifier.GetString());
+				const auto part = GetDatePartSpecifier(specifier.AsView());
 				if (part == DatePartSpecifier::ERA) {
 					return DifferenceEra(calendar, start_date, end_date);
 				}
@@ -331,11 +331,11 @@ struct ICUCalendarDiff : public ICUDateFunc {
 			}
 			TernaryExecutor::Execute<string_t, T, T, int64_t>(
 			    part_arg, startdate_arg, enddate_arg, result,
-			    [&](string_t specifier, T start_date, T end_date) -> optional<int64_t> {
+			    [&](string_t specifier, T start_date, T end_date) -> std::optional<int64_t> {
 				    if (start_date.IsFinite() && end_date.IsFinite()) {
 					    return row(specifier, start_date, end_date);
 				    } else {
-					    return nullopt;
+					    return std::nullopt;
 				    }
 			    });
 		}

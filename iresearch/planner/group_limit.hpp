@@ -16,9 +16,9 @@ namespace duckdb {
 
 struct GroupLimit {
 	optional_idx limit;
-	vector<idx_t> columns;
-	vector<OrderModifiers> order;
-	shared_ptr<DynamicFilterData> filter;
+	std::vector<idx_t> columns;
+	std::vector<OrderModifiers> order;
+	std::shared_ptr<DynamicFilterData> filter;
 };
 
 } // namespace duckdb

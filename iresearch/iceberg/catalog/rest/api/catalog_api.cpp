@@ -17,6 +17,8 @@
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <sys/stat.h>
 
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
@@ -24,14 +26,14 @@
 
 namespace duckdb {
 
-void CommitResult::Throw(const string &url) const {
+void CommitResult::Throw(const std::string &url) const {
 	if (success) {
 		return;
 	}
 	// Throw HTTPException so the status lands in ExtraInfo()["status_code"] for commit-state classification.
 	if (error_) {
 		auto error_copy = error_->Copy();
-		error_copy._error.stack = vector<string>();
+		error_copy._error.stack = std::vector<std::string>();
 		throw HTTPException(
 		    *this, "Request to '%s' returned a non-200 status code (%s). \n message: %s\n type: %s\n reason: %s\n", url,
 		    magic_enum::enum_name(ToHTTPStatusCode(status)), error_copy._error.message, error_copy._error.type, reason);
@@ -40,10 +42,10 @@ void CommitResult::Throw(const string &url) const {
 	                    magic_enum::enum_name(ToHTTPStatusCode(status)), reason, body);
 }
 
-vector<string> IRCAPI::ParseSchemaName(const string &namespace_name) {
+std::vector<std::string> IRCAPI::ParseSchemaName(const std::string &namespace_name) {
 	idx_t start = 0;
 	idx_t end = namespace_name.find(".", start);
-	vector<string> ret;
+	std::vector<std::string> ret;
 	while (end != std::string::npos) {
 		auto nested_identifier = namespace_name.substr(start, end - start);
 		ret.push_back(nested_identifier);
@@ -55,7 +57,7 @@ vector<string> IRCAPI::ParseSchemaName(const string &namespace_name) {
 	return ret;
 }
 
-[[noreturn]] static void ThrowException(const string &url, const irs::http::Response &response, const string &method) {
+[[noreturn]] static void ThrowException(const std::string &url, const irs::http::Response &response, const std::string &method) {
 	D_ASSERT(!response.Success());
 
 	const auto reason = HTTPStatusMessage(ToHTTPStatusCode(response.status));
@@ -130,7 +132,7 @@ bool IRCAPI::VerifyResponse(ClientContext &context, IcebergCatalog &catalog, IRC
 	}
 }
 
-bool IRCAPI::VerifySchemaExistence(ClientContext &context, IcebergCatalog &catalog, const string &schema) {
+bool IRCAPI::VerifySchemaExistence(ClientContext &context, IcebergCatalog &catalog, const std::string &schema) {
 	auto namespace_items = ParseSchemaName(schema);
 
 	auto url_builder = catalog.GetBaseUrl();
@@ -142,7 +144,7 @@ bool IRCAPI::VerifySchemaExistence(ClientContext &context, IcebergCatalog &catal
 	return VerifyResponse(context, catalog, url_builder, execute_head);
 }
 
-IcebergLoadTableRequest::IcebergLoadTableRequest(vector<string> namespace_items, string table_name)
+IcebergLoadTableRequest::IcebergLoadTableRequest(std::vector<std::string> namespace_items, std::string table_name)
     : namespace_items(std::move(namespace_items)), table_name(std::move(table_name)) {
 }
 
@@ -162,7 +164,7 @@ IcebergLoadTableResult IcebergLoadTableRequest::Execute(ClientContext &context, 
 	IcebergLoadTableResult ret;
 	ret.status_ = result.status;
 	if (result.status != 200) {
-		unique_ptr<JSONDocument> out_doc;
+		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
 			throw InvalidConfigurationException(result.body);
@@ -173,12 +175,12 @@ IcebergLoadTableResult IcebergLoadTableRequest::Execute(ClientContext &context, 
 	auto doc = ICUtils::APIResultToDoc(result.body);
 	auto metadata_root = doc->GetRoot();
 	ret.result_ =
-	    make_uniq<const rest_api_objects::LoadTableResult>(rest_api_objects::LoadTableResult::FromJSON(metadata_root));
+	    std::make_unique<const rest_api_objects::LoadTableResult>(rest_api_objects::LoadTableResult::FromJSON(metadata_root));
 	return ret;
 }
 
 static irs::http::Response LoadCredentials(ClientContext &context, IcebergCatalog &catalog,
-                                                const IcebergSchemaEntry &schema, const string &table) {
+                                                const IcebergSchemaEntry &schema, const std::string &table) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -196,17 +198,17 @@ static irs::http::Response LoadCredentials(ClientContext &context, IcebergCatalo
 }
 
 IcebergLoadTableResult IRCAPI::GetTable(ClientContext &context, IcebergCatalog &catalog,
-                                        const IcebergSchemaEntry &schema, const string &table_name) {
+                                        const IcebergSchemaEntry &schema, const std::string &table_name) {
 	return IcebergLoadTableRequest(schema.namespace_items, table_name).Execute(context, catalog);
 }
 
-APIResult<unique_ptr<const rest_api_objects::LoadCredentialsResponse>>
+APIResult<std::unique_ptr<const rest_api_objects::LoadCredentialsResponse>>
 IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-                            const string &table_name) {
-	auto ret = APIResult<unique_ptr<const rest_api_objects::LoadCredentialsResponse>>();
+                            const std::string &table_name) {
+	auto ret = APIResult<std::unique_ptr<const rest_api_objects::LoadCredentialsResponse>>();
 	auto result = LoadCredentials(context, catalog, schema, table_name);
 	if (result.status != 200) {
-		unique_ptr<JSONDocument> out_doc;
+		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
 			throw InvalidConfigurationException(result.body);
@@ -217,18 +219,18 @@ IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, con
 	}
 	auto doc = ICUtils::APIResultToDoc(result.body);
 	auto metadata_root = doc->GetRoot();
-	ret.result_ = make_uniq<const rest_api_objects::LoadCredentialsResponse>(
+	ret.result_ = std::make_unique<const rest_api_objects::LoadCredentialsResponse>(
 	    rest_api_objects::LoadCredentialsResponse::FromJSON(metadata_root));
 	return ret;
 }
 
-APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>
+APIResult<std::unique_ptr<const rest_api_objects::GetNamespaceResponse>>
 IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema) {
 	if (catalog.supported_urls.find("GET /v1/{prefix}/namespaces/{namespace}") == catalog.supported_urls.end()) {
 		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
 	}
 
-	auto ret = APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>();
+	auto ret = APIResult<std::unique_ptr<const rest_api_objects::GetNamespaceResponse>>();
 
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
@@ -243,7 +245,7 @@ IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const Iceb
 	auto result = catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
 
 	if (result.status != 200) {
-		unique_ptr<JSONDocument> out_doc;
+		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
 			throw InvalidConfigurationException(result.body);
@@ -254,7 +256,7 @@ IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const Iceb
 	}
 	auto doc = ICUtils::APIResultToDoc(result.body);
 	auto metadata_root = doc->GetRoot();
-	ret.result_ = make_uniq<const rest_api_objects::GetNamespaceResponse>(
+	ret.result_ = std::make_unique<const rest_api_objects::GetNamespaceResponse>(
 	    rest_api_objects::GetNamespaceResponse::FromJSON(metadata_root));
 	return ret;
 }
@@ -264,13 +266,13 @@ IcebergListTablesResult IRCAPI::GetTables(ClientContext &context, IcebergCatalog
 	return IcebergListTablesRequest(schema.namespace_items).Execute(context, catalog);
 }
 
-IcebergListTablesRequest::IcebergListTablesRequest(vector<string> namespace_items)
+IcebergListTablesRequest::IcebergListTablesRequest(std::vector<std::string> namespace_items)
     : namespace_items(std::move(namespace_items)) {
 }
 
 IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context, IcebergCatalog &catalog) const {
-	vector<rest_api_objects::TableIdentifier> all_identifiers;
-	string page_token;
+	std::vector<rest_api_objects::TableIdentifier> all_identifiers;
+	std::string page_token;
 
 	do {
 		auto url_builder = catalog.GetBaseUrl();
@@ -292,17 +294,17 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 			if (response.status == 404) {
 				// A missing namespace has no entries. Native view binding may probe
 				// the catalog's default namespace before trying replacement scans.
-				return vector<rest_api_objects::TableIdentifier>();
+				return std::vector<rest_api_objects::TableIdentifier>();
 			}
 			if (response.status == 403 ||
 			    response.status == 401) {
 				// when listing tables, if a user is not allowed to list a schema for one of the error reasons above
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
-				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned status code ",
+				                              magic_enum::enum_name(ToHTTPStatusCode(response.status))));
 				// no listing if the user cannot list tables for a schema.
-				return nullopt;
+				return std::nullopt;
 			}
 			auto url = url_builder.GetURLEncoded();
 			ThrowException(url, response, "GET");
@@ -330,12 +332,12 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 	return all_identifiers;
 }
 
-IcebergListSchemasRequest::IcebergListSchemasRequest(vector<string> parent) : parent(std::move(parent)) {
+IcebergListSchemasRequest::IcebergListSchemasRequest(std::vector<std::string> parent) : parent(std::move(parent)) {
 }
 
 IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &context, IcebergCatalog &catalog) const {
 	IcebergListSchemasResult result;
-	string page_token = "";
+	std::string page_token = "";
 	do {
 		auto url_builder = catalog.GetBaseUrl();
 		url_builder.AddPrefixComponents(catalog.prefix);
@@ -355,8 +357,8 @@ IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &conte
 				// when listing tables, if a user is not allowed to list a schema for one of the error reasons above
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
-				context.WarnUser(StringUtil::Format("GET %s returned %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned ",
+				                              magic_enum::enum_name(ToHTTPStatusCode(response.status))));
 				// return empty result if user cannot list schemas.
 				result.complete = false;
 				return result;
@@ -410,22 +412,20 @@ static CommitResult BuildCommitResult(ClientContext &context, const irs::http::R
 		return result;
 	}
 
-	unique_ptr<JSONDocument> out_doc;
+	std::unique_ptr<JSONDocument> out_doc;
 	auto error_obj = ICUtils::GetErrorMessage(response.body, out_doc);
 	if (error_obj.IsValid()) {
 		result.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
-		if (result.error_->_error.stack) {
-			string stack_trace;
-			for (const auto &str : *result.error_->_error.stack) {
-				stack_trace.append(str + "\n");
-			}
+		if (auto &stack = result.error_->_error.stack) {
+			const auto stack_trace = absl::StrJoin(
+			    *stack, "", [](std::string *out, const std::string &line) { absl::StrAppend(out, line, "\n"); });
 			DUCKDB_LOG(context, IcebergLogType, stack_trace);
 		}
 	}
 	return result;
 }
 
-CommitResult IRCAPI::CommitMultiTableUpdate(ClientContext &context, IcebergCatalog &catalog, const string &body) {
+CommitResult IRCAPI::CommitMultiTableUpdate(ClientContext &context, IcebergCatalog &catalog, const std::string &body) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("transactions"));
@@ -442,8 +442,8 @@ CommitResult IRCAPI::CommitMultiTableUpdate(ClientContext &context, IcebergCatal
 	return BuildCommitResult(context, response);
 }
 
-CommitResult IRCAPI::CommitTableUpdate(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-                                       const string &table, const string &body) {
+CommitResult IRCAPI::CommitTableUpdate(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+                                       const std::string &table, const std::string &body) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -462,8 +462,8 @@ CommitResult IRCAPI::CommitTableUpdate(ClientContext &context, IcebergCatalog &c
 	return BuildCommitResult(context, response);
 }
 
-void IRCAPI::CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-                               const string &table) {
+void IRCAPI::CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+                               const std::string &table) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -484,7 +484,7 @@ void IRCAPI::CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, 
 	}
 }
 
-void IRCAPI::CommitTableRename(ClientContext &context, IcebergCatalog &catalog, const string &body) {
+void IRCAPI::CommitTableRename(ClientContext &context, IcebergCatalog &catalog, const std::string &body) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("tables"));
@@ -502,7 +502,7 @@ void IRCAPI::CommitTableRename(ClientContext &context, IcebergCatalog &catalog, 
 	}
 }
 
-void IRCAPI::CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catalog, string body) {
+void IRCAPI::CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catalog, std::string body) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -518,14 +518,14 @@ void IRCAPI::CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catal
 }
 
 void IRCAPI::CommitNamespaceDrop(ClientContext &context, IcebergCatalog &catalog,
-                                 const vector<string> &namespace_items) {
+                                 const std::vector<std::string> &namespace_items) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
 	url_builder.AddPathComponent(IRCPathComponent::NamespaceComponent(namespace_items, catalog.namespace_separator));
 
 	irs::http::HeaderMap headers;
-	string body = "";
+	std::string body = "";
 	auto response = catalog.auth_handler->Request(irs::http::Method::Delete, context, url_builder, headers, body);
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
@@ -535,8 +535,8 @@ void IRCAPI::CommitNamespaceDrop(ClientContext &context, IcebergCatalog &catalog
 	}
 }
 
-void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCatalog &catalog, string body,
-                                             const vector<string> &namespace_items) {
+void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCatalog &catalog, std::string body,
+                                             const std::vector<std::string> &namespace_items) {
 	if (catalog.supported_urls.find("POST /v1/{prefix}/namespaces/{namespace}/properties") ==
 	    catalog.supported_urls.end()) {
 		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
@@ -558,7 +558,7 @@ void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCata
 }
 
 rest_api_objects::LoadTableResult IRCAPI::CommitNewTable(ClientContext &context, IcebergCatalog &catalog,
-                                                         const vector<string> &namespace_items,
+                                                         const std::vector<std::string> &namespace_items,
                                                          const IcebergCreateTableRequest &request) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
@@ -603,13 +603,13 @@ IcebergListViewsResult IRCAPI::GetViews(ClientContext &context, IcebergCatalog &
 	return IcebergListViewsRequest(schema.namespace_items).Execute(context, catalog);
 }
 
-IcebergListViewsRequest::IcebergListViewsRequest(vector<string> namespace_items)
+IcebergListViewsRequest::IcebergListViewsRequest(std::vector<std::string> namespace_items)
     : namespace_items(std::move(namespace_items)) {
 }
 
 IcebergListViewsResult IcebergListViewsRequest::Execute(ClientContext &context, IcebergCatalog &catalog) const {
-	vector<rest_api_objects::TableIdentifier> all_identifiers;
-	string page_token;
+	std::vector<rest_api_objects::TableIdentifier> all_identifiers;
+	std::string page_token;
 
 	do {
 		auto url_builder = catalog.GetBaseUrl();
@@ -628,13 +628,12 @@ IcebergListViewsResult IcebergListViewsRequest::Execute(ClientContext &context, 
 			if (response.status == 404) {
 				// A missing namespace has no entries. Native view binding may probe
 				// the catalog's default namespace before trying replacement scans.
-				return vector<rest_api_objects::TableIdentifier>();
+				return std::vector<rest_api_objects::TableIdentifier>();
 			}
-			if (response.status == 403 ||
-			    response.status == 401) {
-				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
-				return nullopt;
+			if (response.status == 403 || response.status == 401) {
+				context.WarnUser(absl::StrCat("GET ", url_builder.GetURLEncoded(), " returned status code ",
+				                              magic_enum::enum_name(ToHTTPStatusCode(response.status))));
+				return std::nullopt;
 			}
 			auto url = url_builder.GetURLEncoded();
 			ThrowException(url, response, "GET");
@@ -660,11 +659,11 @@ IcebergListViewsResult IcebergListViewsRequest::Execute(ClientContext &context, 
 }
 
 IcebergLoadViewResult IRCAPI::GetView(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-                                      const string &view_name) {
+                                      const std::string &view_name) {
 	return IcebergLoadViewRequest(schema.namespace_items, view_name).Execute(context, catalog);
 }
 
-IcebergLoadViewRequest::IcebergLoadViewRequest(vector<string> namespace_items, string view_name)
+IcebergLoadViewRequest::IcebergLoadViewRequest(std::vector<std::string> namespace_items, std::string view_name)
     : namespace_items(std::move(namespace_items)), view_name(std::move(view_name)) {
 }
 
@@ -682,7 +681,7 @@ IcebergLoadViewResult IcebergLoadViewRequest::Execute(ClientContext &context, Ic
 	auto response = catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
 	ret.status_ = response.status;
 	if (response.status != 200) {
-		unique_ptr<JSONDocument> out_doc;
+		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(response.body, out_doc);
 		if (!error_obj.IsValid()) {
 			throw InvalidConfigurationException(response.body);
@@ -692,12 +691,12 @@ IcebergLoadViewResult IcebergLoadViewRequest::Execute(ClientContext &context, Ic
 	}
 	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto root = doc->GetRoot();
-	ret.result_ = make_uniq<const rest_api_objects::LoadViewResult>(rest_api_objects::LoadViewResult::FromJSON(root));
+	ret.result_ = std::make_unique<const rest_api_objects::LoadViewResult>(rest_api_objects::LoadViewResult::FromJSON(root));
 	return ret;
 }
 
 void IRCAPI::CommitNewView(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-                           const string &json_body) {
+                           const std::string &json_body) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -715,8 +714,8 @@ void IRCAPI::CommitNewView(ClientContext &context, IcebergCatalog &catalog, cons
 	}
 }
 
-void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
-                              const string &view_name) {
+void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, const std::vector<std::string> &schema,
+                              const std::string &view_name) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
@@ -734,13 +733,13 @@ void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, c
 }
 
 rest_api_objects::CatalogConfig IRCAPI::GetCatalogConfig(ClientContext &context, IcebergCatalog &catalog,
-                                                         const string &warehouse) {
+                                                         const std::string &warehouse) {
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("config"));
 	if (!warehouse.empty()) {
 		url_builder.SetParam("warehouse", IRCPathComponent::RegularComponent(warehouse));
 	}
-	string body = "";
+	std::string body = "";
 	irs::http::HeaderMap headers;
 	auto response = catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers, body);
 	if (response.status != 200) {

@@ -79,7 +79,7 @@ void OpenForeignStore(search::Store& store, const duckdb::CatalogEntry& entry) {
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
+std::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
   const duckdb::AttachInfo& info, duckdb::AttachOptions& options) {
   const auto name = DatabaseName(options);
@@ -132,7 +132,7 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
       ERR_MSG("database \"", name, "\" does not exist in \"", info.path, "\""));
   }
   foreign.database = it->first;
-  return duckdb::make_uniq<SereneDBCatalog>(
+  return std::make_unique<SereneDBCatalog>(
     db, std::make_shared<DatabaseDirectory>(layout.StoreDir()),
     std::move(foreign));
 }

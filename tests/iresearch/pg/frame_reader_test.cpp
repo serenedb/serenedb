@@ -108,6 +108,27 @@ TEST(PgFrameReader, SpanningLinearized) {
   EXPECT_FALSE(buf.Readable());
 }
 
+TEST(PgFrameReader, SpanningAfterBorrowedThatArrivedInParts) {
+  Buffer buf{16, 16};
+  FrameReader reader{buf};
+  const std::string first = TypedFrame(PQ_MSG_QUERY, "abcdef");
+  Feed(buf, std::string_view{first}.substr(0, 7));
+  EXPECT_EQ(reader.TryAssemble(FrameKind::Typed, kMax).status,
+            FrameStatus::NeedMore);
+  Feed(buf, std::string_view{first}.substr(7));
+  const auto borrowed = reader.TryAssemble(FrameKind::Typed, kMax);
+  ASSERT_EQ(borrowed.status, FrameStatus::Ok);
+  EXPECT_EQ(borrowed.payload, "abcdef");
+  reader.Consume(borrowed);
+
+  const std::string payload(40, 'y');
+  Feed(buf, TypedFrame(PQ_MSG_QUERY, payload));
+  const auto spanning = reader.TryAssemble(FrameKind::Typed, kMax);
+  ASSERT_EQ(spanning.status, FrameStatus::Ok);
+  EXPECT_EQ(spanning.payload, payload);
+  EXPECT_FALSE(buf.Readable());
+}
+
 TEST(PgFrameReader, Pipelined) {
   Buffer buf{64, kMax};
   FrameReader reader{buf};
@@ -186,7 +207,8 @@ TEST(PgFrameReader, PeekLeavesTheFrameUnread) {
   ASSERT_TRUE(head);
   EXPECT_EQ(head->type, PQ_MSG_COPY_DATA);
   EXPECT_EQ(head->length, 4u + 3u);
-  EXPECT_EQ(buf.ReadableSize(), frame.size());
+  EXPECT_FALSE(buf.ReadableView(frame.size()).Empty());
+  EXPECT_TRUE(buf.ReadableView(frame.size() + 1).Empty());
 }
 
 TEST(PgFrameReader, PeekAcrossChunks) {

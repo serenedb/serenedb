@@ -61,8 +61,8 @@ const ClickHouseConnectionParams& ClickHouseTableEntry::Params() const {
   return catalog.Cast<ClickHouseCatalog>().params;
 }
 
-unique_ptr<BaseStatistics> ClickHouseTableEntry::GetStatistics(ClientContext&,
-                                                               column_t) {
+std::unique_ptr<BaseStatistics> ClickHouseTableEntry::GetStatistics(
+  ClientContext&, column_t) {
   return nullptr;
 }
 
@@ -82,13 +82,12 @@ std::string ClickHouseTableEntry::RowIdColumn() const {
     }
     std::string column;
     if (unique.HasIndex()) {
-      column =
-        _columns.GetColumn(unique.GetIndex()).GetName().GetIdentifierName();
+      column = _columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName();
     } else if (unique.GetColumnNames().size() == 1) {
       column = unique.GetColumnNames()[0].GetIdentifierName();
     }
     if (!column.empty() &&
-        IsRowIdType(_columns.GetColumn(Identifier{column}).GetType())) {
+        IsRowIdType(_columns.GetColumn(Identifier{column}).Type())) {
       return column;
     }
     return {};
@@ -97,8 +96,8 @@ std::string ClickHouseTableEntry::RowIdColumn() const {
 }
 
 TableFunction ClickHouseTableEntry::GetScanFunction(
-  ClientContext& context, unique_ptr<FunctionData>& bind_data) {
-  auto bind = make_uniq<ClickHouseBindData>();
+  ClientContext& context, std::unique_ptr<FunctionData>& bind_data) {
+  auto bind = std::make_unique<ClickHouseBindData>();
   bind->params = Params();
   bind->database = Database();
   bind->table = Table();

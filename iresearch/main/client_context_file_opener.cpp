@@ -26,18 +26,18 @@ optional_ptr<DatabaseInstance> ClientContextFileOpener::TryGetDatabase() {
 	return context.db.get();
 }
 
-unique_ptr<CatalogTransaction> FileOpener::TryGetCatalogTransaction(optional_ptr<FileOpener> opener) {
+std::unique_ptr<CatalogTransaction> FileOpener::TryGetCatalogTransaction(optional_ptr<FileOpener> opener) {
 	if (!opener) {
 		return nullptr;
 	}
 	auto context = opener->TryGetClientContext();
 	if (context) {
-		return make_uniq<CatalogTransaction>(CatalogTransaction::GetSystemCatalogTransaction(*context));
+		return std::make_unique<CatalogTransaction>(CatalogTransaction::GetSystemCatalogTransaction(*context));
 	}
 
 	auto db = opener->TryGetDatabase();
 	if (db) {
-		return make_uniq<CatalogTransaction>(CatalogTransaction::GetLatestCommittedTransaction(*db));
+		return std::make_unique<CatalogTransaction>(CatalogTransaction::GetLatestCommittedTransaction(*db));
 	}
 	return nullptr;
 }

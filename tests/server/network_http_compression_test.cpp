@@ -171,6 +171,7 @@ class Harness {
                 std::make_unique<KnownLengthHandler>());
     _router.Add(network::HttpMethod::Post, "/echo",
                 std::make_unique<EchoHandler>());
+    _router.Build();
     _context.cancel = &_cancel;
     _context.sessions = &_sessions;
     _pool.Start();

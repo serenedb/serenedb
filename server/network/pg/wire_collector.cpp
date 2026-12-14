@@ -74,13 +74,13 @@ class PgWireCollectorLocalState final : public duckdb::LocalSinkState {
 };
 
 bool RenderColumns(duckdb::ClientContext& context, const WireSinkContext& ctx,
-                   const duckdb::vector<duckdb::LogicalType>& types,
+                   const std::vector<duckdb::LogicalType>& types,
                    PgWireCollectorLocalState& lstate) {
   if (!ctx.duckdb_rendering) {
     return false;
   }
   lstate.rendered.assign(types.size(), false);
-  duckdb::vector<duckdb::LogicalType> text_types;
+  std::vector<duckdb::LogicalType> text_types;
   text_types.reserve(types.size());
   bool any = false;
   for (size_t column = 0; column < types.size(); ++column) {
@@ -112,7 +112,7 @@ duckdb::DataChunk& Rendered(duckdb::ClientContext& context,
       lstate.text.data[column].Reference(chunk.data[column]);
     }
   }
-  lstate.text.SetCardinality(chunk.size());
+  lstate.text.SetCardinalityUnsafe(chunk.size());
   return lstate.text;
 }
 
@@ -133,7 +133,7 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
       if (!RenderColumns(context.client, ctx, types, lstate)) {
         lstate.rendered.clear();
       }
-      duckdb::vector<duckdb::LogicalType> column_types;
+      std::vector<duckdb::LogicalType> column_types;
       std::vector<irs::pg::VarFormat> formats;
       column_types.reserve(types.size());
       formats.reserve(types.size());
@@ -236,27 +236,27 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
     return duckdb::SinkCombineResultType::FINISHED;
   }
 
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override {
-    auto state = duckdb::make_uniq<PgWireCollectorGlobalState>();
+    auto state = std::make_unique<PgWireCollectorGlobalState>();
     state->ctx = _ctx;
     return std::move(state);
   }
 
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const override {
-    return duckdb::make_uniq<PgWireCollectorLocalState>();
+    return std::make_unique<PgWireCollectorLocalState>();
   }
 
   // The rows already went to the wire; the session only needs a valid result
   // object for the standard fetch/cleanup path.
-  duckdb::unique_ptr<duckdb::QueryResult> GetResult(
+  std::unique_ptr<duckdb::QueryResult> GetResult(
     duckdb::GlobalSinkState& state) const override {
-    auto collection = duckdb::make_uniq<duckdb::ColumnDataCollection>(
+    auto collection = std::make_unique<duckdb::ColumnDataCollection>(
       duckdb::Allocator::DefaultAllocator(), types);
-    return duckdb::make_uniq<duckdb::QueryResult>(statement_type, properties,
-                                                  names, std::move(collection),
-                                                  duckdb::ClientProperties{});
+    return std::make_unique<duckdb::QueryResult>(statement_type, properties,
+                                                 names, std::move(collection),
+                                                 duckdb::ClientProperties{});
   }
 
   bool ParallelSink() const override {
@@ -327,11 +327,12 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data) {
   auto ctx = ConnectionContext::Get(context).wire_sink;
-  if (!ctx || data.properties.return_type !=
-                duckdb::StatementReturnType::QUERY_RESULT) {
+  if (!ctx || ctx->discard_rows ||
+      data.properties.return_type !=
+        duckdb::StatementReturnType::QUERY_RESULT) {
     return duckdb::PhysicalResultCollector::GetResultCollector(context, data);
   }
   ctx->context = context.shared_from_this();
@@ -357,7 +358,7 @@ duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
         !duckdb::PhysicalPlanGenerator::PreserveInsertionOrder(context, plan)
       ? WireSinkContext::Mode::Parallel
       : WireSinkContext::Mode::Direct;
-  return duckdb::make_uniq<PhysicalPgWireCollector>(physical_plan, data, ctx);
+  return std::make_unique<PhysicalPgWireCollector>(physical_plan, data, ctx);
 }
 
 }  // namespace sdb::network::pg

@@ -48,10 +48,11 @@ constexpr Option kOptions[] = {
   {"uri", "uri"},
 };
 
-unique_ptr<BaseSecret> CreateSecret(ClientContext&, CreateSecretInput& input) {
-  auto result =
-    make_uniq<KeyValueSecret>(vector<string>{}, Identifier{"clickhouse"},
-                              Identifier{"config"}, input.name);
+std::unique_ptr<BaseSecret> CreateSecret(ClientContext&,
+                                         CreateSecretInput& input) {
+  auto result = std::make_unique<KeyValueSecret>(
+    std::vector<std::string>{}, Identifier{"clickhouse"}, Identifier{"config"},
+    input.name);
   for (const auto& [name, value] : input.options) {
     const auto lower = absl::AsciiStrToLower(name);
     const auto* option = absl::c_find_if(

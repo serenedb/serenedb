@@ -26,9 +26,9 @@
 
 namespace duckdb {
 
-std::string ClickHouseWhere(const vector<column_t>& column_ids,
+std::string ClickHouseWhere(const std::vector<column_t>& column_ids,
                             const TableFilterSet& filters,
                             const ClickHouseColumns& columns,
-                            vector<idx_t>& inexact);
+                            std::vector<idx_t>& inexact);
 
 }  // namespace duckdb

@@ -84,6 +84,8 @@
 #include "iresearch/main/builtin_extensions.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -196,7 +198,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 		if (option_values.size() != 1) {
 			// All parquet write options require exactly one argument
 			throw BinderException("%s requires exactly one argument",
-			                      StringUtil::Upper(option_name.GetIdentifierName()));
+			                      absl::AsciiStrToUpper(option_name.GetIdentifierName()));
 		}
 		if (option_name == "compression" || option_name == "codec" || option_name == "compression_level") {
 			continue;
@@ -205,7 +207,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->field_ids = FieldID::Parse(option_values[0], names, sql_types);
 		} else if (option_name == "shredding") {
 			if (option_values[0].type().id() == LogicalTypeId::VARCHAR &&
-			    StringUtil::CIEquals(StringValue::Get(option_values[0]), "auto")) {
+			    absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
 				identifier_set_t variant_names;
@@ -225,7 +227,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
 					const auto &col_name =
-					    StringUtil::Lower(StructType::GetChildName(struct_type, i).GetIdentifierName());
+					    absl::AsciiStrToLower(StructType::GetChildName(struct_type, i).GetIdentifierName());
 					auto it = variant_names.find(col_name);
 					if (it == variant_names.end()) {
 						const auto first_named = absl::c_find_if(
@@ -283,7 +285,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			}
 			bind_data->bloom_filter_false_positive_ratio = val;
 		} else if (option_name == "parquet_version") {
-			const auto roption = StringUtil::Upper(option_values[0].ToString());
+			const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
 			if (roption == "V1") {
 				bind_data->parquet_version = ParquetVersion::V1;
 			} else if (roption == "V2") {
@@ -292,7 +294,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 				throw BinderException("Expected parquet_version 'V1' or 'V2'");
 			}
 		} else if (option_name == "geoparquet_version") {
-			const auto roption = StringUtil::Upper(option_values[0].ToString());
+			const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
 			if (roption == "NONE") {
 				bind_data->geoparquet_version = GeoParquetVersion::NONE;
 			} else if (roption == "V1") {

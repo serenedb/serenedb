@@ -1,6 +1,8 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 LogicalType IcebergScanTaskCodec::DeleteFileType() {
@@ -90,14 +92,14 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(const Value &descriptor) 
 	if (!values[8].IsNull()) {
 		file.content_size_in_bytes = BigIntValue::Get(values[8]);
 	}
-	if (StringUtil::CIEquals(file.file_format, "puffin")) {
+	if (absl::EqualsIgnoreCase(file.file_format, "puffin")) {
 		if (content != 1 || !file.referenced_data_file || file.referenced_data_file->empty() || !file.content_offset ||
 		    !file.content_size_in_bytes || *file.content_offset < 0 || *file.content_size_in_bytes < 12 ||
 		    *file.content_offset > file.file_size_in_bytes ||
 		    *file.content_size_in_bytes > file.file_size_in_bytes - *file.content_offset) {
 			throw InvalidInputException("iceberg_scan_tasks invalid Puffin deletion-vector descriptor");
 		}
-	} else if (!StringUtil::CIEquals(file.file_format, "parquet")) {
+	} else if (!absl::EqualsIgnoreCase(file.file_format, "parquet")) {
 		throw NotImplementedException("File format '%s' not supported for deletes", file.file_format);
 	}
 	return file;

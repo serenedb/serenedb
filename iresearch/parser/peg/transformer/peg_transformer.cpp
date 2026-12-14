@@ -1,5 +1,6 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <fast_float/fast_float.h>
 
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -46,7 +47,7 @@ static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
 	}
 	uint32_t code_point = 0;
 	for (size_t k = 1; k <= digits; k++) {
-		if (!StringUtil::CharacterIsHex(text[pos + k])) {
+		if (!absl::ascii_isxdigit(text[pos + k])) {
 			throw ParserException("invalid Unicode escape");
 		}
 		code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
@@ -130,7 +131,7 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 					size_t hex_start = i + 1;
 					size_t hex_end = hex_start;
 					while (hex_end < result.size() && hex_end - hex_start < 2 &&
-					       StringUtil::CharacterIsHex(result[hex_end])) {
+					       absl::ascii_isxdigit(result[hex_end])) {
 						hex_end++;
 					}
 					if (hex_end > hex_start) {

@@ -1,6 +1,7 @@
 #include "iresearch/markdown/markdown_copy.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/markdown/markdown_utils.hpp"
@@ -95,11 +96,11 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 
 	// Parse options
 	for (auto &option : options) {
-		auto loption = StringUtil::Lower(option.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(option.first.GetIdentifierName());
 		auto &value = option.second;
 
 		if (loption == "markdown_mode") {
-			auto mode_str = StringUtil::Lower(StringValue::Get(value[0]));
+			auto mode_str = absl::AsciiStrToLower(StringValue::Get(value[0]));
 			if (mode_str == "table") {
 				result->markdown_mode = WriteMarkdownBindData::MarkdownMode::TABLE;
 			} else if (mode_str == "document") {

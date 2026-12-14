@@ -16,6 +16,9 @@
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/function/cast/nested_to_varchar_cast.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 template <class OP>
@@ -201,11 +204,11 @@ struct VectorCastHelpers {
 
 		if (STRUCT_KEY) {
 			needs_quotes = true;
-		} else if (StringUtil::CharacterIsSpace(string_data[0])) {
+		} else if (absl::ascii_isspace(string_data[0])) {
 			needs_quotes = true;
-		} else if (base_length >= 2 && StringUtil::CharacterIsSpace(string_data[base_length - 1])) {
+		} else if (base_length >= 2 && absl::ascii_isspace(string_data[base_length - 1])) {
 			needs_quotes = true;
-		} else if (StringUtil::CIEquals(string_data, base_length, "null", 4)) {
+		} else if (absl::EqualsIgnoreCase(std::string_view(string_data, base_length), "null")) {
 			needs_quotes = true;
 		} else {
 			needs_quotes = NestedToVarcharCast::QUOTE_BYTES.In(string.AsView());
@@ -229,9 +232,9 @@ struct VectorCastHelpers {
 	static idx_t CalculateOwnTextLength(const string_t &string, bool &needs_quotes) {
 		const auto base_length = string.GetSize();
 		const auto string_data = string.GetData();
-		needs_quotes = base_length == 0 || StringUtil::CharacterIsSpace(string_data[0]) ||
-		               StringUtil::CharacterIsSpace(string_data[base_length - 1]) ||
-		               StringUtil::CIEquals(string_data, base_length, "null", 4);
+		needs_quotes = base_length == 0 || absl::ascii_isspace(string_data[0]) ||
+		               absl::ascii_isspace(string_data[base_length - 1]) ||
+		               absl::EqualsIgnoreCase(std::string_view(string_data, base_length), "null");
 		needs_quotes = needs_quotes || NestedToVarcharCast::OWN_TEXT_QUOTE_BYTES.In(string.AsView());
 		if (!needs_quotes) {
 			return base_length;

@@ -4,6 +4,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 
 #include <absl/container/flat_hash_map.h>
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -12,7 +13,7 @@ WindowExpression::WindowExpression() : ParsedExpression(ExpressionType::INVALID,
 
 WindowExpression::WindowExpression(const string &catalog_name, const string &schema, const string &function_name)
     : ParsedExpression(WindowToExpressionType(function_name), ExpressionClass::WINDOW),
-      qualified_name {Identifier(catalog_name), Identifier(schema), Identifier(StringUtil::Lower(function_name))},
+      qualified_name {Identifier(catalog_name), Identifier(schema), Identifier(absl::AsciiStrToLower(function_name))},
       ignore_nulls(false), distinct(false) {
 }
 

@@ -7,6 +7,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -33,9 +34,9 @@ shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context,
 		                      "names for these tables.");
 	}
 	// length-prefix the scan name so that different name pairs can't produce the same key
-	auto upper_scan = StringUtil::Upper(rejects_scan);
+	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
 	auto key = absl::StrCat("CSV_REJECTS_TABLE_CACHE_ENTRY_", upper_scan.size(), "_", upper_scan, "_",
-	                        StringUtil::Upper(rejects_error));
+	                        absl::AsciiStrToUpper(rejects_error));
 	auto &cache = ObjectCache::GetObjectCache(context);
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 	auto rejects_scan_exist =

@@ -11,6 +11,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -28,10 +30,10 @@ static ScanPlanningMode GetScanPlanningMode(optional_ptr<IcebergTableSchemaVersi
 		return ScanPlanningMode::UNSPECIFIED;
 	}
 	auto &mode = it->second;
-	if (StringUtil::CIEquals(mode, "client")) {
+	if (absl::EqualsIgnoreCase(mode, "client")) {
 		return ScanPlanningMode::CLIENT_SIDE_ONLY;
 	}
-	if (StringUtil::CIEquals(mode, "server")) {
+	if (absl::EqualsIgnoreCase(mode, "server")) {
 		return ScanPlanningMode::SERVER_SIDE_ONLY;
 	}
 	throw InvalidConfigurationException("Table's config 'scan-planning-mode' has unrecognized option: %s", mode);

@@ -30,6 +30,8 @@
 #include "iresearch/main/builtin_extensions.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cassert>
@@ -113,7 +115,7 @@ struct IcuBindData : public FunctionData {
 	}
 	static string DecodeFunctionName(const Identifier &fname) {
 		auto &name = fname.GetIdentifierName();
-		auto prefix = StringUtil::StartsWith(name, HEX_FUNCTION_PREFIX) ? HEX_FUNCTION_PREFIX : FUNCTION_PREFIX;
+		auto prefix = absl::StartsWith(name, HEX_FUNCTION_PREFIX) ? HEX_FUNCTION_PREFIX : FUNCTION_PREFIX;
 		return name.substr(prefix.size());
 	}
 };
@@ -281,7 +283,7 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 		}
 
 		auto remainder = tz_str.substr(pos);
-		if (!absl::c_all_of(remainder, [](char ch) { return ch == ':' || StringUtil::CharacterIsDigit(ch); })) {
+		if (!absl::c_all_of(remainder, [](char ch) { return ch == ':' || absl::ascii_isdigit(ch); })) {
 			break;
 		}
 
@@ -327,7 +329,7 @@ unique_ptr<TimeZone> GetTimeZoneInternal(std::string_view tz_str, string *resolv
 	// Go through all the zone names and look for a case insensitive match
 	// If we don't find one, make a suggestion
 	for (const auto &candidate : TimeZone::GetAvailableIds()) {
-		if (StringUtil::CIEquals(candidate, tz_str)) {
+		if (absl::EqualsIgnoreCase(candidate, tz_str)) {
 			// case insensitive match - return this timezone instead
 			if (resolved) {
 				*resolved = candidate;
@@ -441,7 +443,7 @@ static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parame
 	//	Try to be friendlier: look for a case insensitive match, and if we don't find one,
 	//	make a suggestion
 	for (const auto &candidate : Calendar::GetAvailableTypes()) {
-		if (StringUtil::CIEquals(candidate, name)) {
+		if (absl::EqualsIgnoreCase(candidate, name)) {
 			parameter = Value(candidate);
 			return;
 		}

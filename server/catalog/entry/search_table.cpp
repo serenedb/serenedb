@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -312,7 +313,7 @@ void CheckCompressionLevel(std::string_view column_name,
   }
   const uint32_t max_level = irs::codecs::MaxLevel(codec);
   const auto name =
-    duckdb::StringUtil::Lower(duckdb::CompressionTypeToString(codec));
+    absl::AsciiStrToLower(duckdb::CompressionTypeToString(codec));
   if (max_level == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Column \"", column_name, "\": compression '", name,

@@ -13,6 +13,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 static const JSONNode *ReadJson(JSONTreeParser &parser, std::string_view content) {
@@ -421,7 +424,7 @@ bool MdBlockFunctions::IsPandocTableFormat(const JSONNode *root) {
 				auto first = e1->Get(0);
 				if (first && first->type == JSONValueType::OBJECT) {
 					auto t = first->Get("t");
-					if (t && t->type == JSONValueType::STRING && StringUtil::StartsWith(t->GetString(), "Align")) {
+					if (t && t->type == JSONValueType::STRING && absl::StartsWith(t->GetString(), "Align")) {
 						is_table = true;
 					}
 				}
@@ -1213,7 +1216,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 							string text = item_end > j + 1
 							                  ? RenderMdBlockRange(parser, list_children, j + 1, item_end, depth + 1)
 							                  : MdBlockContent(list_children[j]);
-							StringUtil::Trim(text);
+							absl::StripAsciiWhitespace(&text);
 							// Anything not marked a definition is a label: an item whose
 							// role is missing reads as a term rather than disappearing.
 							if (GetAttributeOf(list_children[j], Vocab::ATTR_ROLE) == Vocab::ROLE_DEFINITION) {
@@ -1273,7 +1276,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 						string inner = item_end > j + 1
 						                   ? RenderMdBlockRange(parser, list_children, j + 1, item_end, depth + 1)
 						                   : MdBlockContent(list_children[j]);
-						StringUtil::Trim(inner);
+						absl::StripAsciiWhitespace(&inner);
 						// TIGHT ITEM: the run and its first sibling have no blank line
 						// between them -- that is what `- a\n  - b` means, and a `plain`
 						// child is how the reader says the run was a Plain (#60).
@@ -1310,7 +1313,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 				const idx_t scope_end = SkipElementScope(list_children, i, end);
 				if (scope_end > i + 1) {
 					string inner = RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1);
-					StringUtil::Trim(inner);
+					absl::StripAsciiWhitespace(&inner);
 					absl::StrAppend(&result, last_was_inline ? "\n\n" : "", IndentContinuation(inner, "- "), "\n");
 					last_was_inline = false;
 					i = scope_end;
@@ -1320,7 +1323,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 				const idx_t scope_end = SkipElementScope(list_children, i, end);
 				if (scope_end > i + 1) {
 					string inner = RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1);
-					StringUtil::Trim(inner);
+					absl::StripAsciiWhitespace(&inner);
 					if (last_was_inline) {
 						result += "\n\n";
 					}
@@ -1364,7 +1367,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 				    caption_end > caption_begin + 1
 				        ? RenderMdBlockRange(parser, list_children, caption_begin + 1, caption_end, depth + 1)
 				        : MdBlockContent(list_children[caption_begin]);
-				StringUtil::Trim(caption_text);
+				absl::StripAsciiWhitespace(&caption_text);
 				if (caption_text == alt) {
 					const auto before_caption =
 					    RenderMdBlockRange(parser, list_children, i + 1, caption_begin, depth + 1);
@@ -1389,7 +1392,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 			// renderer -- so the text was lost twice over.
 			string inner = scope_end > i + 1 ? RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1)
 			                                 : MdBlockContent(list_children[i]);
-			StringUtil::Trim(inner);
+			absl::StripAsciiWhitespace(&inner);
 			if (!inner.empty()) {
 				// Emphasis cannot span a paragraph break, so only a single-block
 				// caption gets marked; a multi-block one is emitted as it stands.
@@ -1575,11 +1578,11 @@ static idx_t RenderMetaValue(JSONTreeParser &parser, MdBlockSpan children, idx_t
 		scalar = (content == "true") ? "true" : "false";
 	} else if (element_type == Vocab::VALUE_INLINES) {
 		string rendered = RenderMdBlockRange(parser, children, i + 1, scope_end, 0);
-		StringUtil::Trim(rendered);
+		absl::StripAsciiWhitespace(&rendered);
 		scalar = YamlQuote(rendered);
 	} else if (element_type == Vocab::VALUE_BLOCKS) {
 		string rendered = RenderMdBlockRange(parser, children, i + 1, scope_end, 0);
-		StringUtil::Trim(rendered);
+		absl::StripAsciiWhitespace(&rendered);
 		absl::StrAppend(&out, indentation, sequence_marker, head, " ", YamlBlockScalar(rendered, indent));
 		return scope_end;
 	} else {

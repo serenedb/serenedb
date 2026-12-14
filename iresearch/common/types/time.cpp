@@ -10,6 +10,8 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -19,7 +21,7 @@ namespace duckdb {
 static_assert(sizeof(dtime_t) == sizeof(int64_t), "dtime_t was padded");
 
 static bool OnlySpaceRemains(const char *buf, idx_t len, idx_t &pos) {
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 	return pos == len;
@@ -44,12 +46,12 @@ static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t
 
 static bool TryParseZoneName(const char *buf, idx_t len, idx_t &pos, string_t &zone) {
 	const auto start = pos;
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 	D_ASSERT(pos < len);
 	const auto zone_check = TimeZoneNames::Check();
-	if ((pos == start && !zone_check) || !StringUtil::CharacterIsAlpha(buf[pos])) {
+	if ((pos == start && !zone_check) || !absl::ascii_isalpha(buf[pos])) {
 		return false;
 	}
 	const auto name = pos;
@@ -62,10 +64,10 @@ static bool TryParseZoneName(const char *buf, idx_t len, idx_t &pos, string_t &z
 
 idx_t Time::FieldsEnd(const char *buf, idx_t len) {
 	idx_t end = 0;
-	while (end < len && StringUtil::CharacterIsSpace(buf[end])) {
+	while (end < len && absl::ascii_isspace(buf[end])) {
 		end++;
 	}
-	while (end < len && (StringUtil::CharacterIsDigit(buf[end]) || buf[end] == ':' || buf[end] == '.')) {
+	while (end < len && (absl::ascii_isdigit(buf[end]) || buf[end] == ':' || buf[end] == '.')) {
 		end++;
 	}
 	return end;
@@ -73,14 +75,14 @@ idx_t Time::FieldsEnd(const char *buf, idx_t len) {
 
 bool Time::TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time) {
 	auto word = pos;
-	while (word < len && StringUtil::CharacterIsSpace(buf[word])) {
+	while (word < len && absl::ascii_isspace(buf[word])) {
 		word++;
 	}
-	if (len - word < 2 || StringUtil::CharacterToLower(buf[word + 1]) != 'm' ||
-	    (word + 2 < len && StringUtil::CharacterIsAlpha(buf[word + 2]))) {
+	if (len - word < 2 || absl::ascii_tolower(buf[word + 1]) != 'm' ||
+	    (word + 2 < len && absl::ascii_isalpha(buf[word + 2]))) {
 		return true;
 	}
-	const auto meridiem = StringUtil::CharacterToLower(buf[word]);
+	const auto meridiem = absl::ascii_tolower(buf[word]);
 	if (meridiem != 'a' && meridiem != 'p') {
 		return true;
 	}
@@ -116,7 +118,7 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 	int sep;
 
 	// skip leading spaces
-	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+	while (pos < len && absl::ascii_isspace(buf[pos])) {
 		pos++;
 	}
 
@@ -124,13 +126,13 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 		return false;
 	}
 
-	if (!StringUtil::CharacterIsDigit(buf[pos])) {
+	if (!absl::ascii_isdigit(buf[pos])) {
 		return false;
 	}
 
 	// Allow up to 9 digit hours to support intervals
 	hour = 0;
-	for (int32_t digits = 9; pos < len && StringUtil::CharacterIsDigit(buf[pos]); ++pos) {
+	for (int32_t digits = 9; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
 		if (digits-- > 0) {
 			hour = hour * 10 + (buf[pos] - '0');
 		} else {
@@ -196,7 +198,7 @@ bool Time::TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &r
 			// do we expect nanoseconds?
 			mult *= Interval::NANOS_PER_MICRO;
 		}
-		for (; pos < len && StringUtil::CharacterIsDigit(buf[pos]); pos++, mult /= 10) {
+		for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++, mult /= 10) {
 			if (mult > 0) {
 				micros += (buf[pos] - '0') * mult;
 			}
@@ -319,7 +321,7 @@ bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &
 	if (zone.GetSize() == 0) {
 		return true;
 	}
-	has_offset = StringUtil::CIEquals(zone.AsView(), "UTC");
+	has_offset = absl::EqualsIgnoreCase(zone.AsView(), "UTC");
 	return has_offset;
 }
 

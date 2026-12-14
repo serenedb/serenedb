@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -15,7 +16,7 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 	record_count = data_file.record_count;
 	file_size_bytes = data_file.file_size_in_bytes;
 
-	file_format = StringUtil::Lower(data_file.file_format);
+	file_format = absl::AsciiStrToLower(data_file.file_format);
 	if (file_format == "parquet") {
 		//! Find lower and upper bounds for the 'file_path' of the position delete file
 		auto lower_bound_it = data_file.lower_bounds.find(2147483546);

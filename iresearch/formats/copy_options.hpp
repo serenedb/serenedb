@@ -19,6 +19,8 @@
 #include "iresearch/formats/utf8_validation.hpp"
 #include "iresearch/formats/value_codecs.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 enum class CopyFormat : uint8_t { TEXT, CSV, BINARY };
@@ -218,7 +220,7 @@ optional_idx FindCopyColumn(const COLUMNS &columns, const string &name, NAME_OF 
 		}
 	}
 	for (idx_t i = 0; i < columns.size(); i++) {
-		if (StringUtil::CIEquals(name_of(columns[i]), name)) {
+		if (absl::EqualsIgnoreCase(name_of(columns[i]), name)) {
 			return i;
 		}
 	}

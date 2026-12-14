@@ -26,6 +26,7 @@
 #include "fmt/format.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -3871,7 +3872,7 @@ PhysicalCopyToFile::~PhysicalCopyToFile() {
 
 InsertionOrderPreservingMap<string> PhysicalCopyToFile::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["FORMAT"] = StringUtil::Upper(function.name.GetIdentifierName());
+	result["FORMAT"] = absl::AsciiStrToUpper(function.name.GetIdentifierName());
 	return result;
 }
 

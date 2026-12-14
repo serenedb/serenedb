@@ -13,6 +13,7 @@
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/limits.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -140,7 +141,7 @@ interval_parse_number:
 		fraction = 0;
 		if (pos < len && str[pos] == '.') {
 			idx_t frac_start = 0;
-			for (++pos; pos < len && StringUtil::CharacterIsDigit(str[pos]); ++pos) {
+			for (++pos; pos < len && absl::ascii_isdigit(str[pos]); ++pos) {
 				if (frac_start == 0) {
 					frac_start = pos;
 				}
@@ -383,11 +384,11 @@ posix_interval:
 			} else if (c == '+') {
 				pos++;
 			}
-			if (pos >= len || !StringUtil::CharacterIsDigit(str[pos])) {
+			if (pos >= len || !absl::ascii_isdigit(str[pos])) {
 				return false;
 			}
 			int64_t num = 0;
-			while (pos < len && StringUtil::CharacterIsDigit(str[pos])) {
+			while (pos < len && absl::ascii_isdigit(str[pos])) {
 				const int64_t digit = str[pos] - '0';
 				if (DUCKDB_UNLIKELY(num > (NumericLimits<int64_t>::Maximum() - digit) / 10)) {
 					AssignFieldOverflowErrorOrThrow(input, error_message);
@@ -401,7 +402,7 @@ posix_interval:
 			if (pos < len && str[pos] == '.') {
 				pos++;
 				int32_t mult = 100000;
-				while (pos < len && StringUtil::CharacterIsDigit(str[pos])) {
+				while (pos < len && absl::ascii_isdigit(str[pos])) {
 					if (mult > 0) {
 						frac_micros += int64_t(str[pos] - '0') * mult;
 						mult /= 10;

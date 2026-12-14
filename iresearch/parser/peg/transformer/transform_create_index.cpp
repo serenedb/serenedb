@@ -3,6 +3,7 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -167,7 +168,7 @@ PEGTransformerFactory::TransformIndexOpclassOptions(PEGTransformer &transformer,
 	case_insensitive_map_t<Value> result;
 	if (index_opclass_option) {
 		for (auto &option : *index_opclass_option) {
-			result[StringUtil::Lower(option.first)] = option.second;
+			result[absl::AsciiStrToLower(option.first)] = option.second;
 		}
 	}
 	return result;

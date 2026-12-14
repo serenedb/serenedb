@@ -8,6 +8,7 @@
 #include "iresearch/planner/logical_operator.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -22,7 +23,7 @@ void CompactTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 
 void CompactTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
 	for (auto &entry : settings) {
-		if (StringUtil::Lower(entry.first) == "deterministic") {
+		if (absl::EqualsIgnoreCase(entry.first, "deterministic")) {
 			deterministic = entry.second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		}
 	}
@@ -114,9 +115,10 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 		if (entry.second.empty()) {
 			continue;
 		}
-		auto display_key = StringUtil::StartsWith(key, "__")
-		                       ? StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "))
-		                       : key;
+		auto display_key =
+		    absl::StartsWith(key, "__")
+		        ? StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
+		        : key;
 		if (entry.second.IsStructured()) {
 			structured.emplace_back(std::move(display_key), entry.second);
 			continue;

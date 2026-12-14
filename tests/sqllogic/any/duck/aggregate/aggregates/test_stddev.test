@@ -1,0 +1,190 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+
+# description: STDDEV aggregations
+
+statement ok
+create table stddev_test(val integer, grp integer)
+
+statement ok
+insert into stddev_test values (42, 1), (43, 1), (42, 2), (1000, 2), (NULL, 1), (NULL, 3)
+
+query
+SELECT stddev_samp(1)
+----
+NULL
+
+query
+SELECT var_samp(1)
+----
+NULL
+
+# stddev_samp
+query
+select round(stddev_samp(val), 1) from stddev_test
+----
+478.8
+
+query
+select round(stddev_samp(val), 1) from stddev_test  where val is not null
+----
+478.8
+
+query
+select grp, sum(val), round(stddev_samp(val), 1), min(val) from stddev_test group by grp order by grp
+----
+1	85	0.7	42
+2	1042	677.4	42
+3	NULL	NULL	NULL
+
+query
+select grp, sum(val), round(stddev_samp(val), 1), min(val) from stddev_test where val is not null group by grp order by grp
+----
+1	85	0.7	42
+2	1042	677.4	42
+
+# stddev_pop
+query
+select round(stddev_pop(val), 1) from stddev_test
+----
+414.7
+
+query
+select round(stddev_pop(val), 1) from stddev_test  where val is not null
+----
+414.7
+
+query
+select grp, sum(val), round(stddev_pop(val), 1), min(val) from stddev_test group by grp order by grp
+----
+1	85	0.5	42
+2	1042	479	42
+3	NULL	NULL	NULL
+
+query
+select grp, sum(val), round(stddev_pop(val), 1), min(val) from stddev_test where val is not null group by grp order by grp
+----
+1	85	0.5	42
+2	1042	479	42
+
+# var_samp
+query
+select round(var_samp(val), 1) from stddev_test
+----
+229281.6
+
+query
+select round(variance(val), 1) from stddev_test
+----
+229281.6
+
+query
+select round(var_samp(val), 1) from stddev_test  where val is not null
+----
+229281.6
+
+query
+select grp, sum(val), round(var_samp(val), 1), min(val) from stddev_test group by grp order by grp
+----
+1	85	0.5	42
+2	1042	458882	42
+3	NULL	NULL	NULL
+
+query
+select grp, sum(val), round(var_samp(val), 1), min(val) from stddev_test where val is not null group by grp order by grp
+----
+1	85	0.5	42
+2	1042	458882	42
+
+# var_pop
+query
+select round(var_pop(val), 1) from stddev_test
+----
+171961.2
+
+query
+select round(var_pop(val), 1) from stddev_test  where val is not null
+----
+171961.2
+
+query
+select grp, sum(val), round(var_pop(val), 2), min(val) from stddev_test group by grp order by grp
+----
+1	85	0.25	42
+2	1042	229441	42
+3	NULL	NULL	NULL
+
+query
+select grp, sum(val), round(var_pop(val), 2), min(val) from stddev_test where val is not null group by grp order by grp
+----
+1	85	0.25	42
+2	1042	229441	42
+
+statement ok
+create table stddev_test_alias(val integer, grp integer)
+
+statement ok
+insert into stddev_test_alias values (42, 1), (43, 1), (42, 2), (1000, 2), (NULL, 1), (NULL, 3)
+
+# stddev_samp
+query
+select round(stddev(val), 1) from stddev_test_alias
+----
+478.8
+
+query
+select stddev(0) from range(10)
+----
+0
+
+# constant input in a window aggregate
+query rowsort
+select stddev_pop(42) over () from range(3)
+----
+0
+0
+0
+
+# extreme values produce inf variance/stddev (IEEE-754 compliant)
+query
+select stddev(a) from (values (1e301), (-1e301)) tbl(a)
+----
+Infinity
+
+query
+select var_samp(a) from (values (1e301), (-1e301)) tbl(a)
+----
+Infinity
+
+query
+select var_pop(a) from (values (1e301), (-1e301)) tbl(a)
+----
+Infinity
+
+# infinity values produce nan variance/stddev (IEEE-754 compliant)
+query
+select stddev(a) from (values (1.0/0.0), (2.0)) tbl(a)
+----
+NaN
+
+query
+select var_samp(a) from (values (1.0/0.0), (2.0)) tbl(a)
+----
+NaN
+
+query
+select var_pop(a) from (values (1.0/0.0), (2.0)) tbl(a)
+----
+NaN
+
+query
+select stddev(a) from (values (-1.0/0.0), (2.0)) tbl(a)
+----
+NaN
+
+# summarize should not throw on infinity values
+statement ok
+CREATE TABLE inf_test AS SELECT 1.0/0.0 AS inf_col, 2.0 AS normal_col UNION ALL SELECT 2.0, 3.0;
+
+statement ok
+SUMMARIZE inf_test;

@@ -1,0 +1,39 @@
+statement ok
+DROP ROLE IF EXISTS csr_member;
+
+
+statement ok
+DROP ROLE IF EXISTS csr_group;
+
+
+statement ok
+CREATE ROLE csr_member;
+
+
+statement ok
+CREATE ROLE csr_group;
+
+
+statement ok
+GRANT csr_group TO csr_member;
+
+
+# applicable_roles reads pg_authid twice: grantee comes from one scan, role_name from the other
+query
+SELECT side, string_agg(n, ',' ORDER BY n) AS names FROM (
+  SELECT 'role_name' AS side, role_name AS n FROM information_schema.applicable_roles WHERE role_name LIKE 'csr_%'
+  UNION ALL
+  SELECT 'grantee', grantee FROM information_schema.applicable_roles WHERE grantee LIKE 'csr_%'
+) GROUP BY side ORDER BY side;
+----
+side	names
+grantee	csr_member
+role_name	csr_group
+
+
+statement ok
+DROP ROLE csr_member;
+
+
+statement ok
+DROP ROLE csr_group;

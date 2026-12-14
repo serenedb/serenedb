@@ -22,35 +22,37 @@
 
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/common/type_visitor.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/function/compression_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/optimizer/matcher/expression_matcher.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/analysis/token_type.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_lambda_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <utility>
@@ -61,9 +63,10 @@
 #include "connector/column_id.h"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
-#include "connector/pg_logical_types.h"
 #include "connector/term_dict.h"
 #include "connector/view_fast_path.h"
+#include "pg/connection_context.h"
+#include "pg/types/logical.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 
@@ -74,7 +77,6 @@ using catalog::InvertedIndexConfig;
 using catalog::InvertedIndexFields;
 using catalog::InvertedIndexKey;
 using catalog::PkColumnKind;
-using catalog::PkPolicy;
 using catalog::TokenizerCatalogEntry;
 
 constexpr std::string_view kMetricField = "metric";
@@ -88,7 +90,8 @@ constexpr std::string_view kQueryBitsField = "query_bits";
 constexpr std::string_view kMField = "m";
 constexpr std::string_view kEfConstructionField = "ef_construction";
 constexpr std::string_view kCompressionField = "compression";
-constexpr std::string_view kHyperLogLogField = "hyperloglog";
+constexpr std::string_view kCompressionLevelField = "compression_level";
+constexpr std::string_view kDistinctField = "distinct";
 
 constexpr std::string_view kL2Metric = "l2";
 constexpr std::string_view kL1Metric = "l1";
@@ -230,73 +233,31 @@ void ParseBitsOption(std::string_view kind, std::string_view column_name,
   quant.half_bit = frac != 0.0;
 }
 
-// Parse a user-supplied compression name into a duckdb::CompressionType.
-// "auto" is the writer default (analyze tournament). Other names map
-// 1:1 to duckdb codecs; the writer throws at flush time if the named
-// codec doesn't accept the column's physical type.
-duckdb::CompressionType ParseCompressionName(duckdb::ClientContext& context,
-                                             std::string_view column_name,
-                                             std::string_view name) {
-  const auto type = duckdb::EnumUtil::FromString<duckdb::CompressionType>(name);
-  auto& storage =
-    duckdb::Catalog::GetCatalog(context, duckdb::Identifier::InvalidCatalog())
-      .GetAttached()
-      .GetStorageManager();
-  if (!duckdb::CompressionTypeIsAvailable(type, &storage).IsAvailable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column '", column_name, "': compression '", name,
-                            "' is not available"));
+irs::DistinctStats ParseDistinctOption(duckdb::ClientContext& context,
+                                       std::string_view owner_label,
+                                       std::string_view key,
+                                       const duckdb::Value& v,
+                                       const duckdb::LogicalType& value_type) {
+  const auto name =
+    GetIndexStringOption(catalog::kIncludedKind, owner_label, key, v);
+  const auto mode = magic_enum::enum_cast<irs::DistinctStats>(
+    name, magic_enum::case_insensitive);
+  if (!mode) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column '", owner_label, "': ", catalog::kIncludedKind,
+              " option '", key, "' must be 'none', 'sampled' or 'exact', got '",
+              name, "'"));
   }
-  return type;
-}
-
-// The "data" physical type that a forced codec must support. Composite
-// types (ARRAY/LIST) recurse to their child; the codec is only applied
-// to the leaf data column, while validity/length sub-columns inside
-// FlushNode keep COMPRESSION_AUTO regardless of `forced`.
-duckdb::PhysicalType LeafDataPhysicalType(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::ARRAY:
-      return LeafDataPhysicalType(duckdb::ArrayType::GetChildType(type));
-    case duckdb::LogicalTypeId::LIST:
-      return LeafDataPhysicalType(duckdb::ListType::GetChildType(type));
-    default:
-      return type.InternalType();
+  if (*mode != irs::DistinctStats::None &&
+      (value_type.id() == duckdb::LogicalTypeId::BOOLEAN ||
+       value_type.id() == duckdb::LogicalTypeId::BIT)) {
+    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_WARNING),
+      ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
+              value_type.ToString(), " column do not help query planning")));
   }
-}
-
-// Reject the `compression` option if the named codec doesn't support
-// the column's leaf physical type. Without this check, the failure
-// surfaces only during the asynchronous segment commit (logged, not
-// returned), so CREATE INDEX would falsely report success.
-void ValidateColumnCompression(duckdb::ClientContext& context,
-                               std::string_view column_name,
-                               duckdb::CompressionType compression,
-                               const duckdb::LogicalType& column_type) {
-  if (compression == duckdb::CompressionType::COMPRESSION_AUTO) {
-    return;
-  }
-  const auto& db_config = duckdb::DBConfig::GetConfig(context);
-  const auto leaf = LeafDataPhysicalType(column_type);
-  auto fn = db_config.TryGetCompressionFunction(compression, leaf);
-  if (fn && fn->init_analyze) {
-    return;
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Column '", column_name, "': compression '",
-            duckdb::CompressionTypeToString(compression),
-            "' is not supported for type ", column_type.ToString()));
-}
-
-duckdb::CompressionType ParseCompressionOption(
-  duckdb::ClientContext& context, std::string_view kind,
-  std::string_view owner_label, std::string_view key, const duckdb::Value& v,
-  const duckdb::LogicalType& value_type) {
-  auto str = GetIndexStringOption(kind, owner_label, key, v);
-  auto parsed = ParseCompressionName(context, owner_label, str);
-  ValidateColumnCompression(context, owner_label, parsed, value_type);
-  return parsed;
+  return *mode;
 }
 
 std::string DescribeKnownOpclassTypes() {
@@ -664,6 +625,15 @@ void ApplyHNSWOptions(std::string_view column_name,
   ValidateQuantBits(catalog::kHNSWKind, column_name, kNbBitsField, cfg);
 }
 
+duckdb::CompressionType CodecNamed(std::string_view name) {
+  for (const auto type : irs::codecs::kCodecTypes) {
+    if (absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name)) {
+      return type;
+    }
+  }
+  return duckdb::CompressionType::ENUM_SIZE;
+}
+
 void ApplyIncludedOpclass(
   duckdb::ClientContext& context, std::string_view owner_label,
   const duckdb::LogicalType& value_type,
@@ -672,21 +642,32 @@ void ApplyIncludedOpclass(
   if (!opts) {
     return;
   }
+  uint32_t level = 0;
+  std::string declared{
+    duckdb::CompressionTypeToString(duckdb::CompressionType::COMPRESSION_AUTO)};
   for (const auto& [key, raw_val] : *opts) {
     if (key == kCompressionField) {
-      entry.column_options.compression = ParseCompressionOption(
-        context, catalog::kIncludedKind, owner_label, key, raw_val, value_type);
-    } else if (key == kHyperLogLogField) {
-      entry.column_options.hyperloglog =
-        GetIndexBoolOption(catalog::kIncludedKind, owner_label, key, raw_val);
+      declared =
+        GetIndexStringOption(catalog::kIncludedKind, owner_label, key, raw_val);
+    } else if (key == kCompressionLevelField) {
+      level = ParsePositiveUintOption(catalog::kIncludedKind, owner_label, key,
+                                      raw_val);
+    } else if (key == kDistinctField) {
+      entry.column_options.distinct =
+        ParseDistinctOption(context, owner_label, key, raw_val, value_type);
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Column '", owner_label, "': unknown included option '", key,
                 "'. Accepted options: compression (string, default 'auto'), "
-                "hyperloglog (bool, default false)"));
+                "compression_level (integer, default the codec's), "
+                "distinct (string: 'none', 'sampled' or 'exact', default "
+                "'none')"));
     }
   }
+  entry.column_options.compression = catalog::CheckColumnCodec(
+    owner_label, CodecNamed(declared), declared, level, value_type);
+  entry.column_options.compression_level = static_cast<uint8_t>(level);
 }
 
 float ReadIVFSampleFactor(duckdb::ClientContext& context) {
@@ -759,22 +740,15 @@ void ApplyHNSWOpclass(
             "'"));
 }
 
-bool IsGeoAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  return type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id() ||
-         type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
+bool IsGeoAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+           bound.config) ||
+         std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
+           bound.config);
 }
 
-bool IsGeoSourceAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  if (type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id()) {
-    return true;
-  }
-  if (type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id()) {
-    return irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer)
-             .coding() == irs::analysis::GeoJsonTokenizer::Coding::Source;
-  }
-  return false;
+bool IsGeoSourceAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return IsGeoAnalyzer(bound) && !irs::analysis::TraitsOf(bound).store;
 }
 
 using FieldIdSource = absl::FunctionRef<irs::field_id()>;
@@ -786,58 +760,34 @@ void EnsureId(irs::field_id& id, FieldIdSource next_id) {
 }
 
 void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
-                            const irs::analysis::Tokenizer& analyzer,
-                            const duckdb::LogicalType& value_type,
+                            const irs::analysis::BoundTokenizerOptions& bound,
                             FieldIdSource next_id,
                             catalog::InvertedIndexField& entry) {
+  const auto traits = irs::analysis::TraitsOf(bound);
   entry.features = dict.GetFeatures();
-  entry.is_keyword = analyzer.type() == irs::Type<irs::KeywordTokenizer>::id();
-  const bool wants_store =
-    analyzer.Traits().store && !IsGeoSourceAnalyzer(analyzer);
+  entry.is_keyword = traits.keyword;
+  const bool wants_store = traits.store;
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");
   if (wants_store || wants_norm) {
     EnsureId(entry.synthetic_column, next_id);
   }
-  // A geo analyzer consumes the GeoJSON object itself, so it gets no leaf
-  // ids -- which is what keeps it out of the JSON leaf splitter.
-  entry.whole_value = IsGeoAnalyzer(analyzer);
-  if (value_type.IsJSONType() && !entry.whole_value) {
-    EnsureId(entry.bool_field_id, next_id);
-    EnsureId(entry.numeric_field_id, next_id);
-  }
+  // A geo analyzer consumes the GeoJSON object itself, which is what keeps it
+  // out of the JSON leaf splitter.
+  entry.whole_value = IsGeoAnalyzer(bound);
 }
 
 void ValidateTermDictKey(std::string_view label,
                          const duckdb::LogicalType& type,
                          std::string_view opclass) {
-  const auto kind = type.id();
-  const auto unsupported = [&]() -> void {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("Column '", label, "' has unsupported type ",
-                            type.ToString(), " and can not be indexed"));
-  };
-
-  if (kind == duckdb::LogicalTypeId::LIST ||
-      kind == duckdb::LogicalTypeId::ARRAY) {
-    const auto child = (kind == duckdb::LogicalTypeId::LIST
-                          ? duckdb::ListType::GetChildType(type)
-                          : duckdb::ArrayType::GetChildType(type))
-                         .id();
-    if (child == duckdb::LogicalTypeId::GEOMETRY ||
-        !term_dict::IsSupported(term_dict::Classify(child))) {
-      unsupported();
-    }
+  if (TermDictIndexable(type) ||
+      (type.id() == duckdb::LogicalTypeId::GEOMETRY && !opclass.empty())) {
     return;
   }
-
-  if (!term_dict::IsSupported(term_dict::Classify(kind))) {
-    unsupported();
-  }
-  if (kind == duckdb::LogicalTypeId::GEOMETRY && opclass.empty()) {
-    unsupported();
-  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                  ERR_MSG("Column '", label, "' has unsupported type ",
+                          type.ToString(), " and can not be indexed"));
 }
 
 void ValidateIncludedKey(std::string_view label,
@@ -915,40 +865,13 @@ void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
   }
 }
 
-void ValidateTokenizerVsColumn(std::string_view column_name,
-                               const duckdb::LogicalType& col_type,
-                               const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  const bool is_geojson =
-    type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
-  const bool is_geopoint =
-    type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id();
-  const auto col_id = col_type.id();
-
-  if (is_geojson || is_geopoint) {
-    if (col_id == duckdb::LogicalTypeId::GEOMETRY) {
+void ValidateColumn(std::string_view column_name,
+                    const duckdb::LogicalType& col_type,
+                    const irs::analysis::TokenizerOptions& definition) {
+  if (IsGeoAnalyzer(definition)) {
+    if (col_type.id() == duckdb::LogicalTypeId::GEOMETRY) {
       ValidateGeometryCRS84(col_type,
                             absl::StrCat("Column '", column_name, "'"));
-      if (is_geopoint) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the analyzer is geopoint; geopoint's "
-                  "latitude/longitude paths are JSON-only -- use a geojson "
-                  "analyzer for GEOMETRY columns"));
-      }
-      const auto& geojson =
-        irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer);
-      using Coding = irs::analysis::GeoJsonTokenizer::Coding;
-      const auto coding = geojson.coding();
-      if (coding != Coding::Source && coding != Coding::S2Point) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the geo analyzer uses a LatLng coding; ",
-                  "not yet supported for GEOMETRY columns -- use S2Point or "
-                  "source coding"));
-      }
     } else if (!col_type.IsJSONType()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -957,29 +880,21 @@ void ValidateTokenizerVsColumn(std::string_view column_name,
     }
     return;
   }
+  const auto& element = irs::analysis::ElementType(col_type);
+  if (element.id() != duckdb::LogicalTypeId::VARCHAR &&
+      element.id() != duckdb::LogicalTypeId::BLOB) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Column '", column_name,
+              "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
+              "VARCHAR/BLOB (got ",
+              col_type.ToString(), ")"));
+  }
+}
 
-  const auto is_string_leaf = [](duckdb::LogicalTypeId id) {
-    return id == duckdb::LogicalTypeId::VARCHAR ||
-           id == duckdb::LogicalTypeId::BLOB;
-  };
-  if (is_string_leaf(col_id)) {
-    return;
-  }
-  if (col_id == duckdb::LogicalTypeId::LIST ||
-      col_id == duckdb::LogicalTypeId::ARRAY) {
-    const auto& child_type = col_id == duckdb::LogicalTypeId::LIST
-                               ? duckdb::ListType::GetChildType(col_type)
-                               : duckdb::ArrayType::GetChildType(col_type);
-    if (is_string_leaf(child_type.id()) && !child_type.IsJSONType()) {
-      return;
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Column '", column_name,
-            "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
-            "VARCHAR/BLOB (got ",
-            col_type.ToString(), ")"));
+duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
+  const auto& element = irs::analysis::ElementType(type);
+  return element.IsJSONType() ? duckdb::LogicalType::VARCHAR : element;
 }
 
 // The opclass a CREATE INDEX key was written with. `options` is nullopt when
@@ -998,7 +913,8 @@ struct KeyOpclass {
     return IsBuiltin(catalog::kIVFKind) || IsBuiltin(catalog::kHNSWKind);
   }
   bool IsTokenizer() const noexcept {
-    return !IsAnn() && !IsBuiltin(catalog::kIncludedKind);
+    return !IsAnn() && !IsBuiltin(catalog::kIncludedKind) &&
+           !IsBuiltin(catalog::kPlainKind);
   }
 };
 
@@ -1014,6 +930,9 @@ void ValidateInvertedIndexKey(std::string_view label,
   }
   if (opclass.IsBuiltin(catalog::kIncludedKind)) {
     ValidateIncludedKey(label, type);
+    return;
+  }
+  if (opclass.IsBuiltin(catalog::kPlainKind)) {
     return;
   }
   if (opclass.HasParentheses()) {
@@ -1038,23 +957,56 @@ void ValidateInvertedIndexKey(std::string_view label,
   ValidateTermDictKey(label, type, opclass.name);
 }
 
-// An opclass names a dictionary of the index's own schema first -- the index
-// and its dictionary are created together and that schema need not be on the
-// reader's search path -- and otherwise resolves like any other name.
-duckdb::optional_ptr<const TokenizerCatalogEntry> ResolveOpclassTokenizer(
+}  // namespace
+
+bool TermDictIndexable(const duckdb::LogicalType& type) {
+  using enum duckdb::LogicalTypeId;
+  if (type.id() == LIST || type.id() == ARRAY) {
+    const auto child = irs::analysis::ElementType(type).id();
+    return child != GEOMETRY && term_dict::IsIndexable(child);
+  }
+  return type.id() != GEOMETRY && term_dict::IsIndexable(type);
+}
+
+// An opclass's bare name names a dictionary of the index's own schema first,
+// whatever schemas the session may look up -- the index and its dictionary are
+// created together and that schema need not be on the reader's search path --
+// and otherwise resolves like any other name. A
+// temporary schema holds no dictionaries: its indexes use the session
+// database's.
+duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   duckdb::ClientContext& context, duckdb::SchemaCatalogEntry& schema,
   std::string_view name) {
-  duckdb::CatalogEntryRetriever retriever{context};
-  retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
-  auto dict = retriever.GetEntry(
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
-                            duckdb::QualifiedName::Parse(name)},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!dict || &dict->ParentCatalog() != &schema.ParentCatalog()) {
+  auto qualified = duckdb::QualifiedName::Parse(name);
+  duckdb::optional_ptr<duckdb::CatalogEntry> dict;
+  if (qualified.Schema().empty()) {
+    dict =
+      schema.GetEntry(schema.ParentCatalog().GetCatalogTransaction(context),
+                      duckdb::CatalogType::TOKENIZER_ENTRY, qualified.Name());
+  }
+  if (!dict) {
+    duckdb::CatalogEntryRetriever retriever{context};
+    if (schema.GetParentSchemaPath().empty()) {
+      retriever.SetSearchPath(
+        {{schema.ParentCatalog().GetName(), schema.name}});
+    }
+    dict = retriever.GetEntry(
+      duckdb::AclMode::NoRights,
+      duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
+                              std::move(qualified)},
+      duckdb::OnEntryNotFound::RETURN_NULL);
+  }
+  if (!dict) {
     return nullptr;
+  }
+  if (&dict->ParentCatalog() !=
+      catalog::DictionaryCatalog(context, schema.ParentCatalog()).get()) {
+    catalog::ThrowCrossDatabaseReference(context, *dict);
   }
   return &dict->Cast<TokenizerCatalogEntry>();
 }
+
+namespace {
 
 // Folds one key's opclass into the field's config, drawing whatever sub-field
 // ids that opclass turns out to need from `next_id`. Merges: a column
@@ -1063,7 +1015,7 @@ duckdb::optional_ptr<const TokenizerCatalogEntry> ResolveOpclassTokenizer(
 // `dict` is the resolved text search dictionary, or null when the opclass is
 // a built-in or empty. Throws when the opclass names neither.
 void ApplyOpclassToEntry(
-  duckdb::ClientContext& context, std::string_view schema_name,
+  duckdb::ClientContext& context, const duckdb::SchemaCatalogEntry& schema,
   std::string_view label, const duckdb::LogicalType& value_type,
   const KeyOpclass& opclass,
   duckdb::optional_ptr<const catalog::TokenizerCatalogEntry> dict,
@@ -1079,7 +1031,8 @@ void ApplyOpclassToEntry(
     ApplyHNSWOpclass(label, value_type, opclass.options, entry);
     return;
   }
-  if (opclass.IsBuiltin(catalog::kIncludedKind)) {
+  if (opclass.IsBuiltin(catalog::kIncludedKind) ||
+      opclass.IsBuiltin(catalog::kPlainKind)) {
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);
     entry.store_values = true;
     return;
@@ -1088,14 +1041,21 @@ void ApplyOpclassToEntry(
     if (opclass.name == catalog::kIVFKind ||
         opclass.name == catalog::kHNSWKind ||
         opclass.name == catalog::kIncludedKind) {
-      ThrowUnknownBuiltinOpclass(opclass.name, label, schema_name);
+      ThrowUnknownBuiltinOpclass(opclass.name, label, schema.GetSchemaName());
     }
-    ThrowUnknownOpclassError(opclass.name, label, schema_name);
+    ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
-  auto analyzer = dict->Acquire(context);
-  ValidateTokenizerVsColumn(label, value_type, *analyzer);
-  FillEntryFromTokenizer(*dict, *analyzer, value_type, next_id, entry);
-  if (IsGeoSourceAnalyzer(*analyzer)) {
+  ValidateColumn(label, value_type, dict->Config());
+  std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+  try {
+    tokenizer = dict->Bind(context, ColumnInput(value_type));
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
+  }
+  entry.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(
+    irs::analysis::Clone(tokenizer->Config()));
+  FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
+  if (IsGeoSourceAnalyzer(tokenizer->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query
     // re-parses the column -- which only works if it is in the columnstore.
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);
@@ -1106,8 +1066,8 @@ void ApplyOpclassToEntry(
 // Field ids of the keys that are not bare columns. A bare column indexes under
 // its own column id; an expression has none, so it takes a slot from the
 // synthetic range, which no relation column can ever collide with. Stride 8
-// covers the per-kind JSON leaves and the synthetic geo column allocated with
-// it -- allocated together, so either all valid or all invalid.
+// leaves room for the ids allocated with the key, such as its synthetic
+// column.
 constexpr irs::field_id kExpressionFieldStride = 8;
 
 constexpr irs::field_id ExpressionFieldId(size_t key) noexcept {
@@ -1115,12 +1075,12 @@ constexpr irs::field_id ExpressionFieldId(size_t key) noexcept {
 }
 
 // `store_pk` is checked against the key shape the index will actually have.
-PkPolicy ResolvePkPolicy(
+PkColumnKind ResolvePkColumn(
   const duckdb::case_insensitive_map_t<duckdb::Value>& with, bool table_backed,
   bool has_pk, bool single_key, bool file_row) {
   std::string store_pk = "auto";
-  if (auto* v = catalog::FindOption(with, "store_pk")) {
-    store_pk = duckdb::StringUtil::Lower(
+  if (auto* v = catalog::FindOption(with, catalog::kStorePkOption)) {
+    store_pk = absl::AsciiStrToLower(
       v->DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>());
     if (store_pk == "true") {
       store_pk = "auto";
@@ -1128,14 +1088,13 @@ PkPolicy ResolvePkPolicy(
       store_pk = "none";
     }
   }
-  PkPolicy policy{.index_term = table_backed || file_row,
-                  .column = PkColumnKind::Has};
   if (store_pk == "none") {
-    policy.index_term = false;
-    policy.column = PkColumnKind::None;
-  } else if (store_pk == "auto") {
-    policy.column = has_pk ? PkColumnKind::Has : PkColumnKind::Unable;
-  } else if (store_pk == "i64") {
+    return PkColumnKind::None;
+  }
+  if (store_pk == "auto") {
+    return has_pk ? PkColumnKind::Has : PkColumnKind::Unable;
+  }
+  if (store_pk == "i64") {
     if (!has_pk || !single_key) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1145,7 +1104,9 @@ PkPolicy ResolvePkPolicy(
                 : file_row ? "(file_index, row)"
                            : "a user key_columns struct"));
     }
-  } else if (store_pk == "i64i64") {
+    return PkColumnKind::Has;
+  }
+  if (store_pk == "i64i64") {
     if (!file_row) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1153,13 +1114,12 @@ PkPolicy ResolvePkPolicy(
                 "key; this index's key is ",
                 table_backed ? "the table rowid" : "single-part"));
     }
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("store_pk must be one of none/auto/i64/i64i64 (or "
-                            "true/false), got '",
-                            store_pk, "'"));
+    return PkColumnKind::Has;
   }
-  return policy;
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("store_pk must be one of none/auto/i64/i64i64 (or "
+                          "true/false), got '",
+                          store_pk, "'"));
 }
 
 // A key that is a bare column indexes under that column's own id, which
@@ -1177,6 +1137,10 @@ bool ContainsRegLike(const duckdb::Expression& expr) {
   if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), pg::IsRegLike)) {
     return true;
   }
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
+    return ContainsRegLike(
+      *expr.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+  }
   bool found = false;
   duckdb::ExpressionIterator::EnumerateChildren(
     expr, [&](const duckdb::Expression& child) {
@@ -1185,24 +1149,29 @@ bool ContainsRegLike(const duckdb::Expression& expr) {
   return found;
 }
 
-void ValidateConstantParts(duckdb::Expression& expr,
+void ValidateConstantParts(const duckdb::Expression& expr,
                            duckdb::ClientContext& context) {
-  duckdb::vector<duckdb::reference<duckdb::Expression>> bindings;
-  if (duckdb::FoldableConstantMatcher{}.Match(expr, bindings)) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
+    ValidateConstantParts(
+      *expr.Cast<duckdb::BoundLambdaExpression>().LambdaExpr(), context);
+    return;
+  }
+  if (expr.IsFoldable()) {
     if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
       duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
     }
     return;
   }
   duckdb::ExpressionIterator::EnumerateChildren(
-    expr,
-    [&](duckdb::Expression& child) { ValidateConstantParts(child, context); });
+    expr, [&](const duckdb::Expression& child) {
+      ValidateConstantParts(child, context);
+    });
 }
 
 std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   const duckdb::IndexCatalogEntry& entry, duckdb::ClientContext& context,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& exprs) {
+  const std::vector<std::unique_ptr<duckdb::Expression>>& exprs) {
   const auto* search_table =
     dynamic_cast<const catalog::SearchTableEntry*>(&relation);
   const auto relation_column_ids = KeyColumnIds(relation, entry.column_ids);
@@ -1242,7 +1211,7 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
 
     if (bare_column) {
       record.field_id = record.column_id;
-      if (search_table && !opclass.IsAnn()) {
+      if (search_table) {
         auto [it, fresh] = term_fields.try_emplace(record.column_id, 0);
         if (fresh) {
           it->second = next_id();
@@ -1281,20 +1250,17 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     duckdb::optional_ptr<const TokenizerCatalogEntry> dict;
     if (opclass.IsTokenizer()) {
       dict = ResolveOpclassTokenizer(context, entry.ParentSchema(context),
-                                     opclass.name);
+                                     opclass.name)
+               .get();
     }
 
     const auto [slot, fresh] = entries.try_emplace(record.field_id);
     auto& field = slot->second;
-    if (fresh) {
-      // Every field carries a null leaf; only the typed leaves are
-      // conditional on what the analyzer reads.
-      field.null_field_id = next_id();
-    }
+    const std::string_view title = bare_column ? "Column" : "Expression";
+    const std::string_view kind = bare_column ? "column" : "expression";
     if (opclass.IsTokenizer()) {
-      if (!fresh && field.indexed_term_dict) {
-        const std::string_view title = bare_column ? "Column" : "Expression";
-        const std::string_view kind = bare_column ? "column" : "expression";
+      if (!fresh && field.indexed_term_dict &&
+          (!opclass.name.empty() || field.HasTextDictionary())) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(title, " '", label,
@@ -1305,15 +1271,22 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
       }
       field.indexed_term_dict = true;
     }
+    if (opclass.IsAnn() && field.column_options.ann_info) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(title, " '", label,
+                "' is listed more than once with a vector opclass; the "
+                "catalog stores a single vector index per indexed ",
+                kind, ". Remove the duplicate."));
+    }
     if (dict) {
       field.text_dictionary = dict->oid;
     }
-    ApplyOpclassToEntry(context,
-                        entry.ParentSchema(context).name.GetIdentifierName(),
-                        label, value_type, opclass, dict, next_id, field);
-    if (auto& ivf = field.column_options.ann_info) {
-      ivf->centroids_id = record.field_id;
-      ivf->postings_id = record.field_id;
+    ApplyOpclassToEntry(context, entry.ParentSchema(context), label, value_type,
+                        opclass, dict, next_id, field);
+    if (auto& ann = field.column_options.ann_info) {
+      ann->index_id = record.field_id;
+      ann->column_id = bare_column ? record.column_id : record.field_id;
     }
 
     keys.emplace_back(std::move(record));
@@ -1342,12 +1315,11 @@ std::vector<ColumnId> KeyColumnIds(const duckdb::CatalogEntry& relation,
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>&
-    bound_expressions,
+  const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
   const duckdb::LogicalType& generated_pk_type) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
   auto top_k_scorer = catalog::TopKScorer(context, entry.options);
-  const auto pk = ResolvePkPolicy(
+  const auto pk = ResolvePkColumn(
     entry.options, table_backed,
     table_backed || generated_pk_type.id() != duckdb::LogicalTypeId::INVALID,
     generated_pk_type.id() != duckdb::LogicalTypeId::STRUCT,

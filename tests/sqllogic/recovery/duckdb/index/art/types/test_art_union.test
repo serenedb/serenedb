@@ -1,0 +1,279 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the UNION type for ART keys.
+
+statement ok
+CREATE TABLE tbl (
+	u_2 UNION("string" VARCHAR, "bool" BOOLEAN),
+	u_1 UNION("string" VARCHAR),
+	i INTEGER,
+	u_list UNION("int" INTEGER, "list" INTEGER[], "bool" BOOLEAN));
+
+statement ok
+INSERT INTO tbl VALUES
+	('hello', 'world', 42, [1, 2, 3]),
+	(NULL, NULL, NULL, NULL),
+	(true, NULL, 44, 45),
+	(false, 'wazzup', false, [1]);
+
+# We cannot create an index on union types.
+
+statement error
+CREATE INDEX idx_u_2 ON tbl (u_2);
+----
+<slt:ignore>Invalid Type [UNION(string VARCHAR, bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+
+
+statement error
+CREATE INDEX idx_u_1 ON tbl (u_1);
+----
+<slt:ignore>Invalid Type [UNION(string VARCHAR)]: Invalid type for index key.<slt:ignore>
+
+
+statement ok
+CREATE INDEX idx_i ON tbl (i);
+
+statement ok
+DROP INDEX idx_i;
+
+statement error
+CREATE INDEX idx_u_list ON tbl (u_list);
+----
+<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+
+
+statement error
+CREATE INDEX idx_u_list ON tbl (i, u_list);
+----
+<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+hello	world	42	{1,2,3}
+f	wazzup	0	{1}
+t	NULL	44	45
+NULL	NULL	NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Unique indexes on a union member.
+
+statement ok
+CREATE UNIQUE INDEX idx_u_2_1 ON tbl ((u_2.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_u_2_2 ON tbl ((u_2.bool));
+
+statement ok
+CREATE UNIQUE INDEX idx_u_1 ON tbl ((u_1.string));
+
+statement ok
+CREATE UNIQUE INDEX idx_list_1 ON tbl ((u_list.int));
+
+statement error
+CREATE UNIQUE INDEX idx_list_2 ON tbl ((u_list.list));
+----
+<slt:ignore>Invalid Type [INTEGER[]]: Invalid type for index key.<slt:ignore>
+
+
+statement ok
+CREATE UNIQUE INDEX idx_list_3 ON tbl ((u_list.bool));
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES ('helloo', 'worldd', 43, [1, 2, 3, 4]);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+hello	world	42	{1,2,3}
+helloo	worldd	43	{1,2,3,4}
+f	wazzup	0	{1}
+t	NULL	44	45
+NULL	NULL	NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT u_1.string FROM tbl WHERE u_2 = 'helloo';
+----
+worldd
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Test triggering a constraint violation.
+
+statement error
+INSERT INTO tbl VALUES ('helloo', 'nop', 7, true);
+----
+<REGEX>:.*violates unique constraint.*
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Drop all indexes.
+
+statement ok
+DROP INDEX idx_u_2_1;
+
+statement ok
+DROP INDEX idx_u_2_2;
+
+statement ok
+DROP INDEX idx_u_1;
+
+statement ok
+DROP INDEX idx_list_1;
+
+statement ok
+DROP INDEX idx_list_3;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Unique indexes on compound union members.
+
+statement ok
+CREATE UNIQUE INDEX idx_c_1 ON tbl ((u_2.string), (u_1.string));
+
+statement error
+CREATE INDEX idx_c_fail ON tbl ((u_2.string), u_list);
+----
+<slt:ignore>Invalid Type [UNION("int" INTEGER, list INTEGER[], bool BOOLEAN)]: Invalid type for index key.<slt:ignore>
+
+
+statement ok
+CREATE UNIQUE INDEX idx_c_2 ON tbl ((u_list.int), (u_1.string), (u_2.bool));
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO tbl VALUES ('sunshine', 'love', 85, true);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+hello	world	42	{1,2,3}
+helloo	worldd	43	{1,2,3,4}
+sunshine	love	85	t
+f	wazzup	0	{1}
+t	NULL	44	45
+NULL	NULL	NULL	NULL
+
+query
+SELECT u_list.bool FROM tbl WHERE u_1.string = 'love';
+----
+t
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM tbl ORDER BY ALL;
+----
+hello	world	42	{1,2,3}
+helloo	worldd	43	{1,2,3,4}
+sunshine	love	85	t
+f	wazzup	0	{1}
+t	NULL	44	45
+NULL	NULL	NULL	NULL
+
+query
+SELECT u_list.bool FROM tbl WHERE u_1.string = 'love';
+----
+t
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Test triggering a constraint violation.
+
+statement error
+INSERT INTO tbl VALUES ('sunshine', 'love', 85, true);
+----
+<REGEX>:.*violates unique constraint.*

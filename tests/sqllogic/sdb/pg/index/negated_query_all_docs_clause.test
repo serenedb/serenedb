@@ -1,0 +1,52 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY nqad_en AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE nqad (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX nqad_idx ON nqad USING inverted (id, body nqad_en);
+
+
+statement ok
+INSERT INTO nqad VALUES (1, 'every a'), (2, 'every a b'), (3, 'every c');
+
+
+query
+SELECT id FROM nqad_idx WHERE body @@ (('every'::tsquery || 'b') && !!'nope'::tsquery) ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT count(*) AS n FROM nqad_idx WHERE body @@ !!(('every'::tsquery || 'b') && !!'nope'::tsquery);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM nqad_idx WHERE body @@ ('a'::tsquery && !!(('every'::tsquery || 'b') && !!'nope'::tsquery));
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM nqad_idx
+WHERE body @@ 'a' AND NOT (body @@ ts_compound(NULL::tsquery, 'nope'::tsquery, ARRAY['every'::tsquery, 'b'::tsquery]));
+----
+n
+0
+
+
+query
+SELECT id FROM nqad_idx WHERE body @@ !!(('a'::tsquery || 'b') && !!'nope'::tsquery) ORDER BY id;
+----
+id
+3

@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Issue #13053: Parquet reader can't deal with duplicate column names
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# original names
+query rowsort
+select name from parquet_schema( '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053.parquet') offset 1;
+----
+COLUMN
+Column
+column
+
+# renamed names
+query rowsort
+SELECT column_name FROM (DESCRIBE FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053.parquet')
+----
+COLUMN_1
+Column_2
+column
+
+# case where _1 is already a column, maybe bit ugly but fine and consistent with CSV reader
+query rowsort
+select name from parquet_schema( '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053-2.parquet') offset 1;
+----
+column
+column
+column_1
+
+query rowsort
+SELECT column_name FROM (DESCRIBE FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug13053-2.parquet')
+----
+column
+column_1
+column_1_1

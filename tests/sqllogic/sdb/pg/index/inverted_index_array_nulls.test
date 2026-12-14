@@ -39,28 +39,16 @@ statement ok
 INSERT INTO arr_n VALUES (3, 'third',  [-1.0, 0.0, 1.0])
 
 
-statement ok
-VACUUM (REFRESH_TABLE) arr_n
-
-
 # Sanity: the ARRAY column is served by the iresearch columnstore (i),
 # so the NULL roundtrip below proves the cs materialiser handles parent
 # validity (the bug this test was written for).
 query
-EXPLAIN SELECT pk, vec FROM arr_n_idx WHERE text_for_search @@ ts_phrase('second');
+EXPLAIN (FORMAT compact) SELECT pk, vec FROM arr_n_idx WHERE text_for_search @@ ts_phrase('second');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index: arr_n_idx                   │
-│ Lookup: table                      │
-│ Index Filter:                      │
-│ ╭─ Term ─────────────────────────╮ │
-│ │ Field: text_for_search(string) │ │
-│ │ Value: second                  │ │
-│ ╰────────────────────────────────╯ │
-│ Projections: pk (l), vec (i)       │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: arr_n_idx; Lookup: search; Projections: pk, vec
+  Index Filter:
+    Term {Field: text_for_search(string); Value: second}
 
 
 # Materialise an explicit NULL row through the index path.

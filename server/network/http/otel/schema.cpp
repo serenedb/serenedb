@@ -24,9 +24,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -35,12 +35,11 @@
 #include <vector>
 
 #include "catalog/cluster.h"
-#include "connector/duckdb_client_state.h"
 #include "connector/functions/otel.h"
 #include "network/http/common.h"
 #include "otel/schema_sql.h"
+#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
-#include "pg/pg_types.h"
 
 namespace sdb::otel {
 namespace {
@@ -49,9 +48,11 @@ class Creator {
  public:
   Creator(std::string_view database, duckdb::idx_t database_id,
           std::string_view schema = "public")
-    : _system{connector::MakeSystemConnection(irs::StaticStrings::kDefaultUser,
-                                              pg::kRootUser, database,
-                                              database_id)},
+    : _system{{.user = irs::StaticStrings::kDefaultUser,
+               .role = pg::kRootUser,
+               .database = database,
+               .database_id = database_id},
+              {.what = "OpenTelemetry schema in database", .name = database}},
       _schema{schema} {}
 
   bool Exists(std::string_view table) {
@@ -134,7 +135,7 @@ class Creator {
   }
 
  private:
-  connector::SystemConnection _system;
+  SystemConnection _system;
   std::string _schema;
 };
 
@@ -150,14 +151,15 @@ std::string InsertSql(std::string_view schema, std::string_view table,
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
   std::string name;
   duckdb::idx_t oid = 0;
-  const auto read = [&](const catalog::DatabaseCatalogEntry& entry) {
+  const auto read = [&](const duckdb::DatabaseEntry& entry) {
     name = entry.name.GetIdentifierName();
     oid = entry.oid;
   };
-  if (!catalog::ReadDatabase(database, read)) {
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
     // CREATE DATABASE has to run somewhere: the default database always
     // exists and every role may connect to it.
-    if (!catalog::ReadDatabase(irs::StaticStrings::kDefaultDatabase, read)) {
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+          irs::StaticStrings::kDefaultDatabase, read)) {
       return absl::NotFoundError("default database not found");
     }
     Creator bootstrap{name, oid};
@@ -167,7 +169,7 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));
     }
-    if (!catalog::ReadDatabase(database, read)) {
+    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
       return absl::InternalError(absl::StrCat(
         "database '", database, "' not visible after CREATE DATABASE"));
     }
@@ -182,16 +184,34 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
     SDB_INFO(STARTUP, "OpenTelemetry tables created in ", database, ".", schema,
              ": ", absl::StrJoin(created, ", "));
   }
-  auto status = creator.Check();
+  auto status = CheckSchema(database, schema);
   if (status.ok()) {
     return status;
   }
   return absl::FailedPreconditionError(absl::StrCat(
-    "database '", database,
-    "' does not match the built-in schema: ", status.message(),
+    status.message(),
     ". Fix the table, or start with the built-in schema elsewhere: set "
     "db=<new database> or schema=<new schema> on the ?api=otel listener, e.g. "
     "--listen='http://0.0.0.0:4318?api=otel&db=otel'"));
+}
+
+absl::Status CheckSchema(std::string_view database, std::string_view schema) {
+  std::string name;
+  duckdb::idx_t oid = 0;
+  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
+        database, [&](const duckdb::DatabaseEntry& entry) {
+          name = entry.name.GetIdentifierName();
+          oid = entry.oid;
+        })) {
+    return absl::NotFoundError(
+      absl::StrCat("database '", database, "' does not exist"));
+  }
+  if (auto status = Creator{name, oid, schema}.Check(); !status.ok()) {
+    return absl::FailedPreconditionError(
+      absl::StrCat("database '", database,
+                   "' does not match the built-in schema: ", status.message()));
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace sdb::otel

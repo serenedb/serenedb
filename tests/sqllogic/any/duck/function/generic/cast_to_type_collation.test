@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Explicit cast_to_type preserves target collations
+
+query
+SELECT cast_to_type('a', NULL::VARCHAR COLLATE nocase) = 'A'
+----
+t
+
+query
+SELECT cast_to_type('a' COLLATE nocase, NULL::VARCHAR COLLATE "binary") = 'A'
+----
+f
+
+query
+SELECT list_sort(cast_to_type(['a','B'], [NULL::VARCHAR COLLATE nocase]), 'ASC', 'NULLS FIRST')
+----
+{a,B}
+
+query
+SELECT list_sort(cast_to_type(['a' COLLATE nocase,'B'], [NULL::VARCHAR COLLATE "binary"]), 'ASC', 'NULLS FIRST')
+----
+{B,a}
+
+query
+SELECT cast_to_type('42', NULL::INTEGER)
+----
+42
+
+query
+SELECT cast_to_type(NULL, NULL::INTEGER) IS NULL
+----
+t

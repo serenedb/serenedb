@@ -20,13 +20,17 @@
 
 #pragma once
 
-namespace duckdb {
+#include <iresearch/common/types.hpp>
+#include <iresearch/planner/bound_statement.hpp>
+#include <iresearch/planner/planner_extension.hpp>
 
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace sdb::optimizer {
 
-void RegisterWrapUnsupportedTypesExtension(duckdb::DatabaseInstance& db);
+bool NeedsClientCast(const duckdb::LogicalType& type);
+
+duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type);
+
+void WrapVariantOutputs(duckdb::PlannerExtensionInput& input,
+                        duckdb::BoundStatement& statement);
 
 }  // namespace sdb::optimizer

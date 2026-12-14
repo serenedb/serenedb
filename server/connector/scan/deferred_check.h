@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/table_filter.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/table_filter.hpp>
 #include <iresearch/search/filters/deferral.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
@@ -41,8 +41,8 @@ struct SharedCheckBind final : duckdb::FunctionData {
   explicit SharedCheckBind(std::shared_ptr<const T> data)
     : data{std::move(data)} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SharedCheckBind>(data);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SharedCheckBind>(data);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -53,10 +53,10 @@ struct SharedCheckBind final : duckdb::FunctionData {
 };
 
 template<typename State, typename Data>
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitCheck(
+std::unique_ptr<duckdb::FunctionLocalState> InitCheck(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<State>(
+  return std::make_unique<State>(
     *bind_data->Cast<SharedCheckBind<Data>>().data);
 }
 
@@ -68,7 +68,7 @@ void AddDeferredChecks(ScanGlobalState& state,
 DeferredCheck Split(const irs::Filter& source, irs::field_id column,
                     const duckdb::LogicalType& type, std::string_view name,
                     duckdb::scalar_function_t function,
-                    duckdb::unique_ptr<duckdb::FunctionData> bind,
+                    std::unique_ptr<duckdb::FunctionData> bind,
                     duckdb::init_local_state_t init = nullptr);
 
 DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
@@ -76,7 +76,7 @@ DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
 
 DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
                               const duckdb::LogicalType& type,
-                              const irs::IndexReader& reader);
+                              std::span<const irs::SegmentView> reader);
 
 DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const irs::GeoFilterOptionsBase& options,

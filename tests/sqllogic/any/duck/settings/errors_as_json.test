@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test errors_as_json setting
+
+statement ok
+SET errors_as_json=true
+
+onlyif duckdb
+statement error MISSING_ENTRY
+SELECT * FROM nonexistent_table
+
+# DUCKDB_ERROR: MISSING_ENTRY
+skipif duckdb
+statement error
+SELECT * FROM nonexistent_table
+
+onlyif duckdb
+statement error COLUMN_NOT_FOUND
+SELECT cbl FROM (VALUES (42)) t(col)
+
+# DUCKDB_ERROR: COLUMN_NOT_FOUND
+skipif duckdb
+statement error
+SELECT cbl FROM (VALUES (42)) t(col)
+
+onlyif duckdb
+statement error SYNTAX_ERROR
+SECT cbl FROM (VALUES (42)) t(col)
+
+# DUCKDB_ERROR: SYNTAX_ERROR
+skipif duckdb
+statement error
+SECT cbl FROM (VALUES (42)) t(col)
+
+onlyif duckdb
+statement error NO_MATCHING_FUNCTION
+select corr('hello'::VARCHAR, 'world'::VARCHAR)
+
+# DUCKDB_ERROR: NO_MATCHING_FUNCTION
+skipif duckdb
+statement error
+select corr('hello'::VARCHAR, 'world'::VARCHAR)

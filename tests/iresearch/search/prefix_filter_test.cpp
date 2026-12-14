@@ -125,7 +125,6 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     // empty prefix test collector call count for field/term/finish
     {
       Docs docs{1, 4, 9, 16, 21, 24, 26, 29, 31, 32};
-      Costs costs{docs.size()};
       size_t finish_count = 0;
       uint64_t finish_docs_with_field = 0;
       uint64_t finish_docs_with_term = 0;
@@ -154,7 +153,6 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     // empty prefix
     {
       Docs docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29};
-      Costs costs{docs.size()};
 
       irs::Scorer::ptr scorer{std::make_unique<tests::sort::FrequencySort>()};
 
@@ -165,7 +163,6 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     // prefix
     {
       Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
-      Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 1> order{
         std::make_unique<tests::sort::FrequencySort>()};
@@ -177,7 +174,6 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
     // prefix
     {
       Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
-      Costs costs{docs.size()};
 
       std::array<irs::Scorer::ptr, 2> order{
         std::make_unique<tests::sort::FrequencySort>(),
@@ -191,20 +187,18 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
   void ByPrefixSequential(bool score_prune) {
     irs::BM25 bm25;
     irs::Scorer* score = &bm25;
-    irs::IndexWriterOptions opts;
-    opts.reader_options.db = &::irs::DuckDBEngine::Instance().instance();
+    tests::IndexOptions opts;
     if (score_prune) {
-      opts.reader_options.scorer = score;
+      opts.scorer = score;
     }
-    const auto reader_options = opts.reader_options;
     // add segment
     {
       tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                   &tests::NormStringJsonFieldFactory);
-      add_segment(gen, irs::kOmCreate, std::move(opts));
+      add_segment(gen, tests::kOmCreate, std::move(opts));
     }
 
-    auto rdr = open_reader(reader_options);
+    auto rdr = open_reader();
 
     // empty query
     CheckQuery(irs::ByPrefix(), Docs{}, Costs{0}, rdr);
@@ -278,7 +272,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
   void ByPrefixSchemas() {
     // write segments
     {
-      auto writer = open_writer(irs::kOmCreate);
+      auto writer = open_writer(tests::kOmCreate);
 
       std::vector<tests::DocGeneratorBase::ptr> gens;
       gens.emplace_back(new tests::JsonDocGenerator(
@@ -290,7 +284,7 @@ class PrefixFilterTestCase : public tests::FilterTestCaseBase {
         resource("Northwnd.json"), &tests::GenericJsonFieldFactory));
       gens.emplace_back(new tests::JsonDocGenerator(
         resource("NorthwndEdges.json"), &tests::GenericJsonFieldFactory));
-      add_segments(*writer, gens);
+      add_segments(writer, gens);
     }
 
     auto rdr = open_reader();
@@ -333,7 +327,7 @@ TEST(by_prefix_test, boost) {
     irs::ByPrefix q = MakeFilter(kField, "term");
     ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -350,7 +344,7 @@ TEST(by_prefix_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -369,7 +363,7 @@ TEST_P(PrefixFilterTestCase, by_prefix) {
 TEST_P(PrefixFilterTestCase, by_prefixes) { ByPrefixesSequential(); }
 
 TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
-  for (const auto mode : {irs::kOmCreate, irs::kOmAppend}) {
+  for (const auto mode : {tests::kOmCreate, tests::kOmAppend}) {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen, mode);
@@ -389,7 +383,7 @@ TEST_P(PrefixFilterTestCase, by_prefixes_terms) {
     {"a", "ab", "abc", "abcd", "abcde"}};
   for (const auto& segment : rdr) {
     for (const auto field : {kPrefixId, kDuplicatedId}) {
-      const auto* reader = segment.field(field);
+      const auto* reader = segment.Field(field);
       ASSERT_NE(nullptr, reader);
       for (const auto& prefixes : cases) {
         std::vector<irs::bstring> expected;
@@ -474,7 +468,7 @@ TEST_P(PrefixFilterTestCase, visit) {
   ASSERT_EQ(1, index.size());
   auto& segment = index[0];
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
   irs::ByPrefixOptions options;
   options.term = irs::bstring{term};
@@ -512,7 +506,7 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_partial_field_stats) {
           doc.insert(std::move(f));
         }
       });
-    add_segment(gen, irs::kOmAppend);
+    add_segment(gen, tests::kOmAppend);
   }
 
   auto rdr = open_reader();
@@ -522,7 +516,7 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_partial_field_stats) {
   uint64_t expected_docs_with_field = 0;
   size_t segments_with_field = 0;
   for (const auto& segment : rdr) {
-    if (const auto* field = segment.field(kPrefixId)) {
+    if (const auto* field = segment.Field(kPrefixId)) {
       expected_docs_with_field += field->docs_count();
       ++segments_with_field;
     }
@@ -561,18 +555,17 @@ TEST_P(PrefixFilterTestCase, by_prefix_order_partial_field_stats) {
 TEST_P(PrefixFilterTestCase, by_prefix_order_multiple_terms_score) {
   // single field "name", three terms with frequencies 2 / 1 / 3
   {
-    auto writer = open_writer(irs::kOmCreate);
+    auto writer = open_writer(tests::kOmCreate);
     {
-      auto ctx = writer->GetBatch();
+      auto& ctx = writer;
       for (const auto* value : {"aa", "aa", "ab", "ac", "ac", "ac"}) {
         auto doc = ctx.Insert();
         tests::StringField field{"name", value};
         field.id = kNameId;
         tests::InsertField(doc, field);
       }
-      ctx.Commit();
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   auto rdr = open_reader();
@@ -754,7 +747,7 @@ TEST_P(PrefixFilterTestCase, seek_ge_after_seek_ge_lands_on_the_lower_bound) {
   }
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
-  const auto* field = rdr[0].field(kNetworkId);
+  const auto* field = rdr[0].Field(kNetworkId);
   ASSERT_NE(nullptr, field);
 
   std::mt19937 pick{11};
@@ -797,7 +790,7 @@ TEST_P(PrefixFilterTestCase, seek_ge_after_seek_ge_lands_on_the_lower_bound) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(prefix_filter_test, PrefixFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

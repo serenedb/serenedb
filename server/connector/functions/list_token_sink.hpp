@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <vector>

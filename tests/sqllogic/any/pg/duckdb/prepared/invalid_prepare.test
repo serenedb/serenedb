@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3036
+# description: Test invalid prepare statements
+
+# cannot execute a statement with prepared statement parameters
+statement error
+select ?;
+
+# cannot create a view with prepared statement parameters
+statement error
+create view v1 as select ?;
+
+# start with a higher index than 1
+statement error
+prepare v1 as select $2::int;
+----
+<slt:ignore>could not determine data type of parameter $1<slt:ignore>
+
+
+statement error
+prepare v1 as select $99999999999999::int;
+----
+<slt:ignore>db error: ERROR: parameter number too large at or near "$99999999999999"<slt:ignore>
+
+
+# cannot cast from varchar to int
+statement ok
+prepare v2 as select $1::int;
+
+statement error
+execute v2('hello');
+
+statement ok
+prepare v3 as select $1::int where 1=0;
+
+statement ok
+execute v3(1);

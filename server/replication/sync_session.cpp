@@ -23,33 +23,34 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/replication_lsn_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/transaction/duck_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <optional>
 #include <utility>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
-#include "connector/duckdb_client_state.h"
+#include "catalog/transaction.h"
 #include "network/pg/wire_frames.h"
-#include "pg/commands/create_subscription.h"
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
-#include "pg/pg_types.h"
+#include "pg/copy_in_stream.h"
 #include "pg/protocol.h"
 #include "pg/sql_utils.h"
+#include "pg/types/mapping.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 
 namespace sdb::replication {
@@ -151,6 +152,10 @@ void SyncSession::FinishJobs() {
     this->_txn_state->Rollback();
     _in_txn = false;
   }
+  if (this->_connection_ctx) {
+    HandNotices(*this->_connection_ctx,
+                {.what = "subscription", .name = _target.subscription_name});
+  }
   _jobs_closed.store(true, std::memory_order_seq_cst);
   if (const auto job = _job.exchange(Job::None, std::memory_order_seq_cst);
       job != Job::None) {
@@ -208,6 +213,10 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
   this->_connection_ctx->SetSideChannel(&batches);
   _copy_stmt =
     BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
+  sdb::pg::CopyInStreamOffer stream{
+    *this->_connection_ctx,
+    _copy_stmt->Cast<duckdb::CopyStatement>().info->file_path, batches,
+    sdb::pg::kCopyBatchesInFlight};
   if (!PostJob(Job::Copy)) {
     this->_connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
     co_return false;
@@ -222,34 +231,27 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
 }
 
 bool SyncSession::SetupApplyConnection() {
-  if (_target.database_oid == 0) {
+  if (_target.database_oid == 0 || _target.owner_name.empty()) {
     return false;
   }
-  const std::string_view user =
-    _target.owner_name.empty()
-      ? std::string_view{irs::StaticStrings::kDefaultUser}
-      : std::string_view{_target.owner_name};
-  const duckdb::idx_t role =
-    _target.owner_name.empty() ? pg::kRootUser : _target.owner_id;
+  const std::string_view user{_target.owner_name};
+  const duckdb::idx_t role = _target.owner_id;
   _database =
     duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance())
       .GetDatabase(duckdb::Identifier{_target.database_name});
   if (!_database) {
     return false;
   }
-  this->_conn = irs::DuckDBEngine::Instance().CreateConnection();
-  duckdb::PhysicalSet::SetVariable(
-    *this->_conn->context, duckdb::Identifier{"session_replication_role"},
-    duckdb::SetScope::SESSION, duckdb::Value{"replica"});
+  this->_conn = MakeConnection(irs::DuckDBEngine::Instance().instance(),
+                               {.user = user,
+                                .role = role,
+                                .database = _target.database_name,
+                                .database_id = _target.database_oid});
+  this->_connection_ctx = &ConnectionContext::Get(*this->_conn->context);
+  this->_connection_ctx->SetSetting("session_replication_role", "replica");
   this->_txn_state.emplace(this->_conn->context->transaction);
-  this->_connection_ctx = std::make_shared<ConnectionContext>(
-    *this->_conn->context, user, role, _target.database_name,
-    _target.database_oid, nullptr, 0, nullptr);
-  this->_client_state = &connector::SereneDBClientState::Register(
-    *this->_conn->context, this->_connection_ctx);
   this->_progress =
-    sdb::pg::ProgressRegistration{this->_client_state->progress_source};
-  connector::SetDefaultSearchPath(*this->_conn->context, _target.database_name);
+    sdb::pg::ProgressRegistration{this->_connection_ctx->ProgressSource()};
   return true;
 }
 
@@ -285,7 +287,7 @@ yaclib::Task<bool> SyncSession::RunDuckJob(Job job) {
         break;
     }
   } catch (const std::exception& ex) {
-    ApplyFailed(network::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex));
   }
   co_return false;
 }
@@ -318,8 +320,7 @@ bool SyncSession::BeginSync() {
 }
 
 yaclib::Task<bool> SyncSession::RunLocalCopy() {
-  this->_client_state->copy_stdin_open_count = 0;
-  this->_client_state->copy_stdin_done = false;
+  this->_connection_ctx->copy_stdin_open_count = 0;
   auto* batches =
     this->_connection_ctx->GetSideChannel<sdb::pg::CopyInBatches>();
   bool ok = false;
@@ -331,7 +332,7 @@ yaclib::Task<bool> SyncSession::RunLocalCopy() {
     }
     ok = (co_await RunPrepared(*prepared)).has_value();
   } catch (const std::exception& ex) {
-    ApplyFailed(network::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex));
   }
   if (!ok && batches) {
     batches->Abort();
@@ -340,7 +341,7 @@ yaclib::Task<bool> SyncSession::RunLocalCopy() {
 }
 
 bool SyncSession::CommitSync() {
-  duckdb::DuckTransaction::Get(*this->_conn->context, *_database)
+  catalog::SessionOf(*this->_conn->context, _database->GetCatalog())
     .PushRelationSync(RequireSubscription(), _sync_table->sync_id, _sync_lsn);
   _in_txn = false;
   if (auto error = this->_txn_state->Commit()) {
@@ -359,9 +360,9 @@ catalog::SereneDBCatalog& SyncSession::Catalog() const {
 
 catalog::SubscriptionCatalogEntry* SyncSession::VisibleSubscription() const {
   auto& catalog = Catalog();
-  auto entry = catalog.GetOidIndex().GetVisible(
-    _target.subscription_oid,
-    catalog.GetCatalogTransaction(*this->_conn->context).view);
+  auto entry =
+    catalog.LookupOid(catalog.GetCatalogTransaction(*this->_conn->context),
+                      _target.subscription_oid);
   if (!entry || entry->type != duckdb::CatalogType::SUBSCRIPTION_ENTRY) {
     return nullptr;
   }
@@ -391,7 +392,7 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> SyncSession::LookupTable(
 yaclib::Task<std::optional<int64_t>> SyncSession::RunPrepared(
   duckdb::PreparedStatement& prepared) {
   network::pg::ClosingPending pending;
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   auto result =
     co_await this->DriveToResult(prepared, values, pending, nullptr);
   if (!result) {
@@ -412,9 +413,10 @@ void SyncSession::UseRole(duckdb::idx_t table_owner) {
   if (!_target.run_as_owner && table_owner != role &&
       table_owner != pg::kInvalidOid) {
     auto& context = *this->_conn->context;
-    const auto closure = auth::ClosureFor(&context, role);
-    if (!closure->is_superuser && !closure->CanSet(table_owner)) {
-      const auto roles = auth::RolesOf(&context);
+    if (!duckdb::Check<duckdb::AclMode::SetRole>(
+          context, duckdb::Role(context, role),
+          duckdb::PrivilegeTarget::Role(table_owner))) {
+      const auto roles = catalog::RolesOf(&context);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
         ERR_MSG("role \"", roles->NameOf(role), "\" cannot SET ROLE to \"",
@@ -439,7 +441,7 @@ yaclib::Future<> TableSyncWorker::LocalMain() {
   try {
     _setup_ok = SetupApplyConnection();
   } catch (const std::exception& ex) {
-    ApplyFailed(network::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex));
   }
   _setup_done.Set();
   if (_setup_ok) {

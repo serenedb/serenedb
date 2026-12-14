@@ -24,8 +24,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
 #include "iresearch/analysis/text/term_view.hpp"
@@ -75,18 +75,13 @@ class TermDictionary : util::Noncopyable {
     for (size_t i = 0; i < n; ++i) {
       hashes[i] = TermHash(terms[i]);
     }
-    for (size_t i = 0; SDB_LIKELY(i < n); ++i) {
+    for (size_t i = 0; i < n; ++i) [[likely]] {
       if (i + kPrefetchAhead < n) {
         _map.prefetch(
           HashedTerm{terms[i + kPrefetchAhead], hashes[i + kPrefetchAhead]});
       }
       out_ids[i] = InsertHashed({terms[i], hashes[i]});
     }
-  }
-
-  uint32_t AppendUnique(const duckdb::string_t& term) {
-    _entries.emplace_back(Intern(term));
-    return static_cast<uint32_t>(_entries.size() - 1);
   }
 
   std::span<const duckdb::string_t> Entries() const noexcept {
@@ -136,7 +131,7 @@ class TermDictionary : util::Noncopyable {
       std::memcpy(&v, &term, sizeof v);
       return static_cast<uint32_t>(absl::HashOf(v));
     }
-    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(AsBytesView(term)));
+    return static_cast<uint32_t>(absl::Hash<bytes_view>{}(term.AsBytesView()));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

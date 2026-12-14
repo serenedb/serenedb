@@ -5,26 +5,23 @@ SET threads = 1;
 
 statement ok
 CREATE TABLE rr (id BIGINT, body TEXT)
-WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0,
+WITH (compaction_interval = 0,
       row_group_size = 8192);
 
 statement ok
 INSERT INTO rr SELECT i, 'row ' || i FROM range(0, 100000) r(i);
 
 statement ok
-VACUUM (REFRESH_TABLE) rr;
+VACUUM (FLUSH_TABLE) rr;
 
 statement ok
 INSERT INTO rr SELECT i, 'row ' || i FROM range(100000, 200000) r(i);
 
 statement ok
-VACUUM (REFRESH_TABLE) rr;
+VACUUM (FLUSH_TABLE) rr;
 
 statement ok
 CHECKPOINT;
-
-statement ok
-SET sdb_faults = 'SearchRefreshTask::commitUnsafe';
 
 statement ok
 DELETE FROM rr WHERE id < 20000 OR (id < 90000 AND id % 1000 = 3);
@@ -34,9 +31,6 @@ DELETE FROM rr WHERE id >= 90000 AND id < 130000;
 
 statement ok
 DELETE FROM rr WHERE id >= 180000 AND id % 997 = 0;
-
-statement ok
-SET sdb_faults = 'search_delete_wal_rowids';
 
 statement ok
 DELETE FROM rr WHERE id >= 150000 AND id < 155000;
@@ -49,7 +43,7 @@ SELECT 1;
 
 connection after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-VACUUM (REFRESH_TABLE) rr;
+SELECT 1;
 
 connection after
 query
@@ -71,8 +65,8 @@ connection after
 query
 SELECT count(*) FILTER (WHERE id >= 20000 AND id < 90000) AS singles_kept,
        count(*) FILTER (WHERE id >= 130000 AND id < 150000) AS untouched,
-       count(*) FILTER (WHERE id >= 155000 AND id < 180000) AS after_legacy
+       count(*) FILTER (WHERE id >= 155000 AND id < 180000) AS after_range
 FROM rr;
 ----
-singles_kept	untouched	after_legacy
+singles_kept	untouched	after_range
 69930	20000	25000

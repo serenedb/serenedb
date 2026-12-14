@@ -4,18 +4,14 @@ statement ok
 SET compaction_interval = 0
 
 statement ok
-SET refresh_interval = 0
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY mix_kw AS keyword() WITH (frequency)
 
 statement ok
 CREATE TABLE mixt(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, opt VARCHAR,
-                  num INTEGER)
+                  num INTEGER) WITH (compaction_interval = 0)
 
 statement ok
 CREATE INDEX mixt_idx ON mixt USING inverted(cat mix_kw, opt mix_kw)
-    WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 INSERT INTO mixt VALUES
@@ -24,9 +20,6 @@ INSERT INTO mixt VALUES
   (3, 'red',   'y',  30),
   (4, 'blue',  'x',  40),
   (5, 'amber', NULL, 50)
-
-statement ok
-VACUUM (REFRESH_TABLE) mixt;
 
 query ITTT
 SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx,
@@ -37,43 +30,50 @@ cnt	mn	mx	lst
 4	amber	red	{amber,blue,green,red}
 
 query
-EXPLAIN SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx,
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx,
        list_sort(array_agg(DISTINCT cat)) AS lst
 FROM mixt_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: cnt, mn, mx, lst            │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates:                              │
-│ count(#0), min(#0), max(#0),             │
-│ list(#0) FILTER (WHERE #1) Filter: #1    │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ sdb_inverted_index_term$cat,             │
-│ sdb_inverted_index_term$cat IS NOT NULL  │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mixt_idx                          │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~4 rows                                  │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cnt, mn, mx, lst
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
+      HASH_GROUP_BY (est=2) Groups: #0
+        IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query IT
 SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn FROM mixt_idx
 ----
 cnt	mn
 4	amber
+
+query IT
+SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS terms FROM mixt_idx HAVING count(*) > 1
+----
+c	terms
+5	{amber,blue,green,red}
+
+query TT
+SELECT unnest(ts_dict_agg(cat)) AS t1, unnest(ts_dict_agg(cat)) AS t2 FROM mixt_idx ORDER BY t1
+----
+t1	t2
+amber	amber
+blue	blue
+green	green
+red	red
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS c, list_sort(ts_dict_agg(cat)) AS terms FROM mixt_idx HAVING count(*) > 1
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: c, terms
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+      PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
+        HASH_GROUP_BY (est=2) Groups: #0
+          IRESEARCH_SCAN (est=4) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+    FILTER (est=0) Expression: (count_star() > 1)
+      COLUMN_DATA_SCAN (est=1)
 
 query TT
 SELECT min(cat) AS mn, max(cat) AS mx FROM mixt_idx
@@ -95,26 +95,14 @@ mn_cat	mx_opt	cnt_cat
 amber	y	4
 
 query
-EXPLAIN SELECT min(cat) AS mn_cat, max(opt) AS mx_opt,
+EXPLAIN (FORMAT compact) SELECT min(cat) AS mn_cat, max(opt) AS mx_opt,
        count(DISTINCT cat) AS cnt_cat
 FROM mixt_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────────────────────╮
-│ Aggregates: min(#0), max(#1), count(#0)   │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0, #1                            │
-│ ~2 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: mixt_idx                           │
-│ TsDict: cat, opt                          │
-│ Projections: sdb_inverted_index_term$cat, │
-│              sdb_inverted_index_term$opt  │
-│ ~5 rows                                   │
-╰───────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#1), count(#0)
+  HASH_GROUP_BY (est=2) Groups: #0, #1
+    IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; TsDict: cat, opt; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$opt
 
 query TTI
 SELECT min(cat) AS mn_cat, max(opt) AS mx_opt, count(DISTINCT cat) AS cnt_cat
@@ -166,40 +154,21 @@ lst	mn
 {x,y,NULL}	amber
 
 query
-EXPLAIN SELECT list_sort(array_agg(DISTINCT opt)) AS lst, min(cat) AS mn
+EXPLAIN (FORMAT compact) SELECT list_sort(array_agg(DISTINCT opt)) AS lst, min(cat) AS mn
 FROM mixt_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: lst, mn               │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CTE ────────────┴─────────────────╮
-│ CTE Name: __aggregate_cte_7        │
-│ Table Index: 7                     │
-│ Execution Mode: PIPELINE_DEPENDENT │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-                   ├──────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ CROSS_PRODUCT ───────────╮
-│ Index: mixt_idx                    │  ╰─────────────┬─────────────╯
-│ Lookup: table                      │                ├────────────────────────────╮
-│ Projections: opt, cat              │  ╭─ UNGROUPED_AGGREGATE ─────╮  ╭─ UNGROUPED_AGGREGATE ─╮
-│ ~5 rows                            │  │ Aggregates: array_agg(#0) │  │ Aggregates: min(#0)   │
-╰────────────────────────────────────╯  │ ~1 row                    │  │ ~1 row                │
-                                        ╰─────────────┬─────────────╯  ╰───────────┬───────────╯
-                                        ╭─ HASH_GROUP_BY ───────────╮  ╭─ PROJECTION ──────────╮
-                                        │ Groups: #0                │  │ Projections: cat      │
-                                        │ ~2 rows                   │  │ ~5 rows               │
-                                        ╰─────────────┬─────────────╯  ╰───────────┬───────────╯
-                                        ╭─ PROJECTION ┴─────────────╮  ╭─ CTE_SCAN ┴───────────╮
-                                        │ Projections: opt          │  │ CTE Index: 7          │
-                                        │ ~5 rows                   │  │ ~5 rows               │
-                                        ╰─────────────┬─────────────╯  ╰───────────────────────╯
-                                        ╭─ CTE_SCAN ──┴─────────────╮
-                                        │ CTE Index: 7              │
-                                        │ ~5 rows                   │
-                                        ╰───────────────────────────╯
+PROJECTION (est=1) Projections: lst, mn
+  CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
+        HASH_GROUP_BY (est=2) Groups: #0
+          PROJECTION (est=5) Projections: opt
+            CTE_SCAN (est=5) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+        PROJECTION (est=5) Projections: cat
+          CTE_SCAN (est=5) CTE Index: 7
 
 query TIT
 SELECT list_sort(ts_dict_agg(cat)) AS terms, count(DISTINCT cat) AS cnt,
@@ -279,7 +248,6 @@ db error: ERROR: ts_dict_min() cannot be used as a window function
 HINT: use it as a plain aggregate over an inverted index scan
 
 
-
 query TI
 SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GROUP BY opt ORDER BY opt
 ----
@@ -297,24 +265,12 @@ y	1
 NULL	2
 
 query
-EXPLAIN SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GROUP BY opt
+EXPLAIN (FORMAT compact) SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GROUP BY opt
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ───────╮
-│ Groups: #0            │
-│ Aggregates: count(#1) │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ HASH_GROUP_BY ───────╮
-│ Groups: #0, #1        │
-│ ~2 rows               │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: mixt_idx       │
-│ Lookup: table         │
-│ Projections: opt, cat │
-│ ~5 rows               │
-╰───────────────────────╯
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count(#1)
+  HASH_GROUP_BY (est=2) Groups: #0, #1
+    IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
 
 query I
 SELECT count(cat) AS c FROM mixt_idx
@@ -347,19 +303,11 @@ mn
 amber
 
 query
-EXPLAIN SELECT min(DISTINCT cat) AS mn FROM mixt_idx
+EXPLAIN (FORMAT compact) SELECT min(DISTINCT cat) AS mn FROM mixt_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0)                      │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mixt_idx                          │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+  IRESEARCH_SCAN (est=1) Index: mixt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query I
 SELECT count(DISTINCT cat) AS c FROM mixt_idx HAVING c > 1

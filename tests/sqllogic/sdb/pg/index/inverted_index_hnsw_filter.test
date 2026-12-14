@@ -14,24 +14,13 @@ INSERT INTO hnsw_f SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8],
   CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END FROM range(300) t(i);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_f;
-
-
 # Unfiltered kNN keeps the pushed top-k, so the scan runs the graph search.
 query
-EXPLAIN SELECT pk FROM hnsw_f_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_f_idx
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_f_idx                 │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 2                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_f_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Top: 2; Projections: pk
 
 
 query
@@ -87,21 +76,12 @@ pk
 
 
 query
-EXPLAIN SELECT pk FROM hnsw_f_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_f_idx
   WHERE label = 'even' OR label = 'odd'
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: hnsw_f_idx                   │
-│ Lookup: table                       │
-│ Row Filter:                         │
-│ (label = 'even') OR (label = 'odd') │
-│ Score: l2_distance(emb, FLOAT[8])   │
-│ Top: 3                              │
-│ Projections: pk                     │
-│ ~300 rows                           │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_f_idx; Lookup: search; Row Filter: ((label = 'even') OR (label = 'odd')); Score: l2_distance(emb, FLOAT[8]); Top: 3; Projections: pk
 
 
 query
@@ -137,6 +117,16 @@ SELECT pk FROM hnsw_f_idx
 pk
 3
 2
+
+statement ok
+PREPARE hnsw_f_pk AS SELECT pk FROM hnsw_f_idx WHERE pk = $1
+  ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+
+query
+EXECUTE hnsw_f_pk(250);
+----
+pk
+250
 
 
 query
@@ -259,9 +249,6 @@ INSERT INTO hnsw_blocks SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8],
   CASE WHEN i < 8000 THEN 'front' ELSE 'back' END FROM range(40000) t(i);
 
 statement ok
-VACUUM (REFRESH_TABLE) hnsw_blocks;
-
-statement ok
 SET sdb_hnsw_filter_mode = 'scan';
 
 query
@@ -291,6 +278,39 @@ statement ok
 RESET sdb_hnsw_filter_mode;
 
 statement ok
+SET sdb_ann_force_exact = on;
+
+query
+SELECT pk FROM hnsw_blocks_idx
+  WHERE zone = 'front'
+  ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+----
+pk
+100
+101
+99
+
+query
+SELECT pk FROM hnsw_blocks_idx
+  WHERE zone = 'back'
+  ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+----
+pk
+8000
+8001
+8002
+
+query
+SELECT count(*) FROM hnsw_blocks_idx
+  WHERE zone = 'back' AND emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] < 8000;
+----
+count
+101
+
+statement ok
+RESET sdb_ann_force_exact;
+
+statement ok
 DROP TABLE hnsw_blocks;
 
 
@@ -306,10 +326,6 @@ CREATE INDEX hnsw_l_idx ON hnsw_l
 statement ok
 INSERT INTO hnsw_l SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8], i % 10
   FROM range(300) t(i);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_l;
 
 
 query

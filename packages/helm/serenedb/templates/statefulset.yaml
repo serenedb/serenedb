@@ -58,9 +58,13 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          args:
-            - serened
-            - {{ .Values.persistence.mountPath }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              data={{ .Values.persistence.mountPath | quote }}
+              if [ ! -e "$data/PG_VERSION" ]; then data="$data/data"; fi
+              exec /entrypoint.sh serened "$data"
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:

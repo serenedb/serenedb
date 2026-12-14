@@ -24,6 +24,8 @@
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -32,10 +34,12 @@ using Options = TextTokenizer::Options;
 
 template<Options::Separate S>
 class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
-                                  public TextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : _convert{opts.convert}, _accept{opts.accept} {}
+    : TypedTokenizer<UnicodeAnalyzerImpl>{TextTokenizer::ResolveTraits(opts)},
+      _convert{opts.convert},
+      _accept{opts.accept} {}
 
   BlockTraits WantedBlockTraits() const noexcept final {
     if constexpr (S == Options::Separate::Word ||
@@ -50,11 +54,6 @@ class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
   std::tuple<Case, Options::Accept, bool> PrepareBatch(
     BlockTraits traits) const noexcept {
     return {_convert, _accept, traits.ascii};
-  }
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .offsets = true, .stable = _convert == Case::None, .keeps_ascii = true};
   }
 
   bool Scan(const duckdb::string_t& value, ScanSink& sink,
@@ -102,23 +101,11 @@ struct Type<analysis::UnicodeAnalyzerImpl<S>> : Type<analysis::TextTokenizer> {
 }  // namespace irs
 namespace irs::analysis {
 
-Tokenizer::ptr TextTokenizer::Make(Options options) {
-  using Separate = Options::Separate;
-  switch (options.separate) {
-    case Separate::None:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::None>>(options);
-    case Separate::Word:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::Word>>(options);
-    case Separate::Sentence:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::Sentence>>(options);
-    case Separate::Line:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::Line>>(options);
-    case Separate::Paragraph:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::Paragraph>>(
-        options);
-    case Separate::Grapheme:
-      return std::make_unique<UnicodeAnalyzerImpl<Separate::Grapheme>>(options);
-  }
+Tokenizer::ptr TextTokenizer::Make(const Options& options,
+                                   const MakeContext& /*ctx*/) {
+  return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
+    return std::make_unique<UnicodeAnalyzerImpl<S>>(options);
+  });
 }
 
 }  // namespace irs::analysis

@@ -22,13 +22,18 @@
 
 #pragma once
 
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <absl/container/inlined_vector.h>
+
 #include <functional>
+#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
+#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -116,6 +121,25 @@ inline constexpr VectorMetric EffectiveQuantMetric(
   return metric == VectorMetric::Cosine ? VectorMetric::InnerProduct : metric;
 }
 
+struct QuantMetricAxis : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct> {
+  static constexpr VectorMetric Of(VectorMetric metric) noexcept {
+    return EffectiveQuantMetric(metric);
+  }
+};
+
+struct RawMetricAxis
+  : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct, VectorMetric::L1> {
+  static constexpr VectorMetric Of(VectorMetric metric) noexcept {
+    return EffectiveQuantMetric(metric);
+  }
+};
+
+enum class FieldKind : uint8_t {
+  None = 0,
+  Index,
+  Column,
+};
+
 enum class AnnKind : uint8_t {
   Ivf = 0,
   Hnsw,
@@ -149,8 +173,8 @@ struct AnnInfo {
 
   AnnKind kind = AnnKind::Ivf;
 
-  field_id centroids_id = field_limits::invalid();
-  field_id postings_id = field_limits::invalid();
+  field_id index_id = field_limits::invalid();
+  field_id column_id = field_limits::invalid();
 
   // dimensionality of the data
   int d = 0;
@@ -168,17 +192,42 @@ struct AnnInfo {
   friend bool operator==(const AnnInfo&, const AnnInfo&) = default;
 };
 
+enum class DistinctStats : uint8_t {
+  None,
+  Sampled,
+  Exact,
+};
+
 struct ColumnOptions {
   bool skip_validity = false;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
   std::optional<AnnInfo> ann_info;
-  bool hyperloglog = false;
+  DistinctStats distinct = DistinctStats::None;
+  uint8_t compression_level = 0;
+};
+
+inline constexpr uint32_t kDefaultColSegmentTarget = 512 * 1024;
+
+enum class WriteTier : uint8_t {
+  Flush,
+  Merge,
+};
+
+struct ColCodecParams {
+  uint8_t compression_level = 0;
+  uint32_t segment_target = kDefaultColSegmentTarget;
+  WriteTier tier = WriteTier::Merge;
+
+  bool operator==(const ColCodecParams&) const = default;
 };
 
 using ColumnOptionsProvider = std::function<ColumnOptions(field_id)>;
 
 using NormColumnIdProvider = std::function<field_id(field_id)>;
+
+using AnnFieldsByColumn =
+  containers::FlatHashMap<field_id, absl::InlinedVector<field_id, 1>>;
 
 // Per-column encoding config the writer consults at flush + merge time. The
 // host supplies one per operation, so a long-lived writer is never coupled to
@@ -186,11 +235,26 @@ using NormColumnIdProvider = std::function<field_id(field_id)>;
 class IndexFieldOptions {
  public:
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  ColCodecParams codec_params;
+  AnnFieldsByColumn anns;
+
+  std::span<const field_id> AnnFields(field_id column) const noexcept {
+    const auto it = anns.find(column);
+    return it == anns.end() ? std::span<const field_id>{} : it->second;
+  }
 
   virtual ~IndexFieldOptions() = default;
   virtual ColumnOptions GetColumnOptions(field_id id) const = 0;
   virtual field_id GetNormColumnId(field_id id) const = 0;
-  virtual bool HasField(field_id) const { return true; }
+  virtual FieldKind GetFieldKind(field_id) const { return FieldKind::Index; }
+
+  ColCodecParams CodecParams(const ColumnOptions& options) const noexcept {
+    auto params = codec_params;
+    if (options.compression_level != 0) {
+      params.compression_level = options.compression_level;
+    }
+    return params;
+  }
 
   // Segment reuse gate: two writes share a segment only if their options are
   // equal (a segment must not mix encodings). Default is pointer identity --
@@ -216,10 +280,11 @@ class FunctionFieldOptions final : public IndexFieldOptions {
  public:
   FunctionFieldOptions(ColumnOptionsProvider column_options,
                        NormColumnIdProvider norm_column_id,
-                       uint32_t row_group_size) noexcept
+                       uint32_t row_group_size, AnnFieldsByColumn anns) noexcept
     : _column_options{std::move(column_options)},
       _norm_column_id{std::move(norm_column_id)} {
     this->row_group_size = row_group_size;
+    this->anns = std::move(anns);
   }
 
   ColumnOptions GetColumnOptions(field_id id) const final {

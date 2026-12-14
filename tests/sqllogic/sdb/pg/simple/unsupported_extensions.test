@@ -1,45 +1,97 @@
-# SereneDB compiles extensions into the server binary. LOAD / INSTALL of an
-# extension that is already compiled in has nothing to do, so it succeeds
-# silently and the usual DuckDB `INSTALL x; LOAD x;` preamble just works.
-# Anything not compiled in cannot be provided at runtime and must surface a
-# clear SereneDB error pointing at the SereneDB issue tracker -- never a
-# duckdb.org link, a local extension path, or a network download attempt
-# (see https://github.com/serenedb/serenedb/issues/768).
-
-
-statement ok
-LOAD inet;
-
-
-statement ok
-INSTALL inet;
-
-
-statement ok
-FORCE INSTALL inet;
-
-
-statement ok
-LOAD markdown;
-
-
-statement ok
-INSTALL httpfs FROM community;
-
-
-statement ok
-LOAD 'spatial';
+# SereneDB builds its extensions in: there is no statement that installs,
+# loads or updates one, and each of DuckDB's fails before it runs.
 
 
 statement error
-INSTALL sqlite_scanner;
+INSTALL inet;
 ----
-db error: ERROR: INSTALL is not supported by SereneDB: extensions are compiled into the server binary and cannot be installed at runtime.
-If you need the "sqlite_scanner" extension, please open an issue at https://github.com/serenedb/serenedb/issues/887.
+db error: ERROR: syntax error at or near "inet"
+
+
+statement error
+FORCE INSTALL inet;
+----
+db error: ERROR: syntax error at or near "INSTALL"
+
+
+statement error
+INSTALL httpfs FROM community;
+----
+db error: ERROR: syntax error at or near "httpfs"
+
+
+statement error
+INSTALL AND LOAD tpch;
+----
+db error: ERROR: syntax error at or near "tpch"
+
+
+statement error
+LOAD inet;
+----
+db error: ERROR: syntax error at or near "inet"
+
+
+statement error
+LOAD inet AS inet_alias;
+----
+db error: ERROR: syntax error at or near "inet"
+
+
+statement error
+EXPLAIN LOAD inet;
+----
+db error: ERROR: syntax error at or near "LOAD"
+
+
+statement error
+LOAD 'spatial';
+----
+db error: ERROR: Type with name load does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement error
+LOAD;
+----
+db error: ERROR: Table with name load does not exist!
+Did you mean "<slt:ignore>"?
 
 
 statement error
 UPDATE EXTENSIONS;
 ----
-db error: ERROR: UPDATE EXTENSIONS is not supported by SereneDB: extensions are compiled into the server binary and cannot be updated at runtime.
-If you are missing an extension, please open an issue at https://github.com/serenedb/serenedb/issues/887.
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+UPDATE EXTENSIONS (json);
+----
+db error: ERROR: syntax error at or near "("
+
+
+statement error
+CREATE EXTENSION REPOSITORY my_repo PREFIX 'https://example.com';
+----
+db error: ERROR: syntax error at or near "EXTENSION"
+
+
+statement error
+DROP EXTENSION REPOSITORY my_repo;
+----
+db error: ERROR: syntax error at or near "EXTENSION"
+
+
+statement error
+SET autoload_known_extensions = false;
+----
+db error: ERROR: unrecognized configuration parameter "autoload_known_extensions"
+
+Did you mean: "allowed_configs"
+
+
+query error
+SELECT * FROM sdb_extensions()
+----
+db error: ERROR: Table Function with name sdb_extensions does not exist!
+Did you mean "sdb_constraints"?

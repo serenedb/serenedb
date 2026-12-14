@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/prepared_statement.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <string>
 #include <string_view>
 
@@ -33,8 +33,8 @@ namespace {
 
 using Cache = query::PreparedCache<std::string>;
 
-duckdb::unique_ptr<duckdb::PreparedStatement> Statement(std::string_view sql) {
-  return duckdb::make_uniq<duckdb::PreparedStatement>(
+std::unique_ptr<duckdb::PreparedStatement> Statement(std::string_view sql) {
+  return std::make_unique<duckdb::PreparedStatement>(
     duckdb::ErrorData{std::string{sql}});
 }
 

@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: Test tiny row group size
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE DATABASE tiny_row_group_size WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE tiny_row_group_size
+
+statement ok
+CREATE TABLE t AS FROM range(1000000) t(i)
+
+query
+SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM t
+----
+499999500000	0	999999	1000000	1000000
+
+query rowsort
+SELECT * FROM t OFFSET 77777 LIMIT 5
+----
+77777
+77778
+77779
+77780
+77781
+
+query rowsort
+SELECT i, row_number() OVER () FROM t OFFSET 777776 LIMIT 5
+----
+777776	777777
+777777	777778
+777778	777779
+777779	777780
+777780	777781

@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test reporting of dot with missing identifier
+
+# file does not exist
+statement error "file" not found in FROM clause
+select file.replace('a', 'b') from (values ('xxxx')) t("filename");
+
+# function does not exist
+statement error replacezxcv does not exist
+select filename.replacezxcv('a', 'b') from (values ('xxxx')) t("filename");
+
+statement error replacezxcv does not exist
+select replacezxcv('a', 'b') from (values ('xxxx')) t("filename");

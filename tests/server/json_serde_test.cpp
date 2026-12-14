@@ -36,14 +36,12 @@ namespace {
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb(256);
+  sdb::utils::JsonBuilder sb(256);
   {
     sdb::utils::JsonSink sink{sb};
     irs::utils::WriteObject(sink, value);
   }
-  std::string_view body;
-  EXPECT_EQ(sb.view().get(body), simdjson::SUCCESS);
-  return std::string{body};
+  return std::string{sb.View()};
 }
 
 template<typename T>

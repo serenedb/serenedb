@@ -1,0 +1,126 @@
+mode skip https://github.com/serenedb/serenedb/issues/3075
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+#------------------------------------------------------------------------------
+# Test reading geoparquet when conversion is disabled
+#------------------------------------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Check that this is a geoparquet file
+query
+SELECT key, (decode(value)) as col
+FROM parquet_kv_metadata('${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet')
+WHERE key = 'geo'
+----
+\\x67656f	{"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Point"]}}}
+
+query rowsort
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
+----
+0	POINT (30 10)
+1	POINT EMPTY
+2	NULL
+3	POINT (40 40)
+
+statement ok
+SET enable_geoparquet_conversion = false;
+
+query rowsort
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
+----
+0	\\x01010000000000000000003e400000000000002440
+1	\\x0101000000000000000000f87f000000000000f87f
+2	NULL
+3	\\x010100000000000000000044400000000000004440
+
+#------------------------------------------------------------------------------
+# Test writing geoparquet when conversion is enabled but spatial is not loaded
+#------------------------------------------------------------------------------
+
+statement ok
+SET enable_geoparquet_conversion = true;
+
+# Create a table containing geometries
+statement ok
+CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
+
+# Restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET enable_geoparquet_conversion = true;
+
+statement ok
+COPY (FROM t1) TO '${__TEST_DIR__}/data-point-out-enabled.parquet' (FORMAT PARQUET)
+
+# The bytes may differ because this is serialized GEOMETRY, not WKB
+query rowsort raw_geo
+SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out-enabled.parquet'
+----
+
+query
+SELECT (decode(value)) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-point-out-enabled.parquet');
+----
+{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"],"bbox":[30.0,10.0,40.0,40.0]}}}
+
+#------------------------------------------------------------------------------
+# Test writing geoparquet when conversion is disabled and spatial is not loaded
+#------------------------------------------------------------------------------
+
+# Now disable conversion
+
+statement ok
+SET enable_geoparquet_conversion = false;
+
+statement ok
+CREATE TABLE t2 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
+
+# Restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET enable_geoparquet_conversion = true;
+
+# Write some parquet containing geometry
+statement ok
+COPY (FROM t1) TO '${__TEST_DIR__}/data-point-out-disabled.parquet' (FORMAT PARQUET)
+
+# The bytes may differ because this is serialized GEOMETRY, not WKB
+query rowsort raw_geo
+SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out-disabled.parquet'
+----
+
+query
+SELECT (decode(value)) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-point-out-disabled.parquet');
+----
+{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"],"bbox":[30.0,10.0,40.0,40.0]}}}

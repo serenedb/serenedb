@@ -5,7 +5,6 @@ INDEX = "index"
 TOKENIZER = "tokenizer"
 SERVER = "server"
 DATABASE = "database"
-ATTACHMENT = "attachment"
 
 # Kinds that cannot carry a COMMENT ON token, verified: COMMENT ON TEXT SEARCH
 # DICTIONARY and COMMENT ON SERVER are both 42601, and pg_shdescription is empty.
@@ -17,11 +16,11 @@ OID_IDENTITY_KINDS = frozenset({TOKENIZER, SERVER, DATABASE})
 class Op:
     __slots__ = ("kind", "statements", "creates", "drops", "scope", "token",
                  "key", "needs", "cascade", "rows_added", "rows_removed",
-                 "search_column")
+                 "search_column", "autocommit")
 
     def __init__(self, kind, statements, creates=(), drops=(), scope="private",
                  token=None, key=None, needs=(), cascade=(), rows_added=(),
-                 rows_removed=()):
+                 rows_removed=(), autocommit=False):
         self.kind = kind
         self.statements = list(statements)
         self.creates = list(creates)
@@ -34,6 +33,7 @@ class Op:
         self.rows_added = list(rows_added)
         self.rows_removed = list(rows_removed)
         self.search_column = None
+        self.autocommit = autocommit
 
     def as_record(self):
         return {
@@ -257,11 +257,6 @@ def reindex_index(index_key):
     return Op("reindex_index", [f"REINDEX INDEX {index_key[1]}"], key=index_key)
 
 
-def vacuum_refresh_index(index_key):
-    return Op("vacuum_refresh_index",
-              [f"VACUUM (REFRESH_INDEX) {index_key[1]}"], key=index_key)
-
-
 def create_foreign_server(names, host, port):
     name = names.fresh("s")
     return Op("create_foreign_server", [
@@ -294,7 +289,7 @@ def create_database_named(name, scope="shared"):
 def drop_database(key, scope="private"):
     guard = "IF EXISTS " if scope == "shared" else ""
     return Op("drop_database", [f"DROP DATABASE {guard}{key[1]}"],
-              drops=[key], key=key, scope=scope)
+              drops=[key], key=key, scope=scope, autocommit=True)
 
 
 def cross_db_create_table(names, db_key, scope="shared"):
@@ -308,24 +303,6 @@ def cross_db_read(db_key, scope="shared"):
     return Op("cross_db_read",
               [f"SELECT count(*) FROM {db_key[1]}.information_schema.tables"],
               key=db_key, scope=scope)
-
-
-def attach_duckdb(names, root, scope="shared"):
-    name = names.fresh("a")
-    path = f"{root}/{name}.duckdb"
-    return Op("attach_duckdb", [f"ATTACH IF NOT EXISTS '{path}' AS {name}"],
-              key=key_of(ATTACHMENT, name), scope=scope)
-
-
-def detach_duckdb(key, scope="shared"):
-    return Op("detach_duckdb", [f"DETACH IF EXISTS {key[1]}"],
-              key=key, scope=scope)
-
-
-def attachment_write(key, scope="shared"):
-    return Op("attachment_write",
-              [f"CREATE TABLE IF NOT EXISTS {key[1]}.main.t(a INT)"],
-              key=key, scope=scope)
 
 
 def server_in_use(key, scope="shared"):

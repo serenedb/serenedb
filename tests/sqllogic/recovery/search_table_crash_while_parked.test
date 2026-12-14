@@ -4,30 +4,24 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 RESET sdb_faults;
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
-
-statement ok
-SET GLOBAL debug_skip_checkpoint_on_commit = true;
-
-statement ok
 CREATE TABLE cpb (id BIGINT, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE TABLE cpd (id BIGINT, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE TABLE cpt (id BIGINT, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE TABLE cpa (id BIGINT, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE TABLE cpx (id BIGINT, body TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO cpb VALUES (1, 'a'), (2, 'b');
@@ -45,19 +39,19 @@ statement ok
 INSERT INTO cpx VALUES (1, 'a'), (2, 'b');
 
 statement ok
-VACUUM (REFRESH_TABLE) cpb;
+VACUUM (FLUSH_TABLE) cpb;
 
 statement ok
-VACUUM (REFRESH_TABLE) cpd;
+VACUUM (FLUSH_TABLE) cpd;
 
 statement ok
-VACUUM (REFRESH_TABLE) cpt;
+VACUUM (FLUSH_TABLE) cpt;
 
 statement ok
-VACUUM (REFRESH_TABLE) cpa;
+VACUUM (FLUSH_TABLE) cpa;
 
 statement ok
-VACUUM (REFRESH_TABLE) cpx;
+VACUUM (FLUSH_TABLE) cpx;
 
 statement ok
 INSERT INTO cpt VALUES (3, 'c');
@@ -101,7 +95,7 @@ INSERT INTO cpb VALUES (3, 'c');
 
 connection after_bulk
 statement ok
-VACUUM (REFRESH_TABLE) cpb;
+VACUUM (FLUSH_TABLE) cpb;
 
 connection after_bulk
 query
@@ -141,7 +135,7 @@ id	body
 
 connection after_delete
 statement ok
-SET sdb_faults = 'pause_search_commit_before_delete_log';
+SET sdb_faults = 'pause_search_commit_before_build_truncate';
 
 connection truncator
 statement async error connection closed
@@ -149,7 +143,7 @@ TRUNCATE cpt;
 
 connection after_delete
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_delete_log:parked';
+SET sdb_faults = '-pause_search_commit_before_build_truncate:parked';
 
 connection after_delete
 query
@@ -181,7 +175,7 @@ INSERT INTO cpt VALUES (5, 'e');
 
 connection after_clear
 statement ok
-VACUUM (REFRESH_TABLE) cpt;
+VACUUM (FLUSH_TABLE) cpt;
 
 connection after_clear
 query
@@ -239,11 +233,11 @@ cpa	cpx
 
 connection after_mixed
 statement ok
-VACUUM (REFRESH_TABLE) cpa;
+VACUUM (FLUSH_TABLE) cpa;
 
 connection after_mixed
 statement ok
-VACUUM (REFRESH_TABLE) cpx;
+VACUUM (FLUSH_TABLE) cpx;
 
 connection after_mixed
 query

@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test length function
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('hello'), ('world'), (NULL)
+
+# normal length
+query
+SELECT length(s) FROM strings ORDER BY s
+----
+NULL
+5
+5
+
+# length after concat
+query
+SELECT length(s || ' ' || '🦆') FROM strings ORDER BY s
+----
+NULL
+7
+7
+
+# aliases work
+query
+SELECT char_length('asdf'), CHARACTER_LENGTH('asdf')
+----
+4	4

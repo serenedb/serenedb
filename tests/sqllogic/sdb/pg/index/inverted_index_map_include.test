@@ -49,27 +49,15 @@ statement ok
 INSERT INTO map_t VALUES (5, 'fifth',  MAP {'e': NULL, 'f': 5})
 
 
-statement ok
-VACUUM (REFRESH_TABLE) map_t
-
-
 # Sanity: the MAP column is served by the iresearch columnstore (i),
 # pk falls through to the rocksdb lookup (l).
 query
-EXPLAIN SELECT pk, attrs FROM map_t_idx WHERE text_for_search @@ ts_phrase('first');
+EXPLAIN (FORMAT compact) SELECT pk, attrs FROM map_t_idx WHERE text_for_search @@ ts_phrase('first');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index: map_t_idx                   │
-│ Lookup: table                      │
-│ Index Filter:                      │
-│ ╭─ Term ─────────────────────────╮ │
-│ │ Field: text_for_search(string) │ │
-│ │ Value: first                   │ │
-│ ╰────────────────────────────────╯ │
-│ Projections: pk (l), attrs (i)     │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: map_t_idx; Lookup: search; Projections: pk, attrs
+  Index Filter:
+    Term {Field: text_for_search(string); Value: first}
 
 
 # pg-wire serialises MAP as an ARRAY of STRUCT<key,value> -- DuckDB's

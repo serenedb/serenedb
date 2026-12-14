@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test CSV reading for issue 12314
+
+statement error
+from read_csv('https://github.com/duckdb/duckdb-data/releases/download/v1.0/sample_data_12314.csv.gz',HEADER = 1,  PARALLEL=false);
+----
+<slt:ignore>Change the maximum length size, e.g., max_line_size=2097408<slt:ignore>
+
+
+query
+select count(*) from read_csv('https://github.com/duckdb/duckdb-data/releases/download/v1.0/sample_data_12314.csv.gz',HEADER = 1, PARALLEL=false , max_line_size=2097408);
+----
+26238

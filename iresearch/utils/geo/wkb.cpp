@@ -33,10 +33,10 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::geo {
@@ -47,6 +47,9 @@ constexpr uint32_t kEwkbSridFlag = 0x20000000;
 constexpr uint32_t kEwkbZFlag = 0x80000000;
 constexpr uint32_t kEwkbMFlag = 0x40000000;
 constexpr int32_t kCRS84Srid = 4326;
+constexpr size_t kWkbHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
+constexpr size_t kWkbPointSize = 2 * sizeof(double);
+constexpr uint32_t kMinRingVertices = 4;
 
 // OGC SFA geometry type codes, masked to the low bits.
 enum class WkbType : uint32_t {
@@ -119,6 +122,8 @@ class WkbCursor {
 
   bool Empty() const noexcept { return _ptr >= _end; }
 
+  size_t Remaining() const noexcept { return static_cast<size_t>(_end - _ptr); }
+
  private:
   const char* _ptr;
   const char* _end;
@@ -150,6 +155,10 @@ class WkbReader {
     }
   }
 
+  bool ReadCount(uint32_t& out, size_t min_item_size) noexcept {
+    return ReadU32(out) && out <= _cursor->Remaining() / min_item_size;
+  }
+
   // WKB coordinate order is (lng, lat).
   bool ReadLatLng(S2LatLng& out) noexcept {
     double lng, lat;
@@ -167,7 +176,7 @@ class WkbReader {
 };
 
 // Reads the byte-order byte from the cursor (1 = LE, 0 = BE per OGC),
-// resolves LittleEndian at compile time via irs::ResolveBool, constructs
+// resolves LittleEndian at compile time via irs::Resolve, constructs
 // a WkbReader<LittleEndian> over the same cursor, and invokes `func`
 // with that reader. Used both at the top level (ParseShapeWKB) and at
 // every Multi* sub-geometry header so each sub-geometry can carry its
@@ -181,7 +190,7 @@ void WithGeometryReader(WkbCursor& cursor, Func&& func) {
   if (b > 1) {
     THROW_SQL_ERROR(ERR_MSG("WKB: bad byte-order byte"));
   }
-  irs::ResolveBool(b == 1, [&]<bool LittleEndian> {
+  Resolve(b == 1, [&]<bool LittleEndian> IRS_FORCE_INLINE {
     WkbReader<LittleEndian> r{cursor};
     std::forward<Func>(func).template operator()<WkbReader<LittleEndian>>(r);
   });
@@ -231,7 +240,7 @@ void ReadPoint(R& r, S2LatLng& out) {
 template<typename R>
 void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
   uint32_t count;
-  if (!r.ReadU32(count)) {
+  if (!r.ReadCount(count, kWkbPointSize)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
   }
   cache.clear();
@@ -257,7 +266,8 @@ void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
 template<typename R>
 void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   uint32_t ring_count;
-  if (!r.ReadU32(ring_count)) {
+  if (!r.ReadCount(ring_count,
+                   sizeof(uint32_t) + kMinRingVertices * kWkbPointSize)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
   out.clear();
@@ -265,11 +275,11 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
-    if (!r.ReadU32(vcount)) {
+    if (!r.ReadCount(vcount, kWkbPointSize)) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: truncated Polygon ring-", i, " vertex count"));
     }
-    if (vcount < 4) {
+    if (vcount < kMinRingVertices) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
@@ -294,7 +304,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     }
     auto* current = loop.get();
     out.push_back(std::move(loop));
-    if (first == nullptr) {
+    if (!first) {
       first = current;
       continue;
     }
@@ -352,7 +362,7 @@ void ParsePolygon(R& r, ShapeContainer& region) {
 template<typename R>
 void ParseMultiPoint(R& r, ShapeContainer& region) {
   uint32_t count;
-  if (!r.ReadU32(count)) {
+  if (!r.ReadCount(count, kWkbHeaderSize + kWkbPointSize)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiPoint count"));
   }
   auto multi = std::make_unique<S2MultiPointRegion>();
@@ -376,7 +386,7 @@ void ParseMultiPoint(R& r, ShapeContainer& region) {
 template<typename R>
 void ParseMultiLineString(R& r, ShapeContainer& region) {
   uint32_t count;
-  if (!r.ReadU32(count)) {
+  if (!r.ReadCount(count, kWkbHeaderSize + sizeof(uint32_t))) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiLineString count"));
   }
   auto multi = std::make_unique<S2MultiPolylineRegion>();
@@ -412,7 +422,7 @@ void ParseMultiLineString(R& r, ShapeContainer& region) {
 template<typename R>
 void ParseMultiPolygon(R& r, ShapeContainer& region) {
   uint32_t count;
-  if (!r.ReadU32(count)) {
+  if (!r.ReadCount(count, kWkbHeaderSize + sizeof(uint32_t))) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiPolygon count"));
   }
   // Flatten all member loops into one S2Polygon -- S2 handles disjoint

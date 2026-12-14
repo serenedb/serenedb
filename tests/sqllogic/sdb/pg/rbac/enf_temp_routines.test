@@ -1,0 +1,77 @@
+statement ok
+DROP ROLE IF EXISTS etr_bob;
+
+
+statement ok
+CREATE ROLE etr_bob;
+
+
+statement ok
+SET ROLE etr_bob;
+
+
+statement ok
+CREATE TEMP MACRO current_setting(x) AS 'forged';
+
+
+statement ok
+CREATE TEMP MACRO etr_only(x) AS x + 1;
+
+
+statement ok
+CREATE TEMP MACRO etr_rows() AS TABLE SELECT 7 AS n;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT current_setting('search_path') = 'forged' AS forged, pg_temp.current_setting('search_path') AS qualified;
+----
+forged	qualified
+f	forged
+
+
+statement error
+SELECT etr_only(1);
+----
+db error: ERROR: Scalar Function with name etr_only does not exist!
+Did you mean "pg_temp.etr_only"?
+
+
+query
+SELECT pg_temp.etr_only(1) AS n;
+----
+n
+2
+
+
+statement error
+SELECT n FROM etr_rows();
+----
+db error: ERROR: Table Function with name etr_rows does not exist!
+Did you mean "pg_temp.etr_rows"?
+
+
+query
+SELECT n FROM pg_temp.etr_rows();
+----
+n
+7
+
+
+statement ok
+DROP MACRO pg_temp.current_setting;
+
+
+statement ok
+DROP MACRO pg_temp.etr_only;
+
+
+statement ok
+DROP MACRO TABLE pg_temp.etr_rows;
+
+
+statement ok
+DROP ROLE etr_bob;

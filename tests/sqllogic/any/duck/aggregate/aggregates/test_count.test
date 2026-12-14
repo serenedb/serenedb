@@ -1,0 +1,37 @@
+show-column-names false
+
+# description: Test COUNT operator
+
+# test counts on scalar values
+query
+SELECT COUNT(*), COUNT(1), COUNT(100), COUNT(NULL), COUNT(DISTINCT 1)
+----
+1	1	1	0	1
+
+statement error DISTINCT requires at least one argument
+SELECT COUNT(DISTINCT)
+
+statement error ALL requires at least one argument
+SELECT COUNT(ALL)
+
+# test counts on a set of values
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (NULL)
+
+query
+SELECT COUNT(*), COUNT(1), COUNT(i), COUNT(COALESCE(i, 1)), COUNT(DISTINCT i), COUNT(DISTINCT 1) FROM integers
+----
+3	3	2	3	2	1
+
+# ordered aggregates are not supported
+query
+SELECT COUNT(1 ORDER BY 1)
+----
+1
+
+# cannot do DISTINCT *
+statement error STAR expression is only allowed as the root element
+SELECT COUNT(DISTINCT *) FROM integers

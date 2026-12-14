@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Test internal issue 2732 - read_json('data.jsonl', map_inference_threshold=0) crashes
+
+statement ok
+select * from read_json('${TEST_RESOURCES}/duckdb/data/json/internal_2732.json', map_inference_threshold=0);

@@ -37,26 +37,16 @@ statement ok
 INSERT INTO vec_t VALUES (4, [10, 10, 10]::FLOAT[3], 'delta', 400, 'body-four')
 
 
-statement ok
-VACUUM (REFRESH_TABLE) vec_t
-
-
 # All-INCLUDE projection: label + tag are both INCLUDE'd, so the
 # plan should NOT carry a "Lookup" line -- every projection is
 # served from the columnstore overlay and IndexSource has no
 # residual to fetch.
 query
-EXPLAIN SELECT label, tag FROM vec_t_idx
+EXPLAIN (FORMAT compact) SELECT label, tag FROM vec_t_idx
   ORDER BY emb <-> [1, 0, 0]::FLOAT[3] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: vec_t_idx                  │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 1                            │
-│ Projections: label, tag           │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: vec_t_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: label, tag
 
 
 query
@@ -70,19 +60,11 @@ alpha	100
 # Mixed projection: label is INCLUDE'd (i), pk + body fall back to
 # IndexSource (l). EXPLAIN should annotate per-column sources.
 query
-EXPLAIN SELECT pk, label, body FROM vec_t_idx
+EXPLAIN (FORMAT compact) SELECT pk, label, body FROM vec_t_idx
   ORDER BY emb <-> [10, 10, 10]::FLOAT[3] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: vec_t_idx                  │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 1                            │
-│ Projections: pk (l), label (i),   │
-│              body (l)             │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: vec_t_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: pk, label, body
 
 
 query

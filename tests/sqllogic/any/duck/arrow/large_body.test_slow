@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: A record batch body of 2 GiB or more is read in pieces, since one read of that size fails on macOS
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# Writing these files peaks near 9 GB, and near 12 GB under the thread sanitizer
+# One BIGINT column of 2^28 + 4096 rows is a body 32 KB past 2^31, and writing it peaks near 9 GB
+foreach format arrow arrows
+
+statement ok
+COPY (SELECT 0::BIGINT AS i FROM range(268439552)) TO '${__TEST_DIR__}/large_body.${format}' (FORMAT ${format}, ROW_GROUP_SIZE 268439552);
+
+query
+SELECT count(*), sum(i) FROM read_arrow('${__TEST_DIR__}/large_body.${format}');
+----
+268439552	0
+
+endloop

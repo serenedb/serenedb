@@ -1,0 +1,140 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test scanning columns whose type is a relation's implicit row composite
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types CASCADE;
+
+statement ok
+CREATE SCHEMA row_types;
+
+statement ok
+CREATE TABLE row_types.widget(id INT, label VARCHAR);
+
+statement ok
+INSERT INTO row_types.widget VALUES (1, 'hello');
+
+# view whose column is a table-aliased row variable
+statement ok
+CALL postgres_execute('s', 'CREATE VIEW row_types.widget_row AS SELECT w FROM row_types.widget AS w');
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT w.id, w.label FROM row_types.widget_row
+----
+1	hello
+
+# table column declared with another relation's row type
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE row_types.wrapper(id INT, payload row_types.widget)');
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO row_types.wrapper VALUES (1, ROW(2, ''nested''))');
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT id, payload.id, payload.label FROM row_types.wrapper
+----
+1	2	nested
+
+# text protocol
+statement ok
+SET pg_use_text_protocol=true;
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT w.id, w.label FROM row_types.widget_row
+----
+1	hello
+
+statement ok
+SET pg_use_text_protocol=false;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types CASCADE;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types_a CASCADE;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types_b CASCADE;
+
+statement ok
+CREATE SCHEMA row_types_a;
+
+statement ok
+CREATE SCHEMA row_types_b;
+
+statement ok
+CREATE TABLE row_types_a.widget(id INT, label VARCHAR);
+
+statement ok
+INSERT INTO row_types_a.widget VALUES (1, 'hello');
+
+# view in schema B whose column is row type of a relation in schema A
+statement ok
+CALL postgres_execute('s', 'CREATE VIEW row_types_b.widget_view AS SELECT w FROM row_types_a.widget AS w');
+
+# table in schema B whose column is declared with schema A's row type
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE row_types_b.wrapper(id INT, payload row_types_a.widget)');
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO row_types_b.wrapper VALUES (1, ROW(2, ''nested''))');
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT w.id, w.label FROM row_types_b.widget_view
+----
+1	hello
+
+query
+SELECT id, payload.id, payload.label FROM row_types_b.wrapper
+----
+1	2	nested
+
+statement ok
+SET pg_use_text_protocol=true;
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT w.id, w.label FROM row_types_b.widget_view
+----
+1	hello
+
+statement ok
+SET pg_use_text_protocol=false;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types_a CASCADE;
+
+statement ok
+DROP SCHEMA IF EXISTS row_types_b CASCADE;

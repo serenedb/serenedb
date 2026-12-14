@@ -1,0 +1,47 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/optimizer/cte_join_filter_pusher.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+namespace duckdb {
+
+class LogicalOperator;
+class LogicalCTERef;
+class Optimizer;
+
+class CTEJoinFilterPusher {
+public:
+	explicit CTEJoinFilterPusher(Optimizer &optimizer);
+	void Optimize(LogicalOperator &op);
+
+private:
+	struct MaterializedCTEInfo {
+		explicit MaterializedCTEInfo(LogicalOperator &cte) : materialized_cte(cte) {
+		}
+		LogicalOperator &materialized_cte;
+		std::vector<std::reference_wrapper<LogicalCTERef>> references;
+		idx_t position = 0;
+		idx_t body_begin = 0;
+		idx_t body_end = 0;
+	};
+
+	void FindCandidates(LogicalOperator &op);
+	bool HasValidDependency(const MaterializedCTEInfo &info);
+
+private:
+	Optimizer &optimizer;
+	std::vector<std::unique_ptr<MaterializedCTEInfo>> ctes;
+	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
+	idx_t cte_count = 0;
+};
+
+} // namespace duckdb

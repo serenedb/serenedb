@@ -38,7 +38,7 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
   static constexpr IndexFeatures kRequiredFeatures =
     IndexFeatures::Freq | IndexFeatures::Pos;
 
-  NGramSimilarityQuery(const SubReader& segment, size_t min_match_count,
+  NGramSimilarityQuery(const SegmentView& segment, size_t min_match_count,
                        size_t total_terms, NGramState&& state,
                        score_t boost = kNoBoost)
     : QueryBuilderImpl{segment},
@@ -53,6 +53,7 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
     }
     _estimate_max =
       ClampEstimate(sum / std::max<size_t>(_min_match_count, 1), segment);
+    _kind = QueryKind::NGram;
   }
 
   void Visit(PreparedStateVisitor& visitor, score_t boost) const final {
@@ -70,8 +71,6 @@ class NGramSimilarityQuery : public QueryBuilderImpl<NGramSimilarityQuery> {
   size_t TotalTerms() const noexcept { return _total_terms; }
 
   score_t Boost() const noexcept final { return _boost; }
-
-  void SetBoost(score_t value) noexcept final { _boost = value; }
 
  private:
   size_t _min_match_count;

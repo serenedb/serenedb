@@ -21,11 +21,10 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/container/node_hash_map.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <utility>
@@ -33,8 +32,10 @@
 namespace sdb::query {
 
 template<typename Key,
-         typename Hash = typename absl::node_hash_map<Key, int>::hasher,
-         typename Eq = typename absl::node_hash_map<Key, int, Hash>::key_equal>
+         typename Hash =
+           typename irs::containers::NodeHashMap<Key, int>::hasher,
+         typename Eq =
+           typename irs::containers::NodeHashMap<Key, int, Hash>::key_equal>
 class PreparedCache {
  public:
   template<typename Lookup>
@@ -48,7 +49,7 @@ class PreparedCache {
   }
 
   duckdb::PreparedStatement& Insert(
-    Key key, duckdb::unique_ptr<duckdb::PreparedStatement> statement,
+    Key key, std::unique_ptr<duckdb::PreparedStatement> statement,
     size_t capacity) {
     SDB_ASSERT(capacity != 0);
     SDB_ASSERT(statement);
@@ -75,7 +76,7 @@ class PreparedCache {
 
  private:
   struct Entry {
-    duckdb::unique_ptr<duckdb::PreparedStatement> statement;
+    std::unique_ptr<duckdb::PreparedStatement> statement;
     uint64_t last_use = 0;
   };
 

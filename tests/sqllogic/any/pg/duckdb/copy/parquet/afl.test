@@ -1,0 +1,18 @@
+control substitution on
+
+# description: Read afl-generated parquet files
+
+mode skip instable
+foreach i 1 2 6
+
+statement error Invalid dictionary page header
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/afl/${i}.parquet')
+
+endloop
+
+foreach i 3 4 5 7
+
+statement error Parquet file is likely corrupted, missing dictionary
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/afl/3.parquet')
+
+endloop

@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Comparisons between constant nested values produce constant results
+
+query
+SELECT [1] IN ([1]), {'a': 1} IN ({'a': 1}), MAP {1: 2} IN (MAP {1: 2}), [1, 2]::INT[2] IN ([1, 2]::INT[2])
+----
+t	t	t	t
+
+query
+SELECT [1] = [2], [NULL::INT] = [1], NULL::INT[] = [1]
+----
+f	f	NULL
+
+query rowsort
+SELECT l = [1] FROM (VALUES ([1]), ([2]), (NULL)) t(l)
+----
+NULL
+f
+t

@@ -41,12 +41,20 @@ class PathHierarchyTokenizer {
     return "expand_path";
   }
 
-  static Tokenizer::ptr Make(Options opts);
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
+    return {.offsets = true, .stable = KeepsDelimiter(opts)};
+  }
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
  protected:
   explicit PathHierarchyTokenizer(Options&& options) noexcept;
 
   const Options _options;
+
+ private:
+  static bool KeepsDelimiter(const Options& opts) noexcept {
+    return opts.replacement.empty() || opts.replacement == opts.delimiter;
+  }
 };
 
 }  // namespace irs::analysis

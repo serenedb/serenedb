@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+query
+SELECT '1010'::BIT(4)::JSON::BIT(4)
+----
+1010
+
+query
+SELECT 123456789012345678901234567890123456789012345678901234567890::BIGNUM::JSON::BIGNUM
+----
+123456789012345678901234567890123456789012345678901234567890
+
+# Enums need to be converted to valid JSON too
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+query
+SELECT 'sad'::mood::JSON
+----
+"sad"
+
+query
+SELECT 'sad'::mood::JSON::mood;
+----
+sad
+
+query
+SELECT 1::UNION(a INTEGER, b VARCHAR)::JSON::UNION(a INTEGER, b VARCHAR)
+----
+1
+
+query
+SELECT [1]::INT[1]::JSON::INT[1]
+----
+{1}
+
+query
+SELECT 'foo'::VARIANT::JSON::VARIANT
+----
+foo

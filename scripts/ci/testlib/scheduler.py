@@ -108,11 +108,18 @@ class Context:
         self.findings = []
         self.skips = []
         self.timeout_floor = 180.0 if config.slowdown <= 2 else 900.0
-        tmp_parent = os.environ.get("SDB_TEST_TMP_ROOT", "/tmp")
-        os.makedirs(tmp_parent, exist_ok=True)
-        self.tmp_root = Path(tempfile.mkdtemp(prefix="sdbt-", dir=tmp_parent))
+        self._tmp_parent = os.environ.get("SDB_TEST_TMP_ROOT", "/tmp")
+        self._tmp_root = None
         self._lock = threading.Lock()
         self._tmp_ids = itertools.count()
+
+    @property
+    def tmp_root(self):
+        with self._lock:
+            if self._tmp_root is None:
+                os.makedirs(self._tmp_parent, exist_ok=True)
+                self._tmp_root = Path(tempfile.mkdtemp(prefix="sdbt-", dir=self._tmp_parent))
+            return self._tmp_root
 
     def unit_tmp(self):
         with self._lock:
@@ -248,19 +255,21 @@ class Scheduler:
             if name in self._fixture_errors:
                 raise RuntimeError(f"fixture {name} failed to start: {self._fixture_errors[name]}")
             if name not in self.ctx.fixtures:
-                fixture = self.factories[name](self.ctx)
-                for required in fixture.requires:
-                    self._fixture(required)
-                started_wall = time.time()
-                t0 = time.monotonic()
+                fixture = None
                 try:
+                    fixture = self.factories[name](self.ctx)
+                    for required in fixture.requires:
+                        self._fixture(required)
+                    started_wall = time.time()
+                    t0 = time.monotonic()
                     fixture.start(self.ctx)
                 except Exception as e:
                     self._fixture_errors[name] = str(e)
-                    try:
-                        fixture.stop()
-                    except Exception:
-                        pass
+                    if fixture is not None:
+                        try:
+                            fixture.stop()
+                        except Exception:
+                            pass
                     raise RuntimeError(f"fixture {name} failed to start: {e}") from e
                 self.ctx.fixtures[name] = fixture
                 took = time.monotonic() - t0

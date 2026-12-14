@@ -1,0 +1,39 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH IF NOT EXISTS
+
+statement ok
+CREATE DATABASE db1;
+
+# con1 opens a transaction for db1 that prevents it from being fully detached
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+CREATE TABLE db1.tbl(i INTEGER);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+connection con1
+statement ok
+COMMIT
+
+# con2 sees what con1 committed, i.e. it got the same database rather than a second one over the file
+connection con2
+query
+SELECT count(*) FROM db1.tbl
+----
+0

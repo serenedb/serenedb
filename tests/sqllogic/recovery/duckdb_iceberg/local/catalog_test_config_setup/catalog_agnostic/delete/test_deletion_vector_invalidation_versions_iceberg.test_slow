@@ -1,0 +1,77 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Transaction-wide invalidation tracking preserves the statement version that invalidated each deletion vector
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions (id INT, part INT)
+PARTITIONED BY (part) WITH ('format-version' = 3);
+
+# The two partitions produce separate data files and therefore separate deletion vectors.
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions VALUES
+    (1, 10), (2, 10), (3, 20), (4, 20);
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions WHERE id IN (1, 3);
+
+statement ok
+BEGIN TRANSACTION;
+
+# Replace the deletion vector for part 10. The part 20 vector must remain active.
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions WHERE id = 2;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions ORDER BY id;
+----
+4	20
+
+# Replace the other deletion vector in a later snapshot of the same transaction.
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions WHERE id = 4;
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions;
+----
+0
+
+statement ok
+COMMIT;
+
+# The first snapshot committed by the transaction must not apply the second statement's invalidations.
+statement ok
+SET VARIABLE first_transaction_snapshot = (
+    SELECT snapshot_id::BIGINT
+    FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions')
+    WHERE sequence_number = 3
+);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions
+AT (VERSION => getvariable('first_transaction_snapshot'))
+ORDER BY id;
+----
+4	20
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions;
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_dv_invalidation_versions;

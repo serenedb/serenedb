@@ -18,18 +18,28 @@
 /// Copyright holder is SereneDB GmbH
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <roaring/memory.h>
+
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/search/count/live_count.hpp>
 #include <iresearch/search/detail/exclude_block.hpp>
 #include <iresearch/search/detail/with_mask.hpp>
-#include <iresearch/store/store_utils.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iterator>
+#include <memory>
+#include <new>
 #include <optional>
 #include <random>
 #include <roaring/roaring.hh>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -126,12 +136,38 @@ std::string FrozenBlob(const irs::DocumentMask& mask) {
 }
 
 irs::DocumentMask ReadFrozen(std::string_view blob) {
-  irs::BytesViewInput in{irs::ViewCast<irs::byte_type>(blob)};
+  duckdb::MemoryStream in{
+    reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(blob.data())),
+    blob.size()};
   return irs::DocumentMask::ReadFrozen(in, blob.size());
 }
 
 irs::DocumentMask RoundTrip(const irs::DocumentMask& mask) {
   return ReadFrozen(FrozenBlob(mask));
+}
+
+std::vector<doc_id_t> DocsOfRuns(const irs::DocumentMask& mask,
+                                 const irs::DocumentMask* except) {
+  irs::DocumentMaskBuilder kept{mask};
+  if (except) {
+    kept.Subtract(*except);
+  }
+  const auto live = std::move(kept).Take();
+  std::vector<doc_id_t> docs;
+  doc_id_t previous = 0;
+  irs::DocumentMask::Cursor cursor{live};
+  std::array<irs::MaskRun, 3> runs;
+  while (const auto count = cursor.ReadRuns(runs)) {
+    for (const auto& run : std::span{runs}.first(count)) {
+      EXPECT_LE(run.min, run.max);
+      EXPECT_LT(previous, run.min);
+      previous = run.max + 1;
+      for (auto doc = run.min; doc <= run.max; ++doc) {
+        docs.push_back(doc);
+      }
+    }
+  }
+  return docs;
 }
 
 MaskKind KindOf(irs::DocumentMaskBuilder mask, uint32_t bitset_from = kArrays) {
@@ -316,6 +352,43 @@ TEST_P(DocumentMaskTest, contains_and_count) {
         << first << ".." << last;
     }
   });
+}
+
+TEST_P(DocumentMaskTest, runs_and_range_counts_match_reference) {
+  std::vector<doc_id_t> expected;
+  for (doc_id_t doc = 1; doc <= kLimit; ++doc) {
+    if (_ref->Masked(doc)) {
+      expected.push_back(doc);
+    }
+  }
+  ASSERT_EQ(expected, DocsOfRuns(_mask, nullptr));
+  const auto empty = Build({});
+  ASSERT_EQ(expected, DocsOfRuns(_mask, &empty));
+  std::vector<doc_id_t> excepted{70055, 131072, 200001};
+  for (size_t i = 0; i < expected.size(); i += 3) {
+    excepted.push_back(expected[i]);
+  }
+  const auto except = Build(Join({excepted, Every(70040, 70070, 1)}));
+  std::vector<doc_id_t> rest;
+  for (const auto doc : expected) {
+    if (!except.Contains(doc)) {
+      rest.push_back(doc);
+    }
+  }
+  ASSERT_EQ(rest, DocsOfRuns(_mask, &except));
+  for (const auto [first, last] : {std::pair<doc_id_t, doc_id_t>{1, kLimit},
+                                   {1, 2},
+                                   {5, 5},
+                                   {9, 3},
+                                   {65535, 65537},
+                                   {1000, 140000},
+                                   {131000, 131200},
+                                   {7, 300},
+                                   {200000, kLimit + 10}}) {
+    ASSERT_EQ(first < last ? _ref->CountMasked(first, last) : 0,
+              _mask.CountInRange(first, last))
+      << first << ".." << last;
+  }
 }
 
 TEST_P(DocumentMaskTest, probe_test_and_next_live) {
@@ -518,10 +591,9 @@ TEST_P(DocumentMaskTest, live_nodes_match_reference) {
   });
 }
 
-TEST_P(DocumentMaskTest, iterator_matches_reference) {
-  const irs::DocumentMask::Iterator it{_ptr};
+TEST_P(DocumentMaskTest, contains_matches_reference) {
   for (const auto target : Targets(false)) {
-    ASSERT_EQ(_ref->Masked(target), it.Contains(target)) << target;
+    ASSERT_EQ(_ref->Masked(target), _ptr && _ptr->Contains(target)) << target;
   }
 }
 
@@ -595,12 +667,13 @@ TEST(document_mask_test, builder_copies_a_published_mask) {
   irs::DocumentMaskBuilder builder{published};
   ASSERT_TRUE(builder.Add(2));
   ASSERT_TRUE(builder.Add(200000));
-  ASSERT_TRUE(builder.Contains(2));
-  ASSERT_TRUE(builder.Contains(200000));
-  ASSERT_FALSE(builder.Contains(5));
+  ASSERT_FALSE(builder.Add(2));
   ASSERT_FALSE(published.Contains(2));
   ASSERT_FALSE(published.Contains(200000));
   const auto mask = std::move(builder).Finish();
+  ASSERT_TRUE(mask.Contains(2));
+  ASSERT_TRUE(mask.Contains(200000));
+  ASSERT_FALSE(mask.Contains(5));
   irs::ResolveDocsMask(&mask, [&]<irs::DocsMaskType Mask>(Mask docs) {
     ASSERT_EQ(MaskKind::Mixed, Mask::kKind);
     ASSERT_EQ(1, docs.Probe(1));
@@ -614,14 +687,15 @@ TEST(document_mask_test, builder_merges_a_published_mask) {
   auto builder = Builder({1, 2, 200000});
   builder.Merge(published);
   ASSERT_EQ(published.Count() + 2, builder.Count());
-  ASSERT_TRUE(builder.Contains(1));
-  ASSERT_TRUE(builder.Contains(2));
-  ASSERT_TRUE(builder.Contains(4));
-  ASSERT_TRUE(builder.Contains(200000));
-  ASSERT_FALSE(builder.Contains(5));
   ASSERT_FALSE(published.Contains(2));
   builder.Merge(Build({}));
   ASSERT_EQ(published.Count() + 2, builder.Count());
+  const auto mask = std::move(builder).Finish();
+  ASSERT_TRUE(mask.Contains(1));
+  ASSERT_TRUE(mask.Contains(2));
+  ASSERT_TRUE(mask.Contains(4));
+  ASSERT_TRUE(mask.Contains(200000));
+  ASSERT_FALSE(mask.Contains(5));
 }
 
 TEST(document_mask_test, builder_copies_and_merges_a_frozen_mask) {
@@ -638,6 +712,158 @@ TEST(document_mask_test, builder_copies_and_merges_a_frozen_mask) {
   ASSERT_TRUE(mask.Contains(200000));
   ASSERT_FALSE(mask.Contains(5));
   ASSERT_EQ(mask, RoundTrip(mask));
+}
+
+TEST(document_mask_test, builder_takes_what_finish_would_hold) {
+  const auto docs =
+    Join({Every(1, 65536, 3), Every(70000, 70100, 1), {200000}});
+  auto taken = Builder(docs);
+  const auto mask = std::move(taken).Take();
+  ASSERT_EQ(docs.size(), mask.Count());
+  EXPECT_EQ(Build(docs), mask);
+  EXPECT_EQ(docs, DocsOfRuns(mask, nullptr));
+}
+
+TEST(document_mask_test, builder_reports_a_failed_allocation) {
+  const auto docs = Build({3, 4, 7, 9});
+  roaring_init_memory_hook({
+    .malloc = [](size_t) -> void* { return nullptr; },
+    .realloc = [](void*, size_t) -> void* { return nullptr; },
+    .calloc = [](size_t, size_t) -> void* { return nullptr; },
+    .free = [](void* p) { std::free(p); },
+    .aligned_malloc = [](size_t, size_t) -> void* { return nullptr; },
+    .aligned_free = [](void* p) { std::free(p); },
+  });
+  absl::Cleanup restore = [] {
+    roaring_init_memory_hook({
+      .malloc = [](size_t size) { return std::malloc(size); },
+      .realloc = [](void* p, size_t size) { return std::realloc(p, size); },
+      .calloc = [](size_t n, size_t size) { return std::calloc(n, size); },
+      .free = [](void* p) { std::free(p); },
+      .aligned_malloc = [](size_t alignment, size_t size) -> void* {
+        void* p = nullptr;
+        return posix_memalign(&p, alignment, size) == 0 ? p : nullptr;
+      },
+      .aligned_free = [](void* p) { std::free(p); },
+    });
+  };
+  ASSERT_SQL_ERROR(irs::DocumentMaskBuilder{docs}, ERRCODE_OUT_OF_MEMORY);
+  std::move(restore).Invoke();
+  irs::DocumentMaskBuilder copy{docs};
+  ASSERT_EQ(4, copy.Count());
+}
+
+TEST(document_mask_test, runs_and_merges_of_any_containers_match_a_reference) {
+  constexpr doc_id_t kChunk = 65536;
+  const auto shape = [](uint32_t seed) {
+    std::mt19937 gen{seed};
+    std::vector<std::vector<doc_id_t>> parts;
+    for (doc_id_t chunk = 0; chunk < 4; ++chunk) {
+      const doc_id_t base = chunk * kChunk + (chunk == 0 ? 1 : 0);
+      const doc_id_t end = (chunk + 1) * kChunk;
+      switch (gen() % 4) {
+        case 0:
+          break;
+        case 1:
+          parts.push_back(Random(base, end, 0.002, gen()));
+          break;
+        case 2:
+          parts.push_back(Random(base, end, 0.4, gen()));
+          break;
+        default:
+          for (uint32_t run = gen() % 6; run != 0; --run) {
+            const doc_id_t first = base + gen() % (end - base);
+            parts.push_back(Every(
+              first, std::min<doc_id_t>(end, first + 1 + gen() % 300), 1));
+          }
+      }
+    }
+    return Join(std::move(parts));
+  };
+  for (uint32_t round = 0; round < 48; ++round) {
+    SCOPED_TRACE(round);
+    const auto docs = shape(2 * round + 1);
+    const auto masked = shape(2 * round + 2);
+    std::vector<doc_id_t> rest;
+    std::set_difference(docs.begin(), docs.end(), masked.begin(), masked.end(),
+                        std::back_inserter(rest));
+    for (const auto bitset_from :
+         {kArrays, irs::DocumentMaskBuilder::kBitsetFrom}) {
+      const auto mask = Build(docs, bitset_from);
+      const auto except = Build(masked, bitset_from);
+      ASSERT_EQ(rest, DocsOfRuns(mask, &except));
+
+      std::vector<doc_id_t> all;
+      std::set_union(docs.begin(), docs.end(), masked.begin(), masked.end(),
+                     std::back_inserter(all));
+      irs::DocumentMaskBuilder merged;
+      merged.Merge(mask);
+      merged.Merge(except);
+      ASSERT_EQ(all.size(), merged.Count());
+      ASSERT_EQ(all, DocsOfRuns(std::move(merged).Finish(), nullptr));
+    }
+  }
+}
+
+TEST(document_mask_test, runs_cross_bitset_words_and_containers) {
+  const auto docs =
+    Join({Every(1, 65536, 3), Every(62, 67, 1), Every(100, 300, 1),
+          Every(65500, 65600, 1), Every(131008, 131200, 1)});
+  for (const bool frozen : {false, true}) {
+    auto mask = Build(docs);
+    if (frozen) {
+      mask = RoundTrip(mask);
+    }
+    EXPECT_EQ(docs, DocsOfRuns(mask, nullptr)) << frozen;
+    const auto except = Build(Every(64, 66, 1));
+    std::vector<doc_id_t> rest;
+    for (const auto doc : docs) {
+      if (doc != 64 && doc != 65) {
+        rest.push_back(doc);
+      }
+    }
+    EXPECT_EQ(rest, DocsOfRuns(mask, &except)) << frozen;
+  }
+}
+
+TEST(document_mask_test, builder_counts_the_docs_ranges_add) {
+  std::mt19937 gen{17};
+  for (int round = 0; round < 60; ++round) {
+    irs::DocumentMaskBuilder builder;
+    std::vector<bool> model(kLimit + 70000, false);
+    size_t count = 0;
+    const auto add = [&](doc_id_t first, doc_id_t last) {
+      for (auto doc = first; doc < last; ++doc) {
+        if (!model[doc]) {
+          model[doc] = true;
+          ++count;
+        }
+      }
+    };
+    const uint32_t singles = round % 3 == 0 ? 0 : round % 3 == 1 ? 500 : 20000;
+    for (uint32_t i = 0; i < singles; ++i) {
+      const doc_id_t doc = 1 + gen() % kLimit;
+      builder.Add(doc);
+      add(doc, doc + 1);
+    }
+    ASSERT_EQ(count, builder.Count());
+    for (int step = 0; step < 64; ++step) {
+      const doc_id_t first = 1 + gen() % kLimit;
+      const doc_id_t length =
+        gen() % 8 == 0 ? 1 + gen() % 70000 : 1 + gen() % 40;
+      add(first, first + length);
+      builder.AddRange(first, first + length);
+      ASSERT_EQ(count, builder.Count()) << round << " " << step;
+      builder.AddRange(first, first);
+      builder.AddRange(first, first + length);
+      ASSERT_EQ(count, builder.Count()) << round << " " << step;
+    }
+    const auto mask = std::move(builder).Finish();
+    ASSERT_EQ(count, mask.Count());
+    for (doc_id_t doc = 1; doc < model.size(); doc += 7) {
+      ASSERT_EQ(model[doc], mask.Contains(doc)) << doc;
+    }
+  }
 }
 
 TEST(document_mask_test, read_frozen_rejects_corruption) {
@@ -663,6 +889,180 @@ TEST(document_mask_test, read_frozen_rejects_corruption) {
   std::string no_docs(empty.getFrozenSizeInBytes(), 0);
   empty.writeFrozen(no_docs.data());
   ASSERT_SQL_ERROR(ReadFrozen(no_docs), ERRCODE_INDEX_CORRUPTED);
+}
+
+TEST(document_mask_test, union_shares_the_containers_it_leaves_alone) {
+  const auto base_docs = Join({Every(1, 65536, 3),
+                               Every(70000, 70100, 1),
+                               Every(140000, 196608, 5),
+                               {200000}});
+  const auto added_docs = Join({{2, 4, 70000}, Every(270000, 270010, 1)});
+  std::vector<doc_id_t> all;
+  std::set_union(base_docs.begin(), base_docs.end(), added_docs.begin(),
+                 added_docs.end(), std::back_inserter(all));
+  const auto expected = Build(all);
+  for (const bool frozen : {false, true}) {
+    SCOPED_TRACE(frozen);
+    auto base = std::make_shared<const irs::DocumentMask>(
+      frozen ? RoundTrip(Build(base_docs)) : Build(base_docs));
+    const auto mask =
+      irs::DocumentMask::Union(base, Build(added_docs, kArrays));
+    ASSERT_EQ(all.size(), mask.Count());
+    ASSERT_EQ(expected, mask);
+    ASSERT_EQ(expected.Kind(), mask.Kind());
+    const std::span<const uint16_t> keys{mask.Keys(), mask.ContainerCount()};
+    for (uint32_t i = 0; i != base->ContainerCount(); ++i) {
+      const auto key = base->Keys()[i];
+      const auto at = absl::c_find(keys, key) - keys.begin();
+      ASSERT_LT(at, keys.size());
+      const bool touched = key == 0 || key == 1;
+      ASSERT_EQ(!touched, mask.Containers()[at] == base->Containers()[i])
+        << key;
+    }
+    ASSERT_EQ(base->Count(), irs::DocumentMask::Union(base, Build({})).Count());
+    base.reset();
+    ASSERT_EQ(all, DocsOfRuns(mask, nullptr));
+    ASSERT_EQ(mask, RoundTrip(mask));
+    irs::ResolveDocsMask(&mask, [&]<irs::DocsMaskType Mask>(Mask docs) {
+      ASSERT_EQ(1, docs.Probe(1));
+      ASSERT_EQ(70000, docs.Probe(65536));
+      ASSERT_EQ(270000, docs.Probe(200001));
+      ASSERT_EQ(kEof, docs.Probe(270010));
+    });
+  }
+}
+
+TEST(document_mask_test, unions_match_a_mask_built_at_once) {
+  auto mask = std::make_shared<const irs::DocumentMask>(Build({}));
+  std::vector<doc_id_t> all;
+  std::mt19937 gen{7};
+  for (int round = 0; round < 3000; ++round) {
+    std::vector<doc_id_t> added;
+    for (auto n = 1 + gen() % 3; n != 0; --n) {
+      added.push_back(1 + gen() % kLimit);
+    }
+    added = Join({added});
+    all.insert(all.end(), added.begin(), added.end());
+    mask = std::make_shared<const irs::DocumentMask>(
+      irs::DocumentMask::Union(mask, Build(added, kArrays)));
+  }
+  all = Join({all});
+  ASSERT_EQ(all.size(), mask->Count());
+  ASSERT_EQ(Build(all), *mask);
+  ASSERT_EQ(all, DocsOfRuns(*mask, nullptr));
+  const Reference reference{all};
+  for (doc_id_t doc = 1; doc <= kLimit; doc += 11) {
+    ASSERT_EQ(reference.Masked(doc), mask->Contains(doc)) << doc;
+  }
+}
+
+TEST(document_mask_test, builder_shifts_by_any_offset) {
+  const auto docs = Join({Every(1, 65536, 3),
+                          Every(65500, 65600, 1),
+                          Every(131000, 131100, 7),
+                          {200000}});
+  const auto mask = Build(docs);
+  for (const doc_id_t offset : {0U, 1U, 63U, 64U, 65535U, 65536U, 196613U}) {
+    SCOPED_TRACE(offset);
+    std::vector<doc_id_t> expected{5};
+    for (const auto doc : docs) {
+      expected.push_back(doc + offset);
+    }
+    expected = Join({expected});
+    auto from_mask = Builder({5});
+    from_mask.AddShifted(mask, offset);
+    EXPECT_EQ(expected, DocsOfRuns(std::move(from_mask).Finish(), nullptr));
+    auto from_builder = Builder({5});
+    from_builder.AddShifted(Builder(docs), offset);
+    EXPECT_EQ(expected, DocsOfRuns(std::move(from_builder).Finish(), nullptr));
+  }
+  auto empty = Builder({5});
+  empty.AddShifted(Build({}), 7);
+  EXPECT_EQ(std::vector<doc_id_t>{5},
+            DocsOfRuns(std::move(empty).Finish(), nullptr));
+}
+
+TEST(document_mask_test, builder_subtracts_a_mask) {
+  const auto docs = Join({Every(1, 70000, 1), Every(140000, 140100, 2)});
+  const auto gone = Join({Every(1, 70000, 3), {140000, 140050, 300000}});
+  auto builder = Builder(docs);
+  builder.Subtract(Build(gone));
+  std::vector<doc_id_t> expected;
+  absl::c_set_difference(docs, gone, std::back_inserter(expected));
+  EXPECT_EQ(expected, DocsOfRuns(std::move(builder).Finish(), nullptr));
+  auto all = Builder(docs);
+  all.Subtract(Build(docs));
+  EXPECT_TRUE(all.Empty());
+  EXPECT_EQ(0, all.Count());
+}
+
+TEST(document_mask_test, builder_adds_sorted_docs) {
+  const auto docs = Join({Every(1, 70000, 5), Every(200000, 200100, 1)});
+  irs::DocumentMaskBuilder builder;
+  builder.AddSorted(docs);
+  builder.AddSorted(std::vector<doc_id_t>{2, 3});
+  EXPECT_EQ(docs.size() + 2, builder.Count());
+  EXPECT_EQ(Join({docs, {2, 3}}),
+            DocsOfRuns(std::move(builder).Finish(), nullptr));
+}
+
+TEST(document_mask_test, words_cover_any_window) {
+  const auto docs = Join({Every(1, 300, 7), Every(65530, 65545, 1), {131073}});
+  const auto mask = Build(docs);
+  const Reference reference{docs};
+  for (const uint32_t first_word : {0U, 1U, 1023U, 1024U, 2047U, 2048U}) {
+    for (const size_t count : {1U, 3U, 33U}) {
+      std::vector<uint64_t> words(count, ~uint64_t{0});
+      mask.Words(first_word, words);
+      for (size_t bit = 0; bit != count * 64; ++bit) {
+        const auto doc = static_cast<doc_id_t>(uint64_t{first_word} * 64 + bit);
+        ASSERT_EQ(doc != 0 && reference.Masked(doc),
+                  ((words[bit / 64] >> (bit % 64)) & 1) != 0)
+          << first_word << " " << count << " " << doc;
+      }
+    }
+  }
+}
+
+TEST(document_mask_test, ranks_count_the_docs_up_to_each) {
+  const auto docs = Join({Every(1, 70000, 3), Every(140000, 140010, 1)});
+  const auto mask = Build(docs);
+  const std::vector<doc_id_t> queries{1,     2,     3,      4,     65535,
+                                      65536, 65537, 140005, 300000};
+  std::vector<uint64_t> ranks(queries.size());
+  mask.Ranks(queries, ranks);
+  for (size_t i = 0; i != queries.size(); ++i) {
+    EXPECT_EQ(absl::c_upper_bound(docs, queries[i]) - docs.begin(), ranks[i])
+      << queries[i];
+  }
+}
+
+TEST(document_mask_test, masks_intersect_and_count_together) {
+  const auto lhs = Build(Join({Every(1, 70000, 2), {200000}}));
+  const auto rhs = Build(Join({Every(1, 70000, 3), {300000}}));
+  EXPECT_TRUE(lhs.Intersects(rhs));
+  EXPECT_EQ(Every(1, 70000, 6).size(), lhs.AndCount(rhs));
+  EXPECT_FALSE(lhs.Intersects(Build({2, 300000})));
+  EXPECT_EQ(0, lhs.AndCount(Build({2, 300000})));
+}
+
+TEST(document_mask_test, cursor_reads_docs_a_buffer_at_a_time) {
+  const auto docs = Join({Every(1, 70000, 3), Every(140000, 140010, 1)});
+  for (const bool frozen : {false, true}) {
+    SCOPED_TRACE(frozen);
+    auto mask = Build(docs);
+    if (frozen) {
+      mask = RoundTrip(mask);
+    }
+    irs::DocumentMask::Cursor cursor{mask};
+    std::array<doc_id_t, 7> buffer;
+    std::vector<doc_id_t> read;
+    while (const auto count = cursor.Read(buffer)) {
+      read.insert(read.end(), buffer.begin(), buffer.begin() + count);
+    }
+    EXPECT_EQ(docs, read);
+    EXPECT_EQ(mask.Max(), docs.back());
+  }
 }
 
 }  // namespace

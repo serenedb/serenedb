@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+# description: Test the approx_database_count table function.
+
+statement ok
+CREATE DATABASE b1;
+
+statement ok
+CREATE DATABASE b2;
+
+statement ok
+CREATE DATABASE b3;
+
+query
+SELECT approx_count >= 3 FROM sdb_approx_database_count();
+----
+t

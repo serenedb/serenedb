@@ -23,10 +23,10 @@
 #include <absl/status/status.h>
 
 #include <cstdint>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <optional>
 
 #include "connector/comparison_op.hpp"

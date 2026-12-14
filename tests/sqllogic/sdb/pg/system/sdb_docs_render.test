@@ -96,10 +96,10 @@ t
 # A label carrying inline formatting still renders before its resolved target.
 connection docs database=postgres
 query
-SELECT rtrim(sdb_md_to_ansi('see [`serened shell`](./serened-shell.md) now', 80, false, 'clients/serened-psql.md'), chr(10));
+SELECT rtrim(sdb_md_to_ansi('see [`serenedb shell`](./serened-shell.md) now', 80, false, 'clients/serened-psql.md'), chr(10));
 ----
 rtrim
-see serened shell (clients/serened-shell.md) now
+see serenedb shell (clients/serened-shell.md) now
 
 # External links keep their label and drop the target, which is not a doc path.
 connection docs database=postgres
@@ -127,7 +127,7 @@ db error: ERROR: sdb_md_to_ansi: width must not be negative, got -1
 
 connection docs database=postgres
 query
-SELECT starts_with((SELECT sdb_md_to_ansi(markdown, 80, false, path) FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes#Index_Types'), '# Index Types'),
+SELECT starts_with((SELECT sdb_md_to_ansi(markdown, 80, false, path) FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Indexes#Index_Types'), '# Index Types'),
        (SELECT count(*) FROM sdb_docs.docs WHERE path = 'no/such/page.md') = 0;
 ----
 starts_with	?column?
@@ -136,14 +136,14 @@ t	t
 connection docs database=postgres
 query
 SELECT (length(r) - length(replace(r, '# Autocomplete', ''))) / length('# Autocomplete') <= 1
-FROM (SELECT sdb_md_to_ansi(markdown, 80, false, path) AS r FROM sdb_docs.docs WHERE path = 'cookbook/search/autocomplete.md');
+FROM (SELECT sdb_md_to_ansi(markdown, 80, false, path) AS r FROM sdb_docs.docs WHERE path = 'search/recipes/results/autocomplete.md');
 ----
 ?column?
 t
 
 connection docs database=postgres
 query
-SELECT sdb_md_to_ansi(markdown, 74, false, path) NOT LIKE '%](%' FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes#Index_Types';
+SELECT sdb_md_to_ansi(markdown, 74, false, path) NOT LIKE '%](%' FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Indexes#Index_Types';
 ----
 ?column?
 t

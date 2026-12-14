@@ -132,6 +132,14 @@ barbar
 
 
 query
+SELECT '"abc"'::json #>> '{}' AS str_text, '"abc"'::json #> '{}' AS str_json, ' {"a" :  1} '::json #> '{}' AS obj,
+       '[1, 2]'::json #>> '{}' AS arr, '5'::json #>> '{}' AS num, 'null'::json #> '{}' AS null_json, 'null'::json #>> '{}' AS null_text;
+----
+str_text	str_json	obj	arr	num	null_json	null_text
+abc	"abc"	{"a" :  1}	[1, 2]	5	null	NULL
+
+
+query
 SELECT json_extract_path_text('{"a": {"b": [1, 2, 3]}}'::json, 'a', 'b', '0');
 ----
 json_extract_path_text
@@ -143,6 +151,13 @@ SELECT json_extract_path('{"a": {"b": [1, 2, 3]}}'::json, 'a', 'b') -> -1;
 ----
 ?column?
 3
+
+
+query
+SELECT json_extract_path('{"a":1}'::json, 'a') AS p, json_extract_path_text('{"a":1}'::json, 'a') AS t;
+----
+p	t
+1	1
 
 
 # json_typeof
@@ -219,3 +234,17 @@ SELECT json_strip_nulls('{"a":1,"b":null,"c":{"d":null,"e":2}}'::json);
 ----
 json_strip_nulls
 {"a":1,"c":{"e":2}}
+
+
+query
+SELECT json_strip_nulls('{"a":[1,null,{"b":null}]}'::json) AS nested, json_strip_nulls('5'::json) AS scalar;
+----
+nested	scalar
+{"a":[1,null,{}]}	5
+
+
+query
+SELECT json_strip_nulls('{"a": 1 , "b": null , "c": "x y" , "d": [true , 2.5 , null ] }'::json) AS spaced, json_strip_nulls(' 7 '::json) AS scalar, json_strip_nulls(' "z" '::json) AS string;
+----
+spaced	scalar	string
+{"a":1,"c":"x y","d":[true,2.5,null]}	7	"z"

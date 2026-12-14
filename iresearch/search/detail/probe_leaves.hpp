@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
@@ -67,7 +67,7 @@ template<typename Term, typename Scoring>
 bool ConcreteClauses(std::span<const Term> terms,
                      std::span<const QueryBuilder::ptr> filters,
                      const TermReader* field, const Scoring& scoring,
-                     const IndexInput*& doc) {
+                     const duckdb::InputFile*& doc) {
   if (!filters.empty() || terms.empty()) {
     return false;
   }
@@ -83,29 +83,29 @@ bool ConcreteClauses(std::span<const Term> terms,
     }
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
-template<typename Result, typename Term, typename Scoring, typename ProbeClause,
-         typename Make>
+template<typename Result, typename P = NoPins, typename Term, typename Scoring,
+         typename ProbeClause, typename Make>
 Result BuildProbeLeaves(std::span<const Term> terms,
                         std::span<const QueryBuilder::ptr> filters,
-                        const TermReader* field, const SubReader& segment,
+                        const TermReader* field, const SegmentView& segment,
                         uint64_t interrogations, ProbeOrder order,
                         const Scoring& scoring, ProbeClause&& clause,
                         Make&& make) {
   constexpr bool kScored = kScores<Scoring>;
   SDB_ASSERT(!terms.empty() || !filters.empty());
-  const IndexInput* doc = nullptr;
+  const duckdb::InputFile* doc = nullptr;
   if (ConcreteClauses(terms, filters, field, scoring, doc)) {
-    return ResolveInput(*doc, [&]<typename Input> -> Result {
+    return Resolve<P>(doc, [&]<typename Input> -> Result {
       if constexpr (kScored) {
         using Leaf = PostingProbeScored<Input>;
         return make.template operator()<Leaf>(
           terms.size(), [&](Leaf& leaf, size_t i) {
             const auto posting =
               ClauseOf(terms[i], field, scoring.scorer, scoring.boost);
-            leaf.Prepare(posting.state.cookie, *doc, segment,
+            leaf.Prepare(posting.state.cookie, doc, segment,
                          *posting.state.reader,
                          scoring.recipe.Args(posting.stats, posting.boost));
           });
@@ -114,7 +114,7 @@ Result BuildProbeLeaves(std::span<const Term> terms,
         return make.template operator()<Leaf>(
           terms.size(), [&](Leaf& leaf, size_t i) {
             const auto& own = FieldOf(terms[i], field);
-            leaf.Prepare(CookieOf(terms[i]), *DocOf(own), LayoutOf(own),
+            leaf.Prepare(CookieOf(terms[i]), DocOf(own), LayoutOf(own),
                          BoundsOf(own));
           });
       }

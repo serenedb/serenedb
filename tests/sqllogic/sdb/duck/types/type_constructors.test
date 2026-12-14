@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test overload resolution of type constructors
+
+# DECIMAL has two constructors: a no-argument one and one taking a width and an optional scale
+
+query
+SELECT typeof(NULL::DECIMAL), typeof(NULL::DECIMAL(10)), typeof(NULL::DECIMAL(10, 2));
+----
+DECIMAL(18,3)	DECIMAL(10,0)	DECIMAL(10,2)
+
+statement error
+SELECT NULL::DECIMAL(10, 2, 3);
+----
+<REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+
+statement error
+SELECT NULL::DECIMAL('ten');
+----
+<REGEX>:.*Type parameter \"width\" for type \"DECIMAL\" must be of type UTINYINT, but ten could not be converted.*
+
+
+query
+SELECT typeof(NULL::DECIMAL('12', '3'));
+----
+DECIMAL(12,3)

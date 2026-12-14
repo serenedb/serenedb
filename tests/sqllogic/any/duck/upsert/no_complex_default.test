@@ -1,0 +1,7 @@
+show-column-names false
+
+statement ok
+create or replace table tbl (a integer default 3);
+
+statement error DEFAULT is not allowed here!
+insert into tbl VALUES ((3+DEFAULT));

@@ -1,0 +1,59 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
+show-column-names false
+control comparemode duckdb
+
+# description: Test update behavior with multiple updaters
+
+# this test contains four query connections (con1, con2, con3, con4)
+# and one updating connection (updater)
+# first create a table, filled with 3 values (1), (2), (3)
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3)
+
+# now we start updating specific values and reading different versions
+# con1 sees the initial state
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=4 WHERE a=1
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=5 WHERE a=2
+
+connection con3
+statement ok
+BEGIN TRANSACTION
+
+connection updater
+statement ok
+UPDATE test SET a=6 WHERE a=3
+
+connection con4
+statement ok
+BEGIN TRANSACTION
+
+# now verify that we get conflicts when we update values that have been updated AFTER we started
+connection con1
+statement error
+UPDATE test SET a=99 WHERE a=1
+
+connection con2
+statement error
+UPDATE test SET a=99 WHERE a=2
+
+connection con3
+statement error
+UPDATE test SET a=99 WHERE a=3

@@ -24,6 +24,7 @@
 #include <string>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -31,7 +32,8 @@ namespace {
 
 std::string CollationName(const duckdb::text::Locale& locale) {
   if (locale.IsBogus()) {
-    THROW_SQL_ERROR(ERR_MSG("collate_tokens: invalid locale"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("collate_tokens: invalid locale"));
   }
   std::string collation;
   locale.GetCollation(collation);
@@ -41,11 +43,7 @@ std::string CollationName(const duckdb::text::Locale& locale) {
 }  // namespace
 
 CollationTokenizer::CollationTokenizer(const Options& options)
-  : _collator{CollationName(options.locale)} {}
-
-Tokenizer::ptr CollationTokenizer::Make(Options opts) {
-  return std::make_unique<CollationTokenizer>(opts);
-}
+  : TypedTokenizer{kTraits}, _collator{CollationName(options.locale)} {}
 
 template<TokenLayout Layout, typename Sink>
 bool CollationTokenizer::DoFill(duckdb::string_t raw, Sink& sink) {

@@ -27,8 +27,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
@@ -83,6 +83,9 @@ class PgReplicationClient final : public SyncSession {
   }
   bool SyncFailed() const noexcept {
     return _sync_failed.load(std::memory_order_acquire);
+  }
+  bool Streaming() const noexcept {
+    return _streaming.load(std::memory_order_acquire);
   }
   uint64_t ReceivedLsn() const noexcept {
     return _received_lsn.load(std::memory_order_relaxed);
@@ -144,12 +147,12 @@ class PgReplicationClient final : public SyncSession {
   bool PassThrough(const PgOutputMessage& message);
   yaclib::Task<> ApplyTruncate(const TruncateMessage& message);
   std::string ApplyContext() const;
-  void LimitKeyFilter(const RelInfo& relation, const RowShape& shape);
   yaclib::Task<bool> RunBatch();
 
   ReplStream _stream;
   std::atomic<bool> _connected{false};
   std::atomic<bool> _sync_failed{false};
+  std::atomic<bool> _streaming{false};
   std::atomic<bool> _apply_idle{true};
   std::atomic<uint64_t> _received_lsn{0};
   std::atomic<uint64_t> _flushed_lsn{0};
@@ -183,6 +186,7 @@ class PgReplicationClient final : public SyncSession {
                                std::vector<std::pair<uint32_t, size_t>>>
     _subxacts;
   std::optional<uint32_t> _streamed_xid;
+  std::optional<uint32_t> _eager_candidate;
   std::optional<uint32_t> _eager_xid;
   bool _txn_open = false;
   uint64_t _max_sync_lsn = 0;

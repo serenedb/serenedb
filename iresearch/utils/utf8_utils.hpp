@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <utf8proc_wrapper.hpp>
+
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -32,7 +34,7 @@ namespace irs::utf8_utils {
 
 inline constexpr uint8_t kMaxCharSize = 4;
 
-inline constexpr uint32_t kInvalidChar32 = 0xFFFF;
+inline constexpr uint32_t kInvalidChar32 = 0x200000;
 
 // 0 -- return 0 for last invalid and intermediate
 // 1 -- return 1 for last invalid
@@ -78,7 +80,7 @@ IRS_FORCE_INLINE constexpr const byte_type* Prev(const byte_type* begin,
   SDB_ASSERT(begin < it);
   do {
     --it;
-  } while ((*it & 0xC0) == 0x80 && begin < it);
+  } while (duckdb::Utf8Proc::IsContinuation(*it) && begin < it);
   return it;
 }
 
@@ -148,35 +150,6 @@ IRS_FORCE_INLINE inline uint32_t ToChar32(const byte_type*& it,
 
 IRS_FORCE_INLINE inline uint32_t ToChar32(const byte_type*& it) noexcept {
   return ToChar32Impl<false>(it, nullptr);
-}
-
-inline constexpr uint32_t FromChar32(uint32_t cp, byte_type* begin) noexcept {
-  if (cp < 0x80) {
-    begin[0] = static_cast<byte_type>(cp);
-    return 1;
-  }
-  auto convert = [](uint32_t cp, uint32_t mask = 0x3F, uint32_t header = 0x80) {
-    return static_cast<byte_type>((cp & mask) | header);
-  };
-
-  if (cp < 0x800) {
-    begin[0] = convert(cp >> 6, 0x1F, 0xC0);
-    begin[1] = convert(cp);
-    return 2;
-  }
-
-  if (cp < 0x10000) {
-    begin[0] = convert(cp >> 12, 0xF, 0xE0);
-    begin[1] = convert(cp >> 6);
-    begin[2] = convert(cp);
-    return 3;
-  }
-
-  begin[0] = convert(cp >> 18, 0x7, 0xF0);
-  begin[1] = convert(cp >> 12);
-  begin[2] = convert(cp >> 6);
-  begin[3] = convert(cp);
-  return 4;
 }
 
 template<bool Checked, typename OutputIterator>

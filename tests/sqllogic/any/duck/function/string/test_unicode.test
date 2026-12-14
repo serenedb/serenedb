@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: UNICODE test
+
+# test on scalars
+query
+select UNICODE(NULL), UNICODE(''), UNICODE('$'), UNICODE('¢'), UNICODE('€'), UNICODE('𐍈')
+----
+NULL	-1	36	162	8364	66376
+
+# test on tables
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('', 'Zero'), ('$', NULL), ('¢','Two'), ('€', NULL), ('𐍈','Four')
+
+query rowsort
+select UNICODE(a) FROM strings
+----
+-1
+162
+36
+66376
+8364
+
+query rowsort
+select UNICODE(b) FROM strings
+----
+70
+84
+90
+NULL
+NULL
+
+query rowsort
+select UNICODE(a) FROM strings WHERE b IS NOT NULL
+----
+-1
+162
+66376
+
+# test incorrect usage
+statement error
+select UNICODE()
+
+statement error
+select UNICODE(1, 2)

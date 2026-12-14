@@ -22,16 +22,13 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/directory_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/index/index_reader_options.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/search/ann/family.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -46,8 +43,9 @@
 
 namespace irs {
 
-inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
-                            const Scorer& scorer, size_t k, bool score_prune,
+inline uint64_t ExecuteTopK(std::span<const SegmentView> reader,
+                            const Filter& filter, const Scorer& scorer,
+                            size_t k, bool score_prune,
                             std::span<ScoreDoc> hits) {
   SDB_ASSERT(k == hits.size());
 
@@ -65,31 +63,18 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
   std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
   LoserScoreCollector collector{score_threshold, hits};
   ColumnArgsFetcher fetcher;
-  uint32_t seg_idx = 0;
-  for ([[maybe_unused]] auto& segment : reader) {
+  for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     auto& query = queries[seg_idx];
-    collector.SetSegment(seg_idx++);
+    collector.SetSegment(seg_idx);
     if (!query) {
-      continue;
-    }
-    if (auto ann = ann::MakeRoot(*query, {
-                                           .scorer = scorer,
-                                           .fetcher = fetcher,
-                                           .k = static_cast<uint32_t>(k),
-                                         })) {
-      ann::SharedFloor floor{static_cast<uint32_t>(k)};
-      ann::Collector candidates{floor, static_cast<uint32_t>(k)};
-      ann->Run(candidates);
-      for (const auto& hit : candidates.Flush()) {
-        collector.Add(hit.score, hit.doc);
-      }
       continue;
     }
     auto plan = top::MakeRoot(*query, {
                                         .scorer = scorer,
                                         .fetcher = fetcher,
                                         .prune = score_prune,
+                                        .bounds = true,
                                         .k = static_cast<uint32_t>(k),
                                       });
     if (!plan) {

@@ -58,19 +58,11 @@ variant
 
 
 query
-EXPLAIN SELECT x FROM variant_values;
+EXPLAIN (FORMAT compact) SELECT x FROM variant_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────╮
-│ Projections: CAST(#0 AS JSON) │
-│ ~4 rows                       │
-╰───────────────┬───────────────╯
-╭─ SEQ_SCAN ────┴───────────────╮
-│ Table: variant_values         │
-│ Type: Sequential Scan         │
-│ Projections: x                │
-│ ~4 rows                       │
-╰───────────────────────────────╯
+PROJECTION (est=4) Projections: CAST(#0 AS JSON)
+  IRESEARCH_SCAN (est=4) Table: variant_values; Projections: x
 
 
 query
@@ -84,20 +76,11 @@ true
 
 
 query
-EXPLAIN SELECT id, x FROM variant_values;
+EXPLAIN (FORMAT compact) SELECT id, x FROM variant_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────╮
-│ Projections: #0,               │
-│              CAST(#1 AS JSON)  │
-│ ~4 rows                        │
-╰────────────────┬───────────────╯
-╭─ SEQ_SCAN ─────┴───────────────╮
-│ Table: variant_values          │
-│ Type: Sequential Scan          │
-│ Projections: id, x             │
-│ ~4 rows                        │
-╰────────────────────────────────╯
+PROJECTION (est=4) Projections: #0, CAST(#1 AS JSON)
+  IRESEARCH_SCAN (est=4) Table: variant_values; Projections: id, x
 
 
 query
@@ -111,15 +94,10 @@ id	x
 
 
 query
-EXPLAIN SELECT id FROM variant_values;
+EXPLAIN (FORMAT compact) SELECT id FROM variant_values;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ────────────╮
-│ Table: variant_values │
-│ Type: Sequential Scan │
-│ Projections: id       │
-│ ~4 rows               │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=4) Table: variant_values; Projections: id
 
 
 query
@@ -145,20 +123,13 @@ INSERT INTO variant_pk VALUES
 
 
 query
-EXPLAIN SELECT x FROM variant_pk WHERE id = 2;
+EXPLAIN (FORMAT compact) SELECT x FROM variant_pk WHERE id = 2;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────╮
-│ Projections: CAST(#0 AS JSON) │
-│ ~1 row                        │
-╰───────────────┬───────────────╯
-╭─ SEQ_SCAN ────┴───────────────╮
-│ Table: variant_pk             │
-│ Type: Sequential Scan         │
-│ Projections: x                │
-│ Column Filter: id = 2         │
-│ ~1 row                        │
-╰───────────────────────────────╯
+PROJECTION (est=1) Projections: CAST(#0 AS JSON)
+  IRESEARCH_SCAN (est=1) Table: variant_pk; Projections: x
+    Index Filter:
+      Term {Field: id(numeric); Value: 2}
 
 
 query
@@ -169,21 +140,13 @@ x
 
 
 query
-EXPLAIN SELECT id, x FROM variant_pk WHERE id = 3;
+EXPLAIN (FORMAT compact) SELECT id, x FROM variant_pk WHERE id = 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────╮
-│ Projections: #0,               │
-│              CAST(#1 AS JSON)  │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ SEQ_SCAN ─────┴───────────────╮
-│ Table: variant_pk              │
-│ Type: Sequential Scan          │
-│ Projections: id, x             │
-│ Column Filter: id = 3          │
-│ ~1 row                         │
-╰────────────────────────────────╯
+PROJECTION (est=1) Projections: #0, CAST(#1 AS JSON)
+  IRESEARCH_SCAN (est=1) Table: variant_pk; Projections: id, x
+    Index Filter:
+      Term {Field: id(numeric); Value: 3}
 
 
 query
@@ -194,16 +157,12 @@ id	x
 
 
 query
-EXPLAIN SELECT id FROM variant_pk WHERE id = 1;
+EXPLAIN (FORMAT compact) SELECT id FROM variant_pk WHERE id = 1;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ────────────╮
-│ Table: variant_pk     │
-│ Type: Sequential Scan │
-│ Projections: id       │
-│ Column Filter: id = 1 │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Table: variant_pk; Projections: id
+  Index Filter:
+    Term {Field: id(numeric); Value: 1}
 
 
 query
@@ -211,3 +170,32 @@ SELECT id FROM variant_pk WHERE id = 1;
 ----
 id
 1
+
+
+statement ok
+CREATE TABLE variant_inet (id INT, ip INET, net CIDR, payload VARIANT);
+
+
+statement ok
+INSERT INTO variant_inet VALUES (1, '10.0.0.1', '10.0.0.0/8', '{"a": 1}'::json::variant);
+
+
+query
+SELECT w FROM variant_inet w;
+----
+w
+(1,10.0.0.1,10.0.0.0/8,"{""a"":1}")
+
+
+query
+SELECT ROW(ip, payload) AS r FROM variant_inet;
+----
+r
+(10.0.0.1,"{""a"":1}")
+
+
+query
+SELECT ROW('10.0.0.1'::inet, NULL) AS r;
+----
+r
+(10.0.0.1,)

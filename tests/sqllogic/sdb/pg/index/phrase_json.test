@@ -34,9 +34,6 @@ statement ok
 CREATE INDEX pj_json_idx ON pj USING inverted(
     id, (doc->'title') pj_nopos, (doc->'title') included());
 
-statement ok
-VACUUM (REFRESH_TABLE) pj;
-
 query
 SELECT id FROM pj_pos_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox');
 ----
@@ -178,9 +175,6 @@ statement ok
 INSERT INTO pj VALUES
     (7, '{"title":"brown fox and a quick dog","meta":{"note":"lazy, the dog"}}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) pj;
-
 query
 SELECT id FROM pj_pos_idx WHERE (doc->'title') @@ ts_phrase('quick', [0, 3], 'dog') ORDER BY id;
 ----
@@ -223,9 +217,6 @@ INSERT INTO pj VALUES
     (8, '{"title":"the \"quick\" brown fox"}'::json),
     (9, '{"title":"quick brown"}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) pj;
-
 query
 SELECT id FROM pj_pos_idx WHERE (doc->'title') @@ ts_phrase('quick brown') ORDER BY id;
 ----
@@ -262,9 +253,6 @@ id	scored
 statement ok
 INSERT INTO pj VALUES
     (10, '{"title":"quick\nbrown\tfox"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) pj;
 
 query
 SELECT id FROM pj_pos_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox') ORDER BY id;
@@ -312,51 +300,26 @@ id
 10
 
 query
-EXPLAIN SELECT id FROM pj_json_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox');
+EXPLAIN (FORMAT compact) SELECT id FROM pj_json_idx WHERE (doc->'title') @@ ts_phrase('quick brown fox');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pj_json_idx                                       │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ And ───────────────────────────╮                      │
-│ ╰────────────────┬────────────────╯                      │
-│ ╭─ Terms ────────┴────────────────╮                      │
-│ │ Field: (doc -> 'title')(string) │                      │
-│ │ Values: 'brown', 'fox', 'quick' │                      │
-│ ╰─────────────────────────────────╯                      │
-│ Table Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: (doc -> 'title')(string)                      │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                                 │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~2 rows                                                  │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: pj_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: (doc -> 'title')(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    Phrase {Field: (doc -> 'title')(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM pj_json_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pj_json_idx
 WHERE (doc->'title') @@ ts_phrase('quick brown fox') OR (doc->'title') @@ ts_phrase('lazy cat');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: pj_json_idx                                                                                     │
-│ Lookup: table                                                                                          │
-│ Index Filter:                                                                                          │
-│ ╭─ Or ─────────────────────────────────────────────────╮                                               │
-│ ╰───────────────────────────┬──────────────────────────╯                                               │
-│                             ├───────────────────────────────────────────────────╮                      │
-│ ╭─ Phrase ──────────────────┴──────────────────────────╮  ╭─ Phrase ────────────┴────────────────────╮ │
-│ │ Field: (doc -> 'title')(string)                      │  │ Field: (doc -> 'title')(string)          │ │
-│ │ Parts:                                               │  │ Parts: Term:lazy(0, 0); Term:cat(1, 1);  │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │  │ Verify: inline                           │ │
-│ │ Verify: inline                                       │  ╰──────────────────────────────────────────╯ │
-│ ╰──────────────────────────────────────────────────────╯                                               │
-│ Projections: id                                                                                        │
-│ ~2 rows                                                                                                │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Index: pj_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Phrase {Field: (doc -> 'title')(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: inline}
+      Phrase {Field: (doc -> 'title')(string); Parts: "Term:lazy(0, 0); Term:cat(1, 1);"; Verify: inline}
 
 statement ok
 VACUUM (COMPACT_TABLE) pj;
@@ -398,9 +361,6 @@ INSERT INTO pj_tags VALUES
     (2, '{"tags":["fox red","red fox"]}'::json),
     (3, '{"tags":[]}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) pj_tags;
-
 query
 SELECT id FROM pj_tags_idx WHERE (doc->'tags'->>0) @@ ts_phrase('red fox') ORDER BY id;
 ----
@@ -426,9 +386,6 @@ CREATE INDEX pj_raw_pos_idx ON pj_raw USING inverted(id, body pj_pos);
 
 statement ok
 CREATE INDEX pj_raw_text_idx ON pj_raw USING inverted(id, body pj_nopos) INCLUDE (body);
-
-statement ok
-VACUUM (REFRESH_TABLE) pj_raw;
 
 query
 SELECT id FROM pj_raw_pos_idx WHERE body @@ ts_phrase('quick nbrown') ORDER BY id;
@@ -458,7 +415,7 @@ id
 
 statement ok
 CREATE TABLE pj_search (id BIGINT PRIMARY KEY, doc JSON)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX pj_search_idx ON pj_search USING inverted (
@@ -469,9 +426,6 @@ INSERT INTO pj_search VALUES
     (1, '{"title":"quick\nbrown fox"}'),
     (2, '{"title":"brown quick"}'),
     (3, '{"title":"a \"quick\" brown dog"}');
-
-statement ok
-VACUUM (REFRESH_TABLE) pj_search;
 
 query
 SELECT id FROM pj_search_idx WHERE (doc->'title') @@ ts_phrase('quick brown') ORDER BY id;
@@ -488,3 +442,28 @@ ORDER BY id;
 id
 1
 3
+
+statement ok
+CREATE TABLE pj_list (id INTEGER PRIMARY KEY, tags JSON[]);
+
+statement ok
+INSERT INTO pj_list VALUES (1, ['"red fox"'::json, '"quick"'::json]), (2, ['"fox red"'::json]);
+
+statement ok
+CREATE INDEX pj_list_text_idx ON pj_list USING inverted(id, tags pj_nopos) INCLUDE (tags);
+
+statement ok
+CREATE INDEX pj_list_pos_idx ON pj_list USING inverted(id, tags pj_pos);
+
+statement error
+SELECT id FROM pj_list_text_idx WHERE tags @@ ts_phrase('red fox');
+----
+db error: ERROR: ts_phrase on a list of JSON values needs positions
+HINT: Add `position` to the dictionary, or query with a single-term ts_phrase / ts_like.
+
+
+query
+SELECT id FROM pj_list_pos_idx WHERE tags @@ ts_phrase('red fox') ORDER BY id;
+----
+id
+1

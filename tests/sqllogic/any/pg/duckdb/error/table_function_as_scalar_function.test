@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3016
+# description: Use a table function as a scalar function
+
+statement error
+SELECT read_csv('test.csv')
+----
+<slt:ignore>No function matches the given name and argument types. You might need to add explicit type casts.<slt:ignore>

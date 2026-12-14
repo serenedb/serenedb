@@ -1,0 +1,106 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that trigger body dependencies survive a checkpoint and database restart
+
+# Trigger tests are excluded from the force_storage/latest_storage sweeps (CREATE TRIGGER requires
+# v2.0.0+ storage), so persistence has to be verified manually here instead.
+statement ok
+CREATE DATABASE triggerdb;
+
+statement ok
+USE triggerdb;
+
+statement ok
+CREATE TABLE t(i INT);
+
+statement ok
+CREATE TABLE log(i INT);
+
+statement ok
+CREATE TRIGGER tr AFTER INSERT ON t FOR EACH STATEMENT INSERT INTO log VALUES (1);
+
+# same-named triggers on different tables, to verify the table qualifier round-trips distinctly
+statement ok
+CREATE TABLE a(i INT);
+
+statement ok
+CREATE TABLE b(i INT);
+
+statement ok
+CREATE TABLE log_a(i INT);
+
+statement ok
+CREATE TABLE log_b(i INT);
+
+statement ok
+CREATE TRIGGER same AFTER INSERT ON a FOR EACH STATEMENT INSERT INTO log_a VALUES (1);
+
+statement ok
+CREATE TRIGGER same AFTER INSERT ON b FOR EACH STATEMENT INSERT INTO log_b VALUES (1);
+
+statement ok
+CHECKPOINT;
+
+# Detach and re-attach simulates a database restart, reading everything back from storage
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE triggerdb;
+
+# the body dependency on `log` must still be tracked after reload
+# DUCKDB_ERROR: <REGEX>:.*trigger "tr" on table "t" depends on table "log".*
+statement error
+DROP TABLE log RESTRICT;
+
+
+# the trigger's own table is still not blocked (non-blocking dependency survives reload too)
+statement ok
+DROP TABLE t;
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'tr';
+----
+0
+
+statement ok
+DROP TABLE log;
+
+# same-named triggers on different tables must still be distinguishable after reload
+statement ok
+DROP TRIGGER same ON a;
+
+statement ok
+DROP TABLE log_a RESTRICT;
+
+# DUCKDB_ERROR: <REGEX>:.*trigger "same" on table "b".*
+statement error
+DROP TABLE log_b RESTRICT;
+
+
+statement ok
+DROP TABLE b CASCADE;
+
+statement ok
+DROP TABLE log_b RESTRICT;
+
+statement ok
+DROP TABLE a;
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE triggerdb;

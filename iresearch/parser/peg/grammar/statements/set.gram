@@ -1,0 +1,59 @@
+SetStatement <- 'SET' SetAssignmentOrTimeZone
+SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransactionIsolation / SetRole / SetSchema / StandardAssignment / SetTimeZone
+
+ResetStatement <- 'RESET' ResetTarget
+ResetTarget <- ResetAll / ResetAliasedSetting / SetVariableOrSetting
+SetSchema <- 'SCHEMA' StringLiteral
+# PG-compat: RESET ALL and RESET LOCAL ALL both reset every user-set option.
+# The LOCAL variant only differs at execution time (transaction-bound).
+ResetAll <- ('LOCAL' 'ALL') / 'ALL'
+# PG-compat: RESET takes the same multi-word aliases as SHOW. Tried before
+# the generic identifier-style branches so the keywords aren't snatched by
+# SetSetting / SetVariable.
+ResetAliasedSetting <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
+StandardAssignment <- SetVariableOrSetting SetAssignment
+SetVariableOrSetting <- SetVariable / SetSetting
+SetTimeZone <- 'TIME' 'ZONE' ZoneValue
+SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
+SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
+# PG: SET ROLE / SESSION AUTHORIZATION accept NonReservedWord_or_Sconst or DEFAULT.
+# RoleSpec reuses the Zone* leaf rules (DEFAULT -> DefaultExpression, string /
+# identifier -> string-typed ConstantExpression) so the choice auto-forwards.
+SetRole <- RoleScope? 'ROLE' RoleSpec
+RoleScope <- LocalScope / SessionScope
+SetSessionAuthorization <- 'SESSION' 'AUTHORIZATION' RoleSpec
+SetScopedSessionAuthorization <- RoleScope 'SESSION' 'AUTHORIZATION' RoleSpec
+RoleSpec <- ZoneDefault / ZoneStringLiteral / ZoneIdentifier
+
+ZoneValue <- ZoneIntervalWithPrecision / ZoneIntervalWithInterval / ZoneLocal / ZoneDefault / ZoneStringLiteral / ZoneIdentifier / ZoneNumber
+ZoneNumber <- ZoneSign? NumberLiteral
+ZoneSign <- '+' / '-'
+ZoneLocal <- 'LOCAL'
+ZoneDefault <- 'DEFAULT'
+ZoneStringLiteral <- StringLiteral
+ZoneIdentifier <- Identifier
+ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?
+ZoneIntervalField <- IntervalToIntervalAsType / Interval
+ZoneIntervalWithPrecision <- 'INTERVAL' Parens(NumberLiteral) StringLiteral
+
+SetSetting <- SettingScope? SettingPath
+SetVariable <- VariableScope Identifier
+VariableScope <- 'VARIABLE'
+
+SettingScope <- LocalScope / SessionScope / GlobalScope
+LocalScope <- 'LOCAL'
+SessionScope <- 'SESSION'
+GlobalScope <- 'GLOBAL'
+
+SetAssignment <- VariableAssign VariableList
+
+VariableAssign <- '=' / 'TO'
+VariableList <- List(SetValue)
+# PG accepts the bare keywords ON/OFF as boolean SET values (e.g.
+# SET standard_conforming_strings = on). ON is reserved, so it cannot reach the
+# Expression branch as an identifier; the SetValueOn / SetValueOff leaf rules
+# emit the lowercased keyword as a string constant so the BOOLEAN cast and SHOW
+# round-trip behave like libpq.
+SetValue <- SetValueOn / SetValueOff / Expression
+SetValueOn <- 'ON'
+SetValueOff <- 'OFF'

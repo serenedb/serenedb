@@ -1,14 +1,3 @@
-# Regression guard for the search-table BULK-insert path's explicit segment
-# flush composing with transaction REUSE.
-#
-# A bulk (parallel) INSERT fans out into one iresearch transaction per worker;
-# each is Flush()ed on its worker thread at Combine, then handed to the
-# SearchTableTransaction. A later serial INSERT/UPDATE/DELETE in the SAME
-# explicit SQL transaction reuses that (now-flushed) transaction tail via
-# EnsureSerialSearchTransaction. This asserts inserting/removing AFTER the
-# Combine flush stays correct (auto-flush-mid-insert is iresearch's own path;
-# THIS covers our explicit tail flush, a newer invariant).
-#
 # ".test_slow" because triggering the bulk path needs a genuinely parallel
 # source scan: >1 iresearch/DuckDB row group (122880 rows each), so the source
 # must be a base table with >122880 rows -- generate_series is single-threaded
@@ -33,7 +22,7 @@ INSERT INTO bulk_src SELECT i, i FROM generate_series(1, 200000) g(i);
 
 statement ok
 CREATE TABLE bt (pk BIGINT PRIMARY KEY, x BIGINT)
-  WITH (storage = 'search', compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 # Pre-existing committed rows: the in-txn DELETE below must match visible rows
 # (search tables have no read-your-own-writes, so a DELETE can't see the
@@ -42,7 +31,7 @@ statement ok
 INSERT INTO bt VALUES (-1, -1), (-2, -2), (-3, -3);
 
 statement ok
-VACUUM (REFRESH_TABLE) bt;
+VACUUM (FLUSH_TABLE) bt;
 
 # One explicit transaction: BULK insert (appends flushed per-thread transactions)
 # then a serial INSERT and a serial DELETE -- both reuse the flushed tail.
@@ -62,7 +51,7 @@ statement ok
 COMMIT;
 
 statement ok
-VACUUM (REFRESH_TABLE) bt;
+VACUUM (FLUSH_TABLE) bt;
 
 # 3 pre-existing + 200000 bulk + 2 serial-insert - 2 serial-delete = 200003.
 query

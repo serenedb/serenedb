@@ -20,7 +20,12 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
+#include <string>
+
 #include "catalog/entry/inverted_index.h"
+#include "catalog/persistence/blob.h"
 
 namespace sdb::catalog {
 namespace {
@@ -33,7 +38,9 @@ TEST(InvertedIndexConfigTest, StoredExpressionNeedsAStoredField) {
         .normalized_expression = "lower(title)"},
        "lower(title)"}};
   };
-  const InvertedIndexConfig unstored{keys(), {}};
+  InvertedIndexFields unstored_fields;
+  unstored_fields.emplace(7, InvertedIndexField{{.store_values = false}});
+  const InvertedIndexConfig unstored{keys(), std::move(unstored_fields)};
   EXPECT_EQ("", unstored.StoredExpression(7));
   EXPECT_FALSE(unstored.StoresExpressions());
   InvertedIndexFields fields;
@@ -45,7 +52,7 @@ TEST(InvertedIndexConfigTest, StoredExpressionNeedsAStoredField) {
 
 TEST(InvertedIndexConfigTest, LookupsFollowKeyOrder) {
   constexpr irs::field_id kColumn = 1;
-  constexpr irs::field_id kNull = 5;
+  constexpr irs::field_id kSynthetic = 5;
   constexpr irs::field_id kTerms = 20;
   constexpr irs::field_id kStored = 21;
   constexpr irs::field_id kBoth = 22;
@@ -58,7 +65,7 @@ TEST(InvertedIndexConfigTest, LookupsFollowKeyOrder) {
                             expression};
   };
   InvertedIndexFields fields;
-  fields.emplace(kColumn, InvertedIndexField{{.null_field_id = kNull,
+  fields.emplace(kColumn, InvertedIndexField{{.synthetic_column = kSynthetic,
                                               .indexed_term_dict = true}});
   fields.emplace(kTerms, InvertedIndexField{{.indexed_term_dict = true}});
   fields.emplace(kStored, InvertedIndexField{{.store_values = true}});
@@ -89,10 +96,33 @@ TEST(InvertedIndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ("e", config.StoredExpression(kStored));
   EXPECT_EQ("", config.StoredExpression(kTerms));
   EXPECT_TRUE(config.StoresExpressions());
-  const auto owner = config.LookupField(kNull);
+  const auto owner = config.LookupField(kSynthetic);
   EXPECT_EQ(kColumn, owner.entry_field_id);
   EXPECT_EQ(config.FindEntry(kColumn), owner.entry);
   EXPECT_EQ(nullptr, config.LookupField(77).entry);
+}
+
+TEST(InvertedIndexEntry, ACompressionThatIsNotACodecIsRefused) {
+  constexpr irs::field_id kField = 3;
+  persistence::InvertedIndexData data;
+  auto& options = data.fields[kField].column_options;
+  options.compression = duckdb::CompressionType::COMPRESSION_DICT_LZ4;
+  EXPECT_EQ(UnpackInvertedIndex("idx", persistence::Pack(data))
+              .fields.at(kField)
+              .column_options.compression,
+            duckdb::CompressionType::COMPRESSION_DICT_LZ4);
+  options.compression = duckdb::CompressionType::COMPRESSION_DICTIONARY;
+  std::string message;
+  try {
+    UnpackInvertedIndex("idx", persistence::Pack(data));
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    message = e.what();
+  }
+  EXPECT_NE(message.find("\"idx\" uses compression 4,"), std::string::npos)
+    << message;
+  EXPECT_NE(message.find("written by a newer release"), std::string::npos)
+    << message;
 }
 
 }  // namespace

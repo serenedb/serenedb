@@ -30,22 +30,22 @@
 #include <absl/strings/strip.h>
 
 #include <algorithm>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/logging/log_manager.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
 #include <exception>
 #include <initializer_list>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/shell/shell_docs.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iterator>
 #include <map>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
-#include <shell_docs.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -645,7 +645,7 @@ class Session {
     }
     const auto term = i < words.size()
                         ? argument.substr(words[i].data() - argument.data())
-                        : std::string_view{};
+                        : std::string_view{""};
     const auto with_flags = [&](const std::vector<std::string>& completions) {
       std::vector<duckdb_shell::DocsCompletion> out;
       out.reserve(completions.size());
@@ -833,8 +833,8 @@ void RegisterShellDocsBackend() {
          }
        },
      .complete = [session](duckdb::DatabaseInstance* instance,
-                           const duckdb::string& argument)
-       -> duckdb::vector<duckdb_shell::DocsCompletion> {
+                           const std::string& argument)
+       -> std::vector<duckdb_shell::DocsCompletion> {
        if (!instance) {
          return {};
        }
@@ -844,15 +844,7 @@ void RegisterShellDocsBackend() {
          return {};
        }
      },
-     .offered = [session] { return session->Offered(); },
-     .load =
-       [](duckdb::ClientContext& context) {
-         auto& db = duckdb::DatabaseInstance::GetDatabase(context);
-         irs::log::SetLogger(&db.GetLogManager().GlobalLogger());
-         connector::RegisterMarkdownRenderFunctions(db);
-         RegisterDocsFunctions(db);
-         duckdb::ExtensionLoader::RefreshSearchPath(context);
-       }});
+     .offered = [session] { return session->Offered(); }});
 }
 
 }  // namespace sdb::docs

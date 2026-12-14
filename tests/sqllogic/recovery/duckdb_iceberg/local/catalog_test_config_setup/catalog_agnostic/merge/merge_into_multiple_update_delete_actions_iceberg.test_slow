@@ -1,0 +1,83 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.entry;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.new_entry;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.entry(
+    type VARCHAR,
+    number INTEGER,
+    text VARCHAR,
+    country VARCHAR,
+    date DATE
+) WITH (
+    'format-version'='3'
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.entry VALUES
+    ('number', 50, NULL, NULL, NULL),
+    ('text', NULL, 'Hello', NULL, NULL),
+    ('country', NULL, NULL, 'Netherlands', NULL),
+    ('date', NULL, NULL, NULL, DATE '2000-01-01');
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.new_entry(
+    type VARCHAR,
+    number INTEGER,
+    text VARCHAR,
+    country VARCHAR,
+    date DATE
+) WITH (
+    'format-version'='3'
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.new_entry VALUES
+    ('number', 100, NULL, NULL, NULL),
+    ('text', NULL, 'World', NULL, NULL),
+    ('country', NULL, NULL, 'Germany', NULL),
+    ('date', NULL, NULL, NULL, DATE '2010-01-01');
+
+query
+FROM my_datalake.default_${__DATABASE__}.entry ORDER BY type
+----
+country	NULL	NULL	Netherlands	NULL
+date	NULL	NULL	NULL	2000-01-01
+number	50	NULL	NULL	NULL
+text	NULL	Hello	NULL	NULL
+
+statement error MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently
+MERGE INTO my_datalake.default_${__DATABASE__}.entry AS entry
+USING my_datalake.default_${__DATABASE__}.new_entry AS new_entry
+ON entry.type = new_entry.type
+WHEN MATCHED AND entry.type = 'number' THEN UPDATE SET number = new_entry.number
+WHEN MATCHED AND entry.type = 'text' THEN UPDATE SET text = new_entry.text
+WHEN MATCHED AND entry.type = 'country' THEN UPDATE SET country = new_entry.country
+WHEN MATCHED AND entry.type = 'date' THEN UPDATE SET date = new_entry.date
+WHEN MATCHED THEN ERROR;
+
+# Expected result when the limitation is lifted
+mode skip
+query
+FROM my_datalake.default_${__DATABASE__}.entry ORDER BY type
+----
+country	NULL	NULL	Germany	NULL
+date	NULL	NULL	NULL	2010-01-01
+number	100	NULL	NULL	NULL
+text	NULL	World	NULL	NULL

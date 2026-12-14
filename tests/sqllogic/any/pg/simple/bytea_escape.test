@@ -471,3 +471,12 @@ SELECT '\x48656c6c6f'::bytea = '\x48656c6c6f'::varchar::bytea;
 ----
 ?column?
 t
+
+
+skipif pg-wire-extended
+query
+SELECT ARRAY['\x22'::bytea] AS a, ARRAY['\x2241'::bytea, 'x'] AS b, ROW('\x22'::bytea) AS r,
+       ARRAY['\x5c22'::bytea] AS backslash;
+----
+a	b	r	backslash
+{"\\""}	{"\\"A",x}	("""")	{"\\\\\\\\\\""}

@@ -1,0 +1,21 @@
+# description: NEAREST BY - keywords stay unreserved and clause round-trips
+
+# NEAREST/APPROX/EXACT/DISTANCE/SIMILARITY stay usable as bare table and column identifiers
+statement ok
+CREATE TABLE nearest(approx INT, exact INT, distance INT, similarity INT);
+
+statement ok
+INSERT INTO nearest VALUES (1, 2, 3, 4);
+
+query
+SELECT approx, exact, distance, similarity FROM nearest ORDER BY nearest.approx;
+----
+approx	exact	distance	similarity
+1	2	3	4
+
+# ... and as column aliases
+query
+SELECT 5 AS nearest, 6 AS approx, 7 AS exact;
+----
+nearest	approx	exact
+5	6	7

@@ -29,8 +29,8 @@ DEPENDENCY_ENTRY_TYPE = "Dependency"
 def generated_name_re(run_tag):
     # The kind letter must cover every family the generator makes: t table,
     # q sequence, v view, i index, d text search dictionary, s foreign server.
-    # Engine-derived names (<table>_pkey, <table>_pk_seq) never match, which is
-    # what keeps them out of the ghost check.
+    # Engine-derived names (<table>_pkey, <table>_<column>_seq) never match,
+    # which is what keeps them out of the ghost check.
     return re.compile(rf"^s{re.escape(run_tag)}_w\d+_(?:t|q|v|i|d|s|b|a)\d+$")
 
 
@@ -48,7 +48,6 @@ class Snapshot:
         self.row_tokens = {}
         self.row_errors = {}
         self.database_count = 1
-        self.catalog_wal_bytes = None
         self.errors = []
 
     def is_generated(self, name):
@@ -77,15 +76,7 @@ def read_row_tokens(conn, keys):
     return out, errors
 
 
-def catalog_wal_size(datadir):
-    path = os.path.join(datadir, "engine_v1", "catalog.wal")
-    try:
-        return os.path.getsize(path)
-    except OSError:
-        return None
-
-
-def take(conn, run_tag, datadir=None, row_keys=(), scan_artifacts=False):
+def take(conn, run_tag, datadir=None, scan_artifacts=False):
     snap = Snapshot(run_tag)
     like = f"s{run_tag}\\_%"
 
@@ -136,38 +127,44 @@ def take(conn, run_tag, datadir=None, row_keys=(), scan_artifacts=False):
     except Exception as exc:
         snap.errors.append(f"sdb_deferred_catalog failed: {exc}")
 
-    wanted = [k for k in row_keys if k in snap.pg_objects]
+    wanted = [k for k in snap.pg_objects if k[0] == ops.TABLE]
     if wanted:
         snap.row_tokens, snap.row_errors = read_row_tokens(conn, wanted)
 
     if datadir:
         # Artifact reclamation is deferred to a background pool after the commit
         # that decided the drop, so mid-run a just-dropped index legitimately
-        # still has its directory. Boot's orphan sweep is the real contract, so
+        # still has its files. Boot's orphan sweep is the real contract, so
         # this only runs where that contract applies: after a restart.
         if scan_artifacts:
-            snap.orphan_files = scan_datadir(datadir, snap.all_oids)
-        snap.catalog_wal_bytes = catalog_wal_size(datadir)
+            try:
+                snap.orphan_files = scan_datadir(datadir, owned_files(conn))
+            except Exception as exc:
+                snap.errors.append(f"store scan failed: {exc}")
     return snap
 
 
-def scan_datadir(datadir, live_oids):
-    findings = []
-    engine = os.path.join(datadir, "engine_v1")
-    if not os.path.isdir(engine):
-        return findings
-    for database in os.listdir(engine):
-        path = os.path.join(engine, database)
-        if not database.isdigit() or not os.path.isdir(path):
-            continue
-        if int(database) not in live_oids:
-            findings.append(("engine_v1", database))
-            continue
-        for entry in os.listdir(path):
-            if (entry.isdigit() and os.path.isdir(os.path.join(path, entry))
-                    and int(entry) not in live_oids):
-                findings.append((os.path.join("engine_v1", database), entry))
-    return findings
+SEGMENT_FILE = re.compile(r"[0-9a-f]{16}\.")
+
+
+def owned_files(conn):
+    owned = 0
+    for (name,) in _rows(conn, "SELECT datname FROM pg_database"):
+        rows = _rows(conn, "SELECT coalesce(sum(value), 0) FROM "
+                     f'"{name}".pg_catalog.sdb_metrics WHERE metric = %s',
+                     ("num_files",))
+        owned += int(rows[0][0])
+    return owned
+
+
+def scan_datadir(datadir, owned):
+    store = os.path.join(datadir, "segments")
+    if not os.path.isdir(store):
+        return []
+    files = sum(1 for entry in os.listdir(store) if SEGMENT_FILE.match(entry))
+    if files == owned:
+        return []
+    return [("segments", files - owned)]
 
 
 def observed_states(snap):

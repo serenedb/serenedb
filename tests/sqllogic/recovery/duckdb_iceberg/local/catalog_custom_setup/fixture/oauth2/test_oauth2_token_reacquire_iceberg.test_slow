@@ -1,0 +1,79 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that credentials are stored for token refresh capability
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+# Create S3 storage secret
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# Test 1: Attach with full credentials stores them for refresh
+statement ok
+ATTACH '' AS reacquire_lake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens',
+    URI '${ICEBERG_REST_URL}'
+);
+
+# Initial token fetch happened
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST'
+  AND request.url LIKE '%oauth/tokens%';
+----
+1
+
+# Verify catalog works
+query
+SELECT count(*) FROM reacquire_lake.default.supplier;
+----
+10000
+
+statement ok
+DETACH reacquire_lake;
+
+# Test 2: Verify OAuth2 works with CREATE SECRET then ATTACH
+statement ok
+CREATE SECRET refresh_test_secret (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens'
+);
+
+statement ok
+ATTACH '' AS reacquire_lake2 (
+    TYPE ICEBERG,
+    SECRET refresh_test_secret,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM reacquire_lake2.default.supplier;
+----
+10000
+
+statement ok
+DETACH reacquire_lake2;
+
+statement ok
+DROP SECRET refresh_test_secret;

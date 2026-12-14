@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET memory_limit='2MB';
+
+statement ok
+RESET temp_directory
+
+statement ok
+CREATE TEMPORARY TABLE t AS FROM range(1_000_000);

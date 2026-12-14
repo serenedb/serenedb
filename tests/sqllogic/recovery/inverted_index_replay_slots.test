@@ -2,31 +2,25 @@ control substitution on
 
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1GB';
-
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY rs_dict AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position);
 
 
 statement ok
-CREATE TABLE rs(id INTEGER, body TEXT);
+CREATE TABLE rs(id INTEGER, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-CREATE INDEX rs_idx ON rs USING inverted(id, body rs_dict)
-  WITH (refresh_interval = 0, compaction_interval = 0);
+CREATE INDEX rs_idx ON rs USING inverted(id, body rs_dict);
 
 
 statement ok
-CREATE TABLE rt(id INTEGER, body TEXT);
+CREATE TABLE rt(id INTEGER, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-CREATE INDEX rt_idx ON rt USING inverted(id, body rs_dict)
-  WITH (refresh_interval = 0, compaction_interval = 0);
+CREATE INDEX rt_idx ON rt USING inverted(id, body rs_dict);
 
 
 statement ok
@@ -71,12 +65,7 @@ SELECT 1;
 
 connection after_crash
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-VACUUM (REFRESH_TABLE) rs;
-
-
-connection after_crash
-statement ok
-VACUUM (REFRESH_TABLE) rt;
+SELECT 1;
 
 
 connection after_crash

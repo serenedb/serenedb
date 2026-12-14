@@ -1,0 +1,107 @@
+statement ok
+DROP DATABASE IF EXISTS "$user";
+
+
+statement ok
+DROP DATABASE IF EXISTS espd_staging;
+
+
+statement ok
+DROP ROLE IF EXISTS espd_att;
+
+
+statement ok
+CREATE ROLE espd_att LOGIN PASSWORD 'espd_pw' CREATEDB;
+
+
+statement ok
+CREATE TABLE public.espd_settings (k TEXT);
+
+
+statement ok
+INSERT INTO public.espd_settings VALUES ('OWN');
+
+
+connection c_espd_att user=espd_att password=espd_pw
+statement ok
+CREATE DATABASE "$user";
+
+
+connection c_espd_att user=espd_att password=espd_pw
+statement ok
+CREATE TABLE "$user".public.espd_settings (k TEXT);
+
+
+connection c_espd_att user=espd_att password=espd_pw
+statement ok
+INSERT INTO "$user".public.espd_settings VALUES ('PLANTED');
+
+
+connection c_espd_att user=espd_att password=espd_pw
+statement ok
+GRANT SELECT ON "$user".public.espd_settings TO PUBLIC;
+
+
+connection c_espd_att user=espd_att password=espd_pw
+statement ok
+CREATE DATABASE espd_staging;
+
+
+connection c_espd_user
+statement ok
+SET search_path = "$user", public;
+
+
+connection c_espd_user
+query
+SELECT current_database() <> '$user' AS same_database, k FROM espd_settings;
+----
+same_database	k
+t	OWN
+
+
+connection c_espd_user
+statement ok
+SET search_path = espd_staging, public;
+
+
+connection c_espd_user
+query
+SELECT current_database() <> 'espd_staging' AS same_database, k FROM espd_settings;
+----
+same_database	k
+t	OWN
+
+
+connection c_espd_user
+statement ok
+CREATE SCHEMA espd_staging;
+
+
+connection c_espd_user
+query
+SELECT count(*) AS n FROM pg_namespace WHERE nspname = 'espd_staging';
+----
+n
+1
+
+
+connection c_espd_user
+statement ok
+DROP SCHEMA espd_staging;
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE "$user";
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE espd_staging;
+
+
+statement ok
+DROP TABLE public.espd_settings;
+
+
+statement ok
+DROP ROLE espd_att;

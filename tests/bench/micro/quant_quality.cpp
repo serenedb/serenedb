@@ -30,9 +30,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -185,7 +185,6 @@ class RefTq {
       return;
     }
     if (_o.rot == "hd3") {
-      std::vector<float> tmp(_rd);
       for (int r = 0; r < 3; ++r) {
         for (uint32_t i = 0; i < _rd; ++i) {
           out[i] *= _signs[(i * (r + 1) * 7919 + r) % _rd];
@@ -632,12 +631,11 @@ int Main(int argc, char** argv) {
       std::printf("%-12s no EncodeInto\n", cfg.name.c_str());
       continue;
     }
-    bstring framed;
-    {
-      BytesOutput out{framed};
-      writer->Serialize(out);
-    }
-    const bstring blob = framed.substr(sizeof(uint64_t));
+    duckdb::MemoryStream framed;
+    writer->Serialize(framed);
+    const bstring blob{
+      irs::bytes_view{framed.GetData(), framed.GetPosition()}.substr(
+        sizeof(uint64_t))};
     auto stats = MakeQuantizerStats(cfg.quant, d, blob, metric, true);
 
     std::vector<std::vector<size_t>> hits(nq,
@@ -660,7 +658,6 @@ int Main(int argc, char** argv) {
     double gather_ns = 0.0;
     {
       std::mt19937 rng{7};
-      std::vector<uint32_t> ids(32);
       std::vector<float> out(32);
       const size_t kQ = 200;
       const size_t kBatches = 256;

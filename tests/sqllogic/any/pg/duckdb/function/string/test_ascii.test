@@ -1,0 +1,98 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+# description: test ascii() and chr() functions
+
+# Some ascii checks
+query
+SELECT ascii('x')
+----
+ascii
+120
+
+query
+SELECT ASCII('a')
+----
+ascii
+97
+
+query
+SELECT ASCII('ABC')
+----
+ascii
+65
+
+query
+SELECT ASCII('Ω')
+----
+ascii
+937
+
+query
+SELECT ASCII('ΩΩ')
+----
+ascii
+937
+
+query
+SELECT ASCII('Ä')
+----
+ascii
+196
+
+query
+SELECT ASCII('5')
+----
+ascii
+53
+
+query
+SELECT ASCII(NULL)
+----
+ascii
+NULL
+
+statement error
+SELECT ASCII()
+----
+<REGEX>:.*No function matches.*
+
+
+query
+SELECT CHR(97)
+----
+chr
+a
+
+query
+SELECT CHR(196)
+----
+chr
+Ä
+
+query
+SELECT CHR(937)
+----
+chr
+Ω
+
+query
+SELECT CHR(NULL)
+----
+chr
+NULL
+
+statement error
+SELECT CHR(-10)
+----
+db error: ERROR: character number must be positive
+
+
+statement error
+SELECT CHR(1073741824)
+----
+db error: ERROR: requested character too large for encoding: 1073741824
+
+
+statement error
+SELECT CHR()
+----
+<REGEX>:.*No function matches.*

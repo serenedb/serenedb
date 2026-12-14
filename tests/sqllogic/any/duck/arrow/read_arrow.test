@@ -1,0 +1,57 @@
+show-column-names false
+
+control substitution on
+
+# description: the arrow extension
+
+# Require statement will ensure this test is run with this extension loaded
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# Check a basic roundtrip
+statement ok
+COPY (SELECT 42 as foofy, 'string' as stringy) TO "${__TEST_DIR__}/test.arrows" (FORMAT ARROWS);
+
+query
+SELECT * FROM read_arrow('${__TEST_DIR__}/test.arrows');
+----
+42	string
+
+# Check that the replacement scan works
+query
+SELECT * FROM "${__TEST_DIR__}/test.arrows";
+----
+42	string
+
+# Make sure these project correctly
+query
+SELECT foofy FROM read_arrow('${__TEST_DIR__}/test.arrows')
+----
+42
+
+query
+SELECT stringy FROM read_arrow('${__TEST_DIR__}/test.arrows')
+----
+string
+
+# Check our more realistic test table
+query
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows');
+----
+15487
+
+statement error Invalid named parameter "made_up_option" for function read_arrow
+SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows', made_up_option = false);
+
+# Check with a filter and projection
+query
+SELECT message FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/test.arrows') WHERE "commit" = 'fa5f0299f046c46e1b2f671e5e3b4f1956522711';
+----
+ARROW-1: Initial Arrow Code Commit
+
+# Check a filter that has to select from multiple batches
+query
+SELECT count(*) from "${TEST_RESOURCES}/duckdb/data/arrow/test.arrows" WHERE dayname(time::TIMESTAMP) = 'Wednesday';
+----
+2927

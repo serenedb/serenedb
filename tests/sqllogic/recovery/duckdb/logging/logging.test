@@ -1,0 +1,62 @@
+mode skip https://github.com/serenedb/serenedb/issues/3079
+show-column-names false
+control comparemode duckdb
+
+# description: Test basic logging functionality
+
+query
+FROM sdb_logs
+----
+
+query rowsort
+DESCRIBE FROM sdb_logs
+----
+connection_id	UBIGINT	YES	NULL	NULL	NULL
+context_id	UBIGINT	YES	NULL	NULL	NULL
+log_level	VARCHAR	YES	NULL	NULL	NULL
+message	VARCHAR	YES	NULL	NULL	NULL
+query_id	UBIGINT	YES	NULL	NULL	NULL
+scope	VARCHAR	YES	NULL	NULL	NULL
+thread_id	UBIGINT	YES	NULL	NULL	NULL
+timestamp	TIMESTAMP WITH TIME ZONE	YES	NULL	NULL	NULL
+transaction_id	UBIGINT	YES	NULL	NULL	NULL
+type	VARCHAR	YES	NULL	NULL	NULL
+
+statement ok
+set logging_level='debug';
+
+statement ok
+set enable_logging=true;
+
+statement ok
+SELECT 1;
+
+query
+SELECT * EXCLUDE (context_id, timestamp, connection_id, transaction_id, query_id) FROM sdb_logs
+----
+CONNECTION	NULL	QueryLog	DEBUG	SELECT 1;
+
+statement ok
+set enable_logging=false;
+
+# With logging disabled, the log will persist
+query rowsort
+SELECT * EXCLUDE (context_id, timestamp, connection_id, transaction_id, query_id) FROM sdb_logs where type = 'QueryLog'
+----
+CONNECTION	NULL	QueryLog	DEBUG	SELECT * EXCLUDE (context_id, timestamp, connection_id, transaction_id, query_id) FROM duckdb_logs
+CONNECTION	NULL	QueryLog	DEBUG	SELECT 1;
+CONNECTION	NULL	QueryLog	DEBUG	set enable_logging=false;
+
+statement ok
+set logging_storage='stdout';
+
+statement ok
+set logging_storage='memory';
+
+statement error Log storage 'quack' is not yet registered
+set logging_storage='quack';
+
+# Storage is now cleared because switching storage will clear it
+query
+SELECT * EXCLUDE (timestamp, connection_id, transaction_id, query_id) FROM sdb_logs
+----

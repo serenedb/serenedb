@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <utility>
 
@@ -36,24 +35,6 @@
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
-
-inline IRS_FORCE_INLINE uint64_t CountBitRange(
-  const uint64_t* IRS_RESTRICT words, uint64_t begin, uint64_t end) noexcept {
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  SDB_ASSERT(begin < end);
-  const auto first = begin / kBits;
-  const auto last = (end - 1) / kBits;
-  const uint64_t head = ~uint64_t{0} << (begin % kBits);
-  const uint64_t tail = ~uint64_t{0} >> (kBits - 1 - (end - 1) % kBits);
-  if (first == last) {
-    return static_cast<uint64_t>(std::popcount(words[first] & head & tail));
-  }
-  auto total = static_cast<uint64_t>(std::popcount(words[first] & head));
-  for (auto i = first + 1; i != last; ++i) {
-    total += static_cast<uint64_t>(std::popcount(words[i]));
-  }
-  return total + static_cast<uint64_t>(std::popcount(words[last] & tail));
-}
 
 class LazyBitset {
  public:
@@ -82,7 +63,7 @@ class LazyBitset {
 
   LazyBitset(FillNode::ptr&& node, doc_id_t docs_count, GenericDocsMask&& mask,
              TableFilter* table = nullptr)
-    : _set{docs_count},
+    : _set{docs_count, memory::kAllocateOnly},
       _node{std::move(node)},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
@@ -92,7 +73,7 @@ class LazyBitset {
   }
 
   LazyBitset(doc_id_t docs_count, GenericDocsMask&& mask, TableFilter* table)
-    : _set{docs_count},
+    : _set{docs_count, memory::kAllocateOnly},
       _mask{std::move(mask)},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::min()))},
       _table{table} {
@@ -107,7 +88,9 @@ class LazyBitset {
 
   void SkipTo(doc_id_t begin) {
     if (begin > _filled) {
-      _filled = std::min(BitsetStorage::WindowMin(begin), _set.End());
+      const auto filled = std::min(BitsetStorage::WindowMin(begin), _set.End());
+      Zero(_filled, filled);
+      _filled = filled;
     }
   }
 
@@ -125,6 +108,7 @@ class LazyBitset {
       const auto first = (min - kMin) / kBits;
       doc_id_t next;
       if (_node) {
+        std::fill_n(words + first, kWindowWords, uint64_t{0});
         next = _node->FillOr(min, min + kWindowDocs, words + first);
       } else {
         std::fill_n(words + first, kWindowWords, ~uint64_t{0});
@@ -141,10 +125,14 @@ class LazyBitset {
                        static_cast<uint32_t>(last - first));
       }
       if (next >= end) {
+        Zero(min + kWindowDocs, end);
         _filled = end;
         break;
       }
-      _filled = std::max(min + kWindowDocs, BitsetStorage::WindowMin(next));
+      const auto filled =
+        std::max(min + kWindowDocs, BitsetStorage::WindowMin(next));
+      Zero(min + kWindowDocs, filled);
+      _filled = filled;
     } while (_filled < upto);
     if (_filled >= end) {
       Finish();
@@ -158,30 +146,6 @@ class LazyBitset {
       return 0;
     }
     return CountBitRange(_set.Words(), 0, end - kMin);
-  }
-
-  uint64_t EstimateCount(uint32_t windows) {
-    const auto end = _set.End();
-    if (end <= kMin) {
-      return 0;
-    }
-    const uint64_t total = end - kMin;
-    const uint64_t want =
-      std::min<uint64_t>(total, uint64_t{windows} * kWindowDocs);
-    Reach(kMin + static_cast<doc_id_t>(want));
-    const uint64_t filled = _filled - kMin;
-    if (filled == 0) {
-      return 0;
-    }
-    const uint64_t seen = CountBitRange(_set.Words(), 0, filled);
-    if (filled >= total || seen == 0) {
-      return seen;
-    }
-    const auto share =
-      static_cast<long double>(seen) / static_cast<long double>(filled);
-    const auto est = static_cast<uint64_t>(
-      std::ceil(share * static_cast<long double>(total) * 1.125L));
-    return std::min<uint64_t>(est, total);
   }
 
   bool Contains(doc_id_t doc) {
@@ -216,20 +180,19 @@ class LazyBitset {
     if (from >= stop) {
       return doc_limits::invalid();
     }
-    const auto offset = from - kMin;
-    auto word = static_cast<uint32_t>(offset / kBits);
-    const auto last = static_cast<uint32_t>((stop - 1 - kMin) / kBits);
-    auto rest = words[word] & (~uint64_t{0} << (offset % kBits));
-    while (rest == 0) {
-      if (word == last) {
-        return doc_limits::invalid();
-      }
-      rest = words[++word];
+    const auto count = (stop - 1 - kMin) / kBits + 1;
+    const auto at = NextSetBit(words, from - kMin, count);
+    const auto doc = kMin + at;
+    return doc < stop ? static_cast<doc_id_t>(doc) : doc_limits::invalid();
+  }
+
+  void Zero(doc_id_t from, doc_id_t to) noexcept {
+    if (from >= to) {
+      return;
     }
-    const auto doc =
-      static_cast<doc_id_t>(kMin + size_t{word} * kBits +
-                            static_cast<size_t>(std::countr_zero(rest)));
-    return doc < stop ? doc : doc_limits::invalid();
+    auto* const words = _set.Words();
+    std::fill(words + (from - kMin) / kBits,
+              words + (to - kMin + kBits - 1) / kBits, uint64_t{0});
   }
 
   void Drop(size_t first, size_t last) noexcept {
@@ -311,16 +274,15 @@ class CountAgainst {
     }
     const auto* const live = _set->Words();
     for (uint32_t i = 0; i != n; ++i) {
-      for (auto word = src[i]; word != 0; word &= word - 1) {
-        const auto doc = begin + uint64_t{i} * kBits +
-                         static_cast<uint64_t>(std::countr_zero(word));
+      ForEachSetBit(src[i], [&](uint32_t bit) IRS_FORCE_INLINE {
+        const auto doc = begin + uint64_t{i} * kBits + bit;
         if (doc < _min || doc >= _max) {
-          continue;
+          return;
         }
         const auto offset = doc - kMin;
         _total +=
           static_cast<uint64_t>(CheckBit(live[offset / kBits], offset % kBits));
-      }
+      });
     }
   }
 
@@ -333,8 +295,6 @@ class CountAgainst {
     _total += static_cast<uint64_t>(
       CheckBit(_set->Words()[offset / kBits], offset % kBits));
   }
-
-  IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
 
  private:
   LazyBitset* _set;

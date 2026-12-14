@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: cardinality() on lists and arrays
+
+query
+SELECT cardinality([1, 2, 3])
+----
+3
+
+query
+SELECT cardinality([])
+----
+0
+
+query
+SELECT cardinality(NULL::INTEGER[])
+----
+NULL
+
+query
+SELECT cardinality(['a', NULL, 'c'])
+----
+3
+
+query
+SELECT cardinality([[1, 2], [3]])
+----
+2
+
+query
+SELECT cardinality(array_value(1, 2, 3, 4))
+----
+4
+
+query
+SELECT cardinality(MAP {'a': 1, 'b': 2})
+----
+2
+
+statement ok
+CREATE TABLE lists AS SELECT * FROM (VALUES ([1, 2]), ([]), (NULL), ([5, 6, 7])) t(l);
+
+query rowsort
+SELECT cardinality(l) FROM lists
+----
+0
+2
+3
+NULL
+
+statement error
+SELECT cardinality(42)
+----
+<REGEX>:.*Cardinality can only operate on MAPs, LISTs and ARRAYs.*
+
+
+statement error
+SELECT cardinality('abc')

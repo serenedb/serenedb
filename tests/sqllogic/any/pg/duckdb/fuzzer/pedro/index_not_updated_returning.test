@@ -1,0 +1,13 @@
+# description: Issue #4978 (23): Index not updated assertion
+
+statement ok
+CREATE TABLE t2 AS SELECT 1 c1, 1 c2;
+
+statement ok
+CREATE INDEX i0 ON t2 (c1);
+
+query
+UPDATE t2 SET c2 = 2 RETURNING *;
+----
+c1	c2
+1	2

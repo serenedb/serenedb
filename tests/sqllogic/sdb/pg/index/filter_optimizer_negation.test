@@ -16,214 +16,119 @@ INSERT INTO fo_neg VALUES
   (3, 'gamma', 3, 'gamma delta'),
   (4, 'delta', 4, 'delta alpha');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_neg;
-
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (t @@ ts_phrase('alpha'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (t @@ ts_phrase('alpha'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: fo_neg_idx                        │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Not ────────────╮                     │
-│ ╰─────────┬────────╯                     │
-│           ├────────────────────╮         │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: t(string) │  │ Field: t(null) │ │
-│ │ Values: 'alpha'  │  ╰────────────────╯ │
-│ ╰──────────────────╯                     │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: t(string); Values: 'alpha'}
+      Terms {Field: t(null)}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (NOT (t @@ ts_phrase('alpha')));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (NOT (t @@ ts_phrase('alpha')));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_neg_idx    │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (NOT (NOT (NOT (t @@ ts_phrase('alpha')))));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (NOT (NOT (NOT (t @@ ts_phrase('alpha')))));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_neg_idx    │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (NOT (NOT (t @@ ts_phrase('alpha'))));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (NOT (NOT (t @@ ts_phrase('alpha'))));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: fo_neg_idx                        │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Not ────────────╮                     │
-│ ╰─────────┬────────╯                     │
-│           ├────────────────────╮         │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: t(string) │  │ Field: t(null) │ │
-│ │ Values: 'alpha'  │  ╰────────────────╯ │
-│ ╰──────────────────╯                     │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: t(string); Values: 'alpha'}
+      Terms {Field: t(null)}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (n @@ ts_between(NULL, NULL, true, true));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (n @@ ts_between(NULL, NULL, true, true));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──╮
-│ Index: fo_neg_idx │
-│ Lookup: table     │
-│ Index Filter:     │
-│ ╭─ Empty ─╮       │
-│ ╰─────────╯       │
-│ Projections: id   │
-│ ~0 rows           │
-╰───────────────────╯
+IRESEARCH_SCAN (est=0) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE NOT (n @@ ts_between(2, 2, false, false));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE NOT (n @@ ts_between(2, 2, false, false));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: fo_neg_idx  │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Not ──────────╮ │
-│ ╰────────┬───────╯ │
-│ ╭─ Terms ┴───────╮ │
-│ │ Field: n(null) │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~1 row             │
-╰────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: n(null)}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx
 WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_neg_idx                          │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Bool ───────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Must ──┴────────╮  ╭─ Must Not ───────╮ │
-│ ╰─────────┬────────╯  ╰─────────┬────────╯ │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: t(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'alpha'}
+      Must Not
+        Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx WHERE t @@ (ts_phrase('alpha') && !!ts_phrase('beta'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx WHERE t @@ (ts_phrase('alpha') && !!ts_phrase('beta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_neg_idx                          │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Bool ───────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Must ──┴────────╮  ╭─ Must Not ───────╮ │
-│ ╰─────────┬────────╯  ╰─────────┬────────╯ │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: t(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'alpha'}
+      Must Not
+        Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx
 WHERE t @@ ts_phrase('alpha') AND NOT (t @@ ts_phrase('beta')) AND NOT (t @@ ts_phrase('gamma'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: fo_neg_idx                                 │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Bool ───────────╮                              │
-│ ╰─────────┬────────╯                              │
-│           ├────────────────────────╮              │
-│ ╭─ Must ──┴────────╮  ╭─ Must Not ─┴────────────╮ │
-│ ╰─────────┬────────╯  ╰────────────┬────────────╯ │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ────┴────────────╮ │
-│ │ Field: t(string) │  │ Field: t(string)        │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta', 'gamma' │ │
-│ ╰──────────────────╯  ╰─────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'alpha'}
+      Must Not
+        Terms {Field: t(string); Values: 'beta', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx
 WHERE NOT (t @@ ts_phrase('beta')) AND NOT (t @@ ts_phrase('gamma'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────╮
-│ Index: fo_neg_idx                               │
-│ Lookup: table                                   │
-│ Index Filter:                                   │
-│ ╭─ Not ───────────────────╮                     │
-│ ╰────────────┬────────────╯                     │
-│              ├────────────────────────╮         │
-│ ╭─ Terms ────┴────────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: t(string)        │  │ Field: t(null) │ │
-│ │ Values: 'beta', 'gamma' │  ╰────────────────╯ │
-│ ╰─────────────────────────╯                     │
-│ Projections: id                                 │
-│ ~1 row                                          │
-╰─────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: t(string); Values: 'beta', 'gamma'}
+      Terms {Field: t(null)}
 
 query
-EXPLAIN SELECT id FROM fo_neg_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx
 WHERE s = 'alpha' AND n = 2 AND NOT (t @@ ts_phrase('gamma')) AND NOT (t @@ ts_phrase('delta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────────────╮
-│ Index: fo_neg_idx                                                                             │
-│ Lookup: table                                                                                 │
-│ Index Filter:                                                                                 │
-│ ╭─ Bool ───────────╮                                                                          │
-│ ╰─────────┬────────╯                                                                          │
-│           ├────────────────────────────────────────────────╮                                  │
-│ ╭─ Must ──┴────────╮                         ╭─ Must Not ──┴────────────╮                     │
-│ ╰─────────┬────────╯                         ╰─────────────┬────────────╯                     │
-│           ├─────────────────────╮                          ├────────────────────────╮         │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─────┴────────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: s(string) │  │ Field: n(numeric) │  │ Field: t(string)         │  │ Field: t(null) │ │
-│ │ Values: 'alpha'  │  │ Values: 2         │  │ Values: 'delta', 'gamma' │  ╰────────────────╯ │
-│ ╰──────────────────╯  ╰───────────────────╯  ╰──────────────────────────╯                     │
-│ Projections: id                                                                               │
-│ ~1 row                                                                                        │
-╰───────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: s(string); Values: 'alpha'}
+        Terms {Field: n(numeric); Values: 2}
+      Must Not
+        Terms {Field: t(string); Values: 'delta', 'gamma'}
+        Terms {Field: t(null)}

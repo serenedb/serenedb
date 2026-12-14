@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+
+# description: Assert fsst compression ratio is within reasonable margins
+
+# load the DB from disk
+statement ok
+CALL dbgen(sf=1);
+
+statement ok
+CREATE TABLE lineitem_unique AS SELECT row_number() OVER () % 27 AS k, * FROM (SELECT DISTINCT l_comment FROM lineitem)
+
+query
+SELECT COUNT(DISTINCT l_comment) FROM lineitem_unique WHERE k = 13
+----
+169654
+
+query
+SELECT COUNT(*) FROM lineitem_unique WHERE contains(l_comment, 'fox')
+----
+254644

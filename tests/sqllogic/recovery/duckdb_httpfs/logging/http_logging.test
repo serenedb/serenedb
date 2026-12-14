@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+FROM 'https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv'
+
+query rowsort
+SELECT
+	request.type,
+	request.url,
+	response.status,
+	response.reason,
+FROM sdb_logs_parsed('HTTP') WHERE response.status != 'ServiceUnavailable_503' AND response.status != 'TooManyRequests_429'
+----
+GET	https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv	PartialContent_206	Partial Content
+HEAD	https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv	OK_200	OK
+
+query
+SELECT request.headers['Range'], response.headers['Content-Range']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type='GET'
+----
+bytes=0-1275	bytes 0-1275/1276

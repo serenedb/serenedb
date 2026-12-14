@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test struct unnest recursion
+
+statement error cannot be referenced before it is defined
+SELECT UNNEST ( ( '1,2,3,4,,6' , ( 1 ) ) ) , x x;
+
+query
+SELECT UNNEST ( ( '1,2,3,4,,6' , ( case when random() < 10 then 0 else 1 end ) ) ), 42 x, x;
+----
+1,2,3,4,,6	0	42	42

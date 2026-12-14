@@ -1,0 +1,47 @@
+mode skip https://github.com/serenedb/serenedb/issues/3068
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE test (x INT, y AS (x + 100));
+
+statement ok
+insert into test VALUES (42);
+
+statement ok
+FROM test;
+
+statement ok
+CREATE DATABASE myotherdb;
+
+statement ok
+COPY FROM DATABASE mydb TO myotherdb;
+
+query
+select * from myotherdb.test;
+----
+42	142
+
+statement ok
+CREATE DATABASE mem_src;
+
+statement ok
+CREATE DATABASE mem_dst;
+
+statement ok
+CREATE TABLE mem_src.stored_test (x INT, y AS (x + 100) STORED, z VARCHAR);
+
+statement ok
+insert into mem_src.stored_test (x, z) VALUES (42, 'a');
+
+statement ok
+COPY FROM DATABASE mem_src TO mem_dst;
+
+statement ok
+insert into mem_dst.stored_test (x, z) VALUES (1, 'b');
+
+query
+select * from mem_dst.stored_test order by x;
+----
+1	101	b
+42	142	a

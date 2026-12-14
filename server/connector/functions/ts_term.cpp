@@ -21,8 +21,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -31,10 +31,6 @@
 #include "ts_common.hpp"
 
 namespace sdb::connector {
-
-absl::Status SetupTermClause(irs::TermClause& clause,
-                             const SearchColumnInfo& column_info,
-                             const duckdb::Value& value);
 
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
@@ -51,7 +47,9 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.
-  if (auto s = SetupTermClause(clause, column_info, value); !s.ok()) {
+  const auto exact = ExactColumnValue(column_info.logical_type, value);
+  SDB_ASSERT(exact);
+  if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),
       ERR_HINT("The value's type must match the column's indexed type."));
@@ -65,24 +63,22 @@ template<typename Tokens>
 void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
                  Tokens& tokens) {
   irs::ValueAnalyzer value_analyzer;
-  if (!value_analyzer.Analyze(
-        analyzer,
-        duckdb::string_t{text.data(), static_cast<uint32_t>(text.size())},
-        tokens)) {
+  if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
+                              tokens)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Failed to analyse '", text, "'"),
                     ERR_HINT("The column's analyzer rejected the input text."));
   }
 }
 
-void AddTokenGroup(BoolTarget parent, irs::field_id field,
+void AddTokenGroup(BoolTarget parent, irs::field_id field, irs::DictRef dict,
                    std::span<irs::bstring> group, const irs::Scorer* scorer) {
   SDB_ASSERT(!group.empty());
   if (group.size() == 1) {
-    AddTerm(parent, field, group.front(), irs::kNoBoost, scorer);
+    AddTerm(parent, field, dict, group.front(), irs::kNoBoost, scorer);
     return;
   }
-  auto& node = AddTermSet(parent, field, group, 1);
+  auto& node = AddTermSet(parent, field, dict, group, 1);
   node.SetMergeType(irs::ScoreMergeType::Max);
   node.SetScorer(scorer);
 }
@@ -100,7 +96,7 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
     auto& group = groups.emplace_back();
     group.reserve(end - i);
     for (size_t k = i; k < end; ++k) {
-      group.emplace_back(irs::AsBytesView(terms[k]));
+      group.emplace_back(terms[k].AsBytesView());
     }
     std::sort(group.begin(), group.end());
     group.erase(std::unique(group.begin(), group.end()), group.end());
@@ -108,8 +104,8 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
   }
 }
 
-void AddTokenGroups(BoolTarget parent, irs::field_id field, TokenGroups& groups,
-                    size_t min_match, irs::score_t boost,
+void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
+                    TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer) {
   SDB_ASSERT(!groups.empty());
   std::sort(groups.begin(), groups.end());
@@ -119,7 +115,7 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, TokenGroups& groups,
     absl::c_any_of(groups, [](const auto& group) { return group.size() > 1; });
   if (!stacked) {
     if (groups.size() == 1) {
-      AddTerm(parent, field, groups.front().front(), boost, scorer);
+      AddTerm(parent, field, dict, groups.front().front(), boost, scorer);
       return;
     }
     std::vector<irs::bstring> terms;
@@ -127,13 +123,13 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, TokenGroups& groups,
     for (auto& group : groups) {
       terms.push_back(std::move(group.front()));
     }
-    auto& node = AddTermSet(parent, field, terms, min_match);
+    auto& node = AddTermSet(parent, field, dict, terms, min_match);
     node.SetBoost(boost);
     node.SetScorer(scorer);
     return;
   }
   if (groups.size() == 1) {
-    auto& node = AddTermSet(parent, field, groups.front(), 1);
+    auto& node = AddTermSet(parent, field, dict, groups.front(), 1);
     node.SetMergeType(irs::ScoreMergeType::Max);
     node.SetBoost(boost);
     node.SetScorer(scorer);
@@ -144,7 +140,7 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, TokenGroups& groups,
     AddGroup(parent, all ? irs::Occur::Must : irs::Occur::Should);
   node.node->SetBoost(boost);
   for (auto& group : groups) {
-    AddTokenGroup(node, field, group, scorer);
+    AddTokenGroup(node, field, dict, group, scorer);
   }
   if (!all) {
     SetMinMatch(*node.node, min_match);
@@ -171,10 +167,8 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
   const auto min_match = require_all
                            ? groups.size()
                            : size_t{std::max(value_min_match, uint32_t{1})};
-  AddTokenGroups(
-    MaybeNegated(parent, ctx, column_info),
-    PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR), groups,
-    min_match, ctx.boost);
+  AddTokenGroups(MaybeNegated(parent, ctx, column_info), column_info.field_id,
+                 TextOf(column_info), groups, min_match, ctx.boost);
 }
 
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,

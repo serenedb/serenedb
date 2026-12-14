@@ -11,9 +11,6 @@ statement ok
 INSERT INTO hnsw_r SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8],
   CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END, i % 7, i FROM range(300) t(i);
 
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_r;
-
 query
 SELECT pk FROM hnsw_r_idx
   WHERE label = 'even' OR grp = 3
@@ -37,21 +34,12 @@ pk
 98
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label = 'even' OR grp = 3
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_r_idx                 │
-│ Lookup: table                     │
-│ Row Filter:                       │
-│ (label = 'even') OR (grp = 3)     │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 4                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_r_idx; Lookup: search; Row Filter: ((label = 'even') OR (grp = 3)); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
 
 query
 SELECT pk FROM hnsw_r_idx
@@ -118,21 +106,12 @@ pk
 7
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label = 'even' OR pk < 10
   ORDER BY emb <-> [5.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_r_idx                 │
-│ Lookup: table                     │
-│ Row Filter:                       │
-│ (label = 'even') OR (pk < 10)     │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 4                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_r_idx; Lookup: search; Row Filter: ((label = 'even') OR (pk < 10)); Score: l2_distance(emb, FLOAT[8]); Top: 4; Projections: pk
 
 query
 SELECT pk FROM hnsw_r_idx
@@ -197,7 +176,7 @@ pk
 statement ok
 CREATE TABLE hnsw_rs (pk INTEGER PRIMARY KEY, num INTEGER, tag VARCHAR,
   extra INTEGER, emb FLOAT[2])
-  WITH (storage = 'search', compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE INDEX hnsw_rs_idx ON hnsw_rs
@@ -206,9 +185,6 @@ CREATE INDEX hnsw_rs_idx ON hnsw_rs
 statement ok
 INSERT INTO hnsw_rs SELECT i, i, CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END,
   i % 13, [i::FLOAT, 0]::FLOAT[2] FROM range(2000) t(i);
-
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_rs;
 
 query
 SELECT pk FROM hnsw_rs WHERE tag = 'even' OR extra = 0
@@ -447,21 +423,12 @@ pk
 122
 
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE label IN ('even', 'none') AND grp = 3
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: hnsw_r_idx                     │
-│ Lookup: table                         │
-│ Row Filter: label IN ('even', 'none') │
-│ Score: l2_distance(emb, FLOAT[8])     │
-│ Top: 3                                │
-│ Projections: pk                       │
-│ Column Filter: grp = 3                │
-│ ~43 rows                              │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=43) Index: hnsw_r_idx; Lookup: search; Row Filter: (label IN ('even', 'none')); Score: l2_distance(emb, FLOAT[8]); Top: 3; Projections: pk; Column Filter: (grp = 3)
 
 statement ok
 SET sdb_ann_force_exact = true;
@@ -500,3 +467,54 @@ pk
 
 statement ok
 RESET sdb_ann_force_exact;
+
+
+statement ok
+CREATE TABLE hnsw_rarr (pk INTEGER PRIMARY KEY, emb FLOAT[2], pair INTEGER[2], grp INTEGER);
+
+
+statement ok
+CREATE INDEX hnsw_rarr_idx ON hnsw_rarr
+  USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none', m = 2, ef_construction = 2))
+  INCLUDE (pair, grp);
+
+
+statement ok
+INSERT INTO hnsw_rarr SELECT i, [i, 0]::FLOAT[2], [i % 7, i % 7]::INTEGER[2],
+  CASE WHEN i % 10 = 0 THEN 0 ELSE 1 END FROM range(5000) t(i);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE r.pair = [3, 3]::INTEGER[2] OR r.grp = 1) AS passing FROM (
+  SELECT pk FROM hnsw_rarr_idx WHERE pair = [3, 3]::INTEGER[2] OR grp = 1
+  ORDER BY emb <-> [2500.1, 0]::FLOAT[2] LIMIT 3) t JOIN hnsw_rarr r USING (pk);
+----
+n	passing
+3	3
+
+statement ok
+SET sdb_hnsw_filter_mode = 'walk';
+
+
+statement ok
+SET sdb_hnsw_column_filter = 'read';
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE r.pair = [3, 3]::INTEGER[2] OR r.grp = 1) AS passing FROM (
+  SELECT pk FROM hnsw_rarr_idx WHERE pair = [3, 3]::INTEGER[2] OR grp = 1
+  ORDER BY emb <-> [2500.1, 0]::FLOAT[2] LIMIT 3) t JOIN hnsw_rarr r USING (pk);
+----
+n	passing
+3	3
+
+statement ok
+RESET sdb_hnsw_filter_mode;
+
+
+statement ok
+RESET sdb_hnsw_column_filter;
+
+
+statement ok
+DROP TABLE hnsw_rarr;

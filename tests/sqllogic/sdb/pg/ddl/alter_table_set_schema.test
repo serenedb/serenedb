@@ -1,0 +1,373 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA mrbeast;
+
+
+statement ok
+CREATE SCHEMA feastables;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY beast_dict AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE mrbeast.videos (id INTEGER PRIMARY KEY, title TEXT);
+
+
+statement ok
+CREATE INDEX videos_idx ON mrbeast.videos USING inverted (title beast_dict);
+
+
+statement ok
+INSERT INTO mrbeast.videos VALUES (6, 'mrbeast squid game'), (7, 'feastables chocolate');
+
+
+statement ok
+ALTER TABLE mrbeast.videos SET SCHEMA feastables;
+
+
+query
+SELECT schemaname, tablename, indexname FROM pg_indexes WHERE indexname = 'videos_idx';
+----
+schemaname	tablename	indexname
+feastables	videos	videos_idx
+
+
+query
+SELECT id FROM feastables.videos_idx WHERE title @@ ts_phrase('feastables');
+----
+id
+7
+
+
+statement ok
+INSERT INTO feastables.videos VALUES (67, 'feastables six seven');
+
+
+query
+SELECT id FROM feastables.videos_idx WHERE title @@ ts_phrase('feastables') ORDER BY id;
+----
+id
+7
+67
+
+
+statement ok
+CREATE TABLE mrbeast.subscribers (id INTEGER);
+
+
+statement ok
+CREATE VIEW mrbeast.subscriber_count AS SELECT id FROM mrbeast.subscribers;
+
+
+statement ok
+ALTER TABLE mrbeast.subscribers SET SCHEMA feastables;
+
+
+statement ok
+INSERT INTO feastables.subscribers VALUES (1);
+
+
+query
+SELECT id FROM mrbeast.subscriber_count;
+----
+id
+1
+
+
+statement ok
+DROP VIEW mrbeast.subscriber_count;
+
+
+statement ok
+CREATE TABLE mrbeast.beast_games (id INTEGER PRIMARY KEY, title TEXT);
+
+
+statement ok
+INSERT INTO mrbeast.beast_games VALUES (1, 'squid game'), (2, 'last to leave');
+
+
+statement ok
+ALTER TABLE mrbeast.beast_games SET SCHEMA feastables;
+
+
+query
+SELECT id, title FROM feastables.beast_games ORDER BY id;
+----
+id	title
+1	squid game
+2	last to leave
+
+
+statement ok
+INSERT INTO feastables.beast_games VALUES (67, 'six seven');
+
+
+query
+SELECT id FROM feastables.beast_games WHERE title = 'six seven';
+----
+id
+67
+
+
+statement ok
+CREATE SEQUENCE mrbeast.six_seven_seq START 67;
+
+
+statement ok
+CREATE TABLE mrbeast.tickets (id BIGINT DEFAULT nextval('mrbeast.six_seven_seq'));
+
+
+statement ok
+CREATE TABLE mrbeast.more_tickets (id BIGINT DEFAULT nextval('mrbeast.six_seven_seq'));
+
+
+statement ok
+ALTER TABLE mrbeast.tickets SET SCHEMA feastables;
+
+
+statement ok
+INSERT INTO feastables.tickets DEFAULT VALUES;
+
+
+query
+SELECT id FROM feastables.tickets;
+----
+id
+67
+
+
+statement error
+ALTER TEXT SEARCH DICTIONARY beast_dict SET SCHEMA mrbeast;
+----
+db error: ERROR: Cannot alter entry "beast_dict" because there are entries that depend on it.
+index "videos_idx" depends on tokenizer "beast_dict".
+Drop the dependent entries first and recreate them after the change.
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mrbeast.chocolate_dict AS split_text();
+
+
+statement ok
+ALTER TEXT SEARCH DICTIONARY mrbeast.chocolate_dict SET SCHEMA feastables;
+
+
+statement ok
+CREATE TABLE feastables.bars (id INTEGER PRIMARY KEY, name TEXT);
+
+
+statement ok
+CREATE INDEX bars_idx ON feastables.bars USING inverted (name feastables.chocolate_dict);
+
+
+statement ok
+INSERT INTO feastables.bars VALUES (67, 'feastables bar');
+
+
+query
+SELECT id FROM feastables.bars_idx WHERE name @@ ts_phrase('bar');
+----
+id
+67
+
+
+statement ok
+CREATE MACRO mrbeast.top_videos() AS TABLE SELECT 67 AS id;
+
+
+statement ok
+ALTER FUNCTION mrbeast.top_videos SET SCHEMA feastables;
+
+
+query
+SELECT id FROM feastables.top_videos();
+----
+id
+67
+
+
+statement ok
+CREATE TYPE mrbeast.tier AS ENUM ('gold', 'diamond');
+
+
+statement ok
+CREATE TABLE mrbeast.fans (tier mrbeast.tier);
+
+
+statement error
+ALTER TYPE mrbeast.tier SET SCHEMA feastables;
+----
+db error: ERROR: Cannot alter entry "tier" because there are entries that depend on it.
+table "fans" depends on type "tier".
+Drop the dependent entries first and recreate them after the change.
+
+
+statement ok
+CREATE TYPE mrbeast.int4 AS ENUM ('six', 'seven');
+
+
+statement error
+ALTER TYPE mrbeast.int4 SET SCHEMA pg_catalog;
+----
+db error: ERROR: permission denied to create "pg_catalog.int4"
+DETAIL: System catalog modifications are currently disallowed.
+
+
+statement ok
+CREATE TYPE feastables.int4 AS ENUM ('six');
+
+
+statement error
+ALTER TYPE mrbeast.int4 SET SCHEMA feastables;
+----
+db error: ERROR: type "int4" already exists
+
+
+statement ok
+CREATE TABLE mrbeast.drops (n INT);
+
+
+statement ok
+CREATE TABLE mrbeast.drop_log (what TEXT);
+
+
+statement ok
+CREATE TRIGGER drops_log AFTER INSERT ON mrbeast.drops FOR EACH STATEMENT INSERT INTO mrbeast.drop_log VALUES ('drop');
+
+
+statement ok
+ALTER TABLE mrbeast.drops SET SCHEMA feastables;
+
+
+statement ok
+INSERT INTO feastables.drops VALUES (67);
+
+
+query
+SELECT what FROM mrbeast.drop_log;
+----
+what
+drop
+
+
+query
+SELECT tgname, tgrelid::regclass::text AS rel FROM pg_trigger WHERE tgname = 'drops_log';
+----
+tgname	rel
+drops_log	feastables.drops
+
+
+query
+SELECT schema_name, table_name FROM sdb_triggers() WHERE trigger_name = 'drops_log';
+----
+schema_name	table_name
+feastables	drops
+
+
+statement ok
+CREATE TABLE mrbeast.tally (n INT);
+
+
+statement ok
+CREATE TRIGGER tally_log AFTER INSERT ON mrbeast.tally FOR EACH STATEMENT INSERT INTO mrbeast.drop_log SELECT count(*)::TEXT FROM mrbeast.tally;
+
+
+statement ok
+ALTER TABLE mrbeast.tally SET SCHEMA feastables;
+
+
+statement ok
+INSERT INTO feastables.tally VALUES (1), (2);
+
+
+query
+SELECT what FROM mrbeast.drop_log ORDER BY what;
+----
+what
+0
+drop
+
+
+query
+SELECT schema_name, table_name, sql FROM sdb_triggers() WHERE trigger_name = 'tally_log';
+----
+schema_name	table_name	sql
+feastables	tally	CREATE TRIGGER tally_log AFTER INSERT ON feastables.tally FOR EACH STATEMENT INSERT INTO mrbeast.drop_log SELECT CAST(count_star() AS text) FROM feastables.tally;
+
+
+statement error
+ALTER VIEW pg_catalog.pg_tables SET SCHEMA feastables;
+----
+db error: ERROR: Cannot alter entry "pg_tables" because it is an internal system entry
+
+
+statement ok
+CREATE DATABASE atss_far_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE atss_far_${__DATABASE__}.public.chocolate (bars INT);
+
+
+statement ok
+CREATE VIEW mrbeast.far_bars AS SELECT bars FROM atss_far_${__DATABASE__}.public.chocolate;
+
+
+statement ok
+ALTER VIEW mrbeast.far_bars SET SCHEMA feastables;
+
+
+statement error
+DROP TABLE atss_far_${__DATABASE__}.public.chocolate;
+----
+db error: ERROR: cannot drop table chocolate because other objects depend on it
+DETAIL: view feastables.far_bars depends on table chocolate
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP VIEW feastables.far_bars;
+
+
+statement ok
+DROP DATABASE atss_far_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE mrbeast.retyped (id SERIAL, v INT);
+
+
+statement ok
+ALTER TABLE mrbeast.retyped ALTER COLUMN id TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE mrbeast.retyped SET SCHEMA feastables;
+
+
+statement ok
+INSERT INTO feastables.retyped (v) VALUES (1);
+
+
+query
+SELECT id, v, pg_get_serial_sequence('feastables.retyped', 'id') AS seq FROM feastables.retyped;
+----
+id	v	seq
+1	1	feastables.retyped_id_seq
+
+
+statement ok
+DROP SCHEMA feastables CASCADE;
+
+
+statement ok
+DROP SCHEMA mrbeast CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY beast_dict;

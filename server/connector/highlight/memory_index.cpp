@@ -20,11 +20,18 @@
 
 #include "connector/highlight/memory_index.h"
 
-#include <duckdb/main/database.hpp>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace sdb::connector::highlight {
 
-MemoryIndex::MemoryIndex() : _db{&irs::DuckDBEngine::Instance().instance()} {}
+MemoryIndex::MemoryIndex()
+  : _directory{std::make_shared<const irs::SegmentDirectory>(
+      irs::DuckDBEngine::Instance().instance(), _fs,
+      absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
+      std::make_shared<irs::HnswBases>(), /*pack=*/true)} {}
 
 }  // namespace sdb::connector::highlight

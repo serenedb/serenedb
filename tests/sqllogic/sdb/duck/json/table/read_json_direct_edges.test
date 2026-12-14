@@ -1,0 +1,253 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: newline-delimited records decoded straight from the parser: text of numbers and booleans, decimals from booleans, lenient casts, and every value or key the decoder hands to the node tree, which gives the value or the error
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"s": -5}'),
+	(2, '{"s": 18446744073709551615}'),
+	(3, '{"s": 1.5}'),
+	(4, '{"s": true}'),
+	(5, '{"s": "plain" }')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/text_values.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT s FROM read_ndjson('${__TEST_DIR__}/text_values.ndjson', columns := {s: 'VARCHAR'}, records := true);
+----
+-5
+1.5
+18446744073709551615
+plain
+t
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"m": true}'),
+	(2, '{"m": false}'),
+	(3, '{"m": 2.50 }')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/decimal_values.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT m FROM read_ndjson('${__TEST_DIR__}/decimal_values.ndjson', columns := {m: 'DECIMAL(10,2)'}, records := true);
+----
+0.00
+1.00
+2.50
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"m": [1], "d": 5}'),
+	(2, '{"m": 3, "d": "2020-01-02"}'),
+	(3, '{"x": 1}')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/lenient_values.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT m, d FROM read_ndjson('${__TEST_DIR__}/lenient_values.ndjson', columns := {m: 'DECIMAL(10,2)', d: 'DATE'}, ignore_errors := true);
+----
+3.00	2020-01-02
+NULL	NULL
+NULL	NULL
+
+statement error
+SELECT m FROM read_ndjson('${__TEST_DIR__}/lenient_values.ndjson', columns := {m: 'DECIMAL(10,2)'}, records := true);
+----
+<REGEX>:.*in line 1: Could not convert string.*
+
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"s": "a\qb", "n": "\q", "m": "\q", "b": "\q"}')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/bad_escapes.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+foreach name,type s,VARCHAR n,INTEGER m,DECIMAL b,BOOLEAN
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/bad_escapes.ndjson', columns := {${name}: '${type}'}, records := true);
+----
+<REGEX>:.*Malformed JSON in file.*in line 1: invalid escaped sequence in string.*
+
+
+endloop
+
+statement ok
+COPY (SELECT '{"s": tru, "m": tru, "n": nul, "v": 123456789012345678901234567890}' AS line) TO '${__TEST_DIR__}/bad_literals.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error at byte 7 in line 1: invalid literal, expected 'true'
+SELECT s FROM read_ndjson('${__TEST_DIR__}/bad_literals.ndjson', columns := {s: 'VARCHAR'}, records := true);
+
+statement error at byte 7 in line 1: invalid literal, expected 'true'
+SELECT m FROM read_ndjson('${__TEST_DIR__}/bad_literals.ndjson', columns := {m: 'DECIMAL(10,2)'}, records := true);
+
+statement error at byte 7 in line 1: invalid literal, expected 'true'
+SELECT n FROM read_ndjson('${__TEST_DIR__}/bad_literals.ndjson', columns := {n: 'INTEGER'}, records := true);
+
+query
+SELECT n FROM read_ndjson('${__TEST_DIR__}/bad_literals.ndjson', columns := {n: 'INTEGER'}, records := true, ignore_errors := true);
+----
+NULL
+
+statement ok
+COPY (SELECT '{"v": 123456789012345678901234567890}' AS line) TO '${__TEST_DIR__}/big_text.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT v FROM read_ndjson('${__TEST_DIR__}/big_text.ndjson', columns := {v: 'VARCHAR'}, records := true);
+----
+123456789012345678901234567890
+
+statement ok
+COPY (SELECT '{"j": {"a": {"b": 1}' AS line) TO '${__TEST_DIR__}/unclosed_value.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT j FROM read_ndjson('${__TEST_DIR__}/unclosed_value.ndjson', columns := {j: 'JSON'}, records := true);
+----
+<REGEX>:.*Malformed JSON in file.*in line 1: .*
+
+
+query
+SELECT j FROM read_ndjson('${__TEST_DIR__}/unclosed_value.ndjson', columns := {j: 'JSON'}, records := true, ignore_errors := true);
+----
+NULL
+
+statement ok
+COPY (SELECT '{"a": 1} {}' AS line) TO '${__TEST_DIR__}/trailing_object.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT a FROM read_ndjson('${__TEST_DIR__}/trailing_object.ndjson', columns := {a: 'INTEGER'}, records := true);
+----
+<REGEX>:.*in line 1: unexpected content after document.*
+
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"id": 2, "ID": 3, "a": 4}'),
+	(2, '{"a": 1}')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/keys.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT a, id FROM read_ndjson('${__TEST_DIR__}/keys.ndjson', columns := {a: 'INTEGER', id: 'INTEGER'});
+----
+1	NULL
+4	2
+
+statement ok
+COPY (SELECT '{"id": 5, "ID": 6}' AS line) TO '${__TEST_DIR__}/exact_then_folded.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT id FROM read_ndjson('${__TEST_DIR__}/exact_then_folded.ndjson', columns := {id: 'INTEGER'}, records := true);
+----
+5
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"a": 1}'), (2, '{"a": 2, "b": 3}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/unsampled_key.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_ndjson('${__TEST_DIR__}/unsampled_key.ndjson', sample_size := 1);
+----
+<REGEX>:.*in line 2: Object .* has unknown key "b".*
+
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"a": 1, "b": nul}'), (2, '{"a": 2, "b": 3}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/unread_bad.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT count(*) FROM read_ndjson('${__TEST_DIR__}/unread_bad.ndjson', columns := {a: 'INTEGER', b: 'INTEGER'});
+----
+<REGEX>:.*Malformed JSON in file.*in line 1: invalid literal, expected 'null'.*
+
+
+statement error
+SELECT a, b FROM read_ndjson('${__TEST_DIR__}/unread_bad.ndjson', columns := {a: 'INTEGER', b: 'INTEGER'});
+----
+<REGEX>:.*Malformed JSON in file.*in line 1: invalid literal, expected 'null'.*
+
+
+query
+SELECT a FROM read_ndjson('${__TEST_DIR__}/unread_bad.ndjson', columns := {a: 'INTEGER', b: 'INTEGER'}) ORDER BY a;
+----
+1
+2
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": NaN}'), (2, '{"d": Infinity}'), (3, '{"d": 1.5}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/specials.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT d FROM read_ndjson('${__TEST_DIR__}/specials.ndjson', columns := {d: 'DOUBLE'}, records := true);
+----
+1.5
+Infinity
+NaN
+
+query rowsort
+SELECT d FROM read_ndjson('${__TEST_DIR__}/specials.ndjson', columns := {d: 'DOUBLE'}, records := true, ignore_errors := true);
+----
+1.5
+Infinity
+NaN
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"d": -0, "n": -0}'),
+	(2, '{"d": -0.0, "n": 2.0}'),
+	(3, '{"d": -0e0, "n": 9223372036854775807}'),
+	(4, '{"d": 7, "n": -9223372036854775808}'),
+	(5, '{"d": 2.5, "n": 9223372036854775808}'),
+	(6, '{"d": 18446744073709551616, "n": 18446744073709551615}')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/number_forms.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT d, n FROM read_ndjson('${__TEST_DIR__}/number_forms.ndjson', columns := {d: 'DOUBLE', n: 'BIGINT'}, records := true);
+----
+<REGEX>:.*in line 5: Could not convert string '9223372036854775808' to BIGINT\n.*
+
+
+query rowsort
+SELECT d, signbit(d), n FROM read_ndjson('${__TEST_DIR__}/number_forms.ndjson', columns := {d: 'DOUBLE', n: 'BIGINT'}, records := true, ignore_errors := true);
+----
+-0.0	t	2
+-0.0	t	9223372036854775807
+0.0	f	0
+1.8446744073709552e+19	f	NULL
+2.5	f	NULL
+7.0	f	-9223372036854775808
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"m": 1.5}'), (2, '{"m": 123456}'), (3, '{"m": 999999}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/decimal_range.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT m FROM read_ndjson('${__TEST_DIR__}/decimal_range.ndjson', columns := {m: 'DECIMAL(4,1)'}, records := true);
+----
+<REGEX>:.*in line 2: Could not convert string '123456' to DECIMAL\(4,1\)\n.*
+
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"abcdefgh_x": 1}'), (2, '{"abcdefgh_y": 2}'), (3, '{"abcdefgh_x": 3}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/key_words.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT abcdefgh_x, abcdefgh_y FROM read_ndjson('${__TEST_DIR__}/key_words.ndjson', columns := {abcdefgh_x: 'INTEGER', abcdefgh_y: 'INTEGER'});
+----
+1	NULL
+3	NULL
+NULL	2
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"n": 1}'), (2, '{"n": +2}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/untyped_value.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT n FROM read_ndjson('${__TEST_DIR__}/untyped_value.ndjson', columns := {n: 'INTEGER'}, records := true);
+----
+<REGEX>:.*Malformed JSON in file.*in line 2: .*
+
+
+query rowsort
+SELECT n FROM read_ndjson('${__TEST_DIR__}/untyped_value.ndjson', columns := {n: 'INTEGER'}, records := true, ignore_errors := true);
+----
+1
+NULL

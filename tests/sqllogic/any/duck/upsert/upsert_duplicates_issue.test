@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3050
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE tmp_edges(from_v VARCHAR, to_v VARCHAR, PRIMARY KEY(from_v, to_v));
+
+statement ok
+INSERT INTO tmp_edges
+    from '${TEST_RESOURCES}/duckdb/data/parquet-testing/upsert_bug.parquet'
+    ON CONFLICT DO UPDATE SET
+        from_v = excluded.from_v
+;

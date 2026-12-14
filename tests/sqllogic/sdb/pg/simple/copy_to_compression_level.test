@@ -1,0 +1,114 @@
+control substitution on
+
+statement ok
+CREATE TABLE ctcl_src AS
+SELECT x::INTEGER AS id, 'row ' || (x % 977)::VARCHAR || ' of a compressible column ' || (x % 13)::VARCHAR AS label
+FROM range(100000) t(x);
+
+
+statement ok
+SET threads = 1;
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_1.txt.gz' (FORMAT text, COMPRESSION_LEVEL 1);
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_9.txt.gz' (FORMAT text, COMPRESSION gzip, COMPRESSION_LEVEL 9);
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_1.csv.zst' (FORMAT csv, COMPRESSION_LEVEL 1);
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_19.csv.zst' (FORMAT csv, COMPRESSION zstd, COMPRESSION_LEVEL 19);
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_1.bin.gz' (FORMAT binary, COMPRESSION_LEVEL 1);
+
+
+statement count 100000
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_9.bin.gz' (FORMAT binary, COMPRESSION_LEVEL 9);
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_1.txt.gz')) > (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_9.txt.gz')) AS text_gzip,
+       (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_1.csv.zst')) > (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_19.csv.zst')) AS csv_zstd,
+       (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_1.bin.gz')) > (SELECT size FROM read_blob('${__TEST_DIR__}/ctcl_9.bin.gz')) AS binary_gzip;
+----
+text_gzip	csv_zstd	binary_gzip
+t	t	t
+
+
+statement ok
+CREATE TABLE ctcl_text (id INTEGER, label TEXT);
+
+
+statement count 100000
+COPY ctcl_text FROM '${__TEST_DIR__}/ctcl_9.txt.gz' (FORMAT text);
+
+
+statement ok
+CREATE TABLE ctcl_csv (id INTEGER, label TEXT);
+
+
+statement count 100000
+COPY ctcl_csv FROM '${__TEST_DIR__}/ctcl_19.csv.zst' (FORMAT csv);
+
+
+statement ok
+CREATE TABLE ctcl_bin (id INTEGER, label TEXT);
+
+
+statement count 100000
+COPY ctcl_bin FROM '${__TEST_DIR__}/ctcl_9.bin.gz' (FORMAT binary);
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM ctcl_text EXCEPT ALL SELECT * FROM ctcl_src)) AS text_diff,
+       (SELECT count(*) FROM (SELECT * FROM ctcl_csv EXCEPT ALL SELECT * FROM ctcl_src)) AS csv_diff,
+       (SELECT count(*) FROM (SELECT * FROM ctcl_bin EXCEPT ALL SELECT * FROM ctcl_src)) AS bin_diff;
+----
+text_diff	csv_diff	bin_diff
+0	0	0
+
+
+statement error
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.txt.gz' (FORMAT text, COMPRESSION_LEVEL 10);
+----
+db error: ERROR: Compression level for gzip must be between 0 and 9
+
+
+statement error
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.bin.zst' (FORMAT binary, COMPRESSION_LEVEL 23);
+----
+db error: ERROR: Compression level for zstd must be between -131072 and 22
+
+
+statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file: .*/ctcl_bad.csv
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.csv' (FORMAT csv, COMPRESSION_LEVEL 3);
+
+
+statement error
+COPY ctcl_text FROM '${__TEST_DIR__}/ctcl_9.txt.gz' (FORMAT text, COMPRESSION_LEVEL 3);
+----
+db error: ERROR: COPY COMPRESSION_LEVEL cannot be used with COPY FROM
+
+
+statement error
+COPY ctcl_bin FROM '${__TEST_DIR__}/ctcl_9.bin.gz' (FORMAT binary, COMPRESSION_LEVEL 3);
+----
+db error: ERROR: COPY COMPRESSION_LEVEL cannot be used with COPY FROM
+
+
+statement error
+COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.txt.gz' (FORMAT text, COMPRESSION_LEVEL 'x');
+----
+db error: ERROR: invalid input syntax for type bigint: "x"

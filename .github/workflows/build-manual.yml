@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       LOCATION:
-        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check'
+        description: 'linux-amd64 = arm64 builds without tests; all = arm64 tests too; dev-only = the amd64 dev config alone, reported as "serenedb | dev only", never the merge check; bench-only = the benchmarks alone (BENCH of BUILD_CONFIG, all by default), reported as "serenedb | benchmarks", never the merge check'
         type: choice
         required: true
         default: 'linux-amd64'
@@ -14,6 +14,7 @@ on:
           - linux-amd64
           - all
           - dev-only
+          - bench-only
       EVERYTHING:
         description: 'Ignore the diff and the coverage mapping: run everything'
         type: boolean
@@ -28,10 +29,6 @@ on:
         default: false
       BIGLAKE:
         description: 'Also run sqllogic + recovery + stress against the real BigLake catalog in dev (needs the BIGLAKE_* secrets)'
-        type: boolean
-        default: false
-      DUCKDB_SANITIZERS:
-        description: "Also run the DuckDB suites the diff opens in asan, tsan and msan (they always run in dev)"
         type: boolean
         default: false
       IRESEARCH_SANITIZERS:
@@ -49,7 +46,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot)'
+        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL''s regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (ci or large), reported as "serenedb | benchmarks", never the merge check'
         type: string
         required: false
         default: '{}'
@@ -73,9 +70,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       test_args: ${{ steps.select.outputs.test_args }}
+      perf_test_args: ${{ steps.select.outputs.perf_test_args }}
       sanitizer_test_args: ${{ steps.select.outputs.sanitizer_test_args }}
-      pg: ${{ steps.classify.outputs.pg }}
-      everything: ${{ steps.classify.outputs.everything }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,56 +87,73 @@ jobs:
       - id: select
         env:
           EVERYTHING: ${{ inputs.EVERYTHING }}
+          ALL_SUITES: ${{ steps.classify.outputs.everything }}
+          PG: ${{ steps.classify.outputs.pg }}
+          DUCK: ${{ steps.classify.outputs.duck }}
           IRESEARCH: ${{ steps.classify.outputs.iresearch }}
           RE2: ${{ steps.classify.outputs.re2 }}
-          DUCKDB_SUITES: ${{ steps.classify.outputs.duckdb_suites }}
+          CROARING: ${{ steps.classify.outputs.croaring }}
+          SQLSMITH: ${{ steps.classify.outputs.sqlsmith }}
           CORPUS: ${{ inputs.CORPUS }}
-          DUCKDB_SANITIZERS: ${{ inputs.DUCKDB_SANITIZERS }}
           IRESEARCH_SANITIZERS: ${{ inputs.IRESEARCH_SANITIZERS }}
+          BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
         run: |
-          args=(--duckdb-suites "$DUCKDB_SUITES")
+          PG_REGRESS=$(python3 -c 'import json, os; print(str(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("PG_REGRESS", False)).lower())')
+          args=()
+          [[ "$SQLSMITH" != true ]] || args+=(--sqlsmith)
           [[ "$EVERYTHING" != true ]] || args+=(--everything)
           [[ "$CORPUS" != true ]] || args+=(--corpus)
+          [[ "$PG_REGRESS" != true ]] || args+=(--pg-regress)
           [[ "$RE2" != true ]] || args+=(--re2)
+          [[ "$CROARING" != true ]] || args+=(--croaring)
           sanitizer=("${args[@]}")
           [[ "$IRESEARCH" != true ]] || args+=(--iresearch)
           [[ "$IRESEARCH" != true || "$IRESEARCH_SANITIZERS" != true ]] || sanitizer+=(--iresearch)
-          [[ "$DUCKDB_SANITIZERS" == true ]] || sanitizer+=(--no-duckdb)
-          echo "test_args=$(python3 scripts/ci/ci.py select-suites "${args[@]}")" >> "$GITHUB_OUTPUT"
-          echo "sanitizer_test_args=$(python3 scripts/ci/ci.py select-suites "${sanitizer[@]}")" >> "$GITHUB_OUTPUT"
-
-  image:
-    needs: prepare
-    uses: ./.github/workflows/build-images.yml
-    with:
-      REF: ${{ inputs.PR_SHA || github.sha }}
-    secrets: inherit
+          runs=$(python3 -c 'import json, os; print(int(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("FLAKY_RUNS", 1)))')
+          flaky=""
+          if ((runs > 1)); then
+            flaky="--changed origin/main --repeat $((runs - 1))"
+          fi
+          perf=("${args[@]}")
+          if [[ "$EVERYTHING" == true || "$ALL_SUITES" == true ]]; then
+            perf+=(--postgres all --duck all)
+          else
+            [[ "$PG" != true && "$PG_REGRESS" != true ]] || perf+=(--postgres changed)
+            [[ -z "$DUCK" ]] || perf+=(--duck "$DUCK")
+          fi
+          {
+            echo "test_args=$(python3 scripts/ci/ci.py select-suites "${args[@]}") $flaky"
+            echo "perf_test_args=$(python3 scripts/ci/ci.py select-suites "${perf[@]}") $flaky"
+            echo "sanitizer_test_args=$(python3 scripts/ci/ci.py select-suites "${sanitizer[@]}") $flaky"
+          } >> "$GITHUB_OUTPUT"
 
   perf:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
-      TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
+      TEST_ARGS: ${{ needs.prepare.outputs.perf_test_args }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
 
   dev:
-    needs: [prepare, image]
+    needs: prepare
+    if: inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
-      TEST_ARGS: ${{ needs.prepare.outputs.test_args }} --changed origin/main --repeat 3
+      TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
       BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE && '--biglake --suite sqllogic --suite recovery --suite stress --stress-profile biglake-reindex-smoke' || '' }}
+      COVERAGE: true
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
 
   asan:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
@@ -150,19 +163,19 @@ jobs:
     secrets: inherit
 
   tsan:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
-      TEST_ARGS: ${{ needs.prepare.outputs.sanitizer_test_args }} --changed origin/main --repeat 3
+      TEST_ARGS: ${{ needs.prepare.outputs.sanitizer_test_args }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
 
   msan:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
@@ -172,8 +185,8 @@ jobs:
     secrets: inherit
 
   perf-arm64:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
@@ -185,8 +198,8 @@ jobs:
     secrets: inherit
 
   dev-arm64:
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
@@ -200,15 +213,19 @@ jobs:
   coverage:
     name: coverage dev (linux-amd64)
     needs: [prepare, dev]
-    if: ${{ !cancelled() && needs.dev.outputs.digest != '' }}
+    if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
     runs-on:
       - linux-amd64
+      - lan
     timeout-minutes: 60
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
       SDB_PR: ${{ inputs.PR_NUMBER }}
     steps:
+      - name: Remove the test output left on this runner
+        run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -220,22 +237,21 @@ jobs:
       - name: Clean the checkout
         run: |
           git config --global --add safe.directory '*'
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
           git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
 
       - name: Coverage of the change
         env:
-          SHARDS: ${{ needs.dev.outputs.shards }}
-          TEST_ARGS: ${{ needs.prepare.outputs.test_args }} --changed origin/main --repeat 3
+          RUNS: ${{ needs.dev.outputs.runs }}
+          TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
           EVERYTHING: ${{ inputs.EVERYTHING }}
         run: |
           args=()
           [[ "$EVERYTHING" != true ]] || args+=(--everything)
           python3 scripts/ci/ci.py coverage-report --config dev --digest "${{ needs.dev.outputs.digest }}" \
             --run "$SDB_RUN_ID" --base origin/main --test-args "$TEST_ARGS" "${args[@]}" \
-            --shards "$(python3 -c 'import json, os; print(len(json.loads(os.environ["SHARDS"])))')"
+            --shards "$(python3 -c 'import json, os; print(sum(not r["check"] for r in json.loads(os.environ["RUNS"]).values()))')"
           cat out/coverage-*/summary.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the coverage
@@ -258,23 +274,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  bench:
+    needs: prepare
+    if: fromJSON(inputs.BUILD_CONFIG).BENCH || inputs.LOCATION == 'bench-only'
+    uses: ./.github/workflows/bench.yml
+    with:
+      BENCHMARKS: ${{ format('{0}', fromJSON(inputs.BUILD_CONFIG).BENCH || 'all') }}
+      SCALE: ${{ fromJSON(inputs.BUILD_CONFIG).BENCH_SCALE || 'ci' }}
+      PR_SHA: ${{ inputs.PR_SHA }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit
+
   bugfix:
     name: bugfix check
-    needs: [prepare, image]
-    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only'
+    needs: prepare
+    if: inputs.BUGFIX && inputs.LOCATION != 'dev-only' && inputs.LOCATION != 'bench-only'
     runs-on:
       - linux-amd64
+      - build
     timeout-minutes: 240
     env:
       SDB_STORE_RESULTS: "false"
     steps:
-      - name: Reap containers left on this runner
+      - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           filter="label=serenedb.owner=ci-${RUNNER_NAME}"
           docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+          [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
       - name: Checkout
         uses: actions/checkout@v7
@@ -285,9 +315,14 @@ jobs:
           clean: false
       - name: Clean the checkout
         run: |
-          docker run --rm ${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
+      - name: Build and push the images this architecture lacks
+        working-directory: ./scripts/ci
+        env:
+          DOCKER_USERNAME: serenedb
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: ./build_images.sh arch
       - name: The changed tests fail without the fix
         run: ./scripts/ci/bugfix_check.sh origin/main
       - name: Summary
@@ -308,22 +343,9 @@ jobs:
         if: always()
         run: ./scripts/ci/reap_owned_docker.sh "$SDB_DOCKER_OWNER"
 
-  validate-pg:
-    name: validate pg
-    needs: [prepare, image]
-    if: inputs.LOCATION != 'dev-only' && (inputs.EVERYTHING || needs.prepare.outputs.pg == 'true')
-    uses: ./.github/workflows/validate-pg-tests.yml
-    with:
-      LOCATION: linux-amd64
-      PR_SHA: ${{ inputs.PR_SHA }}
-      PR_NUMBER: ${{ inputs.PR_NUMBER }}
-      CHANGED: ${{ !inputs.EVERYTHING && needs.prepare.outputs.everything != 'true' }}
-      CORPUS: ${{ inputs.CORPUS }}
-    secrets: inherit
-
   report:
     name: Report Status
-    needs: [prepare, image, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix, validate-pg]
+    needs: [prepare, perf, dev, asan, tsan, msan, perf-arm64, dev-arm64, coverage, bugfix, bench]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -359,7 +381,10 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT_SHA: ${{ inputs.PR_SHA || github.sha }}
           REPORT_INPUTS: ${{ toJSON(inputs) }}
-        run: python3 scripts/ci/report.py --results results --coverage coverage --selection selection --out report.md
+        run: |
+          python3 scripts/ci/report.py --results results --coverage coverage --selection selection --status "$GITHUB_OUTPUT" \
+            --bench-warnings bench-warnings.txt --out report.md
+          { echo 'bench_warnings<<EOF'; cat bench-warnings.txt; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v7
@@ -378,29 +403,39 @@ jobs:
           TG_THREAD_ID_BUILD: "53"
           TG_USER_MAP: ${{ secrets.TG_USER_MAP }}
           BRANCH: ${{ contains(inputs.BUILD_CONFIG, 'PR_BRANCH') && fromJSON(inputs.BUILD_CONFIG).PR_BRANCH || github.ref_name }}
-          JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          JOB_STATUS: ${{ inputs.LOCATION == 'bench-only' && steps.report.outputs.bench || steps.report.outputs.tests }}
           ACTOR: ${{ contains(inputs.BUILD_CONFIG, 'TRIGGERED_BY') && fromJSON(inputs.BUILD_CONFIG).TRIGGERED_BY || github.actor }}
           RUN_NAME: "serenedb | build & test [${{ inputs.LOCATION }}]"
           RUN_NUMBER: ${{ github.run_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
         run: ./scripts/send_notification.bash
       - name: Update PR commit status
         if: contains(inputs.BUILD_CONFIG, 'PR_SHA')
         uses: actions/github-script@v9
         env:
           BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
-          JOB_STATUS: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          BENCH_ONLY: ${{ inputs.LOCATION == 'bench-only' }}
+          TESTS: ${{ steps.report.outputs.tests }}
+          BENCH: ${{ steps.report.outputs.bench }}
         with:
           script: |
             const config = JSON.parse(process.env.BUILD_CONFIG);
-            const state = process.env.JOB_STATUS === 'success' ? 'success' : 'failure';
+            const benchOnly = process.env.BENCH_ONLY === 'true';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.repos.createCommitStatus({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              sha: config.PR_SHA,
-              state,
-              description: state === 'success' ? 'All checks passed' : 'Some checks failed',
-              context: config.PR_STATUS_CONTEXT || 'serenedb | build & test',
-              target_url: runUrl,
-            });
+            const statuses = benchOnly ? [] : [[config.PR_STATUS_CONTEXT || 'serenedb | build & test', process.env.TESTS]];
+            if (benchOnly || config.BENCH) {
+              statuses.push(['serenedb | benchmarks', process.env.BENCH]);
+            }
+            for (const [name, result] of statuses) {
+              const state = result === 'success' ? 'success' : 'failure';
+              await github.rest.repos.createCommitStatus({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                sha: config.PR_SHA,
+                state,
+                description: state === 'success' ? 'All checks passed' : 'Some checks failed',
+                context: name,
+                target_url: runUrl,
+              });
+            }

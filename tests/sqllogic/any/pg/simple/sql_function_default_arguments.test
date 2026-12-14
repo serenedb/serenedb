@@ -1,0 +1,43 @@
+statement ok
+CREATE FUNCTION sfda_add(x int, d int DEFAULT 1) RETURNS int LANGUAGE sql RETURN (SELECT x + d);
+
+
+query
+SELECT sfda_add(5) AS d, sfda_add(5, 2) AS e, sfda_add(x => 5) AS f;
+----
+d	e	f
+6	7	6
+
+
+statement ok
+CREATE FUNCTION sfda_scale(x int DEFAULT 2) RETURNS int LANGUAGE sql RETURN (SELECT x * 10);
+
+
+query
+SELECT sfda_scale() AS s;
+----
+s
+20
+
+
+statement ok
+CREATE FUNCTION sfda_twice(j json DEFAULT '{}'::json) RETURNS text LANGUAGE sql RETURN j::text || j::text;
+
+
+query
+SELECT sfda_twice() AS t;
+----
+t
+{}{}
+
+
+statement ok
+DROP FUNCTION sfda_add;
+
+
+statement ok
+DROP FUNCTION sfda_scale;
+
+
+statement ok
+DROP FUNCTION sfda_twice;

@@ -1,0 +1,114 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test structs with persistent storage
+
+# load the DB from disk
+statement ok
+CREATE TABLE a(b STRUCT(i INTEGER, j INTEGER));
+
+statement ok
+INSERT INTO a VALUES ({'i': 1, 'j': 2}), (NULL), ({'i': NULL, 'j': 2}), (ROW(1, NULL));
+
+query rowsort
+SELECT * FROM a;
+----
+NULL
+(1,2)
+(1,)
+(,2)
+
+query
+SELECT COUNT(*) FROM a WHERE b IS NULL;
+----
+1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM a;
+----
+NULL
+(1,2)
+(1,)
+(,2)
+
+query
+SELECT COUNT(*) FROM a WHERE b IS NULL;
+----
+1
+
+# deletes
+statement count 2
+DELETE FROM a WHERE (b).i=1
+
+query rowsort
+SELECT * FROM a;
+----
+NULL
+(,2)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM a;
+----
+NULL
+(,2)
+
+query
+SELECT COUNT(*) FROM a WHERE b IS NULL;
+----
+1
+
+# updates
+statement count 1
+UPDATE a SET b={i: 7, j: 9} WHERE b IS NULL
+
+query rowsort
+SELECT * FROM a;
+----
+(7,9)
+(,2)
+
+query
+SELECT COUNT(*) FROM a WHERE b IS NULL;
+----
+0
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query rowsort
+SELECT * FROM a;
+----
+(7,9)
+(,2)
+
+query
+SELECT COUNT(*) FROM a WHERE b IS NULL;
+----
+0

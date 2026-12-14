@@ -1,0 +1,62 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/execution/operator/aggregate/grouped_aggregate_data.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/aggregate_function.hpp"
+#include "iresearch/parser/group_by_node.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/planner/group_limit.hpp"
+
+namespace duckdb {
+
+class GroupedAggregateData {
+public:
+	GroupedAggregateData() {
+	}
+	//! The groups
+	std::vector<std::unique_ptr<Expression>> groups;
+	//! The set of GROUPING functions
+	std::vector<std::vector<ProjectionIndex>> grouping_functions;
+	//! The group types
+	std::vector<LogicalType> group_types;
+
+	//! The aggregates that have to be computed
+	std::vector<std::unique_ptr<Expression>> aggregates;
+	//! The payload types
+	std::vector<LogicalType> payload_types;
+	//! The aggregate return types
+	std::vector<LogicalType> aggregate_return_types;
+	//! Pointers to the aggregates
+	std::vector<BoundAggregateExpression *> bindings;
+	idx_t filter_count;
+	GroupLimit group_limit;
+
+public:
+	idx_t GroupCount() const;
+
+	const std::vector<std::vector<ProjectionIndex>> &GetGroupingFunctions() const;
+
+	static bool CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
+	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
+	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
+
+	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,
+	                       std::vector<std::vector<ProjectionIndex>> grouping_functions);
+
+	//! Initialize a GroupedAggregateData object for use with distinct aggregates
+	void InitializeDistinct(const std::unique_ptr<Expression> &aggregate, const std::vector<std::unique_ptr<Expression>> *groups_p);
+
+private:
+	void InitializeDistinctGroups(const std::vector<std::unique_ptr<Expression>> *groups);
+	void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
+	void SetGroupingFunctions(std::vector<std::vector<ProjectionIndex>> &functions);
+};
+
+} // namespace duckdb

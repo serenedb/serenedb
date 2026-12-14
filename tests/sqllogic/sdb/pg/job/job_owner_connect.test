@@ -1,0 +1,116 @@
+statement ok
+DROP DATABASE IF EXISTS jocn_jobdb;
+
+
+statement ok
+DROP ROLE IF EXISTS jocn_owner;
+
+
+statement ok
+CREATE ROLE jocn_owner;
+
+
+statement ok
+CREATE DATABASE jocn_jobdb;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+CREATE TABLE public.jocn_log (v INT);
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+ALTER TABLE public.jocn_log OWNER TO jocn_owner;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+GRANT CREATE ON SCHEMA public TO jocn_owner;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+SET ROLE jocn_owner;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+CREATE JOB jocn_job AFTER 1 HOUR AS INSERT INTO jocn_log VALUES (1);
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+RESET ROLE;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+EXECUTE JOB jocn_job;
+
+
+statement ok
+REVOKE CONNECT ON DATABASE jocn_jobdb FROM PUBLIC;
+
+
+connection c_jocn database=jocn_jobdb
+statement error
+EXECUTE JOB jocn_job;
+----
+db error: ERROR: permission denied for database "jocn_jobdb"
+
+
+connection c_jocn database=jocn_jobdb
+query
+SELECT count(*) AS runs FROM jocn_log;
+----
+runs
+1
+
+
+statement ok
+GRANT CONNECT ON DATABASE jocn_jobdb TO jocn_owner;
+
+
+connection c_jocn database=jocn_jobdb
+statement ok
+EXECUTE JOB jocn_job;
+
+
+connection c_jocn database=jocn_jobdb
+query
+SELECT count(*) AS runs FROM jocn_log;
+----
+runs
+2
+
+
+statement ok
+ALTER DATABASE jocn_jobdb WITH ALLOW_CONNECTIONS false;
+
+
+connection c_jocn database=jocn_jobdb
+statement error
+EXECUTE JOB jocn_job;
+----
+db error: ERROR: database "jocn_jobdb" is not currently accepting connections
+
+
+statement ok
+ALTER DATABASE jocn_jobdb WITH ALLOW_CONNECTIONS true;
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE datname = 'jocn_jobdb' AND pg_terminate_backend(pid);
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE jocn_jobdb;
+
+
+statement ok
+DROP ROLE jocn_owner;

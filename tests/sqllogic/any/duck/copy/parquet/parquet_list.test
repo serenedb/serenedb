@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Test list syntax for reading multiple files
+
+# standard list syntax
+query
+select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet']);
+----
+2
+
+# glob inside a list
+query
+select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet']);
+----
+3
+
+# read the same file multiple times
+query
+select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet']);
+----
+5
+
+# file does not exist
+statement error
+select count(*) from parquet_scan(['${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet', '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t2.parquet', 'this/file/doesnot/exist/hopefully.parquet']);
+
+# empty list
+statement error at least one file
+select count(*) from parquet_scan([]::varchar[]);
+
+# null inside a list
+statement error NULL
+select count(*) from parquet_scan([NULL]);
+
+# null list
+statement error NULL
+select count(*) from parquet_scan(NULL::VARCHAR[]);
+
+# null varchar
+statement error NULL
+select count(*) from parquet_scan(NULL::VARCHAR);

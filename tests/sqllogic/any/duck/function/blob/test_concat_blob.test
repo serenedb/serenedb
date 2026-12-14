@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test concat of blobs function
+
+# concat operator works with blobs
+query
+SELECT from_hex('61616180') || from_hex('61616180')
+----
+\\x6161618061616180
+
+query
+SELECT typeof(from_hex('61616180') || from_hex('61616180'))
+----
+BLOB
+
+# concat function works - but it converts to varchar
+query
+SELECT concat(from_hex('61616180'), from_hex('61616180'))
+----
+aaa\\x80aaa\\x80
+
+query
+SELECT typeof(concat(from_hex('61616180'), from_hex('61616180')))
+----
+VARCHAR

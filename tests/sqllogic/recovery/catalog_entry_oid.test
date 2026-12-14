@@ -1,7 +1,7 @@
 control substitution on
 
 # duckdb's `oid` on a serenedb catalog entry is the object's stable serenedb id,
-# so pg_class.oid and duckdb_tables().table_oid are one number. Nothing writes
+# so pg_class.oid and sdb_tables().table_oid are one number. Nothing writes
 # it down twice: every entry is built from the object, including the ones boot
 # builds off the catalog log, so the identity survives a restart by
 # construction. This asserts that it does -- the ids recorded before the crash
@@ -100,7 +100,7 @@ JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'ceo'
 WHERE c.relname = 't';
 ----
 owner	acl
-ceo_owner	ceo_owner=r/ceo_owner
+ceo_owner	ceo_owner=arwdDxtm/ceo_owner
 
 # What the restart must also carry is the allocator, not just the ids it
 # already handed out: the log records how far duckdb's oid counter had been

@@ -1,0 +1,133 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Reading an altered table inside an explicit BEGIN/COMMIT transaction (after ALTER already committed)
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn WITH ('format-version' = 2) AS (select range a FROM range(10));
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con3
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn ADD COLUMN b int;
+
+connection con1
+query
+FROM my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn ORDER BY a;
+----
+0	NULL
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL
+
+connection con1
+statement ok
+COMMIT;
+
+# con1 changed the schema, we just don't see it yet because we're still using the IcebergSnapshot's schema_id, lookup is SnapshotSource::FROM_TIMESTAMP
+connection con2
+query
+FROM my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn ORDER BY a;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# con2 owns the table state as it existed at transaction start, including its schema
+query
+SELECT log_level, message FROM sdb_logs
+----
+
+connection con2
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn VALUES (42);
+
+connection con2
+query
+SELECT count(*), max(a) FROM my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn;
+----
+11	42
+
+connection con3
+statement error table "alter_add_column_explicit_txn" has 1 columns but 2 values were supplied
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn VALUES (43, 43);
+
+connection con2
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn VALUES (43);
+
+connection con2
+query
+SELECT count(*), max(a) FROM my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn;
+----
+12	43
+
+# The append was constructed successfully, but retry cannot rebase it across the schema change.
+connection con2
+statement error
+commit;
+----
+<REGEX>:.*changed incompatibly while retrying commit.*
+
+
+# Only con1 changed the table
+query rowsort
+select * from my_datalake.default_${__DATABASE__}.alter_add_column_explicit_txn
+----
+0	NULL
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+7	NULL
+8	NULL
+9	NULL

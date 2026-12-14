@@ -23,44 +23,98 @@
 
 #include "file_names.hpp"
 
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/strip.h>
+#include <absl/strings/str_format.h>
+#include <fast_float/fast_float.h>
 
+#include <array>
+#include <system_error>
+
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
+namespace {
 
-std::string FileName(std::string_view prefix, uint64_t gen) {
-  return absl::StrCat(prefix, gen);
+struct SegmentFileKind {
+  uint8_t kind;
+  std::string_view ext;
+};
+
+constexpr std::array kSegmentFileKinds{
+  SegmentFileKind{kSegFile, kSegExt},
+  SegmentFileKind{kColFile, kFormatExt},
+  SegmentFileKind{kIdxFile, kIdxFormatExt},
+  SegmentFileKind{kDocFile, PostingsWriter::kDocExt},
+  SegmentFileKind{kPosFile, PostingsWriter::kPosExt},
+  SegmentFileKind{kPayFile, PostingsWriter::kPayExt},
+  SegmentFileKind{kNrmFile, kNormExt},
+};
+
+static_assert([] {
+  for (size_t i = 0; i != kSegmentFileKinds.size(); ++i) {
+    if (KindIndex(kSegmentFileKinds[i].kind) != i) {
+      return false;
+    }
+  }
+  return kSegmentFileKinds.size() == kFileKinds;
+}());
+
+}  // namespace
+
+uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
+  uint64_t bytes = 0;
+  for (const auto size : files) {
+    bytes += size;
+  }
+  return bytes;
 }
 
-void FileName(std::string& result, std::string_view name,
-              std::string_view ext) {
-  result.clear();
-  absl::StrAppend(&result, name, ".", ext);
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds) {
+  std::vector<std::string> files;
+  for (const auto& [kind, ext] : kSegmentFileKinds) {
+    if ((kinds & kind) != 0) {
+      files.push_back(FileName(segment, ext));
+    }
+  }
+  return files;
 }
 
-std::string FileName(std::string_view name, uint64_t gen,
-                     std::string_view ext) {
-  return absl::StrCat(name, ".", gen, ".", ext);
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
+  std::vector<std::string> names;
+  for (const auto& [kind, ext] : kSegmentFileKinds) {
+    if ((files.kinds & kind) != 0) {
+      names.push_back(FileName(FileName(files.Id(kind)), ext));
+    }
+  }
+  return names;
 }
 
-bool ParseFileName(std::string_view file, std::string_view ext,
-                   std::string_view& name, uint64_t& gen) noexcept {
-  if (!absl::ConsumeSuffix(&file, ext) || !absl::ConsumeSuffix(&file, ".")) {
+std::string FileName(uint64_t id) { return absl::StrFormat("%016x", id); }
+
+std::string FileName(std::string_view name, std::string_view ext) {
+  return absl::StrCat(name, ".", ext);
+}
+
+std::string FileName(std::string_view name, uint8_t kind) {
+  return FileName(name, kSegmentFileKinds[KindIndex(kind)].ext);
+}
+
+bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
+  constexpr size_t kDigits = 16;
+  if (name.size() < kDigits ||
+      (name.size() != kDigits && name[kDigits] != '.')) {
     return false;
   }
-
-  const auto dot = file.rfind('.');
-
-  if (dot == std::string_view::npos || dot == 0 ||
-      !absl::SimpleAtoi(file.substr(dot + 1), &gen)) {
-    return false;
-  }
-
-  name = file.substr(0, dot);
-  return true;
+  const auto* begin = name.data();
+  const auto* end = begin + kDigits;
+  const auto [ptr, ec] = fast_float::from_chars(begin, end, id, 16);
+  return ec == std::errc{} && ptr == end;
 }
 
 }  // namespace irs

@@ -1,0 +1,47 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test lists with in-memory storage
+
+statement ok
+CREATE TABLE a(b INTEGER[]);
+
+statement ok
+INSERT INTO a VALUES ([1, 2]), (NULL), ([3, 4, 5, 6]), ([NULL, 7]);
+
+query rowsort
+SELECT * FROM a
+----
+NULL
+{1,2}
+{3,4,5,6}
+{NULL,7}
+
+# nested lists
+statement ok
+CREATE TABLE b(b INTEGER[][]);
+
+statement ok
+INSERT INTO b VALUES ([[1, 2], [3, 4]]), (NULL), ([NULL, [7, 8, NULL], [2, 3]]), ([[NULL, 6], NULL, [1, 2, NULL]]);
+
+query rowsort
+SELECT * FROM b
+----
+NULL
+{NULL,{7,8,NULL},{2,3}}
+{{1,2},{3,4}}
+{{NULL,6},NULL,{1,2,NULL}}
+
+statement ok
+CREATE TABLE c(b VARCHAR[]);
+
+statement ok
+INSERT INTO c VALUES (['hello', 'world']), (NULL), (['fejwfoaejwfoijwafew', 'b', 'c']), ([NULL, 'XXXXXXXXXXXXXXXXXXXXXXXX']);
+
+query rowsort
+SELECT * FROM c
+----
+NULL
+{NULL,XXXXXXXXXXXXXXXXXXXXXXXX}
+{fejwfoaejwfoijwafew,b,c}
+{hello,world}

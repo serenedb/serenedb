@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
+# description: Issue 4008: ANY/ALL without comparison operators
+
+statement error
+select 1 - any(select 1);
+----
+db error: ERROR: row comparison operator must yield type boolean, not type integer
+
+
+query
+select 1 = all(select 1);
+----
+?column?
+t
+
+statement error
+select 1 where 2 + all(select 2);
+----
+db error: ERROR: row comparison operator must yield type boolean, not type integer
+
+
+query
+select 1 where 2 > any(select 2);
+----
+?column?

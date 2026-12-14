@@ -43,7 +43,7 @@ ParentDocs::ptr EmptyParentDocs() {
 
 }  // namespace
 
-ByNestedQuery::ByNestedQuery(const SubReader& segment, ParentProvider parent,
+ByNestedQuery::ByNestedQuery(const SegmentView& segment, ParentProvider parent,
                              QueryBuilder::ptr&& child,
                              ScoreMergeType merge_type,
                              ByNestedOptions::MatchType match,

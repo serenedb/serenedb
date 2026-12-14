@@ -1,0 +1,168 @@
+statement ok
+DROP SCHEMA IF EXISTS radp_s CASCADE;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_target;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_login;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_admin;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_plain;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_other;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_fowner;
+
+
+statement ok
+DROP ROLE IF EXISTS radp_newowner;
+
+
+statement ok
+CREATE ROLE radp_admin CREATEROLE;
+
+
+statement ok
+CREATE ROLE radp_login LOGIN CREATEROLE PASSWORD 'radp_pw';
+
+
+statement ok
+GRANT radp_admin TO radp_login;
+
+
+connection c_radp user=radp_login password=radp_pw
+statement error
+DROP ROLE radp_login;
+----
+db error: ERROR: current user cannot be dropped
+
+
+connection c_radp user=radp_login password=radp_pw
+statement ok
+SET ROLE radp_admin;
+
+
+connection c_radp user=radp_login password=radp_pw
+statement error
+DROP ROLE radp_login;
+----
+db error: ERROR: session user cannot be dropped
+
+
+connection c_radp user=radp_login password=radp_pw
+statement ok
+RESET ROLE;
+
+
+connection c_radp user=radp_login password=radp_pw
+statement ok
+CREATE ROLE radp_target;
+
+
+connection c_radp user=radp_login password=radp_pw
+statement error
+ALTER ROLE radp_target CREATEDB;
+----
+db error: ERROR: permission denied to alter role
+DETAIL: Only roles with the CREATEDB attribute may change the CREATEDB attribute.
+
+
+statement ok
+CREATE ROLE radp_plain LOGIN PASSWORD 'radp_pw';
+
+
+statement ok
+CREATE ROLE radp_other LOGIN PASSWORD 'radp_pw';
+
+
+connection c_plain user=radp_plain password=radp_pw
+statement error
+ALTER ROLE radp_other PASSWORD 'changed';
+----
+db error: ERROR: permission denied to alter role
+DETAIL: To change another role's password, the current user must have the CREATEROLE attribute and the ADMIN option on the role.
+
+
+statement ok
+CREATE ROLE radp_fowner LOGIN PASSWORD 'radp_pw';
+
+
+statement ok
+CREATE ROLE radp_newowner;
+
+
+statement ok
+GRANT radp_newowner TO radp_fowner;
+
+
+statement ok
+CREATE SCHEMA radp_s;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA radp_s TO radp_fowner;
+
+
+connection c_fowner user=radp_fowner password=radp_pw
+statement ok
+CREATE FUNCTION radp_s.radp_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL AS 'SELECT x + 1';
+
+
+connection c_fowner user=radp_fowner password=radp_pw
+statement error
+ALTER FUNCTION radp_s.radp_f(INTEGER) OWNER TO radp_newowner;
+----
+db error: ERROR: permission denied for schema radp_s
+
+
+statement ok
+GRANT CREATE ON SCHEMA radp_s TO radp_newowner;
+
+
+connection c_fowner user=radp_fowner password=radp_pw
+statement ok
+ALTER FUNCTION radp_s.radp_f(INTEGER) OWNER TO radp_newowner;
+
+
+statement ok
+DROP SCHEMA radp_s CASCADE;
+
+
+statement ok
+DROP ROLE radp_target;
+
+
+statement ok
+DROP ROLE radp_login;
+
+
+statement ok
+DROP ROLE radp_admin;
+
+
+statement ok
+DROP ROLE radp_plain;
+
+
+statement ok
+DROP ROLE radp_other;
+
+
+statement ok
+DROP ROLE radp_fowner;
+
+
+statement ok
+DROP ROLE radp_newowner;

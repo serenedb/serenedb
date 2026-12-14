@@ -22,13 +22,13 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
 #include <functional>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <ranges>
 #include <span>
 #include <string>
@@ -81,10 +81,10 @@ class ViewIndexSourceBase : public irs::IndexSource {
 
   ViewFastPath _fast_path;
   std::vector<duckdb::idx_t> _real_proj_slots;
-  duckdb::vector<duckdb::LogicalType> _scratch_types;
-  duckdb::vector<duckdb::LogicalType> _projected_types;
-  std::vector<duckdb::unique_ptr<duckdb::ExpressionExecutor>> _cast_executors;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> _cast_expressions;
+  std::vector<duckdb::LogicalType> _scratch_types;
+  std::vector<duckdb::LogicalType> _projected_types;
+  std::vector<std::unique_ptr<duckdb::ExpressionExecutor>> _cast_executors;
+  std::vector<std::unique_ptr<duckdb::Expression>> _cast_expressions;
 
   duckdb::DataChunk _tf_target;
 

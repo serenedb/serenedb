@@ -1,0 +1,14 @@
+mode skip https://github.com/serenedb/serenedb/issues/3090
+show-column-names false
+
+statement error Cannot create non-temporary entry "s1" in temporary catalog
+CREATE SCHEMA temp.s1;
+
+statement error Cannot create schema in system catalog
+CREATE SCHEMA system.s1;
+
+statement error SET schema cannot be set to internal schema "temp"
+set schema = 'temp';
+
+statement error SET schema cannot be set to internal schema "system"
+set schema = 'system';

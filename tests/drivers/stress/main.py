@@ -3,7 +3,6 @@ import os
 import pathlib
 import random
 import shlex
-import tempfile
 import sys
 import threading
 import time
@@ -15,8 +14,6 @@ for _p in (HERE, os.path.join(os.path.dirname(HERE), "harness")):
         sys.path.insert(0, _p)
 
 import psycopg
-
-import shutil
 
 import capture
 import chaos as chaos_mod
@@ -71,11 +68,7 @@ def preflight(dsn):
         with c.cursor() as cur:
             cur.execute("SELECT version()")
             info["server_version"] = cur.fetchone()[0][:120]
-            try:
-                cur.execute("RESET sdb_faults")
-                info["fault_injection"] = True
-            except Exception:
-                info["fault_injection"] = False
+            info["fault_injection"] = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
             try:
                 cur.execute("SELECT count(*) FROM sdb_catalog_sets()")
                 info["catalog_sets_rows"] = cur.fetchone()[0]
@@ -186,8 +179,6 @@ def main(argv=None):
         except Exception as exc:
             print(f"[stress] warning: could not reset fault points: {exc}")
 
-    attach_root = tempfile.mkdtemp(prefix="sdbstress-att-",
-                                   dir=profile.datadir_root)
     rest_fixture = None
     workload = None
     if profile.scenario in config.SCENARIOS_NEEDING_ICEBERG_REST:
@@ -208,7 +199,7 @@ def main(argv=None):
         print(f"[stress] workload backend={backend} table={workload.table} "
               f"index={workload.index} dim={profile.dim} seed_docs={profile.seed_docs}")
     env = {"iceberg_fixtures": fixtures, "host": "127.0.0.1",
-           "port": server.port, "attach_root": attach_root, "workload": workload}
+           "port": server.port, "workload": workload}
     workers = [
         Worker(i, dsn, profile, run_tag, seed, jrnl, broker, stop_event,
                pause_event, findings, findings_lock, planned_downtime, env)
@@ -521,7 +512,6 @@ def main(argv=None):
                   f"(containers {rest_fixture.minio}, {rest_fixture.rest})")
         else:
             rest_fixture.stop()
-    shutil.rmtree(attach_root, ignore_errors=True)
 
     if final_findings or verdict != ALIVE:
         print(f"[stress] FAIL verdict={verdict} findings={len(final_findings)}")
@@ -560,14 +550,10 @@ def run_oracle(workers, pause_event, dsn, run_tag, datadir, oid_registry, label,
                 "detail": f"{label}: workers still in flight after 120s: {stuck}",
                 "candidates": None, "observed": None}]
         models = [w.model for w in workers]
-        row_keys = set()
-        for m in models:
-            row_keys |= set(m.row_bearing_keys())
         try:
             with psycopg.connect(dsn) as conn:
                 conn.autocommit = True
                 snap = snapshot_mod.take(conn, run_tag, datadir=datadir,
-                                         row_keys=row_keys,
                                          scan_artifacts=scan_artifacts)
                 found = oracle.run_all(models, snap, conn, oid_registry)
             if while_drained is not None:

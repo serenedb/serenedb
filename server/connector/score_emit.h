@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cmath>
-#include <duckdb/common/enums/order_type.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -72,8 +72,7 @@ struct VectorScorerOptions {
   irs::VectorMetric metric;
   ScoreEmit score_emit;
   duckdb::OrderType natural_order;
-  irs::field_id centroids_id = irs::field_limits::invalid();
-  irs::field_id postings_id = irs::field_limits::invalid();
+  irs::field_id ann_id = irs::field_limits::invalid();
   irs::VectorQuantization quant = irs::VectorQuantization::None;
   uint32_t nb_bits = 0;
   irs::AnnKind kind = irs::AnnKind::Ivf;
@@ -93,6 +92,15 @@ struct VectorScorerOptions {
   float radius = std::numeric_limits<float>::max();
   bool radius_inclusive = false;
 
+  bool PerRow() const noexcept {
+    return exact && top_k == 0 && radius == std::numeric_limits<float>::max();
+  }
+
+  bool ChecksColumns() const noexcept {
+    return exact || kind != irs::AnnKind::Hnsw ||
+           radius == std::numeric_limits<float>::max();
+  }
+
   float EffectiveRadius() const {
     if (radius == std::numeric_limits<float>::max()) {
       return radius;
@@ -104,7 +112,7 @@ struct VectorScorerOptions {
       case ScoreEmit::Identity:
         return radius;
       case ScoreEmit::SqrtNeg:
-        return radius * radius;
+        return std::copysign(radius * radius, radius);
       case ScoreEmit::OneMinus:
         return 1.0f - radius;
       case ScoreEmit::Negate:
@@ -116,8 +124,9 @@ struct VectorScorerOptions {
   }
 };
 
-irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
-                                  std::shared_ptr<const irs::Filter> inner,
-                                  float radius);
+irs::Filter::ptr MakeVectorFilter(
+  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
+  float radius, std::shared_ptr<const irs::Filter> index_part = nullptr,
+  bool has_column_part = false);
 
 }  // namespace sdb::connector

@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Test using PIVOT in correlated subqueries
+
+statement ok
+CREATE TABLE Product(DaysToManufacture int, StandardCost int);
+
+statement ok
+INSERT INTO Product VALUES (0, 5.0885), (1, 223.88), (2, 359.1082), (4, 949.4105);
+
+statement ok
+SET pivot_filter_threshold=0
+
+# pivot
+statement error PIVOT is not supported in correlated subqueries yet
+SELECT DaysToManufacture, StandardCost, (SELECT ["0", "1", "2", "3", "4"] FROM
+	(SELECT DaysToManufacture, StandardCost) AS SourceTable
+	PIVOT
+	(
+	  AVG(StandardCost)
+	  FOR DaysToManufacture IN (0, 1, 2, 3, 4)
+	) AS PivotTable
+)
+FROM Product
+
+# unpivot with exclude nulls (default)
+statement error PIVOT is not supported in correlated subqueries yet
+SELECT DaysToManufacture, StandardCost, (SELECT cost FROM
+	(SELECT DaysToManufacture, StandardCost) AS SourceTable
+	PIVOT
+	(
+	  AVG(StandardCost)
+	  FOR DaysToManufacture IN (0, 1, 2, 3, 4)
+	) AS PivotTable
+	UNPIVOT
+	(
+		cost FOR days IN (0, 1, 2, 3, 4)
+	)
+)
+FROM Product
+
+# unpivot with include nulls
+statement error PIVOT is not supported in correlated subqueries yet
+SELECT DaysToManufacture, StandardCost, (SELECT LIST(cost) FROM
+	(SELECT DaysToManufacture, StandardCost) AS SourceTable
+	PIVOT
+	(
+	  AVG(StandardCost)
+	  FOR DaysToManufacture IN (0, 1, 2, 3, 4)
+	) AS PivotTable
+	UNPIVOT INCLUDE NULLS
+	(
+		cost FOR days IN (0, 1, 2, 3, 4)
+	)
+)
+FROM Product
+
+statement ok
+SET pivot_filter_threshold TO DEFAULT
+
+statement ok
+RESET SESSION pivot_filter_threshold

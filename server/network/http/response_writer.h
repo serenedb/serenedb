@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -44,8 +45,6 @@ class ResponseSink {
   virtual yaclib::Task<> Drain() = 0;
   virtual bool Broken() const noexcept = 0;
 };
-
-std::string_view ReasonPhrase(HttpStatus status) noexcept;
 
 // The ONLY way a handler produces output: head + body written straight into
 // the session's send buffer (zero copy -- the one memcpy is into the wire
@@ -109,6 +108,7 @@ class HttpResponseWriter {
 
   yaclib::Task<> Drain() { return _sink.Drain(); }
   bool Broken() const noexcept { return _sink.Broken(); }
+  size_t Committed() const { return _send.TotalCommitted(); }
 
   // Terminates the response. For chunked bodies writes the last-chunk; for
   // fixed bodies asserts the promised length was written.
@@ -130,6 +130,9 @@ class HttpResponseWriter {
   static void PatchNumber(std::span<uint8_t> field, uint64_t value);
 
   bool ShouldEncode(HttpStatus status, uint64_t body_size) const noexcept;
+  void FixedPlain(HttpStatus status, std::string_view content_type,
+                  std::span<const std::string_view> body,
+                  std::string_view extra_headers);
   bool FixedEncoded(HttpStatus status, std::string_view content_type,
                     std::string_view body, std::string_view extra_headers);
   void WriteChunk(std::string_view data);

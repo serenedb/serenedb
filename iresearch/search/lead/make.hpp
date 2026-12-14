@@ -36,12 +36,12 @@
 namespace irs::lead {
 
 Node::ptr MakePostingDocs(const detail::PostingClause& posting,
-                          const SubReader& segment);
+                          const SegmentView& segment);
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
-                            const SubReader& segment,
+                            const SegmentView& segment,
                             const detail::ScoreRecipe& recipe);
 
-Node::ptr MakeAllDocs(const SubReader& segment);
-Node::ptr MakeAllScored(const SubReader& segment, score_t score);
+Node::ptr MakeAllDocs(const SegmentView& segment);
+Node::ptr MakeAllScored(const SegmentView& segment, score_t score);
 
 }  // namespace irs::lead

@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Test handling of overflows in basic types
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+# insert too large value for domain should cause error
+statement error
+INSERT INTO test VALUES (-1099511627776, 3)
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (14, 22)
+
+# Casting NULL should still work though
+query
+SELECT ALL CAST ( - SUM ( DISTINCT - CAST ( NULL AS INTEGER ) ) AS INTEGER ) FROM test
+----
+NULL
+
+# proper upcasting of integer columns in AVG
+query
+SELECT b, AVG(a) FROM test GROUP BY b ORDER BY b;
+----
+21	12
+22	12.5
+
+# cast overflows
+statement error
+SELECT cast(200 AS TINYINT)
+
+statement error
+SELECT cast(-129 AS TINYINT)
+
+# addition overflow
+statement error Overflow
+SELECT cast(100 AS TINYINT) + cast(100 AS TINYINT)
+
+# also with tables
+statement ok
+CREATE TABLE test2 (a INTEGER, b TINYINT);
+
+statement ok
+INSERT INTO test2 VALUES (200, 60), (12, 60), (14, 60)
+
+statement error
+SELECT cast(a AS TINYINT) FROM test2
+
+query
+SELECT SUM(b) FROM test2
+----
+180
+
+# subtraction
+statement error Overflow
+SELECT 100::TINYINT - -50::TINYINT
+
+statement error Overflow
+SELECT 100::TINYINT * 2::TINYINT
+
+# tables
+statement error Overflow
+SELECT 100::TINYINT + b::TINYINT FROM test2
+
+statement error Overflow
+SELECT 100::TINYINT - -b::TINYINT FROM test2
+
+statement error Overflow
+SELECT 100::TINYINT * b::TINYINT FROM test2
+
+# more complex expressions
+statement error Overflow
+SELECT a + b FROM (SELECT cast(100 AS TINYINT) AS a, cast(100 AS TINYINT) AS b) tbl1

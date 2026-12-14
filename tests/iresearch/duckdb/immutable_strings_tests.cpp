@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,7 +72,7 @@ void Fill(duckdb::Vector& vec, duckdb::idx_t count, duckdb::idx_t salt = 0) {
 
 void Mark(duckdb::Vector& vec) {
   duckdb::StringVector::AddAuxiliaryData(vec,
-                                         duckdb::make_uniq<OwnedPayloads>());
+                                         std::make_unique<OwnedPayloads>());
 }
 
 std::vector<Row> Snapshot(const duckdb::Vector& vec, duckdb::idx_t count,

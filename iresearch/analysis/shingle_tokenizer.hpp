@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -40,16 +40,17 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig;
+struct TokenizerOptions;
 
 class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                                private util::Noncopyable {
  public:
   static constexpr byte_type kDefaultSeparator{' '};
 
-  struct Options {
+  template<typename Config>
+  struct Fields {
     using Owner = ShingleTokenizer;
-    std::unique_ptr<TokenizerConfig> base_analyzer;
+    std::unique_ptr<Config> base_analyzer;
     uint32_t min_shingle_size = 2;
     uint32_t max_shingle_size = 2;
     bool output_unigrams = true;
@@ -57,21 +58,17 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
     bstring token_separator = bstring(1, kDefaultSeparator);
     std::vector<bstring> frequent_words;
   };
+  using Options = Fields<TokenizerOptions>;
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_shingles";
   }
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits ResolveTraits(const Options& options);
 
-  ShingleTokenizer(Tokenizer::ptr base, Options&& options);
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos =
-        _output_unigrams || _producer.explicit_pos || _min != _max,
-      .offsets = _producer.offsets,
-    };
-  }
+  ShingleTokenizer(Tokenizer::ptr base, const Options& options);
 
   auto& Base(this auto& self) noexcept { return *self._analyzer; }
   uint32_t MinShingle() const noexcept { return _min; }
@@ -108,6 +105,17 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
                   FillCtx ctx) final;
 
  private:
+  static TokenTraits TraitsOver(const TokenTraits& producer,
+                                const Options& options) noexcept {
+    return {
+      .explicit_pos = options.output_unigrams ||
+                      !options.frequent_words.empty() ||
+                      producer.explicit_pos ||
+                      options.min_shingle_size != options.max_shingle_size,
+      .offsets = producer.offsets,
+    };
+  }
+
   template<TokenLayout Layout, bool OutputUnigrams, bool HasFrequent,
            typename Base>
   IRS_FORCE_INLINE void EmitBaseTokens(const duckdb::string_t* raw,
@@ -138,5 +146,7 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   std::vector<uint32_t> _shingle_sizes;
   std::vector<uint32_t> _tok_psum;
 };
+
+extern template class TypedTokenizer<ShingleTokenizer>;
 
 }  // namespace irs::analysis

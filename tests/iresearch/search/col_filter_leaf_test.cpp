@@ -38,10 +38,10 @@ std::unique_ptr<irs::ByTerm> MakeFilter(std::string_view field,
 class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
  protected:
   static Docs Members(const irs::Filter& filter,
-                      const irs::SubReader& segment) {
+                      const irs::SegmentView& segment) {
     irs::ColFilterLeaf leaf{filter, segment};
     const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.docs_count());
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
     Docs docs;
     for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
       if (leaf.Contains(doc)) {
@@ -52,7 +52,7 @@ class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
     return docs;
   }
 
-  void AddSequential(irs::OpenMode mode = irs::kOmCreate) {
+  void AddSequential(tests::OpenMode mode = tests::kOmCreate) {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen, mode);
@@ -92,7 +92,7 @@ TEST_P(ColFilterLeafTestCase, disjunction) {
 
 TEST_P(ColFilterLeafTestCase, per_segment) {
   AddSequential();
-  AddSequential(irs::kOmAppend);
+  AddSequential(tests::kOmAppend);
   auto rdr = open_reader();
   ASSERT_EQ(2, rdr.size());
   const auto filter = MakeFilter("name", "C");
@@ -100,7 +100,7 @@ TEST_P(ColFilterLeafTestCase, per_segment) {
   EXPECT_EQ(1, Members(*filter, rdr[0]).size());
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(col_filter_leaf_test, ColFilterLeafTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

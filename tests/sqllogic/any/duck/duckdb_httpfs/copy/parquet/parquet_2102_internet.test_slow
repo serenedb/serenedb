@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Missing Column Data After Adding Left Join To Query in DuckDB Version 0.2.8
+
+statement ok
+CREATE TABLE view_one AS SELECT * FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/issue2102_one.parquet';
+
+statement ok
+CREATE TABLE view_two AS SELECT * FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/issue2102_two.parquet';
+
+query
+SELECT COUNT(*) FROM view_one WHERE date IS NULL
+----
+6219
+
+statement ok
+CREATE TABLE tbl1 AS SELECT one.id id, one.date date
+FROM
+	view_one AS one
+JOIN
+	view_two two ON two.id = one.id AND two.line = 1;
+
+query
+SELECT COUNT(*) FROM tbl1
+----
+691951
+
+query
+SELECT COUNT(*) FROM tbl1 WHERE date IS NULL
+----
+4742
+
+statement ok
+CREATE TABLE tbl2 AS SELECT one.id id, one.date date
+FROM
+	view_one AS one
+LEFT JOIN
+	view_two two ON two.id = one.id AND two.line = 1;
+
+query
+SELECT COUNT(*) FROM tbl2
+----
+695434
+
+query
+SELECT COUNT(*) FROM tbl2 WHERE date IS NULL
+----
+6219
+
+statement ok
+CREATE TABLE tbl3 AS SELECT one.id id, one.date date
+FROM
+	view_one AS one
+LEFT JOIN
+	view_two two ON two.id = one.id;
+
+query
+SELECT COUNT(*) FROM tbl3
+----
+768666
+
+query
+SELECT COUNT(*) FROM tbl3 WHERE date IS NULL
+----
+7124

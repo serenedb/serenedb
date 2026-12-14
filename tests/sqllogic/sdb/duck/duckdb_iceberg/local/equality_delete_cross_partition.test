@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Equality delete must not apply across partitions of the same spec
+
+# Table before the equality delete (identity-partitioned on `part`):
+#   part | key | val
+#      0 | 100 | p0-k100
+#      0 | 999 | p0-k999
+#      1 | 100 | p1-k100
+#      1 | 888 | p1-k888
+# The equality delete on key=100 lives in partition part=0 only, so it must remove
+# (part=0, key=100) but NOT (part=1, key=100).
+query
+SELECT part, key, val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_cross_partition/warehouse/ns/t/metadata/vfinal.metadata.json') ORDER BY part, key;
+----
+0	999	p0-k999
+1	100	p1-k100
+1	888	p1-k888

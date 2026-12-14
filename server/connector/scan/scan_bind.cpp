@@ -24,33 +24,33 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/operator/scan/physical_table_scan.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/utils/debugging.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
+#include "catalog/base_catalog.h"
+#include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
-#include "connector/duckdb_client_state.h"
-#include "connector/inverted_store_index.h"
 #include "connector/optimizer/iresearch_plan.h"
 #include "connector/scan/deferred_check.h"
 #include "connector/scan/scan_function.h"
@@ -58,14 +58,185 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
-#include "search/search_table.h"
-#include "search/search_table_transaction.h"
+#include "search/store.h"
+#include "search/writes.h"
 
 namespace sdb::connector {
 namespace {
 
-uint64_t EstimateFilterMatchCount(const irs::Filter& filter,
-                                  uint64_t live_docs) {
+using FieldSet = irs::containers::FlatHashSet<irs::field_id>;
+
+enum class KeyKinds : uint8_t {
+  Unique,
+  All,
+};
+
+bool OfKinds(const search::KeySpec& spec, KeyKinds kinds) {
+  return catalog::IsSingleColumnKey(spec.key) &&
+         (kinds == KeyKinds::All ||
+          (spec.kind == search::KeyKind::Unique && !spec.deferred));
+}
+
+FieldSet KeyTermFields(const ScanBindData& bind, KeyKinds kinds) {
+  FieldSet fields;
+  if (!bind.relation.IsSearchTable() || !bind.relation.inverted_config) {
+    return fields;
+  }
+  const auto& config = bind.relation.ScannedIndex();
+  for (const auto& spec :
+       bind.relation.table_entry->Cast<catalog::SearchTableEntry>()
+         .KeySpecs()) {
+    if (!OfKinds(spec, kinds)) {
+      continue;
+    }
+    fields.insert(spec.key.field);
+    const auto column = spec.key.columns.front();
+    const auto type = bind.ColumnTypeById(column).id();
+    const auto term = config.TermField(column);
+    const auto* entry = config.LookupField(term).entry;
+    if (entry && entry->IsTermDict() && !entry->HasJsonLeafFields() &&
+        (!entry->HasTextDictionary() || entry->is_keyword) &&
+        type != duckdb::LogicalTypeId::LIST &&
+        type != duckdb::LogicalTypeId::ARRAY) {
+      fields.insert(term);
+    }
+  }
+  return fields;
+}
+
+std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
+  switch (filter.GetExpressionType()) {
+    case duckdb::ExpressionType::COMPARE_EQUAL: {
+      auto type = duckdb::ExpressionType::INVALID;
+      if (!duckdb::BoundComparisonExpression::IsComparison(filter) ||
+          !duckdb::ExpressionFilter::TryGetColumnConstantComparison(
+            filter.Cast<duckdb::BoundFunctionExpression>(), type)) {
+        return std::nullopt;
+      }
+      return 1;
+    }
+    case duckdb::ExpressionType::CONJUNCTION_AND: {
+      std::optional<uint64_t> bound;
+      for (const auto& child :
+           filter.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+        if (const auto rows = KeyValueCount(*child)) {
+          bound = bound ? std::min(*bound, *rows) : *rows;
+        }
+      }
+      return bound;
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
+std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
+                                      const FieldSet& unique) {
+  if (filter.type() == irs::Type<irs::ByTerm>::id()) {
+    if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
+      return 1;
+    }
+    return std::nullopt;
+  }
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return std::nullopt;
+  }
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(filter);
+  std::optional<uint64_t> bound;
+  const auto tighten = [&](uint64_t rows) {
+    bound = bound ? std::min(*bound, rows) : rows;
+  };
+  for (const auto& term : node.Terms(irs::Occur::Must)) {
+    if (unique.contains(term.field)) {
+      tighten(1);
+    }
+  }
+  for (const auto& child : node.Filters(irs::Occur::Must)) {
+    if (const auto rows = UniqueMatches(*child, unique)) {
+      tighten(*rows);
+    }
+  }
+  if (bound || node.Size(irs::Occur::Must) != 0 ||
+      node.Size(irs::Occur::Should) == 0 || node.MinShouldMatch() == 0) {
+    return bound;
+  }
+  uint64_t rows = 0;
+  for (const auto& term : node.Terms(irs::Occur::Should)) {
+    if (!unique.contains(term.field)) {
+      return std::nullopt;
+    }
+    ++rows;
+  }
+  for (const auto& child : node.Filters(irs::Occur::Should)) {
+    const auto child_rows = UniqueMatches(*child, unique);
+    if (!child_rows) {
+      return std::nullopt;
+    }
+    rows += *child_rows;
+  }
+  return rows;
+}
+
+bool IsSingleColumnKey(const ScanBindData& bind, ColumnId column,
+                       KeyKinds kinds) {
+  return absl::c_any_of(
+    bind.relation.table_entry->Cast<catalog::SearchTableEntry>().KeySpecs(),
+    [&](const search::KeySpec& spec) {
+      return OfKinds(spec, kinds) && spec.key.columns.front() == column;
+    });
+}
+
+bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
+             KeyKinds kinds) {
+  if (!claim.columns) {
+    return false;
+  }
+  return absl::c_any_of(
+    claim.conjuncts,
+    [&](const std::shared_ptr<const duckdb::Expression>& conjunct) {
+      if (conjunct->GetExpressionType() !=
+            duckdb::ExpressionType::COMPARE_EQUAL ||
+          !duckdb::BoundComparisonExpression::IsComparison(*conjunct)) {
+        return false;
+      }
+      const auto& comparison =
+        conjunct->Cast<duckdb::BoundFunctionExpression>();
+      const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
+      const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
+      const bool column_left =
+        left.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF;
+      const auto& column = column_left ? left : right;
+      const auto& value = column_left ? right : left;
+      if (column.GetExpressionClass() !=
+            duckdb::ExpressionClass::BOUND_COLUMN_REF ||
+          !value.IsScalar() || value.IsVolatile()) {
+        return false;
+      }
+      const auto it = claim.columns->find(MakeBindingKey(
+        column.Cast<duckdb::BoundColumnRefExpression>().Binding()));
+      return it != claim.columns->end() &&
+             IsSingleColumnKey(bind, it->second.column, kinds);
+    });
+}
+
+bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
+  if (!bind.relation.IsSearchTable() || bind.view || bind.score.vector ||
+      bind.score.HasTopK() || bind.ts_dict.Active() || bind.offsets.Active()) {
+    return false;
+  }
+  if (bind.plan_cache.deferred) {
+    return PinsKey(bind, *bind.plan_cache.deferred, kinds);
+  }
+  if (!bind.search.filter) {
+    return false;
+  }
+  const auto bound =
+    UniqueMatches(*bind.search.filter, KeyTermFields(bind, kinds));
+  return bound && *bound <= 1;
+}
+
+uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
+                                  const FieldSet& unique) {
   const auto type = filter.type();
   if (type == irs::Type<irs::All>::id()) {
     return live_docs;
@@ -73,14 +244,17 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter,
   if (type == irs::Type<irs::Empty>::id()) {
     return 0;
   }
+  if (const auto rows = UniqueMatches(filter, unique)) {
+    return std::max<uint64_t>(std::min(*rows, live_docs), 1U);
+  }
   constexpr double kDefaultFilterSelectivity = 0.2;
   return std::max<uint64_t>(
     static_cast<uint64_t>(live_docs * kDefaultFilterSelectivity), 1U);
 }
 
-duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
+std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
-  const auto snapshot = bind.Snapshot(context);
+  const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
   for (const auto& req : bind.ts_dict.requests) {
     const uint64_t rows = [&] -> uint64_t {
@@ -92,18 +266,20 @@ duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
         return 1;
       }
       uint64_t terms = 0;
-      for (const auto& segment : snapshot->reader) {
-        if (const auto* field = segment.field(req.field_id)) {
+      for (const auto& segment : reader) {
+        if (const auto* field = segment.Field(
+              req.field_id,
+              {.layout = req.layout, .member = irs::DictMember::Strings})) {
           terms += field->size();
         }
       }
       return std::max<uint64_t>(terms, 1);
     }();
     estimate += req.having_filter
-                  ? EstimateFilterMatchCount(*req.having_filter, rows)
+                  ? EstimateFilterMatchCount(*req.having_filter, rows, {})
                   : rows;
   }
-  return duckdb::make_uniq<duckdb::NodeStatistics>(estimate);
+  return std::make_unique<duckdb::NodeStatistics>(estimate);
 }
 
 const duckdb::ColumnDefinition* FindColumnById(
@@ -116,54 +292,10 @@ const duckdb::ColumnDefinition* FindColumnById(
   return nullptr;
 }
 
-irs::DirectoryReader PinnedSearchReader(
-  duckdb::ClientContext& context, duckdb::idx_t database_oid, duckdb::idx_t oid,
-  const std::shared_ptr<search::SearchTable>& store) {
-  auto* conn_ctx = GetSereneDBContextPtr(context);
-  if (!conn_ctx) {
-    return store->GetDirectoryReader();
-  }
-  return irs::DirectoryReader{*conn_ctx->SearchTxn().EnsureSearchTableReader(
-    database_oid, oid, [&] { return store->GetDirectoryReader(); })};
-}
-
-decltype(SearchSpec::acquire_snapshot) SearchTableSnapshot(
-  const catalog::SearchTableEntry& table) {
-  return [database_oid = table.catalog.GetOid(), oid = table.oid,
-          store = table.Storage()](
-           duckdb::ClientContext& context) -> search::InvertedIndexSnapshotPtr {
-    return std::make_shared<search::InvertedIndexSnapshot>(
-      PinnedSearchReader(context, database_oid, oid, store), nullptr);
-  };
-}
-
-void AcquireSnapshot(ScanBindData& data, duckdb::ClientContext& context,
-                     decltype(SearchSpec::acquire_snapshot) acquire) {
-  data.search.planned_reader = acquire(context)->reader.GetImpl();
-  data.search.acquire_snapshot = std::move(acquire);
-}
-
-class SnapshotVersion final : public duckdb::PlanDataVersion {
- public:
-  SnapshotVersion(std::weak_ptr<const irs::DirectoryReaderImpl> planned,
-                  decltype(SearchSpec::acquire_snapshot) acquire)
-    : _planned{std::move(planned)}, _acquire{std::move(acquire)} {}
-
-  bool IsCurrent(duckdb::ClientContext& context) const final {
-    const auto snapshot = _acquire(context);
-    const auto& current = snapshot->reader.GetImpl();
-    return !_planned.owner_before(current) && !current.owner_before(_planned);
-  }
-
- private:
-  std::weak_ptr<const irs::DirectoryReaderImpl> _planned;
-  decltype(SearchSpec::acquire_snapshot) _acquire;
-};
-
-duckdb::unique_ptr<ScanBindData> MakeTableScanBindData(
+std::unique_ptr<ScanBindData> MakeTableScanBindData(
   duckdb::TableCatalogEntry& table, ScanEntryKind kind,
   std::string lookup_label) {
-  auto data = duckdb::make_uniq<ScanBindData>();
+  auto data = std::make_unique<ScanBindData>();
   data->relation.table_entry = &table;
   data->relation.kind = kind;
   data->lookup.label = std::move(lookup_label);
@@ -174,17 +306,18 @@ duckdb::unique_ptr<ScanBindData> MakeTableScanBindData(
   return data;
 }
 
-duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
+std::unique_ptr<ScanBindData> MakeViewScanBindData(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view,
   const duckdb::case_insensitive_map_t<duckdb::Value>& index_options) {
   auto view_info = view.GetInfo();
   const auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
-  auto data = duckdb::make_uniq<ScanBindData>();
+  auto data = std::make_unique<ScanBindData>();
   auto& spec = data->view.emplace();
   spec.id = view.oid;
   spec.name = view.name.GetIdentifierName();
   data->relation.kind = ScanEntryKind::InvertedIndex;
   spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                       view.BindsAsOwner(),
                                        catalog::ParseKeyColumns(index_options));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {
@@ -246,17 +379,73 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
 
 template<typename AnnFilter>
 std::unique_ptr<AnnFilter> MakeAnnFilter(
-  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner) {
+  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
+  std::shared_ptr<const irs::Filter> index_part, bool has_column_part) {
   auto f = std::make_unique<AnnFilter>();
   *f->mutable_field_id() = vs.field_id;
   auto* o = f->mutable_options();
   o->query = vs.query_vector;
-  o->centroids_id = vs.centroids_id;
-  o->postings_id = vs.postings_id;
+  o->column_id = vs.field_id;
+  o->ann_id = vs.ann_id;
   o->metric = vs.metric;
   o->quant = vs.quant;
   o->inner = std::move(inner);
+  o->index_part = std::move(index_part);
+  o->has_column_part = has_column_part;
   return f;
+}
+
+std::unique_ptr<ScanBindData> BindIndexScan(
+  duckdb::ClientContext& context, const catalog::InvertedIndexEntry& entry) {
+  auto host = entry.GetRelation(entry.catalog.GetCatalogTransaction(context));
+  if (!host) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+      ERR_MSG("relation \"", entry.GetTableName().GetIdentifierName(),
+              "\" does not exist"));
+  }
+  auto& relation = *host;
+  const auto* search_table =
+    dynamic_cast<const catalog::SearchTableEntry*>(&relation);
+  auto data =
+    relation.type == duckdb::CatalogType::VIEW_ENTRY
+      ? MakeViewScanBindData(context, relation.Cast<duckdb::ViewCatalogEntry>(),
+                             entry.options)
+      : MakeTableScanBindData(relation.Cast<duckdb::TableCatalogEntry>(),
+                              search_table ? ScanEntryKind::SearchTableIndex
+                                           : ScanEntryKind::InvertedIndex,
+                              search_table ? "search" : "table");
+  data->relation.inverted_index = &entry;
+  data->relation.inverted_config = entry.Config();
+  if (search_table) {
+    const auto config =
+      ConnectionContext::Get(context).Transaction().ScanConfig(
+        context, *search_table->Storage());
+    if (!absl::c_all_of(entry.Config()->fields, [&](const auto& field) {
+          return config->fields.contains(field.first);
+        })) {
+      search::ThrowConcurrentUpdate();
+    }
+  }
+  data->relation.row_group_size =
+    search_table ? search_table->Storage()->Config()->row_group_size
+                 : entry.Config()->row_group_size;
+  data->score.prune = search_table ? search_table->Storage()->TopKScorer()
+                                   : entry.Config()->top_k_scorer;
+  return data;
+}
+
+std::unique_ptr<ScanBindData> BindSearchTable(
+  duckdb::ClientContext& context, catalog::SearchTableEntry& entry) {
+  auto data =
+    MakeTableScanBindData(entry, ScanEntryKind::SearchTable, "search");
+  data->score.prune = entry.Storage()->TopKScorer();
+  data->relation.inverted_config =
+    ConnectionContext::Get(context).Transaction().ScanConfig(context,
+                                                             *entry.Storage());
+  data->relation.row_group_size =
+    data->relation.inverted_config->row_group_size;
+  return data;
 }
 
 }  // namespace
@@ -315,7 +504,8 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
-  if (columns.ids != o.columns.ids) {
+  if (columns.ids != o.columns.ids ||
+      partitions_to_scan != o.partitions_to_scan) {
     return false;
   }
   if (view) {
@@ -324,15 +514,31 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
   return relation.table_entry.get() == o.relation.table_entry.get();
 }
 
+bool ScanBindData::HasPushdowns() const noexcept {
+  return search.filter || search.index_only || !search.duals.empty() ||
+         !search.deferred.empty() || !search.filter_scorers.empty() ||
+         !search.row_filters.empty() || score.text || score.vector ||
+         score.HasTopK() || score.top_offset_expr || score.top_offset != 0 ||
+         score.top_n_consumed || score.order ||
+         score.static_floor != std::numeric_limits<float>::lowest() ||
+         offsets.Active() || ts_dict.Active() || plan_cache.deferred;
+}
+
 bool ScanBindData::ReadsParametersAtExecution() const {
   return !plan_cache.declined_parameter && !ts_dict.Active() &&
          !offsets.Active();
 }
 
-duckdb::shared_ptr<duckdb::PlanDataVersion> ScanBindData::GetPlanDataVersion()
-  const {
-  return duckdb::make_shared_ptr<SnapshotVersion>(search.planned_reader,
-                                                  search.acquire_snapshot);
+search::Store& ScanBindData::Storage() const {
+  if (relation.kind == ScanEntryKind::InvertedIndex) {
+    return *relation.inverted_index->Storage();
+  }
+  return *relation.table_entry->Cast<catalog::SearchTableEntry>().Storage();
+}
+
+search::ReadView ScanBindData::Read(duckdb::ClientContext& context) const {
+  return ConnectionContext::Get(context).Transaction().SearchTxn().Read(
+    context, Storage());
 }
 
 duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
@@ -364,6 +570,10 @@ duckdb::LogicalType ScanBindData::ColumnTypeById(ColumnId col_id) const {
                                       : duckdb::LogicalType::INVALID;
   }
   const auto* column = FindColumnById(*relation.table_entry, col_id);
+  if (!column && relation.inverted_config) {
+    column = FindColumnById(*relation.table_entry,
+                            relation.inverted_config->ColumnOf(col_id));
+  }
   return column ? column->Type() : duckdb::LogicalType::INVALID;
 }
 
@@ -421,75 +631,70 @@ std::string_view ScanBindData::RelationName() const {
               : relation.table_entry->name.GetIdentifierName();
 }
 
-duckdb::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
+bool ScanBindData::IsPointRead() const {
+  return PinsKeyValue(*this, KeyKinds::All);
+}
+
+std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   duckdb::ClientContext& context) const {
   if (ts_dict.Active()) {
     return TsDictEstimation(context, *this);
   }
-  const auto live = Snapshot(context)->reader.live_docs_count();
+  if (PinsKeyValue(*this, KeyKinds::Unique)) {
+    return std::make_unique<duckdb::NodeStatistics>(1, 1);
+  }
+  const auto live = Read(context).version->LiveDocs();
   const auto* filter = search.filter.get();
-  const auto estimate = filter ? EstimateFilterMatchCount(*filter, live) : live;
-  return duckdb::make_uniq<duckdb::NodeStatistics>(estimate, live);
+  const auto estimate =
+    filter ? EstimateFilterMatchCount(*filter, live,
+                                      KeyTermFields(*this, KeyKinds::Unique))
+           : live;
+  if (IsPointRead()) {
+    return std::make_unique<duckdb::NodeStatistics>(estimate);
+  }
+  return std::make_unique<duckdb::NodeStatistics>(estimate, live);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
+std::unique_ptr<duckdb::FunctionData> ScanBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const duckdb::QualifiedName qualified{
-    duckdb::Identifier{input.inputs[0].GetValue<std::string>()},
-    duckdb::Identifier{input.inputs[1].GetValue<std::string>()},
-    duckdb::Identifier{input.inputs[2].GetValue<std::string>()}};
-  auto index = duckdb::Catalog::GetEntry<duckdb::IndexCatalogEntry>(
-    context, qualified, duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index || !IsInvertedIndex(*index)) {
+  std::vector<duckdb::Identifier> path;
+  for (const auto& part : input.inputs) {
+    path.emplace_back(part.GetValue<std::string>());
+  }
+  const auto qualified = duckdb::QualifiedName::FromPath(std::move(path));
+  const duckdb::EntryLookupInfo lookup{duckdb::CatalogType::INDEX_ENTRY,
+                                       qualified};
+  duckdb::CatalogEntryRetriever own_retriever{context};
+  auto& retriever =
+    input.binder ? input.binder->EntryRetriever() : own_retriever;
+  auto found = retriever.GetEntry(duckdb::AclMode::NoRights, lookup,
+                                  duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
+      !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", qualified.Name().GetIdentifierName(),
                             "\" does not exist"));
   }
+  auto& index = found->Cast<duckdb::IndexCatalogEntry>();
   if (input.binder) {
-    input.binder->GetStatementProperties().RegisterDBRead(
-      index->ParentCatalog(), context);
+    auto& properties = input.binder->GetStatementProperties();
+    properties.RegisterDBRead(index.ParentCatalog(), context);
+    properties.RegisterDataRead(index, context, input.table_index);
   }
-  const auto& entry = irs::utils::downCast<catalog::InvertedIndexEntry>(*index);
-  auto host = index->GetRelation(index->catalog.GetCatalogTransaction(context));
-  if (!host) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-      ERR_MSG("relation \"", index->GetTableName().GetIdentifierName(),
-              "\" does not exist"));
+  const auto& role =
+    input.binder ? input.binder->CheckAs() : duckdb::Role(context);
+  if (auto host =
+        index.GetRelation(index.catalog.GetCatalogTransaction(context));
+      host && host->type == duckdb::CatalogType::VIEW_ENTRY) {
+    duckdb::Check<duckdb::AclMode::Select>(context, role, *host).Require();
   }
-  auto& relation = *host;
-  const auto* search_table =
-    dynamic_cast<const catalog::SearchTableEntry*>(&relation);
-  auto data =
-    relation.type == duckdb::CatalogType::VIEW_ENTRY
-      ? MakeViewScanBindData(context, relation.Cast<duckdb::ViewCatalogEntry>(),
-                             entry.options)
-      : MakeTableScanBindData(relation.Cast<duckdb::TableCatalogEntry>(),
-                              search_table ? ScanEntryKind::SearchTableIndex
-                                           : ScanEntryKind::InvertedIndex,
-                              search_table ? "search" : "table");
-  data->relation.inverted_index = &entry;
-  if (search_table) {
-    AcquireSnapshot(*data, context, SearchTableSnapshot(*search_table));
-  } else {
-    AcquireSnapshot(
-      *data, context,
-      [oid = entry.oid, storage = entry.Storage()](
-        duckdb::ClientContext& ctx) -> search::InvertedIndexSnapshotPtr {
-        return GetSereneDBContext(ctx).EnsureSearchSnapshot(oid, storage);
-      });
-  }
-  data->relation.inverted_config = entry.Config();
-  data->relation.row_group_size =
-    search_table ? search_table->Storage()->Config()->row_group_size
-                 : entry.Config()->row_group_size;
-  data->score.prune = search_table ? search_table->Storage()->TopKScorer()
-                                   : entry.Config()->top_k_scorer;
+  auto data = BindIndexScan(
+    context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
   data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
     return_types.emplace_back(type);
     names.emplace_back(data->ColumnNameById(id));
@@ -497,34 +702,41 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
   return data;
 }
 
+std::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
+                                         const duckdb::Identifier& catalog,
+                                         duckdb::idx_t oid,
+                                         ScanEntryKind kind) {
+  auto& base =
+    duckdb::Catalog::GetCatalog(context, catalog).Cast<catalog::BaseCatalog>();
+  auto entry = base.LookupOid(base.GetCatalogTransaction(context), oid);
+  if (!entry) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("relation with OID ", oid, " does not exist"));
+  }
+  if (kind == ScanEntryKind::SearchTable) {
+    return BindSearchTable(context, entry->Cast<catalog::SearchTableEntry>());
+  }
+  return BindIndexScan(
+    context, irs::utils::downCast<catalog::InvertedIndexEntry>(*entry));
+}
+
 duckdb::TableFunction BindSearchTableScan(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
+  std::unique_ptr<duckdb::FunctionData>& bind_data) {
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto& store = entry.Storage();
-  auto data =
-    MakeTableScanBindData(entry, ScanEntryKind::SearchTable, "search");
-  AcquireSnapshot(*data, context, SearchTableSnapshot(entry));
-  data->score.prune = store->TopKScorer();
-  data->relation.inverted_config = store->ScanConfig();
-  data->relation.row_group_size =
-    data->relation.inverted_config->row_group_size;
-  bind_data = std::move(data);
+  bind_data = BindSearchTable(context, entry);
   return CreateIResearchScanFunction();
 }
 
 bool LooksUpByPk(const ScanBindData& bind) {
   return bind.relation.kind == ScanEntryKind::InvertedIndex &&
-         bind.relation.ScannedIndex().pk.column == PkColumnKind::Has &&
+         bind.relation.ScannedIndex().pk == catalog::PkColumnKind::Has &&
          (!bind.view || bind.view->fast_path);
 }
 
 std::optional<duckdb::LogicalType> GeneratedPkTypeOf(const ScanBindData& bind) {
-  if (bind.relation.IsSearchTable()) {
-    return duckdb::LogicalType::ROW_TYPE;
-  }
   if (!LooksUpByPk(bind)) {
     return std::nullopt;
   }
@@ -536,7 +748,7 @@ std::optional<duckdb::LogicalType> GeneratedPkTypeOf(const ScanBindData& bind) {
 
 std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
   if (bind.view &&
-      bind.relation.inverted_config->pk.column == PkColumnKind::Has) {
+      bind.relation.inverted_config->pk == catalog::PkColumnKind::Has) {
     if (const auto& fp = bind.view->fast_path) {
       return fp->pk_spec;
     }
@@ -544,9 +756,34 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
   return std::nullopt;
 }
 
-DeferredBuild BuildDeferredFilter(
-  duckdb::ClientContext& context, const ScanBindData& scan,
-  const search::InvertedIndexSnapshot& snapshot) {
+bool RowsOnlySegment(const irs::SegmentView& segment) {
+  return segment.FieldIds().empty();
+}
+
+std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
+                                         const irs::Filter& filter) {
+  return UniqueMatches(filter, KeyTermFields(scan, KeyKinds::Unique));
+}
+
+std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
+                                          ColumnId column,
+                                          const duckdb::Expression& filter) {
+  if (!scan.relation.IsSearchTable() ||
+      absl::c_none_of(
+        scan.relation.table_entry->Cast<catalog::SearchTableEntry>().KeySpecs(),
+        [&](const auto& spec) {
+          return spec.kind == search::KeyKind::Unique &&
+                 catalog::IsSingleColumnKey(spec.key) &&
+                 spec.key.columns.front() == column;
+        })) {
+    return std::nullopt;
+  }
+  return KeyValueCount(filter);
+}
+
+DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
+                                  const ScanBindData& scan,
+                                  const search::StoreVersion& reader) {
   SDB_ASSERT(scan.plan_cache.deferred);
   const auto& claim = *scan.plan_cache.deferred;
   const auto bound = [&](const std::shared_ptr<const duckdb::Expression>& e) {
@@ -554,132 +791,62 @@ DeferredBuild BuildDeferredFilter(
       context,
       optimizer::SubstituteParameters(e->Copy(), /*with_values=*/true));
   };
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> conjuncts;
-  conjuncts.reserve(claim.conjuncts.size() + claim.ranges.size());
+  DeferredBuild out;
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
+  std::vector<std::unique_ptr<duckdb::Expression>> index_only;
+  conjuncts.reserve(claim.conjuncts.size());
+  const bool keeps_columns =
+    scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments();
+  const auto keep_column_form = [&](const duckdb::Expression& conjunct) {
+    auto form = optimizer::RowFormOf(conjunct);
+    if (!form) {
+      return false;
+    }
+    DeferredRowFilter row;
+    for (const auto* ref : form->columns) {
+      const auto it = claim.columns->find(MakeBindingKey(ref->Binding()));
+      if (it == claim.columns->end() || !it->second.column_stored) {
+        return false;
+      }
+      row.columns.push_back(it->second.column);
+      row.types.push_back(ref->GetReturnType());
+    }
+    row.filter =
+      std::make_unique<duckdb::ExpressionFilter>(std::move(form->expr));
+    out.dual_filters.push_back(std::move(row));
+    return true;
+  };
+  const auto to_index = [&](std::unique_ptr<duckdb::Expression> conjunct) {
+    if (keeps_columns && !keep_column_form(*conjunct)) {
+      index_only.push_back(conjunct->Copy());
+    }
+    conjuncts.push_back(std::move(conjunct));
+  };
   for (const auto& e : claim.conjuncts) {
-    conjuncts.push_back(bound(e));
+    to_index(bound(e));
   }
+  SDB_ASSERT(!conjuncts.empty());
+  const auto tokenizers = scan.relation.ResolveTokenizers(context);
   const ColumnGetter getter = [&](const duckdb::BoundColumnRefExpression& ref)
     -> std::optional<SearchColumnInfo> {
     const auto it = claim.columns->find(MakeBindingKey(ref.Binding()));
     if (it == claim.columns->end()) {
       return std::nullopt;
     }
-    auto info = optimizer::ResolveSearchColumnById(
-      context, scan, it->second.column, it->second.column_stored);
-    if (info && info->column_stored) {
-      info->stats = snapshot.reader.GetColumnStats(it->second.column);
-    }
-    return info;
+    return optimizer::ResolveSearchColumnById(
+      scan, tokenizers, it->second.column, it->second.column_stored);
   };
   const ExpressionGetter expr_getter =
     [](const duckdb::Expression&) -> std::optional<SearchColumnInfo> {
     return std::nullopt;
   };
-  DeferredBuild out;
-  struct WideColumn {
-    duckdb::LogicalType type;
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> parts;
-  };
-  std::map<ColumnId, WideColumn> wide;
-  const auto to_column = [&](duckdb::unique_ptr<duckdb::Expression> range) {
-    const duckdb::BoundColumnRefExpression* ref = nullptr;
-    duckdb::ExpressionIterator::VisitExpression<
-      duckdb::BoundColumnRefExpression>(
-      *range, [&](const duckdb::BoundColumnRefExpression& r) { ref = &r; });
-    SDB_ENSURE(ref, "a deferred range reads one column");
-    const auto it = claim.columns->find(MakeBindingKey(ref->Binding()));
-    SDB_ENSURE(it != claim.columns->end(),
-               "a deferred range's column was resolved at plan time");
-    auto& [type, parts] = wide[it->second.column];
-    type = ref->GetReturnType();
-    if (range->GetExpressionType() == duckdb::ExpressionType::COMPARE_BETWEEN) {
-      using duckdb::BoundBetweenExpression;
-      const auto& between = range->Cast<duckdb::BoundFunctionExpression>();
-      parts.push_back(duckdb::BoundComparisonExpression::Create(
-        BoundBetweenExpression::LowerComparisonType(between),
-        BoundBetweenExpression::Input(between).Copy(),
-        BoundBetweenExpression::LowerBound(between).Copy()));
-      parts.push_back(duckdb::BoundComparisonExpression::Create(
-        BoundBetweenExpression::UpperComparisonType(between),
-        BoundBetweenExpression::Input(between).Copy(),
-        BoundBetweenExpression::UpperBound(between).Copy()));
-    } else {
-      parts.push_back(std::move(range));
-    }
-  };
-  const auto probe_wide =
-    [&](const duckdb::unique_ptr<duckdb::Expression>& range) {
-      auto probe = std::make_unique<irs::BooleanFilter>();
-      std::span<const duckdb::unique_ptr<duckdb::Expression>> single{&range, 1};
-      FilterScorers probe_scorers;
-      return !MakeSearchFilter(*probe, single, getter, context, expr_getter,
-                               &probe_scorers, WideRanges::DeclineWide)
-                .ok();
-    };
-  ColumnIntervals<duckdb::unique_ptr<duckdb::Expression>> intervals;
-  for (const auto& e : claim.ranges) {
-    auto range = bound(e);
-    const auto bounds = ColumnRangeOf(*range);
-    if (!bounds) {
-      if (probe_wide(range)) {
-        to_column(std::move(range));
-      } else {
-        conjuncts.push_back(std::move(range));
-      }
-      continue;
-    }
-    AddColumnRange(intervals, *bounds, getter, std::move(range));
-  }
-  for (auto& [key, interval] : intervals) {
-    const auto fits = IntervalFitsIndex(interval);
-    for (auto& range : interval.members) {
-      if (fits ? !*fits : probe_wide(range)) {
-        to_column(std::move(range));
-      } else {
-        conjuncts.push_back(std::move(range));
-      }
-    }
-  }
-  for (auto& [column, typed] : wide) {
-    auto& [type, parts] = typed;
-    for (auto& part : parts) {
-      duckdb::ExpressionIterator::VisitExpressionMutable<
-        duckdb::BoundColumnRefExpression>(
-        part, [](duckdb::BoundColumnRefExpression& r,
-                 duckdb::unique_ptr<duckdb::Expression>& child) {
-          child = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
-            r.GetAlias(), r.GetReturnType(), 0ULL);
-        });
-    }
-    duckdb::unique_ptr<duckdb::Expression> expr;
-    if (parts.size() == 1) {
-      expr = std::move(parts[0]);
-    } else {
-      auto conjunction = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
-        duckdb::ExpressionType::CONJUNCTION_AND);
-      for (auto& part : parts) {
-        conjunction->GetChildrenMutable().push_back(std::move(part));
-      }
-      expr = std::move(conjunction);
-    }
-    out.column_filters.push_back(
-      {.column = column,
-       .type = std::move(type),
-       .filter = duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(expr))});
-  }
-  if (conjuncts.empty()) {
-    return out;
-  }
   auto root = std::make_unique<irs::BooleanFilter>();
   FilterScorers scorers;
   const auto status =
     MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
   if (!status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot build the search filter from the "
-                            "statement's parameters: ",
-                            status.message()));
+                    ERR_MSG(status.message()));
   }
   irs::Filter::ptr filter = std::move(root);
   EnsureIncludeSides(*filter);
@@ -689,12 +856,7 @@ DeferredBuild BuildDeferredFilter(
                            .scorer = scorer.get()};
   ctx.analyzed_fields.insert(claim.analyzed_fields.begin(),
                              claim.analyzed_fields.end());
-  irs::containers::FlatHashMap<irs::field_id, irs::field_id> null_markers;
-  for (const auto& [marker, field] : claim.null_markers) {
-    null_markers[marker] = field;
-  }
-  ctx.null_markers = &null_markers;
-  irs::Deferral deferral{.reader = snapshot.reader};
+  irs::Deferral deferral{.segments = reader.Segments()};
   if (scan.DefersChecks()) {
     ctx.deferral = &deferral;
   }
@@ -702,32 +864,50 @@ DeferredBuild BuildDeferredFilter(
   out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
   out.scorers = std::move(scorers);
   out.checks = MakeChecks(std::move(deferral));
+  if (!out.dual_filters.empty() && !index_only.empty()) {
+    auto rest = std::make_unique<irs::BooleanFilter>();
+    FilterScorers rest_scorers;
+    const auto rest_status = MakeSearchFilter(
+      *rest, index_only, getter, context, expr_getter, &rest_scorers);
+    SDB_ENSURE(rest_status.ok(), rest_status.message());
+    irs::Filter::ptr rest_filter = std::move(rest);
+    EnsureIncludeSides(*rest_filter);
+    irs::Optimize(rest_filter,
+                  {.scored = false, .analyzed_fields = ctx.analyzed_fields});
+    out.index_only = std::move(rest_filter);
+  }
   return out;
 }
 
 irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
                                   std::shared_ptr<const irs::Filter> inner,
-                                  float radius) {
+                                  float radius,
+                                  std::shared_ptr<const irs::Filter> index_part,
+                                  bool has_column_part) {
   if (vs.exact) {
     auto f = std::make_unique<irs::ByVectorExact>();
     *f->mutable_field_id() = vs.field_id;
     auto* o = f->mutable_options();
     o->query = vs.query_vector;
-    o->centroids_id = vs.centroids_id;
+    o->ann_id = vs.ann_id;
     o->metric = vs.metric;
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
     o->inner = std::move(inner);
+    o->index_part = std::move(index_part);
+    o->has_column_part = has_column_part;
     return f;
   }
   if (vs.radius != std::numeric_limits<float>::max()) {
-    auto f = MakeAnnFilter<irs::ByRadius>(vs, std::move(inner));
+    auto f = MakeAnnFilter<irs::ByRadius>(
+      vs, std::move(inner), std::move(index_part), has_column_part);
     auto* o = f->mutable_options();
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
     return f;
   }
-  auto f = MakeAnnFilter<irs::ByVectorSimilarity>(vs, std::move(inner));
+  auto f = MakeAnnFilter<irs::ByVectorSimilarity>(
+    vs, std::move(inner), std::move(index_part), has_column_part);
   auto* o = f->mutable_options();
   o->nprobe = vs.nprobe;
   o->min_search_fanout = vs.min_search_fanout;
@@ -740,6 +920,19 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   o->hnsw_filter_mode = vs.hnsw_filter_mode;
   o->hnsw_column_filter = vs.hnsw_column_filter;
   return f;
+}
+
+void ShareScanPayloads(const duckdb::PhysicalOperator& write_input) {
+  for (const auto& source : write_input.GetSources()) {
+    if (source.get().type != duckdb::PhysicalOperatorType::TABLE_SCAN) {
+      continue;
+    }
+    const auto& scan = source.get().Cast<duckdb::PhysicalTableScan>();
+    if (scan.function.bind != &ScanBind) {
+      continue;
+    }
+    scan.bind_data->Cast<ScanBindData>().share_payloads = true;
+  }
 }
 
 }  // namespace sdb::connector

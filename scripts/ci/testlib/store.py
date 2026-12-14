@@ -1,9 +1,11 @@
+import base64
 import json
 import os
 import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -11,11 +13,28 @@ RELEASE_IMAGE = ("serenedb/serenedb:26.10.2"
                  "@sha256:d8b14726c5c9ec3740d5d081413e6603d5ae4e6b3db82a446f0a74c42ce59ba3")
 
 
-def url(path):
+def _address():
     host = os.environ.get("SDB_STORE_HOST", "").rstrip("/")
     if not host:
         raise RuntimeError("SDB_STORE_HOST is not set: it holds the address of the CI store")
-    return f"{host}/store/{path.lstrip('/')}"
+    parts = urllib.parse.urlsplit(host)
+    if parts.username is None:
+        return host, {}
+    user = urllib.parse.unquote(parts.username)
+    password = urllib.parse.unquote(parts.password or "")
+    token = base64.b64encode(f"{user}:{password}".encode()).decode()
+    bare = urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    return bare, {"Authorization": f"Basic {token}"}
+
+
+def url(path):
+    return f"{_address()[0]}/store/{path.lstrip('/')}"
+
+
+def _open(path, timeout, method="GET", data=None, headers=None):
+    auth = _address()[1]
+    req = urllib.request.Request(url(path), data=data, method=method, headers={**auth, **(headers or {})})
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 def _failed(method, path, e):
@@ -25,7 +44,7 @@ def _failed(method, path, e):
 
 def get(path, dest, timeout=600):
     try:
-        with urllib.request.urlopen(url(path), timeout=timeout) as r, open(dest, "wb") as fh:
+        with _open(path, timeout) as r, open(dest, "wb") as fh:
             shutil.copyfileobj(r, fh, 1 << 20)
         return True
     except urllib.error.HTTPError as e:
@@ -35,9 +54,8 @@ def get(path, dest, timeout=600):
 
 
 def exists(path, timeout=30):
-    req = urllib.request.Request(url(path), method="HEAD")
     try:
-        with urllib.request.urlopen(req, timeout=timeout):
+        with _open(path, timeout, method="HEAD"):
             return True
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -48,10 +66,8 @@ def exists(path, timeout=30):
 def put(path, src, timeout=1800):
     size = os.path.getsize(src)
     with open(src, "rb") as fh:
-        req = urllib.request.Request(url(path), data=fh, method="PUT",
-                                     headers={"Content-Length": str(size)})
         try:
-            with urllib.request.urlopen(req, timeout=timeout):
+            with _open(path, timeout, method="PUT", data=fh, headers={"Content-Length": str(size)}):
                 pass
         except urllib.error.HTTPError as e:
             raise _failed("PUT", path, e) from e
@@ -59,7 +75,7 @@ def put(path, src, timeout=1800):
 
 def files(path, timeout=60):
     try:
-        with urllib.request.urlopen(url(path.rstrip("/") + "/"), timeout=timeout) as r:
+        with _open(path.rstrip("/") + "/", timeout) as r:
             return [e["name"] for e in json.load(r) if e["type"] == "file"]
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -104,8 +120,7 @@ def reachable(timeout=5):
     if not os.environ.get("SDB_STORE_HOST"):
         return False
     try:
-        req = urllib.request.Request(url(""), method="HEAD")
-        with urllib.request.urlopen(req, timeout=timeout):
+        with _open("", timeout, method="HEAD"):
             return True
     except OSError:
         return False

@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY vblob_words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm);
+
+statement ok
+COPY (SELECT 'red fox one'::BLOB) TO '${__TEST_DIR__}/vblob alpha.txt' (FORMAT BLOB);
+
+statement ok
+COPY (SELECT 'blue cat two'::BLOB) TO '${__TEST_DIR__}/vblob beta.txt' (FORMAT BLOB);
+
+statement ok
+COPY (SELECT 'red fox three'::BLOB) TO '${__TEST_DIR__}/vblob gamma.txt' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW vblob_one AS SELECT * FROM read_blob('${__TEST_DIR__}/vblob beta.txt');
+
+statement ok
+CREATE INDEX vblob_one_idx ON vblob_one USING inverted (filename vblob_words);
+
+query
+SELECT encode(content, 'escape') AS content, size FROM vblob_one_idx WHERE filename @@ ts_phrase('beta.txt');
+----
+content	size
+blue cat two	12
+
+statement ok
+CREATE VIEW vblob_all AS SELECT * FROM read_blob('${__TEST_DIR__}/vblob *.txt');
+
+statement ok
+CREATE INDEX vblob_all_idx ON vblob_all USING inverted (filename vblob_words);
+
+query
+SELECT encode(content, 'escape') AS content, size FROM vblob_all_idx WHERE filename @@ ts_phrase('alpha.txt') OR filename @@ ts_phrase('gamma.txt') ORDER BY content;
+----
+content	size
+red fox one	11
+red fox three	13

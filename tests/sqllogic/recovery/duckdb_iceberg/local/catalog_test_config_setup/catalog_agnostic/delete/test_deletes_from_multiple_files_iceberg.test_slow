@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake deleting multiple batches
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test 
+WITH (
+	'write.parquet.compression-codec'='snappy',
+	'write.target-file-size-bytes' = '6388608'
+) 
+AS SELECT i id FROM range_st(5000000) t(i);
+
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test');
+----
+3
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.test where id in (10000, 3000000, 4800000);
+
+# Expect 3 delete files, one for every data file
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_content = 'DELETE';
+----
+3
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.test where id in (10001, 4800001);
+
+# Expect 2 more delete files, the original 3, plus 2 more for the new deletes
+query
+select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_content = 'DELETE';
+----
+5

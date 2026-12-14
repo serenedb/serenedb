@@ -1,0 +1,54 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
+show-column-names false
+
+# description: Test update and delete of the same tuple
+
+# on a normal table, we can update and delete the same tuple concurrently without a conflict
+connection con1
+statement ok
+CREATE TABLE test (a INTEGER);
+
+connection con1
+statement ok
+INSERT INTO test VALUES (1), (2), (3);
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE test SET a=a+1;
+
+connection con2
+statement ok
+DELETE FROM test
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+2
+3
+4
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+COMMIT;
+
+connection con1
+statement ok
+DROP TABLE test;

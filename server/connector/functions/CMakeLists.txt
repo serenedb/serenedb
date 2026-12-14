@@ -2,12 +2,13 @@ target_sources(
     sereneserver
     PRIVATE
         array.cpp
+        backup.cpp
         catalog_introspect.cpp
-        duckdb_aliases.cpp
         encode_key.cpp
         es.cpp
+        formatting.cpp
+        function_alias.cpp
         hash.cpp
-        inout.cpp
         jobs.cpp
         json.cpp
         markdown_render.cpp
@@ -15,10 +16,9 @@ target_sources(
         metrics.cpp
         otel.cpp
         string.cpp
-        system.cpp
         minhash.cpp
-        ruleutils.cpp
         search.cpp
+        stack_trace.cpp
         tokenizer_functions.cpp
         ts_anyall.cpp
         ts_between.cpp
@@ -48,5 +48,5 @@ target_sources(
 
 target_link_libraries(
     sereneserver
-    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static
+    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static _libxml2
 )

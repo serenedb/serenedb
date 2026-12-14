@@ -81,7 +81,7 @@ class ConnInfoTest : public ::testing::Test {
 };
 
 TEST_F(ConnInfoTest, DefaultsToTheUnixSocketDirectory) {
-  const auto info = ParseConnInfo("dbname=db user=u");
+  const auto info = ParseConnInfo("dbname=db user=u", true);
   ASSERT_EQ(info.hosts.size(), 1);
   EXPECT_EQ(info.hosts[0].host, "/tmp");
   EXPECT_EQ(info.hosts[0].port, "5432");
@@ -91,42 +91,48 @@ TEST_F(ConnInfoTest, DefaultsToTheUnixSocketDirectory) {
 }
 
 TEST_F(ConnInfoTest, UnixAndTcpHosts) {
-  const auto info =
-    ParseConnInfo("host=/var/run/postgresql,@abstract,db.example port=1,2,3");
+  const auto info = ParseConnInfo(
+    "host=/var/run/postgresql,@abstract,db.example port=1,2,3", true);
   ASSERT_EQ(info.hosts.size(), 3);
   EXPECT_TRUE(info.hosts[0].IsUnixSocket());
   EXPECT_TRUE(info.hosts[1].IsUnixSocket());
   EXPECT_FALSE(info.hosts[2].IsUnixSocket());
   EXPECT_EQ(info.hosts[2].port, "3");
-  const auto by_address = ParseConnInfo("host=/tmp hostaddr=127.0.0.1");
+  const auto by_address = ParseConnInfo("host=/tmp hostaddr=127.0.0.1", true);
   EXPECT_FALSE(by_address.hosts[0].IsUnixSocket());
 }
 
 TEST_F(ConnInfoTest, SessionAttrsAndLoadBalance) {
   EXPECT_EQ(
-    ParseConnInfo("target_session_attrs=read-write").target_session_attrs,
+    ParseConnInfo("target_session_attrs=read-write", true).target_session_attrs,
     SessionAttrs::ReadWrite);
   EXPECT_EQ(
-    ParseConnInfo("target_session_attrs=read-only").target_session_attrs,
+    ParseConnInfo("target_session_attrs=read-only", true).target_session_attrs,
     SessionAttrs::ReadOnly);
-  EXPECT_EQ(ParseConnInfo("target_session_attrs=primary").target_session_attrs,
-            SessionAttrs::Primary);
-  EXPECT_EQ(ParseConnInfo("target_session_attrs=standby").target_session_attrs,
-            SessionAttrs::Standby);
   EXPECT_EQ(
-    ParseConnInfo("target_session_attrs=prefer-standby").target_session_attrs,
-    SessionAttrs::PreferStandby);
-  EXPECT_THROW(ParseConnInfo("target_session_attrs=master"), irs::SqlException);
-  EXPECT_TRUE(ParseConnInfo("load_balance_hosts=random").load_balance_hosts);
-  EXPECT_FALSE(ParseConnInfo("load_balance_hosts=disable").load_balance_hosts);
-  EXPECT_THROW(ParseConnInfo("load_balance_hosts=sometimes"),
+    ParseConnInfo("target_session_attrs=primary", true).target_session_attrs,
+    SessionAttrs::Primary);
+  EXPECT_EQ(
+    ParseConnInfo("target_session_attrs=standby", true).target_session_attrs,
+    SessionAttrs::Standby);
+  EXPECT_EQ(ParseConnInfo("target_session_attrs=prefer-standby", true)
+              .target_session_attrs,
+            SessionAttrs::PreferStandby);
+  EXPECT_THROW(ParseConnInfo("target_session_attrs=master", true),
+               irs::SqlException);
+  EXPECT_TRUE(
+    ParseConnInfo("load_balance_hosts=random", true).load_balance_hosts);
+  EXPECT_FALSE(
+    ParseConnInfo("load_balance_hosts=disable", true).load_balance_hosts);
+  EXPECT_THROW(ParseConnInfo("load_balance_hosts=sometimes", true),
                irs::SqlException);
 }
 
 TEST_F(ConnInfoTest, ArrangeHosts) {
   auto info = ParseConnInfo(
     "host=a,b,c,d,e,f,g,h load_balance_hosts=random "
-    "target_session_attrs=prefer-standby");
+    "target_session_attrs=prefer-standby",
+    true);
   auto first = info;
   ArrangeHosts(first, 1, false);
   auto again = info;
@@ -138,7 +144,7 @@ TEST_F(ConnInfoTest, ArrangeHosts) {
   auto fallback = info;
   ArrangeHosts(fallback, 1, true);
   EXPECT_EQ(fallback.target_session_attrs, SessionAttrs::Any);
-  auto ordered = ParseConnInfo("host=a,b,c");
+  auto ordered = ParseConnInfo("host=a,b,c", true);
   ArrangeHosts(ordered, 7, false);
   EXPECT_EQ(ordered.hosts[0].host, "a");
   EXPECT_EQ(ordered.hosts[2].host, "c");
@@ -146,20 +152,20 @@ TEST_F(ConnInfoTest, ArrangeHosts) {
 
 TEST_F(ConnInfoTest, SslOptions) {
   const auto info = ParseConnInfo(
-    "sslmode=verify-ca sslcrl=/c.crl sslcrldir=/crls sslpassword=secret");
+    "sslmode=verify-ca sslcrl=/c.crl sslcrldir=/crls sslpassword=secret", true);
   EXPECT_EQ(info.sslcrl, "/c.crl");
   EXPECT_EQ(info.sslcrldir, "/crls");
   EXPECT_EQ(info.sslpassword, "secret");
-  EXPECT_TRUE(ParseConnInfo("").sslcrl.empty());
+  EXPECT_TRUE(ParseConnInfo("", true).sslcrl.empty());
   const auto crl = Write(".postgresql/root.crl", "");
-  EXPECT_EQ(ParseConnInfo("").sslcrl, crl);
+  EXPECT_EQ(ParseConnInfo("", true).sslcrl, crl);
 }
 
 TEST_F(ConnInfoTest, ServiceFromHomeFile) {
   Write(".pg_service.conf",
         "# comment\n[other]\nhost=wrong\n\n[mydb]\n  host=svc.example  \n"
         "port=6543\nuser=svc_user\n[after]\nhost=wrong\n");
-  const auto info = ParseConnInfo("service=mydb user=explicit");
+  const auto info = ParseConnInfo("service=mydb user=explicit", true);
   EXPECT_EQ(info.hosts[0].host, "svc.example");
   EXPECT_EQ(info.hosts[0].port, "6543");
   EXPECT_EQ(info.user, "explicit");
@@ -168,22 +174,22 @@ TEST_F(ConnInfoTest, ServiceFromHomeFile) {
 TEST_F(ConnInfoTest, ServiceFromEnvironmentAndSystemFile) {
   Write("sysconf/pg_service.conf", "[sys]\ndbname=sysdb\n");
   ::setenv("PGSERVICE", "sys", 1);
-  EXPECT_EQ(ParseConnInfo("").dbname, "sysdb");
+  EXPECT_EQ(ParseConnInfo("", true).dbname, "sysdb");
   ::unsetenv("PGSERVICE");
   const auto file = Write("custom.conf", "[env]\ndbname=envdb\n");
   ::setenv("PGSERVICEFILE", file.c_str(), 1);
-  EXPECT_EQ(ParseConnInfo("service=env").dbname, "envdb");
-  EXPECT_EQ(ParseConnInfo("service=sys").dbname, "sysdb");
+  EXPECT_EQ(ParseConnInfo("service=env", true).dbname, "envdb");
+  EXPECT_EQ(ParseConnInfo("service=sys", true).dbname, "sysdb");
 }
 
 TEST_F(ConnInfoTest, ServiceErrors) {
-  EXPECT_THROW(ParseConnInfo("service=missing"), irs::SqlException);
+  EXPECT_THROW(ParseConnInfo("service=missing", true), irs::SqlException);
   Write(".pg_service.conf", "[bad]\nnot a setting\n");
-  EXPECT_THROW(ParseConnInfo("service=bad"), irs::SqlException);
+  EXPECT_THROW(ParseConnInfo("service=bad", true), irs::SqlException);
   Write(".pg_service.conf", "[nested]\nservice=other\n");
-  EXPECT_THROW(ParseConnInfo("service=nested"), irs::SqlException);
+  EXPECT_THROW(ParseConnInfo("service=nested", true), irs::SqlException);
   Write(".pg_service.conf", "[unknown]\nnosuchoption=1\n");
-  EXPECT_THROW(ParseConnInfo("service=unknown"), irs::SqlException);
+  EXPECT_THROW(ParseConnInfo("service=unknown", true), irs::SqlException);
 }
 
 TEST_F(ConnInfoTest, PasswordFile) {
@@ -193,24 +199,24 @@ TEST_F(ConnInfoTest, PasswordFile) {
         "db.example:5432:db:u:first\\:part\n"
         "localhost:*:*:u:local\n"
         "*:6000:db:*:any\\\\host\n");
-  auto info = ParseConnInfo("host=db.example dbname=db user=u");
+  auto info = ParseConnInfo("host=db.example dbname=db user=u", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "first:part");
-  info = ParseConnInfo("host=/tmp dbname=db user=u");
+  info = ParseConnInfo("host=/tmp dbname=db user=u", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "local");
-  info = ParseConnInfo("host=/var/run/postgresql dbname=db user=u");
+  info = ParseConnInfo("host=/var/run/postgresql dbname=db user=u", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "local");
-  info = ParseConnInfo("host=x port=6000 dbname=db user=someone");
+  info = ParseConnInfo("host=x port=6000 dbname=db user=someone", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "any\\host");
-  info = ParseConnInfo("host=localhost user=u");
+  info = ParseConnInfo("host=localhost user=u", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "local");
 }
 
 TEST_F(ConnInfoTest, PasswordFileOptionAndPermissions) {
   const auto file = Write("custom.pgpass", "*:*:*:*:from_option\n");
-  auto info = ParseConnInfo("host=h dbname=db user=u passfile=" + file);
+  auto info = ParseConnInfo("host=h dbname=db user=u passfile=" + file, true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "from_option");
   ::setenv("PGPASSFILE", file.c_str(), 1);
-  info = ParseConnInfo("host=h dbname=db user=u");
+  info = ParseConnInfo("host=h dbname=db user=u", true);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "from_option");
   ::chmod(file.c_str(), 0644);
   EXPECT_EQ(PasswordFromFile(info, info.hosts[0]), "");
@@ -221,41 +227,63 @@ TEST_F(ConnInfoTest, EnvironmentDefaults) {
   ::setenv("PGPORT", "6544", 1);
   ::setenv("PGSSLMODE", "require", 1);
   ::setenv("PGUSER", "env_user", 1);
-  auto info = ParseConnInfo("dbname=db");
+  auto info = ParseConnInfo("dbname=db", true);
   EXPECT_EQ(info.hosts[0].host, "env.example");
   EXPECT_EQ(info.hosts[0].port, "6544");
   EXPECT_EQ(info.sslmode, SslMode::Require);
   EXPECT_EQ(info.user, "env_user");
-  info = ParseConnInfo("host=explicit port=1 sslmode=disable user=u");
+  info = ParseConnInfo("host=explicit port=1 sslmode=disable user=u", true);
   EXPECT_EQ(info.hosts[0].host, "explicit");
   EXPECT_EQ(info.hosts[0].port, "1");
   EXPECT_EQ(info.sslmode, SslMode::Disable);
   EXPECT_EQ(info.user, "u");
   Write(".pg_service.conf", "[svc]\nport=7000\n");
-  EXPECT_EQ(ParseConnInfo("service=svc").hosts[0].port, "7000");
+  EXPECT_EQ(ParseConnInfo("service=svc", true).hosts[0].port, "7000");
+}
+
+TEST_F(ConnInfoTest, ServerEnvironmentAndFilesOnlyWithServerDefaults) {
+  ::setenv("PGPASSWORD", "env_password", 1);
+  ::setenv("PGSERVICE", "svc", 1);
+  Write(".pg_service.conf", "[svc]\nport=7000\n");
+  Write(".postgresql/postgresql.crt", "");
+  Write(".postgresql/postgresql.key", "");
+  Write(".pgpass", "*:*:*:*:from_home\n");
+  const auto stated = ParseConnInfo("host=h dbname=db user=u", false);
+  EXPECT_TRUE(stated.password.empty());
+  EXPECT_EQ(stated.hosts[0].port, "5432");
+  EXPECT_TRUE(stated.sslcert.empty());
+  EXPECT_TRUE(stated.sslkey.empty());
+  EXPECT_EQ(PasswordFromFile(stated, stated.hosts[0]), "");
+  const auto server = ParseConnInfo("host=h dbname=db user=u", true);
+  EXPECT_EQ(server.password, "env_password");
+  EXPECT_EQ(server.hosts[0].port, "7000");
+  EXPECT_FALSE(server.sslcert.empty());
+  EXPECT_FALSE(server.sslkey.empty());
+  EXPECT_EQ(PasswordFromFile(server, server.hosts[0]), "from_home");
 }
 
 TEST_F(ConnInfoTest, Options) {
-  EXPECT_EQ(ParseConnInfo("host=h options='-c work_mem=8MB'").options,
+  EXPECT_EQ(ParseConnInfo("host=h options='-c work_mem=8MB'", true).options,
             "-c work_mem=8MB");
   ::setenv("PGOPTIONS", "-c geqo=off", 1);
-  EXPECT_EQ(ParseConnInfo("host=h").options, "-c geqo=off");
-  EXPECT_EQ(ParseConnInfo("host=h options=").options, "");
+  EXPECT_EQ(ParseConnInfo("host=h", true).options, "-c geqo=off");
+  EXPECT_EQ(ParseConnInfo("host=h options=", true).options, "");
 }
 
 TEST_F(ConnInfoTest, SystemRootCertDefaultsToVerifyFull) {
-  EXPECT_EQ(ParseConnInfo("host=h sslrootcert=system").sslmode,
+  EXPECT_EQ(ParseConnInfo("host=h sslrootcert=system", true).sslmode,
             SslMode::VerifyFull);
-  EXPECT_EQ(ParseConnInfo("host=h sslrootcert=system sslmode=require").sslmode,
-            SslMode::Require);
+  EXPECT_EQ(
+    ParseConnInfo("host=h sslrootcert=system sslmode=require", true).sslmode,
+    SslMode::Require);
   ::setenv("PGSSLMODE", "verify-ca", 1);
-  EXPECT_EQ(ParseConnInfo("host=h sslrootcert=system").sslmode,
+  EXPECT_EQ(ParseConnInfo("host=h sslrootcert=system", true).sslmode,
             SslMode::VerifyCa);
 }
 
 TEST_F(ConnInfoTest, EncryptionOrderFollowsSslMode) {
   const auto order = [](std::string_view conninfo) {
-    const auto info = ParseConnInfo(conninfo);
+    const auto info = ParseConnInfo(conninfo, true);
     const auto span = EncryptionOrder(info, info.hosts[0]);
     return std::vector<Encryption>{span.begin(), span.end()};
   };

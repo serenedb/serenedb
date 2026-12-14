@@ -21,8 +21,8 @@
 #pragma once
 
 #include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
+#include <iresearch/index/segment_writer.hpp>
 #include <memory>
 #include <vector>
 
@@ -71,30 +71,38 @@ bool InsertFieldImpl(irs::doc_id_t doc, FieldT&& field,
 }
 
 template<typename FieldT>
-bool InsertFieldTokens(const irs::IndexWriter::Document& doc, FieldT&& field) {
-  return doc.WithTokens(field.Id(), field.GetIndexFeatures(), nullptr,
-                        [&](irs::FieldInverter& fld, irs::TokenSink& w) {
-                          fld.Configure(field.GetTokens().Traits());
-                          field.GetTokens().Fill(
-                            tests::ToStringT(field.Value()), doc.DocId(), w,
-                            {fld.Layout()});
-                        });
+bool InsertFieldTokens(const irs::SegmentWriter::Batch& batch,
+                       irs::doc_id_t doc, FieldT&& field) {
+  return batch.WithTokens(
+    field.Id(), irs::StringLayout::kStrings, field.GetIndexFeatures(), nullptr,
+    [&](irs::FieldInverter& fld, irs::TokenSink& w) {
+      fld.Configure(field.GetTokens().Traits());
+      field.GetTokens().Fill(tests::ToStringT(field.Value()), doc, w,
+                             {fld.Layout()});
+    });
 }
 
 template<typename FieldT>
-bool InsertField(const irs::IndexWriter::Document& doc, FieldT&& field) {
-  if constexpr (requires { field.InsertBlockInto(doc); }) {
-    return field.InsertBlockInto(doc);
+bool InsertField(const irs::SegmentWriter::Batch& batch, irs::doc_id_t doc,
+                 FieldT&& field) {
+  if constexpr (requires { field.InsertBlockInto(batch, doc); }) {
+    return field.InsertBlockInto(batch, doc);
   } else {
-    return InsertFieldTokens(doc, field);
+    return InsertFieldTokens(batch, doc, field);
   }
+}
+
+template<typename FieldT>
+bool InsertField(const irs::SegmentWriter::Batch& batch, FieldT&& field) {
+  return InsertField(batch, batch.DocId(), field);
 }
 
 template<typename FieldT>
 bool InsertField(irs::SegmentWriter& writer, irs::doc_id_t doc,
                  FieldT&& field) {
   return writer.WithField(
-    field.Id(), field.GetIndexFeatures(), [&](irs::FieldInverter& fld) {
+    field.Id(), irs::StringLayout::kStrings, field.GetIndexFeatures(),
+    [&](irs::FieldInverter& fld) {
       fld.Configure(field.GetTokens().Traits());
       return InsertFieldImpl(doc, field,
                              [&](irs::TokenBatch& batch, auto& runs) {
@@ -104,17 +112,23 @@ bool InsertField(irs::SegmentWriter& writer, irs::doc_id_t doc,
 }
 
 template<typename FieldT>
-bool InsertField(const irs::IndexWriter::Document& doc, FieldT* field) {
-  return InsertField(doc, *field);
+bool InsertField(const irs::SegmentWriter::Batch& batch, FieldT* field) {
+  return InsertField(batch, *field);
 }
 
 template<typename Iterator>
-bool InsertFields(const irs::IndexWriter::Document& doc, Iterator begin,
-                  Iterator end) {
-  for (; doc && begin != end; ++begin) {
-    InsertField(doc, *begin);
+bool InsertFields(const irs::SegmentWriter::Batch& batch, irs::doc_id_t doc,
+                  Iterator begin, Iterator end) {
+  for (; batch && begin != end; ++begin) {
+    InsertField(batch, doc, *begin);
   }
-  return static_cast<bool>(doc);
+  return static_cast<bool>(batch);
+}
+
+template<typename Iterator>
+bool InsertFields(const irs::SegmentWriter::Batch& batch, Iterator begin,
+                  Iterator end) {
+  return InsertFields(batch, batch.DocId(), begin, end);
 }
 
 }  // namespace tests

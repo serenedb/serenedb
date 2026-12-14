@@ -1,0 +1,12 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A database file without a restart runs on our storage
+
+statement ok
+CREATE TABLE w(i INTEGER)
+
+query
+SELECT count(*) FROM w
+----
+0

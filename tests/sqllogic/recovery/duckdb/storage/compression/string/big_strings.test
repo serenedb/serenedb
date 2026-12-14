@@ -1,0 +1,81 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test string compression with big strings, which are currently unsupported by the compression algorithms
+
+statement ok
+CREATE DATABASE db_v13;
+
+statement ok
+CREATE DATABASE db_v1;
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+USE db_v1
+
+onlyif compression=dict_fsst
+statement ok
+USE db_v13
+
+# Baseline, non big string, dictionary compression should work
+statement ok
+CREATE TABLE normal_string (a VARCHAR);
+
+statement ok
+INSERT INTO normal_string values (repeat('a', 3900));
+
+statement ok
+INSERT INTO normal_string values (repeat('b', 3900));
+
+statement ok
+INSERT INTO normal_string values (repeat('a', 3900));
+
+statement ok
+INSERT INTO normal_string values (repeat('b', 3900));
+
+statement ok
+checkpoint
+
+query rowsort
+SELECT list_aggr(str_split(a,NULL),'min'), list_aggr(str_split(a,NULL),'min'), strlen(a)  from normal_string
+----
+a	a	3900
+a	a	3900
+b	b	3900
+b	b	3900
+
+# Big string, should disable string compression
+statement ok
+CREATE TABLE big_string (a VARCHAR);
+
+statement ok
+INSERT INTO big_string values (repeat('a', 8000));
+
+statement ok
+INSERT INTO big_string values (repeat('b', 8000));
+
+statement ok
+INSERT INTO big_string values (repeat('a', 8000));
+
+statement ok
+INSERT INTO big_string values (repeat('b', 8000));
+
+statement ok
+checkpoint
+
+query rowsort
+SELECT list_aggr(str_split(a,NULL),'min'), list_aggr(str_split(a,NULL),'min'), strlen(a)  from big_string
+----
+a	a	8000
+a	a	8000
+b	b	8000
+b	b	8000
+
+statement ok
+DROP TABLE big_string;
+
+statement ok
+DROP TABLE normal_string;
+
+endloop

@@ -1,0 +1,9 @@
+mode skip https://github.com/serenedb/serenedb/issues/3023
+# description: Issue 567
+
+# REVERSE() on special character results in 'Assertion `strcmp(dataptr, normalized) == 0' failed.'
+query
+SELECT REVERSE('S̈a︍');
+----
+reverse
+︍äS

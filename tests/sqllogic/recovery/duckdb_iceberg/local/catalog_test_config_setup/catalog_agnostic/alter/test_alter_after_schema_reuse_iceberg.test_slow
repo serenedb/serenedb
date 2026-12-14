@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+
+# schema 0: (id, label)
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse(id INTEGER, label VARCHAR);
+
+# schema 1: (id, label, id2)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse ADD COLUMN id2 INTEGER;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+
+# Reuses schema 0, the current schema id is now 0
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse DROP COLUMN id2;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+
+query
+SELECT metadata."current-schema-id"::INTEGER, len(metadata.schemas::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.alter_after_schema_reuse');
+----
+0	2
+
+# Must allocate schema id 2, 'current + 1' would collide with schema 1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse ADD COLUMN id2 INTEGER;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+
+query
+SELECT metadata."current-schema-id"::INTEGER, len(metadata.schemas::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.alter_after_schema_reuse');
+----
+2	3
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_after_schema_reuse VALUES (1, 'a', 10);
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+1	a	10
+
+# Renaming back reuses the earlier schema
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse RENAME COLUMN id2 TO id3;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse RENAME COLUMN id3 TO id2;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse ADD COLUMN id4 INTEGER;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+1	a	10	NULL
+
+# Same within a single transaction
+statement ok
+begin transaction;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse DROP COLUMN id4;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+1	a	10
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_after_schema_reuse ADD COLUMN id4 INTEGER;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+1	a	10	NULL
+
+statement ok
+commit;
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse;
+----
+1	a	10	NULL
+
+# Schemas so far: 0 (id, label), 1 (+id2), 2 (+id2 re-added), 3 (id2 renamed), 4 (+id4), 5 (+id4 re-added)
+query
+SELECT metadata."current-schema-id"::INTEGER, len(metadata.schemas::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.alter_after_schema_reuse');
+----
+5	6
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_after_schema_reuse VALUES (2, 'b', 20, 30);
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_after_schema_reuse order by id;
+----
+1	a	10	NULL
+2	b	20	30

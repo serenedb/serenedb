@@ -26,26 +26,25 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 
 namespace irs {
 
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
-  ExactVectorQuery(const SubReader& segment, const ColumnReader& column,
-                   const ColReader& columns, std::vector<float> query,
+  ExactVectorQuery(const SegmentView& segment, const ColumnReader& column,
+                   const SegmentReader& columns, std::vector<float> query,
                    VectorMetric metric, score_t boost,
-                   QueryBuilder::ptr&& inner = nullptr,
-                   AnnExactCodes codes = {},
+                   VectorPrefilter&& prefilter, AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
                    bool inclusive = false)
-    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.docs_count()),
+    : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                        QueryKind::Ann},
       _column{&column},
       _columns{&columns},
-      _inner{std::move(inner)},
+      _prefilter{std::move(prefilter)},
       _codes{std::move(codes)},
       _query{std::move(query)},
       _metric{metric},
@@ -54,10 +53,14 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
       _inclusive{inclusive} {}
 
   const ColumnReader& Column() const noexcept { return *_column; }
-  const ColReader& Columns() const noexcept { return *_columns; }
+  const SegmentReader& Columns() const noexcept { return *_columns; }
   std::span<const float> Query() const noexcept { return _query; }
   VectorMetric Metric() const noexcept { return _metric; }
-  const QueryBuilder* Inner() const noexcept { return _inner.get(); }
+  const QueryBuilder* Inner() const noexcept { return _prefilter.inner.get(); }
+  const QueryBuilder* IndexPart() const noexcept {
+    return _prefilter.index_part.get();
+  }
+  bool HasColumnPart() const noexcept { return _prefilter.has_column_part; }
   const AnnExactCodes& Codes() const noexcept { return _codes; }
 
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
@@ -70,8 +73,8 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
 
  private:
   const ColumnReader* _column;
-  const ColReader* _columns;
-  QueryBuilder::ptr _inner;
+  const SegmentReader* _columns;
+  VectorPrefilter _prefilter;
   AnnExactCodes _codes;
   std::vector<float> _query;
   VectorMetric _metric;

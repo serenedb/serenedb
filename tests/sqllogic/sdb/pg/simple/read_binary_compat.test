@@ -1,0 +1,468 @@
+control substitution on
+
+statement ok
+COPY (SELECT i::INT AS i FROM range(100) t(i)) TO '${__TEST_DIR__}/roundtrip.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE all_types_tbl AS
+SELECT bool, smallint, int, bigint, float, double, dec_4_1, dec_9_4, dec_18_6, dec38_10,
+	case when date < '1992-01-01' then '4712-01-01 (BC)' else '5874896-01-01' end as date,
+	time,
+	case when timestamp < TIMESTAMP '4713-01-01 (BC)' then TIMESTAMP '4713-01-01 (BC)' else timestamp end as timestamp,
+	interval, uuid, blob,
+	replace(varchar, chr(0), '') as varchar,
+	blob, int_array, varchar_array
+FROM test_all_types()
+
+
+statement ok
+COPY all_types_tbl TO '${__TEST_DIR__}/roundtrip.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE all_types_back AS FROM all_types_tbl LIMIT 0;
+
+
+statement count 3
+COPY all_types_back FROM '${__TEST_DIR__}/roundtrip.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS n FROM (FROM all_types_tbl EXCEPT ALL FROM all_types_back);
+----
+n
+0
+
+
+statement ok
+CREATE TABLE read_tbl(i int);
+
+
+statement ok
+COPY (SELECT 42::INTEGER AS i) TO '${__TEST_DIR__}/read_back.bin' (FORMAT binary);
+
+
+statement ok
+COPY read_tbl FROM '${__TEST_DIR__}/read_back.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_tbl;
+----
+i
+42
+
+
+statement ok
+COPY (SELECT true AS a, false AS b, NULL::BOOLEAN AS c) TO '${__TEST_DIR__}/bool_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/bool_test.bin', columns={a: 'BOOLEAN', b: 'BOOLEAN', c: 'BOOLEAN'});
+----
+a	b	c
+t	f	NULL
+
+
+statement ok
+COPY (SELECT 1::SMALLINT AS a, -32767::SMALLINT AS b, 32767::SMALLINT AS c, NULL::SMALLINT AS d) TO '${__TEST_DIR__}/smallint_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/smallint_test.bin', columns={a: 'SMALLINT', b: 'SMALLINT', c: 'SMALLINT', d: 'SMALLINT'});
+----
+a	b	c	d
+1	-32767	32767	NULL
+
+
+statement ok
+COPY (SELECT 42::INTEGER AS a, -2147483647::INTEGER AS b, 2147483647::INTEGER AS c, NULL::INTEGER AS d) TO '${__TEST_DIR__}/int_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/int_test.bin', columns={a: 'INTEGER', b: 'INTEGER', c: 'INTEGER', d: 'INTEGER'});
+----
+a	b	c	d
+42	-2147483647	2147483647	NULL
+
+
+statement ok
+COPY (SELECT 100::BIGINT AS a, -9223372036854775807::BIGINT AS b, 9223372036854775807::BIGINT AS c, NULL::BIGINT AS d) TO '${__TEST_DIR__}/bigint_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/bigint_test.bin', columns={a: 'BIGINT', b: 'BIGINT', c: 'BIGINT', d: 'BIGINT'});
+----
+a	b	c	d
+100	-9223372036854775807	9223372036854775807	NULL
+
+
+statement ok
+COPY (SELECT 3.14::FLOAT AS a, 0::FLOAT AS b, NULL::FLOAT AS c) TO '${__TEST_DIR__}/float_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/float_test.bin', columns={a: 'FLOAT', b: 'FLOAT', c: 'FLOAT'});
+----
+a	b	c
+3.14	0	NULL
+
+
+statement ok
+COPY (SELECT 2.718281828::DOUBLE AS a, 0::DOUBLE AS b, NULL::DOUBLE AS c) TO '${__TEST_DIR__}/double_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/double_test.bin', columns={a: 'DOUBLE', b: 'DOUBLE', c: 'DOUBLE'});
+----
+a	b	c
+2.718281828	0	NULL
+
+
+statement ok
+COPY (SELECT 1.1::DECIMAL(4,1) AS a, 99.9::DECIMAL(4,1) AS b, NULL::DECIMAL(4,1) AS c) TO '${__TEST_DIR__}/dec41_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/dec41_test.bin', columns={a: 'DECIMAL(4,1)', b: 'DECIMAL(4,1)', c: 'DECIMAL(4,1)'});
+----
+a	b	c
+1.1	99.9	NULL
+
+
+statement ok
+COPY (SELECT 12345.6789::DECIMAL(9,4) AS a) TO '${__TEST_DIR__}/dec94_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/dec94_test.bin', columns={a: 'DECIMAL(9,4)'});
+----
+a
+12345.6789
+
+
+statement ok
+COPY (SELECT 123456789012.123456::DECIMAL(18,6) AS a) TO '${__TEST_DIR__}/dec186_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/dec186_test.bin', columns={a: 'DECIMAL(18,6)'});
+----
+a
+123456789012.123456
+
+
+statement ok
+COPY (SELECT 'hello world'::VARCHAR AS a, ''::VARCHAR AS b, NULL::VARCHAR AS c) TO '${__TEST_DIR__}/varchar_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/varchar_test.bin', columns={a: 'VARCHAR', b: 'VARCHAR', c: 'VARCHAR'});
+----
+a	b	c
+hello world	(empty)	NULL
+
+
+statement ok
+COPY (SELECT '\xDEADBEEF'::BLOB AS a, NULL::BLOB AS b) TO '${__TEST_DIR__}/blob_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/blob_test.bin', columns={a: 'BLOB', b: 'BLOB'});
+----
+a	b
+\\xdeadbeef	NULL
+
+
+statement ok
+COPY (SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::UUID AS a, NULL::UUID AS b) TO '${__TEST_DIR__}/uuid_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/uuid_test.bin', columns={a: 'UUID', b: 'UUID'});
+----
+a	b
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11	NULL
+
+
+statement ok
+COPY (SELECT i::INTEGER AS a FROM range(1000) t(i)) TO '${__TEST_DIR__}/many_rows.bin' (FORMAT binary);
+
+
+query
+SELECT count(*), min(a), max(a) FROM read_binary('${__TEST_DIR__}/many_rows.bin', columns={a: 'INTEGER'});
+----
+count	min	max
+1000	0	999
+
+
+query
+SELECT count(*), min(a), max(a) FROM read_binary('${__TEST_DIR__}/many_rows.bin', columns={a: 'INTEGER'});
+----
+count	min	max
+1000	0	999
+
+
+query
+SELECT count(*), min(a), max(a) FROM read_binary('${__TEST_DIR__}/many_rows.bin', columns={a: 'INTEGER'});
+----
+count	min	max
+1000	0	999
+
+
+query
+SELECT count(*), min(a), max(a) FROM read_binary('${__TEST_DIR__}/many_rows.bin', columns={a: 'INTEGER'});
+----
+count	min	max
+1000	0	999
+
+
+query
+SELECT count(*) FROM (
+    SELECT a FROM read_binary('${__TEST_DIR__}/many_rows.bin', columns={a: 'INTEGER'})
+    EXCEPT
+    SELECT i::INTEGER FROM range(1000) t(i)
+);
+----
+count
+0
+
+
+statement ok
+COPY (SELECT i::INTEGER AS a, ('str_' || i)::VARCHAR AS b, CASE WHEN i % 3 = 0 THEN NULL ELSE i::BIGINT END AS c FROM range(500) t(i)) TO '${__TEST_DIR__}/mixed_rows.bin' (FORMAT binary);
+
+
+query
+SELECT count(*), count(c), min(b), max(a) FROM read_binary('${__TEST_DIR__}/mixed_rows.bin', columns={a: 'INTEGER', b: 'VARCHAR', c: 'BIGINT'});
+----
+count	count	min	max
+500	333	str_0	499
+
+
+statement ok
+COPY (SELECT repeat('x', 50) AS a FROM range(20) t(i)) TO '${__TEST_DIR__}/wide_rows.bin' (FORMAT binary);
+
+
+query
+SELECT count(*), min(length(a)), max(length(a)) FROM read_binary('${__TEST_DIR__}/wide_rows.bin', columns={a: 'VARCHAR'});
+----
+count	min	max
+20	50	50
+
+
+query
+SELECT count(*), min(length(a)), max(length(a)) FROM read_binary('${__TEST_DIR__}/wide_rows.bin', columns={a: 'VARCHAR'});
+----
+count	min	max
+20	50	50
+
+
+statement ok
+COPY (SELECT repeat('y', 100) AS a FROM range(5) t(i)) TO '${__TEST_DIR__}/huge_rows.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) FROM read_binary('${__TEST_DIR__}/huge_rows.bin', columns={a: 'VARCHAR'});
+----
+count
+5
+
+
+statement ok
+COPY (SELECT [1, 2, 3]::INTEGER[] AS a, []::INTEGER[] AS b, NULL::INTEGER[] AS c) TO '${__TEST_DIR__}/int_array_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/int_array_test.bin', columns={a: 'INTEGER[]', b: 'INTEGER[]', c: 'INTEGER[]'});
+----
+a	b	c
+{1,2,3}	{}	NULL
+
+
+statement ok
+COPY (SELECT ['hello', 'world']::VARCHAR[] AS a, [NULL, 'test']::VARCHAR[] AS b) TO '${__TEST_DIR__}/varchar_array_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/varchar_array_test.bin', columns={a: 'VARCHAR[]', b: 'VARCHAR[]'});
+----
+a	b
+{hello,world}	{NULL,test}
+
+
+statement ok
+COPY (SELECT {'a': 1, 'b': 'hello'}::STRUCT(a INTEGER, b VARCHAR) AS s) TO '${__TEST_DIR__}/struct_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/struct_test.bin', columns={s: 'STRUCT(a INTEGER, b VARCHAR)'});
+----
+s
+(1,hello)
+
+
+statement ok
+COPY (SELECT {'ids': [1, 2, 3], 'name': 'test'}::STRUCT(ids INTEGER[], name VARCHAR) AS s) TO '${__TEST_DIR__}/struct_list_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/struct_list_test.bin', columns={s: 'STRUCT(ids INTEGER[], name VARCHAR)'});
+----
+s
+("{1,2,3}",test)
+
+
+statement ok
+CREATE TABLE roundtrip_tbl(i INTEGER, v VARCHAR, d DATE, t TIMESTAMP);
+
+
+statement ok
+COPY (SELECT 42, 'hello', DATE '2024-01-01', TIMESTAMP '2024-01-01 12:00:00') TO '${__TEST_DIR__}/roundtrip.bin' (FORMAT binary);
+
+
+statement ok
+COPY roundtrip_tbl FROM '${__TEST_DIR__}/roundtrip.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM roundtrip_tbl;
+----
+i	v	d	t
+42	hello	2024-01-01	2024-01-01 12:00:00
+
+
+statement ok
+CREATE TABLE multi_row_tbl(i INTEGER, v VARCHAR);
+
+
+statement ok
+COPY (SELECT i::INTEGER, 'row_' || i::VARCHAR AS v FROM range(10000) t(i)) TO '${__TEST_DIR__}/multi_row.bin' (FORMAT binary);
+
+
+statement ok
+COPY multi_row_tbl FROM '${__TEST_DIR__}/multi_row.bin' (FORMAT binary);
+
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM multi_row_tbl;
+----
+count	min	max	sum
+10000	0	9999	49995000
+
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM read_binary('${__TEST_DIR__}/multi_row.bin', columns={i: 'INTEGER', v: 'VARCHAR'});
+----
+count	min	max	sum
+10000	0	9999	49995000
+
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE i::INTEGER END AS i, CASE WHEN i % 5 = 0 THEN NULL ELSE 'val_' || i::VARCHAR END AS v FROM range(100) t(i)) TO '${__TEST_DIR__}/nulls.bin' (FORMAT binary);
+
+
+query
+SELECT COUNT(*), COUNT(i) FROM read_binary('${__TEST_DIR__}/nulls.bin', columns={i: 'INTEGER', v: 'VARCHAR'});
+----
+count	count
+100	66
+
+
+statement ok
+COPY (SELECT 1::INTEGER AS i WHERE false) TO '${__TEST_DIR__}/empty.bin' (FORMAT binary);
+
+
+query
+SELECT COUNT(*) FROM read_binary('${__TEST_DIR__}/empty.bin', columns={i: 'INTEGER'});
+----
+count
+0
+
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/nonexistent.bin', columns={i: 'INTEGER'});
+----
+db error: ERROR: No files found that match the pattern "<slt:ignore>nonexistent.bin"
+
+
+statement ok
+COPY (SELECT 42) TO '${__TEST_DIR__}/not_binary.csv' (FORMAT CSV);
+
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/not_binary.csv', columns={i: 'INTEGER'});
+----
+db error: ERROR: COPY file signature not recognized
+
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/not_binary.csv');
+----
+db error: ERROR: read_binary needs the columns of the file: columns := {'name': 'type', ...}
+
+
+statement ok
+COPY (SELECT DATE '1992-01-01' AS a, DATE '2000-01-01' AS b, NULL::DATE AS c) TO '${__TEST_DIR__}/date_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/date_test.bin', columns={a: 'DATE', b: 'DATE', c: 'DATE'});
+----
+a	b	c
+1992-01-01	2000-01-01	NULL
+
+
+statement ok
+COPY (SELECT TIME '12:34:56' AS a, TIME '00:00:00' AS b, NULL::TIME AS c) TO '${__TEST_DIR__}/time_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/time_test.bin', columns={a: 'TIME', b: 'TIME', c: 'TIME'});
+----
+a	b	c
+12:34:56	00:00:00	NULL
+
+
+statement ok
+COPY (SELECT TIMESTAMP '2000-01-01 12:00:00' AS a, TIMESTAMP '1992-09-20 08:30:00' AS b, NULL::TIMESTAMP AS c) TO '${__TEST_DIR__}/ts_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/ts_test.bin', columns={a: 'TIMESTAMP', b: 'TIMESTAMP', c: 'TIMESTAMP'});
+----
+a	b	c
+2000-01-01 12:00:00	1992-09-20 08:30:00	NULL
+
+
+statement ok
+COPY (SELECT TIMESTAMPTZ '2000-01-01 12:00:00+00' AS a, NULL::TIMESTAMPTZ AS b) TO '${__TEST_DIR__}/tstz_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/tstz_test.bin', columns={a: 'TIMESTAMP WITH TIME ZONE', b: 'TIMESTAMP WITH TIME ZONE'});
+----
+a	b
+2000-01-01 12:00:00+00	NULL
+
+
+statement ok
+COPY (SELECT TIMETZ '12:00:00+05:30' AS a, NULL::TIMETZ AS b) TO '${__TEST_DIR__}/timetz_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/timetz_test.bin', columns={a: 'TIME WITH TIME ZONE', b: 'TIME WITH TIME ZONE'});
+----
+a	b
+12:00:00+05:30	NULL
+
+
+statement ok
+COPY (SELECT INTERVAL '1 year 2 months 3 days 4 hours 5 minutes 6 seconds' AS a, NULL::INTERVAL AS b) TO '${__TEST_DIR__}/interval_test.bin' (FORMAT binary);
+
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/interval_test.bin', columns={a: 'INTERVAL', b: 'INTERVAL'});
+----
+a	b
+1 year 2 mons 3 days 04:05:06	NULL

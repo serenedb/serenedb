@@ -67,6 +67,15 @@ bool RandomBytes(std::span<uint8_t> out) {
   return RAND_bytes(out.data(), static_cast<int>(out.size())) == 1;
 }
 
+Sha256Digest Sha256(std::string_view data) {
+  Sha256Digest digest{};
+  SHA256_CTX sha{};
+  SHA256_Init(&sha);
+  SHA256_Update(&sha, data.data(), data.size());
+  SHA256_Final(digest.data(), &sha);
+  return digest;
+}
+
 std::string SaslPrep(std::string_view password) {
   // ASCII passthrough; full RFC 4013 NFKC normalization is a follow-up.
   return std::string{password};
@@ -74,8 +83,8 @@ std::string SaslPrep(std::string_view password) {
 
 std::optional<ScramVerifier> BuildScramVerifier(std::string_view password) {
   ScramVerifier verifier;
-  verifier.iterations = 4096;
-  verifier.salt.resize(16);
+  verifier.iterations = kScramIterations;
+  verifier.salt.resize(kScramSaltLen);
   if (!RandomBytes({reinterpret_cast<uint8_t*>(verifier.salt.data()),
                     verifier.salt.size()})) {
     return std::nullopt;
@@ -93,6 +102,19 @@ std::optional<ScramVerifier> BuildScramVerifier(std::string_view password) {
   Hmac256({salted, kScramKeyLen}, "Client Key", client_key);
   SHA256(client_key, kScramKeyLen, verifier.stored_key.data());
   Hmac256({salted, kScramKeyLen}, "Server Key", verifier.server_key.data());
+  return verifier;
+}
+
+ScramVerifier MockScramVerifier(std::string_view username,
+                                std::span<const uint8_t> nonce) {
+  std::string input{username};
+  input.append(reinterpret_cast<const char*>(nonce.data()), nonce.size());
+  uint8_t digest[SHA256_DIGEST_LENGTH];
+  SHA256(reinterpret_cast<const uint8_t*>(input.data()), input.size(), digest);
+  static_assert(kScramSaltLen <= SHA256_DIGEST_LENGTH);
+  ScramVerifier verifier;
+  verifier.iterations = kScramIterations;
+  verifier.salt.assign(reinterpret_cast<const char*>(digest), kScramSaltLen);
   return verifier;
 }
 
@@ -169,9 +191,19 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
   if (a.size() != b.size()) {
     return false;
   }
-  uint8_t diff = 0;
-  for (size_t i = 0; i < a.size(); ++i) {
+  uint64_t diff = 0;
+  size_t i = 0;
+  for (; i + sizeof(diff) <= a.size(); i += sizeof(diff)) {
+    uint64_t x;
+    uint64_t y;
+    std::memcpy(&x, a.data() + i, sizeof(x));
+    std::memcpy(&y, b.data() + i, sizeof(y));
+    diff |= x ^ y;
+    asm volatile("" : "+r"(diff));
+  }
+  for (; i < a.size(); ++i) {
     diff |= a[i] ^ b[i];
+    asm volatile("" : "+r"(diff));
   }
   return diff == 0;
 }
@@ -280,6 +312,15 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
   return ConstantTimeEqual(
     {reinterpret_cast<const uint8_t*>(computed.data()), computed.size()},
     {reinterpret_cast<const uint8_t*>(stored_md5.data()), stored_md5.size()});
+}
+
+bool VerifyCleartext(const Credential& stored, std::string_view username,
+                     std::string_view password) {
+  if (stored.scram) {
+    return VerifyCleartextAgainstScram(*stored.scram, password);
+  }
+  return !stored.md5.empty() &&
+         VerifyCleartextAgainstMd5(stored.md5, username, password);
 }
 
 }  // namespace sdb::network

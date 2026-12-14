@@ -1,0 +1,44 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_databases function
+
+statement ok
+SELECT * FROM sdb_databases();
+
+query
+SELECT database_name, internal, readonly, path, type FROM sdb_databases() ORDER BY database_name;
+----
+memory	f	f	NULL	duckdb
+system	t	f	NULL	duckdb
+temp	t	f	NULL	duckdb
+
+statement ok
+CREATE DATABASE new_duckdb_database;
+
+query
+SELECT database_name, internal, split(replace(path, '\', '/'), '/')[-1], type FROM sdb_databases() WHERE path IS NOT NULL;
+----
+new_duckdb_database	f	duckdb_databases.db	duckdb
+
+query
+SELECT readonly FROM sdb_databases WHERE database_name='new_duckdb_database';
+----
+f
+
+query nosort show_db
+SELECT database_name FROM sdb_databases ORDER BY database_name
+----
+
+query rowsort show_db
+SHOW databases
+----
+
+query
+SELECT datname FROM pg_catalog.pg_database ORDER BY 1
+----
+memory
+new_duckdb_database
+system
+temp

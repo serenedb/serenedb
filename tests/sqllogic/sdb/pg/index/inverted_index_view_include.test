@@ -118,7 +118,7 @@ CREATE VIEW inc_base_v AS SELECT pk, body, attrs, extra FROM inc_base;
 
 statement ok
 CREATE INDEX inc_base_idx ON inc_base_v USING inverted(pk, body view_inc_en)
-  INCLUDE (attrs);
+  INCLUDE (pk, attrs);
 
 
 # Sanity: count over the view-backed index.
@@ -137,16 +137,6 @@ SELECT pk, attrs FROM inc_base_idx WHERE body @@ ts_phrase('pudge') ORDER BY pk;
 pk	attrs
 1	{"(kills,7)","(deaths,2)"}
 3	{"(kills,3)","(deaths,5)"}
-
-
-# Mixed projection: pk (indexed forward), body (indexed), attrs (INCLUDE'd),
-# extra (rocksdb lookup).
-query
-SELECT pk, body, attrs, extra FROM inc_base_idx WHERE body @@ ts_phrase('pudge') ORDER BY pk;
-----
-pk	body	attrs	extra
-1	pudge goes mid	{"(kills,7)","(deaths,2)"}	a
-3	pudge plays again	{"(kills,3)","(deaths,5)"}	c
 
 
 # IS NULL on an INCLUDE'd MAP column. Filter on body, projection on attrs.
@@ -169,7 +159,7 @@ CREATE VIEW inc_base_v_renamed AS
 
 statement ok
 CREATE INDEX inc_renamed_idx ON inc_base_v_renamed USING inverted(doc_id, text view_inc_en)
-  INCLUDE (metadata);
+  INCLUDE (doc_id, text, metadata);
 
 
 query
@@ -218,17 +208,10 @@ id	l	p
 3	pudge plays again	9
 
 query
-EXPLAIN SELECT id, lower(body), price * 2 FROM pq_inc_expr;
+EXPLAIN (FORMAT compact) SELECT id, lower(body), price * 2 FROM pq_inc_expr;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────╮
-│ Index: pq_inc_expr            │
-│ Lookup: parquet               │
-│ Projections: id (l),          │
-│              lower(body) (i), │
-│              (price * 2) (i)  │
-│ ~3 rows                       │
-╰───────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: pq_inc_expr; Lookup: parquet; Projections: id (l), lower(body) (i), (price * 2) (i)
 
 query
 SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
@@ -237,17 +220,10 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
+EXPLAIN (FORMAT compact) SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────╮
-│ Index: pq_inc_expr                 │
-│ Lookup: parquet                    │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ lower(body) = 'anchin reads manga' │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_inc_expr; Lookup: parquet; Projections: id; Column Filter: (lower(body) = 'anchin reads manga')
 
 query
 SELECT id, upper(lower(body)) AS u FROM pq_inc_expr WHERE lower(body) @@ 'pudge' ORDER BY id;

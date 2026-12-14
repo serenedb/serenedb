@@ -1,0 +1,99 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: ENUM types used in table/catalog storage tests
+
+# load the DB from disk
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TABLE person (
+    name text,
+    current_mood mood
+);
+
+statement ok
+INSERT INTO person VALUES ('Moe', 'happy');
+
+query
+select * from person
+----
+Moe	happy
+
+statement ok
+DROP TABLE person;
+
+# reload the database from disk a few times, and check that the data in the catalog is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE TABLE person (
+    name text,
+    current_mood mood
+);
+
+statement ok
+INSERT INTO person VALUES ('Moe', 'happy');
+
+query
+select * from person
+----
+Moe	happy
+
+statement ok
+DROP TABLE person;
+
+endloop
+
+statement ok
+CREATE TABLE person (
+    name text,
+    current_mood mood
+);
+
+statement ok
+INSERT INTO person VALUES ('Moe', 'happy');
+
+query
+select * from person
+----
+Moe	happy
+
+# reload the database from disk a few times, and check that the data in the table is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# FIXME: dependencies between enums and tables are currently disabled
+mode skip unsupported
+# We cant drop mood and we verify the constraint is still there after reloading the database
+statement error Dependency
+DROP TYPE mood;
+
+query
+select * from person
+----
+Moe	happy
+
+mode unskip
+
+endloop

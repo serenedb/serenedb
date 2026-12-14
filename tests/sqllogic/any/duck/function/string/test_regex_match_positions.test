@@ -1,0 +1,49 @@
+show-column-names false
+
+# description: Empty matches, anchors and escape characters in regex and ILIKE functions
+
+query
+SELECT regexp_extract_all('ab', '$'), regexp_extract_all('ab', 'x*'), regexp_extract_all('axb', 'x*'), regexp_extract_all('aé中', '');
+----
+{""}	{"","",""}	{"",x,"",""}	{"","","",""}
+
+query
+SELECT regexp_extract_all('ab', '(?P<x>b?)$', ['x']);
+----
+{(b),"(\\"\\")"}
+
+query
+SELECT string_split_regex('aaa', '^a'), string_split_regex('a1b2c', '[0-9]'), string_split_regex('ab cd', '\bc'), string_split_regex('abc', '');
+----
+{"",aa}	{a,b,c}	{"ab ",d}	{a,b,c}
+
+# non-constant patterns
+query rowsort
+SELECT string_split_regex(s, p), string_split_regex(s, p, 'i') FROM (VALUES ('aaa', '^a'), ('aXbxc', 'x')) t(s, p);
+----
+{"",aa}	{"",aa}
+{aXb,c}	{a,b,c}
+
+statement error
+SELECT string_split_regex('abc', p) FROM (VALUES ('(a')) t(p);
+----
+<slt:ignore>missing )<slt:ignore>
+
+
+statement error
+SELECT regexp_extract('abc', p) FROM (VALUES ('(a')) t(p);
+----
+<slt:ignore>missing )<slt:ignore>
+
+
+query
+SELECT 'aXb' ILIKE 'aXXb' ESCAPE 'X', 'a%b' ILIKE 'aX%b' ESCAPE 'X', 'axb' ILIKE 'aX%b' ESCAPE 'X', 'a%b' NOT ILIKE 'aX%b' ESCAPE 'X';
+----
+t	t	f	f
+
+query rowsort
+SELECT s ILIKE p ESCAPE e FROM (VALUES ('aXb', 'aXXb', 'X'), ('a%b', 'aX%b', 'X'), ('axb', 'aX%b', 'X')) t(s, p, e);
+----
+f
+t
+t

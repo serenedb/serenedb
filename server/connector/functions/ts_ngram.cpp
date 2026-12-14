@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
 #include <iresearch/search/queries/ngram_similarity_query.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -53,7 +53,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
                  {"ts_ngram threshold", kSyntaxHint});
     threshold = static_cast<float>(thr);
   }
-  if (threshold < 0.f || threshold > 1.f) {
+  if (!(threshold >= 0.f && threshold <= 1.f)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_ngram threshold must be between 0 and 1, got ", threshold),
@@ -83,8 +83,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   auto& ngram =
     AddMaybeNegated<irs::ByNGramSimilarity>(filter, ctx, column_info);
   ngram.SetBoost(ctx.boost);
-  *ngram.mutable_field_id() =
-    PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR);
+  SetField(ngram, column_info);
   ngram.mutable_options()->threshold = threshold;
   auto& analyzer = ctx.tokenizer;
   irs::ValueAnalyzer value_analyzer;
@@ -93,7 +92,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   auto& ngrams = ngram.mutable_options()->ngrams;
   ngrams.reserve(tokens.terms().size());
   for (const auto& t : tokens.terms()) {
-    ngrams.emplace_back(irs::AsBytesView(t));
+    ngrams.emplace_back(t.AsBytesView());
   }
 }
 

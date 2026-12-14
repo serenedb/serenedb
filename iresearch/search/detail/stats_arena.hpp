@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"

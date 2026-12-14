@@ -23,26 +23,27 @@
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <duckdb/common/error_data.hpp>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
 #include "network/pg/wire_frames.h"
+#include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
 
 void WriteError(HttpResponseWriter& writer, HttpStatus status,
                 std::string_view type, std::string_view reason) {
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"error":{"type":)");
-  sb.escape_and_append_with_quotes(type);
-  sb.append_raw(R"(,"reason":)");
-  sb.escape_and_append_with_quotes(reason);
-  sb.append_raw(R"(},"status":)");
-  sb.append(static_cast<int64_t>(std::to_underlying(status)));
-  sb.append_raw("}");
-  WriteJson(writer, status, std::string_view{sb.view().value()});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"error":{"type":)");
+  sb.AppendQuoted(type);
+  sb.AppendRaw(R"(,"reason":)");
+  sb.AppendQuoted(reason);
+  sb.AppendRaw(R"(},"status":)");
+  sb.Append(static_cast<int64_t>(std::to_underlying(status)));
+  sb.AppendRaw("}");
+  WriteJson(writer, status, std::string_view{sb.View()});
 }
 
 void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index) {
@@ -52,14 +53,7 @@ void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index) {
 
 void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                    std::string_view index) {
-  irs::pg::SqlErrorData data;
-  try {
-    error.Throw();
-  } catch (const irs::SqlException& e) {
-    data = e.error();
-  } catch (...) {
-    data = pg::DuckErrorToSqlData(error);
-  }
+  auto data = irs::pg::ToSqlError(error);
   switch (data.errcode) {
     case ERRCODE_UNDEFINED_TABLE:
       if (!index.empty()) {
@@ -95,8 +89,13 @@ void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                  data.errmsg);
       return;
     case ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION:
+    case ERRCODE_INSUFFICIENT_PRIVILEGE:
       WriteError(writer, HttpStatus::Forbidden, "security_exception",
                  data.errmsg);
+      return;
+    case ERRCODE_TOO_MANY_CONNECTIONS:
+      WriteError(writer, HttpStatus::TooManyRequests,
+                 "es_rejected_execution_exception", data.errmsg);
       return;
     default:
       WriteError(writer, HttpStatus::InternalError, "exception", data.errmsg);

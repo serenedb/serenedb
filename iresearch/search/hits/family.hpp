@@ -23,36 +23,25 @@
 #include <cstdint>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/detail/root_family.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/sparse_cursor.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/hits/boolean_window.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/hits/posting.hpp"
 #include "iresearch/search/hits/walk.hpp"
-#include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/search/lead/boolean_sparse.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::hits {
 
-struct Family {
+struct Family : irs::detail::ScoredRootFamily<Context> {
   using Result = Root::ptr;
   using ScoredContext = Context;
-
-  template<typename Slots>
-  using TwoPhaseDocs = lead::TwoPhaseDocs<Slots>;
-  template<typename Slots>
-  using TwoPhaseScored = lead::TwoPhaseScored<Slots>;
-
-  static uint64_t Interrogations(const Context&) noexcept { return 0; }
-
-  static irs::detail::ScoredCtx Scoring(const Context& ctx) noexcept {
-    return ScoredOf(ctx);
-  }
 
   template<typename Node, typename... Args>
   static Result Constant(const Context& ctx, score_t value, Args&&... args) {
@@ -65,9 +54,6 @@ struct Family {
     return MakeShape<Walk, Node>(ctx, ctx.fetcher, std::forward<Args>(args)...);
   }
 
-  static constexpr bool kRoot = true;
-  static constexpr bool kWrapsMerge = false;
-  static constexpr bool kLazyGroups = false;
   static constexpr bool kBoostArity = false;
 
   static score_t Base(score_t absorbed) noexcept { return absorbed; }
@@ -90,16 +76,17 @@ struct Family {
            typename... Args>
   static Result MakeSparse(const Context& ctx, ScoreMergeType,
                            irs::detail::Scored score, Args&&... args) {
-    return MakeShape<
-      Walk, irs::detail::SparseCursor<Lead, Probes, Optional, Excludes>>(
-      ctx, ctx.fetcher, score, std::forward<Args>(args)...);
+    return MakeShape<Walk, lead::BooleanSparse<Lead, Probes, Optional, Excludes,
+                                               irs::detail::Scored>>(
+      ctx, ctx.fetcher, std::piecewise_construct, std::forward<Args>(args)...,
+      score);
   }
 
   template<typename Input, typename Exclude, typename ExcludeArgs>
   static Result MakeExcludedPosting(const Context&, ExcludeArgs&& negated,
                                     const irs::detail::PostingClause& posting,
-                                    const IndexInput& doc,
-                                    const SubReader& segment,
+                                    const duckdb::InputFile* doc,
+                                    const SegmentView& segment,
                                     const TermReader& own,
                                     const irs::detail::ScoreRecipe& recipe) {
     auto root = memory::make_managed<Posting<Input, utils::Empty, Exclude>>(
@@ -117,17 +104,17 @@ struct Family {
   }
 
   static Result MakePosting(const irs::detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType);
 
-  static Result MakeAll(const SubReader& segment, const Context& ctx,
+  static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
 
   static Result MakeBoosted(std::span<const irs::detail::PostingClause> must,
                             std::span<const QueryBuilder::ptr> must_filters,
                             std::span<const irs::detail::PostingClause> should,
                             std::span<const QueryBuilder::ptr> should_filters,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType merge, score_t absorbed);
 
   static Result Make(const HnswQuery& query, const Context& ctx);

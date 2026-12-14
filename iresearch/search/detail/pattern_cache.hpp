@@ -20,19 +20,20 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <list>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
@@ -45,11 +46,23 @@ enum class PatternKind : uint8_t {
   Wildcard,
   Fused,
   Union,
+  RegexpPerlBytes,
+  RegexpPosixEreBytes,
+  WildcardBytes,
 };
 
-constexpr PatternKind RegexpPattern(RegexpSyntax syntax) noexcept {
+constexpr PatternKind RegexpPattern(RegexpSyntax syntax,
+                                    bool bytes = false) noexcept {
+  if (bytes) {
+    return syntax == RegexpSyntax::Perl ? PatternKind::RegexpPerlBytes
+                                        : PatternKind::RegexpPosixEreBytes;
+  }
   return syntax == RegexpSyntax::Perl ? PatternKind::RegexpPerl
                                       : PatternKind::RegexpPosixEre;
+}
+
+constexpr PatternKind WildcardPattern(bool bytes) noexcept {
+  return bytes ? PatternKind::WildcardBytes : PatternKind::Wildcard;
 }
 
 void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
@@ -82,14 +95,16 @@ class PatternCache {
 
   using Entries = std::list<Entry>;
 
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry);
-  void EvictLocked();
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void EvictLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
-  mutable std::mutex _mutex;
-  Entries _entries;
-  absl::flat_hash_map<std::string_view, Entries::iterator> _index;
+  mutable absl::Mutex _mutex;
+  Entries _entries ABSL_GUARDED_BY(_mutex);
+  containers::FlatHashMap<std::string_view, Entries::iterator> _index
+    ABSL_GUARDED_BY(_mutex);
   std::atomic_size_t _capacity{kDefaultCapacity};
-  size_t _bytes{0};
+  size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace irs

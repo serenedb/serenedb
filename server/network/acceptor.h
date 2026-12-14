@@ -31,7 +31,7 @@
 
 #include <cerrno>
 #include <cstring>
-#include <iresearch/utils/debugging.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -187,7 +187,7 @@ class Acceptor final : public AcceptorBase,
     };
     bool accept_failing = false;
     while (_running) {
-      auto connection = duckdb::make_shared_ptr<Session>(_deps, _pool.Next());
+      auto connection = std::make_shared<Session>(_deps, _pool.Next());
       if (const auto ec = co_await AcceptInto(connection->Lowest()).NoThrow()) {
         // Accept failed: either a clean shutdown closed the acceptor, or a
         // transient error (e.g. fd exhaustion) -- drop this attempt and retry.

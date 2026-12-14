@@ -1,0 +1,59 @@
+show-column-names false
+
+# description: Rollback interleaved big insert statements
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+INSERT INTO integers SELECT * FROM range(0, 500000)
+
+connection con2
+statement ok
+INSERT INTO integers SELECT * FROM range(0, 500000)
+
+connection con1
+query
+SELECT COUNT(*) FROM integers
+----
+500000
+
+connection con2
+query
+SELECT COUNT(*) FROM integers
+----
+500000
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT COUNT(*) FROM integers
+----
+0
+
+connection con2
+query
+SELECT COUNT(*) FROM integers
+----
+500000
+
+connection con2
+statement ok
+ROLLBACK
+
+query
+SELECT COUNT(*) FROM integers
+----
+0

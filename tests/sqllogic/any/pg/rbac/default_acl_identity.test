@@ -1,0 +1,65 @@
+statement ok
+DROP ROLE IF EXISTS dai_r;
+
+
+statement ok
+CREATE ROLE dai_r;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r GRANT USAGE ON SEQUENCES TO PUBLIC;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r GRANT USAGE ON SCHEMAS TO PUBLIC;
+
+
+query
+SELECT pg_describe_object('pg_default_acl'::regclass, oid, 0) AS described
+FROM pg_default_acl
+WHERE defaclrole = 'dai_r'::regrole
+ORDER BY described;
+----
+described
+default privileges on new functions belonging to role dai_r
+default privileges on new schemas belonging to role dai_r
+default privileges on new sequences belonging to role dai_r
+
+
+query
+SELECT (pg_identify_object('pg_default_acl'::regclass, oid, 0)).identity AS identity
+FROM pg_default_acl
+WHERE defaclrole = 'dai_r'::regrole
+ORDER BY identity;
+----
+identity
+for role dai_r on functions
+for role dai_r on schemas
+for role dai_r on sequences
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r REVOKE USAGE ON SEQUENCES FROM PUBLIC;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES FOR ROLE dai_r REVOKE USAGE ON SCHEMAS FROM PUBLIC;
+
+
+query
+SELECT count(*) AS n FROM pg_default_acl WHERE defaclrole = 'dai_r'::regrole;
+----
+n
+0
+
+
+statement ok
+DROP ROLE dai_r;

@@ -1,0 +1,91 @@
+AlterStatement <- 'ALTER' AlterOptions
+
+AlterOptions <- AlterSetSchemaStmt / AlterRoutineSetSchemaStmt / AlterTableStmt / AlterViewStmt / AlterIndexStmt / AlterFunctionStmt / AlterFunctionAttributesStmt / AlterSequenceStmt / AlterDatabaseStmt / AlterDatabaseConfigStmt / AlterDatabaseOptionsStmt / AlterSchemaStmt / AlterJobStmt
+
+AlterSetSchemaStmt <- SetSchemaEntryType IfExists? BaseTableName 'SET' 'SCHEMA' ColId
+SetSchemaEntryType <- CommentTable / CommentView / CommentSequence / CommentType / CommentMacroTable / CommentMacro /
+        SetSchemaDictionary
+SetSchemaDictionary <- 'TEXT' 'SEARCH' 'DICTIONARY'
+AlterRoutineSetSchemaStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? 'SET' 'SCHEMA' ColId
+
+AlterJobStmt <- 'JOB' IfExists? QualifiedName AlterJobAction
+AlterJobAction <- AlterJobRename / AlterJobSuspend / AlterJobResume / AlterJobSetSchedule
+AlterJobRename <- 'RENAME' 'TO' ColId
+AlterJobSuspend <- 'SUSPEND'
+AlterJobResume <- 'RESUME'
+AlterJobSetSchedule <- 'SET' 'SCHEDULE' JobSchedule
+
+AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAlter
+AlterIndexAlter <- RenameAlter / SetTablespace / SetOptions / ResetOptions
+AlterFunctionStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? RenameAlter
+AlterFunctionAttributesStmt <- GrantRoutineKind QualifiedName FuncArgSignature? FunctionDecorator+ 'RESTRICT'?
+
+AlterTableStmt <- 'TABLE' IfExists? 'ONLY'? BaseTableName List(AlterTableOptions)
+AlterSchemaStmt <- 'SCHEMA' IfExists? QualifiedName AlterSchemaOptions
+AlterSchemaOptions <- RenameAlter / SetOptions / ResetOptions
+
+AlterTableOptions <- AddColumn / DropConstraint / DropColumn / AlterColumn / AddConstraint / ChangeNullability /
+        RenameConstraint / RenameColumn / RenameAlter / SetPartitionedBy / ResetPartitionedBy / SetSortedBy / ResetSortedBy / SetTablespace / SetOptions / ResetOptions /
+        EnableTrigger / DisableTrigger
+
+AddConstraint <- 'ADD' TopLevelConstraint
+EnableTrigger <- 'ENABLE' TriggerFireMode? 'TRIGGER' TriggerTarget
+DisableTrigger <- 'DISABLE' 'TRIGGER' TriggerTarget
+TriggerFireMode <- ReplicaFireMode / AlwaysFireMode
+ReplicaFireMode <- 'REPLICA'
+AlwaysFireMode <- 'ALWAYS'
+TriggerTarget <- AllTriggers / UserTriggers / ColId
+AllTriggers <- 'ALL'
+UserTriggers <- 'USER'
+DropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
+RenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
+AddColumn <- 'ADD' 'COLUMN'? IfNotExists? AddColumnEntry
+AddColumnEntry <- DottedIdentifier Type? GeneratedColumn? ColumnConstraint*
+DropColumn <- 'DROP' 'COLUMN'? IfExists? NestedColumnName DropBehavior?
+AlterColumn <- 'ALTER' 'COLUMN'? NestedColumnName AlterColumnEntry
+RenameColumn <- 'RENAME' 'COLUMN'? NestedColumnName 'TO' ColIdOrString
+NestedColumnName <- IdentifierDot* ColumnName
+IdentifierDot <- Identifier '.'
+RenameAlter <- 'RENAME' 'TO' ColIdOrString
+SetPartitionedBy <- 'SET' 'PARTITIONED' 'BY' Parens(List(Expression))
+ResetPartitionedBy <- 'RESET' 'PARTITIONED' 'BY'
+SetSortedBy <- 'SET' 'SORTED' 'BY' Parens(OrderByExpressions)
+ResetSortedBy <- 'RESET' 'SORTED' 'BY'
+SetTablespace <- 'SET' 'TABLESPACE' ColId
+SetOptions <- 'SET' RelOptionList
+ResetOptions <- 'RESET' RelOptionList
+
+AlterColumnEntry <- AddOrDropDefault / ChangeNullability / AlterType / SetCompressionDefault / SetCompressionCodec
+
+SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
+SetCompressionCodec <- 'SET' 'COMPRESSION' ColIdOrString Parens(List(Expression))?
+
+AddOrDropDefault <- AddDefault / DropDefault
+AddDefault <- 'SET' 'DEFAULT' Expression
+DropDefault <- 'DROP' 'DEFAULT'
+
+ChangeNullability <- DropOrSet 'NOT' 'NULL'
+DropOrSet <- DropNullability / SetNullability
+DropNullability <- 'DROP'
+SetNullability <- 'SET'
+
+AlterType <- SetData? 'TYPE' Type? ColumnCollation? UsingExpression?
+SetData <- 'SET' 'DATA'?
+UsingExpression <- 'USING' Expression
+
+AlterViewStmt <- 'VIEW' IfExists? BaseTableName RenameAlter
+
+AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOptions
+
+QualifiedSequenceName <- CatalogQualification? SchemaQualification? SequenceName
+
+AlterSequenceOptions <- RenameAlterSequenceOptions / SetSequenceOption
+RenameAlterSequenceOptions <- RenameAlter
+SetSequenceOption <- AlterSequenceOption+
+AlterSequenceOption <- SeqRestart / SequenceOption
+SeqRestart <- 'RESTART' SeqRestartValue?
+SeqRestartValue <- 'WITH'? Expression
+
+AlterDatabaseStmt <- 'DATABASE' IfExists? Identifier 'SET' 'ALIAS' 'TO' Identifier
+AlterDatabaseConfigStmt <- 'DATABASE' ColId AlterRoleConfig
+AlterDatabaseOptionsStmt <- 'DATABASE' ColId 'WITH'? DatabaseOption+

@@ -1,28 +1,17 @@
 control substitution on
 
 statement ok
-DETACH DATABASE IF EXISTS db_tko;
-
-
-statement ok
-ATTACH '${__TEST_DIR__}/db_tko.duckdb' AS db_tko;
-
-
-statement ok
-CREATE TABLE db_tko.main.pts(id INTEGER, emb FLOAT[3], label VARCHAR);
-
-
-statement ok
-INSERT INTO db_tko.main.pts VALUES
+COPY (SELECT * FROM (VALUES
   (1, [1, 0, 0]::FLOAT[3], 'a'),
   (2, [2, 0, 0]::FLOAT[3], 'b'),
   (3, [3, 0, 0]::FLOAT[3], 'c'),
   (4, [4, 0, 0]::FLOAT[3], 'd'),
-  (5, [5, 0, 0]::FLOAT[3], 'e');
+  (5, [5, 0, 0]::FLOAT[3], 'e')) AS t(id, emb, label))
+TO '${__TEST_DIR__}/tko_pts.parquet' (FORMAT parquet);
 
 
 statement ok
-CREATE VIEW v_tko AS SELECT * FROM db_tko.main.pts ORDER BY id DESC;
+CREATE VIEW v_tko AS SELECT id, emb::FLOAT[3] AS emb, label FROM read_parquet('${__TEST_DIR__}/tko_pts.parquet') ORDER BY id DESC;
 
 
 statement ok
@@ -72,7 +61,3 @@ id	label
 
 statement ok
 DROP VIEW v_tko CASCADE;
-
-
-statement ok
-DETACH db_tko;

@@ -23,6 +23,7 @@
 
 #include <gtest/gtest.h>
 #include <stringzilla/utf8_wordbreaks/serial.h>
+#include <util/utf.h>
 
 #include <algorithm>
 #include <fstream>
@@ -252,10 +253,9 @@ TEST(words_unicode_test, segments_tile_input) {
   }
 }
 
-std::string Cp(uint32_t cp) {
-  irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-  const auto len = irs::utf8_utils::FromChar32(cp, buf);
-  return {reinterpret_cast<const char*>(buf), len};
+std::string Cp(re2::Rune cp) {
+  char buf[re2::UTFmax];
+  return std::string(buf, re2::runetochar(buf, &cp));
 }
 
 void ExpectLengths(const std::string& text,
@@ -336,6 +336,9 @@ TEST(words_unicode_test, sz_rule_motifs) {
 
   EXPECT_EQ((std::vector<std::string>{"a", "'", "'", "b"}), Terms("a''b"));
   EXPECT_EQ((std::vector<std::string>{"a", "\"", "b"}), Terms("a\"b"));
+  EXPECT_EQ((std::vector<std::string>{alef + "\"" + alef}),
+            Terms(alef + "\"" + alef));
+  EXPECT_EQ((std::vector<std::string>{alef + "'"}), Terms(alef + "'"));
   EXPECT_EQ((std::vector<std::string>{"1", "\"", "2"}), Terms("1\"2"));
   EXPECT_EQ((std::vector<std::string>{"1", ",", ",", "2"}), Terms("1,,2"));
 }

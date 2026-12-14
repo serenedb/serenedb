@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+# description: least/greatest, list_min/list_max, arg_min/arg_max, min/max(x, n) and ANY/ALL honor collations
+
+query
+SELECT least('B' COLLATE NOCASE, 'a'), greatest('B' COLLATE NOCASE, 'a')
+----
+a	B
+
+query
+SELECT least({'s': 'B' COLLATE NOCASE}, {'s': 'a'}).s, least({'s': 'B' COLLATE NOCASE, 'i': INTERVAL '1 day'}, {'s': 'a', 'i': INTERVAL '1 day'}).s
+----
+a	a
+
+query
+SELECT list_min(['B' COLLATE NOCASE, 'a']), list_max(['B' COLLATE NOCASE, 'a'])
+----
+a	B
+
+query
+SELECT list_min(['11'::BIT, '0'::BIT]), list_max(['11'::BIT, '0'::BIT])
+----
+0	11
+
+query
+SELECT list_min([x::VARIANT for x in range(5000, 0, -1)]), list_max([x::VARIANT for x in range(5000, 0, -1)])
+----
+1	5000
+
+statement ok
+SET default_collation='nocase'
+
+query
+SELECT list_min(['B', 'a']), list_aggregate(['B', 'a', 'C'], 'max', 2)
+----
+a	{C,B}
+
+statement ok
+RESET default_collation
+
+statement ok
+CREATE TABLE intervals AS SELECT * FROM (VALUES (1, INTERVAL '1 month'), (2, INTERVAL '29 days'), (3, INTERVAL '31 days')) t(id, i)
+
+query
+SELECT arg_min(id, i), arg_max(id, i), arg_max(id, i, 2), min(i, 2) FROM intervals
+----
+2	3	{3,1}	{"29 days","1 mon"}
+
+query
+SELECT arg_min(id, b) FROM (VALUES (1, '11'::BIT), (2, '0'::BIT)) t(id, b)
+----
+2
+
+query
+SELECT {'s': 'B' COLLATE NOCASE} > ANY (SELECT {'s': s} FROM (VALUES ('a'), ('C')) t(s)), {'s': 'B' COLLATE NOCASE, 'i': INTERVAL '1 day'} > ANY (SELECT {'s': s, 'i': INTERVAL '1 day'} FROM (VALUES ('a'), ('C')) t(s))
+----
+t	t
+
+query
+SELECT INTERVAL '1 month' <= ALL (SELECT i FROM intervals WHERE id <> 2), INTERVAL '1 month' > ANY (SELECT i FROM intervals)
+----
+t	t
+
+statement ok
+CREATE TABLE interval_lists (a INTERVAL[], b INTERVAL[])
+
+statement ok
+CREATE INDEX interval_lists_idx ON interval_lists ((epoch(greatest(a, b)[1])))
+
+statement ok
+INSERT INTO interval_lists VALUES ([INTERVAL '25 hours'], [INTERVAL '1 day'])
+
+query
+SELECT greatest(a, b) FROM interval_lists
+----
+{25:00:00}
+
+statement ok
+CREATE TABLE widen (a INTEGER, b BIGINT)
+
+statement ok
+INSERT INTO widen VALUES (1, 2), (3, 0), (NULL, 1)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT b > ANY (SELECT a FROM widen) FROM widen
+----
+physical_plan	<!REGEX>:.*CAST\(#0 AS BIGINT\).*
+
+query
+SELECT b > ANY (SELECT a FROM widen WHERE a IS NOT NULL) FROM widen ORDER BY b
+----
+f
+f
+t

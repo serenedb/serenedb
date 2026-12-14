@@ -1,0 +1,134 @@
+show-column-names false
+
+# description: Test rewrites of ordered aggregates
+
+statement ok
+CREATE TABLE flights(
+	"year" INTEGER,
+	"month" INTEGER,
+	"day" INTEGER,
+	dep_time INTEGER,
+	sched_dep_time INTEGER,
+	dep_delay DOUBLE,
+	arr_time INTEGER,
+	sched_arr_time INTEGER,
+	arr_delay DOUBLE,
+	carrier VARCHAR,
+	flight INTEGER,
+	tailnum VARCHAR,
+	origin VARCHAR,
+	dest VARCHAR,
+	air_time DOUBLE,
+	distance DOUBLE,
+	"hour" DOUBLE,
+	"minute" DOUBLE,
+	time_hour TIMESTAMP);
+
+statement ok
+SELECT "dest", mode() WITHIN GROUP (ORDER BY "arr_delay") AS "median_delay"
+FROM "flights"
+GROUP BY "dest"
+
+statement ok
+SELECT "dest", percentile_cont(0.5) WITHIN GROUP (ORDER BY "arr_delay") AS "median_delay"
+FROM "flights"
+GROUP BY "dest"
+
+statement ok
+SELECT "dest", percentile_cont([0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY "arr_delay") AS "iqr_delay"
+FROM "flights"
+GROUP BY "dest"
+
+statement ok
+SELECT "dest", percentile_disc(0.5) WITHIN GROUP (ORDER BY "arr_delay") AS "median_delay"
+FROM "flights"
+GROUP BY "dest"
+
+statement ok
+SELECT "dest", percentile_disc([0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY "arr_delay") AS "iqr_delay"
+FROM "flights"
+GROUP BY "dest"
+
+# ORDER BY DESC
+
+query
+select percentile_disc(0.25) within group(order by i desc) from generate_series(0,100) tbl(i);
+----
+75
+
+query
+select percentile_disc([0.25, 0.5, 0.75]) within group(order by i desc) from generate_series(0,100) tbl(i);
+----
+{75,50,25}
+
+query
+select percentile_cont(0.25) within group(order by i desc) from generate_series(0,100) tbl(i);
+----
+75
+
+query
+select percentile_cont([0.25, 0.5, 0.75]) within group(order by i desc) from generate_series(0,100) tbl(i);
+----
+{75,50,25}
+
+# DESC boundary condition
+query
+SELECT percentile_disc(.5) WITHIN GROUP (order by col desc) 
+FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
+----
+2900
+
+query
+SELECT percentile_disc([.25, .5, .75]) WITHIN GROUP (order by col desc) 
+FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
+----
+{3100,2900,2600}
+
+# NULL fractions with DESC should not be inverted
+statement error
+SELECT percentile_disc(strftime(DATE '1-11-25',NULL)) WITHIN GROUP (ORDER BY 1 DESC);
+
+statement error
+SELECT percentile_cont(CASE 1 WHEN 2 THEN 3 END) WITHIN GROUP (ORDER BY 1 DESC);
+
+# Negative fractions are not allowed
+
+foreach sense ASC DESC
+
+endloop
+
+# Named arguments combined with WITHIN GROUP ordered-set aggregates.
+# The ORDER BY expression is injected as the leading positional argument; a named argument for the remaining (fraction)
+# parameter must still resolve to the same result as positional.
+# (the quantile/percentile fraction parameter is named "quantile".)
+
+query
+SELECT percentile_cont(quantile := 0.5) WITHIN GROUP (ORDER BY i) FROM generate_series(0,100) tbl(i);
+----
+50
+
+query
+SELECT percentile_disc(quantile := 0.25) WITHIN GROUP (ORDER BY i DESC) FROM generate_series(0,100) tbl(i);
+----
+75
+
+query
+SELECT percentile_cont(quantile := [0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY i) FROM generate_series(0,100) tbl(i);
+----
+{25,50,75}
+
+# A name that does not match any parameter is rejected (rather than crashing / being ignored)
+statement error
+SELECT percentile_cont(frac := 0.5) WITHIN GROUP (ORDER BY i) FROM generate_series(0,100) tbl(i);
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+SELECT percentile_cont(NULL::DOUBLE[]) WITHIN GROUP (ORDER BY i DESC) FROM generate_series(0, 4) tbl(i);
+----
+<REGEX>:.*must not be NULL.*
+
+
+statement ok
+PRAGMA explain_output='optimized_only';

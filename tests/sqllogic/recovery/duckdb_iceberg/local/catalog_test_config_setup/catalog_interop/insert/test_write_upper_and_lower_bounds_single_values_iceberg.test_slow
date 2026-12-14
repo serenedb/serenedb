@@ -1,0 +1,114 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value (
+int_type int,
+long_type long,
+varchar_type varchar,
+bool_type bool,
+float_type float,
+double_type double,
+decimal_type_18_3 DECIMAL(18,3),
+date_type DATE,
+timestamp_type TIMESTAMP,
+binary_type BINARY
+);
+
+# Insert 1000 rows with constant values for each column
+statement ok
+insert into my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value
+select 
+    42,
+    9223372036854775807,
+    'constant_string',
+    true,
+    3.14159,
+    2.718281828459045,
+    123.456,
+    DATE '2024-06-15',
+    TIMESTAMP '2024-06-15 12:30:45.123456',
+    from_hex('FFFFFFFF')::BLOB
+from range(1000);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
+
+statement ok
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds_single_value') order by manifest_sequence_number desc limit 1);
+
+# field ids 1-10 refer to all column types
+query nosort duckdb_vals
+from (select unnest(map_keys(lower_bounds)) lower_keys, unnest(map_values(lower_bounds)) lower_vals, unnest(map_keys(upper_bounds)) upper_keys, unnest(map_values(upper_bounds)) upper_vals from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb')))) where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9, 10) order by all;
+----
+
+query nosort duckdb_vals
+from (select unnest(map_keys(lower_bounds)) lower_keys, unnest(map_values(lower_bounds)) lower_vals, unnest(map_keys(upper_bounds)) upper_keys, unnest(map_values(upper_bounds)) upper_vals from (select unnest(data_file) from read_avro(getvariable('manifest_path_spark')))) where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9, 10) order by all;
+----
+
+# Verify that lower_bounds = upper_bounds for single value columns
+query
+select count(*) from (
+    select lower_keys, lower_vals, upper_vals 
+    from (
+        select 
+            unnest(map_keys(lower_bounds)) lower_keys, 
+            unnest(map_values(lower_bounds)) lower_vals, 
+            unnest(map_keys(upper_bounds)) upper_keys, 
+            unnest(map_values(upper_bounds)) upper_vals 
+        from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb')))
+    ) 
+    where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9, 10) and lower_vals != upper_vals
+);
+----
+0
+
+# check null counts - should be 0 for all columns
+query nosort duckdb_null_value_counts
+select unnest(map_keys(null_value_counts)), unnest(map_values(null_value_counts)) from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb'))) order by all;
+----
+
+query nosort duckdb_null_value_counts
+select unnest(map_keys(null_value_counts)), unnest(map_values(null_value_counts)) from (select unnest(data_file) from read_avro(getvariable('manifest_path_spark'))) order by all;
+----
+
+# Verify all null_value_counts are 0
+query
+select count(*) from (
+    select unnest(map_values(null_value_counts)) as null_count
+    from (select unnest(data_file) from read_avro(getvariable('manifest_path_duckdb')))
+) where null_count != 0;
+----
+0
+
+statement ok
+commit

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <util/utf.h>
+
 #include "string.hpp"
 
 namespace irs {
@@ -35,9 +37,6 @@ enum class RegexpType {
 };
 
 // Regexp syntax dialect.  Controls how the pattern is parsed by RE2.
-// Only affects the Complex path - Literal/Prefix classification and
-// fast-path matching are syntax-agnostic (both dialects share the same
-// interpretation of literal characters and .*).
 enum class RegexpSyntax {
   // Perl-compatible dialect.  The default.  Supports the full RE2
   // feature set: \d \w \s, \b \B, (?:...), (?i:...), \Q...\E,
@@ -101,7 +100,17 @@ constexpr bool IsRegexpMeta(byte_type c) noexcept {
 // is an RE2 feature that must go through the full automaton path.
 constexpr bool IsSimpleEscape(byte_type c) noexcept { return IsRegexpMeta(c); }
 
-RegexpType ComputeRegexpType(bytes_view pattern) noexcept;
+inline void AppendRune(bstring& out, re2::Rune rune, bool latin1) {
+  if (latin1) {
+    out += static_cast<byte_type>(rune);
+    return;
+  }
+  char utf8[re2::UTFmax];
+  out.append(reinterpret_cast<const byte_type*>(utf8),
+             re2::runetochar(utf8, &rune));
+}
+
+RegexpType ComputeRegexpType(bytes_view pattern, RegexpSyntax syntax) noexcept;
 
 bytes_view ExtractRegexpPrefix(bytes_view pattern) noexcept;
 

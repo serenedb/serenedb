@@ -1,0 +1,55 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test querying a table with enums that were previously defined
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+query rowsort
+SELECT * FROM pg_enumarraytypes
+----
+NULL
+{}
+{foo,bar,baz,NULL}
+{foo,bar,baz}
+{foo,bar}
+{foo}
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM pg_enumarraytypes
+
+statement count 6
+INSERT INTO pg_enumarraytypes VALUES ([]), (['foo']), (['foo', 'bar']), (['foo', 'bar', 'baz']), (['foo', 'bar', 'baz', NULL]), (NULL);
+
+statement ok
+COMMIT
+
+query rowsort
+SELECT * FROM pg_enumarraytypes
+----
+NULL
+{}
+{foo,bar,baz,NULL}
+{foo,bar,baz}
+{foo,bar}
+{foo}

@@ -17,6 +17,24 @@ SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
     str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
 )
+FAULT_INJECTION = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
+
+SHELL_AGENT_MARKERS = (
+    "AI_AGENT",
+    "AGENT",
+    "CLAUDECODE",
+    "CODEX_CI",
+    "CODEX_SANDBOX",
+    "CODEX_THREAD_ID",
+    "CURSOR_AGENT",
+    "GEMINI_CLI",
+    "COPILOT_AGENT",
+    "COPILOT_CLI",
+    "COPILOT_AGENT_SESSION_ID",
+    "SDB_AGENT_MODE",
+)
+for name in SHELL_AGENT_MARKERS:
+    os.environ.pop(name, None)
 
 
 def _own_server(tmp_dir: Path):
@@ -44,5 +62,19 @@ def own_server_module(tmp_path_factory):
     yield from _own_server(tmp_path_factory.mktemp("serened"))
 
 
+@pytest.fixture(scope="session")
+def faults() -> bool:
+    return FAULT_INJECTION
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "faults: needs serened built with fault injection")
+
+
 def pytest_collection_modifyitems(config, items):
-    pass
+    if FAULT_INJECTION:
+        return
+    skip = pytest.mark.skip(reason="serened is built without fault injection")
+    for item in items:
+        if item.get_closest_marker("faults"):
+            item.add_marker(skip)

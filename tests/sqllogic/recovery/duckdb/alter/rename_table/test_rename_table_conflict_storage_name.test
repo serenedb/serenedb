@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a failed concurrent RENAME TO must not mutate the shared DataTable's stored name
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+ALTER TABLE t RENAME TO ta
+
+# DUCKDB_ERROR: <REGEX>:.*write-write conflict.*
+connection con2
+statement error
+ALTER TABLE t RENAME TO tb
+
+
+connection con1
+statement ok
+COMMIT
+
+statement ok
+INSERT INTO ta VALUES (42)
+
+statement ok
+CREATE TABLE rollback_table(i INTEGER)
+
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE rollback_table RENAME TO rollback_table_new
+
+statement ok
+ROLLBACK
+
+# The restored DataTable name is used for the WAL SET_TABLE entry.
+statement ok
+INSERT INTO rollback_table VALUES (84)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM ta ORDER BY i
+----
+42
+
+query
+SELECT * FROM rollback_table ORDER BY i
+----
+84

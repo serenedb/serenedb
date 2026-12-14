@@ -1,0 +1,152 @@
+# An SQL stage may return any type. A value that is neither text nor bytes
+# becomes its text, as a cast to VARCHAR writes it, and a list or an array
+# of such values is one token per element.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY str_length AS (lambda x: length(x))
+
+
+query
+SELECT ts_lexize('str_length', 'abc');
+----
+ts_lexize
+{3}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY str_lengths AS (lambda x: [length(x), length(x) * 2])
+
+
+query
+SELECT ts_lexize('str_lengths', 'abc');
+----
+ts_lexize
+{3,6}
+
+
+# An address comes out in its canonical form, so two spellings of one address
+# are one term.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY str_address AS (lambda x: x::INET)
+
+
+query
+SELECT ts_lexize('str_address', '2001:0DB8:0000:0000:0000:0000:0000:0001') AS long_form,
+       ts_lexize('str_address', '2001:db8::1') AS short_form;
+----
+long_form	short_form
+{2001:db8::1/128}	{2001:db8::1/128}
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY str_addresses AS
+    (lambda x: TRY_CAST(string_split(x, ' ') AS INET[]))
+
+
+query
+SELECT ts_lexize('str_addresses', 'from 10.0.0.1 to 2001:DB8:0:0::1 refused');
+----
+ts_lexize
+{10.0.0.1/32,2001:db8::1/128}
+
+
+# An index on such a dictionary answers a query written in any spelling, as
+# the query goes through the same expression.
+
+statement ok
+CREATE TABLE str_log (id INTEGER PRIMARY KEY, line TEXT)
+
+
+statement ok
+INSERT INTO str_log VALUES
+  (1, 'from 10.0.0.1 to 2001:DB8:0:0::1 refused'),
+  (2, 'from 10.0.0.2 accepted'),
+  (3, 'no address here')
+
+
+statement ok
+CREATE INDEX str_log_idx ON str_log USING inverted (id, line str_addresses)
+
+
+query
+SELECT id FROM str_log_idx WHERE line @@ '2001:0db8::0001' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM str_log_idx WHERE line @@ '10.0.0.2' ORDER BY id;
+----
+id
+2
+
+
+# An array is one token per element, like a list.
+
+query
+SELECT ts_lexize((lambda x: [x, upper(x)]::VARCHAR[2]), 'ab') AS text_array,
+       ts_lexize((lambda x: [length(x), 1]::INTEGER[2]), 'abc') AS number_array;
+----
+text_array	number_array
+{ab,AB}	{3,1}
+
+
+# Bytes stay bytes inside a list and an array.
+
+query
+SELECT ts_lexize((lambda x: [x::BLOB]::BLOB[1]), 'ab') AS blob_array;
+----
+blob_array
+{"\\\\x6162"}
+
+
+query
+SELECT ts_lexize((lambda x: x::DATE + 1), '2026-11-30') AS next_day,
+       ts_lexize((lambda x: x = 'ab'), 'ab') AS same,
+       ts_lexize((lambda x: {'v': x}), 'ab') AS record;
+----
+next_day	same	record
+{2026-12-01}	{true}	{"{'v': ab}"}
+
+
+# A value whose text depends on a setting is refused, as anywhere else in an
+# SQL stage.
+
+statement error
+SELECT ts_lexize((lambda x: x::TIMESTAMP::TIMESTAMPTZ), '2026-11-30 10:00:00');
+----
+db error: ERROR: sql: the expression depends on the session
+HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY str_bytes_record AS (lambda x: {'b': x::BLOB})
+----
+db error: ERROR: sql: the expression depends on the session
+HINT: Its result must follow from the value alone, not from settings such as TimeZone or bytea_output.
+
+
+statement ok
+DROP INDEX str_log_idx
+
+
+statement ok
+DROP TABLE str_log
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY str_addresses
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY str_address
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY str_lengths
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY str_length

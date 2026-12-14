@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: No mark to semi conversion if the mark join index is projected
+
+statement ok
+CREATE OR REPLACE TABLE BaseData AS (
+    SELECT
+      '10' AS my_key,
+      '20' AS parent_key,
+      '30' AS payload,
+      '40' as foo,
+      '50' as foo2,
+      '60' as foo3
+);
+
+# Original query
+query
+WITH
+Example AS (
+    SELECT
+        c.my_key,
+        (c.parent_key IN (SELECT my_key FROM BaseData)) AS parentExists,
+        p.my_key IS NOT NULL AS parentExists2,
+    FROM BaseData AS c
+    LEFT JOIN BaseData AS p ON c.parent_key = p.my_key
+)
+SELECT *
+FROM Example
+WHERE parentExists
+----
+
+# original query no CTE
+query
+SELECT
+	 c.my_key,
+	 (c.parent_key IN (SELECT my_key FROM BaseData)) AS parentExists,
+	 p.my_key IS NOT NULL AS parentExists2,
+FROM BaseData AS c
+LEFT JOIN BaseData AS p ON c.parent_key = p.my_key
+WHERE parentExists;
+----
+
+statement ok
+PRAGMA explain_output='optimized_only'
+
+statement ok
+create table t0 as select range a from range(300);
+
+statement ok
+create table t2 as select range b from range(50000);
+
+query
+select sum(in_alias::INT) FROM (select a in (select b from t2) as in_alias from t0) where in_alias;
+----
+300

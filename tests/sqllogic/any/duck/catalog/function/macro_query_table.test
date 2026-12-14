@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+
+# description: Test using a scalar macro with the query_table function
+
+statement ok
+create macro min_from_tbl(tbl, col) as (select min(col) from query_table(tbl::VARCHAR));
+
+statement ok
+create table integers as from range(100) t(i)
+
+query
+SELECT min_from_tbl(integers, i)
+----
+0
+
+statement ok
+create macro range_from_tbl(tbl, col) as (select max(col) - min(col) from query_table(tbl::VARCHAR));
+
+query
+SELECT range_from_tbl(integers, i * 2)
+----
+198
+
+# column does not exist
+statement error not found in FROM clause
+SELECT min_from_tbl(integers, k)
+
+# table does not exist
+statement error Table with name integers2 does not exist
+SELECT min_from_tbl(integers2, i)
+
+# using a non-scalar parameter is not supported
+statement error tbl_name
+SELECT min_from_tbl(tbl_name, i) from (values ('integers')) t(tbl_name);

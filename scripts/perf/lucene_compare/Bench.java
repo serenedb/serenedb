@@ -482,9 +482,9 @@ public final class Bench {
       sst.execute("CREATE INDEX " + index + " ON " + table + " USING inverted(" + ds.column() + ")");
       final long s1 = System.nanoTime();
       sst.execute("COPY " + table + " FROM '" + csv + "' (FORMAT CSV, HEADER false)");
-      sst.execute("VACUUM (REFRESH_TABLE) " + table);
+      sst.execute("VACUUM (FLUSH_TABLE) " + table);
       final double sdbIngest = (System.nanoTime() - s1) / 1e9;
-      final long sdbBytes = sdbIndexSize(sst, Paths.get(env("SDB_DATA")), index);
+      final long sdbBytes = sdbIndexSize(sst, index);
       WALL[SERENEDB] += System.nanoTime() - s0;
 
       final long p0 = System.nanoTime();
@@ -836,22 +836,13 @@ public final class Bench {
     }
   }
 
-  static long sdbIndexSize(Statement st, Path sdbData, String index) throws SQLException, IOException {
-    final long oid;
-    try (ResultSet rs = st.executeQuery("SELECT oid FROM pg_class WHERE relname = '" + index + "'")) {
+  static long sdbIndexSize(Statement st, String index) throws SQLException {
+    try (ResultSet rs = st.executeQuery(
+        "SELECT coalesce(sum(m.value), 0) FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id "
+            + "WHERE m.metric = 'index_size' AND c.relname = '" + index + "'")) {
       rs.next();
-      oid = rs.getLong(1);
+      return rs.getLong(1);
     }
-    long bytes = 0;
-    try (Stream<Path> dbs = Files.list(sdbData.resolve("engine_v1"))) {
-      for (Path db : dbs.toList()) {
-        final Path dir = db.resolve(Long.toString(oid));
-        if (Files.isDirectory(dir)) {
-          bytes += dirSize(dir);
-        }
-      }
-    }
-    return bytes;
   }
 
   static long dirSize(Path dir) throws IOException {

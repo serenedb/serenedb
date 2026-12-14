@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE fti_big (id BIGINT);
+
+
+statement ok
+INSERT INTO fti_big VALUES (3), (9223372036854775807);
+
+
+statement ok
+CREATE TABLE fti_keep (id BIGINT);
+
+
+statement ok
+INSERT INTO fti_keep VALUES (3);
+
+
+# id * id overflows only on a row the join removes
+query
+SELECT count(*) AS n FROM (SELECT b.id * b.id AS square FROM fti_big b JOIN fti_keep k ON b.id = k.id) q WHERE square = 9;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT b.id * b.id AS square FROM fti_big b JOIN fti_keep k ON b.id = k.id GROUP BY b.id * b.id) q
+WHERE square = 9;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT b.id + 1 AS next_id FROM fti_big b JOIN fti_keep k ON b.id = k.id) q WHERE next_id = 4;
+----
+n
+1
+
+
+statement ok
+CREATE TABLE fti_mixed AS SELECT i, CASE WHEN i < 50 THEN 'hidden_' || i ELSE i::TEXT END AS s FROM generate_series(0, 99) t(i);
+
+
+statement ok
+CREATE SECURE VIEW fti_visible AS SELECT * FROM (SELECT i, s FROM fti_mixed) sub WHERE i % 100 >= 50;
+
+
+# the view's own filter runs before a filter over the view, which never sees the hidden rows
+query
+SELECT count(*) AS n FROM fti_visible WHERE s::INT > 0;
+----
+n
+50

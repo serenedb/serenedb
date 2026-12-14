@@ -131,6 +131,11 @@ void CheckWideBounds() {
   ASSERT_FALSE(duckdb::TryMultiplyOperator::Operation(max, two, result));
 }
 
+template<typename Source, typename Target>
+int64_t CastTimestamp(int64_t value) {
+  return duckdb::Cast::Operation<Source, Target>(Source{value}).value;
+}
+
 }  // namespace
 
 TEST(checked_arithmetic_test, signed_integers_match_exact_arithmetic) {
@@ -538,4 +543,68 @@ TEST(checked_arithmetic_test,
   };
   check_column(duckdb::LogicalType::TIMESTAMP_MS, kMsPerDay, kMsPastRange);
   check_column(duckdb::LogicalType::TIMESTAMP_S, kSecPerDay, kSecPastRange);
+}
+
+TEST(checked_arithmetic_test,
+     a_timestamp_changes_precision_or_names_the_failure) {
+  constexpr int64_t kSec = 946684800;
+  constexpr int64_t kMs = kSec * 1000;
+  constexpr int64_t kUs = kMs * 1000;
+  constexpr int64_t kNs = kUs * 1000;
+  constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+  constexpr std::string_view kMessage =
+    "Could not convert Timestamp to higher precision.";
+  const auto message = [](auto&& call) -> std::string {
+    try {
+      call();
+    } catch (const duckdb::ConversionException& e) {
+      return e.what();
+    }
+    return {};
+  };
+  using Us = duckdb::timestamp_t;
+  using Ms = duckdb::timestamp_ms_t;
+  using Ns = duckdb::timestamp_ns_t;
+  using Sec = duckdb::timestamp_sec_t;
+
+  ASSERT_EQ(kSec, (CastTimestamp<Us, Sec>(kUs)));
+  ASSERT_EQ(kMs, (CastTimestamp<Us, Ms>(kUs)));
+  ASSERT_EQ(kNs, (CastTimestamp<Us, Ns>(kUs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Us, Ns>(kMax / 1000 + 1);
+              }).contains(kMessage));
+
+  ASSERT_EQ(kUs, (CastTimestamp<Ms, Us>(kMs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Ms, Us>(kMax / 1000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kNs, (CastTimestamp<Ms, Ns>(kMs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Ms, Ns>(kMax / 1000000 + 1);
+              }).contains(kMessage));
+
+  ASSERT_EQ(kUs, (CastTimestamp<Ns, Us>(kNs)));
+
+  ASSERT_EQ(kMs, (CastTimestamp<Sec, Ms>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Ms>(kMax / 1000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kUs, (CastTimestamp<Sec, Us>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Us>(kMax / 1000000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kNs, (CastTimestamp<Sec, Ns>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Ns>(kMax / 1000000000 + 1);
+              }).contains(kMessage));
+
+  const duckdb::string_t text{"2000-01-01 00:00:00"};
+  ASSERT_EQ(
+    kUs,
+    (duckdb::Cast::Operation<duckdb::string_t, duckdb::timestamp_tz_t>(text))
+      .value);
+  ASSERT_EQ(
+    kNs,
+    (duckdb::Cast::Operation<duckdb::string_t, duckdb::timestamp_tz_ns_t>(text))
+      .value);
 }

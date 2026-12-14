@@ -5,6 +5,8 @@ import gzip
 import os
 import socket
 import struct
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -135,10 +137,25 @@ def running(observer: psycopg.Connection, marker: str) -> bool:
 
 
 def resident(pid: int) -> int:
+    if sys.platform == "darwin":
+        return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)])) * 1024
     for line in Path(f"/proc/{pid}/status").read_text().splitlines():
         if line.startswith("VmRSS:"):
             return int(line.split()[1]) * 1024
     raise AssertionError("no VmRSS")
+
+
+def test_copy_stdin_releases_skipped_zstd_input(server, observer):
+    observer.execute("CREATE TEMP TABLE skipped_input(id int)")
+    block = bytes(1 << 20)
+    before = resident(server.pid())
+    with observer.cursor().copy("COPY skipped_input FROM STDIN") as cp:
+        cp.write(struct.pack("<II", 0x184D2A50, 2 * GROWTH))
+        for _ in range(2 * GROWTH // len(block)):
+            cp.write(block)
+        assert resident(server.pid()) - before < GROWTH
+        cp.write(bytes.fromhex("28b52ffd2003190000") + b"42\n")
+    assert observer.execute("SELECT id FROM skipped_input").fetchall() == [(42,)]
 
 
 def chunked(stream: Stream, payload: Payload, limit: int | None = None) -> bool:

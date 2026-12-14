@@ -1732,7 +1732,9 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
   bool eod = false;
   bool failed = false;
   message::Chain retained;
-  this->_recv.RetainConsumed(&retained);
+  if (compression.IsUncompressed()) {
+    this->_recv.RetainConsumed(&retained);
+  }
   absl::Cleanup release_guard = [&] {
     this->_recv.RetainConsumed(nullptr);
     batches.Release(std::move(retained));
@@ -1863,6 +1865,9 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
             prefix.append(piece.substr(0, n));
             piece.remove_prefix(n);
             compression = duckdb::DetectFileCompression(prefix, false);
+            if (compression.IsUncompressed()) {
+              this->_recv.RetainConsumed(&retained);
+            }
             if (!compression.IsAutoDetect()) {
               co_await decode(prefix, false);
               prefix.clear();

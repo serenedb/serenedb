@@ -14,6 +14,9 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <ctime>
 
 namespace duckdb {
@@ -229,32 +232,31 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 	return success;
 }
 
-string Timestamp::FormatError(const string &str) {
-	return StringUtil::Format("invalid timestamp field format: \"%s\", "
-	                          "expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])",
-	                          str);
+string Timestamp::FormatError(std::string_view str) {
+	return absl::StrCat("invalid timestamp field format: \"", str,
+	                    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
 }
 
-string Timestamp::UnsupportedTimezoneError(const string &str) {
-	return StringUtil::Format("timestamp field value \"%s\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type "
-	                          "with the ICU extension loaded to handle non-UTC timestamps.",
-	                          str);
+string Timestamp::UnsupportedTimezoneError(std::string_view str) {
+	return absl::StrCat("timestamp field value \"", str,
+	                    "\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type with the ICU extension loaded "
+	                    "to handle non-UTC timestamps.");
 }
 
-string Timestamp::RangeError(const string &str) {
-	return StringUtil::Format("timestamp field value out of range: \"%s\"", str);
+string Timestamp::RangeError(std::string_view str) {
+	return absl::StrCat("timestamp field value out of range: \"", str, "\"");
 }
 
 string Timestamp::FormatError(string_t str) {
-	return Timestamp::FormatError(str.GetString());
+	return Timestamp::FormatError(str.AsView());
 }
 
 string Timestamp::UnsupportedTimezoneError(string_t str) {
-	return Timestamp::UnsupportedTimezoneError(str.GetString());
+	return Timestamp::UnsupportedTimezoneError(str.AsView());
 }
 
 string Timestamp::RangeError(string_t str) {
-	return Timestamp::RangeError(str.GetString());
+	return Timestamp::RangeError(str.AsView());
 }
 
 timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, optional_ptr<int32_t> nanos) {
@@ -264,11 +266,11 @@ timestamp_t Timestamp::FromCString(const char *str, idx_t len, bool use_offset, 
 	case TimestampCastResult::STRICT_UTC:
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-		throw ConversionException(UnsupportedTimezoneError(string(str, len)));
+		throw ConversionException(UnsupportedTimezoneError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(string(str, len)));
+		throw ConversionException(FormatError(std::string_view(str, len)));
 	case TimestampCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(string(str, len)));
+		throw ConversionException(RangeError(std::string_view(str, len)));
 	}
 	return result;
 }
@@ -460,16 +462,6 @@ dtime_ns_t Timestamp::GetTimeNs(timestamp_ns_t input) {
 	return dtime_ns_t(nanos);
 }
 
-bool Timestamp::TryFromDatetime(date_t date, dtime_t time, timestamp_t &result) {
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(date.days, Interval::MICROS_PER_DAY, result.value)) {
-		return false;
-	}
-	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(result.value, time.value, result.value)) {
-		return false;
-	}
-	return result.IsFinite();
-}
-
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result) {
 	if (!TryFromDatetime(date, timetz.time(), result)) {
 		return false;
@@ -482,12 +474,8 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 	return result.IsFinite();
 }
 
-timestamp_t Timestamp::FromDatetime(date_t date, dtime_t time) {
-	timestamp_t result;
-	if (!TryFromDatetime(date, time, result)) {
-		throw ConversionException("Date and time not in timestamp range");
-	}
-	return result;
+void Timestamp::ThrowDatetimeRange() {
+	throw ConversionException("Date and time not in timestamp range");
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {
@@ -514,30 +502,8 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 	return FromEpochMicroSeconds(epoch_micros);
 }
 
-timestamp_t Timestamp::FromEpochSecondsPossiblyInfinite(int64_t sec) {
-	int64_t result;
-	if (!TryFromEpochUnits(sec, Interval::MICROS_PER_SEC, result)) {
-		throw ConversionException("Could not convert Timestamp(S) to Timestamp(US)");
-	}
-	return timestamp_t(result);
-}
-
-timestamp_t Timestamp::FromEpochSeconds(int64_t sec) {
-	D_ASSERT(timestamp_t(sec).IsFinite());
-	return FromEpochSecondsPossiblyInfinite(sec);
-}
-
-timestamp_t Timestamp::FromEpochMsPossiblyInfinite(int64_t ms) {
-	int64_t result;
-	if (!TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC, result)) {
-		throw ConversionException("Could not convert Timestamp(MS) to Timestamp(US)");
-	}
-	return timestamp_t(result);
-}
-
-timestamp_t Timestamp::FromEpochMs(int64_t ms) {
-	D_ASSERT(timestamp_ms_t(ms).IsFinite());
-	return FromEpochMsPossiblyInfinite(ms);
+void Timestamp::ThrowEpochRange(const char *unit) {
+	throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)", unit);
 }
 
 timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {

@@ -4,9 +4,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <stdint.h>
-#include <algorithm>
 #include <atomic>
-#include <unordered_map>
 
 #include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -43,6 +41,8 @@
 #include "iresearch/parquet/parquet_file_metadata_cache.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "parquet_types.h"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 class BaseStatistics;
@@ -341,7 +341,7 @@ void LookupRowGroup(ClientContext &context, ParquetReader &reader, ParquetReadGl
 			}
 		}
 	}
-	output.SetCardinality(w);
+	output.SetCardinalityUnsafe(w);
 }
 
 } // namespace
@@ -353,8 +353,7 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 	vector<ParquetLookupRange> ranges;
 	for (idx_t i = 0; i < pks.size();) {
 		const auto group =
-		    NumericCast<idx_t>(std::upper_bound(starts.begin(), starts.end(), NumericCast<idx_t>(pks[i])) -
-		                       starts.begin()) -
+		    NumericCast<idx_t>(absl::c_upper_bound(starts, NumericCast<idx_t>(pks[i])) - starts.begin()) -
 		    1;
 		if (group + 1 >= starts.size()) {
 			break;
@@ -392,13 +391,12 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 	for (idx_t t = 0; t < workers; t++) {
 		w = cursor.workers[t]->AppendFound(output, cursor.output_to_scan_col.data(), survivors.data(), w);
 	}
-	output.SetCardinality(w);
+	output.SetCardinalityUnsafe(w);
 }
 
 void ParquetScanFunction::AddNamedParameters(TableFunction &table_function) {
 	auto add_options = [](TypedKwargs &options) {
 		options.Add("binary_as_string", LogicalType::BOOLEAN)
-		    .Add("debug_use_openssl", LogicalType::BOOLEAN)
 		    .Add("compression", LogicalType::VARCHAR)
 		    .Add("explicit_cardinality", LogicalType::UBIGINT)
 		    .Add("encryption_config", LogicalTypeId::ANY)
@@ -474,9 +472,6 @@ bool ParquetMultiFileInfo::ParseOption(ClientContext &context, const Identifier 
 	if (key == "binary_as_string") {
 		options.binary_as_string = BooleanValue::Get(val);
 		return true;
-	}
-	if (key == "debug_use_openssl") {
-		return true; // deprecated
 	}
 	if (key == "can_have_nan") {
 		options.can_have_nan = BooleanValue::Get(val);

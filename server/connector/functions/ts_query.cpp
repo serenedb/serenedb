@@ -380,7 +380,7 @@ duckdb::BoundCastInfo BindTSQueryFromStringCast(
 bool TSQueryBoostCast(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& params) {
   const auto& data = params.cast_data->Cast<TSQueryCastData>();
-  source.Flatten(count);
+  source.Flatten();
   TSQueryStructWriter writer{result};
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);
@@ -402,7 +402,7 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
-  source.Flatten(count);
+  source.Flatten();
   std::string scratch;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);

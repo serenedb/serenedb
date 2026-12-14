@@ -91,23 +91,24 @@ public:
 	                                     const PostgresTypeConfig &type_config, const PostgresTypeData &input,
 	                                     PostgresType &postgres_type);
 	static string TypeToString(const LogicalType &input);
-	static string PostgresOidToName(uint32_t oid);
+	static std::string_view PostgresOidToName(uint32_t oid);
 	static uint32_t ToPostgresOid(const LogicalType &input);
-	static uint32_t TypeNameToPostgresOid(const string &type_name);
+	static uint32_t TypeNameToPostgresOid(std::string_view type_name);
 	static bool SupportedPostgresOid(const LogicalType &input);
-	static string VarcharCast(const LogicalType &type, const PostgresType &postgres_type, const string &table,
-	                          const string &column);
+	static std::string_view VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
+	                                    const string &table, const string &column);
 	static LogicalType RemoveAlias(const LogicalType &type);
 	static PostgresType CreateEmptyPostgresType(const LogicalType &type);
-	static string QuotePostgresIdentifier(const string &text);
+	static string QuotePostgresIdentifier(std::string_view text);
 
 	static PostgresVersion ExtractPostgresVersion(const string &version);
 
-	static string EscapeConnectionString(const string &input);
-	static string ExtractConnectionOption(const KeyValueSecret &kv_secret, const string &name);
-	static string WriteLiteral(const string &identifier);
+	static string EscapeConnectionString(std::string_view input);
+	static string ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name);
+	static void AppendLiteral(string &out, std::string_view literal);
+	static string WriteLiteral(std::string_view identifier);
 	static string WriteLiteralsCommaSeparated(const vector<string> &literals);
-	static string WriteIdentifier(const string &identifier);
+	static string WriteIdentifier(std::string_view identifier);
 
 private:
 	static mutex libpq_init_lock;

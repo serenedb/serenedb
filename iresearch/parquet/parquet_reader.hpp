@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <exception>
 #include <atomic>
@@ -16,7 +17,6 @@
 #include <utility>
 
 #include "iresearch/duckdb.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/common.hpp"
@@ -112,12 +112,6 @@ enum class ParquetPrefetchStrategyOption : uint8_t {
 
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const string &value);
 
-template <>
-const char *EnumUtil::ToChars<ParquetPrefetchStrategyOption>(ParquetPrefetchStrategyOption value);
-
-template <>
-ParquetPrefetchStrategyOption EnumUtil::FromString<ParquetPrefetchStrategyOption>(std::string_view value);
-
 struct ParquetScanFilter {
 	ParquetScanFilter(ClientContext &context, ProjectionIndex filter_idx, TableFilter &filter);
 	~ParquetScanFilter();
@@ -152,7 +146,7 @@ struct ParquetLoggerPrefetchMetrics {
 
 	void Reset() {
 		prefetch_groups.clear();
-		std::fill(filters_used.begin(), filters_used.end(), false);
+		absl::c_fill(filters_used, false);
 		strategy = ParquetPrefetchStrategy::NONE;
 		accepted_column_gap = 0;
 	}
@@ -327,13 +321,6 @@ struct ParquetUnionData : public BaseUnionData {
 enum class ParquetReaderProjectionExpressionType : uint8_t {
 	BYTE_LENGTH,
 };
-
-template <>
-const char *EnumUtil::ToChars<ParquetReaderProjectionExpressionType>(ParquetReaderProjectionExpressionType value);
-
-template <>
-ParquetReaderProjectionExpressionType
-EnumUtil::FromString<ParquetReaderProjectionExpressionType>(std::string_view value);
 
 struct ParquetReaderProjectionExpression {
 	ParquetReaderProjectionExpressionType type;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -23,7 +24,7 @@ struct TracedBindingColumn {
 
 class OptimizerUtil {
 public:
-	static bool FindExtensionGet(const std::string &table_scan_name, duckdb::LogicalOperator &start,
+	static bool FindExtensionGet(std::string_view table_scan_name, duckdb::LogicalOperator &start,
 	                             duckdb::LogicalGet *&get_out, dbconnector::BindData *&bind_out);
 
 	static TracedBindingColumn TraceBindingToColumn(duckdb::ColumnBinding binding, duckdb::LogicalOperator &child,

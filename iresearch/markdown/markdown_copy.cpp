@@ -1,4 +1,8 @@
 #include "iresearch/markdown/markdown_copy.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
@@ -303,17 +307,17 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			const auto source = lstate.cell_sources[col_idx];
 			auto &vector = input.data[col_idx];
 			if (source == ValueTextSource::VALUE) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 				lstate.cell_columns[col_idx] =
 				    lstate.cell_values[col_idx].Bind<TextForm::DuckDB>(vector.GetType(), data, framing);
 				continue;
 			}
 			if (source == ValueTextSource::STRING) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 			} else {
 				texts.emplace_back(LogicalType::VARCHAR);
 				VectorOperations::DefaultCast(vector, texts.back(), count);
-				texts.back().ToUnifiedFormat(count, data);
+				texts.back().ToUnifiedFormat(data);
 			}
 			auto &cell = lstate.cell_texts[col_idx];
 			cell.data = &data;
@@ -450,7 +454,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 				if (!row_attributes.empty()) {
 					auto entries = reinterpret_cast<std::pair<std::string_view, std::string_view> *>(
 					    arena.AllocateAligned(row_attributes.size() * sizeof(row_attributes[0])));
-					std::copy(row_attributes.begin(), row_attributes.end(), entries);
+					absl::c_copy(row_attributes, entries);
 					block.attributes.entries = entries;
 					block.attributes.count = row_attributes.size();
 				}
@@ -549,7 +553,7 @@ string MarkdownCopyFunction::RenderFrontmatter(const WriteMarkdownBindData &bind
 	if (bind_data.frontmatter.empty()) {
 		return "";
 	}
-	return "---\n" + bind_data.frontmatter + "\n---\n\n";
+	return absl::StrCat("---\n", bind_data.frontmatter, "\n---\n\n");
 }
 
 void MarkdownCopyFunction::WriteSection(message::Writer &writer, int32_t level, std::string_view title,

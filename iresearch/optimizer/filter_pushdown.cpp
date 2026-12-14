@@ -13,6 +13,8 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
@@ -260,8 +262,8 @@ FilterResult FilterPushdown::RewriteAndAddFilter(unique_ptr<Expression> expr, bo
 	LogicalFilter filter(std::move(expr));
 	optimizer.rewriter.VisitOperatorWithoutDerivation(filter);
 	if (require_infallible &&
-	    std::any_of(filter.expressions.begin(), filter.expressions.end(),
-	                [](const unique_ptr<Expression> &rewritten) { return rewritten->CanThrow(); })) {
+	    absl::c_any_of(filter.expressions,
+	                   [](const unique_ptr<Expression> &rewritten) { return rewritten->CanThrow(); })) {
 		return FilterResult::UNSUPPORTED;
 	}
 	for (auto &rewritten : filter.expressions) {
@@ -293,8 +295,8 @@ unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(unique_ptr<LogicalO
 	}
 	// barred expressions are evaluated after every other expression in the filter, so that they never run on rows
 	// that one of the other expressions removes
-	std::stable_partition(expressions.begin(), expressions.end(),
-	                      [](const unique_ptr<Expression> &expr) { return !ExpressionBarrier::Contains(*expr); });
+	absl::c_stable_partition(expressions,
+	                         [](const unique_ptr<Expression> &expr) { return !ExpressionBarrier::Contains(*expr); });
 	auto filter = make_uniq<LogicalFilter>();
 	if (op->has_estimated_cardinality) {
 		// set the filter's estimated cardinality as the child op's.

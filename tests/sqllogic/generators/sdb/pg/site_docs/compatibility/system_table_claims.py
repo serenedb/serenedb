@@ -72,7 +72,7 @@ TEARDOWN = [
 
 
 def main():
-    t = Test("Claims made by docs/compatibility/system-table-compatibility.md. A relation "
+    t = Test("Claims made by docs/reference/system-catalogs/pg-catalog.md. A relation "
              "documented as supported returns rows against the fixture below; one documented "
              "as a compatibility stub only has to be queryable, since another file's DDL may "
              "legitimately put rows in a stub.")

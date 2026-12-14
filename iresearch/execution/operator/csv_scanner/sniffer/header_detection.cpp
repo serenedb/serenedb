@@ -7,20 +7,24 @@
 
 #include "utf8proc.hpp"
 
+#include <absl/base/attributes.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 // Helper function to generate column names
-static string GenerateColumnName(const idx_t total_cols, const idx_t col_number, const string &prefix = "column") {
+static string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
+                                 std::string_view prefix = "column") {
 	auto max_digits = NumericHelper::UnsignedLength(total_cols - 1);
 	auto digits = NumericHelper::UnsignedLength(col_number);
-	string leading_zeros = string(NumericCast<idx_t>(max_digits - digits), '0');
-	string value = to_string(col_number);
-	return string(prefix + leading_zeros + value);
+	return absl::StrCat(prefix, string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
 }
 
 // Helper function for UTF-8 aware space trimming
-static string TrimWhitespace(const string &col_name) {
+static std::string_view TrimWhitespace(std::string_view col_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	utf8proc_int32_t codepoint;
-	const auto str = reinterpret_cast<const utf8proc_uint8_t *>(col_name.c_str());
+	const auto str = reinterpret_cast<const utf8proc_uint8_t *>(col_name.data());
 	const idx_t size = col_name.size();
 	// Find the first character that is not left trimmed
 	idx_t begin = 0;
@@ -57,11 +61,11 @@ static string NormalizeColumnName(const string &col_name) {
 	// normalize UTF8 characters to NFKD
 	auto nfkd = utf8proc_NFKD(reinterpret_cast<const utf8proc_uint8_t *>(col_name.c_str()),
 	                          NumericCast<utf8proc_ssize_t>(col_name.size()));
-	const string col_name_nfkd = string(const_char_ptr_cast(nfkd), strlen(const_char_ptr_cast(nfkd)));
-	free(nfkd);
+	absl::Cleanup free_nfkd = [nfkd] { free(nfkd); };
+	const std::string_view col_name_nfkd = const_char_ptr_cast(nfkd);
 
 	// only keep ASCII characters 0-9 a-z A-Z and replace spaces with regular whitespace
-	string col_name_ascii = "";
+	string col_name_ascii;
 	for (idx_t i = 0; i < col_name_nfkd.size(); i++) {
 		if (col_name_nfkd[i] == '_' || (col_name_nfkd[i] >= '0' && col_name_nfkd[i] <= '9') ||
 		    (col_name_nfkd[i] >= 'A' && col_name_nfkd[i] <= 'Z') ||
@@ -73,8 +77,8 @@ static string NormalizeColumnName(const string &col_name) {
 	}
 
 	// trim whitespace and replace remaining whitespace by _
-	string col_name_trimmed = TrimWhitespace(col_name_ascii);
-	string col_name_cleaned = "";
+	const auto col_name_trimmed = TrimWhitespace(col_name_ascii);
+	string col_name_cleaned;
 	bool in_whitespace = false;
 	for (idx_t i = 0; i < col_name_trimmed.size(); i++) {
 		if (col_name_trimmed[i] == ' ') {
@@ -92,14 +96,14 @@ static string NormalizeColumnName(const string &col_name) {
 	if (col_name_cleaned.empty()) {
 		col_name_cleaned = "_";
 	} else {
-		col_name_cleaned = StringUtil::Lower(col_name_cleaned);
+		absl::AsciiStrToLower(&col_name_cleaned);
 	}
 
 	// prepend _ if name starts with a digit or is a reserved keyword
 	auto keyword = KeywordHelper::KeywordCategoryType(col_name_cleaned);
 
 	if (NormalizeThis(keyword, col_name_cleaned) || (col_name_cleaned[0] >= '0' && col_name_cleaned[0] <= '9')) {
-		col_name_cleaned = "_" + col_name_cleaned;
+		col_name_cleaned.insert(0, "_");
 	}
 	return col_name_cleaned;
 }
@@ -152,8 +156,8 @@ static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &st
 bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<HeaderValue> &best_header_row,
                                            const SetColumns &set_columns, CSVReaderOptions &options) {
 	bool has_header = true;
+	idx_t mismatch = 0;
 
-	std::ostringstream error;
 	// User set the names, we must check if they match the first row
 	// We do a +1 to check for situations where the csv file has an extra all null column
 	if (set_columns.Size() != best_header_row.size() && set_columns.Size() + 1 != best_header_row.size()) {
@@ -166,10 +170,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 			return false;
 		}
 		if (best_header_row[i].value != (*set_columns.names)[i]) {
-			error << "Header mismatch at position: " << i << "\n";
-			error << "Expected name: \"" << (*set_columns.names)[i] << "\", ";
-			error << "Actual name: \"" << best_header_row[i].value << "\"."
-			      << "\n";
+			mismatch = i;
 			has_header = false;
 			break;
 		}
@@ -194,7 +195,9 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 			}
 		}
 		if (!first_row_consistent) {
-			options.sniffer_user_mismatch_error += error.str();
+			absl::StrAppend(&options.sniffer_user_mismatch_error, "Header mismatch at position: ", mismatch,
+			                "\nExpected name: \"", (*set_columns.names)[mismatch].GetIdentifierName(),
+			                "\", Actual name: \"", best_header_row[mismatch].value, "\".\n");
 		}
 		return !first_row_consistent;
 	}

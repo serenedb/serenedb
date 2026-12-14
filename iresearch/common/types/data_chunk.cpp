@@ -21,6 +21,9 @@
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 DataChunk::DataChunk() {
@@ -145,10 +148,6 @@ Value DataChunk::GetValue(idx_t col_idx, idx_t index) const {
 	return data[col_idx].GetValue(index);
 }
 
-void DataChunk::SetValue(idx_t col_idx, idx_t index, const Value &val) {
-	data[col_idx].SetValue(index, val);
-}
-
 bool DataChunk::AllConstant() const {
 	for (auto &v : data) {
 		if (v.GetVectorType() != VectorType::CONSTANT_VECTOR) {
@@ -257,7 +256,6 @@ void DataChunk::Fuse(DataChunk &other) {
 
 void DataChunk::ReferenceColumns(DataChunk &other, const vector<column_t> &column_ids) {
 	D_ASSERT(ColumnCount() == column_ids.size());
-	Reset();
 	for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
 		const auto &other_col = other.data[column_ids[col_idx]];
 		auto &this_col = data[col_idx];
@@ -309,6 +307,7 @@ void DataChunk::Flatten() {
 
 vector<LogicalType> DataChunk::GetTypes() const {
 	vector<LogicalType> types;
+	types.reserve(ColumnCount());
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		types.push_back(data[i].GetType());
 	}
@@ -316,11 +315,10 @@ vector<LogicalType> DataChunk::GetTypes() const {
 }
 
 string DataChunk::ToString() const {
-	string retval = "Chunk - [" + to_string(ColumnCount()) + " Columns]\n";
-	for (idx_t i = 0; i < ColumnCount(); i++) {
-		retval += "- " + data[i].ToString() + "\n";
-	}
-	return retval;
+	return absl::StrCat("Chunk - [", ColumnCount(), " Columns]\n",
+	                    absl::StrJoin(data, "", [](string *out, const Vector &column) {
+		                    absl::StrAppend(out, "- ", column.ToString(), "\n");
+	                    }));
 }
 
 void DataChunk::Serialize(Serializer &serializer, bool compressed_serialization) const {

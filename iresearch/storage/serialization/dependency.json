@@ -20,24 +20,11 @@
 		"includes": [
 			"iresearch/catalog/dependency.hpp"
 		],
-		"finalize_deserialization": [
-			"if (result.schema_path.empty() && result.type != CatalogType::SCHEMA_ENTRY && !schema.empty()) {",
-			"\tresult.schema_path.push_back(std::move(schema));",
-			"}"
-		],
 		"members": [
 			{
 				"id": 100,
 				"name": "type",
 				"type": "CatalogType"
-			},
-			{
-				"id": 101,
-				"name": "schema",
-				"type": "Identifier",
-				"serialize_property": "LegacySchema()",
-				"serialize_until": "v2.0.0",
-				"deserialize_skip_assign": true
 			},
 			{
 				"id": 102,
@@ -48,15 +35,13 @@
 				"id": 103,
 				"name": "schema_path",
 				"type": "vector<Identifier>",
-				"version": "v2.0.0",
 				"default": "vector<Identifier>()"
 			},
 			{
 				"id": 104,
 				"name": "table",
 				"type": "Identifier",
-				"default": "Identifier()",
-				"version": "v2.0.0"
+				"default": "Identifier()"
 			}
 		],
 		"pointer_type": "none"
@@ -101,8 +86,7 @@
 				"id": 102,
 				"name": "flags",
 				"type": "DependencyDependentFlags",
-				"default": "DependencyDependentFlags().SetBlocking()",
-				"version": "v2.0.0"
+				"default": "DependencyDependentFlags().SetBlocking()"
 			},
 			{
 				"id": 16484,

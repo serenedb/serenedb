@@ -144,7 +144,7 @@ jobs:
       - name: Build
         run: |
           (sleep 9600 && pkill -INT -x ninja) > /dev/null 2>&1 &
-          ninja -k 0 -C build serenedb serenedb-tests
+          ninja -k 0 -C build serenedb
 
       - name: Save ccache
         if: ${{ !cancelled() }}

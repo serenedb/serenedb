@@ -7,6 +7,8 @@
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 #include "iresearch/storage/caching_mode.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 DirectFileReader::DirectFileReader(OpenFileInfo file_p, const LogicalType &type)
@@ -33,11 +35,10 @@ bool DirectFileReader::TryInitializeScan(ClientContext &context, GlobalTableFunc
 static void AssertMaxFileSize(const string &file_name, idx_t file_size) {
 	const auto max_file_size = NumericLimits<uint32_t>::Maximum();
 	if (file_size > max_file_size) {
-		auto max_byte_size_format = StringUtil::BytesToHumanReadableString(max_file_size);
-		auto file_byte_size_format = StringUtil::BytesToHumanReadableString(file_size);
-		auto error_msg = StringUtil::Format("File '%s' size (%s) exceeds maximum allowed file (%s)", file_name.c_str(),
-		                                    file_byte_size_format, max_byte_size_format);
-		throw InvalidInputException(error_msg);
+		throw InvalidInputException(absl::StrCat("File '", file_name, "' size (",
+		                                         StringUtil::BytesToHumanReadableString(file_size),
+		                                         ") exceeds maximum allowed file (",
+		                                         StringUtil::BytesToHumanReadableString(max_file_size), ")"));
 	}
 }
 

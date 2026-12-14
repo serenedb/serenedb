@@ -18,6 +18,8 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/planner/joinside.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 static void RewriteJoinCondition(unique_ptr<Expression> &root_expr, idx_t offset) {
 	ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
@@ -140,7 +142,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 		}
 		key_probes.push_back({key_idx, probe_key_idx.GetIndex(), comparison});
 	}
-	std::sort(key_probes.begin(), key_probes.end(), [](const RecursiveKeyProbe &left, const RecursiveKeyProbe &right) {
+	absl::c_sort(key_probes, [](const RecursiveKeyProbe &left, const RecursiveKeyProbe &right) {
 		return left.state_key_idx < right.state_key_idx;
 	});
 	for (auto &key_probe : key_probes) {

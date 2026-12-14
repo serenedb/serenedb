@@ -41,7 +41,7 @@ static optional_idx TryGetChildOffset(const list_entry_t &list_entry, const int6
 static bool IsFirstOfSingleElementLists(const Vector &list, const Vector &offsets, const idx_t count) {
 	if (count == 0 || offsets.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(offsets) ||
 	    ConstantVector::GetData<int64_t>(offsets)[0] != 1 || list.GetVectorType() != VectorType::FLAT_VECTOR ||
-	    !FlatVector::Validity(list).AllValid() || ListVector::GetListSize(list) != count ||
+	    !FlatVector::Validity(list).CannotHaveNull() || ListVector::GetListSize(list) != count ||
 	    ListVector::GetChild(list).GetVectorType() != VectorType::FLAT_VECTOR) {
 		return false;
 	}

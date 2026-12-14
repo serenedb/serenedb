@@ -6,8 +6,10 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "utf8proc_wrapper.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 //===--------------------------------------------------------------------===//
@@ -20,16 +22,16 @@ BaseResultRenderer::~BaseResultRenderer() {
 }
 
 BaseResultRenderer &BaseResultRenderer::operator<<(char c) {
-	RenderLayout(string(1, c));
+	RenderLayout(std::string_view(&c, 1));
 	return *this;
 }
 
-BaseResultRenderer &BaseResultRenderer::operator<<(const string &val) {
+BaseResultRenderer &BaseResultRenderer::operator<<(std::string_view val) {
 	RenderLayout(val);
 	return *this;
 }
 
-void BaseResultRenderer::Render(ResultRenderType render_mode, const string &val) {
+void BaseResultRenderer::Render(ResultRenderType render_mode, std::string_view val) {
 	switch (render_mode) {
 	case ResultRenderType::LAYOUT:
 		RenderLayout(val);
@@ -205,13 +207,13 @@ private:
 	void ComputeRowFooter(idx_t row_count, idx_t rendered_rows);
 	void RenderFooter(BaseResultRenderer &ss, idx_t row_count, idx_t column_count);
 
-	string FormatNumber(const string &input);
-	string ConvertRenderValue(const string &input, const LogicalType &type);
-	string ConvertRenderValue(const string &input);
+	string FormatNumber(std::string_view input);
+	string ConvertRenderValue(std::string_view input, const LogicalType &type);
+	string ConvertRenderValue(std::string_view input);
 	void RenderLayoutLine(BaseResultRenderer &ss, const char *layout, const char *boundary, const char *left_corner,
 	                      const char *right_corner);
 	//! Try to format a large number in a readable way (e.g. 1234567 -> 1.23 million)
-	string TryFormatLargeNumber(const string &numeric);
+	string TryFormatLargeNumber(std::string_view numeric);
 
 	bool CanPrettyPrint(const BoxRenderValue &render_value);
 	bool CanHighlight(const BoxRenderValue &render_value);
@@ -228,28 +230,25 @@ BoxRendererImplementation::BoxRendererImplementation(BoxRendererConfig config_p,
 }
 
 void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered_rows) {
-	footer.column_count_str = to_string(result.ColumnCount()) + " column";
-	if (result.ColumnCount() > 1) {
-		footer.column_count_str += "s";
-	}
-	footer.row_count_str = FormatNumber(to_string(row_count)) + " rows";
+	footer.column_count_str = absl::StrCat(result.ColumnCount(), result.ColumnCount() > 1 ? " columns" : " column");
+	footer.row_count_str = absl::StrCat(FormatNumber(absl::StrCat(row_count)), " rows");
 	bool has_limited_rows = config.limit > 0 && row_count == config.limit;
 	if (has_limited_rows) {
 		footer.row_count_str = "? rows";
 	}
 	if (config.large_number_rendering == LargeNumberRendering::FOOTER && !has_limited_rows) {
-		string readable_str = TryFormatLargeNumber(to_string(row_count));
+		string readable_str = TryFormatLargeNumber(absl::StrCat(row_count));
 		if (!readable_str.empty()) {
-			footer.readable_rows_str = to_string(row_count) + " total";
-			footer.row_count_str = readable_str + " rows";
+			footer.readable_rows_str = absl::StrCat(row_count, " total");
+			footer.row_count_str = absl::StrCat(readable_str, " rows");
 		}
 	}
 	footer.has_hidden_rows = rendered_rows < row_count;
 	if (footer.has_hidden_rows) {
-		if (has_limited_rows) {
-			footer.shown_str += ">" + FormatNumber(to_string(config.limit - 1)) + " rows, ";
-		}
-		footer.shown_str += FormatNumber(to_string(rendered_rows)) + " shown";
+		absl::StrAppend(&footer.shown_str, has_limited_rows ? ">" : "",
+		                has_limited_rows ? FormatNumber(absl::StrCat(config.limit - 1)) : string(),
+		                has_limited_rows ? " rows, " : "", FormatNumber(absl::StrCat(rendered_rows)),
+		                " shown");
 	}
 	footer.must_show_footer = has_limited_rows || footer.has_hidden_rows || row_count == 0;
 	footer.render_length = MaxValue<idx_t>(MaxValue<idx_t>(footer.row_count_str.size(), footer.shown_str.size() + 2),
@@ -267,11 +266,11 @@ void BoxRendererImplementation::UpdateColumnCountFooter(idx_t column_count,
 		// in columns mode - pruned columns really means pruned rows
 		footer.has_hidden_rows = true;
 		idx_t shown_row_count = column_count - pruned_columns.size();
-		footer.shown_str = to_string(shown_row_count - 2) + " shown";
+		footer.shown_str = absl::StrCat(shown_row_count - 2, " shown");
 	} else {
 		footer.has_hidden_columns = true;
 		idx_t shown_column_count = column_count - pruned_columns.size();
-		footer.column_count_str += " (" + to_string(shown_column_count) + " shown)";
+		absl::StrAppend(&footer.column_count_str, " (", shown_column_count, " shown)");
 	}
 }
 
@@ -505,10 +504,8 @@ string BoxRendererImplementation::RenderType(const LogicalType &type) {
 		return "uint64";
 	case LogicalTypeId::UHUGEINT:
 		return "uint128";
-	case LogicalTypeId::LIST: {
-		auto child = RenderType(ListType::GetChildType(type));
-		return child + "[]";
-	}
+	case LogicalTypeId::LIST:
+		return absl::StrCat(RenderType(ListType::GetChildType(type)), "[]");
 	default:
 		return LowerTypeStringPreservingQuotes(type.ToString());
 	}
@@ -535,7 +532,7 @@ ValueRenderAlignment BoxRendererImplementation::TypeAlignment(const LogicalType 
 	}
 }
 
-string BoxRenderer::TryFormatLargeNumber(const string &numeric, char decimal_sep) {
+string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_sep) {
 	// we only return a readable rendering if the number is > 1 million
 	if (numeric.size() <= 5) {
 		// number too small for sure
@@ -590,20 +587,14 @@ string BoxRenderer::TryFormatLargeNumber(const string &numeric, char decimal_sep
 	}
 	number += (base / 100ULL) / 2;
 	idx_t decimal_unit = number / (base / 100ULL);
-	string decimal_str = to_string(decimal_unit);
-	string result;
-	if (negative) {
-		result += "-";
-	}
-	result += decimal_str.substr(0, decimal_str.size() - 2);
-	result += decimal_sep == '\0' ? '.' : decimal_sep;
-	result += decimal_str.substr(decimal_str.size() - 2, 2);
-	result += " ";
-	result += unit;
-	return result;
+	const auto decimal_str = absl::StrCat(decimal_unit);
+	const char separator = decimal_sep == '\0' ? '.' : decimal_sep;
+	return absl::StrCat(negative ? "-" : "", std::string_view(decimal_str).substr(0, decimal_str.size() - 2),
+	                    std::string_view(&separator, 1), std::string_view(decimal_str).substr(decimal_str.size() - 2, 2),
+	                    " ", unit);
 }
 
-string BoxRendererImplementation::TryFormatLargeNumber(const string &numeric) {
+string BoxRendererImplementation::TryFormatLargeNumber(std::string_view numeric) {
 	return BoxRenderer::TryFormatLargeNumber(numeric, config.decimal_separator);
 }
 
@@ -622,8 +613,7 @@ void BoxRendererImplementation::ConvertRenderVector(Vector &vector, Vector &rend
 			continue;
 		}
 		// non-null - convert value
-		auto input_str = input_values[r].GetValue().GetString();
-		auto result_str = ConvertRenderValue(input_str, original_type);
+		auto result_str = ConvertRenderValue(input_values[r].GetValue().AsView(), original_type);
 		render_length_data.WriteValue(Utf8Proc::RenderWidth(result_str));
 		result_data[r] = result_str;
 	}
@@ -702,7 +692,7 @@ void BoxRendererImplementation::FetchTopCollection(RenderDataCollection &top_col
 					all_readable = false;
 					break;
 				}
-				readable_numbers[c] = "(" + readable_numbers[c] + ")";
+				readable_numbers[c] = absl::StrCat("(", readable_numbers[c], ")");
 			}
 			insert_result.Reset();
 			if (all_readable) {
@@ -769,7 +759,7 @@ void BoxRendererImplementation::FetchBottomCollection(RenderDataCollection &bott
 		chunk_idx--;
 	}
 	// invert the chunks and start converting
-	std::reverse(chunks.begin(), chunks.end());
+	absl::c_reverse(chunks);
 
 	for (idx_t i = 0; i < chunks.size(); i++) {
 		// skip over any extra rows
@@ -838,12 +828,12 @@ vector<RenderDataCollection> BoxRendererImplementation::PivotCollections(vector<
 	new_types.emplace_back(LogicalType::VARCHAR);
 	new_types.emplace_back(LogicalType::VARCHAR);
 	for (idx_t r = 0; r < top.render_values->Count(); r++) {
-		new_names.emplace_back("Row " + to_string(r + 1));
+		new_names.emplace_back(absl::StrCat("Row ", r + 1));
 		new_types.emplace_back(LogicalType::VARCHAR);
 	}
 	for (idx_t r = 0; r < bottom.render_values->Count(); r++) {
 		auto row_index = row_count - bottom.render_values->Count() + r + 1;
-		new_names.emplace_back("Row " + to_string(row_index));
+		new_names.emplace_back(absl::StrCat("Row ", row_index));
 		new_types.emplace_back(LogicalType::VARCHAR);
 	}
 	vector<RenderDataCollection> result;
@@ -886,11 +876,11 @@ vector<RenderDataCollection> BoxRendererImplementation::PivotCollections(vector<
 	return result;
 }
 
-string BoxRendererImplementation::ConvertRenderValue(const string &input) {
+string BoxRendererImplementation::ConvertRenderValue(std::string_view input) {
 	string result;
 	result.reserve(input.size());
 	for (idx_t c = 0; c < input.size(); c++) {
-		data_t byte_value = const_data_ptr_cast(input.c_str())[c];
+		data_t byte_value = const_data_ptr_cast(input.data())[c];
 		if (byte_value < 32) {
 			// ASCII control character
 			result += "\\";
@@ -928,7 +918,7 @@ string BoxRendererImplementation::ConvertRenderValue(const string &input) {
 				result += 'e';
 				break;
 			default:
-				result += to_string(byte_value);
+				absl::StrAppend(&result, byte_value);
 				break;
 			}
 		} else {
@@ -938,7 +928,7 @@ string BoxRendererImplementation::ConvertRenderValue(const string &input) {
 	return result;
 }
 
-string BoxRendererImplementation::FormatNumber(const string &input) {
+string BoxRendererImplementation::FormatNumber(std::string_view input) {
 	if (config.large_number_rendering == LargeNumberRendering::ALL) {
 		// when large number rendering is set to ALL, we try to format all numbers as large numbers
 		auto number = TryFormatLargeNumber(input);
@@ -948,7 +938,7 @@ string BoxRendererImplementation::FormatNumber(const string &input) {
 	}
 	if (config.decimal_separator == '\0' && config.thousand_separator == '\0') {
 		// no thousand separator
-		return input;
+		return string(input);
 	}
 	// first check how many digits there are (preceding any decimal point)
 	idx_t character_count = 0;
@@ -980,7 +970,7 @@ string BoxRendererImplementation::FormatNumber(const string &input) {
 	return result;
 }
 
-string BoxRendererImplementation::ConvertRenderValue(const string &input, const LogicalType &type) {
+string BoxRendererImplementation::ConvertRenderValue(std::string_view input, const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
 	case LogicalTypeId::SMALLINT:
@@ -1288,12 +1278,12 @@ protected:
 		return true;
 	}
 
-	bool LiteralFits(FormatState &format_state, const string &text) {
+	bool LiteralFits(FormatState &format_state, std::string_view text) {
 		idx_t render_width = Utf8Proc::RenderWidth(text);
 		return LiteralFits(format_state, render_width);
 	}
 
-	void AddLiteral(FormatState &format_state, const string &text, bool skip_adding_if_does_not_fit = false) {
+	void AddLiteral(FormatState &format_state, std::string_view text, bool skip_adding_if_does_not_fit = false) {
 		auto &result = format_state.result;
 		auto &line_length = format_state.line_length;
 		idx_t render_width = Utf8Proc::RenderWidth(text);
@@ -1320,8 +1310,7 @@ protected:
 		auto &depth = format_state.depth;
 		auto &row_count = format_state.row_count;
 		auto &line_length = format_state.line_length;
-		result += '\n';
-		result += string(depth, ' ');
+		absl::StrAppend(&result, "\n", string(depth, ' '));
 		row_count++;
 		if (row_count > format_state.max_rows) {
 			format_state.format_result = JSONFormattingResult::TOO_MANY_ROWS;
@@ -2001,7 +1990,7 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer &ss, const BoxR
 				default:
 					throw InternalException("Unrecognized value renderer alignment");
 				}
-				str = string(left_padding, ' ') + config.DOT + string(right_padding, ' ');
+				str = absl::StrCat(string(left_padding, ' '), config.DOT, string(right_padding, ' '));
 			} else {
 				if (dot_length == 0) {
 					// everything is empty
@@ -2221,16 +2210,12 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 	idx_t shown_size = readable_rows_str.size() + shown_str.size() + (readable_rows_str.empty() ? 3 : 5);
 	if (has_hidden_rows && padding >= shown_size) {
 		// we have space - render it here
-		extra_render_str = " (";
-		extra_render_str += shown_str;
-		if (!readable_rows_str.empty()) {
-			extra_render_str += ", " + readable_rows_str;
-		}
-		extra_render_str += ")";
+		extra_render_str =
+		    absl::StrCat(" (", shown_str, readable_rows_str.empty() ? "" : ", ", readable_rows_str, ")");
 		D_ASSERT(extra_render_str.size() == shown_size);
 		padding -= shown_size;
-		readable_rows_str = string();
-		shown_str = string();
+		readable_rows_str.clear();
+		shown_str.clear();
 	}
 
 	ss << "  ";
@@ -2276,20 +2261,20 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 			ss << string(total_render_length - combined_shown_length, ' ');
 			ss.Render(ResultRenderType::FOOTER, readable_rows_str);
 			ss << '\n';
-			readable_rows_str = string();
-			shown_str = string();
+			readable_rows_str.clear();
+			shown_str.clear();
 		}
 		ValueRenderAlignment alignment =
 		    render_rows_and_columns ? ValueRenderAlignment::LEFT : ValueRenderAlignment::MIDDLE;
 		vector<HighlightingAnnotation> annotations;
 		if (!shown_str.empty()) {
-			RenderValue(ss, "(" + shown_str + ")", total_render_length - 4, ResultRenderType::FOOTER, annotations,
-			            alignment, optional_idx(), " ");
+			RenderValue(ss, absl::StrCat("(", shown_str, ")"), total_render_length - 4, ResultRenderType::FOOTER,
+			            annotations, alignment, optional_idx(), " ");
 			ss << '\n';
 		}
 		if (!readable_rows_str.empty()) {
-			RenderValue(ss, "(" + readable_rows_str + ")", total_render_length - 4, ResultRenderType::FOOTER,
-			            annotations, alignment, optional_idx(), " ");
+			RenderValue(ss, absl::StrCat("(", readable_rows_str, ")"), total_render_length - 4,
+			            ResultRenderType::FOOTER, annotations, alignment, optional_idx(), " ");
 			ss << '\n';
 		}
 	}

@@ -990,9 +990,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   NullCheckKind null_check, duckdb::Vector& result) const {
   auto& piece = column_internal::Allocated(s.piece);
   auto& rows = column_internal::Allocated(s.window_sel);
-  for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-    rows.set_index(i, sel.get_index(i));
-  }
+  const duckdb::SelectionVector every_row;
+  const auto& listed = sel_count == span ? every_row : sel;
   ResetAllValid(result, span);
   const uint64_t end = anchor + span;
   duckdb::idx_t kept = 0;
@@ -1004,8 +1003,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     const auto base = static_cast<duckdb::idx_t>(pos - anchor);
     pos += count;
     duckdb::idx_t offered = 0;
-    for (; next < sel_count && rows.get_index(next) < base + count; ++next) {
-      piece.set_index(offered++, rows.get_index(next) - base);
+    for (; next < sel_count && listed.get_index(next) < base + count; ++next) {
+      piece.set_index(offered++, listed.get_index(next) - base);
     }
     if (offered == 0) {
       ColumnReader::Skip(s, count);
@@ -1071,9 +1070,11 @@ duckdb::idx_t ColumnReader::FilterBlock(
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     }
     const bool want_valid = null_check == NullCheckKind::IsNotNull;
+    const duckdb::SelectionVector every_row;
+    const auto& listed = sel_count == span ? every_row : sel;
     duckdb::idx_t kept = 0;
     for (duckdb::idx_t k = 0; k < sel_count; ++k) {
-      const auto idx = sel.get_index(k);
+      const auto idx = listed.get_index(k);
       if (mask.RowIsValid(idx) == want_valid) {
         sel.set_index(kept++, idx);
       }

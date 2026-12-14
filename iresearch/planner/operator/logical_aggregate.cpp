@@ -1,7 +1,9 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/config.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -61,23 +63,8 @@ vector<ColumnBinding> LogicalAggregate::GetColumnBindings() {
 
 InsertionOrderPreservingMap<string> LogicalAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-
-	string expressions_info;
-	for (idx_t i = 0; i < expressions.size(); i++) {
-		if (i > 0) {
-			expressions_info += "\n";
-		}
-		expressions_info += expressions[i]->GetName();
-	}
-	result["Expressions"] = expressions_info;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
 	SetParamsEstimatedCardinality(result);
 	return result;
 }
@@ -101,8 +88,8 @@ vector<TableIndex> LogicalAggregate::GetTableIndex() const {
 string LogicalAggregate::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return LogicalOperator::GetName() + StringUtil::Format(" #%llu, #%llu, #%llu", group_index.index,
-		                                                       aggregate_index.index, groupings_index.index);
+		return absl::StrCat(LogicalOperator::GetName(), " #", group_index.index, ", #", aggregate_index.index, ", #",
+		                    groupings_index.index);
 	}
 #endif
 	return LogicalOperator::GetName();

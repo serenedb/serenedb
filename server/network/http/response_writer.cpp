@@ -21,8 +21,8 @@
 #include "network/http/response_writer.h"
 
 #include <absl/strings/numbers.h>
-#include <absl/strings/str_cat.h>
 
+#include <array>
 #include <cstring>
 #include <iresearch/common/number_text.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -30,57 +30,60 @@
 #include <utility>
 
 namespace sdb::network::http {
+namespace {
 
-std::string_view ReasonPhrase(HttpStatus status) noexcept {
+std::string_view StatusLine(HttpStatus status) noexcept {
   switch (std::to_underlying(status)) {
     case 100:
-      return "Continue";
+      return "HTTP/1.1 100 Continue\r\n";
     case 200:
-      return "OK";
+      return "HTTP/1.1 200 OK\r\n";
     case 201:
-      return "Created";
+      return "HTTP/1.1 201 Created\r\n";
     case 204:
-      return "No Content";
+      return "HTTP/1.1 204 No Content\r\n";
     case 301:
-      return "Moved Permanently";
+      return "HTTP/1.1 301 Moved Permanently\r\n";
     case 304:
-      return "Not Modified";
+      return "HTTP/1.1 304 Not Modified\r\n";
     case 400:
-      return "Bad Request";
+      return "HTTP/1.1 400 Bad Request\r\n";
     case 401:
-      return "Unauthorized";
+      return "HTTP/1.1 401 Unauthorized\r\n";
     case 403:
-      return "Forbidden";
+      return "HTTP/1.1 403 Forbidden\r\n";
     case 404:
-      return "Not Found";
+      return "HTTP/1.1 404 Not Found\r\n";
     case 405:
-      return "Method Not Allowed";
+      return "HTTP/1.1 405 Method Not Allowed\r\n";
     case 406:
-      return "Not Acceptable";
+      return "HTTP/1.1 406 Not Acceptable\r\n";
     case 408:
-      return "Request Timeout";
+      return "HTTP/1.1 408 Request Timeout\r\n";
     case 409:
-      return "Conflict";
+      return "HTTP/1.1 409 Conflict\r\n";
     case 413:
-      return "Content Too Large";
+      return "HTTP/1.1 413 Content Too Large\r\n";
     case 415:
-      return "Unsupported Media Type";
+      return "HTTP/1.1 415 Unsupported Media Type\r\n";
     case 417:
-      return "Expectation Failed";
+      return "HTTP/1.1 417 Expectation Failed\r\n";
     case 429:
-      return "Too Many Requests";
+      return "HTTP/1.1 429 Too Many Requests\r\n";
     case 431:
-      return "Request Header Fields Too Large";
+      return "HTTP/1.1 431 Request Header Fields Too Large\r\n";
     case 500:
-      return "Internal Server Error";
+      return "HTTP/1.1 500 Internal Server Error\r\n";
     case 501:
-      return "Not Implemented";
+      return "HTTP/1.1 501 Not Implemented\r\n";
     case 503:
-      return "Service Unavailable";
+      return "HTTP/1.1 503 Service Unavailable\r\n";
     default:
-      return std::to_underlying(status) < 400 ? "OK" : "Error";
+      return {};
   }
 }
+
+}  // namespace
 
 void HttpResponseWriter::Json(HttpStatus status, std::string_view body) {
   Fixed(status, kJsonContentType, body);
@@ -92,7 +95,9 @@ void HttpResponseWriter::Text(HttpStatus status, std::string_view body) {
 
 void HttpResponseWriter::Error(HttpStatus status,
                                std::string_view error_label) {
-  Json(status, absl::StrCat(R"({"error":")", error_label, R"("})"));
+  const std::array<std::string_view, 3> body{R"({"error":")", error_label,
+                                             R"("})"};
+  FixedPlain(status, kJsonContentType, body, "");
 }
 
 void HttpResponseWriter::Fixed(HttpStatus status, std::string_view content_type,
@@ -102,12 +107,24 @@ void HttpResponseWriter::Fixed(HttpStatus status, std::string_view content_type,
       FixedEncoded(status, content_type, body, extra_headers)) {
     return;
   }
+  FixedPlain(status, content_type, {&body, 1}, extra_headers);
+}
+
+void HttpResponseWriter::FixedPlain(HttpStatus status,
+                                    std::string_view content_type,
+                                    std::span<const std::string_view> body,
+                                    std::string_view extra_headers) {
   message::Writer writer{_send};
-  const uint64_t content_length = body.size();
+  uint64_t content_length = 0;
+  for (const auto part : body) {
+    content_length += part.size();
+  }
   EncodeHead(writer, status, content_type, &content_length, false,
              extra_headers);
   if (!_head_only && !Bodiless(status)) {
-    writer.Write(body);
+    for (const auto part : body) {
+      writer.Write(part);
+    }
   }
   writer.Commit(true);
   _state = State::kFinished;
@@ -303,11 +320,14 @@ std::span<uint8_t> HttpResponseWriter::EncodeHead(
   std::string_view extra_headers) {
   SDB_ASSERT(_state == State::kIdle);
   std::span<uint8_t> length;
-  writer.Write("HTTP/1.1 ");
-  WriteNumber(writer, std::to_underlying(status));
-  writer.Write(" ");
-  writer.Write(ReasonPhrase(status));
-  writer.Write("\r\nContent-Type: ");
+  if (const auto line = StatusLine(status); !line.empty()) {
+    writer.Write(line);
+  } else {
+    writer.Write("HTTP/1.1 ");
+    WriteNumber(writer, std::to_underlying(status));
+    writer.Write(std::to_underlying(status) < 400 ? " OK\r\n" : " Error\r\n");
+  }
+  writer.Write("Content-Type: ");
   writer.Write(content_type);
   if (Bodiless(status)) {
     // no Content-Length, no Transfer-Encoding

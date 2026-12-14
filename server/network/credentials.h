@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <openssl/sha.h>
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -45,7 +47,7 @@ struct ScramVerifier {
 
 struct Credential {
   std::optional<ScramVerifier> scram;
-  std::optional<std::string> md5;
+  std::string md5;
 };
 
 class CredentialProvider {
@@ -101,6 +103,10 @@ std::string SaslPrep(std::string_view password);
 bool RandomBytes(std::span<uint8_t> out);
 
 std::optional<std::string> Base64Decode(std::string_view text);
+
+using Sha256Digest = std::array<uint8_t, SHA256_DIGEST_LENGTH>;
+
+Sha256Digest Sha256(std::string_view data);
 
 struct ScramClientProof {
   std::array<uint8_t, kScramKeyLen> client_proof{};

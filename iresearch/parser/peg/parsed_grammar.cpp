@@ -2,11 +2,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#ifdef PEG_PARSER_SOURCE_FILE
-#include <fstream>
-#else
 #include "iresearch/parser/peg/inlined_grammar.hpp"
-#endif
 
 namespace duckdb {
 
@@ -16,9 +12,9 @@ ParsedGrammar::ParsedGrammar(ParsedGrammar &&other) noexcept
 	string_heap.Move(other.string_heap);
 }
 
-ParsedGrammar ParsedGrammar::Parse(const string &grammar) {
+ParsedGrammar ParsedGrammar::Parse(const char *grammar) {
 	PEGParser parser;
-	parser.ParseRules(grammar.c_str());
+	parser.ParseRules(grammar);
 	ParsedGrammar result;
 	for (auto &entry : parser.rules) {
 		result.AddParsedRule(ParsedGrammarRule(entry.first, std::move(entry.second)));
@@ -27,22 +23,12 @@ ParsedGrammar ParsedGrammar::Parse(const string &grammar) {
 }
 
 ParsedGrammar ParsedGrammar::CreateDefault() {
-#ifdef PEG_PARSER_SOURCE_FILE
-	std::ifstream t(PEG_PARSER_SOURCE_FILE);
-	std::stringstream buffer;
-	buffer << t.rdbuf();
-	auto grammar_string = buffer.str();
-
-	const char *grammar = grammar_string.c_str();
-#else
-	const char *grammar = const_char_ptr_cast(INLINED_PEG_GRAMMAR);
-#endif
-	auto result = Parse(grammar);
+	auto result = Parse(const_char_ptr_cast(INLINED_PEG_GRAMMAR));
 	PEGTransformerFactory::RegisterDefaultTransforms(result);
 	return result;
 }
 
-optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(const string &rule_name) const {
+optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(std::string_view rule_name) const {
 	auto entry = rules.find(rule_name);
 	if (entry == rules.end()) {
 		return nullptr;
@@ -84,12 +70,12 @@ void ParsedGrammar::RegisterStrings(PEGRule &rule) {
 }
 
 void ParsedGrammar::AddParsedRule(ParsedGrammarRule rule) {
-	if (GetRule(rule.name)) {
-		throw InvalidInputException("Grammar rule '%s' already exists", rule.name);
-	}
 	RegisterStrings(rule.recipe);
-	auto name = rule.name;
-	rules.emplace(std::move(name), make_uniq<ParsedGrammarRule>(std::move(rule)));
+	auto parsed = make_uniq<ParsedGrammarRule>(std::move(rule));
+	const auto &name = parsed->name;
+	if (!rules.try_emplace(name, std::move(parsed)).second) {
+		throw InvalidInputException("Grammar rule '%s' already exists", name);
+	}
 }
 
 void ParsedGrammar::AddRule(const string &rule_definition, grammar_transform_process_function_t transform_process) {

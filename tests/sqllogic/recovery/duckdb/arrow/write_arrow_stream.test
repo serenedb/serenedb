@@ -43,21 +43,19 @@ COPY (SELECT 'happy'::mood AS m) TO '${__TEST_DIR__}/enum.arrows' (FORMAT ARROWS
 statement error Arrow IPC output does not support ENUM values
 FROM to_arrow_ipc((SELECT {'m': 'happy'::mood}), compression := 'lz4');
 
-# String views cannot be written yet, the error must not be an internal one
 statement ok
 SET arrow_output_version = '1.5';
 
-statement ok
-SET produce_arrow_string_view = true;
-
-statement error
-COPY (SELECT 'abc' AS s) TO '${__TEST_DIR__}/string_view.arrows' (FORMAT ARROWS);
-
-statement error
+query
 SELECT count(*) FROM to_arrow_ipc((SELECT 'abc' AS s));
+----
+2
 
-statement ok
-SET produce_arrow_string_view = false;
+statement error Arrow IPC output does not support the Arrow view type "vz"
+COPY (SELECT 'abc'::BLOB AS s) TO '${__TEST_DIR__}/binary_view.arrows' (FORMAT ARROWS);
+
+statement error Arrow IPC output does not support the Arrow view type "vz"
+SELECT count(*) FROM to_arrow_ipc((SELECT 'abc'::BLOB AS s));
 
 statement ok
 RESET arrow_output_version;

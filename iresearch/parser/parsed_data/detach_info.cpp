@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/detach_info.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include <absl/strings/str_cat.h>
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
@@ -14,14 +15,8 @@ unique_ptr<DetachInfo> DetachInfo::Copy() const {
 }
 
 string DetachInfo::ToString() const {
-	string result = "";
-	result += "DETACH DATABASE";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += " IF EXISTS";
-	}
-	result += " " + SQLIdentifier(name);
-	result += ";";
-	return result;
+	return absl::StrCat("DETACH DATABASE", if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS" : "", " ",
+	                    SQLIdentifier::ToString(name), ";");
 }
 
 } // namespace duckdb

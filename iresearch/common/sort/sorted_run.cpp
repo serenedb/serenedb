@@ -13,6 +13,8 @@
 #include "vergesort.h"
 #include "ska_sort.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -34,7 +36,7 @@ void SortedRunScanState::Scan(const SortedRun &sorted_run, const Vector &sort_ke
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -68,7 +70,7 @@ static void GetKeyAndPayload(SORT_KEY *const *const sort_keys, SORT_KEY *temp_ke
 	case LogicalTypeId::BIGINT:
 		return TemplatedGetKeyAndPayload<SORT_KEY, int64_t>(sort_keys, temp_keys, count, key, payload_ptrs);
 	default:
-		throw NotImplementedException("GetKeyAndPayload for %s", EnumUtil::ToString(type_id));
+		throw NotImplementedException("GetKeyAndPayload for %s", magic_enum::enum_name(type_id));
 	}
 }
 
@@ -185,7 +187,7 @@ static void SetPayloadPointer(const Vector &key_locations, const Vector &payload
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SetPayloadPointer for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("SetPayloadPointer for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -214,8 +216,7 @@ struct SkaExtractKey {
 	}
 
 	bool ByteIsSkippable(const idx_t &offset) const {
-		return std::find(sort_skippable_bytes.begin(), sort_skippable_bytes.end(), offset) !=
-		       sort_skippable_bytes.end();
+		return absl::c_linear_search(sort_skippable_bytes, offset);
 	}
 
 	bool Interrupted() const {
@@ -264,7 +265,7 @@ static void SortSwitch(ClientContext &context, TupleDataCollection &key_data, bo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedSort for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("TemplatedSort for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -282,7 +283,7 @@ static void ReorderKeyData(TupleDataCollection &new_key_data, TupleDataAppendSta
 	}
 
 	new_key_data_append_state.chunk_state.heap_sizes.Reference(input.heap_sizes);
-	new_key_data.Build(new_key_data_append_state.pin_state, new_key_data_append_state.chunk_state, 0, count);
+	new_key_data.TakeRows(new_key_data_append_state, count);
 	new_key_data.CopyRows(new_key_data_append_state.chunk_state, input, *FlatVector::IncrementalSelectionVector(),
 	                      count);
 }
@@ -302,8 +303,7 @@ static void ReorderPayloadData(TupleDataCollection &new_payload_data,
 		new_payload_data.FindHeapPointers(input, count);
 	}
 	new_payload_data_append_state.chunk_state.heap_sizes.Reference(input.heap_sizes);
-	new_payload_data.Build(new_payload_data_append_state.pin_state, new_payload_data_append_state.chunk_state, 0,
-	                       count);
+	new_payload_data.TakeRows(new_payload_data_append_state, count);
 	new_payload_data.CopyRows(new_payload_data_append_state.chunk_state, input,
 	                          *FlatVector::IncrementalSelectionVector(), count);
 }
@@ -368,12 +368,12 @@ static void TemplatedReorder(ClientContext &context, unique_ptr<TupleDataCollect
 
 	key_data->Unpin();
 	if (!SORT_KEY::CONSTANT_SIZE) {
-		new_key_data->FinalizePinState(new_key_data_append_state.pin_state);
+		new_key_data->FinishAppend(new_key_data_append_state);
 		key_data = std::move(new_key_data);
 	}
 
 	if (SORT_KEY::HAS_PAYLOAD) {
-		new_payload_data->FinalizePinState(new_payload_data_append_state.pin_state);
+		new_payload_data->FinishAppend(new_payload_data_append_state);
 		new_payload_data->Unpin();
 		payload_data = std::move(new_payload_data);
 	}
@@ -389,7 +389,7 @@ static void Reorder(ClientContext &context, unique_ptr<TupleDataCollection> &key
 		DUCKDB_FOR_EACH_REORDERABLE_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("TemplatedReorderPayload for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("TemplatedReorderPayload for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -397,11 +397,11 @@ void SortedRun::Finalize(bool external) {
 	D_ASSERT(!finalized);
 
 	// Finalize the append
-	key_data->FinalizePinState(key_append_state.pin_state);
+	key_data->FinishAppend(key_append_state);
 	key_data->VerifyEverythingPinned();
 	if (payload_data) {
 		D_ASSERT(key_data->Count() == payload_data->Count());
-		payload_data->FinalizePinState(payload_append_state.pin_state);
+		payload_data->FinishAppend(payload_append_state);
 		payload_data->VerifyEverythingPinned();
 	}
 

@@ -8,6 +8,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 class EnableLoggingBindData : public TableFunctionData {
@@ -59,7 +61,7 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 			if (param.second.IsNull()) {
 				throw InvalidInputException("EnableLogging: level cannot be NULL");
 			}
-			result->config.level = EnumUtil::FromString<LogLevel>(param.second.ToString());
+			result->config.level = EnumFromString<LogLevel>(param.second.ToString());
 		} else if (key == "storage") {
 			storage_isset = true;
 			result->config.storage = param.second.ToString();
@@ -179,8 +181,9 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	disable_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(disable_fun);
 
-	auto truncate_fun = TableFunction(Identifier("truncate_" + set.SystemObjectName("logs").GetIdentifierName()), {},
-	                                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	auto truncate_fun =
+	    TableFunction(Identifier(absl::StrCat("truncate_", set.SystemObjectName("logs").GetIdentifierName())), {},
+	                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

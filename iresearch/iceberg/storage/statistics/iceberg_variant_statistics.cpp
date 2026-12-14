@@ -13,6 +13,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -27,7 +30,7 @@ static vector<string> ExtractVariantFieldNames(const vector<string> &path, idx_t
 	for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
 		if (path[i] != "typed_value") {
 			throw InvalidInputException("Expected typed_value at position %d in variant stats path %s", i,
-			                            StringUtil::Join(path, "."));
+			                            absl::StrJoin(path, "."));
 		}
 		field_names.push_back(path[i + 1]);
 	}
@@ -54,13 +57,13 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const vec
 		if (entry.second.id() == LogicalTypeId::LIST) {
 			if (field_name != "element") {
 				throw InvalidInputException("Found a list while resolving variant field %s - expected \"element\"",
-				                            StringUtil::Join(field_names, "."));
+				                            absl::StrJoin(field_names, "."));
 			}
 			return ExtractVariantType(ListType::GetChildType(entry.second), field_names, field_idx + 1);
 		}
 		if (entry.second.id() != LogicalTypeId::STRUCT) {
 			throw InvalidInputException("Expected struct while resolving variant field %s, found %s",
-			                            StringUtil::Join(field_names, "."), entry.second.ToString());
+			                            absl::StrJoin(field_names, "."), entry.second.ToString());
 		}
 		for (auto &typed_child : StructType::GetChildTypes(entry.second)) {
 			if (typed_child.first == field_name) {
@@ -68,7 +71,7 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const vec
 			}
 		}
 		throw InvalidInputException("Could not find variant field %s in shredding type %s",
-		                            StringUtil::Join(field_names, "."), variant_type.ToString());
+		                            absl::StrJoin(field_names, "."), variant_type.ToString());
 	}
 	throw InvalidInputException("Could not find typed_value in variant shredding type %s", variant_type.ToString());
 }
@@ -82,9 +85,7 @@ static string BuildJsonPath(const vector<string> &field_names) {
 		if (field_name == "element") {
 			continue;
 		}
-		result += "['";
-		result += field_name;
-		result += "']";
+		absl::StrAppend(&result, "['", field_name, "']");
 	}
 	return result;
 }
@@ -122,7 +123,7 @@ static optional<string> SerializeBoundsVariant(ClientContext &context, Value bou
 		return std::nullopt;
 	}
 	// return metadata + value
-	return StringValue::Get(result_children[0]) + StringValue::Get(result_children[1]);
+	return absl::StrCat(StringValue::Get(result_children[0]), StringValue::Get(result_children[1]));
 }
 
 //===--------------------------------------------------------------------===//
@@ -291,7 +292,7 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 	// it, so we decode through the registered 'variant_bytes_to_variant' scalar function (the inverse of
 	// 'variant_to_parquet_variant' that IcebergVariantBounds::Finalize uses to serialize the bounds).
 	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(Value::BLOB_RAW(blob.GetString())));
+	children.push_back(make_uniq<BoundConstantExpression>(Value::BLOB_RAW(blob.AsView())));
 
 	ErrorData error;
 	FunctionBinder binder(context);

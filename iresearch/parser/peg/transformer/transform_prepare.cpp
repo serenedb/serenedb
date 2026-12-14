@@ -1,6 +1,8 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool IsPrepareableStatement(StatementType type) {
@@ -24,12 +26,12 @@ PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, co
 	auto result = make_uniq<PrepareStatement>();
 	result->name = identifier;
 	if (!IsPrepareableStatement(statement->type)) {
-		throw ParserException("%s is not a preparable statement", EnumUtil::ToString(statement->type));
+		throw ParserException("%s is not a preparable statement", magic_enum::enum_name(statement->type));
 	}
 	if (type_list) {
 		const bool named = transformer.last_param_type == PreparedParamType::NAMED;
 		for (idx_t i = 0; i < type_list->size(); i++) {
-			auto number = to_string(i + 1);
+			auto number = absl::StrCat(i + 1);
 			if (!named) {
 				statement->named_param_map.emplace(Identifier(number), i + 1);
 			}

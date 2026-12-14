@@ -11,6 +11,8 @@
 #include <azure/core/http/raw_response.hpp>
 #include <azure/core/io/body_stream.hpp>
 
+#include <absl/strings/str_cat.h>
+
 #include <cstdlib>
 #include <cstring>
 
@@ -131,7 +133,8 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 			    if (!into_targets) {
 				    body_out.append(const_char_ptr_cast(data), length);
 			    } else if (!sink->Write(data, length)) {
-				    throw TransportException("request to '" + url + "' returned more bytes than it asked for");
+				    throw TransportException(
+				        absl::StrCat("request to '", url, "' returned more bytes than it asked for"));
 			    }
 			    return !context.IsCancelled();
 		    });
@@ -171,21 +174,21 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 		DeleteRequestInfo info(url, headers, *params);
 		response = run(info);
 	} else {
-		throw TransportException("HTTP method '" + method.ToString() +
-		                         "' is not supported by the duckdb azure transport");
+		throw TransportException(
+		    absl::StrCat("HTTP method '", method.ToString(), "' is not supported by the duckdb azure transport"));
 	}
 
 	context.ThrowIfCancelled();
 
 	if (!response) {
-		throw TransportException("request to '" + url + "' returned no response");
+		throw TransportException(absl::StrCat("request to '", url, "' returned no response"));
 	}
 	if (response->HasRequestError()) {
-		throw TransportException("request to '" + url + "' failed: " + response->GetRequestError());
+		throw TransportException(absl::StrCat("request to '", url, "' failed: ", response->GetRequestError()));
 	}
 	const auto status = static_cast<int>(response->status);
 	if (status <= 0) {
-		throw TransportException("request to '" + url + "' failed: " + response->GetError());
+		throw TransportException(absl::StrCat("request to '", url, "' failed: ", response->GetError()));
 	}
 
 	if (body_out.empty()) {

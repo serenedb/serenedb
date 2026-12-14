@@ -5,7 +5,7 @@
 namespace duckdb {
 
 static Identifier StringToIdentifier(const String &name) {
-	return Identifier(string(name.data(), name.size()));
+	return Identifier(std::string_view(name.data(), name.size()));
 }
 
 void ClientConfig::SetUserVariable(const String &name, Value value) {

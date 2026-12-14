@@ -2851,7 +2851,7 @@ DecimalText SplitDecimal(std::string_view text) {
   const auto dot = text.find('.');
   auto whole = text.substr(0, dot);
   auto fraction =
-    dot == std::string_view::npos ? std::string_view{} : text.substr(dot + 1);
+    dot == std::string_view::npos ? std::string_view{""} : text.substr(dot + 1);
   while (whole.starts_with('0')) {
     whole.remove_prefix(1);
   }

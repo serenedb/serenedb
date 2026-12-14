@@ -234,7 +234,7 @@ auto VisitPhysicalType(PhysicalType type, OP &&op) {
 	default:
 		break;
 	}
-	throw InternalException("Unsupported physical type %s", TypeIdToString(type));
+	throw InternalException("Unsupported physical type %s", magic_enum::enum_name(type));
 }
 
 } // namespace duckdb

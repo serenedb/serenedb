@@ -21,6 +21,9 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static unique_ptr<Expression> BindStructExtract(ClientContext &context, vector<unique_ptr<Expression>> arguments,
@@ -42,11 +45,11 @@ static unique_ptr<Expression> CreateBoundStructExtract(ClientContext &context, u
 	auto result = BindStructExtract(context, std::move(arguments), child_type);
 
 	if (keep_parent_names) {
-		auto alias = StringUtil::Join(key_path, ".");
+		auto alias = absl::StrJoin(key_path, ".");
 		if (!alias.empty() && alias[0] == '.') {
-			alias = alias.substr(1);
+			alias.erase(0, 1);
 		}
-		result->SetAlias(Identifier(alias));
+		result->SetAlias(Identifier(std::move(alias)));
 	} else {
 		result->SetAlias(Identifier(key_path[0]));
 	}
@@ -60,7 +63,7 @@ static unique_ptr<Expression> CreateBoundStructExtractIndex(ClientContext &conte
 	arguments.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(int64_t(key))));
 	auto result = BindStructExtract(context, std::move(arguments), child_type);
 
-	result->SetAlias(Identifier("element" + to_string(key)));
+	result->SetAlias(Identifier(absl::StrCat("element", key)));
 	return result;
 }
 
@@ -215,7 +218,13 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 		if (error.HasError()) {
 			return BindResult(std::move(error));
 		}
+		if (!const_child->IsFoldable()) {
+			throw BinderException(function, "UNNEST parameter \"%s\" must be a constant", alias);
+		}
 		auto value = ExpressionExecutor::EvaluateScalar(context, *const_child, true);
+		if (value.IsNull()) {
+			throw BinderException(function, "UNNEST parameter \"%s\" cannot be NULL", alias);
+		}
 		if (alias == "recursive") {
 			recursive = value.GetValue<bool>();
 		} else if (alias == "max_depth") {
@@ -238,6 +247,11 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	auto outer_unnest_level = unnest_level;
 	// Multi-arg unnest: unnest(arr1, arr2, ...) -> multiple columns (PG-compatible)
 	if (num_list_args > 1) {
+		if (!root_expression) {
+			return BindResult(BinderException(
+			    function,
+			    "UNNEST() with multiple arguments can only be applied as the root element of a SELECT expression"));
+		}
 		if (max_depth != 1) {
 			return BindResult(BinderException(function, "recursive unnest is not supported with multiple arguments"));
 		}
@@ -276,7 +290,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 			ProjectionIndex unnest_column_index;
 			AddUnnestExpression(binder, unnests, outer_unnest_level, std::move(unnest_result), unnest_table_index,
 			                    unnest_column_index);
-			Identifier col_name("unnest" + to_string(i + 1));
+			Identifier col_name(absl::StrCat("unnest", i + 1));
 			result_exprs.push_back(make_uniq<BoundColumnRefExpression>(
 			    std::move(col_name), return_type, ColumnBinding(unnest_table_index, unnest_column_index), depth));
 		}

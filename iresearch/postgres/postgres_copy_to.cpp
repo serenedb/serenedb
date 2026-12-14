@@ -1,3 +1,4 @@
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -127,11 +128,11 @@ bool NeedsQuotes(std::string_view to_quote) {
 		// Always quote the empty string
 		return true;
 	}
-	if (StringUtil::CharacterIsSpace(to_quote[0])) {
+	if (absl::ascii_isspace(to_quote[0])) {
 		// The string starts with whitespace, we need to preserve it
 		return true;
 	}
-	if (StringUtil::CharacterIsSpace(to_quote[size - 1])) {
+	if (absl::ascii_isspace(to_quote[size - 1])) {
 		// The string ends with whitespace, we need to preserve it
 		return true;
 	}

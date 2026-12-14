@@ -15,6 +15,8 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set_base.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 class ClientContext;
 
@@ -48,7 +50,7 @@ public:
 		return !name.empty();
 	}
 	bool IsNamed(const char *name_to_check) const {
-		return StringUtil::CIEquals(name, name_to_check);
+		return absl::EqualsIgnoreCase(name, name_to_check);
 	}
 	bool IsNotNull() const {
 		return IsTypeArgument() || !value.IsNull();

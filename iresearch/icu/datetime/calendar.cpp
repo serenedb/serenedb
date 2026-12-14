@@ -10,6 +10,7 @@
 #include "iresearch/icu/datetime/japanese.hpp"
 #include "iresearch/icu/datetime/persian.hpp"
 
+#include <absl/strings/match.h>
 #include <chrono>
 #include <cmath>
 
@@ -1328,59 +1329,59 @@ unique_ptr<Calendar> Calendar::TryCreate(const string &type, unique_ptr<TimeZone
 	if (!zone) {
 		return nullptr;
 	}
-	if (type.empty() || StringUtil::CIEquals(type, "gregorian")) {
+	if (type.empty() || absl::EqualsIgnoreCase(type, "gregorian")) {
 		// Postgres always assumes times are given in the proleptic Gregorian calendar
 		return make_uniq<GregorianCalendar>(std::move(zone), true);
 	}
-	if (StringUtil::CIEquals(type, "buddhist")) {
+	if (absl::EqualsIgnoreCase(type, "buddhist")) {
 		return make_uniq<BuddhistCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "roc")) {
+	if (absl::EqualsIgnoreCase(type, "roc")) {
 		return make_uniq<ROCCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "iso8601")) {
+	if (absl::EqualsIgnoreCase(type, "iso8601")) {
 		return make_uniq<ISO8601Calendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "coptic")) {
+	if (absl::EqualsIgnoreCase(type, "coptic")) {
 		return make_uniq<CopticCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "ethiopic")) {
+	if (absl::EqualsIgnoreCase(type, "ethiopic")) {
 		return make_uniq<EthiopicCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "ethiopic-amete-alem")) {
+	if (absl::EqualsIgnoreCase(type, "ethiopic-amete-alem")) {
 		return make_uniq<EthiopicAmeteAlemCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "persian")) {
+	if (absl::EqualsIgnoreCase(type, "persian")) {
 		return make_uniq<PersianCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "indian")) {
+	if (absl::EqualsIgnoreCase(type, "indian")) {
 		return make_uniq<IndianCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic")) {
+	if (absl::EqualsIgnoreCase(type, "islamic")) {
 		return make_uniq<IslamicCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-rgsa")) {
+	if (absl::EqualsIgnoreCase(type, "islamic-rgsa")) {
 		return make_uniq<IslamicRGSACalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-civil")) {
+	if (absl::EqualsIgnoreCase(type, "islamic-civil")) {
 		return make_uniq<IslamicCivilCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-tbla")) {
+	if (absl::EqualsIgnoreCase(type, "islamic-tbla")) {
 		return make_uniq<IslamicTBLACalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "islamic-umalqura")) {
+	if (absl::EqualsIgnoreCase(type, "islamic-umalqura")) {
 		return make_uniq<IslamicUmalquraCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "hebrew")) {
+	if (absl::EqualsIgnoreCase(type, "hebrew")) {
 		return make_uniq<HebrewCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "japanese")) {
+	if (absl::EqualsIgnoreCase(type, "japanese")) {
 		return make_uniq<JapaneseCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "chinese")) {
+	if (absl::EqualsIgnoreCase(type, "chinese")) {
 		return make_uniq<ChineseCalendar>(std::move(zone));
 	}
-	if (StringUtil::CIEquals(type, "dangi")) {
+	if (absl::EqualsIgnoreCase(type, "dangi")) {
 		return make_uniq<DangiCalendar>(std::move(zone));
 	}
 	return nullptr;

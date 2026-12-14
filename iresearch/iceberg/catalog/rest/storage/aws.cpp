@@ -16,6 +16,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
 namespace duckdb {
@@ -213,7 +214,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	{
 		// it's unclear to be why we need to transform %2F into %252F, see
 		// https://en.wikipedia.org/wiki/Percent-encoding#Percent_character
-		url_encoded_path = StringUtil::Replace(std::move(url_encoded_path), "%2F", "%252F");
+		absl::StrReplaceAll({{"%2F", "%252F"}}, &url_encoded_path);
 	}
 
 	auto query_string = QueryString();

@@ -16,6 +16,7 @@
 #include "iresearch/formats/csv_grammar.hpp"
 #include "iresearch/formats/text_rows.hpp"
 
+#include <absl/strings/match.h>
 #include <span>
 #include <type_traits>
 
@@ -74,7 +75,7 @@ template <uint8_t CHECKS>
 [[gnu::always_inline]] inline bool CsvQuotes(const CsvQuoting &quoting, const ByteSet &specials,
                                              std::string_view field) {
 	if constexpr (CHECKS & CSV_CHECK_NULL_ANY_CASE) {
-		if (StringUtil::CIEquals(field, quoting.null_str)) {
+		if (absl::EqualsIgnoreCase(field, quoting.null_str)) {
 			return true;
 		}
 	} else {

@@ -5,6 +5,7 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -25,7 +26,7 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 
 	string version_info;
 	if (at_clause) {
-		version_info = absl::StrCat(" at ", StringUtil::Lower(at_clause->Unit().GetIdentifierName()), " ",
+		version_info = absl::StrCat(" at ", absl::AsciiStrToLower(at_clause->Unit().GetIdentifierName()), " ",
 		                            at_clause->GetValue().ToString());
 	}
 

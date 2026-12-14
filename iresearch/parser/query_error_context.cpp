@@ -1,5 +1,6 @@
 #include "iresearch/parser/query_error_context.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/string_util.hpp"
@@ -72,7 +73,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			positions.push_back(cpos);
 			render_widths.push_back(char_render_width);
 			natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
-			                        StringUtil::CharacterIsSpace(buf[cpos]));
+			                        absl::ascii_isspace(buf[cpos]));
 			cpos = Utf8Proc::NextGraphemeCluster(buf, len, cpos);
 		}
 	} else { // LCOV_EXCL_START
@@ -82,7 +83,7 @@ string QueryErrorContext::Format(std::string_view query, std::string_view error_
 			positions.push_back(cpos);
 			render_widths.push_back(1);
 			natural_break.push_back(StringUtil::CharacterIsOperator(buf[cpos]) ||
-			                        StringUtil::CharacterIsSpace(buf[cpos]));
+			                        absl::ascii_isspace(buf[cpos]));
 		}
 	} // LCOV_EXCL_STOP
 	// now we want to find the (unicode aware) start and end position

@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <vector>
@@ -52,7 +53,7 @@ unique_ptr<BaseSecret> ClickHouseSecrets::CreateFunction(ClientContext &context,
 	vector<string> prefix_paths;
 	auto result = make_uniq<KeyValueSecret>(prefix_paths, "clickhouse", "config", input.name);
 	for (const auto &named_param : input.options) {
-		auto input_name = StringUtil::Lower(named_param.first);
+		auto input_name = absl::AsciiStrToLower(named_param.first);
 		const auto name = ResolveAlias(input_name);
 		if (!absl::c_linear_search(connection_option_names, name) && !absl::c_linear_search(other_option_names, name)) {
 			throw InternalException(

@@ -4,6 +4,8 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 NestedChildText VectorCastHelpers::BindChildText(BindCastInput &input, const LogicalType &type) {
@@ -21,7 +23,7 @@ static bool IsNull(const char *buf, idx_t pos, idx_t end_pos) {
 	if (pos + 4 != end_pos) {
 		return false;
 	}
-	return StringUtil::CIEquals(buf + pos, 4, "null", 4);
+	return absl::EqualsIgnoreCase(std::string_view(buf + pos, 4), "null");
 }
 
 struct CountPartOperation {

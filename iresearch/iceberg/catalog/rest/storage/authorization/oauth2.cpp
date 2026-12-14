@@ -16,6 +16,8 @@
 #include "iresearch/iceberg/rest_catalog/objects/oauth_token_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/oauth_error.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -75,7 +77,7 @@ static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const Ke
 	}
 	auto grant_type = secret.TryGetValue("oauth2_grant_type");
 	if (!grant_type.IsNull() && !grant_type.ToString().empty() &&
-	    !StringUtil::CIEquals(grant_type.ToString(), "client_credentials")) {
+	    !absl::EqualsIgnoreCase(grant_type.ToString(), "client_credentials")) {
 		throw InvalidInputException("Unsupported OAuth2 grant type '%s'", grant_type.ToString());
 	}
 	if (client) {
@@ -155,7 +157,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		auto token_response = rest_api_objects::OAuthTokenResponse::FromJSON(root);
 
 		// Validate token_type is bearer
-		if (!StringUtil::CIEquals(token_response.token_type, "bearer")) {
+		if (!absl::EqualsIgnoreCase(token_response.token_type, "bearer")) {
 			throw NotImplementedException(
 			    "token_type return value '%s' is not supported, only supports 'bearer' currently.",
 			    token_response.token_type);
@@ -206,7 +208,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 	    "client_id",    "client_secret",     "access_delegation_mode", "extra_http_headers"};
 
 	for (auto &entry : input.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			secret = entry.second.ToString();
 		} else if (lower_name == "default_region") {
@@ -254,7 +256,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 			           iceberg_secret->secret->GetName().GetIdentifierName());
 			input.catalog_uri = uri_from_secret.ToString();
 		}
-		if (StringUtil::CIEquals(iceberg_secret->secret->GetProvider().GetIdentifierName(), "google")) {
+		if (absl::EqualsIgnoreCase(iceberg_secret->secret->GetProvider().GetIdentifierName(), "google")) {
 			auto google_result = GoogleAuthorization::FromSecret(db, context, kv_iceberg_secret);
 			input.options = std::move(remaining_options);
 			return google_result;
@@ -318,8 +320,8 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 	bool uri_option_set = false;
 	bool legacy_endpoint_option_set = false;
 	for (const auto &named_param : input.options) {
-		uri_option_set |= StringUtil::CIEquals(named_param.first, "uri");
-		legacy_endpoint_option_set |= StringUtil::CIEquals(named_param.first, "endpoint");
+		uri_option_set |= absl::EqualsIgnoreCase(named_param.first, "uri");
+		legacy_endpoint_option_set |= absl::EqualsIgnoreCase(named_param.first, "endpoint");
 	}
 	if (uri_option_set && legacy_endpoint_option_set) {
 		throw InvalidConfigurationException(
@@ -333,12 +335,12 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		auto &param_name = named_param.first;
 		auto it = accepted_parameters.find(param_name);
 		if (it != accepted_parameters.end()) {
-			auto normalized_param_name = StringUtil::CIEquals(param_name, "endpoint") ? "uri" : param_name;
+			auto normalized_param_name = absl::EqualsIgnoreCase(param_name, "endpoint") ? "uri" : param_name;
 			// Special handling for extra_http_headers (MAP type)
-			if (StringUtil::CIEquals(param_name, "extra_http_headers")) {
+			if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 				// Store the MAP value directly, will be parsed later when creating authorization
 				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
-			} else if (StringUtil::CIEquals(param_name, "expires_in")) {
+			} else if (absl::EqualsIgnoreCase(param_name, "expires_in")) {
 				// Store expires_in as INTEGER (not string)
 				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
 			} else {
@@ -401,7 +403,7 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		auto grant_type_it = result->secret_map.find("oauth2_grant_type");
 		if (grant_type_it != result->secret_map.end()) {
 			auto grant_type_to_use = grant_type_it->second.ToString();
-			if (!StringUtil::CIEquals(grant_type_to_use, "client_credentials")) {
+			if (!absl::EqualsIgnoreCase(grant_type_to_use, "client_credentials")) {
 				throw InvalidInputException(
 				    "Unsupported option ('%s') for 'oauth2_grant_type', only supports 'client_credentials' currently",
 				    grant_type_to_use);

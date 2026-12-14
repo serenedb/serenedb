@@ -10,6 +10,10 @@
 
 #include "iresearch/function/function_set.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_replace.h>
+
 namespace duckdb {
 
 class Expression;
@@ -26,19 +30,19 @@ struct OrderModifiers {
 	}
 
 	static OrderModifiers Parse(const string &val) {
-		auto lcase = StringUtil::Replace(StringUtil::Lower(val), "_", " ");
+		auto lcase = absl::StrReplaceAll(absl::AsciiStrToLower(val), {{"_", " "}});
 		OrderType order_type;
-		if (StringUtil::StartsWith(lcase, "asc")) {
+		if (absl::StartsWith(lcase, "asc")) {
 			order_type = OrderType::ASCENDING;
-		} else if (StringUtil::StartsWith(lcase, "desc")) {
+		} else if (absl::StartsWith(lcase, "desc")) {
 			order_type = OrderType::DESCENDING;
 		} else {
 			throw BinderException("create_sort_key modifier must start with either ASC or DESC");
 		}
 		OrderByNullType null_type;
-		if (StringUtil::EndsWith(lcase, "nulls first")) {
+		if (absl::EndsWith(lcase, "nulls first")) {
 			null_type = OrderByNullType::NULLS_FIRST;
-		} else if (StringUtil::EndsWith(lcase, "nulls last")) {
+		} else if (absl::EndsWith(lcase, "nulls last")) {
 			null_type = OrderByNullType::NULLS_LAST;
 		} else {
 			throw BinderException("create_sort_key modifier must end with either NULLS FIRST or NULLS LAST");

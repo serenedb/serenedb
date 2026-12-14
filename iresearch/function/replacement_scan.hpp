@@ -15,6 +15,7 @@
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
@@ -72,7 +73,7 @@ struct ReplacementScan {
 	}
 
 	static bool CanReplace(std::string_view table_name, std::span<const std::string_view> extensions) {
-		const auto lower_table_name = StringUtil::Lower(table_name);
+		const auto lower_table_name = absl::AsciiStrToLower(table_name);
 		std::string_view lower_name = lower_table_name;
 		if (!absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 			absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD));

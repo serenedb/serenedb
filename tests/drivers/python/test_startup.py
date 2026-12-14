@@ -113,11 +113,14 @@ def test_directories_the_server_creates_are_private(tmp_path: Path) -> None:
     parent = tmp_path / "parent"
     wal = parent / "wal"
     temp = tmp_path / "temp"
-    _run_until_ready(datadir, args=(f"--wal_directory={wal}",
-                                    f"--temp_directory={temp}"), umask=0o022)
+    server = _run_until_ready(
+        datadir, args=(f"--wal_directory={wal}", f"--temp_directory={temp}"),
+        umask=0o022)
     for path in (datadir, wal, temp):
         assert _mode(path) == 0o700, path
     assert _mode(parent) == 0o755
+    assert "is accessible to other users" not in server.output(), \
+        server.output()
 
 
 def test_directories_the_server_is_given_keep_their_permissions(
@@ -128,10 +131,14 @@ def test_directories_the_server_is_given_keep_their_permissions(
     for path in (datadir, wal, temp):
         path.mkdir()
         path.chmod(0o755)
-    _run_until_ready(datadir, args=(f"--wal_directory={wal}",
-                                    f"--temp_directory={temp}"), umask=0o022)
+    server = _run_until_ready(
+        datadir, args=(f"--wal_directory={wal}", f"--temp_directory={temp}"),
+        umask=0o022)
     for path in (datadir, wal, temp):
         assert _mode(path) == 0o755, path
+    for name, path in (("WAL", wal), ("temporary", temp)):
+        assert (f"the {name} directory '{path}' is accessible to other users"
+                in server.output()), server.output()
 
 
 def test_directories_the_server_creates_in_a_given_one_are_private(

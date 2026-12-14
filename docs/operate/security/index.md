@@ -40,7 +40,7 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 From there, create the roles your application needs and grant them exactly the privileges they require — the following pages walk through each layer.
 
-The server directory, the WAL directory, the temporary directory and the location of a tablespace hold passwords, secrets and data. `serened` creates each of them with mode `700`, which lets only its own operating-system user open it, and inside a server directory or a tablespace's location also the directories that hold its files: `wal`, `temp`, `segments`, `backups` and `global`. One that exists keeps the owner and permissions it was given: give `serened` directories only that user can reach (`chmod 700`). Files get the permissions its process umask gives, as with any program.
+The server directory, the WAL directory, the temporary directory and the location of a tablespace hold passwords, secrets and data. `serened` creates each of them with mode `700`, which lets only its own operating-system user open it, and inside a server directory or a tablespace's location also the directories that hold its files: `wal`, `temp`, `segments`, `backups` and `global`. One that exists keeps the owner and permissions it was given: give `serened` directories only that user can reach (`chmod 700`). When other users can open its WAL directory or its temporary directory, `serened` logs a warning at start. Files get the permissions its process umask gives, as with any program.
 
 ## See also
 

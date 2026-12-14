@@ -464,14 +464,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
-  std::vector<duckdb::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<duckdb::unique_ptr<duckdb::TableFilter>> dynamic_filters;
   std::vector<duckdb::unique_ptr<duckdb::TableFilter>> deferred_filters;
   std::vector<DeferredCheck> deferred_checks;
   duckdb::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
   duckdb::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
   float score_static_floor = std::numeric_limits<float>::lowest();
-  bool null_distances = true;
   const irs::Scorer* prune_scorer = nullptr;
 
   const irs::Filter* filter = nullptr;
@@ -564,7 +562,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   struct AnnState {
     bool rescore = false;
-    std::optional<irs::score_t> estimate_ceiling;
     std::optional<irs::ann::SharedFloor> floor;
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};
@@ -692,6 +689,7 @@ struct ColScanLocalState final : public ScanLocalState {
 
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   irs::memory::managed_ptr<irs::memory::Managed> root;
+  ColFilterVerify score_verify;
   bool scored = false;
   irs::ColumnArgsFetcher score_fetcher;
   uint64_t next_row = 0;
@@ -816,9 +814,6 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
                 duckdb::idx_t& appended);
 void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
                        FetchLocalState& f);
-inline ScoreEmit ScoreEmitOf(const ScanGlobalState& g) noexcept {
-  return g.vector_scorer ? g.vector_scorer->score_emit : ScoreEmit::Identity;
-}
 
 void RunCountScan(duckdb::TableFunctionInput& input, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output);

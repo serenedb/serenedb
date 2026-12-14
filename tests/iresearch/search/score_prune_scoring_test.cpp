@@ -168,8 +168,11 @@ uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
       if (n == 0) {
         continue;
       }
+      duckdb::Vector values{duckdb::LogicalType::FLOAT,
+                            reinterpret_cast<duckdb::data_ptr_t>(scores.data()),
+                            n};
       const auto passing = irs::ColFilterChain::FilterDocsScores(
-        *score_filter, score_state, docs.data(), scores.data(), n);
+        values, score_state, docs.data(), scores.data(), n);
       collector.AddDocs(docs.data(), passing, scores.data());
     }
   }
@@ -219,8 +222,10 @@ class RowRuns final : public irs::detail::TableFilter {
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
     if (_bound != nullptr) {
+      duckdb::Vector values{duckdb::LogicalType::FLOAT,
+                            reinterpret_cast<duckdb::data_ptr_t>(scores), n};
       n = static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(
-        _bound->filter, _bound->state, docs, scores, n));
+        values, _bound->state, docs, scores, n));
     }
     uint32_t kept = 0;
     for (uint32_t i = 0; i != n; ++i) {

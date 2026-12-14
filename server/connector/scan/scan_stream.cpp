@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -38,6 +40,13 @@ bool Resumes(const ScanGlobalState& g, const StreamLocalState& l) noexcept {
          g.RowsOf(l.unit).begin >= l.stop_row;
 }
 
+std::span<const irs::ColFilterSpec> ScoreFilterOf(
+  std::span<const irs::ColFilterSpec> active) {
+  const auto spec = absl::c_find_if(
+    active, [](const irs::ColFilterSpec& spec) { return spec.is_score; });
+  return active.subspan(spec - active.begin(), spec != active.end());
+}
+
 void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
   const auto seg_idx = l.unit.seg;
   const auto& seg = g.reader[seg_idx];
@@ -55,8 +64,11 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
                 "query needs to map hits back to source rows"));
     }
     SDB_ASSERT(l.hit_batcher->Empty());
-    l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
-                                &l.filter_states, l.seg_cls.active);
+    l.score_verify.Begin(g, seg, ScoreFilterOf(l.seg_cls.active),
+                         l.filter_states);
+    l.hit_batcher->BeginSegment(
+      seg_idx, seg, g.client_context, &l.filter_states, l.seg_cls.active,
+      l.score_verify.Empty() ? nullptr : &l.score_verify);
   } else if (!g.remote) {
     l.unit_done = !l.root;
     return;
@@ -73,11 +85,9 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
-    auto root =
-      irs::hits::MakeRoot(seg_query, {.scorer = *g.scorer_obj,
-                                      .fetcher = l.score_fetcher,
-                                      .span = span,
-                                      .keep_missing = g.null_distances});
+    auto root = irs::hits::MakeRoot(
+      seg_query,
+      {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
     EnsurePlanned(root != nullptr);
     l.root = std::move(root);
   } else {

@@ -1,0 +1,102 @@
+# A nearest-neighbour query over a quantized index checks a filter on the
+# distance against the distance it returns, not against the estimate the row's
+# code gives: 404 of these rows lie within 0.1 of the query, and their codes
+# place them about 0.54 away.
+
+statement ok
+CREATE TABLE dist_ivf (id INT, emb FLOAT[8]);
+
+statement ok
+INSERT INTO dist_ivf
+SELECT i, list_transform(range(8), lambda x: 10 + ((i * 31 + x * 17) % 11 - 5) / 100.0)::FLOAT[8]
+FROM range(400) t(i);
+
+statement ok
+INSERT INTO dist_ivf
+SELECT 1000 + i, list_transform(range(8), lambda x: 10 + i / 100.0)::FLOAT[8]
+FROM range(200) t(i);
+
+statement ok
+CREATE TABLE dist_hnsw AS SELECT * FROM dist_ivf WHERE id >= 1000;
+
+statement ok
+CREATE INDEX dist_ivf_idx ON dist_ivf USING inverted (id, emb ivf (metric = 'l2', quant = 'tq'));
+
+statement ok
+CREATE INDEX dist_hnsw_idx ON dist_hnsw USING inverted (id, emb hnsw (metric = 'l2', quant = 'tq'));
+
+query
+SELECT id, round(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8], 4) AS d
+FROM dist_ivf
+WHERE emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] > 0.5
+ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+LIMIT 5;
+----
+id	d
+1018	0.5091
+1019	0.5374
+1020	0.5657
+1021	0.594
+1022	0.6223
+
+query
+SELECT id, round(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8], 4) AS d
+FROM dist_ivf
+WHERE emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] BETWEEN 0.5 AND 0.6
+ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+LIMIT 5;
+----
+id	d
+1018	0.5091
+1019	0.5374
+1020	0.5657
+1021	0.594
+
+query
+SELECT id, round(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8], 4) AS d
+FROM dist_ivf
+WHERE emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] > 0.5 AND id % 2 = 0
+ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+LIMIT 3;
+----
+id	d
+1018	0.5091
+1020	0.5657
+1022	0.6223
+
+query
+SELECT id, round(l2_sqr_distance(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]), 4) AS d
+FROM dist_ivf
+WHERE l2_sqr_distance(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]) > 0.25
+ORDER BY l2_sqr_distance(emb, [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8])
+LIMIT 2;
+----
+id	d
+1018	0.2592
+1019	0.2888
+
+query
+SELECT id, round(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8], 4) AS d
+FROM dist_hnsw
+WHERE emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] > 0.5
+ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+LIMIT 5;
+----
+id	d
+1018	0.5091
+1019	0.5374
+1020	0.5657
+1021	0.594
+1022	0.6223
+
+query
+SELECT id, round(emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8], 4) AS d
+FROM dist_hnsw
+WHERE emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] > 0
+ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+LIMIT 3;
+----
+id	d
+1001	0.0283
+1002	0.0566
+1003	0.0849

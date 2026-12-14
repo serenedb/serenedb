@@ -88,9 +88,11 @@ On a quantized index the codes pick the candidates and each candidate is then ch
 
 On an index with `quant = 'none'`, a row whose distance equals the radius exactly may be returned by `<` or left out by `<=`.
 
+Any other filter on the distance, such as the lower bound in `WHERE emb <-> $query_vector > 0.2 ORDER BY emb <-> $query_vector LIMIT k`, is checked against the distance the query returns. On an `hnsw` index it can leave fewer than `k` rows.
+
 ### Distances without a limit
 
-A distance selected without `ORDER BY ... LIMIT` and without a radius, such as `SELECT id, emb <-> $query_vector FROM index_name` or an aggregate over it, is computed exactly from the stored vector of every row the `WHERE` admits; a row whose vector is `NULL` is returned with a `NULL` distance. The index is not walked, and `EXPLAIN` shows the scan as `Exact`.
+A distance selected without `ORDER BY ... LIMIT` and without a radius, such as `SELECT id, emb <-> $query_vector FROM index_name` or an aggregate over it, is computed exactly from the stored vector of every row the `WHERE` admits; a row whose vector is `NULL` is returned with a `NULL` distance, which no comparison in the `WHERE` admits. The index is not walked, and `EXPLAIN` shows the scan as `Exact`.
 
 ## Quantization {#quantization}
 
@@ -120,7 +122,7 @@ Quantization makes queries faster as well as the index smaller: a quantized `ivf
 A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-maintenance.md#session-settings) sets how many candidates are read back at full precision before the final `k` is picked: a candidate, from whichever segment, is re-scored while its code score plus `sdb_ann_rescore_width` times the code's estimated error could still beat the `k`-th best exact score found so far. A segment holding many of the nearest neighbours has more of them re-scored, and a segment holding none has none.
 
 - `-1` (the default) uses a width per quantizer, larger where the error estimate is looser: `2` for `sq8` and 1-bit `rabitq`, `3` for `tq` and multi-bit `rabitq`, `4` for `usq8`, `5` for `sq4`, `6` for `usq4`, and `7` for `osq` at 4 or more bits. `pq` uses `2` on an `ivf` index and `3` on an `hnsw` index, `bq` `1` and `3`, and `osq` at 1 or 2 bits `3` and `2`. `fp16` and `bf16` answer from their codes, which are close to exact already.
-- `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart.
+- `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart. The distances are then the codes' estimates, kept within what the metric allows: an `l2` or `l1` distance is at least 0 and a `cosine` distance is between 0 and 2.
 - A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) decide which candidates there are to re-score.
 

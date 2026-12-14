@@ -60,7 +60,8 @@ HitBatcher::~HitBatcher() = default;
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
-                              std::span<const ColFilterSpec> filters) {
+                              std::span<const ColFilterSpec> filters,
+                              detail::TableFilter* score_filter) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
   SDB_ASSERT(filters.empty() || states != nullptr,
              "bound filters need the worker's state cache");
@@ -74,8 +75,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _columns.clear();
   _absent.clear();
   _filters.Clear();
-  _score_filter = nullptr;
-  _score_state = nullptr;
+  _score_filter = score_filter;
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
@@ -88,14 +88,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     _ctx = std::make_unique<irs::ReadContext>(*_col_reader);
   }
 
-  // This segment's active pushed filters (applied in EmitFiltered). The score
-  // filter needs no columnstore reader; each `.col` filter binds its column.
-  for (const auto& spec : filters) {
-    if (spec.is_score && _track_scores) {
-      _score_filter = spec.filter;
-      _score_state = &states->State(*context, *spec.filter);
-    }
-  }
   if (!filters.empty()) {
     _filters.Bind(segment, *_ctx, filters, *context, *states);
   }
@@ -418,9 +410,9 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // Phase 1: the score filter is the cheap one -- a comparison on the already
   // computed, in-memory scores, no columnstore read. Run it first so the `.col`
   // pass reads only survivors. Compacts the staged docs/scores in place.
-  if (_score_filter != nullptr && _track_scores && count != 0) {
-    count = ColFilterChain::FilterDocsScores(*_score_filter, *_score_state,
-                                             _docs.data(), ScoreData(), count);
+  if (_score_filter != nullptr) {
+    count = _score_filter->Narrow(_docs.data(), ScoreData(),
+                                  static_cast<uint32_t>(count));
   }
 
   // The `.col` filters and every column materialization key their span offsets

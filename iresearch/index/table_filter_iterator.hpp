@@ -283,10 +283,10 @@ class ColFilterChain {
                                         const irs::score_t* scores,
                                         duckdb::idx_t words);
 
-  // Applies the computed-score filter on scores[0..n), compacting docs/scores
-  // in place (survivor indices ascend, so writes never clobber unread input);
-  // returns the survivor count.
-  static duckdb::idx_t FilterDocsScores(const duckdb::TableFilter& filter,
+  // Applies the computed-score filter on values[0..n), what the query sees for
+  // scores[0..n), compacting docs/scores in place (survivor indices ascend, so
+  // writes never clobber unread input); returns the survivor count.
+  static duckdb::idx_t FilterDocsScores(duckdb::Vector& values,
                                         duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
                                         irs::score_t* scores, duckdb::idx_t n);

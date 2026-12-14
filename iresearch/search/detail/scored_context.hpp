@@ -44,7 +44,6 @@ struct Context {
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   doc_id_t span = 0;
-  bool keep_missing = true;
 };
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {

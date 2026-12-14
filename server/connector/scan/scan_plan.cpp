@@ -28,10 +28,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/scalar/generic_common.hpp>
-#include <iresearch/function/scalar_function.hpp>
-#include <iresearch/planner/expression/bound_case_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
@@ -39,7 +36,6 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
@@ -168,96 +164,13 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
            : irs::NullCheckKind::IsNotNull;
 }
 
-template<ScoreEmit E>
-void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                         duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<float, float>(
-    args.data[0], result, args.size(),
-    [](float score) { return ApplyScoreEmit(E, score); });
-}
-
-duckdb::unique_ptr<duckdb::Expression> WrapScoreEmit(
-  duckdb::unique_ptr<duckdb::Expression> score_ref, ScoreEmit emit) {
-  duckdb::scalar_function_t exec;
-  switch (emit) {
-    case ScoreEmit::SqrtNeg:
-      exec = EmitScoreFilterExec<ScoreEmit::SqrtNeg>;
-      break;
-    case ScoreEmit::OneMinus:
-      exec = EmitScoreFilterExec<ScoreEmit::OneMinus>;
-      break;
-    case ScoreEmit::Negate:
-      exec = EmitScoreFilterExec<ScoreEmit::Negate>;
-      break;
-    case ScoreEmit::ZeroMinus:
-      exec = EmitScoreFilterExec<ScoreEmit::ZeroMinus>;
-      break;
-    case ScoreEmit::Identity:
-      return score_ref;
-  }
-  duckdb::ScalarFunction fn(duckdb::Identifier{"sdb_score_emit"},
-                            {duckdb::LogicalType::FLOAT},
-                            duckdb::LogicalType::FLOAT, std::move(exec));
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
-  children.push_back(std::move(score_ref));
-  return duckdb::make_uniq<duckdb::BoundFunctionExpression>(
-    duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
-}
-
-duckdb::unique_ptr<duckdb::Expression> NullIfMissing(
-  duckdb::unique_ptr<duckdb::Expression> score_ref) {
-  auto missing = duckdb::BoundComparisonExpression::Create(
-    duckdb::ExpressionType::COMPARE_EQUAL, score_ref->Copy(),
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(
-      duckdb::Value::FLOAT(std::numeric_limits<float>::quiet_NaN())));
-  return duckdb::make_uniq<duckdb::BoundCaseExpression>(
-    std::move(missing),
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(
-      duckdb::Value{duckdb::LogicalType::FLOAT}),
-    std::move(score_ref));
-}
-
-void WrapScoreRefsWithEmit(duckdb::unique_ptr<duckdb::Expression>& expr,
-                           ScoreEmit emit, bool admits_null) {
-  if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_REF) {
-    if (admits_null) {
-      expr = NullIfMissing(std::move(expr));
-    }
-    expr = WrapScoreEmit(std::move(expr), emit);
-    return;
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](duckdb::unique_ptr<duckdb::Expression>& child) {
-      WrapScoreRefsWithEmit(child, emit, admits_null);
-    });
-}
-
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
-  const auto score_emit = bind_data.score.vector
-                            ? bind_data.score.vector->score_emit
-                            : ScoreEmit::Identity;
   const auto push_score_filter = [&](const duckdb::TableFilter& filter) {
-    const duckdb::TableFilter* pushed = &filter;
-    const bool admits_null =
-      bind_data.score.vector && !bind_data.score.HasTopK() &&
-      irs::ColFilterStateCache{}.AdmitsNull(*state.client_context, filter,
-                                            duckdb::LogicalType::FLOAT);
-    state.null_distances &= admits_null;
-    if (score_emit != ScoreEmit::Identity || admits_null) {
-      auto adjusted = duckdb::ExpressionFilter::GetExpressionFilter(
-                        filter, "BuildTableFilter")
-                        .expr->Copy();
-      WrapScoreRefsWithEmit(adjusted, score_emit, admits_null);
-      auto owned =
-        duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(adjusted));
-      pushed = owned.get();
-      state.emit_score_filters.push_back(std::move(owned));
-    }
     state.col_filters.push_back(
-      {.field = 0, .filter = pushed, .is_score = true});
+      {.field = 0, .filter = &filter, .is_score = true});
     if (auto dyn =
-          duckdb::ExpressionFilter::GetOptionalDynamicFilterData(*pushed)) {
+          duckdb::ExpressionFilter::GetOptionalDynamicFilterData(filter)) {
       state.score_dynamic_filter = std::move(dyn);
     }
   };
@@ -411,7 +324,47 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
   }
 }
 
+std::pair<float, float> ScoreRange(irs::VectorMetric metric) {
+  constexpr auto kInf = std::numeric_limits<float>::infinity();
+  switch (metric) {
+    case irs::VectorMetric::L2Sqr:
+    case irs::VectorMetric::L1:
+      return {-kInf, 0.0F};
+    case irs::VectorMetric::Cosine:
+      return {-1.0F, 1.0F};
+    case irs::VectorMetric::InnerProduct:
+      return {-kInf, kInf};
+  }
+  SDB_UNREACHABLE();
+}
+
 }  // namespace
+
+void EmitDistances(const VectorScorerOptions& vs, ScoreSource source,
+                   duckdb::Vector& scores, duckdb::idx_t count,
+                   duckdb::Vector& out) {
+  const auto emit = vs.score_emit;
+  if (emit == ScoreEmit::Identity && source != ScoreSource::Estimated) {
+    out.Reference(scores);
+  } else {
+    SDB_ASSERT(out.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
+    const auto* raw = duckdb::FlatVector::GetData<float>(scores);
+    auto* mapped = duckdb::FlatVector::GetDataMutable<float>(out);
+    if (source == ScoreSource::Estimated) {
+      const auto [lo, hi] = ScoreRange(vs.metric);
+      for (duckdb::idx_t i = 0; i < count; ++i) {
+        mapped[i] = ApplyScoreEmit(emit, std::clamp(raw[i], lo, hi));
+      }
+    } else {
+      for (duckdb::idx_t i = 0; i < count; ++i) {
+        mapped[i] = ApplyScoreEmit(emit, raw[i]);
+      }
+    }
+  }
+  if (source == ScoreSource::ExactOrMissing) {
+    NullMissingDistances(out, count);
+  }
+}
 
 const irs::Filter& MatchAllFilter() {
   static const irs::All kInstance;
@@ -795,17 +748,12 @@ void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
   }
   SDB_ASSERT(scores);
   auto& score_out = output.data[g.score_output_idx];
-  const auto emit = ScoreEmitOf(g);
-  if (emit == ScoreEmit::Identity) {
+  if (!g.vector_scorer) {
     score_out.Reference(*scores);
     return;
   }
-  SDB_ASSERT(score_out.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
-  const auto* raw = duckdb::FlatVector::GetData<float>(*scores);
-  auto* mapped = duckdb::FlatVector::GetDataMutable<float>(score_out);
-  for (duckdb::idx_t i = 0; i < num_rows; ++i) {
-    mapped[i] = ApplyScoreEmit(emit, raw[i]);
-  }
+  EmitDistances(*g.vector_scorer, g.vector_scorer->Source(), *scores, num_rows,
+                score_out);
 }
 
 void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
@@ -880,7 +828,6 @@ std::unique_ptr<irs::explain::Explainer> MakeExplainer(const ScanGlobalState& g,
 
 void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
                        uint32_t seg, std::span<const irs::doc_id_t> docs,
-                       const duckdb::Vector* scores,
                        duckdb::DataChunk& output) {
   if (!g.ScanExplain()) {
     return;
@@ -890,8 +837,10 @@ void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
     f.explainer = MakeExplainer(g, seg);
     f.explain_seg = seg;
   }
-  const auto* returned =
-    scores ? duckdb::FlatVector::GetData<irs::score_t>(*scores) : nullptr;
+  const auto* returned = g.ScanScore()
+                           ? duckdb::FlatVector::GetData<irs::score_t>(
+                               output.data[g.score_output_idx])
+                           : nullptr;
   for (size_t i = 0; i < docs.size(); ++i) {
     f.explain_rows.push_back(f.explainer->Explain(
       docs[i],
@@ -968,12 +917,9 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
     f.pk_column = batch.pk;
   }
   WriteChunkOffsets(f, g, batch.seg, batch.docs, output);
-  WriteChunkExplain(f, g, batch.seg, batch.docs, batch.score_vec, output);
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, batch.score_vec, output);
-  if (g.ScanScore() && g.vector_scorer && g.null_distances) {
-    NullMissingDistances(output.data[g.score_output_idx], batch.count);
-  }
+  WriteChunkExplain(f, g, batch.seg, batch.docs, output);
   return batch.count;
 }
 

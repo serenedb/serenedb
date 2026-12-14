@@ -1,6 +1,7 @@
 # With sdb_ann_rescore_width = 0 a nearest-neighbour query answers from the
-# vector codes alone, and their estimate of a small distance can fall below
-# zero. The distance returned is never NaN and never negative.
+# vector codes alone, and their estimate can fall outside what the metric
+# allows. The distance returned is never NaN, never negative and, for cosine,
+# never above 2.
 
 statement ok
 CREATE TABLE near_l2 (id INT, emb FLOAT[8]);
@@ -77,6 +78,30 @@ FROM (
 ----
 above_one	hi	n
 0	1	10
+
+query
+SELECT count(*) FILTER (WHERE d > 2) AS above_two, max(d) AS hi, count(*) AS n
+FROM (
+  SELECT emb <=> [-10, -10, -10, -10, -10, -10, -10, -10]::FLOAT[8] AS d
+  FROM near_cosine
+  ORDER BY emb <=> [-10, -10, -10, -10, -10, -10, -10, -10]::FLOAT[8]
+  LIMIT 400
+) s;
+----
+above_two	hi	n
+0	2	400
+
+query
+SELECT count(*) FILTER (WHERE (e::JSON->>'value')::FLOAT = d) AS explained, count(*) AS n
+FROM (
+  SELECT ts_explain(near_l2.tableoid) AS e, emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8] AS d
+  FROM near_l2
+  ORDER BY emb <-> [10, 10, 10, 10, 10, 10, 10, 10]::FLOAT[8]
+  LIMIT 10
+) s;
+----
+explained	n
+10	10
 
 query
 SELECT count(*) AS n, count(DISTINCT id) AS ids

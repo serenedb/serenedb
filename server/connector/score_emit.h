@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <iresearch/common/enums/order_type.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -44,10 +45,7 @@ enum class ScoreEmit : uint8_t {
   ZeroMinus,
 };
 
-// Maps one raw "larger = nearer" score to its user-facing value. Single source
-// of truth: applied to the output scores at the emit boundary, and baked into
-// the pushed score-column filter so the predicate is evaluated in the same
-// (user-facing) space it was written in.
+// Maps one raw "larger = nearer" score to its user-facing value.
 inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   switch (emit) {
     case ScoreEmit::Identity:
@@ -63,6 +61,12 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   }
   SDB_UNREACHABLE();
 }
+
+enum class ScoreSource : uint8_t {
+  Exact,
+  ExactOrMissing,
+  Estimated,
+};
 
 struct VectorScorerOptions {
   irs::field_id field_id;
@@ -101,6 +105,20 @@ struct VectorScorerOptions {
            radius == std::numeric_limits<float>::max();
   }
 
+  bool RanksByCodes() const noexcept {
+    return !exact && top_k != 0 && quant != irs::VectorQuantization::None &&
+           radius == std::numeric_limits<float>::max();
+  }
+
+  ScoreSource Source() const noexcept {
+    if (PerRow()) {
+      return ScoreSource::ExactOrMissing;
+    }
+    return RanksByCodes() && rescore_width == 0.f && !rescore_all
+             ? ScoreSource::Estimated
+             : ScoreSource::Exact;
+  }
+
   float EffectiveRadius() const {
     if (radius == std::numeric_limits<float>::max()) {
       return radius;
@@ -123,6 +141,10 @@ struct VectorScorerOptions {
     SDB_UNREACHABLE();
   }
 };
+
+void EmitDistances(const VectorScorerOptions& vs, ScoreSource source,
+                   duckdb::Vector& scores, duckdb::idx_t count,
+                   duckdb::Vector& out);
 
 irs::Filter::ptr MakeVectorFilter(
   const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,

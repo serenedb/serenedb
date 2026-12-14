@@ -254,7 +254,6 @@ const VectorScorerOptions& PrepareVectorScorer(
       std::max(vs.ef_construction,
                state.top_k ? static_cast<uint32_t>(*state.top_k) : uint32_t{1});
   }
-  state.null_distances &= vs.PerRow();
   state.vector_scorer = &vs;
   return vs;
 }

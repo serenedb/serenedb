@@ -155,7 +155,7 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
     return out;
   }
   const auto exact = ApplyScoreEmit(vs.score_emit, *stored);
-  out.value = returned ? ApplyScoreEmit(vs.score_emit, *returned) : exact;
+  out.value = returned.value_or(exact);
   out.expression = text.expression;
   out.note = text.method;
   if (!vs.exact) {

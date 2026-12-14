@@ -554,8 +554,8 @@ public:
 	BatchMemoryManager memory_manager;
 
 	idx_t MaxThreads(idx_t source_max_threads) override {
-		return memory_manager.MaxThreads(source_max_threads, BatchMemoryManager::MINIMUM_MEMORY_PER_COLUMN_PER_THREAD *
-		                                                         op.children[0].get().GetTypes().size());
+		return memory_manager.MaxThreads(
+		    source_max_threads, BatchMemoryManager::MinimumMemoryPerThread(op.children[0].get().GetTypes().size()));
 	}
 };
 

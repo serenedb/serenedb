@@ -57,7 +57,11 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	auto options = ParseCopyFormatOptions(format, true, input.info.options);
 	input.tf.get_partition_data = nullptr;
 	input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
-	if (!options.foreign.empty() || (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
+	if (expected_names.empty() && !options.foreign.empty()) {
+		throw NotImplementedException("COPY option \"%s\" needs a table with columns", options.foreign.front());
+	}
+	const bool sniffs = format == CopyFormat::CSV && input.info.is_format_auto_detected && !expected_names.empty();
+	if (!options.foreign.empty() || sniffs) {
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);
 		CopyFromFunctionBindInput duckdb_input(*info, input.tf, input.table);

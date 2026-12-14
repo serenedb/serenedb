@@ -23,7 +23,6 @@ LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<L
                                            std::unique_ptr<ColumnDataCollection> collection_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_CHUNK_GET), table_index(table_index),
       collection(std::move(collection_p)) {
-	D_ASSERT(!types.empty());
 	chunk_types = std::move(types);
 	SetColumnIds(GenerateColumnDataColumnIds(chunk_types.size()));
 }
@@ -31,7 +30,6 @@ LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<L
 LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
                                            ColumnDataCollection &to_scan)
     : LogicalOperator(LogicalOperatorType::LOGICAL_CHUNK_GET), table_index(table_index), collection(to_scan) {
-	D_ASSERT(!types.empty());
 	chunk_types = std::move(types);
 	SetColumnIds(GenerateColumnDataColumnIds(chunk_types.size()));
 }
@@ -40,7 +38,6 @@ LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<L
                                            optionally_owned_ptr<ColumnDataCollection> collection_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_CHUNK_GET), table_index(table_index),
       collection(std::move(collection_p)) {
-	D_ASSERT(!types.empty());
 	chunk_types = std::move(types);
 	SetColumnIds(GenerateColumnDataColumnIds(chunk_types.size()));
 }

@@ -122,6 +122,26 @@ def test_dump_schema_with_data(shell):
     result.check_stdout("INSERT INTO test_schema.tbl VALUES(1,'hello');")
     result.check_stdout('COMMIT')
 
+def test_dump_table_without_columns(shell):
+    test = (
+        ShellTest(shell)
+        .statement("CREATE TABLE a_first(a INT);")
+        .statement("CREATE TABLE b_rows();")
+        .statement("CREATE TABLE c_last(a INT);")
+        .statement(".changes off")
+        .statement("INSERT INTO b_rows SELECT FROM range(2);")
+        .statement("INSERT INTO c_last VALUES (7);")
+        .statement(".dump")
+    )
+    result = test.run()
+    result.check_stdout("INSERT INTO public.b_rows DEFAULT VALUES;\nINSERT INTO public.b_rows DEFAULT VALUES;\n")
+    result.check_stdout("INSERT INTO public.c_last VALUES(7);")
+    result.check_stdout("COMMIT")
+
+    script = result.stdout + "\nSELECT (SELECT count(*) FROM b_rows) AS b, (SELECT sum(a) FROM c_last) AS c;\n"
+    restored = ShellTest(shell, ["-csv"]).run_raw(script)
+    restored.check_stdout("b,c\n2,7")
+
 def test_dump_multiple_schemas(shell):
     test = (
         ShellTest(shell)

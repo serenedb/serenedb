@@ -4,6 +4,7 @@
 #include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
 #include "iresearch/common/enums/cte_materialize.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
+#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
+#include "iresearch/planner/row_marker.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -483,7 +485,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	// SELECT * over the base CTE yields a projection with contiguous bindings (index, 0..n-1), so we
 	// bind the RETURNING list against that index directly as an identity base-table binding.
 	auto child_bindings = chain.plan->GetColumnBindings();
-	D_ASSERT(!child_bindings.empty() && child_bindings.size() == chain.types.size());
+	D_ASSERT(child_bindings.size() == RowMarker::PlanTypes(chain.types).size());
 	auto base_index = child_bindings[0].table_index;
 
 	// Bind RETURNING with ReturningBinder over a base-table binding of the real table — same rules as
@@ -511,7 +513,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	std::vector<std::unique_ptr<ParsedExpression>> expanded_returning;
 	returning_binder_owner->ExpandStarExpressions(user_returning_list, expanded_returning);
 	if (expanded_returning.empty()) {
-		throw BinderException("RETURNING list is empty!");
+		throw ParserException("RETURNING must have at least one column");
 	}
 	BoundStatement result;
 	std::vector<std::unique_ptr<Expression>> proj_exprs;

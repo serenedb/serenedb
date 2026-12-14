@@ -402,6 +402,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		copy = text_rules.get();
 	}
 	protocol = copy && copy->protocol;
+	empty_rows = protocol && state_machine.dialect_options.num_cols == 0;
 	copy_end_marker = protocol && copy->Text() && !copy->end_marker_stripped;
 	copy_tail_fails = copy_end_marker && TaskScheduler::QueryThreads(context) > 1;
 
@@ -482,7 +483,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	input = std::make_unique<RowInput>(context, manager, source.path, options.encoding == "utf-8", source.bytes_read);
 	const bool stream = input->stream;
 	const idx_t size = input->size;
-	num_columns = source.state_machine->dialect_options.num_cols;
+	num_columns = empty_rows ? 1 : state_machine.dialect_options.num_cols;
 	if (num_columns == 0) {
 		throw InternalException("CSV scan of \"%s\" without columns", source.path);
 	}
@@ -505,7 +506,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		lean = std::make_unique<RowLexer>(dialect, num_columns, options.maximum_line_size.GetValue(), !ignore_errors,
 		                           options.null_padding, true);
 	}
-	count_only = (columns.empty() || source.placeholder) && filters.empty() &&
+	count_only = !empty_rows && (columns.empty() || source.placeholder) && filters.empty() &&
 	             source.file_row_number == DConstants::INVALID_INDEX;
 	lean_batches = !count_only && !late_materialization;
 	FindStart(size, head);
@@ -618,7 +619,8 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			}
 			const auto *anomaly = fields.HasAnomalies() ? fields.Anomaly(0) : nullptr;
 			const idx_t delimiter_size = lexer.Dialect().delimiter_size;
-			match(context, anomaly ? anomaly->fields : num_columns, [&](idx_t column) {
+			const idx_t count = anomaly ? anomaly->fields : num_columns;
+			match(context, empty_rows && line.empty() ? 0 : count, [&](idx_t column) {
 				const idx_t begin =
 				    column == 0 ? row_begin : (fields.ends[column - 1] & ROW_FIELD_MASK) + shift + delimiter_size;
 				return std::string_view(window.data + begin, (fields.ends[column] & ROW_FIELD_MASK) + shift - begin);
@@ -626,7 +628,8 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			return;
 		}
 	}
-	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, "", true, ""), 1, [](idx_t) { return ""; });
+	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, "", true, ""), empty_rows ? 0 : 1,
+	      [](idx_t) { return ""; });
 }
 
 idx_t CsvScanGlobal::MaxThreads() const {
@@ -2073,7 +2076,23 @@ void CsvScan::DecodeLeanBatch(idx_t first, idx_t count, DataChunk &output) {
 		}
 	}
 	held = bytes.get();
+	if (global.empty_rows) {
+		RefuseFields(first, count);
+	}
 	ReportAndCast(first, count, count, false, output);
+}
+
+void CsvScan::RefuseFields(idx_t first, idx_t count) {
+	for (idx_t row = first; row < first + count; row++) {
+		if (RawField(0, row).empty()) {
+			continue;
+		}
+		if (value_errors.empty()) {
+			value_errors.resize(STANDARD_VECTOR_SIZE);
+		}
+		value_errors[row].push_back({CSVErrorType::TOO_MANY_COLUMNS, 0, cursor.anchor + fields.rows[row], {}});
+		lean_errors = true;
+	}
 }
 
 void CsvScan::ReportAndCast(idx_t first, idx_t count, idx_t cast_count, bool late, DataChunk &output) {

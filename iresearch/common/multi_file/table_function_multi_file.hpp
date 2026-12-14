@@ -53,6 +53,9 @@ struct TableFunctionFileBindInput {
 	bool HasExpectedSchema() const {
 		return expected_names && expected_types;
 	}
+	bool ExpectsColumns() const {
+		return !expected_names || !expected_names->empty();
+	}
 	//! The multi-file input of a bind - an empty one when the function is not bound as part of a multi-file scan
 	static const TableFunctionFileBindInput &Get(const TableFunctionBindInput &input) {
 		static const TableFunctionFileBindInput EMPTY;
@@ -163,11 +166,16 @@ public:
 	//! The schema the files are expected to produce - set by COPY, which takes its columns from the target table
 	std::vector<Identifier> expected_names;
 	std::vector<LogicalType> expected_types;
+	bool schema_given = false;
 	//! The bind data that determined the schema above, if it came from binding a file of this same scan
 	std::shared_ptr<FunctionData> schema_bind_data;
 	//! Whether the scan reads several files
 	bool multi_file_scan = false;
 	std::shared_ptr<const CopyFromRules> copy_rules;
+
+	bool HasExpectedSchema() const {
+		return schema_given || !expected_names.empty();
+	}
 };
 
 //! What the bind of a wrapped single-file table function reports about the file it binds, beyond its names and types
@@ -188,7 +196,7 @@ struct TableFunctionMultiFileData : public TableFunctionData {
 	//! Whether the schema every file is read with is known upfront - because it was combined from several files,
 	//! taken from the file the schema was determined on, or given by COPY from the target table
 	bool HasExpectedSchema() const {
-		return !options.expected_names.empty();
+		return options.HasExpectedSchema();
 	}
 
 	std::unique_ptr<FunctionData> Copy() const override {

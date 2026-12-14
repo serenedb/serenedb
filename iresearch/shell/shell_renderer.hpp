@@ -141,6 +141,7 @@ class ColumnRenderer : public ShellRenderer {
 public:
 	explicit ColumnRenderer(ShellState &state);
 
+	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override;
 	void Analyze(RenderingQueryResult &result) override;
 	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override;
 

@@ -1,0 +1,287 @@
+statement ok
+CREATE TABLE esl_one (a int);
+
+
+statement ok
+INSERT INTO esl_one VALUES (10), (20);
+
+
+statement ok
+CREATE TABLE esl_none();
+
+
+statement ok
+CREATE TABLE esl_three();
+
+
+statement count 3
+INSERT INTO esl_three SELECT FROM generate_series(1, 3);
+
+
+statement ok
+SELECT;
+
+
+statement ok
+SELECT WHERE false;
+
+
+statement ok
+SELECT ALL FROM esl_one;
+
+
+statement ok
+SELECT FROM esl_one ORDER BY a DESC LIMIT 1;
+
+
+statement ok
+SELECT FROM generate_series(1, 5000);
+
+
+query
+SELECT EXISTS (SELECT) AS one, EXISTS (SELECT WHERE false) AS none, EXISTS (SELECT FROM esl_three) AS three,
+       EXISTS (SELECT * FROM esl_none) AS empty;
+----
+one	none	three	empty
+t	f	t	f
+
+
+query
+SELECT a, EXISTS (SELECT FROM esl_one o WHERE o.a > esl_one.a) AS bigger FROM esl_one ORDER BY a;
+----
+a	bigger
+10	t
+20	f
+
+
+query
+SELECT a FROM esl_one WHERE NOT EXISTS (SELECT FROM esl_one o WHERE o.a < esl_one.a);
+----
+a
+10
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT) s) AS one,
+       (SELECT count(*) FROM (SELECT WHERE false) s) AS none,
+       (SELECT count(*) FROM (SELECT FROM generate_series(1, 5000)) s) AS many,
+       (SELECT count(*) FROM (SELECT FROM generate_series(1, 5) LIMIT 2) s) AS limited,
+       (SELECT count(*) FROM (SELECT FROM generate_series(1, 5) OFFSET 4) s) AS skipped,
+       (SELECT count(*) FROM (SELECT FROM esl_one ORDER BY a LIMIT 1) s) AS sorted,
+       (SELECT count(s) FROM (SELECT FROM esl_one) s) AS rows;
+----
+one	none	many	limited	skipped	sorted	rows
+1	0	5000	2	1	1	2
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT FROM esl_one GROUP BY ()) s) AS grand,
+       (SELECT count(*) FROM (SELECT FROM esl_one GROUP BY a) s) AS grouped,
+       (SELECT count(*) FROM (SELECT FROM esl_one GROUP BY a HAVING a > 10) s) AS filtered,
+       (SELECT count(*) FROM (SELECT FROM esl_one GROUP BY GROUPING SETS ((a), ())) s) AS sets,
+       (SELECT count(*) FROM (SELECT FROM esl_one HAVING true) s) AS having,
+       (SELECT count(*) FROM (SELECT FROM esl_one HAVING count(*) > 2) s) AS none;
+----
+grand	grouped	filtered	sets	having	none
+1	2	1	3	1	0
+
+
+query
+SELECT * FROM (SELECT) s, esl_one ORDER BY a;
+----
+a
+10
+20
+
+
+query
+SELECT * FROM esl_one, esl_three ORDER BY a;
+----
+a
+10
+10
+10
+20
+20
+20
+
+
+query
+SELECT * FROM esl_one LEFT JOIN esl_none ON true ORDER BY a;
+----
+a
+10
+20
+
+
+query
+SELECT * FROM esl_one RIGHT JOIN esl_three ON false;
+----
+a
+NULL
+NULL
+NULL
+
+
+query
+SELECT count(*) FROM esl_three a, esl_three b;
+----
+count
+9
+
+
+query
+SELECT count(*) FROM (SELECT * FROM esl_three a LEFT JOIN esl_three b ON false) s;
+----
+count
+3
+
+
+query
+SELECT * FROM esl_one CROSS JOIN LATERAL (SELECT WHERE a > 10) l;
+----
+a
+20
+
+
+query
+SELECT a, (SELECT count(*) FROM (SELECT FROM generate_series(1, a)) s) AS n FROM esl_one ORDER BY a;
+----
+a	n
+10	10
+20	20
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT UNION ALL SELECT) s) AS union_all,
+       (SELECT count(*) FROM (SELECT FROM esl_one UNION ALL SELECT FROM esl_one) s) AS union_all_rows,
+       (SELECT count(*) FROM (SELECT FROM esl_one UNION SELECT FROM esl_one) s) AS union_rows,
+       (SELECT count(*) FROM (SELECT WHERE false UNION SELECT WHERE false) s) AS union_none;
+----
+union_all	union_all_rows	union_rows	union_none
+2	4	1	0
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT FROM esl_one INTERSECT SELECT FROM esl_one) s) AS inter,
+       (SELECT count(*) FROM (SELECT FROM esl_one INTERSECT ALL SELECT FROM esl_one) s) AS inter_all,
+       (SELECT count(*) FROM (SELECT INTERSECT SELECT WHERE false) s) AS inter_none,
+       (SELECT count(*) FROM (SELECT EXCEPT SELECT) s) AS except_same,
+       (SELECT count(*) FROM (SELECT FROM esl_one EXCEPT SELECT WHERE false) s) AS except_none,
+       (SELECT count(*) FROM (SELECT FROM esl_one EXCEPT ALL SELECT) s) AS except_all;
+----
+inter	inter_all	inter_none	except_same	except_none	except_all
+1	2	0	0	1	1
+
+
+statement ok
+SELECT FROM esl_one UNION SELECT FROM esl_one;
+
+
+query
+WITH c AS MATERIALIZED (SELECT FROM generate_series(1, 3)) SELECT count(*) FROM c, c d;
+----
+count
+9
+
+
+query
+WITH c AS NOT MATERIALIZED (SELECT FROM generate_series(1, 3)) SELECT count(*) FROM c, c d;
+----
+count
+9
+
+
+query
+WITH c AS MATERIALIZED (SELECT FROM esl_one) SELECT a FROM esl_one WHERE EXISTS (SELECT FROM c) ORDER BY a;
+----
+a
+10
+20
+
+
+statement ok
+WITH c AS MATERIALIZED (SELECT FROM esl_one) TABLE c;
+
+
+query
+WITH RECURSIVE r AS (SELECT UNION ALL SELECT FROM r WHERE false) SELECT count(*) FROM r;
+----
+count
+1
+
+
+statement ok
+WITH RECURSIVE r AS (SELECT UNION ALL SELECT FROM r) SELECT FROM r LIMIT 5;
+
+
+query
+SELECT s FROM (SELECT FROM esl_one) s;
+----
+s
+()
+()
+
+
+query
+SELECT row_number() OVER () AS n FROM esl_three ORDER BY n;
+----
+n
+1
+2
+3
+
+
+statement ok
+PREPARE esl_prepared (int) AS SELECT FROM esl_one WHERE a > $1;
+
+
+statement ok
+EXECUTE esl_prepared (10);
+
+
+statement ok
+CREATE VIEW esl_view AS SELECT;
+
+
+query
+SELECT count(*) FROM esl_view;
+----
+count
+1
+
+
+statement count 2
+UPDATE esl_one SET a = a + 1 WHERE EXISTS (SELECT FROM esl_three);
+
+
+statement count 0
+DELETE FROM esl_one WHERE NOT EXISTS (SELECT FROM esl_three);
+
+
+statement error must have at least one column
+SELECT DISTINCT * FROM esl_three;
+
+
+statement error must return only one column|returns 0 columns - expected 1
+SELECT (SELECT);
+
+
+statement error has too few columns|returns 0 columns - expected 1
+SELECT 1 IN (SELECT);
+
+
+statement error cannot compare rows of zero length
+SELECT ROW() IN (SELECT);
+
+
+statement error same number of (result )?columns
+SELECT UNION SELECT 1;
+
+
+statement error is not in select list|ORDER term out of range
+SELECT FROM esl_one ORDER BY 1;
+
+
+statement error more target columns than expressions|expected 1 columns but 0 values were supplied
+INSERT INTO esl_one (a) SELECT;

@@ -164,7 +164,7 @@ void DataChunk::CheckCardinality(idx_t count_p) {
 			                        count_p);
 		}
 	}
-	this->count = optional_idx();
+	this->count = data.empty() ? optional_idx(count_p) : optional_idx();
 }
 
 void DataChunk::SetChildCardinality(idx_t count_p) {
@@ -210,7 +210,7 @@ void DataChunk::Copy(DataChunk &other, idx_t offset) const {
 		VectorOperations::Copy(data[i], other.data[i], size(), offset, 0);
 		FlatVector::SetSize(other.data[i], target_count);
 	}
-	other.count = optional_idx();
+	other.CheckCardinality(target_count);
 }
 
 void DataChunk::Copy(DataChunk &other, const SelectionVector &sel, const idx_t source_count, const idx_t offset) const {
@@ -224,7 +224,7 @@ void DataChunk::Copy(DataChunk &other, const SelectionVector &sel, const idx_t s
 		VectorOperations::Copy(data[i], other.data[i], sel, source_count, offset, 0);
 		FlatVector::SetSize(other.data[i], target_count);
 	}
-	other.count = optional_idx();
+	other.CheckCardinality(target_count);
 }
 
 void DataChunk::Split(DataChunk &other, idx_t split_idx) {
@@ -262,7 +262,7 @@ void DataChunk::ReferenceColumns(DataChunk &other, const std::vector<column_t> &
 		D_ASSERT(other_col.GetType() == this_col.GetType());
 		this_col.Reference(other_col);
 	}
-	count = other.count;
+	count = data.empty() ? optional_idx(other.size()) : other.count;
 }
 
 void DataChunk::Append(const DataChunk &other, VectorAppendMode append_mode) {
@@ -291,12 +291,6 @@ void DataChunk::Append(const DataChunk &other, const SelectionVector &sel, idx_t
 		}
 	}
 	CheckCardinality(current_size + sel_count);
-	if (ColumnCount() == 0) {
-		// a column-less chunk has no child vectors to carry the cardinality - record it explicitly
-		count = current_size + sel_count;
-	} else {
-		count = optional_idx();
-	}
 }
 
 void DataChunk::Flatten() {

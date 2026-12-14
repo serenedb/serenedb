@@ -14,6 +14,11 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(BoundQueryNode &node, st
 		case ResultModifierType::DISTINCT_MODIFIER: {
 			auto &bound = mod->Cast<BoundDistinctModifier>();
 			if (bound.target_distincts.empty()) {
+				if (bound.distinct_type == DistinctType::DISTINCT) {
+					auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
+					limit->AddChild(std::move(root));
+					root = std::move(limit);
+				}
 				break;
 			}
 			auto distinct = std::make_unique<LogicalDistinct>(std::move(bound.target_distincts), bound.distinct_type);

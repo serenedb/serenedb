@@ -2,8 +2,22 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 
 namespace duckdb {
+
+void Binder::DropRowMarker(BoundStatement &statement) {
+	if (!statement.types.empty()) {
+		return;
+	}
+	if (statement.plan->type != LogicalOperatorType::LOGICAL_PROJECTION) {
+		auto projection =
+		    std::make_unique<LogicalProjection>(GenerateTableIndex(), std::vector<std::unique_ptr<Expression>>());
+		projection->AddChild(std::move(statement.plan));
+		statement.plan = std::move(projection);
+	}
+	statement.plan->expressions.clear();
+}
 
 BoundStatement Binder::Bind(SelectStatement &stmt) {
 	auto &properties = GetStatementProperties();
@@ -17,6 +31,7 @@ BoundStatement Binder::Bind(SelectStatement &stmt) {
 		if (get && get->function.call_return_type != StatementReturnType::QUERY_RESULT) {
 			properties.return_type = get->function.call_return_type;
 		}
+		DropRowMarker(result);
 	}
 	return result;
 }

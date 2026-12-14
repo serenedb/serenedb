@@ -302,13 +302,13 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 	}
 
 	// Specifying column names overrides auto-detect
-	if (!return_types.empty()) {
+	if (!return_types.empty() || options.schema_given) {
 		options.auto_detect = false;
 	}
 
 	if (!options.auto_detect) {
 		// Need to specify columns if RECORDS and not auto-detecting
-		if (return_types.empty()) {
+		if (return_types.empty() && !options.schema_given) {
 			// LCOV_EXCL_START
 			throw BinderException("When auto_detect=false, read_json requires columns to be specified through the "
 			                      "\"columns\" parameter.");

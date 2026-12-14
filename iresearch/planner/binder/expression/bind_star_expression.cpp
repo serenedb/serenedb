@@ -429,6 +429,11 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const Par
 	return result;
 }
 
+[[noreturn]] static void ThrowEmptyStar(const StarExpression &star) {
+	throw BinderException(
+	    star, absl::StrCat("Star expression \"", star.ToString(), "\" resulted in an empty set of columns"));
+}
+
 void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
                                   std::vector<std::unique_ptr<ParsedExpression>> &new_select_list) {
 	TryTransformStarLike(expr);
@@ -512,9 +517,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		           ListType::GetChildType(val.type()).id() == LogicalTypeId::VARCHAR) {
 			// list of varchar columns
 			if (val.IsNull() || ListValue::GetChildren(val).empty()) {
-				auto err =
-				    absl::StrCat("Star expression \"", star->ToString(), "\" resulted in an empty set of columns");
-				throw BinderException(*star, err);
+				ThrowEmptyStar(*star);
 			}
 			auto &children = ListValue::GetChildren(val);
 			std::vector<std::unique_ptr<ParsedExpression>> new_list;
@@ -562,6 +565,9 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		ReplaceUnpackedStarExpression(expr, star_list, copied_star, regex.get());
 		new_select_list.push_back(std::move(expr));
 		return;
+	}
+	if (star_list.empty() && expr.get() != star) {
+		ThrowEmptyStar(copied_star);
 	}
 	for (idx_t i = 0; i < star_list.size(); i++) {
 		auto new_expr = expr->Copy();

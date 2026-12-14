@@ -4,6 +4,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
@@ -98,8 +99,8 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSetOperationNode &node)
 		child_node = CastLogicalOperatorToTypes(child.types, node.types, std::move(child_node));
 		children.push_back(std::move(child_node));
 	}
-	auto root = std::make_unique<LogicalSetOperation>(node.setop_index, node.types.size(), std::move(children), logical_type,
-	                                           node.setop_all);
+	auto root = std::make_unique<LogicalSetOperation>(node.setop_index, RowMarker::PlanTypes(node.types).size(),
+	                                                  std::move(children), logical_type, node.setop_all);
 	return VisitQueryNode(node, std::move(root));
 }
 

@@ -560,8 +560,12 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	std::vector<std::unique_ptr<ParsedExpression>> new_select_list;
 	ExpandStarExpressions(statement.select_list, new_select_list);
 
-	if (new_select_list.empty()) {
-		throw BinderException("SELECT list is empty after resolving * expressions!");
+	if (new_select_list.empty() &&
+	    absl::c_any_of(statement.modifiers, [](const std::unique_ptr<ResultModifier> &modifier) {
+		    return modifier->type == ResultModifierType::DISTINCT_MODIFIER &&
+		           modifier->Cast<DistinctModifier>().distinct_on_targets.empty();
+	    })) {
+		throw ParserException("SELECT DISTINCT must have at least one column");
 	}
 	statement.select_list = std::move(new_select_list);
 

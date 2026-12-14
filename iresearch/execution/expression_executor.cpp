@@ -37,7 +37,6 @@ ExpressionExecutor::ExpressionExecutor(ClientContext &context, const Expression 
 
 ExpressionExecutor::ExpressionExecutor(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &exprs)
     : ExpressionExecutor(context) {
-	D_ASSERT(exprs.size() > 0);
 	for (auto &expr : exprs) {
 		AddExpression(*expr);
 	}
@@ -110,7 +109,6 @@ void ExpressionExecutor::Initialize(const Expression &expression, ExpressionExec
 void ExpressionExecutor::Execute(DataChunk *input, DataChunk &result) {
 	SetChunk(input);
 	D_ASSERT(expressions.size() == result.ColumnCount());
-	D_ASSERT(!expressions.empty());
 
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		ExecuteExpression(i, result.data[i]);

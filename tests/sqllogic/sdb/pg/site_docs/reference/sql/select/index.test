@@ -320,6 +320,20 @@ alpha
 beta
 gamma
 
+# DOCS_TEST: select_021
+
+# DOCS_TEST_BODY
+
+query
+SELECT EXISTS (
+    SELECT
+    FROM tbl
+    WHERE i > 2
+) AS found;
+----
+found
+t
+
 # DOCS_TEST: select_011
 
 # DOCS_TEST_BODY

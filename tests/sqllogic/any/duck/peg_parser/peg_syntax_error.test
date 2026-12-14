@@ -67,8 +67,15 @@ SELECT id, SUM(amount) OVER (PARTITION BY ) FROM sales;
 
 
 # This error could be improved by saying there's an empty select list
+onlyif duckdb
 statement error SELECT clause without selection list
 WITH cte1 AS (SELECT 1), cte2 AS (SELECT ) SELECT * FROM cte1;
+
+skipif duckdb
+query
+WITH cte1 AS (SELECT 1), cte2 AS (SELECT ) SELECT * FROM cte1;
+----
+1
 
 statement error
 SELECT count(*) FILTER (WHERE ) FROM tbl;

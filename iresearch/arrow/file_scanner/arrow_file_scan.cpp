@@ -97,9 +97,6 @@ ArrowFile::ArrowFile(ClientContext &context, const OpenFileInfo &file) : path(fi
 	ArrowTableFunction::PopulateArrowTableSchema(context, arrow_table, schema_root.arrow_schema);
 	names = arrow_table.GetNames();
 	types = arrow_table.GetTypes();
-	if (types.empty()) {
-		throw InvalidInputException("Provided table/dataframe must have at least one column");
-	}
 
 	// Scans move this reader away, so progress and estimates keep their own copies
 	file_size = reader.FileSize();
@@ -318,7 +315,7 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState &lstate, std::shared_ptr<
 	}
 	if (!reads_file_column) {
 		// Only virtual or constant columns are read, so any file column yields the rows
-		local_column_indexes.emplace_back(0);
+		local_column_indexes.emplace_back(types.empty() ? COLUMN_IDENTIFIER_ROW_NUMBER : 0);
 	}
 	const std::vector<idx_t> no_projection_ids;
 	lstate.init_input = std::make_unique<TableFunctionInitInput>(*lstate.local_arrow_function_data,

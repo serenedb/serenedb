@@ -20,6 +20,10 @@ public:
 	// heuristic - we need at least 4MB of cache space per column per thread we launch
 	static constexpr const idx_t MINIMUM_MEMORY_PER_COLUMN_PER_THREAD = 4ULL * 1024ULL * 1024ULL;
 
+	static constexpr idx_t MinimumMemoryPerThread(idx_t column_count) {
+		return MaxValue<idx_t>(column_count, 1) * MINIMUM_MEMORY_PER_COLUMN_PER_THREAD;
+	}
+
 	BatchMemoryManager(ClientContext &context, idx_t initial_memory_request)
 	    : context(context), unflushed_memory_usage(0), min_batch_index(0), available_memory(0),
 	      can_increase_memory(true) {

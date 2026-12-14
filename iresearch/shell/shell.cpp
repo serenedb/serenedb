@@ -1243,15 +1243,14 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 ** The first regular column in the table is azCol[1].  The list is terminated
 ** by an entry with azCol[i]==0.
 */
-std::vector<std::string> ShellState::TableColumnList(const char *zTab) {
-	std::vector<std::string> result;
-
+std::optional<std::vector<std::string>> ShellState::TableColumnList(const char *zTab) {
 	auto zSql = absl::StrCat("PRAGMA table_info=", SQLString::ToString(zTab));
 	auto &con = *conn;
 	auto query_result = con.Query(zSql);
 	if (query_result->HasError()) {
-		return result;
+		return std::nullopt;
 	}
+	std::vector<std::string> result;
 	for (auto &row : *query_result) {
 		result.push_back(row.GetValue<std::string>(1));
 	}
@@ -1312,13 +1311,13 @@ void ShellState::RunSchemaDumpQuery(const std::string &zQuery) {
 			auto zQualifiedName = buildQualifiedName(zSchema, zTable);
 
 			auto table_columns = TableColumnList(zQualifiedName.c_str());
-			if (table_columns.empty()) {
+			if (!table_columns) {
 				AddError();
 				break;
 			}
 
 			/* Build an appropriate SELECT statement */
-			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(table_columns, ", ", duckdb::SQLIdentifierFormatter()),
+			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(*table_columns, ", ", duckdb::SQLIdentifierFormatter()),
 			                                  " FROM ", zQualifiedName);
 
 			auto savedDestTable = std::move(zDestTable);

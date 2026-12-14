@@ -22,10 +22,23 @@ SELECT 42
 ----
 <!REGEX>:quack
 
+onlyif duckdb
 statement error SELECT clause without selection list
 SELECT
 
+onlyif duckdb
 statement error
 SELECT
 ----
 <REGEX>:.*clause without selection list.*
+
+
+skipif duckdb
+statement error SELECT DISTINCT must have at least one column
+SELECT DISTINCT
+
+skipif duckdb
+statement error
+SELECT DISTINCT
+----
+<REGEX>:.*must have at least one column.*

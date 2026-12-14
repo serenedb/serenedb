@@ -232,7 +232,7 @@ BoxRendererImplementation::BoxRendererImplementation(BoxRendererConfig config_p,
 
 void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered_rows) {
 	footer.column_count_str = absl::StrCat(result.ColumnCount(), result.ColumnCount() > 1 ? " columns" : " column");
-	footer.row_count_str = absl::StrCat(FormatNumber(absl::StrCat(row_count)), " rows");
+	footer.row_count_str = absl::StrCat(FormatNumber(absl::StrCat(row_count)), row_count == 1 ? " row" : " rows");
 	bool has_limited_rows = config.limit > 0 && row_count == config.limit;
 	if (has_limited_rows) {
 		footer.row_count_str = "? rows";
@@ -278,6 +278,10 @@ void BoxRendererImplementation::UpdateColumnCountFooter(idx_t column_count,
 void BoxRendererImplementation::Initialize() {
 	if (result.ColumnCount() != column_names.size()) {
 		throw InternalException("Error in BoxRenderer::Render - unaligned columns and names");
+	}
+	if (result_types.empty()) {
+		ComputeRowFooter(result.Count(), result.Count());
+		return;
 	}
 	auto max_width = config.max_width;
 	if (max_width == 0) {
@@ -334,6 +338,15 @@ void BoxRendererImplementation::Initialize() {
 
 void BoxRendererImplementation::Render(BaseResultRenderer &ss) {
 	ss.SetResultTypes(result.Types());
+
+	if (result_types.empty()) {
+		ss.Render(ResultRenderType::FOOTER, footer.row_count_str);
+		if (!footer.readable_rows_str.empty()) {
+			ss.Render(ResultRenderType::FOOTER, absl::StrCat(" (", footer.readable_rows_str, ")"));
+		}
+		ss << '\n';
+		return;
+	}
 
 	RenderHeader(ss);
 	while (true) {

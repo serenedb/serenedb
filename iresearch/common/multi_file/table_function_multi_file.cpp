@@ -104,7 +104,7 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 	file_input.schema_only = schema_only;
 	file_input.file_bind_data = file_bind_data;
 	file_input.copy_rules = options.copy_rules;
-	if (!options.expected_names.empty()) {
+	if (options.HasExpectedSchema()) {
 		// the schema of the scan is known upfront - bind this file against that schema
 		file_input.expected_names = options.expected_names;
 		file_input.expected_types = options.expected_types;
@@ -586,6 +586,7 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(ClientContext &context, Bas
 	auto &options = options_p.Cast<TableFunctionFileReaderOptions>();
 	options.expected_names = expected_names;
 	options.expected_types = expected_types;
+	options.schema_given = true;
 	options.copy_rules = copy_rules;
 }
 

@@ -183,6 +183,7 @@ public:
 	std::shared_ptr<RowSource> whole;
 	std::unique_ptr<RowRanges> ranges;
 	idx_t num_columns = 0;
+	bool empty_rows = false;
 	bool count_only = false;
 	bool lean_batches = false;
 	std::vector<CsvScanColumn> columns;
@@ -262,6 +263,7 @@ private:
 	void DecodeLean(idx_t count, DataChunk &output);
 	void DecodeLookupRuns(idx_t count, RowCursor merged, DataChunk &output);
 	void DecodeLeanBatch(idx_t first, idx_t count, DataChunk &output);
+	void RefuseFields(idx_t first, idx_t count);
 	void FinishLeanChunk(idx_t count, DataChunk &output);
 	void ReportAndCast(idx_t first, idx_t count, idx_t cast_count, bool late, DataChunk &output);
 	void DecodeLeanColumn(idx_t column, idx_t first, idx_t count, DataChunk &output, bool selected_only, idx_t valid_to,

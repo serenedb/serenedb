@@ -337,7 +337,7 @@ static void WriteCopyStatement(FileSystem &fs, std::string &out, CopyInfo &info,
 			columns.push_back(SQLIdentifier::ToString(column.Name()));
 		}
 	}
-	if (has_generated) {
+	if (has_generated && !columns.empty()) {
 		absl::StrAppend(&out, " (", absl::StrJoin(columns, ", "), ")");
 	}
 	// write the copy options

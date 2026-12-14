@@ -533,3 +533,31 @@ CREATE TABLE fk_child (
 );
 ----
 db error: ERROR: FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT
+
+
+# DOCS_TEST: example_031
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS ticks;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE ticks ();
+
+statement count 1
+INSERT INTO ticks DEFAULT VALUES;
+
+statement count 3
+INSERT INTO ticks
+SELECT FROM generate_series(1, 3);
+
+query
+SELECT count(*)
+FROM ticks;
+----
+count
+4

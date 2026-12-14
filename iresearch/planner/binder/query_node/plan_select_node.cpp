@@ -7,6 +7,7 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
@@ -319,6 +320,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) 
 		root = PlanLateralAliases(statement, std::move(root));
 	}
 
+	if (statement.select_list.empty()) {
+		statement.select_list.push_back(RowMarker::Create());
+	}
 	auto proj = std::make_unique<LogicalProjection>(statement.projection_index, std::move(statement.select_list));
 	auto &projection = *proj;
 	proj->AddChild(std::move(root));
@@ -335,6 +339,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) 
 			prune_expressions.push_back(
 			    std::make_unique<BoundColumnRefExpression>(projection.expressions[i]->GetReturnType(),
 			                                        ColumnBinding(statement.projection_index, ProjectionIndex(i))));
+		}
+		if (prune_expressions.empty()) {
+			prune_expressions.push_back(RowMarker::Create());
 		}
 		auto prune = std::make_unique<LogicalProjection>(statement.prune_index, std::move(prune_expressions));
 		prune->AddChild(std::move(root));

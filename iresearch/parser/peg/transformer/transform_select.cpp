@@ -1339,11 +1339,8 @@ PEGTransformerFactory::TransformSelectClause(PEGTransformer &transformer, std::o
 		}
 		result->modifiers.push_back(std::move(distinct_modifier));
 	}
-	if (!target_list) {
-		throw ParserException("SELECT clause without selection list");
-	}
-	for (auto &expr_ptr : *target_list) {
-		result->select_list.push_back(std::move(expr_ptr));
+	if (target_list) {
+		result->select_list = std::move(*target_list);
 	}
 	if (select_into_clause) {
 		if (transformer.select_depth > 1 || transformer.select_into_target) {

@@ -66,6 +66,9 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(ClientContext &context, TableFun
 		names.emplace_back(name);
 	}
 	return_types = file->GetTypes();
+	if (return_types.empty() && file_input.ExpectsColumns()) {
+		throw InvalidInputException("Provided table/dataframe must have at least one column");
+	}
 	result->estimated_rows = file->EstimatedRowCount();
 	result->has_footer = file->HasFooter();
 	result->file = std::move(file);

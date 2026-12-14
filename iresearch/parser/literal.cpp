@@ -17,6 +17,7 @@
 #include "iresearch/common/types/value.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -253,7 +254,7 @@ static bool IsNumericMark(char c) {
 }
 
 static bool IsDigitOrSeparator(char c) {
-	return c == '_' || StringUtil::CharacterIsDigit(c);
+	return c == '_' || absl::ascii_isdigit(c);
 }
 
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos, uint64_t value) {
@@ -302,7 +303,7 @@ Literal Literal::Hex(string text) {
 		throw ParserException("Hex string literal must have an even number of hex digits");
 	}
 	for (auto c : text) {
-		if (!StringUtil::CharacterIsHex(c)) {
+		if (!absl::ascii_isxdigit(c)) {
 			throw ParserException("Hex string literal contains a non-hexadecimal character '%c'", c);
 		}
 	}

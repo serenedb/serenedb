@@ -5,6 +5,8 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode> node, const Identifier &name,
                                                             vector<Identifier> &aliases,
@@ -110,7 +112,7 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 	// PostgreSQL; WITH (security_invoker=true) switches it to the caller's rights.
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (StringUtil::CIEquals(option_entry.first, "security_invoker")) {
+			if (absl::EqualsIgnoreCase(option_entry.first, "security_invoker")) {
 				auto &argument = *option_entry.second;
 				string value;
 				if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
@@ -126,7 +128,7 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				}
 				continue;
 			}
-			if (!StringUtil::CIEquals(option_entry.first, "defer_binding")) {
+			if (!absl::EqualsIgnoreCase(option_entry.first, "defer_binding")) {
 				throw ParserException(
 				    "Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW");
 			}

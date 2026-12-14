@@ -5,6 +5,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 namespace collation {
 
@@ -801,7 +803,7 @@ static const CollationInfo *FindCollation(const string &collation) {
 }
 
 Collator::Collator(const string &collation) {
-	auto info = FindCollation(StringUtil::Lower(collation));
+	auto info = FindCollation(absl::AsciiStrToLower(collation));
 	if (info) {
 		// the tables of the collation are decompressed here, the sort keys only read them
 		tailoring = &GetCollationTailoring(info->unit);

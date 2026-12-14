@@ -14,6 +14,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <chrono>
@@ -119,7 +120,7 @@ static unique_ptr<FunctionData> CreateExternalResourceBind(ClientContext &contex
 	result->type_name = StringValue::Get(input.inputs[0]);
 	result->params = Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>());
 	for (auto &np : input.named_parameters) {
-		auto key = StringUtil::Lower(np.first.GetIdentifierName());
+		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
 		if (key == "params" && !np.second.IsNull()) {
 			result->params = np.second;
 		} else if (key == "resource_name" && !np.second.IsNull()) {

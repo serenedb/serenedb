@@ -4,6 +4,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/time.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -28,7 +29,7 @@ static void ApplyReadCondition(HTTPHeaders &headers, const HTTPReadConfig &read_
 static HTTPHeaders RemoveRangeHeader(const HTTPHeaders &headers) {
 	HTTPHeaders result;
 	for (const auto &header : headers) {
-		if (!StringUtil::CIEquals(header.first, "Range")) {
+		if (!absl::EqualsIgnoreCase(header.first, "Range")) {
 			result[header.first] = header.second;
 		}
 	}

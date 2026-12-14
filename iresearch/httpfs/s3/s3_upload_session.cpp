@@ -621,8 +621,7 @@ void S3UploadSession::UploadPart(PreparedPart &part) {
 	S3CompletedPart completed;
 	HTTPHeaders headers;
 	if (config.checksum) {
-		completed.checksum_crc32c = EncodeChecksum(part.checksum);
-		headers["x-amz-checksum-crc32c"] = completed.checksum_crc32c;
+		headers["x-amz-checksum-crc32c"] = EncodeChecksum(part.checksum);
 	}
 	HTTPBodyPiece whole {part.data, part.size};
 	const auto body = part.buffered_part ? part.buffered_part->Body(whole) : std::span<const HTTPBodyPiece>(&whole, 1);

@@ -8,7 +8,9 @@
 #include "iresearch/common/tree_renderer/html_template.hpp"
 #include "iresearch/parser/parser.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
@@ -24,32 +26,32 @@ void HTMLTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
 static const char *ClassifyKind(const string &name, bool is_leaf,
                                 const InsertionOrderPreservingMap<ExplainValue> &extra) {
 	// CTE first: CTE_SCAN contains "SCAN" but should be classified as a CTE operator
-	if (StringUtil::Contains(name, "CTE")) {
+	if (absl::StrContains(name, "CTE")) {
 		return "cte";
 	}
-	if (StringUtil::Contains(name, "SCAN") || StringUtil::Contains(name, "GET")) {
+	if (absl::StrContains(name, "SCAN") || absl::StrContains(name, "GET")) {
 		return "scan";
 	}
-	if (StringUtil::Contains(name, "JOIN") || name == "CROSS_PRODUCT") {
+	if (absl::StrContains(name, "JOIN") || name == "CROSS_PRODUCT") {
 		return "join";
 	}
-	if (StringUtil::Contains(name, "WINDOW")) {
+	if (absl::StrContains(name, "WINDOW")) {
 		return "window";
 	}
-	if (StringUtil::Contains(name, "AGGREGATE") || StringUtil::Contains(name, "GROUP_BY") ||
-	    StringUtil::Contains(name, "DISTINCT")) {
+	if (absl::StrContains(name, "AGGREGATE") || absl::StrContains(name, "GROUP_BY") ||
+	    absl::StrContains(name, "DISTINCT")) {
 		return "aggregate";
 	}
-	if (StringUtil::Contains(name, "ORDER_BY") || StringUtil::Contains(name, "TOP_N")) {
+	if (absl::StrContains(name, "ORDER_BY") || absl::StrContains(name, "TOP_N")) {
 		return "order";
 	}
-	if (StringUtil::Contains(name, "PROJECTION")) {
+	if (absl::StrContains(name, "PROJECTION")) {
 		return "projection";
 	}
-	if (StringUtil::Contains(name, "UNION")) {
+	if (absl::StrContains(name, "UNION")) {
 		return "union";
 	}
-	if (StringUtil::Contains(name, "FILTER")) {
+	if (absl::StrContains(name, "FILTER")) {
 		return "filter";
 	}
 	if (is_leaf) {
@@ -72,10 +74,10 @@ static int64_t ParseCardinality(std::string_view text) {
 
 //! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric"). Regular keys are returned unchanged.
 static string PrettifyKey(const string &key) {
-	if (!StringUtil::StartsWith(key, "__")) {
+	if (!absl::StartsWith(key, "__")) {
 		return key;
 	}
-	return StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "));
+	return StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}));
 }
 
 static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx_t x, idx_t y, double &total_time,
@@ -173,10 +175,10 @@ void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	writer.Value(*doc);
 	auto json = writer.ToString();
 	// escape angle brackets so the JSON cannot break out of the <script> tag it is embedded in
-	json = StringUtil::Replace(std::move(json), "<", "\\u003c");
-	json = StringUtil::Replace(std::move(json), ">", "\\u003e");
+	absl::StrReplaceAll({{"<", "\\u003c"}}, &json);
+	absl::StrReplaceAll({{">", "\\u003e"}}, &json);
 
-	ss << StringUtil::Replace(reinterpret_cast<const char *>(HTML_TEMPLATE), "__PLAN_JSON__", json);
+	ss << absl::StrReplaceAll(reinterpret_cast<const char *>(HTML_TEMPLATE), {{"__PLAN_JSON__", json}});
 }
 
 // HTML-escape text for safe embedding in the generated page (matches the viewer's escHtml: & < >).

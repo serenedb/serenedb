@@ -17,6 +17,7 @@
 #include "iresearch/common/vector.hpp"
 
 #include <absl/hash/hash.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <concepts>
 #include <string_view>
@@ -24,7 +25,6 @@
 namespace duckdb {
 
 //! An Identifier represents a SQL identifier (e.g. a column name, table name, alias, ...).
-//! Unlike a regular string, identifiers compare case-insensitively (using StringUtil::CIEquals).
 //! Internally the identifier is stored as-is (preserving the original casing), but all comparisons,
 //! hashing and ordering are case-insensitive.
 class Identifier {
@@ -86,12 +86,12 @@ public:
 
 	//! Whether the identifier starts with the given prefix (case-insensitive)
 	bool StartsWith(std::string_view prefix) const {
-		return StringUtil::CIStartsWith(value, prefix);
+		return absl::StartsWithIgnoreCase(value, prefix);
 	}
 
 	//! Whether the identifier ends with the given suffix (case-insensitive)
 	bool EndsWith(std::string_view suffix) const {
-		return StringUtil::CIEndsWith(value, suffix);
+		return absl::EndsWithIgnoreCase(value, suffix);
 	}
 
 	//! Case-insensitive hash of the identifier
@@ -101,10 +101,10 @@ public:
 
 	//! Equality (case-insensitive)
 	friend bool operator==(const Identifier &a, const Identifier &b) {
-		return StringUtil::CIEquals(a.value, b.value);
+		return absl::EqualsIgnoreCase(a.value, b.value);
 	}
 	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return StringUtil::CIEquals(a.value, b);
+		return absl::EqualsIgnoreCase(a.value, b);
 	}
 
 	//! Ordering (case-insensitive)
@@ -211,7 +211,7 @@ struct IdentifierEquality {
 
 	bool operator()(const auto &a, const auto &b) const {
 		return case_sensitive ? IdentifierView(a) == IdentifierView(b)
-		                      : StringUtil::CIEquals(IdentifierView(a), IdentifierView(b));
+		                      : absl::EqualsIgnoreCase(IdentifierView(a), IdentifierView(b));
 	}
 
 	bool case_sensitive = false;

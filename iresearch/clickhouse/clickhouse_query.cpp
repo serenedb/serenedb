@@ -1,5 +1,6 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/string_util.hpp"
@@ -41,10 +42,10 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 		bind_data->params = ClickHouseConnectionParams::FromConnectionString(connection_string);
 	}
 	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
 		sql.pop_back();
-		StringUtil::RTrim(sql);
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 
 	// schema_query: an optional cheaper query with the SAME result schema, used
@@ -156,10 +157,10 @@ static unique_ptr<FunctionData> ClickHouseExecuteBind(ClientContext &context, Ta
 	auto bind_data = make_uniq<ClickHouseExecuteBindData>();
 	bind_data->params = ClickHouseConnectionParams::FromConnectionString(input.inputs[0].GetValue<string>());
 	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
 		sql.pop_back();
-		StringUtil::RTrim(sql);
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 	bind_data->sql = std::move(sql);
 	return_types.emplace_back(LogicalType::BOOLEAN);

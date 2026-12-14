@@ -5,6 +5,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -29,14 +30,14 @@ string OnConflictToString(const OnConflictInfo &conflict_info) {
 	    " ON CONFLICT ", has_target ? "(" : "",
 	    absl::StrJoin(conflict_info.indexed_columns, ", ",
 	                  [](std::string *out, const Identifier &column) {
-		                  out->append(StringUtil::Lower(column.GetIdentifierName()));
+		                  out->append(absl::AsciiStrToLower(column.GetIdentifierName()));
 	                  }),
 	    has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
 	    absl::StrJoin(std::views::iota(idx_t {0}, set_info ? set_info->columns.size() : 0), ", ",
 	                  [&](std::string *out, idx_t i) {
-		                  absl::StrAppend(out, StringUtil::Lower(set_info->columns[i].GetIdentifierName()), " = ",
+		                  absl::StrAppend(out, absl::AsciiStrToLower(set_info->columns[i].GetIdentifierName()), " = ",
 		                                  set_info->expressions[i]->ToString());
 	                  }),
 	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : string());

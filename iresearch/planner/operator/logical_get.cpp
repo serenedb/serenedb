@@ -10,6 +10,7 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -453,10 +454,10 @@ vector<TableIndex> LogicalGet::GetTableIndex() const {
 string LogicalGet::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
-		return absl::StrCat(StringUtil::Upper(function.GetName().GetIdentifierName()), " #", table_index.index);
+		return absl::StrCat(absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #", table_index.index);
 	}
 #endif
-	return StringUtil::Upper(function.GetName().GetIdentifierName());
+	return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 
 } // namespace duckdb

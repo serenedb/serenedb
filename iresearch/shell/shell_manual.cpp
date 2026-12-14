@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_manual.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -397,9 +398,9 @@ string RenderManualPage(const vector<ManualItem> &items, idx_t content_width, co
 	// section headings are upper-cased and emphasized (white + bold)
 	auto heading = [&](std::string_view text) -> string {
 		if (style.heading_on.empty()) {
-			return StringUtil::Upper(text);
+			return absl::AsciiStrToUpper(text);
 		}
-		return absl::StrCat(style.heading_on, StringUtil::Upper(text), style.heading_off);
+		return absl::StrCat(style.heading_on, absl::AsciiStrToUpper(text), style.heading_off);
 	};
 	// the banner entry name is emphasized (white + bold) but kept in its real case
 	auto title = [&](std::string_view text) -> string {

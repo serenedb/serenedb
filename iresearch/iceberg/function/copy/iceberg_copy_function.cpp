@@ -9,6 +9,7 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -75,7 +76,7 @@ static int32_t GetFormatVersion(const CopyInfo &info) {
 	int64_t format_version = 2;
 	for (auto &option : info.options) {
 		auto name = option.first.GetIdentifierName();
-		if (StringUtil::CIEquals(name, "format-version")) {
+		if (absl::EqualsIgnoreCase(name, "format-version")) {
 			format_version = CastCopyOption(name, option.second, LogicalType::BIGINT).GetValue<int64_t>();
 		}
 	}
@@ -137,7 +138,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 	// for "format-version".
 	for (auto &option : info.options) {
 		auto name = option.first.GetIdentifierName();
-		if (StringUtil::CIEquals(name, "format-version")) {
+		if (absl::EqualsIgnoreCase(name, "format-version")) {
 			// Reserved: it selects the version of the new table (GetFormatVersion) and is not a table property
 			continue;
 		}
@@ -145,7 +146,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 			continue;
 		}
 		auto value = option.second[0].ToString();
-		if (StringUtil::CIEquals(name, "write.data.path") || StringUtil::CIEquals(name, "write.metadata.path")) {
+		if (absl::EqualsIgnoreCase(name, "write.data.path") || absl::EqualsIgnoreCase(name, "write.metadata.path")) {
 			// file paths in the metadata are built from these, so they have to be fully qualified too
 			value = QualifyPath(fs, value);
 		}

@@ -2,6 +2,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -17,8 +18,8 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSequenceStmt(
 	if (sequence_option) {
 		for (auto &seq_option : *sequence_option) {
 			if (sequence_options.find(seq_option.first) != sequence_options.end()) {
-				auto seq_option_capital = StringUtil::Lower(seq_option.first);
-				seq_option_capital[0] = StringUtil::CharacterToUpper(seq_option_capital[0]);
+				auto seq_option_capital = absl::AsciiStrToLower(seq_option.first);
+				seq_option_capital[0] = absl::ascii_toupper(seq_option_capital[0]);
 				throw ParserException("%s should be passed at most once", seq_option_capital);
 			}
 			sequence_options.insert(std::move(seq_option));
@@ -51,7 +52,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSequenceStmt(
 		auto type = unique_ptr_cast<SequenceOption, ValueSequenceOption>(std::move(as_type->second))->value.type();
 		type_min = Value::MinimumValue(type).GetValue<int64_t>();
 		type_max = Value::MaximumValue(type).GetValue<int64_t>();
-		type_name = StringUtil::Lower(type.ToString());
+		type_name = absl::AsciiStrToLower(type.ToString());
 		info->max_value = type_max;
 		sequence_options.erase(as_type);
 	}

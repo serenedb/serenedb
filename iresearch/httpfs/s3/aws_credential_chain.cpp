@@ -8,6 +8,7 @@
 #include "iresearch/httpfs/http/httpfs_curl_client.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <curl/curl.h>
@@ -41,7 +42,7 @@ string ReadToken(const string &path) {
 		throw IOException("Could not read the AWS token file \"%s\"", path);
 	}
 	string token {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-	StringUtil::Trim(token);
+	absl::StripAsciiWhitespace(&token);
 	return token;
 }
 
@@ -299,7 +300,7 @@ AWSCredentialChain::Source AWSCredentialChain::Detect() {
 	if (!Env("AWS_CONTAINER_CREDENTIALS_FULL_URI").empty() || !Env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI").empty()) {
 		return Source::CONTAINER;
 	}
-	if (StringUtil::Lower(Env("AWS_EC2_METADATA_DISABLED")) == "true") {
+	if (absl::EqualsIgnoreCase(Env("AWS_EC2_METADATA_DISABLED"), "true")) {
 		return Source::NONE;
 	}
 	return Source::INSTANCE;

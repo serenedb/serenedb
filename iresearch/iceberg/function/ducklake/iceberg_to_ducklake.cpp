@@ -49,8 +49,11 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -719,7 +722,7 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 
 	IcebergOptions options(input.named_parameters);
 	for (auto &kv : input.named_parameters) {
-		auto loption = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		auto &val = kv.second;
 		if (loption == "skip_tables") {
 			auto &type = kv.second.type();
@@ -773,8 +776,8 @@ public:
 public:
 	void VerifyDuckLakeVersion() {
 		auto version_query =
-		    StringUtil::Replace("SELECT value FROM {METADATA_CATALOG}.ducklake_metadata where key = 'version'",
-		                        "{METADATA_CATALOG}", metadata_catalog);
+		    absl::StrReplaceAll("SELECT value FROM {METADATA_CATALOG}.ducklake_metadata where key = 'version'",
+		                        {{"{METADATA_CATALOG}", metadata_catalog}});
 		auto result = connection->Query(version_query);
 		if (result->HasError()) {
 			result->ThrowError("'iceberg_to_ducklake' version verification query failed: ");
@@ -794,15 +797,15 @@ public:
 			    "DuckLake version metadata is corrupt, the value can't be NULL and has to be of type VARCHAR");
 		}
 		auto version_string = value.GetValue<string>();
-		if (!StringUtil::StartsWith(version_string, "0.4")) {
+		if (!absl::StartsWith(version_string, "0.4")) {
 			throw InvalidInputException(
 			    "'iceberg_to_ducklake' only support version 0.4 currently, detected '%s' instead", version_string);
 		}
 	}
 
 	void VerifyEmptyCatalog() {
-		auto query = StringUtil::Replace("SELECT max(snapshot_id) FROM {METADATA_CATALOG}.ducklake_snapshot;",
-		                                 "{METADATA_CATALOG}", metadata_catalog);
+		auto query = absl::StrReplaceAll("SELECT max(snapshot_id) FROM {METADATA_CATALOG}.ducklake_snapshot;",
+		                                 {{"{METADATA_CATALOG}", metadata_catalog}});
 		auto result = connection->Query(query);
 		if (result->HasError()) {
 			result->ThrowError("'iceberg_to_ducklake' verification query failed: ");
@@ -865,7 +868,7 @@ static void IcebergToDuckLakeFunction(ClientContext &context, TableFunctionInput
 	auto &statements = bind_data.sql_statements;
 
 	auto query =
-	    StringUtil::Replace(absl::StrJoin(statements, "\n"), "{METADATA_CATALOG}", global_state.metadata_catalog);
+	    absl::StrReplaceAll(absl::StrJoin(statements, "\n"), {{"{METADATA_CATALOG}", global_state.metadata_catalog}});
 	auto result = connection.Query(query);
 	if (result->HasError()) {
 		result->ThrowError("'iceberg_to_ducklake' failed to commit to the DuckLake metadata catalog: ");

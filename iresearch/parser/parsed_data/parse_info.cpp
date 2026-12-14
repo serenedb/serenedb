@@ -1,6 +1,7 @@
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -71,8 +72,8 @@ string RoleSpec::ToString() const {
 		return "PUBLIC";
 	}
 	auto &text = name.GetIdentifierName();
-	const bool keyword = StringUtil::CIEquals(text, "public") || StringUtil::CIEquals(text, "current_user") ||
-	                     StringUtil::CIEquals(text, "session_user") || StringUtil::CIEquals(text, "current_role");
+	const bool keyword = absl::EqualsIgnoreCase(text, "public") || absl::EqualsIgnoreCase(text, "current_user") ||
+	                     absl::EqualsIgnoreCase(text, "session_user") || absl::EqualsIgnoreCase(text, "current_role");
 	return keyword ? SQLQuotedIdentifier::ToString(name) : SQLIdentifier::ToString(name);
 }
 

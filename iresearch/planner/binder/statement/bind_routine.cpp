@@ -11,6 +11,7 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -53,7 +54,7 @@ optional_ptr<CatalogEntry> Binder::BindRoutine(const QualifiedName &name, Routin
 	}
 	auto &routine_name = name.Name().GetIdentifierName();
 	const auto kind_keyword = [&]() {
-		return StringUtil::Lower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
+		return absl::AsciiStrToLower(ParseInfo::RoutineKeyword(routine.include_functions, routine.include_procedures));
 	};
 	optional_ptr<CatalogEntry> entry;
 	optional_ptr<CatalogEntry> shadowed;

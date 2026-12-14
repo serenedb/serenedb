@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -741,7 +742,7 @@ static string GetExtendedMultiFileError(const MultiFileBindData &bind_data, cons
 	string extended_error;
 	if (!bind_data.table_columns.empty()) {
 		// COPY .. FROM
-		const auto function_name = absl::StrCat("read_", StringUtil::Lower(reader_type));
+		const auto function_name = absl::StrCat("read_", absl::AsciiStrToLower(reader_type));
 		string target_column;
 		if (expr_idx < bind_data.table_columns.size()) {
 			target_column = absl::StrCat("\"", bind_data.table_columns[expr_idx], "\" ");

@@ -8,6 +8,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -99,8 +100,8 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 	// File logging requires a path. Reject switching to file storage without one before mutating any
 	// state, so the active storage is preserved instead of becoming a path-less storage that throws
 	// on every later flush (end-of-query and shutdown included).
-	if (StringUtil::Lower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
-		auto current_storage = StringUtil::Lower(context.db->GetLogManager().GetConfig().storage);
+	if (absl::AsciiStrToLower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
+		auto current_storage = absl::AsciiStrToLower(context.db->GetLogManager().GetConfig().storage);
 		// Already-active file storage keeps its existing path; only guard a fresh switch.
 		if (current_storage != LogConfig::FILE_STORAGE_NAME) {
 			auto path_entry = result->storage_config.find("path");

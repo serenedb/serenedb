@@ -320,7 +320,7 @@ char GetEscapeChar(string_t escape, bool bytes) {
 }
 
 bool CaseCanChangeEscapes(const char *data, idx_t size, char escape) {
-	auto letter = static_cast<uint8_t>(StringUtil::CharacterToLower(escape));
+	auto letter = static_cast<uint8_t>(absl::ascii_tolower(escape));
 	bool found = false;
 	for (idx_t i = 0; i < size; i++) {
 		auto c = static_cast<uint8_t>(data[i]);
@@ -567,7 +567,7 @@ struct ILikeLocalState : public FunctionLocalState {
 	ILikePattern LowerPattern(string_t input, string_t escape) {
 		char escape_char = GetEscapeChar(escape, false);
 		bool has_escape = escape.GetSize() != 0;
-		if (escape.GetSize() > 1 || (has_escape && StringUtil::CharacterIsAlpha(escape_char) &&
+		if (escape.GetSize() > 1 || (has_escape && absl::ascii_isalpha(escape_char) &&
 		                             CaseCanChangeEscapes(input.GetData(), input.GetSize(), escape_char))) {
 			auto result = escaped.Reserve(2 * input.GetSize());
 			auto size = WithBackslashEscape(input.GetData(), input.GetSize(),

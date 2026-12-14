@@ -86,9 +86,13 @@ struct SpanningBlock {
 
 struct TermsMeta {
   explicit TermsMeta(TrackedAllocator<> alloc)
-    : arena{MakeTrackedUnique<ArenaAllocator>(alloc, alloc.Budget())},
-      spans{alloc},
-      fields{alloc} {}
+    : TermsMeta{alloc.Budget().Account()} {}
+
+  explicit TermsMeta(SharedBudget& account)
+    : arena{MakeTrackedUnique<ArenaAllocator>(TrackedAllocator<>{account},
+                                              account)},
+      spans{TrackedAllocator<>{account}},
+      fields{TrackedAllocator<>{account}} {}
 
   TrackedUniquePtr<ArenaAllocator> arena;
   uint32_t blocks = 0;

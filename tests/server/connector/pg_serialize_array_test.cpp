@@ -174,7 +174,7 @@ class PgSerializeArrayTest : public ::testing::Test {
 
 // LIST(INT) value from a vector of optional<int32>.
 duckdb::Value IntList(const std::vector<std::optional<int32_t>>& xs) {
-  duckdb::vector<duckdb::Value> vals;
+  std::vector<duckdb::Value> vals;
   for (const auto& x : xs) {
     vals.push_back(x ? duckdb::Value::INTEGER(*x)
                      : duckdb::Value(duckdb::LogicalType::INTEGER));
@@ -406,7 +406,7 @@ TEST_F(PgSerializeArrayTest, AllArrayFixedNestedIsMultiDim) {
 TEST_F(PgSerializeArrayTest, NumberArraysRoundTripThroughValueSink) {
   for (const auto& child :
        {duckdb::LogicalType::FLOAT, duckdb::LogicalType::DOUBLE}) {
-    duckdb::vector<duckdb::Value> xs;
+    std::vector<duckdb::Value> xs;
     for (int i = 0; i < 300; ++i) {
       xs.push_back(duckdb::Value::DOUBLE(1.5 * i - 7.25).DefaultCastAs(child));
     }

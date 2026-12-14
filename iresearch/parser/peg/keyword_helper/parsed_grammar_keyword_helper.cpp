@@ -4,16 +4,18 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
-static void PopulateKeywordMap(const ParsedGrammar &grammar, const string &root_rule_name, const string &rule_name,
+static void PopulateKeywordMap(const ParsedGrammar &grammar, const std::string &root_rule_name, const std::string &rule_name,
                                case_insensitive_set_t &keyword_map, case_insensitive_set_t &active_rules);
 
-static void ExpressionToKeyword(const ParsedGrammar &grammar, const string &root_rule_name, const string &rule_name,
+static void ExpressionToKeyword(const ParsedGrammar &grammar, const std::string &root_rule_name, const std::string &rule_name,
                                 const PEGExpression &expression, case_insensitive_set_t &keyword_map,
                                 case_insensitive_set_t &active_rules) {
 	if (expression.type == PEGExpression::Type::LITERAL) {
-		keyword_map.insert(StringUtil::Lower(expression.text.AsView()));
+		keyword_map.insert(absl::AsciiStrToLower(expression.text.AsView()));
 	} else if (expression.type == PEGExpression::Type::REFERENCE) {
 		PopulateKeywordMap(grammar, root_rule_name, expression.text.GetString(), keyword_map, active_rules);
 	} else if (expression.type == PEGExpression::Type::CHOICE) {
@@ -26,7 +28,7 @@ static void ExpressionToKeyword(const ParsedGrammar &grammar, const string &root
 	}
 }
 
-static void PopulateKeywordMap(const ParsedGrammar &grammar, const string &root_rule_name, const string &rule_name,
+static void PopulateKeywordMap(const ParsedGrammar &grammar, const std::string &root_rule_name, const std::string &rule_name,
                                case_insensitive_set_t &keyword_map, case_insensitive_set_t &active_rules) {
 	if (!active_rules.insert(rule_name).second) {
 		throw InvalidInputException("Keyword grammar rule '%s' contains a recursive reference to rule '%s'",
@@ -48,7 +50,7 @@ static void PopulateKeywordMap(const ParsedGrammar &grammar, const string &root_
 
 static DefaultKeywordMaps BuildKeywordMaps(const ParsedGrammar &grammar) {
 	DefaultKeywordMaps keyword_maps;
-	unordered_map<string, reference<case_insensitive_set_t>> mapping {
+	irs::containers::NodeHashMap<std::string, std::reference_wrapper<case_insensitive_set_t>> mapping {
 	    {"ReservedKeyword", keyword_maps.reserved_keyword_map},
 	    {"UnreservedKeyword", keyword_maps.unreserved_keyword_map},
 	    {"ColumnNameKeyword", keyword_maps.colname_keyword_map},
@@ -70,7 +72,7 @@ keyword_categories_t ParsedGrammarKeywordHelper::GetIdentifierMask(SuggestionSta
 	return DefaultKeywordMaps::GetIdentifierMask(type);
 }
 
-vector<ParserKeyword> ParsedGrammarKeywordHelper::KeywordList() const {
+std::vector<ParserKeyword> ParsedGrammarKeywordHelper::KeywordList() const {
 	return keyword_maps.ToList();
 }
 

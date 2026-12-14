@@ -10,8 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 
@@ -24,9 +23,9 @@ public:
 	}
 	atomic_ptr(T &ref) : ptr(&ref) { // NOLINT: allow implicit creation from reference
 	}
-	atomic_ptr(const unique_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from unique pointer
+	atomic_ptr(const std::unique_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from unique pointer
 	}
-	atomic_ptr(const shared_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from shared pointer
+	atomic_ptr(const std::shared_ptr<T> &ptr_p) : ptr(ptr_p.get()) { // NOLINT: allow implicit creation from shared pointer
 	}
 
 	[[gnu::always_inline]] void CheckValid(const T *ptr) const {
@@ -92,7 +91,7 @@ public:
 	}
 
 private:
-	atomic<T *> ptr;
+	std::atomic<T *> ptr;
 };
 
 template <typename T>

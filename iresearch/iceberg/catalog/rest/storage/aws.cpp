@@ -18,6 +18,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
 namespace duckdb {
@@ -38,9 +39,9 @@ std::string_view NormalizeSegment(std::string_view segment ABSL_ATTRIBUTE_LIFETI
 
 //! The SDK's non-RFC path encoder (urlEncodeSegment with s_compliantRfc3986Encoding false).
 //! Unreserved characters plus the reserved set AWS chose to leave alone for compatibility.
-string WireEncodeSegment(std::string_view segment) {
+std::string WireEncodeSegment(std::string_view segment) {
 	static const char *HEX_DIGIT = "0123456789ABCDEF";
-	string result;
+	std::string result;
 	for (auto character : segment) {
 		auto ch = static_cast<unsigned char>(character);
 		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
@@ -74,28 +75,28 @@ string WireEncodeSegment(std::string_view segment) {
 
 } // namespace
 
-string AWSInput::CanonicalPath() const {
+std::string AWSInput::CanonicalPath() const {
 	if (path_segments.empty()) {
 		return "/";
 	}
-	string result;
+	std::string result;
 	for (auto &segment : path_segments) {
 		absl::StrAppend(&result, "/", StringUtil::URLEncode(NormalizeSegment(segment)));
 	}
 	return result;
 }
 
-string AWSInput::WirePath() const {
+std::string AWSInput::WirePath() const {
 	// GetURIString appended no path at all when the segment list was empty, rather than "/".
-	string result;
+	std::string result;
 	for (auto &segment : path_segments) {
 		absl::StrAppend(&result, "/", WireEncodeSegment(NormalizeSegment(segment)));
 	}
 	return result;
 }
 
-string AWSInput::QueryString() const {
-	string result;
+std::string AWSInput::QueryString() const {
+	std::string result;
 	for (auto &param : query_string_parameters) {
 		absl::StrAppend(&result, result.empty() ? "?" : "&", StringUtil::URLEncode(param.first), "=",
 		                StringUtil::URLEncode(param.second));
@@ -103,14 +104,14 @@ string AWSInput::QueryString() const {
 	return result;
 }
 
-string AWSInput::URL() const {
+std::string AWSInput::URL() const {
 	return absl::StrCat(use_https ? "https://" : "http://", authority, WirePath(), QueryString());
 }
 
 irs::http::Response AWSInput::Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,
-                                           const string &data) {
+                                           const std::string &data) {
 	const auto payload_hash =
-	    data.empty() ? string(irs::aws::kEmptyPayloadHash) : irs::aws::PayloadHash({{std::span<const char>(data)}});
+	    data.empty() ? std::string(irs::aws::kEmptyPayloadHash) : irs::aws::PayloadHash({{std::span<const char>(data)}});
 	absl::InlinedVector<irs::http::Header, 2> signed_headers;
 	for (auto name : {"Content-Type", "X-Iceberg-Access-Delegation"}) {
 		if (auto value = headers.Find(name); value && !value->empty()) {
@@ -119,7 +120,7 @@ irs::http::Response AWSInput::Request(irs::http::Method method, ClientContext &c
 	}
 	// it's unclear to be why we need to transform %2F into %252F, see
 	// https://en.wikipedia.org/wiki/Percent-encoding#Percent_character
-	const auto path = StringUtil::Replace(CanonicalPath(), "%2F", "%252F");
+	const auto path = absl::StrReplaceAll(CanonicalPath(), {{"%2F", "%252F"}});
 	const auto query = QueryString();
 	const auto signature = irs::aws::Sign({key_id, secret, session_token},
 	                                      {.method = irs::http::MethodName(method),

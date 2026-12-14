@@ -22,17 +22,17 @@ enum class PostgresReadResult { FINISHED, HAVE_MORE_TUPLES };
 
 class PostgresPadding {
 public:
-	explicit PostgresPadding(vector<const PostgresType *> types);
+	explicit PostgresPadding(std::vector<const PostgresType *> types);
 
 	void Trim(DataChunk &output, idx_t begin, idx_t end) const;
 
 private:
-	vector<const PostgresType *> types;
+	std::vector<const PostgresType *> types;
 };
 
 class PostgresRowDecoder {
 public:
-	PostgresRowDecoder(ClientContext &context, const vector<LogicalType> &types, irs::pg::VarFormat format,
+	PostgresRowDecoder(ClientContext &context, const std::vector<LogicalType> &types, irs::pg::VarFormat format,
 	                   const PostgresTypeConfig &config);
 
 	template <class ROW_OF>
@@ -50,15 +50,15 @@ public:
 private:
 	void DecodeColumn(idx_t column, idx_t count, Vector &output, idx_t at);
 
-	vector<irs::pg::DeserializationFunction<irs::pg::ColumnSink>> decoders;
+	std::vector<irs::pg::DeserializationFunction<irs::pg::ColumnSink>> decoders;
 	irs::pg::DeserializeContext context;
-	vector<std::string_view> fields;
-	vector<uint64_t> failed;
+	std::vector<std::string_view> fields;
+	std::vector<uint64_t> failed;
 	irs::pg::VarFormat format;
 };
 
 struct PostgresResultReader {
-	explicit PostgresResultReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
+	explicit PostgresResultReader(PostgresConnection &con_p, const std::vector<column_t> &column_ids,
 	                              const PostgresBindData &bind_data)
 	    : con(con_p), column_ids(column_ids), bind_data(bind_data) {
 	}
@@ -69,12 +69,12 @@ struct PostgresResultReader {
 	}
 
 public:
-	virtual void BeginCopy(ClientContext &context, const string &sql) = 0;
+	virtual void BeginCopy(ClientContext &context, const std::string &sql) = 0;
 	virtual PostgresReadResult Read(DataChunk &result) = 0;
 
 protected:
 	PostgresConnection &con;
-	const vector<column_t> &column_ids;
+	const std::vector<column_t> &column_ids;
 	const PostgresBindData &bind_data;
 };
 

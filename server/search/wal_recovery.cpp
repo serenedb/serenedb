@@ -154,7 +154,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
 
 bool RecoverSearchStorages(
   duckdb::ClientContext& context,
-  std::span<const duckdb::shared_ptr<duckdb::AttachedDatabase>> attached) {
+  std::span<const std::shared_ptr<duckdb::AttachedDatabase>> attached) {
   const auto begin = std::chrono::steady_clock::now();
   std::vector<std::shared_ptr<Store>> tables;
   for (const auto& db : attached) {
@@ -180,7 +180,7 @@ bool RecoverSearchStorages(
   std::atomic_size_t replayed_tables{0};
   std::atomic_bool cleaned{true};
   for (auto& table : tables) {
-    executor.ScheduleTask(duckdb::make_uniq<FinishReplayTask>(
+    executor.ScheduleTask(std::make_unique<FinishReplayTask>(
       executor, [&replayed_tables, &cleaned, table] {
         if (table->FinishReplay()) {
           replayed_tables.fetch_add(1, std::memory_order_relaxed);

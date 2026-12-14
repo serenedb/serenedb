@@ -113,7 +113,7 @@ struct HttpServerContext {
 };
 
 class HttpSession final : public StreamTransport<HttpSession>,
-                          public duckdb::enable_shared_from_this<HttpSession>,
+                          public std::enable_shared_from_this<HttpSession>,
                           public http::ResponseSink,
                           public RequestContext {
  public:
@@ -232,7 +232,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   // until the executor's on_reschedule wake re-runs us. A blocking
   // Connection().Query() would instead pin this scheduler worker for the
   // whole query and starve the pool under concurrent requests.
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunQuery(
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool /*writes*/) final {
     // Connection::Query() captures execution exceptions into the result's
     // ErrorData; the manual drive must do the same (table functions
@@ -245,29 +245,29 @@ class HttpSession final : public StreamTransport<HttpSession>,
       auto& conn = Connection();
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
 
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
     try {
       KickSend();
-      duckdb::vector<duckdb::Value> params;
+      std::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
+    std::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
       KickSend();
       auto& conn = Connection();
       co_return co_await Drive(
         conn.Submit(std::move(statement), MaterializedQuery()));
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
   PreparedCache& PreparedSlot(PreparedSlotId slot) final {
@@ -305,8 +305,8 @@ class HttpSession final : public StreamTransport<HttpSession>,
     return parameters;
   }
 
-  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> Drive(
-    duckdb::unique_ptr<duckdb::QueryResult> pending) {
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> Drive(
+    std::unique_ptr<duckdb::QueryResult> pending) {
     try {
       if (!pending->HasError()) {
         for (;;) {
@@ -332,7 +332,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       co_return result;
     } catch (const std::exception& ex) {
-      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
 
@@ -484,7 +484,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
-  duckdb::unique_ptr<duckdb::Connection> _conn;
+  std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   sdb::pg::ProgressRegistration _progress;
   // Statements prepared on _conn; declared after it so they are destroyed

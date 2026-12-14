@@ -1,4 +1,5 @@
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -42,8 +43,8 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 }
 
 void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-                                     const string &schema_name, const string &table_name,
-                                     const vector<string> &column_names) {
+                                     const std::string &schema_name, const std::string &table_name,
+                                     const std::vector<std::string> &column_names) {
 	state.Initialize(context);
 	state.format = format;
 	const auto format_options = [&]() -> std::string_view {
@@ -57,17 +58,17 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		}
 	}();
 	const auto query = absl::StrCat(
-	    "COPY ", schema_name.empty() ? string() : PostgresUtils::WriteIdentifier(schema_name),
+	    "COPY ", schema_name.empty() ? std::string() : PostgresUtils::WriteIdentifier(schema_name),
 	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
 	    absl::StrJoin(column_names, ", ",
-	                  [](string *out, const string &column_name) {
+	                  [](std::string *out, const std::string &column_name) {
 		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
 	                  }),
 	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
 	state.serializer.reset();
 	state.srids.clear();
 	state.wire.Destroy();
-	state.context = make_uniq<irs::pg::SerializationContext>();
+	state.context = std::make_unique<irs::pg::SerializationContext>();
 	irs::pg::FillContext(context, *state.context);
 	if (state.format == PostgresCopyFormat::TEXT) {
 		irs::pg::SetCopyText(*state.context, '\t', "\\N");
@@ -103,7 +104,7 @@ void ReplaceNullBytes(const PostgresCopyState &state, Vector &vector, idx_t coun
 				                            "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
 				                            "to remove NULL bytes or replace them with another character");
 			}
-			string replaced;
+			std::string replaced;
 			for (const auto c : text) {
 				if (c == '\0') {
 					replaced += state.null_byte_replacement;
@@ -135,7 +136,7 @@ int32_t GeometrySrid(const LogicalType &type) {
 	auto &id = GeoType::GetCRS(type).GetIdentifier();
 	const auto colon = id.find(':');
 	int32_t srid = 0;
-	if (colon == string::npos || !absl::SimpleAtoi(std::string_view(id).substr(colon + 1), &srid)) {
+	if (colon == std::string::npos || !absl::SimpleAtoi(std::string_view(id).substr(colon + 1), &srid)) {
 		return 0;
 	}
 	return srid;
@@ -187,11 +188,11 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		} else {
 			state.srids.clear();
 		}
-		const vector<irs::pg::VarFormat> formats(
+		const std::vector<irs::pg::VarFormat> formats(
 		    types.size(), binary ? irs::pg::VarFormat::Binary : irs::pg::VarFormat::CopyText);
 		const auto remote = binary ? std::span<const irs::pg::RemoteType>(state.remote_types)
 		                           : std::span<const irs::pg::RemoteType>();
-		state.serializer = make_uniq<irs::pg::ChunkSerializer>(types, formats, *state.context, remote);
+		state.serializer = std::make_unique<irs::pg::ChunkSerializer>(types, formats, *state.context, remote);
 	}
 	DataChunk *rows = &chunk;
 	if (!state.srids.empty()) {
@@ -225,9 +226,9 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 	auto &conn = GetConn();
 	TaskScheduler::BlockingScope blocking;
 	if (state.format == PostgresCopyFormat::BINARY) {
-		string trailer;
+		std::string trailer;
 		if (state.header) {
-			trailer = string(irs::pg::kPgCopyHeader);
+			trailer = std::string(irs::pg::kPgCopyHeader);
 		}
 		char end[sizeof(int16_t)];
 		absl::big_endian::Store16(end, static_cast<uint16_t>(irs::pg::kPgCopyTrailer));

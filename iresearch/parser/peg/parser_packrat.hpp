@@ -49,7 +49,7 @@ private:
 	}
 
 	ArenaAllocator &arena;
-	vector<ParserPackratEntry *> blocks;
+	std::vector<ParserPackratEntry *> blocks;
 	idx_t first_token;
 	idx_t slot_count;
 	idx_t row_count = 0;

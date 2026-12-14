@@ -59,18 +59,18 @@ irs::pg::SerializationContext TextCopyContext(
 
 class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
  public:
-  PgTextCopyBindData(duckdb::vector<duckdb::LogicalType> types,
+  PgTextCopyBindData(std::vector<duckdb::LogicalType> types,
                      duckdb::CopyFormatOptions options,
-                     duckdb::vector<duckdb::Identifier> names,
+                     std::vector<duckdb::Identifier> names,
                      std::vector<irs::pg::VarFormat> formats)
     : _sql_types{std::move(types)},
       _options{std::move(options)},
       _names{std::move(names)},
       _formats{std::move(formats)} {}
 
-  duckdb::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
+  std::unique_ptr<duckdb::CopyRowsEncoder> MakeEncoder(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<PgCopyEncoder>(
+    return std::make_unique<PgCopyEncoder>(
       TextCopyContext(context, _options, _sql_types.size()), _sql_types,
       _formats, irs::pg::RowShape{.delimited = true}, !_options.suffix.empty());
   }
@@ -110,28 +110,28 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _sql_types;
+  std::vector<duckdb::LogicalType> _sql_types;
   duckdb::CopyFormatOptions _options;
-  duckdb::vector<duckdb::Identifier> _names;
+  std::vector<duckdb::Identifier> _names;
   std::vector<irs::pg::VarFormat> _formats;
 };
 
 template<duckdb::CopyFormat Format>
-duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
+std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
-  const duckdb::vector<duckdb::Identifier>& names,
-  const duckdb::vector<duckdb::LogicalType>& sql_types) {
+  const std::vector<duckdb::Identifier>& names,
+  const std::vector<duckdb::LogicalType>& sql_types) {
   auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
   auto formats = CopyFieldFormats(options, names);
-  return duckdb::make_uniq<PgTextCopyBindData>(
+  return std::make_unique<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }
 
 template<duckdb::CopyFormat Format>
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> SelectCopyTo(
+std::vector<std::unique_ptr<duckdb::Expression>> SelectCopyTo(
   duckdb::CopyToSelectInput& input) {
   const auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.options);
@@ -140,10 +140,10 @@ duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> SelectCopyTo(
 }
 
 template<duckdb::CopyFormat Format>
-duckdb::unique_ptr<duckdb::FunctionData> BindCopyFrom(
+std::unique_ptr<duckdb::FunctionData> BindCopyFrom(
   duckdb::ClientContext& context, duckdb::CopyFromFunctionBindInput& input,
-  duckdb::vector<duckdb::Identifier>& expected_names,
-  duckdb::vector<duckdb::LogicalType>& expected_types) {
+  std::vector<duckdb::Identifier>& expected_names,
+  std::vector<duckdb::LogicalType>& expected_types) {
   const bool end_marker_stripped =
     input.info.file_path == kDevStdin &&
     ConnectionContext::Get(context).GetSideChannel<irs::pg::CopyInBatches>();
@@ -179,7 +179,7 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
 
 std::vector<irs::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
-  const duckdb::vector<duckdb::Identifier>& names) {
+  const std::vector<duckdb::Identifier>& names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
     return std::vector<irs::pg::VarFormat>(names.size(),
                                            irs::pg::VarFormat::CopyText);

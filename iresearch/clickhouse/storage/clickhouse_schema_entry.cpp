@@ -131,7 +131,7 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
 
 void StripCatalog(QueryNode& node, const Identifier& catalog);
 
-void StripCatalog(unique_ptr<ParsedExpression>& expression,
+void StripCatalog(std::unique_ptr<ParsedExpression>& expression,
                   const Identifier& catalog) {
   if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     auto& subquery = expression->Cast<SubqueryExpression>();
@@ -146,8 +146,9 @@ void StripCatalog(unique_ptr<ParsedExpression>& expression,
     }
   }
   ParsedExpressionIterator::EnumerateChildren(
-    *expression,
-    [&](unique_ptr<ParsedExpression>& child) { StripCatalog(child, catalog); });
+    *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+      StripCatalog(child, catalog);
+    });
 }
 
 void StripCatalog(TableRef& ref, const Identifier& catalog) {
@@ -170,7 +171,9 @@ void StripCatalog(TableRef& ref, const Identifier& catalog) {
 void StripCatalog(QueryNode& node, const Identifier& catalog) {
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
-    [&](unique_ptr<ParsedExpression>& child) { StripCatalog(child, catalog); },
+    [&](std::unique_ptr<ParsedExpression>& child) {
+      StripCatalog(child, catalog);
+    },
     [&](TableRef& ref) { StripCatalog(ref, catalog); });
 }
 
@@ -187,7 +190,7 @@ std::string CreateViewSql(const Identifier& catalog, std::string_view database,
     " AS ", select.ToString());
 }
 
-unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
+std::unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
   try {
     auto expressions =
       Parser::GetBuiltinParser().ParseExpressionList(std::string{text});
@@ -241,7 +244,7 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
   info.SetSchema(Identifier{_database});
   info.SetName(Identifier{std::string{name}});
   ClickHouseColumns columns;
-  vector<Identifier> keys;
+  std::vector<Identifier> keys;
   try {
     ReadClickHouse(
       context, catalog.Cast<ClickHouseCatalog>().params,
@@ -283,7 +286,7 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
   }
   if (!keys.empty()) {
     info.constraints.push_back(
-      make_uniq<UniqueConstraint>(std::move(keys), true));
+      std::make_unique<UniqueConstraint>(std::move(keys), true));
   }
   entry = std::make_unique<ClickHouseTableEntry>(catalog, *this, info,
                                                  std::move(columns));

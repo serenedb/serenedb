@@ -95,7 +95,7 @@ void ConfigureDefaults(duckdb::DBConfig& config) {
                          duckdb::Value::BOOLEAN(false));
 }
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> CreateDb(
+std::shared_ptr<duckdb::DatabaseInstance> CreateDb(
   void (*configure)(duckdb::DBConfig&)) {
   duckdb::DBConfig config;
   ConfigureDefaults(config);
@@ -156,8 +156,8 @@ Runtime::~Runtime() {
   gInstance = nullptr;
 }
 
-duckdb::unique_ptr<duckdb::Connection> Runtime::CreateConnection() {
-  return duckdb::make_uniq<duckdb::Connection>(*_db);
+std::unique_ptr<duckdb::Connection> Runtime::CreateConnection() {
+  return std::make_unique<duckdb::Connection>(*_db);
 }
 
 }  // namespace irs

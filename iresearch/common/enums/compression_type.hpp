@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/storage/versions/storage_version.hpp"
 

@@ -18,9 +18,9 @@ namespace {
 constexpr size_t BINARY_BATCH_BYTES = 256 << 10;
 constexpr size_t POOLED_CHUNKS = 4;
 
-vector<LogicalType> CopyTypes(const vector<column_t> &column_ids, const PostgresBindData &bind_data,
-                              const vector<LogicalType> &output_types) {
-	vector<LogicalType> types;
+std::vector<LogicalType> CopyTypes(const std::vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                              const std::vector<LogicalType> &output_types) {
+	std::vector<LogicalType> types;
 	types.reserve(column_ids.size());
 	for (idx_t i = 0; i < column_ids.size(); i++) {
 		if (column_ids[i] != COLUMN_IDENTIFIER_ROW_ID) {
@@ -87,8 +87,8 @@ void TrimPadding(Vector &vector, const PostgresType &type, idx_t begin, idx_t en
 	}
 }
 
-vector<const PostgresType *> PaddedColumns(const vector<column_t> &column_ids, const PostgresBindData &bind_data) {
-	vector<const PostgresType *> types;
+std::vector<const PostgresType *> PaddedColumns(const std::vector<column_t> &column_ids, const PostgresBindData &bind_data) {
+	std::vector<const PostgresType *> types;
 	types.reserve(column_ids.size());
 	for (auto column_id : column_ids) {
 		types.push_back(column_id < bind_data.postgres_types.size() ? &bind_data.postgres_types[column_id] : nullptr);
@@ -96,8 +96,8 @@ vector<const PostgresType *> PaddedColumns(const vector<column_t> &column_ids, c
 	return types;
 }
 
-vector<column_t> Positions(idx_t count) {
-	vector<column_t> positions(count);
+std::vector<column_t> Positions(idx_t count) {
+	std::vector<column_t> positions(count);
 	for (idx_t i = 0; i < count; i++) {
 		positions[i] = i;
 	}
@@ -106,7 +106,7 @@ vector<column_t> Positions(idx_t count) {
 
 } // namespace
 
-PostgresPadding::PostgresPadding(vector<const PostgresType *> types_p) : types(std::move(types_p)) {
+PostgresPadding::PostgresPadding(std::vector<const PostgresType *> types_p) : types(std::move(types_p)) {
 	for (auto &type : types) {
 		if (type && !HasPadding(*type)) {
 			type = nullptr;
@@ -125,7 +125,7 @@ void PostgresPadding::Trim(DataChunk &output, idx_t begin, idx_t end) const {
 	}
 }
 
-PostgresRowDecoder::PostgresRowDecoder(ClientContext &context, const vector<LogicalType> &types,
+PostgresRowDecoder::PostgresRowDecoder(ClientContext &context, const std::vector<LogicalType> &types,
                                        irs::pg::VarFormat format_p, const PostgresTypeConfig &config)
     : fields(STANDARD_VECTOR_SIZE), failed(STANDARD_VECTOR_SIZE / 64), format(format_p) {
 	decoders.reserve(types.size());
@@ -153,8 +153,8 @@ void PostgresRowDecoder::DecodeColumn(idx_t column, idx_t count, Vector &output,
 }
 
 PostgresBinaryReader::PostgresBinaryReader(ClientContext &context, PostgresConnection &con_p,
-                                           const vector<column_t> &column_ids, const PostgresBindData &bind_data,
-                                           const vector<LogicalType> &output_types)
+                                           const std::vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                                           const std::vector<LogicalType> &output_types)
     : PostgresResultReader(con_p, column_ids, bind_data),
       decoder(context, CopyTypes(column_ids, bind_data, output_types), Positions(column_ids.size())),
       padding(PaddedColumns(column_ids, bind_data)), chunks(POOLED_CHUNKS) {
@@ -175,7 +175,7 @@ void PostgresBinaryReader::Detach() {
 	conn.UsePool(nullptr);
 }
 
-void PostgresBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresBinaryReader::BeginCopy(ClientContext &context, const std::string &sql) {
 	Detach();
 	decoder.Stop();
 	batch.reset();
@@ -268,14 +268,14 @@ PostgresReadResult PostgresBinaryReader::Read(DataChunk &output) {
 }
 
 PostgresRowsReader::PostgresRowsReader(ClientContext &context, PostgresConnection &con_p,
-                                       const vector<column_t> &column_ids, const PostgresBindData &bind_data,
-                                       const vector<LogicalType> &output_types, irs::pg::VarFormat format_p)
+                                       const std::vector<column_t> &column_ids, const PostgresBindData &bind_data,
+                                       const std::vector<LogicalType> &output_types, irs::pg::VarFormat format_p)
     : PostgresResultReader(con_p, column_ids, bind_data),
       decoder(context, CopyTypes(column_ids, bind_data, output_types), format_p, bind_data.type_config),
       padding(PaddedColumns(column_ids, bind_data)), format(format_p) {
 }
 
-void PostgresRowsReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresRowsReader::BeginCopy(ClientContext &context, const std::string &sql) {
 	result = con.Query(context, sql, bind_data.params, format == irs::pg::VarFormat::Binary ? 1 : 0);
 	row = 0;
 }

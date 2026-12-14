@@ -105,8 +105,9 @@ void ClickHouseCatalog::StoreDescribe(std::string key,
   _describe.try_emplace(std::move(key), columns);
 }
 
-unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(
-  Binder&, CreateStatement&, TableCatalogEntry&, unique_ptr<LogicalOperator>) {
+std::unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(
+  Binder&, CreateStatement&, TableCatalogEntry&,
+  std::unique_ptr<LogicalOperator>) {
   throw NotImplementedException(
     "ClickHouse databases are read-only: CREATE INDEX not supported");
 }
@@ -171,7 +172,7 @@ DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext& context) {
   return size;
 }
 
-string ClickHouseCatalog::GetDBPath() {
+std::string ClickHouseCatalog::GetDBPath() {
   return absl::StrCat(params.host, ":", params.Port(), "/", params.database);
 }
 

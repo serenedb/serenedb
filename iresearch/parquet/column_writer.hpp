@@ -22,11 +22,9 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
 
 namespace duckdb_parquet {
 struct RowGroup;
@@ -53,9 +51,9 @@ class ColumnWriterState {
 public:
 	virtual ~ColumnWriterState();
 
-	unsafe_vector<uint16_t> definition_levels;
-	unsafe_vector<uint16_t> repetition_levels;
-	unsafe_vector<uint8_t> is_empty;
+	std::vector<uint16_t> definition_levels;
+	std::vector<uint16_t> repetition_levels;
+	std::vector<uint8_t> is_empty;
 	idx_t parent_null_count = 0;
 	idx_t null_count = 0;
 
@@ -115,7 +113,7 @@ protected:
 	static constexpr uint16_t PARQUET_DEFINE_VALID = UINT16_C(65535);
 
 public:
-	ColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path);
+	ColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path);
 	virtual ~ColumnWriter();
 
 public:
@@ -151,15 +149,15 @@ public:
 	virtual LogicalType TransformedType() const {
 		throw NotImplementedException("Writer does not have a transformed type");
 	}
-	virtual unique_ptr<Expression> TransformExpression(unique_ptr<BoundReferenceExpression> expr) {
+	virtual std::unique_ptr<Expression> TransformExpression(std::unique_ptr<BoundReferenceExpression> expr) {
 		throw NotImplementedException("Writer does not have a transform expression");
 	}
 
-	virtual unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() {
+	virtual std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() {
 		return nullptr;
 	}
 
-	const vector<unique_ptr<ColumnWriter>> &ChildWriters() const {
+	const std::vector<std::unique_ptr<ColumnWriter>> &ChildWriters() const {
 		return child_writers;
 	}
 
@@ -176,18 +174,18 @@ public:
 
 	virtual bool TryExportPreparedShreddingType(ShreddingType &result) const;
 
-	virtual idx_t FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) = 0;
+	virtual idx_t FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) = 0;
 
 	//! Create the column writer for a specific type recursively
-	static unique_ptr<ColumnWriter> CreateWriterRecursive(ClientContext &context, ParquetWriter &writer,
-	                                                      vector<Identifier> path_in_schema, const LogicalType &type,
+	static std::unique_ptr<ColumnWriter> CreateWriterRecursive(ClientContext &context, ParquetWriter &writer,
+	                                                      std::vector<Identifier> path_in_schema, const LogicalType &type,
 	                                                      const Identifier &name, bool allow_geometry,
 	                                                      optional_ptr<const ChildFieldIDs> field_ids,
 	                                                      optional_ptr<const ShreddingType> shredding_types,
 	                                                      idx_t max_repeat = 0, idx_t max_define = 1,
 	                                                      bool can_have_nulls = true);
 
-	virtual unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) = 0;
+	virtual std::unique_ptr<ColumnWriterState> InitializeWriteState(duckdb_parquet::RowGroup &row_group) = 0;
 
 	//! indicates whether the write need to analyse the data before preparing it
 	virtual bool HasAnalyze() {
@@ -238,11 +236,11 @@ public:
 	//! The parent writer (if this is a nested field)
 	optional_ptr<ColumnWriter> parent;
 	ParquetColumnSchema column_schema;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	bool can_have_nulls;
 
 protected:
-	vector<unique_ptr<ColumnWriter>> child_writers;
+	std::vector<std::unique_ptr<ColumnWriter>> child_writers;
 };
 
 } // namespace duckdb

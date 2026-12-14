@@ -1,4 +1,5 @@
 #include "iresearch/common/exception.hpp"
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include "iresearch/common/query_location.hpp"
@@ -22,17 +23,17 @@ Exception::Exception(ExceptionType exception_type, std::string_view message)
     : std::runtime_error(ToJSON(exception_type, message)) {
 }
 
-Exception::Exception(const unordered_map<string, string> &extra_info, ExceptionType exception_type,
+Exception::Exception(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType exception_type,
                      std::string_view message)
     : std::runtime_error(ToJSON(extra_info, exception_type, message)) {
 }
 
-string Exception::ToJSON(ExceptionType type, std::string_view message) {
-	unordered_map<string, string> extra_info;
+std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
+	irs::containers::NodeHashMap<std::string, std::string> extra_info;
 	return ToJSON(extra_info, type, message);
 }
 
-string Exception::ToJSON(const unordered_map<string, string> &extra_info, ExceptionType type,
+std::string Exception::ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
                          std::string_view message) {
 #ifndef DUCKDB_DEBUG_STACKTRACE
 	// by default we only enable stack traces for internal exceptions
@@ -84,7 +85,7 @@ bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
 	}
 }
 
-string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+std::string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
 	idx_t parameter_count = 0;
@@ -174,24 +175,24 @@ ExceptionType Exception::StringToExceptionType(std::string_view type) {
 	return ExceptionType::INVALID;
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(const Expression &expr) {
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const Expression &expr) {
 	return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(const ParsedExpression &expr) {
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const ParsedExpression &expr) {
 	return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(const QueryErrorContext &error_context) {
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const QueryErrorContext &error_context) {
 	return InitializeExtraInfo(error_context.query_location);
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(const TableRef &ref) {
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(const TableRef &ref) {
 	return InitializeExtraInfo(ref.query_location);
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(QueryLocation error_location) {
-	unordered_map<string, string> result;
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(QueryLocation error_location) {
+	irs::containers::NodeHashMap<std::string, std::string> result;
 	SetQueryLocation(error_location, result);
 	return result;
 }
@@ -208,14 +209,14 @@ bool Exception::IsExecutionError(ExceptionType type) {
 	}
 }
 
-unordered_map<string, string> Exception::InitializeExtraInfo(std::string_view subtype, QueryLocation error_location) {
-	unordered_map<string, string> result;
+irs::containers::NodeHashMap<std::string, std::string> Exception::InitializeExtraInfo(std::string_view subtype, QueryLocation error_location) {
+	irs::containers::NodeHashMap<std::string, std::string> result;
 	result["error_subtype"].assign(subtype);
 	SetQueryLocation(error_location, result);
 	return result;
 }
 
-void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<string, string> &extra_info) {
+void Exception::SetQueryLocation(QueryLocation error_location, irs::containers::NodeHashMap<std::string, std::string> &extra_info) {
 	if (error_location.IsValid()) {
 		// "position" is the start offset (kept for backwards compatibility with existing consumers)
 		extra_info["position"] = absl::StrCat(error_location.offset);
@@ -244,7 +245,7 @@ TypeMismatchException::TypeMismatchException(QueryLocation error_location, const
 TransactionException::TransactionException(std::string_view msg) : Exception(ExceptionType::TRANSACTION, msg) {
 }
 
-TransactionException::TransactionException(const unordered_map<string, string> &extra_info, std::string_view msg)
+TransactionException::TransactionException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::TRANSACTION, msg) {
 }
 
@@ -271,14 +272,14 @@ ConnectionException::ConnectionException(std::string_view msg) : Exception(Excep
 PermissionException::PermissionException(std::string_view msg) : Exception(ExceptionType::PERMISSION, msg) {
 }
 
-PermissionException::PermissionException(const unordered_map<string, string> &extra_info, std::string_view msg)
+PermissionException::PermissionException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::PERMISSION, msg) {
 }
 
 SyntaxException::SyntaxException(std::string_view msg) : Exception(ExceptionType::SYNTAX, msg) {
 }
 
-SyntaxException::SyntaxException(const unordered_map<string, string> &extra_info, std::string_view msg)
+SyntaxException::SyntaxException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::SYNTAX, msg) {
 }
 
@@ -291,7 +292,7 @@ DependencyException::DependencyException(std::string_view msg) : Exception(Excep
 IOException::IOException(std::string_view msg) : Exception(ExceptionType::IO, msg) {
 }
 
-IOException::IOException(const unordered_map<string, string> &extra_info, std::string_view msg)
+IOException::IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::IO, msg) {
 }
 
@@ -299,14 +300,14 @@ DataCorruptionException::DataCorruptionException(std::string_view msg)
     : Exception(ExceptionType::DATA_CORRUPTION, msg) {
 }
 
-NotImplementedException::NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg)
+NotImplementedException::NotImplementedException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {
 }
 
 SerializationException::SerializationException(std::string_view msg) : Exception(ExceptionType::SERIALIZATION, msg) {
 }
 
-SequenceException::SequenceException(const unordered_map<string, string> &extra_info, std::string_view msg)
+SequenceException::SequenceException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::SEQUENCE, msg) {
 }
 
@@ -331,7 +332,7 @@ SequenceException SequenceException::OutOfBounds(const Identifier &sequence, int
 InterruptException::InterruptException() : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {
 }
 
-InterruptException::InterruptException(const string &message) : Exception(ExceptionType::INTERRUPT, message) {
+InterruptException::InterruptException(const std::string &message) : Exception(ExceptionType::INTERRUPT, message) {
 }
 
 FatalException::FatalException(ExceptionType type, std::string_view msg) : Exception(type, msg) {
@@ -346,14 +347,14 @@ InternalException::InternalException(std::string_view msg) : Exception(Exception
 #endif
 }
 
-InternalException::InternalException(const unordered_map<string, string> &extra_info, std::string_view msg)
+InternalException::InternalException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::INTERNAL, msg) {
 }
 
 InvalidInputException::InvalidInputException(std::string_view msg) : Exception(ExceptionType::INVALID_INPUT, msg) {
 }
 
-InvalidInputException::InvalidInputException(const unordered_map<string, string> &extra_info, std::string_view msg)
+InvalidInputException::InvalidInputException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {
 }
 
@@ -361,7 +362,7 @@ InvalidConfigurationException::InvalidConfigurationException(std::string_view ms
     : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {
 }
 
-InvalidConfigurationException::InvalidConfigurationException(const unordered_map<string, string> &extra_info,
+InvalidConfigurationException::InvalidConfigurationException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info,
                                                              std::string_view msg)
     : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {
 }
@@ -370,10 +371,10 @@ OutOfMemoryException::OutOfMemoryException(std::string_view msg)
     : Exception(ExceptionType::OUT_OF_MEMORY, ExtendOutOfMemoryError(msg)) {
 }
 
-string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
-	if (StringUtil::Contains(msg, "Possible solutions:")) {
+std::string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
+	if (absl::StrContains(msg, "Possible solutions:")) {
 		// already extended
-		return string(msg);
+		return std::string(msg);
 	}
 	return absl::StrCat(msg, "\n\nPossible solutions:\n"
 	                         "* Reducing the number of threads (SET threads=X)\n"

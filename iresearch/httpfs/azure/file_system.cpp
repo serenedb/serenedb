@@ -89,7 +89,7 @@ void DeleteAll(duckdb::DatabaseInstance& db, AzureStore& store,
                                 duckdb::TaskSchedulerType::ASYNC};
   for (auto& key : keys) {
     executor.ScheduleTask(
-      duckdb::make_uniq<DeleteTask>(executor, store, std::move(key)),
+      std::make_unique<DeleteTask>(executor, store, std::move(key)),
       kDeletesInFlight);
   }
   executor.WorkOnTasks();
@@ -104,13 +104,13 @@ void CopyOption(const duckdb::CreateSecretInput& input,
 }
 
 template<const char* const... Keys>
-duckdb::unique_ptr<duckdb::BaseSecret> CreateSecret(
+std::unique_ptr<duckdb::BaseSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
     scope = {"azure://", "az://", "abfss://", "abfs://"};
   }
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);
   for (const auto* key : {"http_proxy", "proxy_user_name", "proxy_password",
                           "account_name", "endpoint", Keys...}) {
@@ -188,7 +188,7 @@ std::shared_ptr<AzureStore> AzureFileSystem::Open(
                                       std::move(url), opener, path, layout);
 }
 
-duckdb::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
+std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const std::string_view kind = _service == Service::Blob ? "blob" : "file";
@@ -208,7 +208,7 @@ duckdb::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
     key.pop_back();
   }
   auto handle =
-    duckdb::make_uniq<RemoteHandle>(*this, file, flags, store, std::move(key));
+    std::make_unique<RemoteHandle>(*this, file, flags, store, std::move(key));
   handle->read_buffer_size =
     Setting<uint64_t>(opener, "azure_read_buffer_size", kBlockSize);
   handle->fallback = false;
@@ -249,7 +249,7 @@ bool AzureFileSystem::TryRemoveFile(
 }
 
 void AzureFileSystem::RemoveFiles(
-  const duckdb::vector<std::string>& paths,
+  const std::vector<std::string>& paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   struct Batch {
     std::shared_ptr<AzureStore> store;
@@ -380,7 +380,7 @@ bool AzureFileSystem::ListFilesExtended(
                        opener, callback);
 }
 
-duckdb::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
+std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
@@ -389,15 +389,15 @@ duckdb::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   }
   auto url = Url::Parse(path);
   if (url.path.find_first_of("*[\\") == std::string::npos) {
-    duckdb::vector<duckdb::OpenFileInfo> files;
+    std::vector<duckdb::OpenFileInfo> files;
     if (TryFileExists(path, opener, nullptr) == duckdb::FileExistence::EXISTS) {
       files.emplace_back(path);
     }
-    return duckdb::make_uniq<duckdb::SimpleMultiFileList>(std::move(files));
+    return std::make_unique<duckdb::SimpleMultiFileList>(std::move(files));
   }
   auto store = Open(path, opener);
   ListTarget target{.store = store, .base = url.Root()};
-  return duckdb::make_uniq<ListingGlob>(std::move(target), url.path, opener);
+  return std::make_unique<ListingGlob>(std::move(target), url.path, opener);
 }
 
 void Register(duckdb::ExtensionLoader& loader) {
@@ -405,9 +405,9 @@ void Register(duckdb::ExtensionLoader& loader) {
   auto& buffers = duckdb::BufferManager::GetBufferManager(instance);
   auto& fs = instance.GetFileSystem();
   fs.RegisterSubSystem(
-    duckdb::make_uniq<AzureFileSystem>(buffers, Service::Blob));
+    std::make_unique<AzureFileSystem>(buffers, Service::Blob));
   fs.RegisterSubSystem(
-    duckdb::make_uniq<AzureFileSystem>(buffers, Service::Dfs));
+    std::make_unique<AzureFileSystem>(buffers, Service::Dfs));
 
   duckdb::SecretType type;
   type.name = duckdb::Identifier{"azure"};

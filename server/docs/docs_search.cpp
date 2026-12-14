@@ -272,7 +272,7 @@ irs::analysis::Tokenizer::ptr DocsTokenizer() {
          .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
-duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
+std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }

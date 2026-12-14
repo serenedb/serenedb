@@ -12,7 +12,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <cstring>
 #include <string_view>
@@ -190,7 +190,7 @@ public:
 		return PrependScalar<uint32_t>(UnsafeNumericCast<uint32_t>(count));
 	}
 
-	Ref CreateOffsetVector(const vector<Ref> &refs) {
+	Ref CreateOffsetVector(const std::vector<Ref> &refs) {
 		PreAlign(refs.size() * sizeof(uint32_t), sizeof(uint32_t));
 		for (idx_t i = refs.size(); i-- > 0;) {
 			PrependOffset(refs[i]);
@@ -230,7 +230,7 @@ public:
 		for (auto &entry : fields) {
 			slots = MaxValue(slots, entry.field + 1);
 		}
-		vector<uint16_t> vtable(2 + slots, 0);
+		std::vector<uint16_t> vtable(2 + slots, 0);
 		vtable[0] = UnsafeNumericCast<uint16_t>(vtable.size() * sizeof(uint16_t));
 		vtable[1] = UnsafeNumericCast<uint16_t>(table - table_start);
 		for (auto &entry : fields) {
@@ -266,7 +266,7 @@ private:
 			return;
 		}
 		const idx_t capacity = MaxValue<idx_t>(MaxValue<idx_t>(buffer.size() * 2, 256), used + bytes);
-		vector<data_t> grown(capacity);
+		std::vector<data_t> grown(capacity);
 		if (used != 0) {
 			memcpy(grown.data() + capacity - used, buffer.data() + buffer.size() - used, used);
 		}
@@ -305,9 +305,9 @@ private:
 		Prepend(nullptr, padding);
 	}
 
-	vector<data_t> buffer;
+	std::vector<data_t> buffer;
 	idx_t used = 0;
-	vector<Field> fields;
+	std::vector<Field> fields;
 	Ref table_start = 0;
 };
 

@@ -25,7 +25,7 @@
 namespace duckdb {
 
 void OptimizeClickHouse(OptimizerExtensionInput& input,
-                        unique_ptr<LogicalOperator>& plan) {
+                        std::unique_ptr<LogicalOperator>& plan) {
   for (const auto* scan : {"clickhouse_scan_pushdown", "clickhouse_scan"}) {
     auto config =
       dbconnector::optimizer::OrderByAndLimitOptimizer::CreateConfig(

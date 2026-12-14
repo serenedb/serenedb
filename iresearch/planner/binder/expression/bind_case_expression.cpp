@@ -10,9 +10,9 @@ namespace duckdb {
 BindResult ExpressionBinder::BindExpression(CaseExpression &expr, idx_t depth) {
 	// first try to bind the children of the case expression
 	ErrorData error;
-	vector<pair<unique_ptr<Expression>, unique_ptr<Expression>>> checks;
+	std::vector<std::pair<std::unique_ptr<Expression>, std::unique_ptr<Expression>>> checks;
 	for (auto &check : expr.CaseChecksMutable()) {
-		unique_ptr<Expression> tested;
+		std::unique_ptr<Expression> tested;
 		if (expr.Operand()) {
 			auto operand = expr.Operand()->Copy();
 			tested = BindChild(operand, depth, error);
@@ -45,7 +45,7 @@ BindResult ExpressionBinder::BindExpression(CaseExpression &expr, idx_t depth) {
 	}
 
 	// bind all the individual components of the CASE statement
-	auto result = make_uniq<BoundCaseExpression>(return_type);
+	auto result = std::make_unique<BoundCaseExpression>(return_type);
 	for (auto &check : checks) {
 		BoundCaseCheck result_check;
 		result_check.when_expr =

@@ -38,16 +38,16 @@ struct WindowSourceTask {
 
 class WindowHashGroup {
 public:
-	using HashGroupPtr = unique_ptr<ColumnDataCollection>;
-	using OrderMasks = unordered_map<idx_t, ValidityMask>;
-	using ExecutorGlobalStatePtr = unique_ptr<GlobalSinkState>;
-	using ExecutorGlobalStates = vector<ExecutorGlobalStatePtr>;
-	using ExecutorLocalStatePtr = unique_ptr<LocalSinkState>;
-	using ExecutorLocalStates = vector<ExecutorLocalStatePtr>;
-	using ThreadLocalStates = vector<ExecutorLocalStates>;
+	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
+	using OrderMasks = irs::containers::NodeHashMap<idx_t, ValidityMask>;
+	using ExecutorGlobalStatePtr = std::unique_ptr<GlobalSinkState>;
+	using ExecutorGlobalStates = std::vector<ExecutorGlobalStatePtr>;
+	using ExecutorLocalStatePtr = std::unique_ptr<LocalSinkState>;
+	using ExecutorLocalStates = std::vector<ExecutorLocalStatePtr>;
+	using ThreadLocalStates = std::vector<ExecutorLocalStates>;
 	using Task = WindowSourceTask;
 	using TaskPtr = optional_ptr<Task>;
-	using ScannerPtr = unique_ptr<WindowCollectionChunkScanner>;
+	using ScannerPtr = std::unique_ptr<WindowCollectionChunkScanner>;
 	using ChunkRow = SortStrategy::ChunkRow;
 
 	template <typename T>
@@ -88,7 +88,7 @@ public:
 	}
 
 	bool TryPrepareNextStage() {
-		lock_guard<mutex> prepare_guard(lock);
+		absl::MutexLock prepare_guard(lock);
 		switch (stage.load()) {
 		case WindowGroupStage::SORT:
 			if (sorted == blocks) {
@@ -165,9 +165,9 @@ public:
 	//! The order boundary mask (maps sort column END to mask)
 	OrderMasks order_masks;
 	//! The fully materialised data collection
-	unique_ptr<WindowCollection> collection;
+	std::unique_ptr<WindowCollection> collection;
 	//! The processing stage for this group
-	atomic<WindowGroupStage> stage;
+	std::atomic<WindowGroupStage> stage;
 	//! The function global states for this hash group
 	ExecutorGlobalStates gestates;
 	//! Executor local states, one per thread
@@ -178,7 +178,7 @@ public:
 	//! The sink bin (so we can find the bin within the sink state)
 	const idx_t bin_idx;
 	//! Single threading lock
-	mutex lock;
+	absl::Mutex lock;
 	//! The the number of blocks per thread.
 	idx_t per_thread = 0;
 	//! The the number of blocks per thread.
@@ -186,26 +186,26 @@ public:
 	//! The next task to process
 	idx_t next_task = 0;
 	//! Count of sorted run blocks
-	atomic<idx_t> sorted;
+	std::atomic<idx_t> sorted;
 	//! Count of materialized run blocks
-	atomic<idx_t> materialized;
+	std::atomic<idx_t> materialized;
 	//! Count of masked blocks
-	atomic<idx_t> masked;
+	std::atomic<idx_t> masked;
 	//! Count of sunk blocks (one per completed SINK task block, not per row)
-	atomic<idx_t> sunk;
+	std::atomic<idx_t> sunk;
 	//! Count of finalized blocks
-	atomic<idx_t> finalized;
+	std::atomic<idx_t> finalized;
 	//! Count of completed tasks
-	atomic<idx_t> completed;
+	std::atomic<idx_t> completed;
 	//! The output ordering batch index this hash group starts at
 	idx_t batch_base;
 };
 
 class WindowGlobalSinkState : public GlobalSinkState {
 public:
-	using GlobalStatePtr = unique_ptr<GlobalSinkState>;
-	using ExecutorPtr = unique_ptr<WindowExecutor>;
-	using Executors = vector<ExecutorPtr>;
+	using GlobalStatePtr = std::unique_ptr<GlobalSinkState>;
+	using ExecutorPtr = std::unique_ptr<WindowExecutor>;
+	using Executors = std::vector<ExecutorPtr>;
 
 	WindowGlobalSinkState(const PhysicalWindow &op, ClientContext &context);
 
@@ -214,12 +214,12 @@ public:
 	//! Client context
 	ClientContext &client;
 	//! The partitioned sunk data
-	unique_ptr<SortStrategy> sort_strategy;
+	std::unique_ptr<SortStrategy> sort_strategy;
 	//! The partitioned sunk data. With partitioning there may be more than one
-	mutex lock;
+	absl::Mutex lock;
 	GlobalStatePtr strategy_sink;
 	//! The number of sunk rows (for progress)
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 	//! Keeps the sink progress monotonic
 	MonotonicProgress sink_progress;
 	//! The execution functions
@@ -245,7 +245,7 @@ public:
 class WindowLocalSinkState : public LocalSinkState {
 public:
 	using GlobalStatePtr = optional_ptr<GlobalSinkState>;
-	using LocalStatePtr = unique_ptr<LocalSinkState>;
+	using LocalStatePtr = std::unique_ptr<LocalSinkState>;
 
 	WindowLocalSinkState(ExecutionContext &context, const WindowGlobalSinkState &gstate)
 	    : local_group(gstate.sort_strategy->GetLocalSinkState(context)) {
@@ -264,9 +264,9 @@ public:
 };
 
 // this implements a sorted window functions variant
-PhysicalWindow::PhysicalWindow(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                               vector<unique_ptr<Expression>> select_list_p, idx_t estimated_cardinality,
-                               vector<column_t> partitions)
+PhysicalWindow::PhysicalWindow(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                               std::vector<std::unique_ptr<Expression>> select_list_p, idx_t estimated_cardinality,
+                               std::vector<column_t> partitions)
     : PhysicalOperator(physical_plan, TYPE, std::move(types), estimated_cardinality),
       select_list(std::move(select_list_p)), order_idx(0), is_order_dependent(false),
       partition_info(std::move(partitions)) {
@@ -286,21 +286,21 @@ PhysicalWindow::PhysicalWindow(PhysicalPlan &physical_plan, vector<LogicalType> 
 	}
 }
 
-PhysicalWindow::PhysicalWindow(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                               vector<unique_ptr<Expression>> select_list, idx_t estimated_cardinality)
+PhysicalWindow::PhysicalWindow(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                               std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality)
     : PhysicalWindow(physical_plan, std::move(types), std::move(select_list), estimated_cardinality,
-                     vector<column_t>()) {
+                     std::vector<column_t>()) {
 }
 
-static unique_ptr<WindowExecutor> WindowExecutorFactory(BoundWindowExpression &wexpr, ClientContext &client,
+static std::unique_ptr<WindowExecutor> WindowExecutorFactory(BoundWindowExpression &wexpr, ClientContext &client,
                                                         WindowSharedExpressions &shared) {
 	if (wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
-		return make_uniq<WindowAggregateExecutor>(wexpr, client, shared);
+		return std::make_unique<WindowAggregateExecutor>(wexpr, client, shared);
 	} else {
 		if (!wexpr.WindowFunction().get()) {
 			throw InternalException("Window expression type %s", ExpressionTypeToString(wexpr.GetExpressionType()));
 		}
-		return make_uniq<WindowExecutor>(wexpr, shared);
+		return std::make_unique<WindowExecutor>(wexpr, shared);
 	}
 }
 
@@ -366,20 +366,20 @@ SinkCombineResultType PhysicalWindow::Combine(ExecutionContext &context, Operato
 	return gstate.sort_strategy->Combine(context, hcombine);
 }
 
-unique_ptr<LocalSinkState> PhysicalWindow::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalWindow::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gstate = sink_state->Cast<WindowGlobalSinkState>();
-	return make_uniq<WindowLocalSinkState>(context, gstate);
+	return std::make_unique<WindowLocalSinkState>(context, gstate);
 }
 
-unique_ptr<GlobalSinkState> PhysicalWindow::GetGlobalSinkState(ClientContext &client) const {
-	return make_uniq<WindowGlobalSinkState>(*this, client);
+std::unique_ptr<GlobalSinkState> PhysicalWindow::GetGlobalSinkState(ClientContext &client) const {
+	return std::make_unique<WindowGlobalSinkState>(*this, client);
 }
 
 SinkFinalizeType PhysicalWindow::Finalize(Pipeline &pipeline, Event &event, ClientContext &client,
                                           OperatorSinkFinalizeInput &input) const {
 	auto &gsink = input.global_state.Cast<WindowGlobalSinkState>();
 	auto &sort_strategy = *gsink.sort_strategy;
-	lock_guard<mutex> sinks_guard(gsink.lock);
+	absl::MutexLock sinks_guard(gsink.lock);
 
 	OperatorSinkFinalizeInput hfinalize {*gsink.strategy_sink, input.interrupt_state};
 	return sort_strategy.Finalize(client, hfinalize);
@@ -389,7 +389,7 @@ ProgressData PhysicalWindow::GetSinkProgress(ClientContext &context, GlobalSinkS
                                              const ProgressData source_progress) const {
 	auto &gsink = gstate.Cast<WindowGlobalSinkState>();
 	auto progress = source_progress;
-	lock_guard<mutex> sinks_guard(gsink.lock);
+	absl::MutexLock sinks_guard(gsink.lock);
 	progress.Add(gsink.sort_strategy->GetSinkProgress(context, *gsink.strategy_sink, progress));
 	return gsink.sink_progress.Update(progress);
 }
@@ -399,9 +399,9 @@ ProgressData PhysicalWindow::GetSinkProgress(ClientContext &context, GlobalSinkS
 //===--------------------------------------------------------------------===//
 class WindowGlobalSourceState : public GlobalSourceState {
 public:
-	using GlobalStatePtr = unique_ptr<GlobalSourceState>;
-	using WindowHashGroupPtr = unique_ptr<WindowHashGroup>;
-	using ScannerPtr = unique_ptr<TupleDataChunkIterator>;
+	using GlobalStatePtr = std::unique_ptr<GlobalSourceState>;
+	using WindowHashGroupPtr = std::unique_ptr<WindowHashGroup>;
+	using ScannerPtr = std::unique_ptr<TupleDataChunkIterator>;
 	using Task = WindowSourceTask;
 	using TaskPtr = optional_ptr<Task>;
 	using PartitionBlock = std::pair<idx_t, idx_t>;
@@ -425,27 +425,27 @@ public:
 	//! The hashed sort global source states for delayed sorting
 	GlobalStatePtr hashed_source;
 	//! The sorted hash groups
-	vector<WindowHashGroupPtr> window_hash_groups;
+	std::vector<WindowHashGroupPtr> window_hash_groups;
 	//! The total number of blocks to process;
 	idx_t total_blocks = 0;
 	//! The sorted list of (blocks, group_idx) pairs
-	vector<PartitionBlock> partition_blocks;
+	std::vector<PartitionBlock> partition_blocks;
 	//! The ordered set of active groups
-	vector<idx_t> active_groups;
+	std::vector<idx_t> active_groups;
 	//! The number of started tasks
-	atomic<idx_t> next_group;
+	std::atomic<idx_t> next_group;
 	//! The number of local states
-	atomic<idx_t> locals;
+	std::atomic<idx_t> locals;
 	//! The total number of tasks
 	idx_t total_tasks = 0;
 	//! The number of started tasks
-	atomic<idx_t> started;
+	std::atomic<idx_t> started;
 	//! The number of finished tasks
-	atomic<idx_t> finished;
+	std::atomic<idx_t> finished;
 	//! Stop producing tasks
-	atomic<bool> stopped;
+	std::atomic<bool> stopped;
 	//! The number of tasks completed. This will combine both build and evaluate.
-	atomic<idx_t> completed;
+	std::atomic<idx_t> completed;
 
 public:
 	idx_t MaxThreads() override {
@@ -473,7 +473,7 @@ WindowGlobalSourceState::WindowGlobalSourceState(ClientContext &client, WindowGl
 		}
 
 		const idx_t group_idx = window_hash_groups.size();
-		auto window_hash_group = make_uniq<WindowHashGroup>(gsink, hash_groups[bin_idx], group_idx, bin_idx);
+		auto window_hash_group = std::make_unique<WindowHashGroup>(gsink, hash_groups[bin_idx], group_idx, bin_idx);
 		window_hash_group->batch_base = total_blocks;
 		total_blocks += block_count;
 
@@ -532,21 +532,21 @@ WindowHashGroup::WindowHashGroup(WindowGlobalSinkState &gsink, const ChunkRow &c
 
 	// Set up the collection for any fully materialised data
 	const auto &shared = WindowSharedExpressions::GetSortedExpressions(gsink.shared.coll_shared);
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (auto &expr : shared) {
 		types.emplace_back(expr->GetReturnType());
 	}
 	auto &buffer_manager = BufferManager::GetBufferManager(gsink.client);
-	collection = make_uniq<WindowCollection>(buffer_manager, count, types);
+	collection = std::make_unique<WindowCollection>(buffer_manager, count, types);
 }
 
-unique_ptr<WindowCollectionChunkScanner> WindowHashGroup::GetScanner(const idx_t begin_idx) const {
+std::unique_ptr<WindowCollectionChunkScanner> WindowHashGroup::GetScanner(const idx_t begin_idx) const {
 	if (!rows) {
 		return nullptr;
 	}
 
 	auto &scan_ids = gsink.sort_strategy->scan_ids;
-	return make_uniq<WindowCollectionChunkScanner>(*rows, scan_ids, begin_idx);
+	return std::make_unique<WindowCollectionChunkScanner>(*rows, scan_ids, begin_idx);
 }
 
 void WindowHashGroup::UpdateScanner(ScannerPtr &scanner, idx_t begin_idx) const {
@@ -560,7 +560,7 @@ void WindowHashGroup::UpdateScanner(ScannerPtr &scanner, idx_t begin_idx) const 
 
 void WindowHashGroup::AllocateMasks() {
 	//	Single-threaded building as this is mostly memory allocation
-	lock_guard<mutex> gestate_guard(lock);
+	absl::MutexLock gestate_guard(lock);
 	if (partition_mask.IsMaskSet()) {
 		return;
 	}
@@ -621,11 +621,11 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	auto &collection = *rows;
 	auto &scan_cols = gsink.sort_strategy->sort_ids;
 	WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
-	unordered_map<idx_t, DataChunk> prefixes;
+	irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;
 	for (auto &order_mask : order_masks) {
 		D_ASSERT(order_mask.first >= order_begin);
 		auto order_type = scanner.PrefixStructType(order_mask.first, order_begin);
-		vector<LogicalType> types(2, order_type);
+		std::vector<LogicalType> types(2, order_type);
 		auto &keys = prefixes[order_mask.first];
 		// We can't use InitializeEmpty here because it doesn't set up all of the STRUCT internals...
 		keys.Initialize(collection.GetAllocator(), types);
@@ -710,7 +710,7 @@ public:
 	//! The current source being processed
 	optional_ptr<WindowHashGroup> window_hash_group;
 	//! The scan cursor
-	unique_ptr<WindowCollectionChunkScanner> scanner;
+	std::unique_ptr<WindowCollectionChunkScanner> scanner;
 	//! Buffer for window results
 	DataChunk output_chunk;
 
@@ -729,7 +729,7 @@ protected:
 	void GetData(ExecutionContext &context, DataChunk &chunk, InterruptState &interrupt);
 
 	//! Storage and evaluation for the fully materialised data
-	unique_ptr<WindowBuilder> builder;
+	std::unique_ptr<WindowBuilder> builder;
 	ExpressionExecutor coll_exec;
 	DataChunk coll_chunk;
 
@@ -768,7 +768,7 @@ void WindowLocalSourceState::Materialize(ExecutionContext &context, InterruptSta
 	D_ASSERT(task);
 	D_ASSERT(task->stage == WindowGroupStage::MATERIALIZE);
 
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 	auto &hashed_source = gsource.hashed_source;
 	OperatorSourceInput source {*hashed_source, *unused, interrupt};
 	auto &gsink = gsource.gsink;
@@ -782,7 +782,7 @@ void WindowLocalSourceState::Materialize(ExecutionContext &context, InterruptSta
 	// 	There is no good place to read the column data,
 	//	and if we do it twice we can split the results.
 	if (window_hash_group->materialized >= window_hash_group->blocks) {
-		lock_guard<mutex> prepare_guard(window_hash_group->lock);
+		absl::MutexLock prepare_guard(window_hash_group->lock);
 		if (!window_hash_group->rows) {
 			window_hash_group->rows = sort_strategy.GetColumnData(window_hash_group->bin_idx, source);
 		}
@@ -802,7 +802,7 @@ void WindowLocalSourceState::Mask(ExecutionContext &context, InterruptState &int
 
 WindowHashGroup::ExecutorGlobalStates &WindowHashGroup::GetGlobalStates(ClientContext &client) {
 	//	Single-threaded building as this is mostly memory allocation
-	lock_guard<mutex> gestate_guard(lock);
+	absl::MutexLock gestate_guard(lock);
 	const auto &executors = gsink.executors;
 	if (gestates.size() == executors.size()) {
 		return gestates;
@@ -864,7 +864,7 @@ void WindowLocalSourceState::Sink(ExecutionContext &context, InterruptState &int
 			coll_exec.Execute(input_chunk, coll_chunk);
 			auto collection = window_hash_group->collection.get();
 			if (!builder || &builder->collection != collection) {
-				builder = make_uniq<WindowBuilder>(*collection);
+				builder = std::make_unique<WindowBuilder>(*collection);
 			}
 
 			builder->Sink(coll_chunk, input_idx);
@@ -918,7 +918,7 @@ WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState &gsource)
       eval_exec(gsource.client) {
 	auto &gsink = gsource.gsink;
 
-	vector<LogicalType> output_types;
+	std::vector<LogicalType> output_types;
 	for (auto &wexec : gsink.executors) {
 		auto &wexpr = wexec->wexpr;
 		output_types.emplace_back(wexpr.GetReturnType());
@@ -934,7 +934,7 @@ WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState &gsource)
 }
 
 bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	FinishTask(task);
 
 	if (!HasMoreTasks()) {
@@ -1094,15 +1094,15 @@ void WindowLocalSourceState::GetData(ExecutionContext &context, DataChunk &resul
 	result.Verify(context.client.db);
 }
 
-unique_ptr<LocalSourceState> PhysicalWindow::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalWindow::GetLocalSourceState(ExecutionContext &context,
                                                                  GlobalSourceState &gsource_p) const {
 	auto &gsource = gsource_p.Cast<WindowGlobalSourceState>();
-	return make_uniq<WindowLocalSourceState>(gsource);
+	return std::make_unique<WindowLocalSourceState>(gsource);
 }
 
-unique_ptr<GlobalSourceState> PhysicalWindow::GetGlobalSourceState(ClientContext &client) const {
+std::unique_ptr<GlobalSourceState> PhysicalWindow::GetGlobalSourceState(ClientContext &client) const {
 	auto &gsink = sink_state->Cast<WindowGlobalSinkState>();
-	return make_uniq<WindowGlobalSourceState>(client, gsink);
+	return std::make_unique<WindowGlobalSourceState>(client, gsink);
 }
 
 bool PhysicalWindow::SupportsPartitioning(const OperatorPartitionInfo &partition_info) const {
@@ -1173,7 +1173,7 @@ SourceResultType PhysicalWindow::GetDataInternal(ExecutionContext &context, Data
 				throw;
 			}
 		} else {
-			annotated_lock_guard<annotated_mutex> guard(gsource.lock);
+			absl::MutexLock guard(gsource.lock);
 			if (!gsource.HasMoreTasks()) {
 				// no more tasks - exit
 				gsource.UnblockTasks();
@@ -1192,8 +1192,8 @@ SourceResultType PhysicalWindow::GetDataInternal(ExecutionContext &context, Data
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalWindow::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalWindow::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Projections"] = absl::StrJoin(select_list, "\n", ExpressionNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

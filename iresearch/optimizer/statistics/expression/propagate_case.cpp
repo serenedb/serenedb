@@ -3,8 +3,8 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundCaseExpression &bound_case,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundCaseExpression &bound_case,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	// propagate in all the children
 	auto result_stats = PropagateExpression(bound_case.ElseMutable());
 	for (auto &case_check : bound_case.CaseChecksMutable()) {

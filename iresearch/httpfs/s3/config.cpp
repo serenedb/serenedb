@@ -580,7 +580,7 @@ std::vector<std::string> AliasPrefixes(const duckdb::DBConfig& config) {
 }
 
 duckdb::Value NormalizeAliases(const duckdb::Value& aliases) {
-  duckdb::vector<duckdb::Value> normalized;
+  std::vector<duckdb::Value> normalized;
   std::vector<std::string> seen;
   if (!aliases.IsNull()) {
     for (const auto& element : duckdb::ListValue::GetChildren(aliases)) {

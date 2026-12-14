@@ -30,12 +30,12 @@ struct Param {
 };
 
 static Param CreateVarcharParam(Value &value) {
-	const string &str = StringValue::Get(value);
+	const std::string &str = StringValue::Get(value);
 	return Param(str.c_str(), static_cast<int>(str.length()), FORMAT_TEXT);
 }
 
 template <typename INT_TYPE>
-static Param CreateIntParam(INT_TYPE num, vector<char> &copy_holder) {
+static Param CreateIntParam(INT_TYPE num, std::vector<char> &copy_holder) {
 	copy_holder.resize(sizeof(INT_TYPE));
 	memcpy(copy_holder.data(), &num, sizeof(INT_TYPE));
 	return Param(copy_holder.data(), sizeof(INT_TYPE), FORMAT_BINARY);
@@ -86,17 +86,17 @@ static Oid ArrayElemOid(Oid array_oid) {
 	}
 }
 
-static void PutBe16(vector<char> &buf, uint16_t v) {
+static void PutBe16(std::vector<char> &buf, uint16_t v) {
 	v = absl::ghtons(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
-static void PutBe32(vector<char> &buf, uint32_t v) {
+static void PutBe32(std::vector<char> &buf, uint32_t v) {
 	v = absl::ghtonl(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
-static void PutBe64(vector<char> &buf, uint64_t v) {
+static void PutBe64(std::vector<char> &buf, uint64_t v) {
 	v = absl::ghtonll(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
@@ -117,7 +117,7 @@ static bool ParseTidText(std::string_view text, int64_t &block, int64_t &offset)
 // One element in the array's binary payload: int32 byte length, then the
 // element's binary wire encoding. The child value is cast to the element
 // type first, so any duckdb list child type postgres can hold round-trips.
-static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
+static void EncodeArrayElem(std::vector<char> &buf, Oid elem_oid, const Value &v) {
 	switch (elem_oid) {
 	case BOOLOID:
 		PutBe32(buf, 1);
@@ -200,7 +200,7 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 	}
 }
 
-static Param CreateTextParam(const string &text, vector<char> &buf) {
+static Param CreateTextParam(const std::string &text, std::vector<char> &buf) {
 	buf.assign(text.begin(), text.end());
 	buf.push_back('\0');
 	return Param(buf.data(), static_cast<int>(text.size()), FORMAT_TEXT);
@@ -208,8 +208,8 @@ static Param CreateTextParam(const string &text, vector<char> &buf) {
 
 // A LIST parameter whose element type has no binary writer here: the pg
 // array-literal text form, which postgres parses into ANY array type.
-static Param CreateTextArrayParam(Value &value, vector<char> &buf) {
-	string text = "{";
+static Param CreateTextArrayParam(Value &value, std::vector<char> &buf) {
+	std::string text = "{";
 	const auto &children = ListValue::GetChildren(value);
 	for (idx_t i = 0; i < children.size(); i++) {
 		if (i > 0) {
@@ -233,7 +233,7 @@ static Param CreateTextArrayParam(Value &value, vector<char> &buf) {
 }
 
 // A LIST parameter as a postgres binary one-dimensional array.
-static Param CreateArrayParam(Oid array_oid, Value &value, vector<char> &buf) {
+static Param CreateArrayParam(Oid array_oid, Value &value, std::vector<char> &buf) {
 	const Oid elem_oid = ArrayElemOid(array_oid);
 	if (elem_oid == 0) {
 		return CreateTextArrayParam(value, buf);
@@ -294,7 +294,7 @@ static bool ReadIntElem(const UnifiedVectorFormat &fmt, PhysicalType physical, i
 
 // Binary elements straight from the vector data. Returns false when this
 // vector/oid pairing has no direct writer -- the caller falls back to text.
-static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec, idx_t count, bool &has_null) {
+static bool EncodeVectorArrayElems(std::vector<char> &buf, Oid elem_oid, Vector &vec, idx_t count, bool &has_null) {
 	const auto physical = vec.GetType().InternalType();
 	if (elem_oid == TIDOID && physical == PhysicalType::INT64) {
 		for (auto entry : vec.Values<int64_t>()) {
@@ -431,13 +431,13 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 	return true;
 }
 
-static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, vector<char> &buf) {
+static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, std::vector<char> &buf) {
 	Vector text_vec(LogicalType::VARCHAR, count);
 	VectorOperations::DefaultCast(vec, text_vec, count);
 	UnifiedVectorFormat fmt;
 	text_vec.ToUnifiedFormat(fmt);
 	const auto strings = UnifiedVectorFormat::GetData<string_t>(fmt);
-	string text = "{";
+	std::string text = "{";
 	for (idx_t i = 0; i < count; i++) {
 		if (i > 0) {
 			text += ",";
@@ -467,7 +467,7 @@ static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, ve
 	return slot;
 }
 
-PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count, vector<char> &buf) {
+PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count, std::vector<char> &buf) {
 	buf.clear();
 	const Oid elem_oid = ArrayElemOid(array_oid);
 	if (elem_oid != 0) {
@@ -504,7 +504,7 @@ PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count
 // parameter's type at prepare time and interprets binary bytes as exactly
 // that, so the duckdb value is cast to it first. Types without a binary
 // writer here go as text, which postgres parses into anything.
-static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) {
+static Param CreateParam(Oid type_oid, Value &value, std::vector<char> &copy_holder) {
 	if (value.IsNull()) {
 		return Param(nullptr, 0, FORMAT_BINARY);
 	}
@@ -545,7 +545,7 @@ static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) 
 	}
 }
 
-PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values_p)
+PostgresParameters::PostgresParameters(std::vector<Oid> types_p, std::vector<Value> values_p)
     : types(std::move(types_p)), values(std::move(values_p)) {
 	idx_t count = types.size();
 	if (values.size() != count) {
@@ -558,7 +558,7 @@ PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values
 
 	for (idx_t i = 0; i < types.size(); i++) {
 		Value &val = values[i];
-		vector<char> &copy_holder = copied_values[i];
+		std::vector<char> &copy_holder = copied_values[i];
 
 		Param param = CreateParam(types[i], val, copy_holder);
 

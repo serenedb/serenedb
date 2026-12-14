@@ -117,7 +117,7 @@ struct SessionIdentity {
   int32_t backend_pid = 0;
   network::CancelRegistry* cancel_registry = nullptr;
   bool client_backend = false;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
 
 class ConnectionContext final : public duckdb::ClientContext {
@@ -331,10 +331,10 @@ class ConnectionContext final : public duckdb::ClientContext {
   bool _had_query_in_transaction = false;
 };
 
-duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
+std::shared_ptr<duckdb::ClientContext> CreateClientContext(
   duckdb::DatabaseInstance& db);
 
-duckdb::unique_ptr<duckdb::Connection> MakeConnection(
+std::unique_ptr<duckdb::Connection> MakeConnection(
   duckdb::DatabaseInstance& db, const SessionIdentity& identity);
 
 struct NoticeTarget {
@@ -352,7 +352,7 @@ struct SystemSession {
   std::string_view database;
   duckdb::idx_t database_id = 0;
   int32_t backend_pid = 0;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
 
 struct SystemConnection {
@@ -362,7 +362,7 @@ struct SystemConnection {
   SystemConnection& operator=(const SystemConnection&) = delete;
   ~SystemConnection();
 
-  duckdb::unique_ptr<duckdb::Connection> conn;
+  std::unique_ptr<duckdb::Connection> conn;
   pg::ProgressRegistration progress;
   NoticeTarget notices;
 };

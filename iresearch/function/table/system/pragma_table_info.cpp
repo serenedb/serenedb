@@ -50,7 +50,7 @@ static Value DefaultValue(const ColumnDefinition &def) {
 }
 
 struct PragmaTableInfoHelper {
-	static void GetSchema(vector<LogicalType> &return_types, vector<Identifier> &names) {
+	static void GetSchema(std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 		names.emplace_back("cid");
 		return_types.emplace_back(LogicalType::INTEGER);
 
@@ -103,7 +103,7 @@ struct PragmaTableInfoHelper {
 };
 
 struct PragmaShowHelper {
-	static void GetSchema(vector<LogicalType> &return_types, vector<Identifier> &names) {
+	static void GetSchema(std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 		names.emplace_back("column_name");
 		return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -160,15 +160,15 @@ struct PragmaShowHelper {
 };
 
 template <bool IS_PRAGMA_TABLE_INFO>
-static unique_ptr<FunctionData> PragmaTableInfoBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaTableInfoBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (IS_PRAGMA_TABLE_INFO) {
 		PragmaTableInfoHelper::GetSchema(return_types, names);
 	} else {
 		PragmaShowHelper::GetSchema(return_types, names);
 	}
 
-	auto qname = QualifiedName::Parse(input.inputs[0].GetValue<string>());
+	auto qname = QualifiedName::Parse(input.inputs[0].GetValue<std::string>());
 
 	// look up the table name in the catalog
 	CatalogEntryRetriever own_retriever(context);
@@ -188,11 +188,11 @@ static unique_ptr<FunctionData> PragmaTableInfoBind(ClientContext &context, Tabl
 	auto &entry = relation ? *relation
 	                       : *retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(CatalogType::TABLE_ENTRY, qname),
 	                                             OnEntryNotFound::THROW_EXCEPTION);
-	return make_uniq<PragmaTableFunctionData>(entry, IS_PRAGMA_TABLE_INFO);
+	return std::make_unique<PragmaTableFunctionData>(entry, IS_PRAGMA_TABLE_INFO);
 }
 
-unique_ptr<GlobalTableFunctionState> PragmaTableInfoInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<PragmaTableOperatorData>();
+std::unique_ptr<GlobalTableFunctionState> PragmaTableInfoInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<PragmaTableOperatorData>();
 }
 
 static ColumnConstraintInfo CheckConstraints(TableCatalogEntry &table, const ColumnDefinition &column) {

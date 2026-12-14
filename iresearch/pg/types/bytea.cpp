@@ -108,8 +108,8 @@ bool TextToBytea(duckdb::Vector& source, duckdb::Vector& result,
 struct ByteaOutCastData final : public duckdb::BoundCastData {
   bool use_escape;
   explicit ByteaOutCastData(bool use_escape) : use_escape(use_escape) {}
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<ByteaOutCastData>(use_escape);
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<ByteaOutCastData>(use_escape);
   }
 };
 
@@ -141,7 +141,7 @@ duckdb::BoundCastInfo BindByteaToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&) {
   const auto output = magic_enum::enum_value<ByteaOutput>(irs::GetEnumSetting(
     *input.context, "bytea_output", magic_enum::enum_names<ByteaOutput>()));
-  return duckdb::BoundCastInfo(ByteaToText, duckdb::make_uniq<ByteaOutCastData>(
+  return duckdb::BoundCastInfo(ByteaToText, std::make_unique<ByteaOutCastData>(
                                               output == ByteaOutput::Escape));
 }
 

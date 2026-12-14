@@ -45,7 +45,7 @@ class CopyInStream final : public duckdb::RowSource {
                      duckdb::idx_t offset) const final;
   bool Viewable() const final { return true; }
   duckdb::idx_t View(duckdb::idx_t offset, duckdb::idx_t want,
-                     duckdb::vector<duckdb::RowView>& views) const final;
+                     std::vector<duckdb::RowView>& views) const final;
   void Release(duckdb::idx_t position) final;
   duckdb::optional_idx End() const final;
   bool Live() const final { return true; }
@@ -64,12 +64,12 @@ class CopyInStream final : public duckdb::RowSource {
   struct Unit {
     duckdb::idx_t offset;
     duckdb::idx_t size;
-    duckdb::shared_ptr<UnitBytes> bytes;
+    std::shared_ptr<UnitBytes> bytes;
   };
 
   struct Covering {
     duckdb::idx_t offset;
-    duckdb::shared_ptr<UnitBytes> bytes;
+    std::shared_ptr<UnitBytes> bytes;
   };
 
   template<typename Visit>

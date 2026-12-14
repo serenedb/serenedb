@@ -30,7 +30,7 @@ PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_
 }
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-                               LogicalOperator &op, SchemaCatalogEntry &schema, unique_ptr<BoundCreateTableInfo> info)
+                               LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr), schema(&schema),
       info(std::move(info)), use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
 }
@@ -67,9 +67,9 @@ public:
 
 	PostgresTableEntry &table;
 	idx_t insert_count;
-	string base_insert_query;
-	unique_ptr<irs::pg::SerializationContext> serialization;
-	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	std::string base_insert_query;
+	std::unique_ptr<irs::pg::SerializationContext> serialization;
+	std::unique_ptr<irs::pg::ChunkSerializer> serializer;
 	message::Buffer values {1 << 16, 1 << 24};
 	size_t flushed = 0;
 
@@ -78,7 +78,7 @@ public:
 	}
 
 	void Flush(ClientContext &context, PostgresConnection &connection) {
-		string query = base_insert_query;
+		std::string query = base_insert_query;
 		query.reserve(query.size() + Pending());
 		for (const auto piece : values.Written()) {
 			query.append(reinterpret_cast<const char *>(piece.data()), piece.size());
@@ -90,7 +90,7 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
 	optional_ptr<PostgresTableEntry> insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -102,15 +102,15 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext
 	auto &transaction = PostgresTransaction::Get(context, insert_table->catalog);
 	auto &connection = transaction.GetConnection();
 	auto format = insert_table->GetCopyFormat(context);
-	return make_uniq<PostgresInsertCopyGlobalState>(context, *insert_table, format);
+	return std::make_unique<PostgresInsertCopyGlobalState>(context, *insert_table, format);
 }
 
-static string GetBaseInsertQuery(const PostgresTableEntry &table) {
+static std::string GetBaseInsertQuery(const PostgresTableEntry &table) {
 	return absl::StrCat("INSERT INTO ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
 	                    ".", PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), "  VALUES ");
 }
 
-unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
 	PostgresTableEntry *insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -119,7 +119,7 @@ unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContex
 	} else {
 		insert_table = &table.get_mutable()->Cast<PostgresTableEntry>();
 	}
-	auto result = make_uniq<PostgresInsertPlainGlobalState>(*insert_table);
+	auto result = std::make_unique<PostgresInsertPlainGlobalState>(*insert_table);
 	result->base_insert_query = GetBaseInsertQuery(*insert_table);
 	return std::move(result);
 }
@@ -152,12 +152,12 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
 	if (!gstate.serializer) {
-		gstate.serialization = make_uniq<irs::pg::SerializationContext>();
+		gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
 		irs::pg::FillContext(context.client, *gstate.serialization);
 		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
-		const vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
+		const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
 		gstate.serializer =
-		    make_uniq<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
+		    std::make_unique<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
 	}
 	gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
 	                         {.delimited = true, .before = "(", .after = "),"});
@@ -218,12 +218,12 @@ SourceResultType PostgresInsert::GetDataInternal(ExecutionContext &context, Data
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string PostgresInsert::GetName() const {
+std::string PostgresInsert::GetName() const {
 	return table ? "PG_INSERT" : "PG_CREATE_TABLE_AS";
 }
 
-InsertionOrderPreservingMap<string> PostgresInsert::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PostgresInsert::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table ? table->name.GetIdentifierName() : info->Base().GetTableName().GetIdentifierName();
 	return result;
 }
@@ -256,12 +256,12 @@ PhysicalOperator &AddCastToPostgresTypes(ClientContext &context, PhysicalPlanGen
 		return plan;
 	}
 
-	vector<LogicalType> postgres_types;
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<LogicalType> postgres_types;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	for (idx_t i = 0; i < child_types.size(); i++) {
 		auto &type = child_types[i];
-		unique_ptr<Expression> expr;
-		expr = make_uniq<BoundReferenceExpression>(type, i);
+		std::unique_ptr<Expression> expr;
+		expr = std::make_unique<BoundReferenceExpression>(type, i);
 
 		auto postgres_type = PostgresUtils::ToPostgresType(type);
 		if (postgres_type != type) {
@@ -279,7 +279,7 @@ PhysicalOperator &AddCastToPostgresTypes(ClientContext &context, PhysicalPlanGen
 	return proj;
 }
 
-bool PostgresCatalog::IsPostgresScan(const string &name) {
+bool PostgresCatalog::IsPostgresScan(const std::string &name) {
 	return name == "postgres_scan" || name == "postgres_scan_pushdown" || name == "postgres_query";
 }
 

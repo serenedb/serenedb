@@ -10,8 +10,8 @@
 
 namespace duckdb {
 
-unique_ptr<ExternalResourceOptions> ExternalResourceOptions::Copy() const {
-	auto result = make_uniq<ExternalResourceOptions>();
+std::unique_ptr<ExternalResourceOptions> ExternalResourceOptions::Copy() const {
+	auto result = std::make_unique<ExternalResourceOptions>();
 	for (auto &entry : parsed_params) {
 		result->parsed_params[entry.first] = entry.second->Copy();
 	}
@@ -21,7 +21,7 @@ unique_ptr<ExternalResourceOptions> ExternalResourceOptions::Copy() const {
 	return result;
 }
 
-string ExternalResourceOptions::ToString() const {
+std::string ExternalResourceOptions::ToString() const {
 	// Reference form: a bare identifier naming an already-registered resource.
 	if (!reference_name.empty()) {
 		return absl::StrCat("EXTERNAL RESOURCE ", SQLIdentifier::ToString(reference_name));
@@ -32,16 +32,16 @@ string ExternalResourceOptions::ToString() const {
 }
 
 void ExternalResourceOptions::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<string>(101, "provider", provider);
-	serializer.WritePropertyWithDefault<unordered_map<string, Value>>(102, "params", params);
-	serializer.WritePropertyWithDefault<string>(103, "reference_name", reference_name);
+	serializer.WritePropertyWithDefault<std::string>(101, "provider", provider);
+	serializer.WritePropertyWithDefault<irs::containers::NodeHashMap<std::string, Value>>(102, "params", params);
+	serializer.WritePropertyWithDefault<std::string>(103, "reference_name", reference_name);
 }
 
-unique_ptr<ExternalResourceOptions> ExternalResourceOptions::Deserialize(Deserializer &deserializer) {
-	auto result = make_uniq<ExternalResourceOptions>();
-	deserializer.ReadPropertyWithDefault<string>(101, "provider", result->provider);
-	deserializer.ReadPropertyWithDefault<unordered_map<string, Value>>(102, "params", result->params);
-	deserializer.ReadPropertyWithDefault<string>(103, "reference_name", result->reference_name);
+std::unique_ptr<ExternalResourceOptions> ExternalResourceOptions::Deserialize(Deserializer &deserializer) {
+	auto result = std::make_unique<ExternalResourceOptions>();
+	deserializer.ReadPropertyWithDefault<std::string>(101, "provider", result->provider);
+	deserializer.ReadPropertyWithDefault<irs::containers::NodeHashMap<std::string, Value>>(102, "params", result->params);
+	deserializer.ReadPropertyWithDefault<std::string>(103, "reference_name", result->reference_name);
 	return result;
 }
 

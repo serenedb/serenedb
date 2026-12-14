@@ -101,7 +101,7 @@ bool MatchGlob(std::span<const std::string_view> key,
 
 duckdb::OpenFileInfo Describe(std::string path, const Listed& object) {
   duckdb::OpenFileInfo file{std::move(path)};
-  auto info = duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+  auto info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
   info->options["last_modified"] =
     duckdb::Value::TIMESTAMP(object.last_modified);
   if (!object.etag.empty()) {
@@ -242,7 +242,7 @@ void ListingGlob::Prefetch(uint64_t limit) const {
     auto client = context;
     duckdb::TaskExecutor executor{*client, duckdb::TaskSchedulerType::ASYNC};
     for (size_t i = 0; i != pending.size(); ++i) {
-      executor.ScheduleTask(duckdb::make_uniq<Task>(
+      executor.ScheduleTask(std::make_unique<Task>(
         executor, *this, _entries[pending[i]], results[i]));
     }
     executor.WorkOnTasks();
@@ -364,7 +364,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
       }
       duckdb::OpenFileInfo directory{std::move(name)};
       directory.extended_info =
-        duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+        std::make_shared<duckdb::ExtendedOpenFileInfo>();
       directory.extended_info->options.emplace("type",
                                                duckdb::Value{"directory"});
       listed = true;

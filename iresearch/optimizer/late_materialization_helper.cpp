@@ -6,9 +6,9 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(const LogicalGet &rhs, Binder &binder) {
+std::unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(const LogicalGet &rhs, Binder &binder) {
 	auto table_index = binder.GenerateTableIndex();
-	auto new_get = make_uniq<LogicalGet>(table_index, rhs.function, rhs.bind_data->Copy(), rhs.returned_types,
+	auto new_get = std::make_unique<LogicalGet>(table_index, rhs.function, rhs.bind_data->Copy(), rhs.returned_types,
 	                                     rhs.names, rhs.virtual_columns);
 	new_get->GetMutableColumnIds() = rhs.GetColumnIds();
 	new_get->projection_ids = rhs.projection_ids;
@@ -26,17 +26,17 @@ unique_ptr<LogicalGet> LateMaterializationHelper::CreateLHSGet(const LogicalGet 
 		auto &col_type = rhs.GetColumnType(column_ids[filter_entry.GetIndex()]);
 		auto optional_expr = CreateOptionalFilterExpression(expr_filter.expr->Copy(), col_type);
 		new_get->table_filters.PushFilter(filter_entry.GetIndex(),
-		                                  make_uniq<ExpressionFilter>(std::move(optional_expr)));
+		                                  std::make_unique<ExpressionFilter>(std::move(optional_expr)));
 	}
 	return new_get;
 }
 
-vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(LogicalGet &get,
-                                                                     const vector<column_t> &row_id_column_ids,
-                                                                     const vector<TableColumn> &row_id_columns) {
+std::vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(LogicalGet &get,
+                                                                     const std::vector<column_t> &row_id_column_ids,
+                                                                     const std::vector<TableColumn> &row_id_columns) {
 	auto &column_ids = get.GetMutableColumnIds();
 
-	vector<ProjectionIndex> result;
+	std::vector<ProjectionIndex> result;
 	for (idx_t r_idx = 0; r_idx < row_id_column_ids.size(); ++r_idx) {
 		// check if it is already projected
 		auto row_id_column_id = row_id_column_ids[r_idx];

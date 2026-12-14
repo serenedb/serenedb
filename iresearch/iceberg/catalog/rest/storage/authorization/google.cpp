@@ -6,6 +6,7 @@
 #include "iresearch/main/client_context_file_opener.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -28,13 +29,13 @@ const case_insensitive_map_view_t<LogicalType> &GoogleSecretOptions() {
 	return options;
 }
 
-string Text(const KeyValueSecret &secret, const char *key) {
+std::string Text(const KeyValueSecret &secret, const char *key) {
 	auto value = secret.TryGetValue(key);
-	return value.IsNull() ? string() : value.ToString();
+	return value.IsNull() ? std::string() : value.ToString();
 }
 
 std::shared_ptr<irs::cloud::TokenSource> TokenSource(ClientContext &context, const KeyValueSecret &secret) {
-	auto scope = StringUtil::Replace(Text(secret, "oauth2_scope"), ",", " ");
+	auto scope = absl::StrReplaceAll(Text(secret, "oauth2_scope"), {{",", " "}});
 	if (scope.empty()) {
 		scope = irs::gcp::kScope;
 	}
@@ -43,7 +44,7 @@ std::shared_ptr<irs::cloud::TokenSource> TokenSource(ClientContext &context, con
 	                                 .private_key_id = Text(secret, "private_key_id"),
 	                                 .token_uri = Text(secret, "token_uri")};
 	ClientContextFileOpener opener(context);
-	FileOpenerInfo info {key.token_uri.empty() ? string(irs::gcp::kTokenUri) : key.token_uri};
+	FileOpenerInfo info {key.token_uri.empty() ? std::string(irs::gcp::kTokenUri) : key.token_uri};
 	auto options = irs::http::ReadOptions(&opener, &info);
 	if (key.email.empty() && key.private_key.empty()) {
 		if (!key.token_uri.empty()) {
@@ -67,10 +68,10 @@ GoogleAuthorization::GoogleAuthorization(AttachedDatabase &db, std::shared_ptr<i
     : OAuth2Authorization(db, nullptr, "", ""), source(std::move(source_p)) {
 }
 
-unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientContext &context,
+std::unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientContext &context,
                                                                         CreateSecretInput &input) {
-	vector<string> prefix_paths;
-	auto result = make_uniq<KeyValueSecret>(prefix_paths, "iceberg", "google", input.name);
+	std::vector<std::string> prefix_paths;
+	auto result = std::make_unique<KeyValueSecret>(prefix_paths, "iceberg", "google", input.name);
 	result->redact_keys = {"private_key"};
 
 	auto &accepted_parameters = GoogleSecretOptions();
@@ -79,11 +80,11 @@ unique_ptr<BaseSecret> GoogleAuthorization::CreateCatalogSecretFunction(ClientCo
 		if (!accepted_parameters.count(param_name)) {
 			throw InvalidInputException("Unknown named parameter passed to CreateGoogleSecretFunction: %s", param_name);
 		}
-		if (StringUtil::CIEquals(param_name, "extra_http_headers")) {
+		if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 			result->secret_map[Identifier(param_name)] = named_param.second;
-		} else if (StringUtil::CIEquals(param_name, "private_key")) {
+		} else if (absl::EqualsIgnoreCase(param_name, "private_key")) {
 			result->secret_map[Identifier(param_name)] =
-			    StringUtil::Replace(named_param.second.ToString(), "\\n", "\n");
+			    absl::StrReplaceAll(named_param.second.ToString(), {{"\\n", "\n"}});
 		} else {
 			result->secret_map[Identifier(param_name)] = named_param.second.ToString();
 		}
@@ -100,16 +101,16 @@ void GoogleAuthorization::SetCatalogSecretParameters(CreateSecretFunction &funct
 	}
 }
 
-unique_ptr<GoogleAuthorization> GoogleAuthorization::FromSecret(AttachedDatabase &db, ClientContext &context,
+std::unique_ptr<GoogleAuthorization> GoogleAuthorization::FromSecret(AttachedDatabase &db, ClientContext &context,
                                                                 const KeyValueSecret &secret) {
-	auto result = make_uniq<GoogleAuthorization>(db, TokenSource(context, secret));
+	auto result = std::make_unique<GoogleAuthorization>(db, TokenSource(context, secret));
 	IcebergAuthorization::ParseExtraHttpHeaders(secret.TryGetValue("extra_http_headers"), result->extra_http_headers);
 	return result;
 }
 
 irs::http::Response GoogleAuthorization::Request(irs::http::Method method, ClientContext &context,
                                                  const IRCEndpointBuilder &endpoint_builder,
-                                                 irs::http::HeaderMap &headers, const string &data) {
+                                                 irs::http::HeaderMap &headers, const std::string &data) {
 	for (auto &entry : extra_http_headers) {
 		headers.Insert(entry.first, entry.second);
 	}

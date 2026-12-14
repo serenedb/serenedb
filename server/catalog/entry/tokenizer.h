@@ -47,10 +47,10 @@ std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 [[noreturn]] void ThrowCrossDatabaseReference(
   duckdb::ClientContext& context, const duckdb::CatalogEntry& entry);
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db, irs::analysis::BoundTokenizerOptions&& bound);
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   duckdb::DatabaseInstance& db,
   const irs::analysis::BoundTokenizerOptions& bound);
 
@@ -62,7 +62,7 @@ class Tokenizer final {
   Tokenizer(search::Features features, irs::analysis::TokenizerOptions config)
     : _config{std::move(config)}, _features{features} {}
 
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+  std::shared_ptr<irs::analysis::TokenizerPool> Bind(
     duckdb::ClientContext& context, const duckdb::LogicalType& input,
     duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema =
       nullptr) const;
@@ -78,7 +78,7 @@ class Tokenizer final {
   search::Features _features;
   mutable absl::Mutex _mutex;
   mutable irs::containers::FlatHashMap<
-    duckdb::LogicalTypeId, duckdb::shared_ptr<irs::analysis::TokenizerPool>>
+    duckdb::LogicalTypeId, std::shared_ptr<irs::analysis::TokenizerPool>>
     _by_input ABSL_GUARDED_BY(_mutex);
 };
 
@@ -96,7 +96,7 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
 
   const TokenizerRef& GetTokenizer() const noexcept { return _tokenizer; }
 
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> Bind(
+  std::shared_ptr<irs::analysis::TokenizerPool> Bind(
     duckdb::ClientContext& context, const duckdb::LogicalType& input) const;
 
   const irs::analysis::TokenizerOptions& Config() const noexcept {
@@ -109,9 +109,9 @@ class TokenizerCatalogEntry final : public duckdb::StandardEntry {
     return _tokenizer->GetFeatures();
   }
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:

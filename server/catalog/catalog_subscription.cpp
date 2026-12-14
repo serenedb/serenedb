@@ -45,6 +45,7 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
 #include "replication/publisher_session.h"
@@ -313,7 +314,7 @@ void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
   }
 }
 
-std::string PublicationList(const duckdb::vector<std::string>& publications) {
+std::string PublicationList(const std::vector<std::string>& publications) {
   return absl::StrJoin(publications, ", ",
                        [](std::string* out, const std::string& publication) {
                          out->append(pg::QuoteLiteral(publication));
@@ -628,10 +629,9 @@ void SyncAfterCommit(ConnectionContext& conn_ctx, SereneDBCatalog& catalog,
       });
 }
 
-duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> DefinitionOf(
+std::unique_ptr<duckdb::CreateSubscriptionInfo> DefinitionOf(
   const SubscriptionCatalogEntry& subscription) {
-  return duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                                 duckdb::CreateSubscriptionInfo>(
+  return irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
     subscription.GetInfo());
 }
 
@@ -776,7 +776,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::CreateSubscription(
                       std::make_move_iterator(relations.end())};
   }
   auto entry = AddTo(_subscriptions, transaction,
-                     duckdb::make_uniq<SubscriptionCatalogEntry>(*this, info),
+                     std::make_unique<SubscriptionCatalogEntry>(*this, info),
                      info.on_conflict);
   SDB_ASSERT(entry);
   if (!connect) {

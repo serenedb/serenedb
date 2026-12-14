@@ -174,11 +174,11 @@ void FileState::Abandon() {
   _probing = false;
 }
 
-duckdb::shared_ptr<QueryState> QueryState::Get(
+std::shared_ptr<QueryState> QueryState::Get(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
   if (!context) {
-    return duckdb::make_shared_ptr<QueryState>();
+    return std::make_shared<QueryState>();
   }
   return context->registered_state->GetOrCreate<QueryState>("http_state");
 }
@@ -400,10 +400,10 @@ bool RemoteHandle::Estimate(duckdb::NetworkThroughputEstimate& result) const {
   return true;
 }
 
-duckdb::shared_ptr<MetadataCache> RemoteFileSystem::GlobalCache() {
+std::shared_ptr<MetadataCache> RemoteFileSystem::GlobalCache() {
   absl::MutexLock lock{&_cache_mutex};
   if (!_global) {
-    _global = duckdb::make_shared_ptr<MetadataCache>(true);
+    _global = std::make_shared<MetadataCache>(true);
   }
   return _global;
 }
@@ -425,7 +425,7 @@ bool RemoteFileSystem::ProbeWithRange(const Failure& failure) const {
   return failure.status != 404 && failure.status != 301;
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
+std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto handle = OpenRemote(file, flags, opener);
@@ -436,7 +436,7 @@ duckdb::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   return handle;
 }
 
-duckdb::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
+std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   SDB_ASSERT(flags.Compression() == duckdb::FileCompressionType::UNCOMPRESSED);
@@ -531,7 +531,7 @@ void RemoteFileSystem::Finalize(RemoteHandle& handle) {
 void RemoteFileSystem::Initialize(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Configure(handle, opener);
-  duckdb::shared_ptr<MetadataCache> cache;
+  std::shared_ptr<MetadataCache> cache;
   if (duckdb::FileOpener::TryGetDatabase(opener)) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
@@ -1157,10 +1157,11 @@ int64_t RemoteFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
   return nr_bytes;
 }
 
-void RemoteFileSystem::WriteHeld(
-  duckdb::FileHandle& handle, duckdb::data_ptr_t buffer, duckdb::idx_t nr_bytes,
-  duckdb::idx_t location, uint32_t crc32c,
-  duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+void RemoteFileSystem::WriteHeld(duckdb::FileHandle& handle,
+                                 duckdb::data_ptr_t buffer,
+                                 duckdb::idx_t nr_bytes, duckdb::idx_t location,
+                                 uint32_t crc32c,
+                                 std::unique_ptr<duckdb::FileWriteHold> hold) {
   WriteAt(handle.Cast<RemoteHandle>(), buffer, nr_bytes, location, crc32c,
           std::move(hold));
 }
@@ -1168,7 +1169,7 @@ void RemoteFileSystem::WriteHeld(
 void RemoteFileSystem::WriteAt(RemoteHandle& handle,
                                duckdb::const_data_ptr_t data, uint64_t size,
                                uint64_t location, uint32_t crc32c,
-                               duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+                               std::unique_ptr<duckdb::FileWriteHold> hold) {
   if (!handle.flags.OpenForWriting() || !handle.upload) {
     throw duckdb::NotImplementedException("Writing to '%s' is not supported",
                                           handle.path);
@@ -1226,11 +1227,11 @@ std::string RemoteFileSystem::GetVersionTag(duckdb::FileHandle& handle) {
   return meta.etag;
 }
 
-duckdb::optional<duckdb::timestamp_t> RemoteFileSystem::GetCacheValidUntil(
+std::optional<duckdb::timestamp_t> RemoteFileSystem::GetCacheValidUntil(
   duckdb::FileHandle& handle) {
   auto until = handle.Cast<RemoteHandle>().ValidUntil();
-  return until ? duckdb::optional<duckdb::timestamp_t>{*until}
-               : duckdb::optional<duckdb::timestamp_t>{};
+  return until ? std::optional<duckdb::timestamp_t>{*until}
+               : std::optional<duckdb::timestamp_t>{};
 }
 
 duckdb::FileType RemoteFileSystem::GetFileType(duckdb::FileHandle& handle) {

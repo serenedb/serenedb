@@ -9,7 +9,7 @@ HTTPStatusCode ToHTTPStatusCode(int32_t status_code) {
 	return static_cast<HTTPStatusCode>(status_code);
 }
 
-string HTTPStatusMessage(HTTPStatusCode status) {
+std::string HTTPStatusMessage(HTTPStatusCode status) {
 	switch (status) {
 	case HTTPStatusCode::Continue_100:
 		return "Continue";

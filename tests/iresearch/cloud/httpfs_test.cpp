@@ -483,8 +483,7 @@ TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
   auto& context = *connection->context;
   context.RunFunctionInTransaction([&] {
     duckdb::OpenFileInfo file{"az://bucket/known.bin"};
-    file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     auto& options = file.extended_info->options;
     options["file_size"] = duckdb::Value::UBIGINT(content.size());
     options["etag"] = duckdb::Value("\"e1\"");

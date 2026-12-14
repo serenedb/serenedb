@@ -33,14 +33,15 @@ class ClickHouseMutation final : public PhysicalOperator {
  public:
   ClickHouseMutation(PhysicalPlan& physical_plan, LogicalOperator& op,
                      TableCatalogEntry& table, std::string key,
-                     std::optional<idx_t> row_id, vector<PhysicalIndex> columns,
-                     vector<unique_ptr<Expression>> expressions);
+                     std::optional<idx_t> row_id,
+                     std::vector<PhysicalIndex> columns,
+                     std::vector<std::unique_ptr<Expression>> expressions);
 
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSourceInput& input) const final;
   bool IsSource() const final { return true; }
 
-  unique_ptr<GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
     ClientContext& context) const final;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input) const final;
@@ -50,14 +51,14 @@ class ClickHouseMutation final : public PhysicalOperator {
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return false; }
 
-  string GetName() const final;
-  InsertionOrderPreservingMap<string> ParamsToString() const final;
+  std::string GetName() const final;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
  private:
   TableCatalogEntry& _table;
   std::optional<idx_t> _row_id;
-  vector<PhysicalIndex> _columns;
-  vector<unique_ptr<Expression>> _expressions;
+  std::vector<PhysicalIndex> _columns;
+  std::vector<std::unique_ptr<Expression>> _expressions;
   std::string _key;
 };
 

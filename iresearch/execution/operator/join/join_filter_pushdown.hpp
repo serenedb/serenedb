@@ -44,7 +44,7 @@ struct JoinFilterPushdownColumn {
 	//! Whether runtime filters can reconstruct the pushed expression, or whether only storage-domain filters are safe
 	JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
 	//! Casts from the raw scan value to the pushed probe expression, in evaluation order.
-	vector<RuntimeFilterCastStep> runtime_filter_casts;
+	std::vector<RuntimeFilterCastStep> runtime_filter_casts;
 };
 
 enum class DeferredRuntimeFilterType : uint8_t { BLOOM_FILTER, PREFIX_RANGE };
@@ -52,7 +52,7 @@ enum class DeferredRuntimeFilterType : uint8_t { BLOOM_FILTER, PREFIX_RANGE };
 struct DeferredRuntimeFilterPushdown {
 	DeferredRuntimeFilterType type = DeferredRuntimeFilterType::BLOOM_FILTER;
 	const PhysicalOperator *op = nullptr;
-	shared_ptr<DynamicTableFilterSet> dynamic_filters;
+	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	JoinFilterPushdownColumn column;
 	ProjectionIndex filter_col_idx;
 };
@@ -61,31 +61,31 @@ struct JoinFilterGlobalState {
 	~JoinFilterGlobalState();
 
 	//! Global Min/Max aggregates for filter pushdown
-	unique_ptr<GlobalUngroupedAggregateState> global_aggregate_state;
-	vector<DeferredRuntimeFilterPushdown> deferred_runtime_filters;
+	std::unique_ptr<GlobalUngroupedAggregateState> global_aggregate_state;
+	std::vector<DeferredRuntimeFilterPushdown> deferred_runtime_filters;
 };
 
 struct JoinFilterLocalState {
 	~JoinFilterLocalState();
 
 	//! Local Min/Max aggregates for filter pushdown
-	unique_ptr<LocalUngroupedAggregateState> local_aggregate_state;
+	std::unique_ptr<LocalUngroupedAggregateState> local_aggregate_state;
 };
 
 struct JoinFilterPushdownFilter {
 	//! The dynamic table filter set where to push filters into
-	shared_ptr<DynamicTableFilterSet> dynamic_filters;
+	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! The columns for which we should generate filters
-	vector<JoinFilterPushdownColumn> columns;
+	std::vector<JoinFilterPushdownColumn> columns;
 };
 
 struct PushdownFilterTarget {
-	PushdownFilterTarget(LogicalGet &get, vector<JoinFilterPushdownColumn> columns_p)
+	PushdownFilterTarget(LogicalGet &get, std::vector<JoinFilterPushdownColumn> columns_p)
 	    : get(get), columns(std::move(columns_p)) {
 	}
 
 	LogicalGet &get;
-	vector<JoinFilterPushdownColumn> columns;
+	std::vector<JoinFilterPushdownColumn> columns;
 };
 
 struct JoinFilterPushdownUtil {
@@ -95,26 +95,26 @@ struct JoinFilterPushdownUtil {
 
 struct JoinFilterPushdownInfo {
 	//! The join condition indexes for which we compute the min/max aggregates
-	vector<idx_t> join_condition;
+	std::vector<idx_t> join_condition;
 	//! The probes to push the filter into
-	vector<JoinFilterPushdownFilter> probe_info;
+	std::vector<JoinFilterPushdownFilter> probe_info;
 	//! Min/Max aggregates
-	vector<unique_ptr<Expression>> min_max_aggregates;
+	std::vector<std::unique_ptr<Expression>> min_max_aggregates;
 	//! Whether the build side has a filter -> we might be able to push down a bloom filter into the probe side
 	bool build_side_has_filter;
 
 public:
-	unique_ptr<JoinFilterGlobalState> GetGlobalState(ClientContext &context, const PhysicalOperator &op) const;
-	unique_ptr<JoinFilterLocalState> GetLocalState(JoinFilterGlobalState &gstate) const;
+	std::unique_ptr<JoinFilterGlobalState> GetGlobalState(ClientContext &context, const PhysicalOperator &op) const;
+	std::unique_ptr<JoinFilterLocalState> GetLocalState(JoinFilterGlobalState &gstate) const;
 
 	void Sink(DataChunk &chunk, JoinFilterLocalState &lstate) const;
 	void Combine(JoinFilterGlobalState &gstate, JoinFilterLocalState &lstate) const;
-	unique_ptr<DataChunk> Finalize(ClientContext &context, JoinFilterGlobalState &gstate,
+	std::unique_ptr<DataChunk> Finalize(ClientContext &context, JoinFilterGlobalState &gstate,
 	                               const PhysicalComparisonJoin &op, optional_ptr<JoinHashTable> ht = nullptr) const;
 
-	unique_ptr<DataChunk> FinalizeMinMax(JoinFilterGlobalState &gstate) const;
-	unique_ptr<DataChunk> FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
-	                                      unique_ptr<DataChunk> final_min_max, optional_ptr<JoinHashTable> ht = nullptr,
+	std::unique_ptr<DataChunk> FinalizeMinMax(JoinFilterGlobalState &gstate) const;
+	std::unique_ptr<DataChunk> FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
+	                                      std::unique_ptr<DataChunk> final_min_max, optional_ptr<JoinHashTable> ht = nullptr,
 	                                      bool allow_bloom_filters = true, bool allow_prefix_range_filters = true,
 	                                      optional_ptr<JoinFilterGlobalState> gstate = nullptr) const;
 

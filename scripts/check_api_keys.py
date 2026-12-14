@@ -24,8 +24,8 @@ EXCEPTIONS = {
     # Cloud-storage cookbook docs and the SigV4 test vectors use AWS's canonical placeholder credentials
     # (AKIAIOSFODNN7EXAMPLE / wJalrXUtnFEMI...EXAMPLEKEY), not real secrets.
     "tests/iresearch/cloud/sigv4_test.cpp",
-    "tests/sqllogic/sdb/pg/site_docs/cookbook/network_cloud_storage/gcs_import.test",
-    "tests/sqllogic/sdb/pg/site_docs/cookbook/network_cloud_storage/s3_import_iceberg.test_slow",
+    "tests/sqllogic/sdb/pg/site_docs/data/object-storage/google-cloud-storage.test",
+    "tests/sqllogic/sdb/pg/site_docs/data/formats/iceberg.test",
 }
 
 

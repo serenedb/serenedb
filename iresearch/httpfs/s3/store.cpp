@@ -519,7 +519,7 @@ std::string S3Store::Explain(const Call& call, const Failure& failure) const {
   }
   const auto config = Settings();
   const bool credentials = !config->Anonymous();
-  if (failure.status == 400 && config->route.kind == Kind::S3) {
+  if (failure.status == 400 && config->profile == Kind::S3) {
     absl::StrAppend(
       &result,
       "\n\nBad Request - this can be caused by the S3 region being set "
@@ -1007,8 +1007,8 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   UploadPart part;
   std::string hash;
   if (checksum) {
-    part.checksum = Upload::EncodeChecksum(absl::crc32c_t{crc});
-    call.headers.Set("x-amz-checksum-crc32c", part.checksum);
+    call.headers.Set("x-amz-checksum-crc32c",
+                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
@@ -1043,13 +1043,7 @@ std::string S3Store::UploadComplete(std::string_view key,
     "<CompleteMultipartUpload "
     "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
   for (size_t i = 0; i != parts.size(); ++i) {
-    xml += "<Part>";
-    if (!parts[i].checksum.empty()) {
-      xml += "<ChecksumCRC32C>";
-      cloud::AppendXmlEscaped(xml, parts[i].checksum);
-      xml += "</ChecksumCRC32C>";
-    }
-    xml += "<ETag>";
+    xml += "<Part><ETag>";
     cloud::AppendXmlEscaped(xml, parts[i].id);
     absl::StrAppend(&xml, "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
   }

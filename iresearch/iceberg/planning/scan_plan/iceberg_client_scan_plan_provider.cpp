@@ -12,15 +12,15 @@ void ClientSideScanPlanProvider::LoadManifestList() {
 	store.LoadManifestList();
 }
 
-void ClientSideScanPlanProvider::StartDataManifestScan(const vector<bool> &matching_manifests, idx_t filter_count) {
+void ClientSideScanPlanProvider::StartDataManifestScan(const std::vector<bool> &matching_manifests, idx_t filter_count) {
 	store.StartDataManifestScan(matching_manifests, filter_count);
 }
 
-void ClientSideScanPlanProvider::ReadDeleteManifests(const vector<idx_t> &manifest_indexes, idx_t filter_count) {
+void ClientSideScanPlanProvider::ReadDeleteManifests(const std::vector<idx_t> &manifest_indexes, idx_t filter_count) {
 	store.ReadDeleteManifests(manifest_indexes, filter_count);
 }
 
-vector<IcebergDeleteFileReference> ClientSideScanPlanProvider::GetDeleteFiles(const vector<idx_t> &manifest_indexes) {
+std::vector<IcebergDeleteFileReference> ClientSideScanPlanProvider::GetDeleteFiles(const std::vector<idx_t> &manifest_indexes) {
 	return store.GetDeleteFiles(manifest_indexes);
 }
 
@@ -32,23 +32,23 @@ void ClientSideScanPlanProvider::FinishScanTasks() {
 	store.FinishScanTasks();
 }
 
-const vector<IcebergManifestListEntry> &ClientSideScanPlanProvider::DataManifests() {
+const std::vector<IcebergManifestListEntry> &ClientSideScanPlanProvider::DataManifests() {
 	return store.DataManifests();
 }
 
-const vector<IcebergManifestListEntry> &ClientSideScanPlanProvider::DeleteManifests() {
+const std::vector<IcebergManifestListEntry> &ClientSideScanPlanProvider::DeleteManifests() {
 	return store.DeleteManifests();
 }
 
-vector<reference<const IcebergManifestListEntry>> ClientSideScanPlanProvider::TransactionDataManifests() {
+std::vector<std::reference_wrapper<const IcebergManifestListEntry>> ClientSideScanPlanProvider::TransactionDataManifests() {
 	return store.TransactionDataManifests();
 }
 
-vector<reference<const IcebergManifestListEntry>> ClientSideScanPlanProvider::TransactionDeleteManifests() {
+std::vector<std::reference_wrapper<const IcebergManifestListEntry>> ClientSideScanPlanProvider::TransactionDeleteManifests() {
 	return store.TransactionDeleteManifests();
 }
 
-bool ClientSideScanPlanProvider::DeleteFileAppliesToDataFile(const string &data_file_path,
+bool ClientSideScanPlanProvider::DeleteFileAppliesToDataFile(const std::string &data_file_path,
                                                              const IcebergFileIdentity &delete_file) const {
 	return true;
 }

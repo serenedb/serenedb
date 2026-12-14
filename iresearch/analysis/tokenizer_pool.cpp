@@ -34,7 +34,7 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
     return "sdb_tokenizer_pool_shrink";
   }
 
-  ShrinkHandle(duckdb::shared_ptr<TokenizerPool> pool, size_t bytes)
+  ShrinkHandle(std::shared_ptr<TokenizerPool> pool, size_t bytes)
     : _pool{std::move(pool)}, _bytes{std::max<size_t>(bytes, 4096)} {}
 
   ~ShrinkHandle() final { _pool->Drain(true); }
@@ -44,7 +44,7 @@ class TokenizerPool::ShrinkHandle final : public duckdb::ObjectCacheEntry {
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
 
  private:
-  duckdb::shared_ptr<TokenizerPool> _pool;
+  std::shared_ptr<TokenizerPool> _pool;
   size_t _bytes;
 };
 
@@ -89,7 +89,7 @@ TokenizerPool::Idle TokenizerPool::Drain(bool buffer_pool_alive) noexcept {
 }
 
 TokenizerPool::Lease TokenizerPool::Acquire(
-  const duckdb::shared_ptr<TokenizerPool>& pool,
+  const std::shared_ptr<TokenizerPool>& pool,
   duckdb::optional_ptr<duckdb::ClientContext> context) {
   SDB_ASSERT(pool);
   Tokenizer::ptr tokenizer;
@@ -114,7 +114,7 @@ TokenizerPool::Lease TokenizerPool::Acquire(
   return lease;
 }
 
-void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
+void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
                             Tokenizer::ptr tokenizer) noexcept {
   SDB_ASSERT(tokenizer);
   tokenizer->Unbind();
@@ -139,8 +139,7 @@ void TokenizerPool::Release(const duckdb::shared_ptr<TokenizerPool>& pool,
   }
   if (handle_bytes != 0) {
     db->GetObjectCache().Put(
-      pool->_handle_key,
-      duckdb::make_shared_ptr<ShrinkHandle>(pool, handle_bytes));
+      pool->_handle_key, std::make_shared<ShrinkHandle>(pool, handle_bytes));
   }
 }
 

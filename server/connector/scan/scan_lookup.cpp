@@ -38,10 +38,10 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<ScanGlobalState>();
+  auto state = std::make_unique<ScanGlobalState>();
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
   state->view = bind.Read(context);
@@ -62,11 +62,11 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   std::vector<irs::ScoreDoc> hits;
 };
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = global_state->Cast<ScanGlobalState>();
-  auto state = duckdb::make_uniq<LookupLocalState>();
+  auto state = std::make_unique<LookupLocalState>();
   state->tmp.Initialize(context.client, g.projected_types);
   state->fetched.Initialize(context.client, g.projected_types);
   return state;
@@ -143,11 +143,11 @@ struct SourceLookupLocalState final : duckdb::LocalTableFunctionState {
   std::unique_ptr<irs::IndexSource> source;
 };
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  auto state = duckdb::make_uniq<SourceLookupLocalState>();
+  auto state = std::make_unique<SourceLookupLocalState>();
   std::vector<duckdb::idx_t> columns;
   std::vector<duckdb::LogicalType> types;
   const auto output_count = input.projection_ids.empty()
@@ -194,7 +194,7 @@ duckdb::TableFunction SourceGetLookupFunction(duckdb::ClientContext&,
 
 }  // namespace
 
-duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
+std::vector<duckdb::column_t> IResearchGetRowIdColumns(
   duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData>) {
   return {kColumnIdentifierDocAddress};
 }
@@ -226,14 +226,14 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
   return true;
 }
 
-duckdb::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
+std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   duckdb::ClientContext&, const duckdb::LogicalGet& get,
-  const duckdb::vector<duckdb::ProjectionIndex>& columns,
+  const std::vector<duckdb::ProjectionIndex>& columns,
   duckdb::TableIndex table_index) {
   duckdb::TableFunction function{"index_source", {}, nullptr};
   function.get_lookup_function = SourceGetLookupFunction;
   function.projection_pushdown = true;
-  auto source = duckdb::make_uniq<duckdb::LogicalGet>(
+  auto source = std::make_unique<duckdb::LogicalGet>(
     table_index, duckdb::BoundTableFunction{function}, get.bind_data->Copy(),
     get.returned_types, get.names, duckdb::virtual_column_map_t{});
   for (const auto column : columns) {

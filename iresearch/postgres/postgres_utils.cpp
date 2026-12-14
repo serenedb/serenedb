@@ -1,5 +1,7 @@
 #include "iresearch/postgres/postgres_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
@@ -24,7 +26,7 @@
 
 namespace duckdb {
 
-void PostgresUtils::PGConnect(irs::pg::Connection &connection, const string &dsn, const string &attach_path) {
+void PostgresUtils::PGConnect(irs::pg::Connection &connection, const std::string &dsn, const std::string &attach_path) {
 	irs::pg::ConnInfo conninfo;
 	try {
 		conninfo = irs::pg::ParseConnInfo(dsn, true);
@@ -39,7 +41,7 @@ void PostgresUtils::PGConnect(irs::pg::Connection &connection, const string &dsn
 	}
 }
 
-string PostgresUtils::TypeToString(const LogicalType &input) {
+std::string PostgresUtils::TypeToString(const LogicalType &input) {
 	// Handle GEOMETRY('EPSG:N') first: the CRS-bearing GEOMETRY type can have
 	// an alias of "GEOMETRY", which would otherwise short-circuit the alias
 	// branch below and emit an untyped `geometry` column (typmod -1).  When
@@ -49,7 +51,7 @@ string PostgresUtils::TypeToString(const LogicalType &input) {
 		auto &crs = GeoType::GetCRS(input);
 		const std::string_view id = crs.GetIdentifier();
 		auto colon = id.find(':');
-		if (colon != string::npos) {
+		if (colon != std::string::npos) {
 			int32_t srid;
 			const auto srid_text = id.substr(colon + 1);
 			const auto parsed = fast_float::from_chars(srid_text.data(), srid_text.data() + srid_text.size(), srid);
@@ -91,7 +93,7 @@ LogicalType PostgresUtils::RemoveAlias(const LogicalType &type) {
 	if (!type.HasAlias()) {
 		return type;
 	}
-	if (StringUtil::CIEquals(type.GetAlias(), "json")) {
+	if (absl::EqualsIgnoreCase(type.GetAlias(), "json")) {
 		return type;
 	}
 	switch (type.id()) {
@@ -129,7 +131,7 @@ bool PostgresUtils::StalenessQueryEnabled(ClientContext &context) {
 	return !UseInformationSchemaIntrospection(&context);
 }
 
-string PostgresUtils::GetCustomStalenessQuery(ClientContext &context) {
+std::string PostgresUtils::GetCustomStalenessQuery(ClientContext &context) {
 	Value value;
 	if (context.TryGetCurrentSetting("pg_staleness_query", value) && !value.IsNull()) {
 		return StringValue::Get(value);
@@ -137,10 +139,10 @@ string PostgresUtils::GetCustomStalenessQuery(ClientContext &context) {
 	return {};
 }
 
-string PostgresUtils::DataTypeToTypeName(const string &data_type) {
+std::string PostgresUtils::DataTypeToTypeName(const std::string &data_type) {
 	// Map SQL-standard information_schema.columns.data_type values to the
 	// pg_type.typname
-	auto type_name = StringUtil::Lower(data_type);
+	auto type_name = absl::AsciiStrToLower(data_type);
 	if (type_name == "boolean") {
 		return "bool";
 	} else if (type_name == "smallint") {
@@ -283,11 +285,11 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 	auto &pgtypename = type_info.type_name;
 	const auto *builtin = FindBuiltin(type_info);
 
-	if ((builtin && builtin->IsArray()) || (!builtin && StringUtil::StartsWith(pgtypename, "_"))) {
+	if ((builtin && builtin->IsArray()) || (!builtin && absl::StartsWith(pgtypename, "_"))) {
 		idx_t dimensions = MaxValue<idx_t>(type_info.array_dimensions, 1);
 		PostgresTypeData child_type_info;
 		child_type_info.type_oid = builtin ? builtin->elem : 0;
-		child_type_info.type_name = pgtypename.empty() ? string() : pgtypename.substr(1);
+		child_type_info.type_name = pgtypename.empty() ? std::string() : pgtypename.substr(1);
 		child_type_info.type_modifier = type_info.type_modifier;
 		child_type_info.type_schema = type_info.type_schema;
 		child_type_info.type_kind = type_info.element_kind;
@@ -424,7 +426,7 @@ LogicalType PostgresUtils::ToPostgresType(const LogicalType &input) {
 		for (idx_t c = 0; c < StructType::GetChildCount(input); c++) {
 			auto &name = StructType::GetChildName(input, c);
 			auto &type = StructType::GetChildType(input, c);
-			new_types.push_back(make_pair(name, ToPostgresType(type)));
+			new_types.push_back(std::make_pair(name, ToPostgresType(type)));
 		}
 		return LogicalType::STRUCT(std::move(new_types)).WithAlias(input.GetAlias());
 	}
@@ -526,7 +528,7 @@ static const PostgresType &InnermostArrayElement(const LogicalType &type, const 
 }
 
 std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
-                                            const string &table, const string &column) {
+                                            const std::string &table, const std::string &column) {
 	if (postgres_type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR) {
 		return "::VARCHAR";
 	}
@@ -582,19 +584,19 @@ uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 	}
 }
 
-PostgresVersion PostgresUtils::ExtractPostgresVersion(const string &version_str) {
+PostgresVersion PostgresUtils::ExtractPostgresVersion(const std::string &version_str) {
 	PostgresVersion result;
 	idx_t pos = 0;
-	if (!StringUtil::Contains(version_str, "PostgreSQL")) {
+	if (!absl::StrContains(version_str, "PostgreSQL")) {
 		result.type_v = PostgresInstanceType::UNKNOWN;
 	}
 	// scan for the first digit
-	while (pos < version_str.size() && !StringUtil::CharacterIsDigit(version_str[pos])) {
+	while (pos < version_str.size() && !absl::ascii_isdigit(version_str[pos])) {
 		pos++;
 	}
 	for (idx_t version_idx = 0; version_idx < 3; version_idx++) {
 		idx_t digit_start = pos;
-		while (pos < version_str.size() && StringUtil::CharacterIsDigit(version_str[pos])) {
+		while (pos < version_str.size() && absl::ascii_isdigit(version_str[pos])) {
 			pos++;
 		}
 		if (digit_start == pos) {
@@ -628,20 +630,20 @@ PostgresVersion PostgresUtils::ExtractPostgresVersion(const string &version_str)
 	return result;
 }
 
-string PostgresUtils::QuotePostgresIdentifier(std::string_view text) {
+std::string PostgresUtils::QuotePostgresIdentifier(std::string_view text) {
 	if (!KeywordHelper::RequiresQuotes(text, false)) {
-		return string(text);
+		return std::string(text);
 	}
 	return PostgresUtils::WriteIdentifier(text);
 }
 
-string PostgresUtils::EscapeConnectionString(std::string_view input) {
+std::string PostgresUtils::EscapeConnectionString(std::string_view input) {
 	using namespace dbconnector::query;
 	auto config = QueryWriter::CreateConfig('\'', QuoteEscapeStyle::BACKSLASH);
 	return QueryWriter::WriteQuotedAndEscaped(config, input);
 }
 
-string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name) {
+std::string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name) {
 	Value input_val = kv_secret.TryGetValue(Identifier(name));
 	if (input_val.IsNull()) {
 		// not provided
@@ -650,24 +652,24 @@ string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, s
 	return absl::StrCat(name, "=", EscapeConnectionString(input_val.ToString()), " ");
 }
 
-void PostgresUtils::AppendLiteral(string &out, std::string_view literal) {
+void PostgresUtils::AppendLiteral(std::string &out, std::string_view literal) {
 	namespace query = dbconnector::query;
 	query::QueryWriter::AppendQuotedAndEscaped(
 	    out, query::QueryWriter::CreateConfig('\'', query::QuoteEscapeStyle::DOUBLE_QUOTE), literal);
 }
 
-string PostgresUtils::WriteLiteral(std::string_view literal) {
-	string result;
+std::string PostgresUtils::WriteLiteral(std::string_view literal) {
+	std::string result;
 	AppendLiteral(result, literal);
 	return result;
 }
 
-string PostgresUtils::WriteLiteralsCommaSeparated(const vector<string> &literals) {
+std::string PostgresUtils::WriteLiteralsCommaSeparated(const std::vector<std::string> &literals) {
 	return absl::StrJoin(literals, ", ",
-	                     [](string *out, const string &literal) { absl::StrAppend(out, WriteLiteral(literal)); });
+	                     [](std::string *out, const std::string &literal) { absl::StrAppend(out, WriteLiteral(literal)); });
 }
 
-string PostgresUtils::WriteIdentifier(std::string_view identifier) {
+std::string PostgresUtils::WriteIdentifier(std::string_view identifier) {
 	using namespace dbconnector::query;
 	auto config = QueryWriter::CreateConfig('"', QuoteEscapeStyle::DOUBLE_QUOTE);
 	return QueryWriter::WriteQuotedAndEscaped(config, identifier);

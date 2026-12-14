@@ -19,7 +19,7 @@ public:
 
 public:
 	ListColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-	                 unique_ptr<ColumnReader> child_column_reader_p);
+	                 std::unique_ptr<ColumnReader> child_column_reader_p);
 	ColumnReader &GetChildReader();
 
 	idx_t Read(ColumnReaderInput &input, Vector &result) override;
@@ -48,7 +48,7 @@ protected:
 	idx_t ReadInternal(ColumnReaderInput &input, optional_ptr<Vector> result_out);
 
 private:
-	unique_ptr<ColumnReader> child_column_reader;
+	std::unique_ptr<ColumnReader> child_column_reader;
 	ResizeableBuffer child_defines;
 	ResizeableBuffer child_repeats;
 	uint8_t *child_defines_ptr;

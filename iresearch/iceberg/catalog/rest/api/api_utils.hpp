@@ -22,9 +22,9 @@ class APIUtils {
 public:
 	static irs::http::Response Request(irs::http::Method method, ClientContext &context,
 	                                   const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-	                                   const string &data);
-	static irs::http::Response Send(irs::http::Method method, ClientContext &context, const string &url,
-	                                irs::http::HeaderMap &headers, const string &data);
+	                                   const std::string &data);
+	static irs::http::Response Send(irs::http::Method method, ClientContext &context, const std::string &url,
+	                                irs::http::HeaderMap &headers, const std::string &data);
 };
 
 } // namespace duckdb

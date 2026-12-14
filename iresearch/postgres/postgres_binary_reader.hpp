@@ -17,12 +17,12 @@
 namespace duckdb {
 
 struct PostgresBinaryReader : public PostgresResultReader {
-	PostgresBinaryReader(ClientContext &context, PostgresConnection &con, const vector<column_t> &column_ids,
-	                     const PostgresBindData &bind_data, const vector<LogicalType> &output_types);
+	PostgresBinaryReader(ClientContext &context, PostgresConnection &con, const std::vector<column_t> &column_ids,
+	                     const PostgresBindData &bind_data, const std::vector<LogicalType> &output_types);
 	~PostgresBinaryReader() override;
 
 public:
-	void BeginCopy(ClientContext &context, const string &sql) override;
+	void BeginCopy(ClientContext &context, const std::string &sql) override;
 	PostgresReadResult Read(DataChunk &output) override;
 
 private:
@@ -43,19 +43,19 @@ private:
 };
 
 struct PostgresRowsReader : public PostgresResultReader {
-	PostgresRowsReader(ClientContext &context, PostgresConnection &con, const vector<column_t> &column_ids,
-	                   const PostgresBindData &bind_data, const vector<LogicalType> &output_types,
+	PostgresRowsReader(ClientContext &context, PostgresConnection &con, const std::vector<column_t> &column_ids,
+	                   const PostgresBindData &bind_data, const std::vector<LogicalType> &output_types,
 	                   irs::pg::VarFormat format);
 
 public:
-	void BeginCopy(ClientContext &context, const string &sql) override;
+	void BeginCopy(ClientContext &context, const std::string &sql) override;
 	PostgresReadResult Read(DataChunk &output) override;
 
 private:
 	PostgresRowDecoder decoder;
 	PostgresPadding padding;
 	irs::pg::VarFormat format;
-	unique_ptr<PostgresResult> result;
+	std::unique_ptr<PostgresResult> result;
 	idx_t row = 0;
 };
 

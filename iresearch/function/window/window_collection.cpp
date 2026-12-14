@@ -10,10 +10,10 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // WindowCollection
 //===--------------------------------------------------------------------===//
-WindowCollection::WindowCollection(BufferManager &buffer_manager, idx_t count, const vector<LogicalType> &types)
+WindowCollection::WindowCollection(BufferManager &buffer_manager, idx_t count, const std::vector<LogicalType> &types)
     : all_valids(types.size()), types(types), count(count), buffer_manager(buffer_manager) {
 	if (!types.empty()) {
-		inputs = make_uniq<ColumnDataCollection>(buffer_manager, types);
+		inputs = std::make_unique<ColumnDataCollection>(buffer_manager, types);
 	}
 
 	validities.resize(types.size());
@@ -29,9 +29,9 @@ void WindowCollection::GetCollection(idx_t row_idx, ColumnDataCollectionSpec &sp
 		return;
 	}
 
-	lock_guard<mutex> collection_guard(lock);
+	absl::MutexLock collection_guard(lock);
 
-	auto collection = make_uniq<ColumnDataCollection>(buffer_manager, types);
+	auto collection = std::make_unique<ColumnDataCollection>(buffer_manager, types);
 	spec = {row_idx, collection.get()};
 	Range probe {row_idx, collections.size()};
 	auto i = absl::c_upper_bound(ranges, probe);
@@ -40,7 +40,7 @@ void WindowCollection::GetCollection(idx_t row_idx, ColumnDataCollectionSpec &sp
 }
 
 void WindowCollection::Combine(const ColumnSet &validity_cols) {
-	lock_guard<mutex> collection_guard(lock);
+	absl::MutexLock collection_guard(lock);
 
 	// If there are no columns (COUNT(*)) then this is a NOP
 	if (types.empty()) {
@@ -71,7 +71,7 @@ void WindowCollection::Combine(const ColumnSet &validity_cols) {
 	D_ASSERT(inputs.get());
 
 	//	Find all columns with NULLs
-	vector<column_t> invalid_cols;
+	std::vector<column_t> invalid_cols;
 	for (auto &col_idx : validity_cols) {
 		if (!all_valids[col_idx]) {
 			invalid_cols.emplace_back(col_idx);
@@ -122,7 +122,7 @@ void WindowBuilder::Sink(DataChunk &chunk, idx_t input_idx) {
 	}
 }
 
-WindowCursor::WindowCursor(const WindowCollection &paged, vector<column_t> column_ids) : paged(paged) {
+WindowCursor::WindowCursor(const WindowCollection &paged, std::vector<column_t> column_ids) : paged(paged) {
 	D_ASSERT(paged.collections.empty());
 	D_ASSERT(paged.ranges.empty());
 	if (column_ids.empty()) {
@@ -143,7 +143,7 @@ WindowCursor::WindowCursor(const WindowCollection &paged, vector<column_t> colum
 }
 
 WindowCursor::WindowCursor(const WindowCollection &paged, column_t col_idx)
-    : WindowCursor(paged, vector<column_t>(1, col_idx)) {
+    : WindowCursor(paged, std::vector<column_t>(1, col_idx)) {
 }
 
 LogicalType WindowCollectionChunkScanner::PrefixStructType(column_t end, column_t begin) {

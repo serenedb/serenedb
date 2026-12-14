@@ -180,10 +180,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   return entry;
 }
 
-std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context) {
   auto& cluster = catalog::ClusterOf(context);
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> databases;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> databases;
   cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
     .Scan(cluster.GetCatalogTransaction(context),
           [&](duckdb::CatalogEntry& entry) { databases.emplace_back(entry); });

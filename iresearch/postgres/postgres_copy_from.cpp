@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-void PostgresConnection::BeginCopyFrom(ClientContext &context, const string &query) {
+void PostgresConnection::BeginCopyFrom(ClientContext &context, const std::string &query) {
 	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	const bool ok = GetConn().StartCopyOut(query);

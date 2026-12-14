@@ -35,8 +35,8 @@ namespace duckdb {
 namespace {
 
 struct MutationState final : GlobalSinkState {
-  vector<int64_t> ids;
-  vector<vector<std::string>> values;
+  std::vector<int64_t> ids;
+  std::vector<std::vector<std::string>> values;
   idx_t count = 0;
 };
 
@@ -55,8 +55,9 @@ std::string Key(TableCatalogEntry& table, std::string_view op) {
 
 ClickHouseMutation::ClickHouseMutation(
   PhysicalPlan& physical_plan, LogicalOperator& op, TableCatalogEntry& table,
-  std::string key, std::optional<idx_t> row_id, vector<PhysicalIndex> columns,
-  vector<unique_ptr<Expression>> expressions)
+  std::string key, std::optional<idx_t> row_id,
+  std::vector<PhysicalIndex> columns,
+  std::vector<std::unique_ptr<Expression>> expressions)
   : PhysicalOperator{physical_plan, PhysicalOperatorType::EXTENSION, op.types,
                      1},
     _table{table},
@@ -65,9 +66,9 @@ ClickHouseMutation::ClickHouseMutation(
     _expressions{std::move(expressions)},
     _key{std::move(key)} {}
 
-unique_ptr<GlobalSinkState> ClickHouseMutation::GetGlobalSinkState(
+std::unique_ptr<GlobalSinkState> ClickHouseMutation::GetGlobalSinkState(
   ClientContext&) const {
-  auto state = make_uniq<MutationState>();
+  auto state = std::make_unique<MutationState>();
   state->values.resize(_expressions.size());
   return state;
 }
@@ -108,7 +109,7 @@ SinkFinalizeType ClickHouseMutation::Finalize(
   const bool update = !_expressions.empty();
   const auto& table = _table.Cast<ClickHouseTableEntry>();
   irs::containers::FlatHashMap<int64_t, size_t> first;
-  vector<size_t> rows;
+  std::vector<size_t> rows;
   for (size_t row = 0; row < state.ids.size(); ++row) {
     const auto [it, inserted] = first.try_emplace(state.ids[row], row);
     if (inserted) {
@@ -162,12 +163,13 @@ SourceResultType ClickHouseMutation::GetDataInternal(
   return SourceResultType::FINISHED;
 }
 
-string ClickHouseMutation::GetName() const {
+std::string ClickHouseMutation::GetName() const {
   return _expressions.empty() ? "CLICKHOUSE_DELETE" : "CLICKHOUSE_UPDATE";
 }
 
-InsertionOrderPreservingMap<string> ClickHouseMutation::ParamsToString() const {
-  InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> ClickHouseMutation::ParamsToString()
+  const {
+  InsertionOrderPreservingMap<std::string> result;
   result["Table Name"] = _table.name.GetIdentifierName();
   return result;
 }
@@ -183,7 +185,7 @@ PhysicalOperator& ClickHouseCatalog::PlanDelete(ClientContext&,
   auto& mutation = planner.Make<ClickHouseMutation>(
     op, op.table, Key(op.table, "DELETE from"),
     op.expressions[0]->Cast<BoundReferenceExpression>().Index(),
-    vector<PhysicalIndex>{}, vector<unique_ptr<Expression>>{});
+    std::vector<PhysicalIndex>{}, std::vector<std::unique_ptr<Expression>>{});
   mutation.children.push_back(plan);
   return mutation;
 }

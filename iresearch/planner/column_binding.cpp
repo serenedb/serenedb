@@ -10,7 +10,7 @@ ColumnBinding::ColumnBinding() {
 ColumnBinding::ColumnBinding(TableIndex table, ProjectionIndex column) : table_index(table), column_index(column) {
 }
 
-string ColumnBinding::ToString() const {
+std::string ColumnBinding::ToString() const {
 	return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(), "]");
 }
 
@@ -21,8 +21,8 @@ bool ColumnBinding::operator==(const ColumnBinding &rhs) const {
 bool ColumnBinding::operator!=(const ColumnBinding &rhs) const {
 	return !(*this == rhs);
 }
-ProjectionIndex ColumnBinding::PushExpression(vector<unique_ptr<Expression>> &expressions,
-                                              unique_ptr<Expression> new_expr) {
+ProjectionIndex ColumnBinding::PushExpression(std::vector<std::unique_ptr<Expression>> &expressions,
+                                              std::unique_ptr<Expression> new_expr) {
 	if (!new_expr) {
 		throw InternalException("No expression to push");
 	}

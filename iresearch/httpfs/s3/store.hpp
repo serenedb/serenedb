@@ -88,8 +88,8 @@ class S3Store final : public Store {
   absl::Mutex _refresh;
   std::string _bucket;
   std::string _refresh_path;
-  duckdb::weak_ptr<duckdb::ClientContext> _context;
-  duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
+  std::weak_ptr<duckdb::ClientContext> _context;
+  std::weak_ptr<duckdb::DatabaseInstance> _db;
   std::vector<std::pair<std::string, std::string>> _extra;
   aws::SigningKeys _keys;
 };

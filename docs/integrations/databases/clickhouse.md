@@ -19,7 +19,7 @@ A foreign server stores the connection in the catalog. SereneDB connects to Clic
 
 `CREATE SERVER` fails when SereneDB can't connect to ClickHouse.
 
-Only a superuser can own a `clickhouse_fdw` server. Other roles query through the server once they have `USAGE` on it. A query by a role without `USAGE` fails as if the server's tables didn't exist. See [Privileges](../../sql/statements/create_server/index.md#privileges).
+Only a superuser can own a `clickhouse_fdw` server. Other roles query through the server once they have `USAGE` on it. A query by a role without `USAGE` fails as if the server's tables didn't exist. See [Privileges](../../reference/sql/statements/create-server.md#privileges).
 
 To change the options of a server, drop it with `DROP SERVER` and create it again.
 
@@ -63,7 +63,7 @@ A `clickhouse` secret holds the connection options, or a `uri` that gives all of
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/secret" />
 
-The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out. A connection string in URI form takes no options from a secret. A foreign server can't name a secret in its `OPTIONS`. See [ClickHouse secrets](../../configuration/secrets_manager.md#clickhouse-secrets).
+The unnamed `clickhouse` secret fills in every option that a server or an `ATTACH` without `SECRET` leaves out. A connection string in URI form takes no options from a secret. A foreign server can't name a secret in its `OPTIONS`. See [ClickHouse secrets](../../data/object-storage/credentials.md#clickhouse-secrets).
 
 ## Query ClickHouse tables
 
@@ -116,7 +116,7 @@ The `ClickHouseQueryLog` log type records each statement that SereneDB sends to 
 
 Each row holds a statement in `query` and a duration in milliseconds in `duration_ms`. The row for the query on `widgets` shows the `WHERE` condition that ClickHouse received. An `INSERT` is logged as `INSERT INTO <table> (<n> rows)`.
 
-Logging settings apply to the whole server. Until `CALL enable_logging(storage = 'stdout')` switches back, the server log holds only this log type, in memory. Only superusers can call `enable_logging` and read the log. See [Logging](../../configuration/logging/index.md).
+Logging settings apply to the whole server. Until `CALL enable_logging(storage = 'stdout')` switches back, the server log holds only this log type, in memory. Only superusers can call `enable_logging` and read the log. See [Logging](../../operate/logging.md).
 
 ## ClickHouse data types
 
@@ -135,9 +135,9 @@ SereneDB reads ClickHouse columns as these types:
 | `UUID` | `UUID` |
 | `Enum8`, `Enum16` | `VARCHAR` with the label of the value |
 | `IPv4`, `IPv6`, `JSON` | `VARCHAR` |
-| `Array(T)` | [`LIST`](../../sql/data_types/list.md) |
-| `Map(K, V)` | [`MAP`](../../sql/data_types/map.md) |
-| `Tuple(...)` | [`STRUCT`](../../sql/data_types/struct.md) |
+| `Array(T)` | [`LIST`](../../reference/sql/types/arrays-and-lists.md) |
+| `Map(K, V)` | [`MAP`](../../reference/sql/types/map.md) |
+| `Tuple(...)` | [`STRUCT`](../../reference/sql/types/struct-and-row.md) |
 | `Nullable(T)`, `LowCardinality(T)` | the type that `T` maps to |
 
 Columns of other types, such as `Int256` or a `Decimal` with a precision above 38, are read as `VARCHAR` with the text of each value.
@@ -186,15 +186,15 @@ Each statement changes ClickHouse as it runs, and `ROLLBACK` doesn't undo the ch
 
 `CREATE VIEW` in a ClickHouse schema creates the view in ClickHouse, and ClickHouse runs its query. The query can read only tables of the same server. Drop such a view with `DROP TABLE`.
 
-SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../sql/indexes/inverted/external-data.md#external-databases) shows.
+SereneDB can't create indexes, sequences, types or functions in ClickHouse. To search ClickHouse data, build an inverted index on a SereneDB view over the table, as [External databases](../../search/files-and-data-lakes.md#external-databases) shows.
 
 `clickhouse_execute` runs any other statement in ClickHouse. It takes a connection string and the statement, and only superusers can call it.
 
 ## See also
 
 - [Query other databases](./index.md)
-- [`CREATE SERVER`](../../sql/statements/create_server/index.md)
-- [`ATTACH` and `DETACH`](../../sql/statements/attach/index.md)
-- [Secrets](../../configuration/secrets_manager.md#clickhouse-secrets)
-- [Logging](../../configuration/logging/index.md)
+- [`CREATE SERVER`](../../reference/sql/statements/create-server.md)
+- [`ATTACH` and `DETACH`](../../reference/sql/statements/attach.md)
+- [Secrets](../../data/object-storage/credentials.md#clickhouse-secrets)
+- [Logging](../../operate/logging.md)
 - [Database connector settings](../../reference/settings.md#database-connectors)

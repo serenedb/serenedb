@@ -77,7 +77,7 @@ class FileState {
 
 class QueryState final : public duckdb::ClientContextState {
  public:
-  static duckdb::shared_ptr<QueryState> Get(
+  static std::shared_ptr<QueryState> Get(
     duckdb::optional_ptr<duckdb::FileOpener> opener);
 
   std::shared_ptr<FileState> File(const std::string& path);
@@ -140,7 +140,7 @@ class RemoteHandle : public duckdb::FileHandle {
   ObjectMeta meta;
   ReadPolicy read;
   Version requested;
-  duckdb::shared_ptr<QueryState> query;
+  std::shared_ptr<QueryState> query;
   std::shared_ptr<FileState> state;
   duckdb::Allocator* allocator = nullptr;
   bool initialized = false;
@@ -201,14 +201,14 @@ class RemoteFileSystem : public duckdb::FileSystem {
   void WriteHeld(duckdb::FileHandle& handle, duckdb::data_ptr_t buffer,
                  duckdb::idx_t nr_bytes, duckdb::idx_t location,
                  uint32_t crc32c,
-                 duckdb::unique_ptr<duckdb::FileWriteHold> hold) override;
+                 std::unique_ptr<duckdb::FileWriteHold> hold) override;
   void FileSync(duckdb::FileHandle& handle) override;
   void AbortFileWrite(duckdb::FileHandle& handle) override;
   duckdb::FileWriteMode GetWriteMode(duckdb::FileHandle& handle) override;
   int64_t GetFileSize(duckdb::FileHandle& handle) override;
   duckdb::timestamp_t GetLastModifiedTime(duckdb::FileHandle& handle) override;
   std::string GetVersionTag(duckdb::FileHandle& handle) override;
-  duckdb::optional<duckdb::timestamp_t> GetCacheValidUntil(
+  std::optional<duckdb::timestamp_t> GetCacheValidUntil(
     duckdb::FileHandle& handle) override;
   duckdb::FileType GetFileType(duckdb::FileHandle& handle) override;
   duckdb::FileMetadata Stats(duckdb::FileHandle& handle) override;
@@ -229,17 +229,17 @@ class RemoteFileSystem : public duckdb::FileSystem {
     duckdb::optional_ptr<duckdb::ErrorData> error) override;
 
   void Forget(std::string_view path);
-  duckdb::unique_ptr<RemoteHandle> OpenRemote(
+  std::unique_ptr<RemoteHandle> OpenRemote(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener);
 
  protected:
-  duckdb::unique_ptr<duckdb::FileHandle> OpenFileExtended(
+  std::unique_ptr<duckdb::FileHandle> OpenFileExtended(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) override;
   bool SupportsOpenFileExtended() const override { return true; }
 
-  virtual duckdb::unique_ptr<RemoteHandle> CreateHandle(
+  virtual std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) = 0;
   virtual bool ProbeWithRange(const Failure& failure) const;
@@ -248,7 +248,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
 
   void Initialize(RemoteHandle& handle,
                   duckdb::optional_ptr<duckdb::FileOpener> opener);
-  duckdb::shared_ptr<MetadataCache> GlobalCache();
+  std::shared_ptr<MetadataCache> GlobalCache();
 
  private:
   void Configure(RemoteHandle& handle,
@@ -271,10 +271,10 @@ class RemoteFileSystem : public duckdb::FileSystem {
   [[noreturn]] void ConditionFailed(RemoteHandle& handle);
   void WriteAt(RemoteHandle& handle, duckdb::const_data_ptr_t data,
                uint64_t size, uint64_t location, uint32_t crc32c,
-               duckdb::unique_ptr<duckdb::FileWriteHold> hold);
+               std::unique_ptr<duckdb::FileWriteHold> hold);
 
   absl::Mutex _cache_mutex;
-  duckdb::shared_ptr<MetadataCache> _global ABSL_GUARDED_BY(_cache_mutex);
+  std::shared_ptr<MetadataCache> _global ABSL_GUARDED_BY(_cache_mutex);
 };
 
 }  // namespace irs::httpfs

@@ -13,22 +13,22 @@ public:
 	SIGV4Authorization(AttachedDatabase &db);
 
 public:
-	static unique_ptr<IcebergAuthorization> FromAttachOptions(AttachedDatabase &db, IcebergAttachOptions &input);
+	static std::unique_ptr<IcebergAuthorization> FromAttachOptions(AttachedDatabase &db, IcebergAttachOptions &input);
 	irs::http::Response Request(irs::http::Method method, ClientContext &context,
 	                                 const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-	                                 const string &data = "") override;
+	                                 const std::string &data = "") override;
 
 private:
 	AWSInput CreateAWSInput(ClientContext &context, const IRCEndpointBuilder &endpoint_builder);
-	unique_ptr<SecretEntry> CurrentSecret(ClientContext &context) const;
+	std::unique_ptr<SecretEntry> CurrentSecret(ClientContext &context) const;
 
 public:
-	string secret;
-	string region;
+	std::string secret;
+	std::string region;
 	//! Optional: override the AWS service name used for SigV4 signing, useful for self-hosted REST catalog services
-	string sigv4_service;
+	std::string sigv4_service;
 	//! Optional: override the AWS region used for SigV4 signing, useful for non-AWS endpoints
-	string sigv4_region;
+	std::string sigv4_region;
 };
 
 } // namespace duckdb

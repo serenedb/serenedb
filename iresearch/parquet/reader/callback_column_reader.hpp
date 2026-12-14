@@ -34,7 +34,7 @@ public:
 	}
 
 protected:
-	void Dictionary(shared_ptr<ResizeableBuffer> dictionary_data, idx_t num_entries) {
+	void Dictionary(std::shared_ptr<ResizeableBuffer> dictionary_data, idx_t num_entries) {
 		BaseType::AllocateDict(num_entries * sizeof(DUCKDB_PHYSICAL_TYPE));
 		auto dict_ptr = (DUCKDB_PHYSICAL_TYPE *)this->dict->ptr;
 		for (idx_t i = 0; i < num_entries; i++) {

@@ -96,7 +96,7 @@ void PatternProgram::Compile(const MatchRecognizePattern &node, idx_t limit, boo
 			break;
 		}
 		const auto max_count = MinValue(node.max_count.GetIndex(), min_count + reachable);
-		vector<idx_t> exits;
+		std::vector<idx_t> exits;
 		for (idx_t i = min_count; i < max_count; i++) {
 			auto split = Emit(PatternOp::SPLIT);
 			const auto again = code.size();
@@ -136,8 +136,8 @@ void PatternProgram::Push(const PatternInstruction &instruction) {
 }
 
 PatternMatcher::PatternMatcher(ClientContext &context_p, const PatternProgram &program_p,
-                               const SymbolMatcher &symbol_matches_p, vector<idx_t> &classifiers_p,
-                               vector<uint8_t> &excluded_rows_p, PatternMemo memo_p)
+                               const SymbolMatcher &symbol_matches_p, std::vector<idx_t> &classifiers_p,
+                               std::vector<uint8_t> &excluded_rows_p, PatternMemo memo_p)
     : context(context_p), program(program_p), symbol_matches(symbol_matches_p), classifiers(classifiers_p),
       excluded_rows(excluded_rows_p), memo(memo_p), row_count(classifiers_p.size()),
       max_states(Settings::Get<MatchRecognizeMaxStatesSetting>(context_p)) {

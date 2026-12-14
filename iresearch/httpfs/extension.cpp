@@ -35,11 +35,11 @@ void RegisterHttpfsExtension(ExtensionLoader& loader) {
   auto& config = DBConfig::GetConfig(instance);
   irs::httpfs::RegisterSettings(config);
   irs::httpfs::RegisterSecrets(loader);
-  config.encryption_util = make_shared_ptr<AESStateSSLFactory>();
+  config.encryption_util = std::make_shared<AESStateSSLFactory>();
   auto& fs = instance.GetFileSystem();
-  fs.RegisterSubSystem(make_uniq<irs::httpfs::HttpFileSystem>());
-  fs.RegisterSubSystem(make_uniq<irs::httpfs::HfFileSystem>());
-  fs.RegisterSubSystem(make_uniq<irs::httpfs::s3::S3FileSystem>(
+  fs.RegisterSubSystem(std::make_unique<irs::httpfs::HttpFileSystem>());
+  fs.RegisterSubSystem(std::make_unique<irs::httpfs::HfFileSystem>());
+  fs.RegisterSubSystem(std::make_unique<irs::httpfs::s3::S3FileSystem>(
     BufferManager::GetBufferManager(instance)));
 }
 

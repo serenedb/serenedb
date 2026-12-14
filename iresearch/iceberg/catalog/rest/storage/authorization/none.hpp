@@ -12,10 +12,10 @@ public:
 	NoneAuthorization(AttachedDatabase &db);
 
 public:
-	static unique_ptr<IcebergAuthorization> FromAttachOptions(AttachedDatabase &db, IcebergAttachOptions &input);
+	static std::unique_ptr<IcebergAuthorization> FromAttachOptions(AttachedDatabase &db, IcebergAttachOptions &input);
 	irs::http::Response Request(irs::http::Method method, ClientContext &context,
 	                                 const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-	                                 const string &data = "") override;
+	                                 const std::string &data = "") override;
 };
 
 } // namespace duckdb

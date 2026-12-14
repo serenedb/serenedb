@@ -8,22 +8,22 @@
 
 namespace duckdb {
 
-bool CreateJobInfo::IsScript(const vector<unique_ptr<SQLStatement>> &body) {
+bool CreateJobInfo::IsScript(const std::vector<std::unique_ptr<SQLStatement>> &body) {
 	return body.size() != 1 || body[0]->type == StatementType::MULTI_STATEMENT;
 }
 
-string CreateJobInfo::BodyToString(const vector<unique_ptr<SQLStatement>> &body) {
+std::string CreateJobInfo::BodyToString(const std::vector<std::unique_ptr<SQLStatement>> &body) {
 	if (!IsScript(body)) {
 		return body[0]->ToString();
 	}
-	return absl::StrJoin(body, "", [](string *out, const unique_ptr<SQLStatement> &statement) {
+	return absl::StrJoin(body, "", [](std::string *out, const std::unique_ptr<SQLStatement> &statement) {
 		D_ASSERT(!statement->query.empty());
 		absl::StrAppend(out, statement->query);
 	});
 }
 
-vector<unique_ptr<SQLStatement>> CreateJobInfo::CopyBody(const vector<unique_ptr<SQLStatement>> &body) {
-	vector<unique_ptr<SQLStatement>> result;
+std::vector<std::unique_ptr<SQLStatement>> CreateJobInfo::CopyBody(const std::vector<std::unique_ptr<SQLStatement>> &body) {
+	std::vector<std::unique_ptr<SQLStatement>> result;
 	result.reserve(body.size());
 	for (auto &statement : body) {
 		result.push_back(statement->Copy());
@@ -37,8 +37,8 @@ void CreateJobInfo::SetBody(std::string_view sql) {
 	body = std::move(parser.statements);
 }
 
-unique_ptr<CreateInfo> CreateJobInfo::Copy() const {
-	auto result = make_uniq<CreateJobInfo>();
+std::unique_ptr<CreateInfo> CreateJobInfo::Copy() const {
+	auto result = std::make_unique<CreateJobInfo>();
 	CopyProperties(*result);
 	result->schedule = schedule;
 	result->suspended = suspended;
@@ -47,20 +47,20 @@ unique_ptr<CreateInfo> CreateJobInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
-                                       const unique_ptr<JobScheduleInfo> &parsed_schedule) {
+std::string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
+                                       const std::unique_ptr<JobScheduleInfo> &parsed_schedule) {
 	if (!parsed_schedule) {
 		return schedule.ToString();
 	}
 	auto &offset = parsed_schedule->offset;
 	auto &randomize = parsed_schedule->randomize;
 	return absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (", parsed_schedule->interval->ToString(), ")",
-	                    offset ? " OFFSET (" : "", offset ? offset->ToString() : string(), offset ? ")" : "",
-	                    randomize ? " RANDOMIZE FOR (" : "", randomize ? randomize->ToString() : string(),
+	                    offset ? " OFFSET (" : "", offset ? offset->ToString() : std::string(), offset ? ")" : "",
+	                    randomize ? " RANDOMIZE FOR (" : "", randomize ? randomize->ToString() : std::string(),
 	                    randomize ? ")" : "", parsed_schedule->concurrent ? " CONCURRENT" : "");
 }
 
-string CreateJobInfo::ToString() const {
+std::string CreateJobInfo::ToString() const {
 	auto body_sql = BodyToString(body);
 	if (IsScript(body)) {
 		body_sql = SQLString::ToString(body_sql);

@@ -15,7 +15,7 @@ namespace duckdb {
 
 class PartitionKeyTracker {
 public:
-	PartitionKeyTracker(Allocator &allocator, const vector<LogicalType> &key_types);
+	PartitionKeyTracker(Allocator &allocator, const std::vector<LogicalType> &key_types);
 
 	void Reset(idx_t radix_bits);
 	bool CanBypass(idx_t hash_bin) const;
@@ -39,8 +39,8 @@ private:
 private:
 	idx_t key_count;
 	idx_t radix_bits = 0;
-	unsafe_vector<PartitionKeyTrackerState> states;
-	unsafe_vector<hash_t> hashes;
+	std::vector<PartitionKeyTrackerState> states;
+	std::vector<hash_t> hashes;
 	DataChunk representatives;
 	SelectionVector single_value_sel;
 	SelectionVector candidate_input_sel;
@@ -50,15 +50,15 @@ private:
 
 class RepartitionKeyTracker : public PartitionedTupleDataRepartitionKeyTracker {
 public:
-	RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker, const vector<LogicalType> &key_types,
-	                      const vector<column_t> &partition_key_ids);
+	RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker, const std::vector<LogicalType> &key_types,
+	                      const std::vector<column_t> &partition_key_ids);
 
 	void RepartitionChunk(TupleDataCollection &source_partition, TupleDataChunkState &source_chunk,
 	                      PartitionedTupleDataAppendState &target_append, idx_t count) override;
 
 private:
 	PartitionKeyTracker &tracker;
-	const vector<column_t> &partition_key_ids;
+	const std::vector<column_t> &partition_key_ids;
 	DataChunk keys;
 	TupleDataChunkState key_gather_state;
 };

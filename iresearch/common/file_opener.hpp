@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/setting_info.hpp"
 
@@ -21,7 +21,7 @@ class Value;
 class Logger;
 
 struct FileOpenerInfo {
-	string file_path;
+	std::string file_path;
 };
 
 //! Abstract type that provide client-specific context to FileSystem.
@@ -37,7 +37,7 @@ public:
 	virtual optional_ptr<DatabaseInstance> TryGetDatabase() = 0;
 
 	DUCKDB_API virtual Logger &GetLogger() const = 0;
-	DUCKDB_API static unique_ptr<CatalogTransaction> TryGetCatalogTransaction(optional_ptr<FileOpener> opener);
+	DUCKDB_API static std::unique_ptr<CatalogTransaction> TryGetCatalogTransaction(optional_ptr<FileOpener> opener);
 	DUCKDB_API static optional_ptr<ClientContext> TryGetClientContext(optional_ptr<FileOpener> opener);
 	DUCKDB_API static optional_ptr<DatabaseInstance> TryGetDatabase(optional_ptr<FileOpener> opener);
 	DUCKDB_API static optional_ptr<SecretManager> TryGetSecretManager(optional_ptr<FileOpener> opener);

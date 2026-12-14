@@ -21,8 +21,8 @@ public:
 	irs::pg::Result result;
 
 public:
-	string GetString(idx_t row, idx_t col) {
-		return string(GetValueInternal(row, col));
+	std::string GetString(idx_t row, idx_t col) {
+		return std::string(GetValueInternal(row, col));
 	}
 	string_t GetStringRef(idx_t row, idx_t col) {
 		auto value = GetValueInternal(row, col);

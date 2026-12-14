@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-string SimilarCatalogEntry::GetQualifiedName(bool qualify_catalog, bool qualify_schema) const {
+std::string SimilarCatalogEntry::GetQualifiedName(bool qualify_catalog, bool qualify_schema) const {
 	D_ASSERT(Found());
 	const std::string_view catalog_name =
 	    qualify_catalog ? schema->catalog.GetName().GetIdentifierName() : std::string_view {};

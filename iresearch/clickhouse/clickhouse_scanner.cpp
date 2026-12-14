@@ -46,13 +46,13 @@ constexpr idx_t kSplitRows = 1 << 20;
 struct ClickHouseGlobalState final : GlobalTableFunctionState {
   std::string sql;
   std::string where;
-  vector<LogicalType> types;
-  vector<const ClickHouseType*> sources;
-  vector<std::string> tasks;
+  std::vector<LogicalType> types;
+  std::vector<const ClickHouseType*> sources;
+  std::vector<std::string> tasks;
   std::atomic<idx_t> next = 0;
   TableFilterSet local_filters;
   std::atomic<idx_t> rows = 0;
-  unique_ptr<ClickHouseArrowWriter> keys;
+  std::unique_ptr<ClickHouseArrowWriter> keys;
   std::string structure;
   DataChunk sent;
   DataChunk found;
@@ -62,7 +62,7 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
 };
 
 struct ClickHouseLocalState final : LocalTableFunctionState {
-  unique_ptr<ClickHouseResult> result;
+  std::unique_ptr<ClickHouseResult> result;
   PushedFilters filters;
 };
 
@@ -82,8 +82,8 @@ std::string_view TrimStatement(std::string_view sql) {
   }
 }
 
-void Output(const ClickHouseColumns& columns, vector<LogicalType>& types,
-            vector<Identifier>& names) {
+void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
+            std::vector<Identifier>& names) {
   types = columns.types;
   for (const auto& name : columns.names) {
     names.emplace_back(name);
@@ -91,7 +91,7 @@ void Output(const ClickHouseColumns& columns, vector<LogicalType>& types,
 }
 
 std::string ScanSql(const ClickHouseBindData& bind,
-                    const vector<column_t>& column_ids,
+                    const std::vector<column_t>& column_ids,
                     std::string_view where) {
   std::string select;
   for (const auto column : column_ids) {
@@ -145,12 +145,12 @@ std::string SplitKey(const ClickHouseColumns& columns,
            : std::string{};
 }
 
-std::pair<std::string, vector<std::string>> SplitScan(
+std::pair<std::string, std::vector<std::string>> SplitScan(
   ClientContext& context, const ClickHouseBindData& bind, idx_t parts) {
   const auto table = absl::StrCat(ClickHouseStringLiteral(bind.database), ", ",
                                   ClickHouseStringLiteral(bind.table));
   std::string key;
-  vector<std::string> bounds;
+  std::vector<std::string> bounds;
   try {
     ReadClickHouse(
       context, bind.params, "splitting a scan",
@@ -191,10 +191,10 @@ std::pair<std::string, vector<std::string>> SplitScan(
   return {ClickHouseQuoteIdentifier(key), std::move(bounds)};
 }
 
-vector<std::string> ScanTasks(ClientContext& context,
-                              const ClickHouseBindData& bind,
-                              const vector<column_t>& column_ids,
-                              const ClickHouseGlobalState& state) {
+std::vector<std::string> ScanTasks(ClientContext& context,
+                                   const ClickHouseBindData& bind,
+                                   const std::vector<column_t>& column_ids,
+                                   const ClickHouseGlobalState& state) {
   const auto rows =
     bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
   const auto parts = MinValue<idx_t>(
@@ -203,12 +203,12 @@ vector<std::string> ScanTasks(ClientContext& context,
     bind.table.empty() || parts < 2 ||
         !bind.order_by_and_limit.order_by_clause.empty() ||
         !bind.order_by_and_limit.limit_clause.empty()
-      ? std::pair<std::string, vector<std::string>>{}
+      ? std::pair<std::string, std::vector<std::string>>{}
       : SplitScan(context, bind, parts);
   if (bounds.empty()) {
     return {state.sql};
   }
-  vector<std::string> tasks;
+  std::vector<std::string> tasks;
   for (idx_t i = 0; i <= bounds.size(); ++i) {
     std::string range;
     if (i != 0) {
@@ -227,12 +227,12 @@ vector<std::string> ScanTasks(ClientContext& context,
   return tasks;
 }
 
-unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
-                                            TableFunctionInitInput& input,
-                                            bool filter_pushdown) {
+std::unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
+                                                 TableFunctionInitInput& input,
+                                                 bool filter_pushdown) {
   const auto& bind = input.bind_data->Cast<ClickHouseBindData>();
-  auto state = make_uniq<ClickHouseGlobalState>();
-  vector<idx_t> inexact;
+  auto state = std::make_unique<ClickHouseGlobalState>();
+  std::vector<idx_t> inexact;
   if (filter_pushdown && input.filters) {
     state->where =
       ClickHouseWhere(input.column_ids, *input.filters, bind.columns, inexact);
@@ -258,19 +258,18 @@ unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
   return state;
 }
 
-unique_ptr<GlobalTableFunctionState> InitScan(ClientContext& context,
-                                              TableFunctionInitInput& input,
-                                              bool filter_pushdown) {
+std::unique_ptr<GlobalTableFunctionState> InitScan(
+  ClientContext& context, TableFunctionInitInput& input, bool filter_pushdown) {
   auto state = InitState(context, input, filter_pushdown);
   state->tasks = ScanTasks(context, input.bind_data->Cast<ClickHouseBindData>(),
                            input.column_ids, *state);
   return state;
 }
 
-unique_ptr<LocalTableFunctionState> InitScanLocal(
+std::unique_ptr<LocalTableFunctionState> InitScanLocal(
   ExecutionContext& context, TableFunctionInitInput&,
   GlobalTableFunctionState* global) {
-  auto local = make_uniq<ClickHouseLocalState>();
+  auto local = std::make_unique<ClickHouseLocalState>();
   auto& state = global->Cast<ClickHouseGlobalState>();
   if (state.local_filters.HasFilters()) {
     local->filters.Initialize(context.client, &state.local_filters);
@@ -287,7 +286,7 @@ void Scan(ClientContext& context, TableFunctionInput& data, DataChunk& output) {
       if (task >= state.tasks.size()) {
         return;
       }
-      local.result = make_uniq<ClickHouseResult>(
+      local.result = std::make_unique<ClickHouseResult>(
         context, data.bind_data->Cast<ClickHouseBindData>().params,
         ClickHouseRequest{.op = "running a scan",
                           .sql = state.tasks[task],
@@ -332,8 +331,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   auto& state = data.global_state->Cast<ClickHouseGlobalState>();
   const auto count = keys.size();
   if (!state.keys) {
-    vector<LogicalType> sent;
-    vector<Identifier> names;
+    std::vector<LogicalType> sent;
+    std::vector<Identifier> names;
     for (idx_t i = 0; i < keys.ColumnCount(); ++i) {
       const auto& type = keys.data[i].GetType();
       auto name = absl::StrCat("k", i);
@@ -343,8 +342,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
       names.emplace_back(std::move(name));
     }
     state.sent.Initialize(client, sent);
-    state.keys = make_uniq<ClickHouseArrowWriter>(client, sent, names,
-                                                  bind.params.compression);
+    state.keys = std::make_unique<ClickHouseArrowWriter>(
+      client, sent, names, bind.params.compression);
   }
   state.sent.Reset();
   ClickHouseCast(client, keys, state.sent, count);
@@ -410,11 +409,11 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   return OperatorResultType::NEED_MORE_INPUT;
 }
 
-unique_ptr<FunctionData> BindScan(ClientContext& context,
-                                  TableFunctionBindInput& input,
-                                  vector<LogicalType>& types,
-                                  vector<Identifier>& names) {
-  auto bind = make_uniq<ClickHouseBindData>();
+std::unique_ptr<FunctionData> BindScan(ClientContext& context,
+                                       TableFunctionBindInput& input,
+                                       std::vector<LogicalType>& types,
+                                       std::vector<Identifier>& names) {
+  auto bind = std::make_unique<ClickHouseBindData>();
   bind->params =
     ClickHouseConnectionParams::Parse(input.inputs[0].GetValue<std::string>());
   bind->database = input.inputs[1].GetValue<std::string>();
@@ -430,11 +429,11 @@ unique_ptr<FunctionData> BindScan(ClientContext& context,
   return bind;
 }
 
-unique_ptr<FunctionData> BindQuery(ClientContext& context,
-                                   TableFunctionBindInput& input,
-                                   vector<LogicalType>& types,
-                                   vector<Identifier>& names) {
-  auto bind = make_uniq<ClickHouseBindData>();
+std::unique_ptr<FunctionData> BindQuery(ClientContext& context,
+                                        TableFunctionBindInput& input,
+                                        std::vector<LogicalType>& types,
+                                        std::vector<Identifier>& names) {
+  auto bind = std::make_unique<ClickHouseBindData>();
   const auto target = input.inputs[0].GetValue<std::string>();
   optional_ptr<ClickHouseCatalog> catalog;
   if (auto db =
@@ -467,8 +466,8 @@ unique_ptr<FunctionData> BindQuery(ClientContext& context,
   return bind;
 }
 
-unique_ptr<GlobalTableFunctionState> InitLookup(ClientContext& context,
-                                                TableFunctionInitInput& input) {
+std::unique_ptr<GlobalTableFunctionState> InitLookup(
+  ClientContext& context, TableFunctionInitInput& input) {
   return InitState(context, input, false);
 }
 
@@ -483,17 +482,18 @@ void SerializeScan(Serializer&, const optional_ptr<FunctionData>,
   throw NotImplementedException("ClickHouseScanSerialize");
 }
 
-unique_ptr<FunctionData> DeserializeScan(Deserializer&, BoundTableFunction&) {
+std::unique_ptr<FunctionData> DeserializeScan(Deserializer&,
+                                              BoundTableFunction&) {
   throw NotImplementedException("ClickHouseScanDeserialize");
 }
 
-unique_ptr<NodeStatistics> ScanCardinality(ClientContext&,
-                                           const FunctionData* bind_data) {
+std::unique_ptr<NodeStatistics> ScanCardinality(ClientContext&,
+                                                const FunctionData* bind_data) {
   const auto& bind = bind_data->Cast<ClickHouseBindData>();
   if (!bind.cardinality.IsValid()) {
     return nullptr;
   }
-  return make_uniq<NodeStatistics>(bind.cardinality.GetIndex());
+  return std::make_unique<NodeStatistics>(bind.cardinality.GetIndex());
 }
 
 double ScanProgress(ClientContext&, const FunctionData* bind_data,
@@ -509,11 +509,11 @@ double ScanProgress(ClientContext&, const FunctionData* bind_data,
                             static_cast<double>(bind.cardinality.GetIndex()));
 }
 
-InsertionOrderPreservingMap<string> ScanToString(
+InsertionOrderPreservingMap<std::string> ScanToString(
   TableFunctionToStringInput& input) {
-  InsertionOrderPreservingMap<string> result;
+  InsertionOrderPreservingMap<std::string> result;
   result["Function"] =
-    StringUtil::Upper(input.table_function.GetName().GetIdentifierName());
+    absl::AsciiStrToUpper(input.table_function.GetName().GetIdentifierName());
   if (!input.bind_data) {
     return result;
   }
@@ -565,11 +565,11 @@ struct DoneState final : GlobalTableFunctionState {
   bool done = false;
 };
 
-unique_ptr<FunctionData> BindExecute(ClientContext&,
-                                     TableFunctionBindInput& input,
-                                     vector<LogicalType>& types,
-                                     vector<Identifier>& names) {
-  auto bind = make_uniq<ExecuteData>();
+std::unique_ptr<FunctionData> BindExecute(ClientContext&,
+                                          TableFunctionBindInput& input,
+                                          std::vector<LogicalType>& types,
+                                          std::vector<Identifier>& names) {
+  auto bind = std::make_unique<ExecuteData>();
   bind->params =
     ClickHouseConnectionParams::Parse(input.inputs[0].GetValue<std::string>());
   bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
@@ -578,17 +578,17 @@ unique_ptr<FunctionData> BindExecute(ClientContext&,
   return bind;
 }
 
-unique_ptr<FunctionData> BindDone(ClientContext&, TableFunctionBindInput&,
-                                  vector<LogicalType>& types,
-                                  vector<Identifier>& names) {
+std::unique_ptr<FunctionData> BindDone(ClientContext&, TableFunctionBindInput&,
+                                       std::vector<LogicalType>& types,
+                                       std::vector<Identifier>& names) {
   types.push_back(LogicalType::BOOLEAN);
   names.emplace_back("Success");
-  return make_uniq<TableFunctionData>();
+  return std::make_unique<TableFunctionData>();
 }
 
-unique_ptr<GlobalTableFunctionState> InitDone(ClientContext&,
-                                              TableFunctionInitInput&) {
-  return make_uniq<DoneState>();
+std::unique_ptr<GlobalTableFunctionState> InitDone(ClientContext&,
+                                                   TableFunctionInitInput&) {
+  return std::make_unique<DoneState>();
 }
 
 template<typename Action>
@@ -620,8 +620,8 @@ void ClearCache(ClientContext& context, TableFunctionInput& data,
 
 }  // namespace
 
-unique_ptr<FunctionData> ClickHouseBindData::Copy() const {
-  return make_uniq<ClickHouseBindData>(*this);
+std::unique_ptr<FunctionData> ClickHouseBindData::Copy() const {
+  return std::make_unique<ClickHouseBindData>(*this);
 }
 
 bool ClickHouseBindData::Equals(const FunctionData& other_p) const {

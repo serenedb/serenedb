@@ -35,7 +35,7 @@ struct ExtensionLoaderInfo {
 
 class ExtensionLoader {
 public:
-	ExtensionLoader(DatabaseInstance &db, const string &extension_name);
+	ExtensionLoader(DatabaseInstance &db, const std::string &extension_name);
 
 	//! Returns the DatabaseInstance associated with this extension loader
 	DUCKDB_API DatabaseInstance &GetDatabaseInstance() const;
@@ -102,7 +102,7 @@ public:
 	DUCKDB_API void AddFunctionOverload(AggregateFunction function);
 
 	//! Registers a new type
-	DUCKDB_API void RegisterType(string type_name, LogicalType type,
+	DUCKDB_API void RegisterType(std::string type_name, LogicalType type,
 	                             bind_logical_type_function_t bind_function = nullptr);
 
 	//! Registers a new secret type

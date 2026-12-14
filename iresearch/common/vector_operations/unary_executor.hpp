@@ -8,7 +8,7 @@
 #pragma once
 
 #include "iresearch/common/enums/function_errors.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -30,7 +30,7 @@ struct UnaryOperatorWrapper {
 struct UnaryLambdaWrapper {
 	template <class FUNC, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
 	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
-		if constexpr (std::is_same<decltype(data(input)), optional<RESULT_TYPE>>::value) {
+		if constexpr (std::is_same<decltype(data(input)), std::optional<RESULT_TYPE>>::value) {
 			auto result = data(input);
 			if (!result.has_value()) {
 				mask.SetInvalid(idx);
@@ -156,7 +156,7 @@ public:
 	static void Execute(const Vector &input, Vector &result, idx_t count, FUNC fun,
 	                    FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 		constexpr bool adds_nulls =
-		    std::is_same<std::invoke_result_t<FUNC &, INPUT_TYPE>, optional<RESULT_TYPE>>::value;
+		    std::is_same<std::invoke_result_t<FUNC &, INPUT_TYPE>, std::optional<RESULT_TYPE>>::value;
 		ExecuteInternal<adds_nulls, INPUT_TYPE, RESULT_TYPE, UnaryLambdaWrapper, FUNC>(input, result, count, fun,
 		                                                                               errors);
 	}

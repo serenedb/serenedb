@@ -137,8 +137,8 @@ CREATE OR REPLACE SECRET os_tigris_${__DATABASE__} (
 #|     TYPE s3,
 #|     KEY_ID '⟨access key ID⟩',
 #|     SECRET '⟨secret access key⟩',
-#|     REGION '⟨us-east-1⟩',
-#|     ENDPOINT '⟨us-east-1⟩.object.fastlystorage.app',
+#|     REGION '⟨us-east⟩',
+#|     ENDPOINT '⟨us-east⟩.object.fastlystorage.app',
 #|     URL_STYLE 'path'
 #| );
 

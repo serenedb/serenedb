@@ -7,14 +7,14 @@ namespace duckdb {
 DetachInfo::DetachInfo() : ParseInfo(TYPE) {
 }
 
-unique_ptr<DetachInfo> DetachInfo::Copy() const {
-	auto result = make_uniq<DetachInfo>();
+std::unique_ptr<DetachInfo> DetachInfo::Copy() const {
+	auto result = std::make_unique<DetachInfo>();
 	result->name = name;
 	result->if_not_found = if_not_found;
 	return result;
 }
 
-string DetachInfo::ToString() const {
+std::string DetachInfo::ToString() const {
 	return absl::StrCat("DETACH DATABASE", if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS" : "", " ",
 	                    SQLIdentifier::ToString(name), ";");
 }

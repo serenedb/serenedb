@@ -59,7 +59,7 @@ uhugeint_t HugeintMagnitude(const hugeint_t value, bool &negative) {
 
 //! Decimal-digit string of a 128-bit magnitude. Uses a cheap 64-bit conversion when the value fits in
 //! 64 bits, avoiding the slower 128-bit Uhugeint::ToString.
-string MagnitudeToString(uhugeint_t magnitude) {
+std::string MagnitudeToString(uhugeint_t magnitude) {
 	if (magnitude.upper == 0) {
 		return absl::StrCat(magnitude.lower);
 	}

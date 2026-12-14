@@ -491,14 +491,14 @@ class StreamTransport : public TransportBase {
     [this](message::SequenceView view) { OnSendViewReady(view); }};
   std::atomic<size_t> _send_written{0};
   std::atomic<bool> _stopping{false};
-  const duckdb::shared_ptr<CpuResumer> _task;
+  const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }
 
-  static duckdb::shared_ptr<CpuResumer> MakeResumer() {
-    return duckdb::make_shared_ptr<CpuResumer>(
+  static std::shared_ptr<CpuResumer> MakeResumer() {
+    return std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
 

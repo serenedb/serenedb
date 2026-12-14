@@ -475,7 +475,7 @@ void Upload::Reserve(std::vector<Part>& parts,
 
 std::vector<Upload::Part> Upload::Prepare(
   duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
-  absl::crc32c_t held_crc, duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+  absl::crc32c_t held_crc, std::unique_ptr<duckdb::FileWriteHold> hold) {
   std::vector<Part> parts;
   Failure failure;
   {
@@ -678,7 +678,7 @@ void Upload::Schedule(Part part) {
   if (failure.primary) {
     Throw(failure);
   }
-  auto task = duckdb::make_uniq<PartTask>(*executor, *this, std::move(part));
+  auto task = std::make_unique<PartTask>(*executor, *this, std::move(part));
   {
     absl::MutexLock lock{&_mutex};
     ++_in_flight;
@@ -726,7 +726,7 @@ void Upload::AwaitBackground() noexcept {
 
 Upload::Claim Upload::Write(duckdb::const_data_ptr_t data, uint64_t size,
                             uint64_t location, absl::crc32c_t held_crc,
-                            duckdb::unique_ptr<duckdb::FileWriteHold> hold) {
+                            std::unique_ptr<duckdb::FileWriteHold> hold) {
   BeginWrite();
   Claim claim{*this};
   try {

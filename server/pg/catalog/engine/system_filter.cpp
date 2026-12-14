@@ -250,7 +250,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
-        children, [&](const duckdb::unique_ptr<duckdb::Expression>& child) {
+        children, [&](const std::unique_ptr<duckdb::Expression>& child) {
           return Capture(*child, condition);
         });
     }

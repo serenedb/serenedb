@@ -102,7 +102,7 @@ class Format10TestCase : public tests::FormatTestCase {
         dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
       duckdb::InputFileReader in{*in_file};
       ASSERT_FALSE(!in);
-      const auto tmp = irs::ReadString<std::string>(in);
+      std::ignore = irs::ReadString<std::string>(in);
 
       // prepare reader
       irs::PostingsReader reader;
@@ -934,7 +934,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
           dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
         duckdb::InputFileReader in{*in_file};
         ASSERT_FALSE(!in);
-        const auto tmp = irs::ReadString<std::string>(in);
+        std::ignore = irs::ReadString<std::string>(in);
 
         irs::PostingsReader reader;
         reader.Open(postings);

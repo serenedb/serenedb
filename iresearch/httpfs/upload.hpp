@@ -81,7 +81,7 @@ class Upload {
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
               absl::crc32c_t held_crc,
-              duckdb::unique_ptr<duckdb::FileWriteHold> hold);
+              std::unique_ptr<duckdb::FileWriteHold> hold);
   std::string Commit();
   std::string Finalize();
   bool Abort();
@@ -113,7 +113,7 @@ class Upload {
     uint64_t capacity = 0;
     uint64_t size = 0;
     std::vector<std::span<const char>> pieces;
-    std::vector<duckdb::unique_ptr<duckdb::FileWriteHold>> holds;
+    std::vector<std::unique_ptr<duckdb::FileWriteHold>> holds;
     absl::crc32c_t crc{0};
 
     bool Held() const { return !buffer.IsValid(); }
@@ -151,7 +151,7 @@ class Upload {
   void ThrowIfFailed();
   std::vector<Part> Prepare(duckdb::const_data_ptr_t data, uint64_t size,
                             uint64_t location, absl::crc32c_t held_crc,
-                            duckdb::unique_ptr<duckdb::FileWriteHold> hold);
+                            std::unique_ptr<duckdb::FileWriteHold> hold);
   std::unique_ptr<Buffered> Allocate(uint64_t capacity);
   uint64_t Append(Buffered& buffered, duckdb::const_data_ptr_t data,
                   uint64_t size) const;

@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/join/physical_recursive_cte_key_join.hpp"
 
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
@@ -14,9 +14,9 @@ namespace duckdb {
 
 RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
     PhysicalRecursiveCTEStateScan &state_scan_p, PhysicalOperator &probe, bool state_on_left_p,
-    vector<idx_t> state_key_indices_p, vector<idx_t> probe_key_indices_p, vector<ExpressionType> key_comparisons_p,
-    vector<unique_ptr<Expression>> probe_key_normalizers_p, vector<idx_t> left_projection_map_p,
-    vector<idx_t> right_projection_map_p)
+    std::vector<idx_t> state_key_indices_p, std::vector<idx_t> probe_key_indices_p, std::vector<ExpressionType> key_comparisons_p,
+    std::vector<std::unique_ptr<Expression>> probe_key_normalizers_p, std::vector<idx_t> left_projection_map_p,
+    std::vector<idx_t> right_projection_map_p)
     : state_scan(state_scan_p), state_on_left(state_on_left_p), state_key_indices(std::move(state_key_indices_p)),
       probe_key_indices(std::move(probe_key_indices_p)), key_comparisons(std::move(key_comparisons_p)),
       left_projection_map(std::move(left_projection_map_p)), right_projection_map(std::move(right_projection_map_p)),
@@ -96,10 +96,10 @@ bool RecursiveCTEKeyJoinLayout::IsPartial() const {
 
 PhysicalRecursiveCTEKeyJoin::PhysicalRecursiveCTEKeyJoin(
     PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &probe,
-    PhysicalRecursiveCTEStateScan &state_scan_p, bool state_on_left_p, vector<idx_t> state_key_indices_p,
-    vector<idx_t> probe_key_indices_p, vector<ExpressionType> key_comparisons_p,
-    vector<unique_ptr<Expression>> probe_key_normalizers_p, vector<idx_t> left_projection_map_p,
-    vector<idx_t> right_projection_map_p, idx_t estimated_cardinality)
+    PhysicalRecursiveCTEStateScan &state_scan_p, bool state_on_left_p, std::vector<idx_t> state_key_indices_p,
+    std::vector<idx_t> probe_key_indices_p, std::vector<ExpressionType> key_comparisons_p,
+    std::vector<std::unique_ptr<Expression>> probe_key_normalizers_p, std::vector<idx_t> left_projection_map_p,
+    std::vector<idx_t> right_projection_map_p, idx_t estimated_cardinality)
     : CachingPhysicalOperator(physical_plan, PhysicalOperatorType::RECURSIVE_KEY_JOIN, op.types, estimated_cardinality),
       layout(state_scan_p, probe, state_on_left_p, std::move(state_key_indices_p), std::move(probe_key_indices_p),
              std::move(key_comparisons_p), std::move(probe_key_normalizers_p), std::move(left_projection_map_p),
@@ -113,12 +113,12 @@ struct RecursiveCTEKeyJoinResult {
 };
 
 struct RecursiveCTEKeyJoinHashTableState {
-	RecursiveCTEKeyJoinHashTableState(GroupedAggregateHashTable &hash_table_p, shared_ptr<TupleDataLayout> layout_p)
+	RecursiveCTEKeyJoinHashTableState(GroupedAggregateHashTable &hash_table_p, std::shared_ptr<TupleDataLayout> layout_p)
 	    : hash_table(hash_table_p), layout(std::move(layout_p)) {
 	}
 
 	optional_ptr<const GroupedAggregateHashTable> hash_table;
-	shared_ptr<TupleDataLayout> layout;
+	std::shared_ptr<TupleDataLayout> layout;
 	AggregateHTLookupState lookup_state;
 	TupleDataChunkState match_chunk_state;
 	RowMatcher partial_matcher;
@@ -135,7 +135,7 @@ public:
 	      key_formats(op.Layout().ProbeKeyTypes().size()), arena(Allocator::Get(context)), row_state(arena) {
 		probe_keys.Initialize(Allocator::Get(context), op.Layout().ProbeKeyTypes());
 		if (!op.Layout().ProbeKeyNormalizers().empty()) {
-			probe_key_executor = make_uniq<ExpressionExecutor>(context);
+			probe_key_executor = std::make_unique<ExpressionExecutor>(context);
 			raw_probe_keys.Initialize(Allocator::Get(context), op.Layout().RawProbeKeyTypes());
 			for (auto &normalizer : op.Layout().ProbeKeyNormalizers()) {
 				probe_key_executor->AddExpression(*normalizer);
@@ -190,9 +190,9 @@ private:
 	Vector candidate_addresses;
 	Vector matched_addresses;
 	Vector probe_hashes;
-	vector<UnifiedVectorFormat> key_formats;
-	unique_ptr<ExpressionExecutor> probe_key_executor;
-	unique_ptr<RecursiveCTEKeyJoinHashTableState> hash_table_state;
+	std::vector<UnifiedVectorFormat> key_formats;
+	std::unique_ptr<ExpressionExecutor> probe_key_executor;
+	std::unique_ptr<RecursiveCTEKeyJoinHashTableState> hash_table_state;
 	ArenaAllocator arena;
 	RowOperationsState row_state;
 	idx_t valid_probe_position = 0;
@@ -203,11 +203,11 @@ private:
 	bool active_probe = false;
 };
 
-unique_ptr<OperatorState> PhysicalRecursiveCTEKeyJoin::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<RecursiveCTEKeyJoinState>(context.client, *this);
+std::unique_ptr<OperatorState> PhysicalRecursiveCTEKeyJoin::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<RecursiveCTEKeyJoinState>(context.client, *this);
 }
 
-static idx_t SelectNonNullKeys(DataChunk &keys, vector<UnifiedVectorFormat> &formats, SelectionVector &result) {
+static idx_t SelectNonNullKeys(DataChunk &keys, std::vector<UnifiedVectorFormat> &formats, SelectionVector &result) {
 	for (idx_t key_idx = 0; key_idx < keys.ColumnCount(); key_idx++) {
 		keys.data[key_idx].ToUnifiedFormat(formats[key_idx]);
 	}
@@ -225,7 +225,7 @@ static idx_t SelectNonNullKeys(DataChunk &keys, vector<UnifiedVectorFormat> &for
 }
 
 static idx_t SelectValidProbeKeys(DataChunk &keys, const RecursiveCTEKeyJoinLayout &layout,
-                                  vector<UnifiedVectorFormat> &formats, SelectionVector &result) {
+                                  std::vector<UnifiedVectorFormat> &formats, SelectionVector &result) {
 	const auto &comparisons = layout.KeyComparisons();
 	D_ASSERT(keys.ColumnCount() == comparisons.size());
 	if (!layout.HasNullSafeComparisons()) {
@@ -260,7 +260,7 @@ void RecursiveCTEKeyJoinState::BindHashTable(GroupedAggregateHashTable &hash_tab
 	if (partial_input_initialized) {
 		throw InternalException("USING KEY direct probe changed hash tables while producing output");
 	}
-	hash_table_state = make_uniq<RecursiveCTEKeyJoinHashTableState>(hash_table, hash_table.GetLayoutPtr());
+	hash_table_state = std::make_unique<RecursiveCTEKeyJoinHashTableState>(hash_table, hash_table.GetLayoutPtr());
 }
 
 RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbeCompleteKey(DataChunk &input,
@@ -327,7 +327,7 @@ RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbePartialKey(DataChunk &i
 	}
 	if (!hash_table_state->partial_matcher_initialized) {
 		const auto &predicates = layout.KeyComparisons();
-		vector<column_t> columns;
+		std::vector<column_t> columns;
 		for (auto key_idx : state_key_indices) {
 			columns.push_back(key_idx);
 		}
@@ -450,12 +450,12 @@ void RecursiveCTEKeyJoinState::FinalizeStateRows(RecursiveCTEState &recursive_st
 void RecursiveCTEKeyJoinState::EmitResult(DataChunk &input, DataChunk &output, const RecursiveCTEKeyJoinLayout &layout,
                                           idx_t match_count) {
 	idx_t output_idx = 0;
-	auto emit_probe = [&](const vector<idx_t> &projection_map) {
+	auto emit_probe = [&](const std::vector<idx_t> &projection_map) {
 		for (auto probe_idx : projection_map) {
 			output.data[output_idx++].Slice(input.data[probe_idx], matched_input_sel, match_count);
 		}
 	};
-	auto emit_state = [&](const vector<idx_t> &projection_map) {
+	auto emit_state = [&](const std::vector<idx_t> &projection_map) {
 		for (auto state_idx : projection_map) {
 			output.data[output_idx++].Reference(state_rows.data[state_idx]);
 		}
@@ -543,12 +543,12 @@ OperatorResultType PhysicalRecursiveCTEKeyJoin::ExecuteInternal(ExecutionContext
 	return state_p.Cast<RecursiveCTEKeyJoinState>().Execute(input, chunk, layout, recursive_state);
 }
 
-string PhysicalRecursiveCTEKeyJoin::GetName() const {
+std::string PhysicalRecursiveCTEKeyJoin::GetName() const {
 	return layout.IsPartial() ? "RECURSIVE_PARTIAL_KEY_JOIN" : "RECURSIVE_KEY_JOIN";
 }
 
-InsertionOrderPreservingMap<string> PhysicalRecursiveCTEKeyJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalRecursiveCTEKeyJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Join Type"] = "INNER";
 	result["Key Columns"] = absl::StrCat(layout.ProbeKeyIndices().size());
 	result["Key Mode"] = layout.IsPartial() ? "PARTIAL" : "COMPLETE";

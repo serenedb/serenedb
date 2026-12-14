@@ -10,7 +10,7 @@
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
@@ -32,9 +32,9 @@ struct MultiFileReaderBindData {
 	//! The (global) column id of the file_row_number column (if any) - it is read from the row number virtual column
 	optional_idx file_row_number_idx;
 	//! The set of hive partitioning indexes (if any)
-	vector<HivePartitioningIndex> hive_partitioning_indexes;
+	std::vector<HivePartitioningIndex> hive_partitioning_indexes;
 	//! (optional) The schema set by the multi file reader
-	vector<MultiFileColumnDefinition> schema;
+	std::vector<MultiFileColumnDefinition> schema;
 	//! The method used to map local -> global columns
 	MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
 
@@ -44,14 +44,14 @@ struct MultiFileReaderBindData {
 
 //! Global state for MultiFileReads
 struct MultiFileReaderGlobalState {
-	MultiFileReaderGlobalState(vector<LogicalType> extra_columns_p, optional_ptr<const MultiFileList> file_list_p,
+	MultiFileReaderGlobalState(std::vector<LogicalType> extra_columns_p, optional_ptr<const MultiFileList> file_list_p,
 	                           bool supports_local_extra_columns_p = false)
 	    : extra_columns(std::move(extra_columns_p)), file_list(file_list_p),
 	      supports_local_extra_columns(supports_local_extra_columns_p) {};
 	virtual ~MultiFileReaderGlobalState();
 
 	//! extra columns that will be produced during scanning
-	const vector<LogicalType> extra_columns;
+	const std::vector<LogicalType> extra_columns;
 	// the file list driving the current scan
 	const optional_ptr<const MultiFileList> file_list;
 	//! Whether individual readers can add extra columns during InitializeReader
@@ -77,28 +77,28 @@ struct MultiFileReaderGlobalState {
 struct MultiFileBindData : public TableFunctionData {
 	~MultiFileBindData() override;
 
-	unique_ptr<TableFunctionData> bind_data;
-	shared_ptr<MultiFileList> file_list;
-	unique_ptr<MultiFileReader> multi_file_reader;
-	unique_ptr<MultiFileReaderInterface> interface;
-	vector<MultiFileColumnDefinition> columns;
+	std::unique_ptr<TableFunctionData> bind_data;
+	std::shared_ptr<MultiFileList> file_list;
+	std::unique_ptr<MultiFileReader> multi_file_reader;
+	std::unique_ptr<MultiFileReaderInterface> interface;
+	std::vector<MultiFileColumnDefinition> columns;
 	MultiFileReaderBindData reader_bind;
 	MultiFileOptions file_options;
-	vector<LogicalType> types;
-	vector<Identifier> names;
+	std::vector<LogicalType> types;
+	std::vector<Identifier> names;
 	virtual_column_map_t virtual_columns;
 	//! Table column names - set when using COPY tbl FROM file.parquet
-	vector<string> table_columns;
-	shared_ptr<BaseFileReader> initial_reader;
-	weak_ptr<BaseFileReader> statistics_reader;
+	std::vector<std::string> table_columns;
+	std::shared_ptr<BaseFileReader> initial_reader;
+	std::weak_ptr<BaseFileReader> statistics_reader;
 	// The union readers are created (when the union_by_name option is on) during binding
-	vector<shared_ptr<BaseUnionData>> union_readers;
-	vector<weak_ptr<BaseUnionData>> statistics_union_readers;
+	std::vector<std::shared_ptr<BaseUnionData>> union_readers;
+	std::vector<std::weak_ptr<BaseUnionData>> statistics_union_readers;
 	//! (Optional) The order the partitions (row groups) of the files are read in - see set_scan_order
-	shared_ptr<const RowGroupOrderOptions> scan_order;
+	std::shared_ptr<const RowGroupOrderOptions> scan_order;
 	//! (Optional) The only partitions that are read, as indexes into what get_partition_stats lists - see
 	//! set_partitions_to_scan
-	shared_ptr<const vector<idx_t>> partitions_to_scan;
+	std::shared_ptr<const std::vector<idx_t>> partitions_to_scan;
 
 	//! Whether the scan reads a planned set of partitions, or the partitions in a planned order - see PlanPartitions
 	bool PlansPartitions() const {
@@ -114,7 +114,7 @@ struct MultiFileBindData : public TableFunctionData {
 		return false;
 	}
 
-	void Initialize(shared_ptr<BaseFileReader> reader) {
+	void Initialize(std::shared_ptr<BaseFileReader> reader) {
 		initial_reader = std::move(reader);
 	}
 	void Initialize(ClientContext &, BaseUnionData &union_data) {
@@ -124,22 +124,22 @@ struct MultiFileBindData : public TableFunctionData {
 		return false;
 	}
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 };
 
 //! Per-file data for the multi file reader
 struct MultiFileReaderData {
 	// Create data for an unopened file
 	explicit MultiFileReaderData(const OpenFileInfo &file_to_be_opened)
-	    : reader(nullptr), file_state(MultiFileFileState::UNOPENED), file_mutex(make_uniq<mutex>()),
+	    : reader(nullptr), file_state(MultiFileFileState::UNOPENED), file_mutex(std::make_unique<absl::Mutex>()),
 	      file_to_be_opened(file_to_be_opened) {
 	}
 	// Create data for an existing reader
-	explicit MultiFileReaderData(shared_ptr<BaseFileReader> reader_p)
-	    : reader(std::move(reader_p)), file_state(MultiFileFileState::OPEN), file_mutex(make_uniq<mutex>()) {
+	explicit MultiFileReaderData(std::shared_ptr<BaseFileReader> reader_p)
+	    : reader(std::move(reader_p)), file_state(MultiFileFileState::OPEN), file_mutex(std::make_unique<absl::Mutex>()) {
 	}
 	// Create data for an existing reader
-	explicit MultiFileReaderData(shared_ptr<BaseUnionData> union_data_p) : file_mutex(make_uniq<mutex>()) {
+	explicit MultiFileReaderData(std::shared_ptr<BaseUnionData> union_data_p) : file_mutex(std::make_unique<absl::Mutex>()) {
 		if (union_data_p->reader) {
 			reader = std::move(union_data_p->reader);
 			file_state = MultiFileFileState::OPEN;
@@ -150,26 +150,26 @@ struct MultiFileReaderData {
 	}
 
 	//! Currently opened reader for the file
-	shared_ptr<BaseFileReader> reader;
+	std::shared_ptr<BaseFileReader> reader;
 	//! The file reader after we have started all scans to the file
-	weak_ptr<BaseFileReader> closed_reader;
+	std::weak_ptr<BaseFileReader> closed_reader;
 	//! Flag to indicate the file is being opened
 	MultiFileFileState file_state;
 	//! Mutexes to wait for the file when it is being opened
-	unique_ptr<mutex> file_mutex;
+	std::unique_ptr<absl::Mutex> file_mutex;
 	//! Options for opening the file
-	shared_ptr<BaseUnionData> union_data;
+	std::shared_ptr<BaseUnionData> union_data;
 	//! The constants that should be applied at the various positions
 	MultiFileConstantMap constant_map;
 	//! The set of expressions that should be evaluated to obtain the final result
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Extra columns required by FinalizeChunk for this file, appended after any global extra columns
 	//! Is only allowed to be populated when MultiFileReaderGlobalState::supports_local_extra_columns is set
-	vector<LogicalType> extra_columns;
-	vector<idx_t> planned_partitions;
-	optional<ScanSamplingInfo> planned_sampling;
+	std::vector<LogicalType> extra_columns;
+	std::vector<idx_t> planned_partitions;
+	std::optional<ScanSamplingInfo> planned_sampling;
 
-	vector<LogicalType> GetExtraColumns(const MultiFileReaderGlobalState &global_state) const {
+	std::vector<LogicalType> GetExtraColumns(const MultiFileReaderGlobalState &global_state) const {
 		auto result = global_state.extra_columns;
 		result.insert(result.end(), extra_columns.begin(), extra_columns.end());
 		return result;
@@ -181,7 +181,7 @@ struct MultiFileReaderData {
 
 struct MultiFileGlobalState : public GlobalTableFunctionState {
 	explicit MultiFileGlobalState(MultiFileList &file_list_p);
-	explicit MultiFileGlobalState(unique_ptr<MultiFileList> owned_file_list_p);
+	explicit MultiFileGlobalState(std::unique_ptr<MultiFileList> owned_file_list_p);
 	~MultiFileGlobalState() override;
 
 	static bool ClaimsInOrder(ClientContext &context);
@@ -191,53 +191,53 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	//! The scan over the file_list
 	MultiFileListScanData file_list_scan;
 	//! Owned multi file list - if filters have been dynamically pushed into the reader
-	unique_ptr<MultiFileList> owned_file_list;
+	std::unique_ptr<MultiFileList> owned_file_list;
 	//! Reader state
-	unique_ptr<MultiFileReaderGlobalState> multi_file_reader_state;
+	std::unique_ptr<MultiFileReaderGlobalState> multi_file_reader_state;
 	//! Lock
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Signal to other threads that a file failed to open, letting every thread abort.
 	//! Atomic because a cancelled file open settles it while the scheduling thread may hold the lock.
-	atomic<bool> error_opening_file {false};
-	atomic<idx_t> claim_budget {DConstants::INVALID_INDEX};
+	std::atomic<bool> error_opening_file {false};
+	std::atomic<idx_t> claim_budget {DConstants::INVALID_INDEX};
 	//! Signalled when an async file open settles, waking the threads waiting for the front file
 	absl::CondVar async_open_settled;
 
 	//! Index of file currently up for scanning
-	atomic<idx_t> file_index;
+	std::atomic<idx_t> file_index;
 	//! Number of files that were actually opened by the scan
-	atomic<idx_t> files_opened = 0;
+	std::atomic<idx_t> files_opened = 0;
 	//! Index of the lowest file we know we have completely read
 	mutable idx_t completed_file_index = 0;
 	//! The current set of readers
-	vector<unique_ptr<MultiFileReaderData>> readers;
+	std::vector<std::unique_ptr<MultiFileReaderData>> readers;
 
 	//! Whether the scan reads planned partitions (MultiFileBindData::PlansPartitions) - every file is then opened
 	//! upfront, and claims follow planned_files
 	bool planned = false;
 	//! The file every claim of a planned scan reads from, in claim order - the reader of that file hands out its
 	//! partitions in the planned order itself
-	vector<idx_t> planned_files;
+	std::vector<idx_t> planned_files;
 	//! The next entry of planned_files to claim
 	idx_t planned_claim = 0;
 	//! The claims each file has left - a file is finished once it has none
-	vector<idx_t> planned_claims_left;
+	std::vector<idx_t> planned_claims_left;
 
 	idx_t batch_index = 0;
 	bool claims_in_order = true;
 	idx_t first_unopened = 0;
 
 	idx_t max_threads = 1;
-	vector<idx_t> projection_ids;
-	vector<LogicalType> scanned_types;
-	vector<ColumnIndex> column_indexes;
+	std::vector<idx_t> projection_ids;
+	std::vector<LogicalType> scanned_types;
+	std::vector<ColumnIndex> column_indexes;
 	optional_ptr<TableFilterSet> filters;
 	//! The TABLESAMPLE pushed into the scan - each reader applies it to its file
 	optional_ptr<SampleOptions> sample_options;
 
-	unique_ptr<GlobalTableFunctionState> global_state;
+	std::unique_ptr<GlobalTableFunctionState> global_state;
 
-	unique_ptr<ScanReadAhead> read_ahead;
+	std::unique_ptr<ScanReadAhead> read_ahead;
 	ScanStatePool<LocalTableFunctionState> state_pool;
 
 	optional_ptr<const PhysicalOperator> op;
@@ -278,13 +278,13 @@ enum class FileClaim : uint8_t { CLAIMED, DONE, RETRY };
 //! A single, independently schedulable unit of scan work (e.g. one Parquet row group of one file)
 struct MultiFileScanJobState {
 	//! The reader producing this job
-	shared_ptr<BaseFileReader> reader;
+	std::shared_ptr<BaseFileReader> reader;
 	//! Per-file data for the reader
 	optional_ptr<MultiFileReaderData> reader_data;
 	//! Index of the file this job belongs to
 	idx_t file_index = DConstants::INVALID_INDEX;
 	//! The scan state the job's I/O and decoding operate on, declared last so it is destroyed before the reader
-	unique_ptr<LocalTableFunctionState> scan_state;
+	std::unique_ptr<LocalTableFunctionState> scan_state;
 };
 
 struct MultiFileLocalState : public LocalTableFunctionState {
@@ -294,7 +294,7 @@ public:
 
 public:
 	//! The job currently being scanned by this thread
-	unique_ptr<ScanReadAheadJobWrapper<MultiFileScanJobState>> job;
+	std::unique_ptr<ScanReadAheadJobWrapper<MultiFileScanJobState>> job;
 	//! Job's state
 	MultiFileJobState job_state = MultiFileJobState::NONE;
 	//! The chunk written to by the reader, handed to FinalizeChunk to transform to the global schema
@@ -313,7 +313,7 @@ public:
 };
 
 struct MultiFileLookupWorkspace {
-	MultiFileLookupWorkspace(ClientContext &context, const vector<LogicalType> &output_types) : executor(context) {
+	MultiFileLookupWorkspace(ClientContext &context, const std::vector<LogicalType> &output_types) : executor(context) {
 		file_output.Initialize(context, output_types);
 	}
 
@@ -322,7 +322,7 @@ struct MultiFileLookupWorkspace {
 	bool scans_into_output = false;
 	ExpressionExecutor executor;
 	DataChunk file_output;
-	vector<idx_t> survivors;
+	std::vector<idx_t> survivors;
 };
 
 struct MultiFileLookupGroup {
@@ -332,11 +332,11 @@ struct MultiFileLookupGroup {
 };
 
 struct MultiFileLookupLocalState : public LocalTableFunctionState {
-	unordered_map<idx_t, unique_ptr<LocalTableFunctionState>> scan_states;
-	vector<unique_ptr<MultiFileLookupWorkspace>> workspaces;
-	vector<idx_t> order;
-	vector<int64_t> rows;
-	vector<MultiFileLookupGroup> groups;
+	irs::containers::NodeHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>> scan_states;
+	std::vector<std::unique_ptr<MultiFileLookupWorkspace>> workspaces;
+	std::vector<idx_t> order;
+	std::vector<int64_t> rows;
+	std::vector<MultiFileLookupGroup> groups;
 };
 
 } // namespace duckdb

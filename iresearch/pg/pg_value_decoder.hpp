@@ -25,7 +25,7 @@
 
 namespace irs::pg {
 
-duckdb::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
+std::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
   duckdb::ClientContext& context, const duckdb::LogicalType& type);
 
 }  // namespace irs::pg

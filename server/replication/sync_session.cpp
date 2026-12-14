@@ -290,8 +290,8 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
   return false;
 }
 
-bool SyncSession::RunLocalCopy(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, const SyncTable& table) {
+bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
+                               const SyncTable& table) {
   try {
     _connection_ctx->copy_stdin_open_count = 0;
     UseRole(table.owner);
@@ -414,7 +414,7 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> SyncSession::LookupTable(
 }
 
 int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   auto result = prepared.Execute(values);
   if (result->HasError()) {
     result->ThrowError();

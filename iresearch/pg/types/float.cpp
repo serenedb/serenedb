@@ -30,8 +30,8 @@ namespace {
 struct FloatTextCastData final : duckdb::BoundCastData {
   explicit FloatTextCastData(int digits) : digits{digits} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<FloatTextCastData>(digits);
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<FloatTextCastData>(digits);
   }
 
   int digits;
@@ -63,7 +63,7 @@ duckdb::BoundCastInfo BindFloatToText(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType&) {
   const auto extra_float_digits = static_cast<int8_t>(
     irs::GetSignedIntSetting(*input.context, "extra_float_digits"));
-  auto data = duckdb::make_uniq<FloatTextCastData>(
+  auto data = std::make_unique<FloatTextCastData>(
     duckdb::PostgresFloatDigits<T>(extra_float_digits));
   if (duckdb::PostgresFloatShortest(extra_float_digits)) {
     return {FloatToText<T, true>, std::move(data)};

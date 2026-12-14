@@ -61,11 +61,11 @@ struct ClickHouseType {
 std::optional<ClickHouseType> ParseClickHouseType(std::string_view text);
 
 struct ClickHouseColumns {
-  vector<std::string> names;
-  vector<LogicalType> types;
-  vector<std::string> selects;
-  vector<std::optional<ClickHouseType>> parsed;
-  vector<std::string> clickhouse_types;
+  std::vector<std::string> names;
+  std::vector<LogicalType> types;
+  std::vector<std::string> selects;
+  std::vector<std::optional<ClickHouseType>> parsed;
+  std::vector<std::string> clickhouse_types;
 
   void Add(std::string name, std::string type, bool binary_as_blob);
   bool PushdownUnsafe(idx_t column) const;

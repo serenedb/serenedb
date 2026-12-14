@@ -12,13 +12,13 @@ public:
 	GoogleAuthorization(AttachedDatabase &db, std::shared_ptr<irs::cloud::TokenSource> source);
 
 public:
-	static unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);
 	static void SetCatalogSecretParameters(CreateSecretFunction &function);
-	static unique_ptr<GoogleAuthorization> FromSecret(AttachedDatabase &db, ClientContext &context,
+	static std::unique_ptr<GoogleAuthorization> FromSecret(AttachedDatabase &db, ClientContext &context,
 	                                                  const KeyValueSecret &secret);
 	irs::http::Response Request(irs::http::Method method, ClientContext &context,
 	                            const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
-	                            const string &data = "") override;
+	                            const std::string &data = "") override;
 
 private:
 	std::shared_ptr<irs::cloud::TokenSource> source;

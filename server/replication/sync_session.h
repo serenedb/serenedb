@@ -169,8 +169,8 @@ class SyncSession {
 
   ReplicationTarget _target;
   irs::pg::Connection _publisher;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> _database;
-  duckdb::unique_ptr<duckdb::Connection> _conn;
+  std::shared_ptr<duckdb::AttachedDatabase> _database;
+  std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   std::optional<network::pg::ImplicitTxnState> _txn_state;
   sdb::pg::ProgressRegistration _progress;
@@ -186,7 +186,7 @@ class SyncSession {
   bool CopyTable(const SyncTable& table, bool binary);
   bool FeedCopy(irs::pg::CopyInBatches& batches,
                 absl::FunctionRef<void()> wait_space);
-  bool RunLocalCopy(duckdb::unique_ptr<duckdb::SQLStatement> statement,
+  bool RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
                     const SyncTable& table);
   bool CommitSync(const SyncTable& table, uint64_t lsn);
 };

@@ -50,7 +50,7 @@ struct ClickHouseBindData final : dbconnector::BindData {
   dbconnector::optimizer::AggregateBindData& GetAggregateBindData() final {
     return aggregate;
   }
-  unique_ptr<FunctionData> Copy() const final;
+  std::unique_ptr<FunctionData> Copy() const final;
   bool Equals(const FunctionData& other) const final;
 };
 

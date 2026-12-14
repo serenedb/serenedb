@@ -1,3 +1,4 @@
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/storage/table_storage_info.hpp"
@@ -8,13 +9,13 @@
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/postgres_logging.hpp"
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 namespace duckdb {
 
-PostgresConnection::PostgresConnection(shared_ptr<OwnedPostgresConnection> connection_p)
+PostgresConnection::PostgresConnection(std::shared_ptr<OwnedPostgresConnection> connection_p)
     : connection(std::move(connection_p)) {
 }
 
@@ -33,15 +34,15 @@ PostgresConnection &PostgresConnection::operator=(PostgresConnection &&other) no
 	return *this;
 }
 
-PostgresConnection PostgresConnection::Open(const string &dsn, const string &attach_path) {
+PostgresConnection PostgresConnection::Open(const std::string &dsn, const std::string &attach_path) {
 	PostgresConnection result;
-	result.connection = make_shared_ptr<OwnedPostgresConnection>();
+	result.connection = std::make_shared<OwnedPostgresConnection>();
 	PostgresUtils::PGConnect(result.connection->connection, dsn, attach_path);
 	result.dsn = dsn;
 	return result;
 }
 
-void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const string &query,
+void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const std::string &query,
                                   std::chrono::steady_clock::time_point start) {
 	if (!context) {
 		return;
@@ -51,7 +52,7 @@ void PostgresConnection::LogQuery(optional_ptr<ClientContext> context, const str
 	DUCKDB_LOG(*context, PostgresQueryLogType, query, duration);
 }
 
-bool PostgresConnection::Run(optional_ptr<ClientContext> context, const string &query,
+bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::string &query,
                              const PostgresParameters &params, int result_format, irs::pg::Result &result) {
 	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
@@ -63,12 +64,12 @@ bool PostgresConnection::Run(optional_ptr<ClientContext> context, const string &
 	return ok;
 }
 
-unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const string &query,
-                                                        optional_ptr<string> error_message,
+std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const std::string &query,
+                                                        optional_ptr<std::string> error_message,
                                                         const PostgresParameters &params, int result_format) {
 	TaskScheduler::BlockingScope blocking;
-	lock_guard<mutex> guard(connection->connection_lock);
-	auto result = make_uniq<PostgresResult>();
+	absl::MutexLock guard(connection->connection_lock);
+	auto result = std::make_unique<PostgresResult>();
 	if (!Run(context, query, params, result_format, result->result)) {
 		if (error_message) {
 			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", GetConn().ErrorText());
@@ -78,9 +79,9 @@ unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientConte
 	return result;
 }
 
-unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const string &query,
+std::unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const std::string &query,
                                                      const PostgresParameters &params, int result_format) {
-	string error_msg;
+	std::string error_msg;
 	auto result = TryQuery(context, query, &error_msg, params, result_format);
 	if (!result) {
 		throw std::runtime_error(error_msg);
@@ -88,12 +89,12 @@ unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext>
 	return result;
 }
 
-void PostgresConnection::Execute(optional_ptr<ClientContext> context, const string &query,
+void PostgresConnection::Execute(optional_ptr<ClientContext> context, const std::string &query,
                                  const PostgresParameters &params) {
 	Query(context, query, params);
 }
 
-vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const string &queries) {
+std::vector<std::unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientContext &context, const std::string &queries) {
 	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	std::vector<irs::pg::Result> collected;
@@ -102,10 +103,10 @@ vector<unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(ClientCont
 	if (!ok) {
 		throw std::runtime_error(absl::StrCat("Failed to execute query \"", queries, "\": ", GetConn().ErrorText()));
 	}
-	vector<unique_ptr<PostgresResult>> results;
+	std::vector<std::unique_ptr<PostgresResult>> results;
 	results.reserve(collected.size());
 	for (auto &collected_result : collected) {
-		auto &result = results.emplace_back(make_uniq<PostgresResult>());
+		auto &result = results.emplace_back(std::make_unique<PostgresResult>());
 		result->result = std::move(collected_result);
 	}
 	return results;
@@ -123,7 +124,7 @@ PostgresVersion PostgresConnection::GetPostgresVersion(ClientContext &context) {
 	if (result->GetInt64(0, 1) > 0) {
 		version.type_v = PostgresInstanceType::AURORA;
 	}
-	if (StringUtil::Contains(pg_version_string, "Redshift")) {
+	if (absl::StrContains(pg_version_string, "Redshift")) {
 		version.type_v = PostgresInstanceType::REDSHIFT;
 	}
 	return version;

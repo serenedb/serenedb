@@ -14,7 +14,7 @@ constexpr LogLevel PostgresQueryLogType::LEVEL;
 //===--------------------------------------------------------------------===//
 // PostgresQueryLogType
 //===--------------------------------------------------------------------===//
-string PostgresQueryLogType::ConstructLogMessage(const string &str, int64_t duration) {
+std::string PostgresQueryLogType::ConstructLogMessage(const std::string &str, int64_t duration) {
 	child_list_t<Value> child_list = {
 	    {"query", str},
 	    {"duration_ms", duration},

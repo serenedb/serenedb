@@ -627,11 +627,11 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 	return Interval::GetAge(ts_component1, ts_component2, timestamp_1 < timestamp_2);
 }
 
-void Interval::ThrowInfiniteDifference() {
+[[noreturn]] void Interval::ThrowInfiniteDifference() {
 	throw InvalidInputException("Cannot subtract infinite timestamps");
 }
 
-void Interval::ThrowDifferenceRange() {
+[[noreturn]] void Interval::ThrowDifferenceRange() {
 	throw ConversionException("Timestamp difference is out of bounds");
 }
 
@@ -639,7 +639,7 @@ void Interval::ThrowMonthDayMillisRange() {
 	throw InvalidInputException("a duration is out of range");
 }
 
-void Interval::ThrowInvertRange(interval_t interval) {
+[[noreturn]] void Interval::ThrowInvertRange(interval_t interval) {
 	if (interval.days == NumericLimits<int32_t>::Minimum()) {
 		throw OutOfRangeException("Interval days value out of range");
 	}

@@ -15,6 +15,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -69,12 +71,12 @@ struct NextValLocalState : public FunctionLocalState {
 };
 
 template <class T>
-bool RowIsValid(const unique_ptr<VectorIterator<T>> &entries, idx_t i) {
+bool RowIsValid(const std::unique_ptr<VectorIterator<T>> &entries, idx_t i) {
 	return !entries || (*entries)[i].IsValid();
 }
 
 template <class OP>
-unique_ptr<FunctionLocalState> NextValLocalFunction(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> NextValLocalFunction(ExpressionState &state, const BoundFunctionExpression &expr,
                                                     FunctionData *bind_data) {
 	if (!bind_data) {
 		return nullptr;
@@ -83,7 +85,7 @@ unique_ptr<FunctionLocalState> NextValLocalFunction(ExpressionState &state, cons
 	auto &info = bind_data->Cast<NextvalBindData>();
 	auto &sequence = info.sequence;
 	Check<OP::MODES | AclMode::Any>(context, Role(context, expr.BoundRole()), sequence).Require();
-	return make_uniq<NextValLocalState>(SequenceSession::Get(context), sequence);
+	return std::make_unique<NextValLocalState>(SequenceSession::Get(context), sequence);
 }
 
 template <class OP>
@@ -116,15 +118,15 @@ void NextValFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		}
 	}
 
-	unique_ptr<VectorIterator<int64_t>> new_val_entries;
-	unique_ptr<VectorIterator<bool>> is_called_entries;
+	std::unique_ptr<VectorIterator<int64_t>> new_val_entries;
+	std::unique_ptr<VectorIterator<bool>> is_called_entries;
 	if constexpr (std::is_same_v<OP, SetValValueOperator>) {
 		const auto &new_vals = args.data[1];
-		new_val_entries = make_uniq<VectorIterator<int64_t>>(new_vals.Values<int64_t>());
+		new_val_entries = std::make_unique<VectorIterator<int64_t>>(new_vals.Values<int64_t>());
 
 		if (args.ColumnCount() == 3) {
 			const auto &is_called_val = args.data[2];
-			is_called_entries = make_uniq<VectorIterator<bool>>(is_called_val.Values<bool>());
+			is_called_entries = std::make_unique<VectorIterator<bool>>(is_called_val.Values<bool>());
 		}
 	}
 
@@ -143,11 +145,11 @@ void NextValFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 }
 
 const Expression &SequenceNameArgument(const Expression &argument) {
-	reference<const Expression> current = argument;
+	std::reference_wrapper<const Expression> current = argument;
 	while (BoundCastExpression::IsCast(current.get())) {
 		auto &cast = current.get().Cast<BoundFunctionExpression>();
 		auto &child = BoundCastExpression::Child(cast);
-		if (StringUtil::CIEquals(BoundCastExpression::TargetType(cast).GetAlias(), "regclass") &&
+		if (absl::EqualsIgnoreCase(BoundCastExpression::TargetType(cast).GetAlias(), "regclass") &&
 		    child.GetReturnType().id() == LogicalTypeId::VARCHAR) {
 			return child;
 		}
@@ -156,7 +158,7 @@ const Expression &SequenceNameArgument(const Expression &argument) {
 	return argument;
 }
 
-unique_ptr<FunctionData> NextValBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> NextValBind(BindScalarFunctionInput &input) {
 	// parameter to nextval function is a foldable constant
 	// evaluate the constant and perform the catalog lookup already
 	auto &arguments = input.GetArguments();
@@ -170,7 +172,7 @@ unique_ptr<FunctionData> NextValBind(BindScalarFunctionInput &input) {
 	}
 	auto &binder = input.GetBinder();
 	auto &seq = BindSequence(binder, Identifier(seqname.ToString()));
-	return make_uniq<NextvalBindData>(seq);
+	return std::make_unique<NextvalBindData>(seq);
 }
 
 void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data, const BoundScalarFunction &) {
@@ -178,16 +180,16 @@ void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_dat
 	serializer.WritePropertyWithDefault(100, "sequence_create_info", next_val_bind_data.sequence.GetInfo());
 }
 
-unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
-	auto create_info = deserializer.ReadPropertyWithExplicitDefault<unique_ptr<CreateInfo>>(100, "sequence_create_info",
-	                                                                                        unique_ptr<CreateInfo>());
+std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &) {
+	auto create_info = deserializer.ReadPropertyWithExplicitDefault<std::unique_ptr<CreateInfo>>(100, "sequence_create_info",
+	                                                                                        std::unique_ptr<CreateInfo>());
 	if (!create_info) {
 		return nullptr;
 	}
 	auto &seq_info = create_info->Cast<CreateSequenceInfo>();
 	auto &context = deserializer.Get<ClientContext &>();
 	auto &sequence = BindSequenceFromContext(context, seq_info.GetQualifiedName());
-	return make_uniq<NextvalBindData>(sequence);
+	return std::make_unique<NextvalBindData>(sequence);
 }
 
 void NextValModifiedDatabases(ClientContext &context, FunctionModifiedDatabasesInput &input) {

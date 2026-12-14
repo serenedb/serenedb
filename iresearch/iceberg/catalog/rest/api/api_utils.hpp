@@ -20,9 +20,9 @@ namespace duckdb {
 
 class APIUtils {
 public:
-	static unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
+	static std::unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
 	                                        const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-	                                        const string &data);
+	                                        const std::string &data);
 };
 
 } // namespace duckdb

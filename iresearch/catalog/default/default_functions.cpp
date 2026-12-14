@@ -11,6 +11,9 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static const DefaultMacro internal_macros[] = {
@@ -260,12 +263,12 @@ static void MarkBuiltinCalls(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, [](ParsedExpression &child) { MarkBuiltinCalls(child); });
 }
 
-unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(const DefaultMacro &default_macro) {
+std::unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(const DefaultMacro &default_macro) {
 	auto parser = Parser::GetBuiltinParser();
-	auto bind_info = make_uniq<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
+	auto bind_info = std::make_unique<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
 	// Build a full CREATE MACRO statement and let the parser handle parameters, types, and defaults.
 	// macro_definition may contain multiple comma-separated overloads, e.g. "(x) AS x, (x, y) AS x+y".
-	auto sql = StringUtil::Format("CREATE MACRO __dummy__%s", default_macro.macro_definition);
+	auto sql = absl::StrCat("CREATE MACRO __dummy__", default_macro.macro_definition);
 	parser.ParseQuery(sql);
 	D_ASSERT(parser.statements.size() == 1);
 	D_ASSERT(parser.statements[0]->type == StatementType::CREATE_STATEMENT);
@@ -292,7 +295,7 @@ unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(co
 	return bind_info;
 }
 
-unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(const Identifier &input_schema,
+std::unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(const Identifier &input_schema,
                                                                            const Identifier &input_name) const {
 	// (schema, name) -> macro, built once over the static macro literals: no per-call linear scan.
 	using key_t = std::pair<std::string_view, std::string_view>;
@@ -327,22 +330,22 @@ DefaultFunctionGenerator::DefaultFunctionGenerator(Catalog &catalog, SchemaCatal
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientContext &context,
                                                                       const Identifier &entry_name) {
 	auto info = GetDefaultFunction(schema.name, entry_name);
 	if (!info && ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		info = GetDefaultFunction(DEFAULT_SCHEMA, entry_name);
 	}
 	if (info) {
-		return make_uniq_base<CatalogEntry, ScalarMacroCatalogEntry>(catalog, schema, info->Cast<CreateMacroInfo>());
+		return std::make_unique<ScalarMacroCatalogEntry>(catalog, schema, info->Cast<CreateMacroInfo>());
 	}
 	return nullptr;
 }
 
-vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	auto add_entry = [&](const DefaultMacro &macro) {
-		if (StringUtil::Lower(macro.name) != macro.name) {
+		if (absl::AsciiStrToLower(macro.name) != macro.name) {
 			throw InternalException("Default macro name %s should be lowercase", macro.name);
 		}
 		if (ServesDefaults(schema.name, macro.schema)) {

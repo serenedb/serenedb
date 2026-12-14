@@ -1,5 +1,7 @@
 #include "iresearch/main/connection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/appender.hpp"
@@ -15,17 +17,17 @@
 
 namespace duckdb {
 
-static shared_ptr<ClientContext> CreateClientContext(DatabaseInstance &database) {
+static std::shared_ptr<ClientContext> CreateClientContext(DatabaseInstance &database) {
 	if (auto create_client_context = DBConfig::GetConfig(database).create_client_context) {
 		return create_client_context(database);
 	}
-	return make_shared_ptr<ClientContext>(database.shared_from_this());
+	return std::make_shared<ClientContext>(database.shared_from_this());
 }
 
 Connection::Connection(DatabaseInstance &database) : Connection(CreateClientContext(database)) {
 }
 
-Connection::Connection(shared_ptr<ClientContext> context_p) : context(std::move(context_p)) {
+Connection::Connection(std::shared_ptr<ClientContext> context_p) : context(std::move(context_p)) {
 	auto &connection_manager = ConnectionManager::Get(*context->db);
 	connection_manager.AssignConnectionId(*this);
 	connection_manager.AddConnection(*context);
@@ -50,46 +52,46 @@ void Connection::Interrupt() {
 	context->Interrupt();
 }
 
-unique_ptr<QueryResult> Connection::Query(std::string_view query) {
+std::unique_ptr<QueryResult> Connection::Query(std::string_view query) {
 	return context->Query(query, QueryParameters());
 }
 
-unique_ptr<QueryResult> Connection::Query(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format) {
+std::unique_ptr<QueryResult> Connection::Query(std::unique_ptr<SQLStatement> statement, std::shared_ptr<ResultFormat> format) {
 	return context->Query(std::move(statement), std::move(format));
 }
 
-unique_ptr<QueryResult> Connection::Submit(std::string_view query, const QueryParameters &query_parameters) {
+std::unique_ptr<QueryResult> Connection::Submit(std::string_view query, const QueryParameters &query_parameters) {
 	return context->Submit(query, query_parameters);
 }
 
-unique_ptr<QueryResult> Connection::Submit(unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> Connection::Submit(std::unique_ptr<SQLStatement> statement,
                                            const QueryParameters &query_parameters) {
 	return context->Submit(std::move(statement), query_parameters);
 }
 
-static identifier_map_t<BoundParameterData> ConvertParamListToMap(vector<Value> &param_list) {
+static identifier_map_t<BoundParameterData> ConvertParamListToMap(std::vector<Value> &param_list) {
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < param_list.size(); i++) {
 		auto &val = param_list[i];
-		named_values[Identifier(std::to_string(i + 1))] = BoundParameterData(val);
+		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(val);
 	}
 	return named_values;
 }
 
-unique_ptr<PreparedStatement>
+std::unique_ptr<PreparedStatement>
 Connection::Prepare(std::string_view query,
                     optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
 	return context->Prepare(query, parameter_type_hints);
 }
 
-unique_ptr<PreparedStatement>
-Connection::Prepare(unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+Connection::Prepare(std::unique_ptr<SQLStatement> statement,
                     optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
                     optional_ptr<const Identifier> name) {
 	return context->Prepare(std::move(statement), parameter_type_hints, name);
 }
 
-unique_ptr<QueryResult> Connection::QueryParamsRecursive(std::string_view query, vector<Value> &values) {
+std::unique_ptr<QueryResult> Connection::QueryParamsRecursive(std::string_view query, std::vector<Value> &values) {
 	auto named_params = ConvertParamListToMap(values);
 	QueryParameters parameters;
 	parameters.statement_args = named_params;
@@ -97,22 +99,22 @@ unique_ptr<QueryResult> Connection::QueryParamsRecursive(std::string_view query,
 	return context->Query(query, parameters);
 }
 
-unique_ptr<TableDescription> Connection::TableInfo(const Identifier &database_name, const Identifier &schema_name,
+std::unique_ptr<TableDescription> Connection::TableInfo(const Identifier &database_name, const Identifier &schema_name,
                                                    const Identifier &table_name) {
 	return context->TableInfo(database_name, schema_name, table_name);
 }
 
-unique_ptr<TableDescription> Connection::TableInfo(const Identifier &table_name) {
+std::unique_ptr<TableDescription> Connection::TableInfo(const Identifier &table_name) {
 	return TableInfo(Identifier::InvalidCatalog(), Identifier::DefaultSchema(), table_name);
 }
 
-vector<unique_ptr<SQLStatement>> Connection::ExtractStatements(std::string_view query,
-                                                               vector<idx_t> *raw_statement_ends, bool wrap_multi) {
+std::vector<std::unique_ptr<SQLStatement>> Connection::ExtractStatements(std::string_view query,
+                                                               std::vector<idx_t> *raw_statement_ends, bool wrap_multi) {
 	// Eager convenience over the lazy ClientContext::ExtractStatements iterator: drain the
 	// engine-facing statements into a vector.
 	auto &client_context = *context;
 	auto iterator = client_context.IterateStatements(query, wrap_multi);
-	vector<unique_ptr<SQLStatement>> result;
+	std::vector<std::unique_ptr<SQLStatement>> result;
 	while (iterator.Peek()) {
 		if (auto statement = iterator.GetStatement()) {
 			result.push_back(std::move(statement));
@@ -124,7 +126,7 @@ vector<unique_ptr<SQLStatement>> Connection::ExtractStatements(std::string_view 
 	return result;
 }
 
-unique_ptr<LogicalOperator> Connection::ExtractPlan(std::string_view query) {
+std::unique_ptr<LogicalOperator> Connection::ExtractPlan(std::string_view query) {
 	return context->ExtractPlan(query);
 }
 

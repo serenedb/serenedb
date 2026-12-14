@@ -81,8 +81,8 @@ struct AggBindData final : public duckdb::FunctionData {
   std::string partial_system;
   size_t max_context = 0;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<AggBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<AggBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -158,7 +158,7 @@ std::string Prompt(bool summarize, bool partial,
                           *instruction, kFraming);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> AggBind(
+std::unique_ptr<duckdb::FunctionData> AggBind(
   duckdb::BindAggregateFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
@@ -176,7 +176,7 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
     }
   }
 
-  auto bind = duckdb::make_uniq<AggBindData>(context);
+  auto bind = std::make_unique<AggBindData>(context);
   bind->chat = BindChat(input, input.Role().is_superuser, name,
                         summarize ? 1 : 2, 0.0, bind->endpoint);
   const auto max_context =
@@ -194,11 +194,11 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
   return bind;
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
+std::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   const duckdb::BoundAggregateFunction&,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   const auto& bind = bind_data->Cast<AggBindData>();
-  return duckdb::make_uniq<AILocalState>(bind.context, bind.endpoint);
+  return std::make_unique<AILocalState>(bind.context, bind.endpoint);
 }
 
 using Part = std::vector<std::string_view>;

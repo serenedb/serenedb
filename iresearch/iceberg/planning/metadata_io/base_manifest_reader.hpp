@@ -28,7 +28,7 @@ private:
 protected:
 	const AvroScan &scan;
 	DataChunk chunk;
-	unique_ptr<LocalTableFunctionState> local_state;
+	std::unique_ptr<LocalTableFunctionState> local_state;
 	const idx_t iceberg_version;
 	idx_t offset = 0;
 	bool initialized = false;

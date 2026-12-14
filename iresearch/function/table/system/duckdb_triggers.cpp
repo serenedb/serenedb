@@ -4,7 +4,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/attached_database.hpp"
 
@@ -14,12 +14,12 @@ struct DuckDBTriggersData : public GlobalTableFunctionState {
 	DuckDBTriggersData() : offset(0) {
 	}
 
-	vector<reference<TriggerCatalogEntry>> entries;
+	std::vector<std::reference_wrapper<TriggerCatalogEntry>> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBTriggersBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBTriggersBind(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -65,11 +65,11 @@ static unique_ptr<FunctionData> DuckDBTriggersBind(ClientContext &context, Table
 	names.emplace_back("sql");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
-	return make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	return std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBTriggersInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBTriggersData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBTriggersInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBTriggersData>();
 
 	auto database_filter = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>().DatabaseFilter(context);
 	CatalogEntryRetriever retriever(NoCheck, context);
@@ -84,7 +84,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBTriggersInit(ClientContext &context, 
 			}
 			auto &table_entry = entry.Cast<TableCatalogEntry>();
 			auto transaction = table_entry.ParentCatalog().GetCatalogTransaction(context);
-			vector<reference<TriggerCatalogEntry>> triggers;
+			std::vector<std::reference_wrapper<TriggerCatalogEntry>> triggers;
 			table_entry.ScanTriggers(
 			    transaction, [&](CatalogEntry &trigger) { triggers.push_back(trigger.Cast<TriggerCatalogEntry>()); });
 			result->entries.insert(result->entries.end(), triggers.begin(), triggers.end());
@@ -127,15 +127,15 @@ void DuckDBTriggersFunction(ClientContext &context, TableFunctionInput &data_p, 
 		trigger_name.Append(Value(trigger.name));
 		trigger_oid.Append(Value::BIGINT(NumericCast<int64_t>(trigger.oid)));
 		table_name.Append(Value(trigger.base_table->Table()));
-		action_timing.Append(Value(EnumUtil::ToString(trigger.timing)));
-		event_manipulation.Append(Value(EnumUtil::ToString(trigger.event_type)));
-		vector<Value> col_vals;
+		action_timing.Append(Value(magic_enum::enum_name(trigger.timing)));
+		event_manipulation.Append(Value(magic_enum::enum_name(trigger.event_type)));
+		std::vector<Value> col_vals;
 		col_vals.reserve(trigger.columns.size());
 		for (auto &col_name : trigger.columns) {
 			col_vals.emplace_back(col_name);
 		}
 		columns.Append(Value::LIST(LogicalType::VARCHAR, std::move(col_vals)));
-		for_each.Append(Value(EnumUtil::ToString(trigger.for_each)));
+		for_each.Append(Value(magic_enum::enum_name(trigger.for_each)));
 		comment.Append(Value(trigger.comment));
 		tags.Append(Value::MAP(trigger.tags));
 		temporary.Append(Value::BOOLEAN(trigger.temporary));

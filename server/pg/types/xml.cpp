@@ -382,8 +382,8 @@ std::optional<irs::pg::SqlErrorData> Check(XmlParser& parser,
 struct XmlCastData final : duckdb::BoundCastData {
   explicit XmlCastData(XmlOption option) : option{option} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<XmlCastData>(option);
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<XmlCastData>(option);
   }
 
   XmlOption option;
@@ -393,9 +393,9 @@ struct XmlInputState final : InputState {
   XmlParser parser;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitXmlInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitXmlInput(
   duckdb::CastLocalStateParameters&) {
-  return duckdb::make_uniq<XmlInputState>();
+  return std::make_unique<XmlInputState>();
 }
 
 bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
@@ -422,7 +422,7 @@ duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,
                                     const duckdb::LogicalType&,
                                     const duckdb::LogicalType&) {
   return {TextToXml,
-          duckdb::make_uniq<XmlCastData>(CurrentXmlOption(*input.context)),
+          std::make_unique<XmlCastData>(CurrentXmlOption(*input.context)),
           InitXmlInput};
 }
 
@@ -443,10 +443,10 @@ struct XmlFunctionState final : duckdb::FunctionLocalState {
   XmlParser parser;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
+std::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<XmlFunctionState>();
+  return std::make_unique<XmlFunctionState>();
 }
 
 XmlParser& ParserOf(duckdb::ExpressionState& state) {
@@ -699,7 +699,7 @@ void XpathFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   std::optional<NamespaceArrays> arrays;
   if constexpr (kNamespaces) {
     if (args.data[2].GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
-      args.data[2].Flatten(count);
+      args.data[2].Flatten();
     }
     arrays.emplace(args.data[2]);
   }
@@ -925,7 +925,7 @@ void RegisterFunctions(Functions& functions) {
   Add(functions, "xmlconcat", std::move(concat));
   const auto spaces =
     duckdb::LogicalType::LIST(duckdb::LogicalType::LIST(varchar));
-  const auto xpath = [](duckdb::vector<duckdb::LogicalType> arguments,
+  const auto xpath = [](std::vector<duckdb::LogicalType> arguments,
                         duckdb::LogicalType result,
                         duckdb::scalar_function_t function) {
     duckdb::ScalarFunction scalar{std::move(arguments), std::move(result),

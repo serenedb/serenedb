@@ -34,7 +34,7 @@ bool IcebergTransactionAlterUpdate::HasUpdates() const {
 	return false;
 }
 
-IcebergTable &IcebergTransactionAlterUpdate::CreateTable(const string &table_key, IcebergTable &&table) {
+IcebergTable &IcebergTransactionAlterUpdate::CreateTable(const std::string &table_key, IcebergTable &&table) {
 	auto &state = transaction.SetTransactionTableState(table_key, std::move(table), IcebergTableStatus::ALIVE);
 	auto &created_table = state.GetInfo();
 	auto emplace_res = updated_tables.emplace(table_key, created_table);
@@ -52,7 +52,7 @@ IcebergTransactionDeleteUpdate::~IcebergTransactionDeleteUpdate() {
 }
 
 IcebergTransactionRenameUpdate::IcebergTransactionRenameUpdate(IcebergTransaction &transaction, IcebergTable &table,
-                                                               IcebergTable &new_table, const string &new_name)
+                                                               IcebergTable &new_table, const std::string &new_name)
     : transaction(transaction), table(table), new_table(new_table), new_name(new_name) {
 }
 IcebergTransactionRenameUpdate::~IcebergTransactionRenameUpdate() {

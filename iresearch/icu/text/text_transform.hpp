@@ -12,7 +12,7 @@
 #include "iresearch/icu/text/text_normalizer.hpp"
 
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/storage/shared_object_cache.hpp"
 
 #include <cstddef>
@@ -89,7 +89,7 @@ private:
 
 	enum class AsciiMode : uint8_t { IDENTITY, LOWER, UPPER, TABLE };
 
-	shared_ptr<const Tables> GetTables(SharedObjectCache &cache) const;
+	std::shared_ptr<const Tables> GetTables(SharedObjectCache &cache) const;
 	const Tables &GetSlotTables() const;
 	void BuildTables(Tables &built, std::span<const uint32_t> keep) const;
 	Classified Classify(const uint8_t *bytes, size_t size, size_t &position) const;
@@ -107,7 +107,7 @@ private:
 	bool sigma_context;
 	bool whole_value;
 	AsciiMode ascii_mode;
-	shared_ptr<const Tables> tables;
+	std::shared_ptr<const Tables> tables;
 };
 
 } // namespace text

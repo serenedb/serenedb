@@ -125,7 +125,7 @@ inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
 }
 
 struct ViewFastPath {
-  duckdb::vector<duckdb::Value> args;
+  std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   std::optional<CatalogTableRef> catalog_ref;
   // Source-side names post CAST-peel. Empty for `SELECT *`.
@@ -162,11 +162,11 @@ std::optional<ViewFastPath> ResolveViewFastPath(
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindTableScan(
+std::unique_ptr<duckdb::LogicalGet> BindTableScan(
   duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
   const duckdb::EntryLookupInfo& lookup);
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
+std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp);
 
 void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept;

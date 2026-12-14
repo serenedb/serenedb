@@ -22,17 +22,17 @@ CreateTableFunctionInfo::CreateTableFunctionInfo(TableFunctionSet set)
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateTableFunctionInfo::Copy() const {
+std::unique_ptr<CreateInfo> CreateTableFunctionInfo::Copy() const {
 	TableFunctionSet set {GetFunctionName()};
 	set.functions = functions.functions;
 	set.no_match_error = functions.no_match_error;
-	auto result = make_uniq<CreateTableFunctionInfo>(std::move(set));
+	auto result = std::make_unique<CreateTableFunctionInfo>(std::move(set));
 	CopyFunctionProperties(*result);
 	return std::move(result);
 }
 
-unique_ptr<AlterInfo> CreateTableFunctionInfo::GetAlterInfo() const {
-	return make_uniq_base<AlterInfo, AddTableFunctionOverloadInfo>(
+std::unique_ptr<AlterInfo> CreateTableFunctionInfo::GetAlterInfo() const {
+	return std::make_unique<AddTableFunctionOverloadInfo>(
 	    AlterEntryData(GetQualifiedName(), OnEntryNotFound::RETURN_NULL), functions);
 }
 

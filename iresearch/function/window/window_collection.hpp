@@ -18,11 +18,11 @@ namespace duckdb {
 // A wrapper for building ColumnDataCollections in parallel
 class WindowCollection {
 public:
-	using ColumnDataCollectionPtr = unique_ptr<ColumnDataCollection>;
-	using ColumnDataCollectionSpec = pair<idx_t, optional_ptr<ColumnDataCollection>>;
-	using ColumnSet = unordered_set<column_t>;
+	using ColumnDataCollectionPtr = std::unique_ptr<ColumnDataCollection>;
+	using ColumnDataCollectionSpec = std::pair<idx_t, optional_ptr<ColumnDataCollection>>;
+	using ColumnSet = irs::containers::NodeHashSet<column_t>;
 
-	WindowCollection(BufferManager &buffer_manager, idx_t count, const vector<LogicalType> &types);
+	WindowCollection(BufferManager &buffer_manager, idx_t count, const std::vector<LogicalType> &types);
 
 	idx_t ColumnCount() const {
 		return types.size();
@@ -32,7 +32,7 @@ public:
 		return count;
 	}
 
-	const vector<LogicalType> &GetTypes() const {
+	const std::vector<LogicalType> &GetTypes() const {
 		return types;
 	}
 
@@ -44,24 +44,24 @@ public:
 	//! The collection data. May be null if the column count is 0.
 	ColumnDataCollectionPtr inputs;
 	//! Global validity mask
-	vector<atomic<bool>> all_valids;
+	std::vector<std::atomic<bool>> all_valids;
 	//! Optional validity mask for the entire collection
-	vector<ValidityMask> validities;
+	std::vector<ValidityMask> validities;
 
 	//! The collection columns
-	const vector<LogicalType> types;
+	const std::vector<LogicalType> types;
 	//! The collection rows
 	const idx_t count;
 
 	//! Guard for range updates
-	mutex lock;
+	absl::Mutex lock;
 	//! The paging buffer manager to use
 	BufferManager &buffer_manager;
 	//! The component column data collections
-	vector<ColumnDataCollectionPtr> collections;
+	std::vector<ColumnDataCollectionPtr> collections;
 	//! The (sorted) collection ranges
-	using Range = pair<idx_t, idx_t>;
-	vector<Range> ranges;
+	using Range = std::pair<idx_t, idx_t>;
+	std::vector<Range> ranges;
 };
 
 class WindowBuilder {
@@ -85,7 +85,7 @@ public:
 class WindowCursor {
 public:
 	WindowCursor(const WindowCollection &paged, column_t col_idx);
-	WindowCursor(const WindowCollection &paged, vector<column_t> column_ids);
+	WindowCursor(const WindowCollection &paged, std::vector<column_t> column_ids);
 
 	//! The row count of the paged collection
 	idx_t Count() const {
@@ -136,8 +136,8 @@ public:
 		VectorOperations::Copy(source, target, index + 1, index, target_offset);
 	}
 
-	unique_ptr<WindowCursor> Copy() const {
-		return make_uniq<WindowCursor>(paged, state.column_ids);
+	std::unique_ptr<WindowCursor> Copy() const {
+		return std::make_unique<WindowCursor>(paged, state.column_ids);
 	}
 
 	//! The pageable data
@@ -150,7 +150,7 @@ public:
 
 class WindowCollectionChunkScanner {
 public:
-	WindowCollectionChunkScanner(ColumnDataCollection &collection, const vector<column_t> &scan_ids,
+	WindowCollectionChunkScanner(ColumnDataCollection &collection, const std::vector<column_t> &scan_ids,
 	                             const idx_t begin_idx)
 	    : collection(collection), curr_idx(0) {
 		collection.InitializeScan(state, scan_ids);
@@ -194,7 +194,7 @@ public:
 
 template <typename OP>
 static void WindowDeltaScanner(ColumnDataCollection &collection, idx_t block_begin, idx_t block_end,
-                               const vector<column_t> &scan_cols, const idx_t key_count, OP operation) {
+                               const std::vector<column_t> &scan_cols, const idx_t key_count, OP operation) {
 	//	Stop if there is no work to do
 	if (!collection.Count()) {
 		return;

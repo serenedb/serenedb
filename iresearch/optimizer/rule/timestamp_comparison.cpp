@@ -18,21 +18,21 @@ namespace duckdb {
 
 TimeStampComparison::TimeStampComparison(ExpressionRewriter &rewriter) : Rule(rewriter), context(rewriter.context) {
 	// match on an equality comparison between a timestamp column cast to DATE and a foldable DATE constant
-	auto op = make_uniq<ComparisonExpressionMatcher>();
+	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->policy = SetMatcher::Policy::UNORDERED;
-	op->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
+	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 
 	// one side is timestamp cast to date
-	auto left = make_uniq<CastExpressionMatcher>();
-	left->type = make_uniq<TypeMatcherId>(LogicalTypeId::DATE);
-	left->matcher = make_uniq<ExpressionMatcher>();
+	auto left = std::make_unique<CastExpressionMatcher>();
+	left->type = std::make_unique<TypeMatcherId>(LogicalTypeId::DATE);
+	left->matcher = std::make_unique<ExpressionMatcher>();
 	left->matcher->expr_class = ExpressionClass::BOUND_COLUMN_REF;
-	left->matcher->type = make_uniq<TypeMatcherId>(LogicalTypeId::TIMESTAMP);
+	left->matcher->type = std::make_unique<TypeMatcherId>(LogicalTypeId::TIMESTAMP);
 	op->matchers.push_back(std::move(left));
 
 	// other side is any foldable DATE constant expression; bottom-up rewriting can fold CAST(VARCHAR AS DATE)
-	auto right = make_uniq<FoldableConstantMatcher>();
-	right->type = make_uniq<TypeMatcherId>(LogicalTypeId::DATE);
+	auto right = std::make_unique<FoldableConstantMatcher>();
+	right->type = std::make_unique<TypeMatcherId>(LogicalTypeId::DATE);
 	op->matchers.push_back(std::move(right));
 
 	root = std::move(op);
@@ -62,7 +62,7 @@ static Value DateToTimestampValue(date_t date, dtime_t time) {
 	return Value::TIMESTAMP(date, time);
 }
 
-unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                   bool &changes_made, bool is_root) {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	D_ASSERT(comparison.GetChildren().size() == 2);
@@ -82,7 +82,7 @@ unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, vector<re
 
 	auto cast_constant = constant_expr->Copy();
 	auto cast_columnref = BoundCastExpression::Child(*cast_expr).Copy();
-	auto new_expr = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	auto new_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 
 	Value result;
 	if (ExpressionExecutor::TryEvaluateFoldable(context, *cast_constant, result)) {
@@ -92,7 +92,7 @@ unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, vector<re
 
 		// original date as timestamp with no seconds
 		auto original_val_ts = DateToTimestampValue(original_val, no_seconds);
-		auto original_val_for_comparison = make_uniq<BoundConstantExpression>(original_val_ts);
+		auto original_val_for_comparison = std::make_unique<BoundConstantExpression>(original_val_ts);
 
 		if (!original_val.IsFinite()) {
 			auto column_copy = cast_columnref->Copy();
@@ -117,7 +117,7 @@ unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, vector<re
 		auto result_as_val = Value::DATE(date_t_result);
 		auto original_val_plus_on_date_ts = Value::TIMESTAMP(result_as_val.GetValue<timestamp_t>());
 
-		auto val_for_comparison = make_uniq<BoundConstantExpression>(original_val_plus_on_date_ts);
+		auto val_for_comparison = std::make_unique<BoundConstantExpression>(original_val_plus_on_date_ts);
 
 		auto left_copy = cast_columnref->Copy();
 		auto right_copy = cast_columnref->Copy();

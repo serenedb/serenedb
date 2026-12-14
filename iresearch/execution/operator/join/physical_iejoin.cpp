@@ -2,7 +2,7 @@
 #include "iresearch/execution/operator/join/physical_iejoin.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
@@ -19,11 +19,13 @@
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-                               PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type,
-                               idx_t estimated_cardinality, unique_ptr<JoinFilterPushdownInfo> pushdown_info)
+                               PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type,
+                               idx_t estimated_cardinality, std::unique_ptr<JoinFilterPushdownInfo> pushdown_info)
     : PhysicalRangeJoin(physical_plan, op, PhysicalOperatorType::IE_JOIN, left, right, std::move(cond), join_type,
                         estimated_cardinality, std::move(pushdown_info)) {
 	// 1. let L1 (resp. L2) be the array of column X (resp. Y)
@@ -66,7 +68,7 @@ PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoi
 }
 
 PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-                               PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type,
+                               PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type,
                                idx_t estimated_cardinality)
     : PhysicalIEJoin(physical_plan, op, left, right, std::move(cond), join_type, estimated_cardinality, nullptr) {
 }
@@ -84,14 +86,14 @@ public:
 	IEJoinGlobalState(ClientContext &context, const PhysicalIEJoin &op) : child(1) {
 		tables.resize(2);
 		const auto &lhs_types = op.children[0].get().GetTypes();
-		vector<BoundOrderByNode> lhs_order;
+		std::vector<BoundOrderByNode> lhs_order;
 		lhs_order.emplace_back(op.lhs_orders[0].Copy());
-		tables[0] = make_uniq<GlobalSortedTable>(context, lhs_order, lhs_types, op);
+		tables[0] = std::make_unique<GlobalSortedTable>(context, lhs_order, lhs_types, op);
 
 		const auto &rhs_types = op.children[1].get().GetTypes();
-		vector<BoundOrderByNode> rhs_order;
+		std::vector<BoundOrderByNode> rhs_order;
 		rhs_order.emplace_back(op.rhs_orders[0].Copy());
-		tables[1] = make_uniq<GlobalSortedTable>(context, rhs_order, rhs_types, op);
+		tables[1] = std::make_unique<GlobalSortedTable>(context, rhs_order, rhs_types, op);
 
 		if (op.filter_pushdown) {
 			skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
@@ -116,13 +118,13 @@ public:
 	};
 
 	//! The two input tables (IEJoin materialises both sides)
-	vector<unique_ptr<GlobalSortedTable>> tables;
+	std::vector<std::unique_ptr<GlobalSortedTable>> tables;
 	//! The child that is being materialised (right/1 then left/0)
 	size_t child;
 	//! Should we not bother pushing down filters?
 	bool skip_filter_pushdown = false;
 	//! The global filter states to push down (if any)
-	unique_ptr<JoinFilterGlobalState> global_filter_state;
+	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 };
 
 class IEJoinLocalState : public LocalSinkState {
@@ -139,17 +141,17 @@ public:
 	//! The local sort state
 	LocalSortedTable table;
 	//! Local state for accumulating filter statistics
-	unique_ptr<JoinFilterLocalState> local_filter_state;
+	std::unique_ptr<JoinFilterLocalState> local_filter_state;
 };
 
-unique_ptr<GlobalSinkState> PhysicalIEJoin::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PhysicalIEJoin::GetGlobalSinkState(ClientContext &context) const {
 	D_ASSERT(!sink_state);
-	return make_uniq<IEJoinGlobalState>(context, *this);
+	return std::make_unique<IEJoinGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalIEJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalIEJoin::GetLocalSinkState(ExecutionContext &context) const {
 	auto &ie_sink = sink_state->Cast<IEJoinGlobalState>();
-	return make_uniq<IEJoinLocalState>(context, *this, ie_sink);
+	return std::make_unique<IEJoinLocalState>(context, *this, ie_sink);
 }
 
 void IEJoinGlobalState::Sink(ExecutionContext &context, DataChunk &input, IEJoinLocalState &lstate) {
@@ -282,7 +284,7 @@ public:
 		return stage_tasks[size_t(stage)];
 	}
 
-	atomic<idx_t> &GetStageNext(IEJoinSourceStage stage) {
+	std::atomic<idx_t> &GetStageNext(IEJoinSourceStage stage) {
 		return completed[size_t(stage)];
 	}
 
@@ -319,34 +321,34 @@ public:
 	IEJoinGlobalState &gsink;
 
 	//! The processing stage
-	atomic<IEJoinSourceStage> stage;
+	std::atomic<IEJoinSourceStage> stage;
 	//! The the number of tasks per stage.
-	array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_tasks;
+	std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_tasks;
 	//! The the first task in the stage, all values are initialized to 0.
-	array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_begin = {};
+	std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_begin = {};
 	//! The next task to process
 	idx_t next_task = 0;
 	//! The total number of tasks
 	idx_t total_tasks = 0;
 	//! The number of started tasks
-	atomic<idx_t> started;
+	std::atomic<idx_t> started;
 	//! The number of tasks finished.
-	atomic<idx_t> finished;
+	std::atomic<idx_t> finished;
 	//! Stop producing tasks
-	atomic<bool> stopped;
+	std::atomic<bool> stopped;
 	//! The number of completed tasks for each stage
-	array<atomic<idx_t>, static_cast<size_t>(IEJoinSourceStage::DONE) + 1> completed;
+	std::array<std::atomic<idx_t>, static_cast<size_t>(IEJoinSourceStage::DONE) + 1> completed;
 	//! The progress of the tasks
 	TaskProgress task_progress;
 
 	//! L1
-	unique_ptr<SortedTable> l1;
+	std::unique_ptr<SortedTable> l1;
 	//! L2
-	unique_ptr<SortedTable> l2;
+	std::unique_ptr<SortedTable> l2;
 	//! Li
-	unique_ptr<ColumnDataCollection> li;
+	std::unique_ptr<ColumnDataCollection> li;
 	//! P
-	unique_ptr<ColumnDataCollection> p;
+	std::unique_ptr<ColumnDataCollection> p;
 
 	// Join queue state
 	idx_t l2_blocks = 0;
@@ -446,8 +448,8 @@ public:
 			return;
 		}
 
-		vector<LogicalType> left_types;
-		vector<LogicalType> right_types;
+		std::vector<LogicalType> left_types;
+		std::vector<LogicalType> right_types;
 		for (idx_t i = 2; i < op.conditions.size(); ++i) {
 			const auto &cond = op.conditions[i];
 
@@ -556,23 +558,23 @@ public:
 	idx_t inner_begin = 0;
 
 	// Joining
-	unique_ptr<IEJoinUnion> joiner;
+	std::unique_ptr<IEJoinUnion> joiner;
 
 	idx_t left_base;
 	idx_t left_block_index;
-	unique_ptr<ExternalBlockIteratorState> left_iterator;
+	std::unique_ptr<ExternalBlockIteratorState> left_iterator;
 	TupleDataChunkState left_chunk_state;
-	unsafe_vector<idx_t> lsel;
+	std::vector<idx_t> lsel;
 	DataChunk lpayload;
-	unique_ptr<SortedRunScanState> left_scan_state;
+	std::unique_ptr<SortedRunScanState> left_scan_state;
 
 	idx_t right_base;
 	idx_t right_block_index;
-	unique_ptr<ExternalBlockIteratorState> right_iterator;
+	std::unique_ptr<ExternalBlockIteratorState> right_iterator;
 	TupleDataChunkState right_chunk_state;
-	unsafe_vector<idx_t> rsel;
+	std::vector<idx_t> rsel;
 	DataChunk rpayload;
-	unique_ptr<SortedRunScanState> right_scan_state;
+	std::unique_ptr<SortedRunScanState> right_scan_state;
 
 	// Trailing predicates
 	SelectionVector true_sel;
@@ -593,7 +595,7 @@ public:
 	SelectionVector pred_matches;
 
 	//! Outer joins
-	unsafe_vector<idx_t> outer_sel;
+	std::vector<idx_t> outer_sel;
 	idx_t outer_idx;
 	idx_t outer_count;
 	bool *left_matches;
@@ -640,7 +642,7 @@ bool IEJoinLocalSourceState::TryAssignTask() {
 		right_block_index = 0;
 		right_base = 0;
 
-		joiner = make_uniq<IEJoinUnion>(*gsource.l2, *gsource.li, *gsource.p, gsource.op.conditions, task->range);
+		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, *gsource.li, *gsource.p, gsource.op.conditions, task->range);
 		inner_begin = joiner->i;
 		break;
 	case IEJoinSourceStage::OUTER:
@@ -699,7 +701,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 		ExpressionExecutor l_executor(context.client);
 		l_executor.AddExpression(*order1.expression);
 		// add const column true
-		auto left_const = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+		auto left_const = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 		l_executor.AddExpression(*left_const);
 		l_executor.AddExpression(*order2.expression);
 		const auto rid = UnsafeNumericCast<int64_t>(left_table.BlockStart(range.first)) + 1;
@@ -716,7 +718,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 		ExpressionExecutor r_executor(context.client);
 		r_executor.AddExpression(*op.rhs_orders[0].expression);
 		// add const column false
-		auto right_const = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+		auto right_const = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 		r_executor.AddExpression(*right_const);
 		r_executor.AddExpression(*op.rhs_orders[1].expression);
 		const auto rid = UnsafeNumericCast<int64_t>(right_table.BlockStart(range.first)) + 1;
@@ -738,7 +740,7 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, Interr
 
 	auto &op = gsource.op;
 	const auto &order2 = op.lhs_orders[1];
-	auto ref = make_uniq<BoundReferenceExpression>(order2.expression->GetReturnType(), 0U);
+	auto ref = std::make_unique<BoundReferenceExpression>(order2.expression->GetReturnType(), 0U);
 
 	ExpressionExecutor executor(context.client);
 	executor.AddExpression(*ref);
@@ -1318,7 +1320,7 @@ bool IEJoinGlobalSourceState::TryPrepareNextStage() {
 
 idx_t IEJoinGlobalSourceState::MaxThreads() {
 	// We can't leverage any more threads than tasks.
-	return *std::max_element(stage_tasks.begin(), stage_tasks.end());
+	return *absl::c_max_element(stage_tasks);
 }
 
 void IEJoinGlobalSourceState::FinishTask(TaskPtr task) {
@@ -1331,7 +1333,7 @@ void IEJoinGlobalSourceState::FinishTask(TaskPtr task) {
 }
 
 bool IEJoinGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	FinishTask(task);
 
 	if (!HasMoreTasks()) {
@@ -1434,15 +1436,15 @@ ProgressData IEJoinGlobalSourceState::GetProgress() const {
 	}
 	return task_progress.GetProgress(count);
 }
-unique_ptr<GlobalSourceState> PhysicalIEJoin::GetGlobalSourceState(ClientContext &client) const {
+std::unique_ptr<GlobalSourceState> PhysicalIEJoin::GetGlobalSourceState(ClientContext &client) const {
 	auto &gsink = sink_state->Cast<IEJoinGlobalState>();
-	return make_uniq<IEJoinGlobalSourceState>(*this, client, gsink);
+	return std::make_unique<IEJoinGlobalSourceState>(*this, client, gsink);
 }
 
-unique_ptr<LocalSourceState> PhysicalIEJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalIEJoin::GetLocalSourceState(ExecutionContext &context,
                                                                  GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<IEJoinGlobalSourceState>();
-	return make_uniq<IEJoinLocalSourceState>(context.client, gsource);
+	return std::make_unique<IEJoinLocalSourceState>(context.client, gsource);
 }
 
 ProgressData PhysicalIEJoin::GetProgress(ClientContext &context, GlobalSourceState &gsource_p) const {
@@ -1462,7 +1464,7 @@ SourceResultType PhysicalIEJoin::GetDataInternal(ExecutionContext &context, Data
 			lsource.ExecuteTask(context, result, input.interrupt_state);
 			lsource.UpdateProgress();
 		} else {
-			annotated_lock_guard<annotated_mutex> guard(gsource.lock);
+			absl::MutexLock guard(gsource.lock);
 			if (gsource.TryPrepareNextStage() || gsource.stage == IEJoinSourceStage::DONE) {
 				gsource.UnblockTasks();
 			} else {

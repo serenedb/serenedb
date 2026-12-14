@@ -2,6 +2,9 @@
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/windows.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include <stdio.h>
 
 #ifndef DUCKDB_DISABLE_PRINT
@@ -16,28 +19,28 @@
 
 namespace duckdb {
 
-void Printer::RawPrint(OutputStream stream, const string &str) {
+void Printer::RawPrint(OutputStream stream, const std::string &str) {
 #ifndef DUCKDB_DISABLE_PRINT
 #ifdef DUCKDB_WINDOWS
 	if (IsTerminal(stream)) {
 		// print utf8 to terminal
 		auto unicode = WindowsUtil::UTF8ToMBCS(str.c_str());
-		fprintf(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", unicode.c_str());
+		fputs(unicode.c_str(), stream == OutputStream::STREAM_STDERR ? stderr : stdout);
 		return;
 	}
 #endif
-	fprintf(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", str.c_str());
+	fputs(str.c_str(), stream == OutputStream::STREAM_STDERR ? stderr : stdout);
 #endif
 }
 
-void Printer::DefaultLinePrint(OutputStream stream, const string &str) {
-	Printer::RawPrint(stream, str + "\n");
+void Printer::DefaultLinePrint(OutputStream stream, const std::string &str) {
+	Printer::RawPrint(stream, absl::StrCat(str, "\n"));
 }
 
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;
 
 // LCOV_EXCL_START
-void Printer::Print(OutputStream stream, const string &str) {
+void Printer::Print(OutputStream stream, const std::string &str) {
 	Printer::line_printer(stream, str);
 }
 void Printer::Flush(OutputStream stream) {
@@ -46,7 +49,7 @@ void Printer::Flush(OutputStream stream) {
 #endif
 }
 
-void Printer::Print(const string &str) {
+void Printer::Print(const std::string &str) {
 	Printer::Print(OutputStream::STREAM_STDERR, str);
 }
 

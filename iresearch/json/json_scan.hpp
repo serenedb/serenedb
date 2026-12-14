@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
+#include <absl/synchronization/mutex.h>
+#include <utility>
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -29,7 +29,7 @@ struct JSONFeatureColumn {
 	//! Whether to read from the Feature's "properties" object instead of from the Feature itself
 	bool from_properties;
 	//! The JSON key to read
-	string key;
+	std::string key;
 };
 
 struct JSONScanData : public TableFunctionData {
@@ -45,12 +45,12 @@ public:
 	JSONReaderOptions options;
 
 	//! The set of keys to extract (case sensitive)
-	vector<string> key_names;
+	std::vector<std::string> key_names;
 	//! For JSONRecordType::FEATURES: where each column reads its value from, in bind order
-	vector<JSONFeatureColumn> feature_columns;
+	std::vector<JSONFeatureColumn> feature_columns;
 
 	//! The date format map
-	unique_ptr<DateFormatMap> date_format_map;
+	std::unique_ptr<DateFormatMap> date_format_map;
 	//! Options when transforming the JSON to columnar data
 	JSONTransformOptions transform_options;
 
@@ -63,7 +63,7 @@ public:
 	//! Whether "record_type" was auto-detected rather than specified by the user
 	bool record_type_auto_detected = false;
 	//! The detected structure - only set when "keep_structure" is set and the schema was auto-detected
-	unique_ptr<JSONStructureNode> structure;
+	std::unique_ptr<JSONStructureNode> structure;
 };
 
 struct JSONScanInfo : public TableFunctionInfo {
@@ -87,29 +87,29 @@ public:
 
 	//! Determine the names/types that are read from the given set of files - performing auto-detection if required.
 	static void BindSchema(ClientContext &context, JSONScanData &json_data, MultiFileList &files,
-	                       vector<shared_ptr<JsonSource>> &sampled_sources, vector<LogicalType> &return_types,
-	                       vector<Identifier> &names);
+	                       std::vector<std::shared_ptr<JsonSource>> &sampled_sources, std::vector<LogicalType> &return_types,
+	                       std::vector<Identifier> &names);
 	//! Set up the transform options and de-duplicate the (case-insensitively) colliding column names
-	static void FinalizeBind(JSONScanData &json_data, vector<Identifier> &names);
+	static void FinalizeBind(JSONScanData &json_data, std::vector<Identifier> &names);
 	//! JSON may contain columns such as "id" and "Id", which are duplicates for us due to case-insensitivity -
 	//! rename them so we can parse the file anyway
-	static void DeduplicateColumnNames(vector<Identifier> &names);
+	static void DeduplicateColumnNames(std::vector<Identifier> &names);
 
-	static void AutoDetect(ClientContext &context, JSONScanData &json_data, const vector<OpenFileInfo> &files,
-	                       vector<shared_ptr<JsonSource>> &sampled_sources, vector<LogicalType> &return_types,
-	                       vector<Identifier> &names);
+	static void AutoDetect(ClientContext &context, JSONScanData &json_data, const std::vector<OpenFileInfo> &files,
+	                       std::vector<std::shared_ptr<JsonSource>> &sampled_sources, std::vector<LogicalType> &return_types,
+	                       std::vector<Identifier> &names);
 	//! Sample the given files and build the JSON structure that describes all of them
-	static unique_ptr<JSONStructureNode> DetectStructure(ClientContext &context, JSONScanData &json_data,
-	                                                     const vector<OpenFileInfo> &files,
-	                                                     vector<shared_ptr<JsonSource>> &sampled_sources);
+	static std::unique_ptr<JSONStructureNode> DetectStructure(ClientContext &context, JSONScanData &json_data,
+	                                                     const std::vector<OpenFileInfo> &files,
+	                                                     std::vector<std::shared_ptr<JsonSource>> &sampled_sources);
 	//! Derive the columns that are read from a detected JSON structure
 	static void StructureToColumns(ClientContext &context, JSONReaderOptions &options, const JSONStructureNode &node,
-	                               vector<JSONFeatureColumn> &feature_columns, vector<LogicalType> &return_types,
-	                               vector<Identifier> &names);
+	                               std::vector<JSONFeatureColumn> &feature_columns, std::vector<LogicalType> &return_types,
+	                               std::vector<Identifier> &names);
 
 	static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
 	                      const BoundTableFunction &function);
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundTableFunction &function);
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundTableFunction &function);
 
 	static void TableFunctionDefaults(TableFunction &table_function);
 	//! The named parameters shared by all read_json variants

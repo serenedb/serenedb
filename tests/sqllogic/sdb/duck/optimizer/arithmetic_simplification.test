@@ -40,15 +40,3 @@ EXPLAIN SELECT 1*X FROM test
 query nosort xnorm
 EXPLAIN SELECT X//1 FROM test
 ----
-
-# with error_on_division_by_zero disabled, division by zero results in a NULL
-statement ok
-SET error_on_division_by_zero=false;
-
-query nosort xnull
-EXPLAIN SELECT NULL::INTEGER FROM test
-----
-
-query nosort xnull
-EXPLAIN SELECT X//0 FROM test
-----

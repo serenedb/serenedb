@@ -35,13 +35,13 @@ bool HTTPTransportConfig::operator==(const HTTPTransportConfig &other) const {
 }
 
 hash_t HTTPTransportConfig::Hash() const {
-	auto result = std::hash<string> {}(proxy_host);
+	auto result = std::hash<std::string> {}(proxy_host);
 	auto combine = [&](hash_t value) {
 		result ^= value + 0x9e3779b9U + (result << 6U) + (result >> 2U);
 	};
 	combine(std::hash<idx_t> {}(proxy_port));
-	combine(std::hash<string> {}(proxy_username));
-	combine(std::hash<string> {}(proxy_password));
+	combine(std::hash<std::string> {}(proxy_username));
+	combine(std::hash<std::string> {}(proxy_password));
 	combine(std::hash<bool> {}(override_verify_ssl));
 	combine(std::hash<bool> {}(verify_ssl));
 	return result;

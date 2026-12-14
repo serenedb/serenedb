@@ -10,8 +10,8 @@ namespace duckdb {
 
 struct AddColumnEntry {
 	LogicalType type;
-	vector<Identifier> column_path;
-	unique_ptr<ParsedExpression> default_value;
+	std::vector<Identifier> column_path;
+	std::unique_ptr<ParsedExpression> default_value;
 	//! Constraints applied via extra ALTER statements after the column is added
 	AddColumnConstraints add_column_constraints;
 	CompressionType compression_type = CompressionType::COMPRESSION_AUTO;

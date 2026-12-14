@@ -72,7 +72,7 @@ void Fill(duckdb::Vector& vec, duckdb::idx_t count, duckdb::idx_t salt = 0) {
 
 void Mark(duckdb::Vector& vec) {
   duckdb::StringVector::AddAuxiliaryData(vec,
-                                         duckdb::make_uniq<OwnedPayloads>());
+                                         std::make_unique<OwnedPayloads>());
 }
 
 std::vector<Row> Snapshot(const duckdb::Vector& vec, duckdb::idx_t count,

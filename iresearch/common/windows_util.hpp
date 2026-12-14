@@ -11,7 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/windows.hpp"
 
 namespace duckdb {
@@ -21,8 +21,8 @@ class WindowsUtil {
 public:
 	//! Windows helper functions
 	static std::wstring UTF8ToUnicode(const char *input);
-	static string UnicodeToUTF8(LPCWSTR input);
-	static string UTF8ToMBCS(const char *input, bool use_ansi = false);
+	static std::string UnicodeToUTF8(LPCWSTR input);
+	static std::string UTF8ToMBCS(const char *input, bool use_ansi = false);
 };
 #endif
 

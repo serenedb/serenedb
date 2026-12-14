@@ -32,13 +32,14 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 enum class TableFunctionBindType { STANDARD_TABLE_FUNCTION, TABLE_IN_OUT_FUNCTION, TABLE_PARAMETER_FUNCTION };
 
 static TableFunctionBindType GetTableFunctionBindType(TableFunctionCatalogEntry &table_function,
-                                                      vector<unique_ptr<ParsedExpression>> &expressions) {
+                                                      std::vector<std::unique_ptr<ParsedExpression>> &expressions) {
 	// first check if all expressions are scalar
 	// if they are we always bind as a standard table function
 	bool all_scalar = true;
@@ -87,21 +88,20 @@ static TableFunctionBindType GetTableFunctionBindType(TableFunctionCatalogEntry 
 	                           : TableFunctionBindType::STANDARD_TABLE_FUNCTION;
 }
 
-void Binder::BindTableInTableOutFunction(vector<unique_ptr<ParsedExpression>> &expressions, BoundStatement &subquery) {
+void Binder::BindTableInTableOutFunction(std::vector<std::unique_ptr<ParsedExpression>> &expressions, BoundStatement &subquery) {
 	auto binder = Binder::CreateBinder(this->context, this);
 	// generate a subquery and bind that (i.e. UNNEST([1,2,3]) becomes UNNEST((SELECT [1,2,3]))
-	auto select_node = make_uniq<SelectNode>();
+	auto select_node = std::make_unique<SelectNode>();
 	select_node->select_list = std::move(expressions);
-	select_node->from_table = make_uniq<EmptyTableRef>();
-	binder->SetCanContainNulls(true);
+	select_node->from_table = std::make_unique<EmptyTableRef>();
 	subquery = binder->BindNode(*select_node);
 	MoveCorrelatedExpressions(*binder);
 }
 
 bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_function,
-                                         vector<unique_ptr<ParsedExpression>> &expressions,
-                                         vector<unique_ptr<Expression>> &positional_arguments,
-                                         vector<pair<Identifier, unique_ptr<Expression>>> &named_arguments,
+                                         std::vector<std::unique_ptr<ParsedExpression>> &expressions,
+                                         std::vector<std::unique_ptr<Expression>> &positional_arguments,
+                                         std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> &named_arguments,
                                          BoundStatement &subquery, bool &table_in_out, ErrorData &error) {
 	auto bind_type = GetTableFunctionBindType(table_function, expressions);
 	if (bind_type == TableFunctionBindType::TABLE_IN_OUT_FUNCTION) {
@@ -143,12 +143,11 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 				return false;
 			}
 			auto binder = Binder::CreateBinder(this->context, this);
-			binder->SetCanContainNulls(true);
 			auto &se = child->Cast<SubqueryExpression>();
 			subquery = binder->BindNode(*se.Subquery()->node);
 			MoveCorrelatedExpressions(*binder);
 			seen_subquery = true;
-			positional_arguments.push_back(make_uniq<BoundConstantExpression>(Value(LogicalType::TABLE)));
+			positional_arguments.push_back(std::make_unique<BoundConstantExpression>(Value(LogicalType::TABLE)));
 			continue;
 		}
 
@@ -180,7 +179,7 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 	return true;
 }
 
-static string GetAlias(const TableFunctionRef &ref) {
+static std::string GetAlias(const TableFunctionRef &ref) {
 	if (!ref.alias.empty()) {
 		return ref.alias.GetIdentifierName();
 	}
@@ -188,14 +187,14 @@ static string GetAlias(const TableFunctionRef &ref) {
 		auto &function_expr = ref.function->Cast<FunctionExpression>();
 		return function_expr.FunctionName().GetIdentifierName();
 	}
-	return string();
+	return std::string();
 }
 
 //! Postgres names the single column of a set-returning function after the alias of the function
 //! (e.g. "SELECT t FROM generate_series(1, 2) t" returns the values, not a struct)
 //! returns the original column name, which is kept available as a column alias
 static Identifier ApplyPostgresSetofAliasCompatibility(const BaseTableFunction &table_function,
-                                                       const TableFunctionRef &ref, vector<Identifier> &return_names) {
+                                                       const TableFunctionRef &ref, std::vector<Identifier> &return_names) {
 	if (table_function.return_type != TableFunctionReturnType::SET_RETURNING_FUNCTION || ref.alias.empty() ||
 	    !ref.column_name_alias.empty() || return_names.size() != 1) {
 		return Identifier();
@@ -206,7 +205,7 @@ static Identifier ApplyPostgresSetofAliasCompatibility(const BaseTableFunction &
 }
 
 static Identifier ApplyPostgresBaseResultAlias(const MacroFunction &definition, const TableFunctionRef &ref,
-                                               vector<Identifier> &names) {
+                                               std::vector<Identifier> &names) {
 	if (definition.return_types.size() != 1 || ref.alias.empty() || !ref.column_name_alias.empty() || names.empty()) {
 		return Identifier();
 	}
@@ -245,19 +244,19 @@ static bool PlanSupportsStatementCache(const LogicalOperator &op) {
 }
 
 BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_function, const TableFunctionRef &ref,
-                                                 vector<Value> parameters, named_argument_map_t named_parameters,
-                                                 vector<LogicalType> input_table_types,
-                                                 vector<Identifier> input_table_names,
-                                                 optional_ptr<unique_ptr<LogicalOperator>> input_plan) {
+                                                 std::vector<Value> parameters, named_argument_map_t named_parameters,
+                                                 std::vector<LogicalType> input_table_types,
+                                                 std::vector<Identifier> input_table_names,
+                                                 optional_ptr<std::unique_ptr<LogicalOperator>> input_plan) {
 	auto function_name = GetAlias(ref);
 	auto &column_name_alias = ref.column_name_alias;
 	auto bind_index = GenerateTableIndex();
 	// perform the binding
-	unique_ptr<FunctionData> bind_data;
-	vector<LogicalType> return_types;
-	vector<Identifier> return_names;
+	std::unique_ptr<FunctionData> bind_data;
+	std::vector<LogicalType> return_types;
+	std::vector<Identifier> return_names;
 	auto constexpr ordinality_name = "ordinality";
-	string ordinality_column_name = ordinality_name;
+	std::string ordinality_column_name = ordinality_name;
 	optional_idx ordinality_column_id;
 	// the function binder has placed them already, but not for a table in-out call or a direct bind
 	table_function.GetSignature().FillNamedDefaults(context, named_parameters);
@@ -324,7 +323,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 				ci_return_names.insert(n);
 			}
 			while (ci_return_names.find(ordinality_column_name) != ci_return_names.end()) {
-				ordinality_column_name = ordinality_name + to_string(ordinality_name_suffix++);
+				ordinality_column_name = absl::StrCat(ordinality_name, ordinality_name_suffix++);
 			}
 			if (!correlated_columns.empty()) {
 				return_types.emplace_back(LogicalType::BIGINT);
@@ -354,19 +353,19 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 	}
 	for (idx_t i = 0; i < return_names.size(); i++) {
 		if (return_names[i].empty()) {
-			return_names[i] = Identifier("C" + to_string(i));
+			return_names[i] = Identifier(absl::StrCat("C", i));
 		}
 	}
 	virtual_column_map_t virtual_columns;
 	if (table_function.get_virtual_columns) {
 		virtual_columns = table_function.get_virtual_columns(context, bind_data.get());
 	}
-	vector<column_t> row_id_columns;
+	std::vector<column_t> row_id_columns;
 	if (table_function.get_row_id_columns) {
 		row_id_columns = table_function.get_row_id_columns(context, bind_data.get());
 	}
 
-	auto get = make_uniq<LogicalGet>(bind_index, table_function, std::move(bind_data), return_types, return_names,
+	auto get = std::make_unique<LogicalGet>(bind_index, table_function, std::move(bind_data), return_types, return_names,
 	                                 virtual_columns);
 	get->bind_info = ref.bind_info;
 	get->bound_role = BoundRole();
@@ -396,7 +395,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 
 	if (ref.with_ordinality == OrdinalityType::WITH_ORDINALITY && correlated_columns.empty()) {
 		auto window_index = GenerateTableIndex();
-		auto window = make_uniq<duckdb::LogicalWindow>(window_index);
+		auto window = std::make_unique<duckdb::LogicalWindow>(window_index);
 		auto row_number = GetBuiltinWindowFunction(context, RowNumberFun::Name, {})->Bind(context);
 		row_number->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 		row_number->WindowEndMutable() = WindowBoundary::CURRENT_ROW_ROWS;
@@ -428,7 +427,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 	return result;
 }
 
-static vector<LogicalType> ReturnTypesOf(const BoundStatement &query, const vector<LogicalType> &return_types) {
+static std::vector<LogicalType> ReturnTypesOf(const BoundStatement &query, const std::vector<LogicalType> &return_types) {
 	auto targets = query.types;
 	if (return_types.size() <= targets.size()) {
 		for (idx_t i = 0; i < return_types.size(); i++) {
@@ -440,15 +439,15 @@ static vector<LogicalType> ReturnTypesOf(const BoundStatement &query, const vect
 	return targets;
 }
 
-static unique_ptr<QueryNode> WithOrdinality(unique_ptr<QueryNode> node) {
-	auto subquery = make_uniq<SelectStatement>();
+static std::unique_ptr<QueryNode> WithOrdinality(std::unique_ptr<QueryNode> node) {
+	auto subquery = std::make_unique<SelectStatement>();
 	subquery->node = std::move(node);
-	auto result = make_uniq<SelectNode>();
-	result->select_list.push_back(make_uniq<StarExpression>());
-	auto row_number = make_uniq<WindowExpression>("", "", RowNumberFun::Name);
+	auto result = std::make_unique<SelectNode>();
+	result->select_list.push_back(std::make_unique<StarExpression>());
+	auto row_number = std::make_unique<WindowExpression>("", "", RowNumberFun::Name);
 	row_number->SetAlias(Identifier("ordinality"));
 	result->select_list.push_back(std::move(row_number));
-	result->from_table = make_uniq<SubqueryRef>(std::move(subquery));
+	result->from_table = std::make_unique<SubqueryRef>(std::move(subquery));
 	return std::move(result);
 }
 
@@ -499,23 +498,23 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 			}
 		}
 		if (func_catalog_ptr && func_catalog_ptr->type != CatalogType::MACRO_ENTRY) {
-			auto select = make_uniq<SelectNode>();
+			auto select = std::make_unique<SelectNode>();
 			auto column = ref.function->Copy();
 			if (!ref.alias.empty() && ref.column_name_alias.empty()) {
 				column->SetAlias(ref.alias);
 			}
 			select->select_list.push_back(std::move(column));
-			select->from_table = make_uniq<EmptyTableRef>();
+			select->from_table = std::make_unique<EmptyTableRef>();
 			if (func_catalog_ptr->type == CatalogType::SCALAR_FUNCTION_ENTRY &&
 			    absl::c_any_of(func_catalog_ptr->Cast<ScalarFunctionCatalogEntry>().functions.functions,
-			                   [](const shared_ptr<const ScalarFunction> &function) {
+			                   [](const std::shared_ptr<const ScalarFunction> &function) {
 				                   return function->GetSignature().IsRecordResult();
 			                   })) {
-				auto fields = make_uniq<StarExpression>();
+				auto fields = std::make_unique<StarExpression>();
 				fields->ExpressionMutable() = std::move(select->select_list[0]);
 				select->select_list[0] = std::move(fields);
 			}
-			auto subquery = make_uniq<SelectStatement>();
+			auto subquery = std::make_unique<SelectStatement>();
 			subquery->node = std::move(select);
 			SubqueryRef subquery_ref(std::move(subquery), ref.alias.empty() ? fexpr.FunctionName() : ref.alias);
 			subquery_ref.column_name_alias = ref.column_name_alias;
@@ -539,7 +538,6 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 		}
 
 		auto binder_child = Binder::CreateBinder(context, this);
-		binder_child->SetCanContainNulls(true);
 		binder_child->alias = ref.alias.empty() ? "unnamed_query" : ref.alias;
 		binder_child->allow_procedure_call = scope.lifted && allow_procedure_call;
 		binder_child->cte_barrier = scope.role || scope.search_path;
@@ -559,17 +557,18 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 			error.Throw();
 		}
 		if (scope.role && definition->security_definer) {
-			query.plan = make_uniq<LogicalSecureView>(macro_func.name.GetIdentifierName(), std::move(query.plan));
+			query.plan = std::make_unique<LogicalSecureView>(macro_func.name.GetIdentifierName(), std::move(query.plan));
 		}
 		auto targets = ReturnTypesOf(query, definition->return_types);
 		query.plan = CastLogicalOperatorToTypes(query.types, targets, std::move(query.plan));
 		query.types = std::move(targets);
 		auto base_column_name = ApplyPostgresBaseResultAlias(*definition, ref, query.names);
 		auto bind_index = query.plan->GetRootIndex();
-		string alias =
-		    (ref.alias.empty() ? "unnamed_query" + to_string(bind_index.index) : ref.alias.GetIdentifierName());
 		// remember ref here is TableFunctionRef and NOT base class
-		bind_context.AddSubquery(bind_index, Identifier(alias), ref, query);
+		bind_context.AddSubquery(bind_index,
+		                         ref.alias.empty() ? Identifier(absl::StrCat("unnamed_query", bind_index.index))
+		                                           : ref.alias,
+		                         ref, query);
 		AddPostgresSetofColumnAlias(bind_context, bind_index, base_column_name);
 		MoveCorrelatedExpressions(*binder_child);
 		return query;
@@ -578,13 +577,13 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 	auto &function = func_catalog.Cast<TableFunctionCatalogEntry>();
 
 	// bind the input parameters to the function - they are folded to constants after the overload is chosen
-	vector<unique_ptr<Expression>> positional_arguments;
-	vector<pair<Identifier, unique_ptr<Expression>>> named_arguments;
+	std::vector<std::unique_ptr<Expression>> positional_arguments;
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named_arguments;
 	BoundStatement subquery;
 	bool table_in_out = false;
 	ErrorData error;
 
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	for (auto &child : fexpr.GetArgumentsMutable()) {
 		children.push_back(std::move(child.GetExpressionMutable()));
 	}
@@ -597,7 +596,7 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 
 	// selection, named-argument checking, folding and casting all happen in the function binder
 	FunctionBinder function_binder(*this);
-	vector<Value> parameters;
+	std::vector<Value> parameters;
 	named_argument_map_t named_parameters;
 	auto best_function_idx =
 	    table_in_out ? function_binder.BindTableInOutFunction(function.name, function.functions, subquery.types, error)
@@ -611,8 +610,8 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 	// copied out of the set: BindTableFunctionInternal fills in the bound return types
 	BoundTableFunction table_function(function.functions.GetFunctionByOffset(best_function_idx.GetIndex()));
 
-	vector<LogicalType> input_table_types;
-	vector<Identifier> input_table_names;
+	std::vector<LogicalType> input_table_types;
+	std::vector<Identifier> input_table_names;
 
 	if (subquery.plan) {
 		input_table_types = subquery.types;
@@ -657,7 +656,7 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 	if (subquery.plan) {
 		auto child_node = std::move(subquery.plan);
 
-		reference<LogicalOperator> node = *get.plan;
+		std::reference_wrapper<LogicalOperator> node = *get.plan;
 
 		while (!node.get().children.empty()) {
 			D_ASSERT(node.get().children.size() == 1);

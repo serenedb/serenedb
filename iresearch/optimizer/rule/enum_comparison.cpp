@@ -13,14 +13,14 @@ namespace duckdb {
 
 EnumComparisonRule::EnumComparisonRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a ComparisonExpression that is an Equality and has a VARCHAR and ENUM as its children
-	auto op = make_uniq<ComparisonExpressionMatcher>();
+	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	// Enum requires expression to be root
-	op->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
+	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	for (idx_t i = 0; i < 2; i++) {
-		auto child = make_uniq<CastExpressionMatcher>();
-		child->type = make_uniq<TypeMatcherId>(LogicalTypeId::VARCHAR);
-		child->matcher = make_uniq<ExpressionMatcher>();
-		child->matcher->type = make_uniq<TypeMatcherId>(LogicalTypeId::ENUM);
+		auto child = std::make_unique<CastExpressionMatcher>();
+		child->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
+		child->matcher = std::make_unique<ExpressionMatcher>();
+		child->matcher->type = std::make_unique<TypeMatcherId>(LogicalTypeId::ENUM);
 		op->matchers.push_back(std::move(child));
 	}
 	root = std::move(op);
@@ -39,14 +39,13 @@ static bool AreMatchesPossible(const LogicalType &left, const LogicalType &right
 	auto string_vec_ptr = FlatVector::GetData<string_t>(string_vec);
 	auto size = EnumType::GetSize(*small_enum);
 	for (idx_t i = 0; i < size; i++) {
-		auto key = string_vec_ptr[i].GetString();
-		if (EnumType::GetPos(*big_enum, key) != -1) {
+		if (EnumType::GetPos(*big_enum, string_vec_ptr[i]) != -1) {
 			return true;
 		}
 	}
 	return false;
 }
-unique_ptr<Expression> EnumComparisonRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> EnumComparisonRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                  bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &left_child = bindings[1].get().Cast<BoundFunctionExpression>();
@@ -54,7 +53,7 @@ unique_ptr<Expression> EnumComparisonRule::Apply(LogicalOperator &op, vector<ref
 
 	if (!AreMatchesPossible(BoundCastExpression::Child(left_child).GetReturnType(),
 	                        BoundCastExpression::Child(right_child).GetReturnType())) {
-		vector<unique_ptr<Expression>> children;
+		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(BoundComparisonExpression::LeftMutable(root)));
 		children.push_back(std::move(BoundComparisonExpression::RightMutable(root)));
 		return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(children), Value::BOOLEAN(false));

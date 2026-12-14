@@ -1,0 +1,103 @@
+statement ok
+CREATE TABLE mwc_b (x int)
+
+
+statement ok
+INSERT INTO mwc_b VALUES (99)
+
+
+statement ok
+CREATE TABLE mwc_t (x int)
+
+
+statement error multiple WITH clauses not allowed
+WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
+
+
+statement error multiple WITH clauses not allowed
+WITH a AS (SELECT 1 AS x) (WITH a AS (SELECT 2 AS x) SELECT x FROM a)
+
+
+statement error multiple WITH clauses not allowed
+WITH a AS (SELECT 1 AS x) ((WITH c AS (SELECT 2 AS x) SELECT x FROM c)) ORDER BY 1 LIMIT 1
+
+
+statement error multiple WITH clauses not allowed
+(WITH a AS (SELECT 1 AS x) (WITH c AS (SELECT 2 AS x) SELECT x FROM c))
+
+
+statement error multiple WITH clauses not allowed
+WITH a AS (SELECT 3 AS x) (WITH RECURSIVE r AS (SELECT 1 AS x UNION ALL SELECT r.x + 1 FROM r, a WHERE r.x < a.x) SELECT x FROM r)
+
+
+statement error multiple WITH clauses not allowed
+WITH a AS (SELECT 1 AS x) (WITH c AS (SELECT 2 AS x) SELECT x FROM c UNION ALL SELECT x FROM a)
+
+
+statement error multiple WITH clauses not allowed
+SELECT (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b))
+
+
+statement error multiple WITH clauses not allowed
+SELECT * FROM (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)) s
+
+
+statement error multiple WITH clauses not allowed
+WITH z AS (WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)) SELECT x FROM z
+
+
+statement error multiple WITH clauses not allowed
+CREATE VIEW mwc_v AS WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
+
+
+statement error multiple WITH clauses not allowed
+INSERT INTO mwc_t WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)
+
+
+query
+WITH a AS (SELECT 1 AS x) (SELECT x FROM a);
+----
+x
+1
+
+
+query
+((WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b)) ORDER BY x LIMIT 1;
+----
+x
+2
+
+
+query
+WITH a AS (SELECT 1 AS x) SELECT * FROM (WITH a AS (SELECT x + 1 AS x FROM a) SELECT x FROM a) s;
+----
+x
+2
+
+
+query
+WITH a AS (SELECT 1 AS x) (WITH mwc_b AS (SELECT 2 AS x) SELECT x FROM mwc_b) UNION ALL (WITH mwc_b AS (SELECT 3 AS x) SELECT x FROM mwc_b) UNION ALL SELECT x FROM a ORDER BY x;
+----
+x
+1
+2
+3
+
+
+statement ok
+WITH a AS (SELECT 1 AS x) INSERT INTO mwc_t WITH mwc_b AS (SELECT 2 AS x) SELECT mwc_b.x + a.x FROM a, mwc_b
+
+
+query
+SELECT x FROM mwc_t;
+----
+x
+3
+
+
+statement ok
+DROP TABLE mwc_t
+
+
+statement ok
+DROP TABLE mwc_b

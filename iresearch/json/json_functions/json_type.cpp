@@ -5,7 +5,7 @@ namespace duckdb {
 
 static void UnaryTypeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &lstate = JSONFunctionLocalState::ResetAndGet(state);
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) -> std::optional<string_t> {
 		const auto data = input.GetData();
 		const auto size = input.GetSize();
 		const idx_t root = JsonContainerStart(data, size);

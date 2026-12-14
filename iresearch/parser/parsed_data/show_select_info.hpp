@@ -22,16 +22,16 @@ public:
 	}
 
 	//! Types of projected columns
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The QueryNode of select query
-	unique_ptr<QueryNode> query;
+	std::unique_ptr<QueryNode> query;
 	//! Aliases of projected columns
-	vector<string> aliases;
+	std::vector<std::string> aliases;
 	//! Whether or not we are requesting a summary or a describe
 	bool is_summary;
 
-	unique_ptr<ShowSelectInfo> Copy() {
-		auto result = make_uniq<ShowSelectInfo>();
+	std::unique_ptr<ShowSelectInfo> Copy() {
+		auto result = std::make_unique<ShowSelectInfo>();
 		result->types = types;
 		result->query = query->Copy();
 		result->aliases = aliases;

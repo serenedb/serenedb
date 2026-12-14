@@ -5,11 +5,12 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
 #include "simdutf.h"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -68,28 +69,24 @@ void Blob::ToString(string_t blob, char *output) {
 	D_ASSERT(str_idx == GetStringSize(blob));
 }
 
-string Blob::ToString(string_t blob) {
+std::string Blob::ToString(string_t blob) {
 	auto str_len = GetStringSize(blob);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(str_len);
+	auto buffer = std::make_unique_for_overwrite<char[]>(str_len);
 	Blob::ToString(blob, buffer.get());
-	return string(buffer.get(), str_len);
+	return std::string(buffer.get(), str_len);
 }
 
-static string BlobTextError(string_t str, const TextParsed &parsed) {
+static std::string BlobTextError(string_t str, const TextParsed &parsed) {
 	switch (parsed.failure) {
 	case TextFailure::UNTERMINATED:
-		return StringUtil::Format("Invalid hex escape code encountered in string -> blob conversion of "
-		                          "string \"%s\": unterminated escape code at end of blob",
-		                          str.GetString());
+		return absl::StrCat("Invalid hex escape code encountered in string -> blob conversion of string \"",
+		                    str.AsView(), "\": unterminated escape code at end of blob");
 	case TextFailure::ESCAPE:
-		return StringUtil::Format(
-		    "Invalid hex escape code encountered in string -> blob conversion of string \"%s\": %s", str.GetString(),
-		    string(str.GetData() + parsed.position, 4));
+		return absl::StrCat("Invalid hex escape code encountered in string -> blob conversion of string \"",
+		                    str.AsView(), "\": ", std::string_view(str.GetData() + parsed.position, 4));
 	default:
-		return StringUtil::Format(
-		    "Invalid byte encountered in STRING -> BLOB conversion of string \"%s\". All non-ascii characters "
-		    "must be escaped with hex codes (e.g. \\xAA)",
-		    str.GetString());
+		return absl::StrCat("Invalid byte encountered in STRING -> BLOB conversion of string \"", str.AsView(),
+		                    "\". All non-ascii characters must be escaped with hex codes (e.g. \\xAA)");
 	}
 }
 
@@ -130,20 +127,19 @@ bool Blob::TryToBlob(string_t str, data_ptr_t output, idx_t &size, CastParameter
 	return false;
 }
 
-string Blob::ToBlob(string_t str) {
+std::string Blob::ToBlob(string_t str) {
 	CastParameters parameters;
 	return Blob::ToBlob(str, parameters);
 }
 
-string Blob::ToBlob(string_t str, CastParameters &parameters) {
-	auto blob_len = GetBlobSize(str, parameters);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(blob_len);
-	Blob::ToBlob(str, data_ptr_cast(buffer.get()));
-	return string(buffer.get(), blob_len);
+std::string Blob::ToBlob(string_t str, CastParameters &parameters) {
+	std::string result(GetBlobSize(str, parameters), '\0');
+	Blob::ToBlob(str, data_ptr_cast(result.data()));
+	return result;
 }
 
-string Blob::ToBase64(string_t blob) {
-	string result;
+std::string Blob::ToBase64(string_t blob) {
+	std::string result;
 	result.resize_and_overwrite(Blob::ToBase64Size(blob), [&](char *data, size_t size) {
 		Blob::ToBase64(blob, data);
 		return size;
@@ -173,15 +169,15 @@ static bool TryFromBase64(string_t str, char *output, size_t &output_size) {
 	return result.error == simdutf::error_code::SUCCESS;
 }
 
-string Blob::FromBase64(string_t blob) {
-	string result;
+std::string Blob::FromBase64(string_t blob) {
+	std::string result;
 	bool success = false;
 	result.resize_and_overwrite(FromBase64Size(blob), [&](char *data, size_t size) {
 		success = TryFromBase64(blob, data, size);
 		return success ? size : 0;
 	});
 	if (!success) {
-		throw ConversionException("Could not decode string \"%s\" as base64", blob.GetString());
+		throw ConversionException("Could not decode string \"%s\" as base64", blob.AsView());
 	}
 	return result;
 }
@@ -193,7 +189,7 @@ idx_t Blob::FromBase64Size(string_t str) {
 idx_t Blob::FromBase64(string_t str, data_ptr_t output, idx_t output_size) {
 	size_t decoded_size = output_size;
 	if (!TryFromBase64(str, char_ptr_cast(output), decoded_size)) {
-		throw ConversionException("Could not decode string \"%s\" as base64", str.GetString());
+		throw ConversionException("Could not decode string \"%s\" as base64", str.AsView());
 	}
 	return decoded_size;
 }

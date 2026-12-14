@@ -1,7 +1,7 @@
 #include "iresearch/function/table/system_functions.hpp"
 
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/function/function_set.hpp"
@@ -20,11 +20,11 @@ struct DuckDBWhichSecretData : public GlobalTableFunctionState {
 struct DuckDBWhichSecretBindData : public TableFunctionData {
 	explicit DuckDBWhichSecretBindData(TableFunctionBindInput &tf_input) : inputs(tf_input.inputs) {};
 
-	duckdb::vector<duckdb::Value> inputs;
+	std::vector<duckdb::Value> inputs;
 };
 
-static unique_ptr<FunctionData> DuckDBWhichSecretBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBWhichSecretBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -34,11 +34,11 @@ static unique_ptr<FunctionData> DuckDBWhichSecretBind(ClientContext &context, Ta
 	names.emplace_back("storage");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
-	return make_uniq<DuckDBWhichSecretBindData>(input);
+	return std::make_unique<DuckDBWhichSecretBindData>(input);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBWhichSecretInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<DuckDBWhichSecretData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBWhichSecretInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<DuckDBWhichSecretData>();
 }
 
 void DuckDBWhichSecretFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -59,7 +59,7 @@ void DuckDBWhichSecretFunction(ClientContext &context, TableFunctionInput &data_
 	if (secret_match.HasMatch()) {
 		auto &secret_entry = *secret_match.secret_entry;
 		output.data[0].Append(Value(secret_entry.secret->GetName()));
-		output.data[1].Append(Value(EnumUtil::ToString(secret_entry.persist_type)));
+		output.data[1].Append(Value(magic_enum::enum_name(secret_entry.persist_type)));
 		output.data[2].Append(Value(secret_entry.storage_mode));
 	}
 	data.finished = true;

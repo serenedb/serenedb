@@ -9,18 +9,18 @@ namespace duckdb {
 
 ConjunctionSimplificationRule::ConjunctionSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a ComparisonExpression that has a ConstantExpression as a check
-	auto op = make_uniq<ConjunctionExpressionMatcher>();
-	op->matchers.push_back(make_uniq<FoldableConstantMatcher>());
+	auto op = std::make_unique<ConjunctionExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
 	root = std::move(op);
 }
 
-unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(BoundConjunctionExpression &conj,
+std::unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(BoundConjunctionExpression &conj,
                                                                        const Expression &expr) {
 	for (idx_t i = 0; i < conj.GetChildrenMutable().size(); i++) {
 		if (conj.GetChildrenMutable()[i].get() == &expr) {
 			// erase the expression
-			conj.GetChildrenMutable().erase_at(i);
+			conj.GetChildrenMutable().erase(conj.GetChildrenMutable().begin() + i);
 			break;
 		}
 	}
@@ -31,8 +31,8 @@ unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(BoundConj
 	return nullptr;
 }
 
-unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator &op,
-                                                            vector<reference<Expression>> &bindings, bool &changes_made,
+std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator &op,
+                                                            std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
                                                             bool is_root) {
 	auto &conjunction = bindings[0].get().Cast<BoundConjunctionExpression>();
 	auto &constant_expr = bindings[1].get();
@@ -60,7 +60,7 @@ unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator &op,
 	if (conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		if (!BooleanValue::Get(constant_value)) {
 			// FALSE in AND, result of expression is false
-			return make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+			return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 		} else {
 			// TRUE in AND, remove the expression from the set
 			changes_made = true;
@@ -79,7 +79,7 @@ unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator &op,
 				}
 			}
 			// TRUE in OR, result of expression is true
-			return make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+			return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 		}
 	}
 }

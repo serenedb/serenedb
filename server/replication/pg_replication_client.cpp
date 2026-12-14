@@ -65,6 +65,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "network/asio_awaitable.h"
 #include "network/pg/wire_frames.h"
 #include "pg/connection_context.h"
@@ -428,14 +429,14 @@ yaclib::Task<bool> PgReplicationClient::SyncParallel(size_t workers) {
   _target.relations = std::move(relations);
   target.conninfo.hosts = {_host};
   auto* pool = &Runtime::Get().IoPool();
-  std::vector<duckdb::shared_ptr<TableSyncWorker>> sessions;
+  std::vector<std::shared_ptr<TableSyncWorker>> sessions;
   std::vector<yaclib::Future<bool>> results;
   sessions.reserve(workers);
   results.reserve(workers);
   for (size_t i = 0; i < workers; ++i) {
     auto& exec = pool->Next();
-    auto worker = duckdb::make_shared_ptr<TableSyncWorker>(
-      exec, target, EncryptionAttempt(), plan);
+    auto worker = std::make_shared<TableSyncWorker>(exec, target,
+                                                    EncryptionAttempt(), plan);
     auto [future, promise] = yaclib::MakeContract<bool>();
     asio_ns::post(exec.Context(),
                   [worker, promise = std::move(promise)]() mutable {
@@ -976,8 +977,7 @@ void PgReplicationClient::UpdateDefinition(
   absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit) {
   const auto& current = RequireSubscription();
   auto definition =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
+    irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
   edit(*definition);
   duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
   alter.SetQualifiedName(duckdb::QualifiedName(current.name));
@@ -1361,7 +1361,7 @@ bool PgReplicationClient::FlushCommit() {
 yaclib::Task<> PgReplicationClient::ApplyTruncate(
   const TruncateMessage& message) {
   auto& context = *this->_conn->context;
-  std::vector<duckdb::reference<duckdb::TableCatalogEntry>> tables;
+  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
   std::vector<duckdb::idx_t> owners;
   const auto add = [&](duckdb::TableCatalogEntry& table, duckdb::idx_t owner) {
     if (absl::c_none_of(tables, [&](const auto& member) {
@@ -1408,11 +1408,11 @@ yaclib::Task<> PgReplicationClient::ApplyTruncate(
     locals.emplace_back(&table.get());
   }
   for (auto& sequence : sequences) {
-    auto statement = duckdb::make_uniq<duckdb::AlterStatement>();
-    statement->info = duckdb::make_uniq<duckdb::RestartSequenceInfo>(
+    auto statement = std::make_unique<duckdb::AlterStatement>();
+    statement->info = std::make_unique<duckdb::RestartSequenceInfo>(
       duckdb::AlterEntryData(std::move(sequence),
                              duckdb::OnEntryNotFound::THROW_EXCEPTION),
-      duckdb::optional<int64_t>());
+      std::optional<int64_t>());
     auto prepared = this->_conn->Prepare(std::move(statement));
     if (prepared->HasError()) {
       prepared->GetErrorObject().Throw();
@@ -1492,7 +1492,7 @@ yaclib::Task<bool> PgReplicationClient::RunBatch() {
   _batch.ResetTouched();
   std::optional<duckdb::ColumnDataCollection> retained;
   if (shape.op != 'D' && relation.unique_keys.size() > 1) {
-    duckdb::vector<duckdb::LogicalType> types;
+    std::vector<duckdb::LogicalType> types;
     types.reserve(shape.keys.size() + shape.cols.size());
     for (const auto i : shape.keys) {
       types.push_back(relation.columns[i].type);

@@ -27,14 +27,14 @@ public:
 	void SetValue(Value value_p);
 	Value TakeValue();
 	void SetReturnType(LogicalType type) override;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 	using Expression::Hash;
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	hash_t NodeHash() const override;

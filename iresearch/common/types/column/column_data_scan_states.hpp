@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/mutex.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <absl/synchronization/mutex.h>
 
 namespace duckdb {
 
@@ -44,19 +44,19 @@ enum class ColumnDataCollectionLifetime {
 };
 
 struct ChunkManagementState {
-	unordered_map<idx_t, BufferHandle> handles;
+	irs::containers::NodeHashMap<idx_t, BufferHandle> handles;
 	ColumnDataScanProperties properties = ColumnDataScanProperties::INVALID;
-	vector<uint32_t> needed;
+	std::vector<uint32_t> needed;
 };
 
 struct ColumnDataAppendState {
 	ChunkManagementState current_chunk_state;
-	vector<UnifiedVectorFormat> vector_data;
+	std::vector<UnifiedVectorFormat> vector_data;
 };
 
 struct ColumnDataScanState {
 	//! Database instance if scanning ColumnDataCollectionLifetime::DATABASE_INSTANCE
-	shared_ptr<DatabaseInstance> db;
+	std::shared_ptr<DatabaseInstance> db;
 
 	ChunkManagementState current_chunk_state;
 	idx_t segment_index;
@@ -64,12 +64,12 @@ struct ColumnDataScanState {
 	idx_t current_row_index;
 	idx_t next_row_index;
 	ColumnDataScanProperties properties;
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 };
 
 struct ColumnDataParallelScanState {
 	ColumnDataScanState scan_state;
-	mutex lock;
+	absl::Mutex lock;
 };
 
 struct ColumnDataLocalScanState {

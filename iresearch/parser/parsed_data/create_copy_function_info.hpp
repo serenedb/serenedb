@@ -28,7 +28,7 @@ struct CreateCopyFunctionInfo : public CreateInfo {
 	CopyFunction function;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
 };
 
 } // namespace duckdb

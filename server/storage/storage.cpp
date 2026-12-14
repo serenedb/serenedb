@@ -33,7 +33,6 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -211,22 +210,15 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
                 "': ", duckdb::ErrorData{e}.RawMessage());
     }
   }
-  const auto lock_owner = [&](const std::string& path, std::string_view name) {
+  const auto lock_owner = [&](const std::string& path) {
     create(path);
     try {
-      if ((std::filesystem::status(path).permissions() &
-           std::filesystem::perms::others_all) !=
-          std::filesystem::perms::none) {
-        SDB_WARN(STARTUP, "the ", name, " directory '", path,
-                 "' is accessible to other users: make it private to the "
-                 "server's user (chmod 700)");
-      }
       return catalog::LockOwner(path);
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, duckdb::ErrorData{e}.RawMessage());
     }
   };
-  _wal_owner = lock_owner(layout.wal, "WAL");
+  _wal_owner = lock_owner(layout.wal);
   if (!layout.temp.empty()) {
     create(layout.temp);
     if (std::error_code ec;
@@ -238,7 +230,7 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
                 "': give --wal_directory and --temp_directory different "
                 "directories");
     }
-    _temp_owner = lock_owner(layout.temp, "temporary");
+    _temp_owner = lock_owner(layout.temp);
   }
 }
 

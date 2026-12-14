@@ -16,8 +16,8 @@ static bool TypeIsTuple(const LogicalType &type) {
 	return type.id() == LogicalTypeId::TUPLE;
 }
 
-static void ExtractSubqueryChildren(unique_ptr<Expression> &child, vector<unique_ptr<Expression>> &result,
-                                    const vector<LogicalType> &types, ExpressionType comparison_type) {
+static void ExtractSubqueryChildren(std::unique_ptr<Expression> &child, std::vector<std::unique_ptr<Expression>> &result,
+                                    const std::vector<LogicalType> &types, ExpressionType comparison_type) {
 	// two scenarios
 	// Single Expression (standard):
 	// x IN (...)
@@ -63,7 +63,7 @@ static void ExtractSubqueryChildren(unique_ptr<Expression> &child, vector<unique
 	}
 }
 
-static optional_ptr<unique_ptr<ParsedExpression>> UnnestedParameter(SubqueryExpression &expr) {
+static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(SubqueryExpression &expr) {
 	if (expr.GetSubqueryType() != SubqueryType::ANY || !expr.GetChild()) {
 		return nullptr;
 	}
@@ -90,7 +90,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 	if (inside_try) {
 		throw BinderException("TRY can not be used in combination with a scalar subquery");
 	}
-	unique_ptr<Expression> bound_child;
+	std::unique_ptr<Expression> bound_child;
 	if (auto parameter = UnnestedParameter(expr)) {
 		auto child_result = Bind(expr.GetChildMutable(), depth);
 		if (child_result.HasError()) {
@@ -103,13 +103,12 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		    element_type.id() != LogicalTypeId::SQLNULL) {
 			auto parameter_type = parameters->GetReturnType((*parameter)->Cast<ParameterExpression>().Identifier());
 			if (parameter_type.IsUnknown() || parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
-				*parameter = make_uniq<CastExpression>(LogicalType::LIST(element_type), std::move(*parameter));
+				*parameter = std::make_unique<CastExpression>(LogicalType::LIST(element_type), std::move(*parameter));
 			}
 		}
 	}
 	// bind the subquery in its own binder
 	auto subquery_binder = Binder::CreateBinder(context, binder);
-	subquery_binder->SetCanContainNulls(true);
 	subquery_binder->SetInsideSubquery();
 
 	subquery_binder->BeginSubqueryBind(binder, *this);
@@ -134,7 +133,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		}
 		bound_child = std::move(child_result.expression);
 	}
-	vector<unique_ptr<Expression>> child_expressions;
+	std::vector<std::unique_ptr<Expression>> child_expressions;
 	if (expr.GetSubqueryType() != SubqueryType::EXISTS) {
 		idx_t expected_columns = 1;
 		bool has_unexpanded_struct = false;
@@ -173,7 +172,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 		return_type = LogicalType::SQLNULL;
 	}
 
-	auto result = make_uniq<BoundSubqueryExpression>(return_type);
+	auto result = std::make_unique<BoundSubqueryExpression>(return_type);
 	if (expr.GetSubqueryType() == SubqueryType::ANY) {
 		// ANY comparison
 		// cast child and subquery child to equivalent types

@@ -1,18 +1,20 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
 
 namespace ducklake {
 
-DuckLakeTable::DuckLakeTable(const string &table_uuid, const string &table_name)
+DuckLakeTable::DuckLakeTable(const std::string &table_uuid, const std::string &table_name)
     : table_uuid(table_uuid), table_name(table_name) {
 }
 
-unordered_map<int64_t, reference<DuckLakeColumn>> DuckLakeTable::GetColumnsAtSnapshot(DuckLakeSnapshot &snapshot) {
-	unordered_map<int64_t, reference<DuckLakeColumn>> result;
+irs::containers::NodeHashMap<int64_t, std::reference_wrapper<DuckLakeColumn>> DuckLakeTable::GetColumnsAtSnapshot(DuckLakeSnapshot &snapshot) {
+	irs::containers::NodeHashMap<int64_t, std::reference_wrapper<DuckLakeColumn>> result;
 	//! These conditions have to be true: begin <= snapshot AND end > snapshot
 
 	for (auto &column : all_columns) {
@@ -55,7 +57,7 @@ void DuckLakeTable::DropColumnVersion(int64_t column_id, DuckLakeSnapshot &end_s
 	current_columns.erase(it);
 }
 
-DuckLakePartition &DuckLakeTable::AddPartition(unique_ptr<DuckLakePartition> new_partition,
+DuckLakePartition &DuckLakeTable::AddPartition(std::unique_ptr<DuckLakePartition> new_partition,
                                                DuckLakeSnapshot &begin_snapshot) {
 	if (current_partition) {
 		auto &old_partition = *current_partition;
@@ -79,7 +81,7 @@ void DuckLakeTable::AddDataFile(DuckLakeDataFile &data_file, DuckLakeSnapshot &b
 	current_data_files.emplace(data_file.path, all_data_files.size() - 1);
 }
 
-void DuckLakeTable::DeleteDataFile(const string &data_file_path, DuckLakeSnapshot &end_snapshot) {
+void DuckLakeTable::DeleteDataFile(const std::string &data_file_path, DuckLakeSnapshot &end_snapshot) {
 	auto it = current_data_files.find(data_file_path);
 	if (it == current_data_files.end()) {
 		//! Entries can be marked deleted without having an add, if they were added in the same snapshot
@@ -123,7 +125,7 @@ void DuckLakeTable::AddDeleteFile(DuckLakeDeleteFile &delete_file, DuckLakeSnaps
 	current_delete_files.emplace(delete_file.path, all_delete_files.size() - 1);
 }
 
-void DuckLakeTable::DeleteDeleteFile(const string &delete_file_path, DuckLakeSnapshot &end_snapshot) {
+void DuckLakeTable::DeleteDeleteFile(const std::string &delete_file_path, DuckLakeSnapshot &end_snapshot) {
 	auto it = current_delete_files.find(delete_file_path);
 	if (it == current_delete_files.end()) {
 		throw InvalidInputException("Iceberg integrity error: Deleting a Delete File that doesn't exist?");
@@ -138,7 +140,7 @@ void DuckLakeTable::DeleteDeleteFile(const string &delete_file_path, DuckLakeSna
 	current_delete_files.erase(it);
 }
 
-string DuckLakeTable::FinalizeEntry(int64_t schema_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeTable::FinalizeEntry(int64_t schema_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	D_ASSERT(has_snapshot);
 	auto &snapshot = snapshots.at(start_snapshot);
 	auto table_id = snapshot.base_catalog_id + catalog_id_offset;
@@ -146,36 +148,16 @@ string DuckLakeTable::FinalizeEntry(int64_t schema_id, const map<timestamp_t, Du
 
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, false, timestamp_t(0), snapshots);
 
-	const auto TABLE_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_table VALUES(
-			%d, -- table_id
-			'%s', -- table_uuid
-			%d, -- begin_snapshot
-			%s, -- end_snapshot
-			%d, -- schema_id
-			'%s', -- table_name
-			'%s', -- path
-			%s -- path_is_relative
-		);
-	)";
-
-	return StringUtil::Format(TABLE_SQL,
-	                          // table_id
-	                          table_id,
-	                          // table_uuid
-	                          table_uuid,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // schema_id
-	                          schema_id,
-	                          // table_name
-	                          table_name,
-	                          // path
-	                          "",
-	                          // path_is_relative
-	                          "false");
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table VALUES(\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t'", table_uuid, "', -- table_uuid\n",
+	                    "\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	                    "\t\t\t", snapshot_ids.second, ", -- end_snapshot\n",
+	                    "\t\t\t", schema_id, ", -- schema_id\n",
+	                    "\t\t\t'", table_name, "', -- table_name\n",
+	                    "\t\t\t'', -- path\n",
+	                    "\t\t\tfalse -- path_is_relative\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

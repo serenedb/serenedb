@@ -94,7 +94,7 @@ public:
 	//! The requested bounds.
 	DataChunk bounds;
 	//! The state used for reading the range collection
-	unique_ptr<WindowCursor> range;
+	std::unique_ptr<WindowCursor> range;
 
 private:
 	// Generate the partition start indices
@@ -138,7 +138,7 @@ private:
 
 	// Extra range cursor
 	optional_ptr<WindowCursor> range_lo;
-	unique_ptr<WindowCursor> range_hi;
+	std::unique_ptr<WindowCursor> range_hi;
 };
 
 } // namespace duckdb

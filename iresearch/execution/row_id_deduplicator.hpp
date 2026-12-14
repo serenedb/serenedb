@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
@@ -20,7 +20,7 @@ class GroupedAggregateHashTable;
 //! Registers row IDs across chunks. The caller owns locking and decides whether duplicates are kept or rejected.
 class RowIdDeduplicator {
 public:
-	RowIdDeduplicator(ClientContext &context, vector<LogicalType> row_id_types);
+	RowIdDeduplicator(ClientContext &context, std::vector<LogicalType> row_id_types);
 	~RowIdDeduplicator();
 
 	//! Registers the trailing row-ID columns in input, starting at row_id_start.
@@ -30,8 +30,8 @@ private:
 	idx_t Register(DataChunk &row_ids, optional_ptr<SelectionVector> sel);
 
 private:
-	vector<LogicalType> row_id_types;
-	unique_ptr<GroupedAggregateHashTable> hash_table;
+	std::vector<LogicalType> row_id_types;
+	std::unique_ptr<GroupedAggregateHashTable> hash_table;
 	Vector addresses;
 	SelectionVector new_groups;
 	DataChunk row_id_chunk;
@@ -50,12 +50,12 @@ public:
 //! A RowIdDeduplicator under a lock: works for any row-ID layout.
 class LockedRowIdSet final : public RowIdSet {
 public:
-	LockedRowIdSet(ClientContext &context, vector<LogicalType> row_id_types);
+	LockedRowIdSet(ClientContext &context, std::vector<LogicalType> row_id_types);
 
 	idx_t Register(DataChunk &input, idx_t row_id_start) final;
 
 private:
-	mutex lock;
+	absl::Mutex lock;
 	RowIdDeduplicator rows;
 };
 

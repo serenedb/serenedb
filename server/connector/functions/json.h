@@ -66,7 +66,7 @@ class PgJsonPath {
   }
 
  private:
-  duckdb::vector<duckdb::JSONPathStep> _steps;
+  std::vector<duckdb::JSONPathStep> _steps;
   duckdb::JSONPathTree _tree;
 };
 

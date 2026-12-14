@@ -19,13 +19,13 @@ class Optimizer;
 class ProjectionPlacementOptimizer {
 public:
 	ProjectionPlacementOptimizer(Optimizer &optimizer,
-	                             column_binding_map_t<unique_ptr<BaseStatistics>> &statistics_map);
+	                             column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map);
 
-	void Optimize(unique_ptr<LogicalOperator> &plan);
+	void Optimize(std::unique_ptr<LogicalOperator> &plan);
 
 private:
 	Optimizer &optimizer;
-	column_binding_map_t<unique_ptr<BaseStatistics>> &statistics_map;
+	column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map;
 };
 
 } // namespace duckdb

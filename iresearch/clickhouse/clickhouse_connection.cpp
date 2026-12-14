@@ -13,6 +13,9 @@
 #include <cctype>
 #include <chrono>
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
@@ -21,7 +24,7 @@
 
 namespace duckdb {
 
-uint16_t ParseClickHousePort(const string &value) {
+uint16_t ParseClickHousePort(std::string_view value) {
 	uint32_t port;
 	if (!absl::SimpleAtoi(value, &port)) {
 		throw InvalidInputException("Invalid ClickHouse port: '%s'", value);
@@ -29,8 +32,8 @@ uint16_t ParseClickHousePort(const string &value) {
 	return NumericCast<uint16_t>(port);
 }
 
-static void ApplyParam(ClickHouseConnectionParams &result, const string &key, const string &value) {
-	auto lkey = StringUtil::Lower(key);
+static void ApplyParam(ClickHouseConnectionParams &result, std::string_view key, std::string_view value) {
+	auto lkey = absl::AsciiStrToLower(key);
 	if (lkey == "host" || lkey == "hostname") {
 		result.host = value;
 	} else if (lkey == "port") {
@@ -42,10 +45,10 @@ static void ApplyParam(ClickHouseConnectionParams &result, const string &key, co
 	} else if (lkey == "database" || lkey == "dbname" || lkey == "db") {
 		result.database = value;
 	} else if (lkey == "secure" || lkey == "ssl") {
-		auto lvalue = StringUtil::Lower(value);
+		auto lvalue = absl::AsciiStrToLower(value);
 		result.secure = lvalue == "true" || lvalue == "1" || lvalue == "yes" || lvalue == "on";
 	} else if (lkey == "compression") {
-		auto lvalue = StringUtil::Lower(value);
+		auto lvalue = absl::AsciiStrToLower(value);
 		if (lvalue == "none") {
 			result.compression = clickhouse::CompressionMethod::None;
 		} else if (lvalue == "zstd") {
@@ -60,12 +63,12 @@ static void ApplyParam(ClickHouseConnectionParams &result, const string &key, co
 	}
 }
 
-static ClickHouseConnectionParams ParseURI(const string &connection_string) {
+static ClickHouseConnectionParams ParseURI(std::string_view connection_string) {
 	ClickHouseConnectionParams result;
 
-	string rest = connection_string;
+	auto rest = connection_string;
 	auto scheme_end = rest.find("://");
-	auto scheme = StringUtil::Lower(rest.substr(0, scheme_end));
+	auto scheme = absl::AsciiStrToLower(rest.substr(0, scheme_end));
 	if (scheme == "clickhouses" || scheme == "https") {
 		result.secure = true;
 	}
@@ -75,9 +78,9 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	// authority ends at the first '/' or '?'. Isolating it BEFORE removing
 	// userinfo means a '/' or '?' inside a user/password is never mistaken for
 	// the path separator.
-	string tail;
+	std::string_view tail;
 	auto authority_end = rest.find_first_of("/?");
-	if (authority_end != string::npos) {
+	if (authority_end != std::string::npos) {
 		tail = rest.substr(authority_end);
 		rest = rest.substr(0, authority_end);
 	}
@@ -85,11 +88,11 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	// optional userinfo: split from host on the LAST '@' (a password may itself
 	// contain '@'); within the userinfo the FIRST ':' splits user from password.
 	auto at_pos = rest.rfind('@');
-	if (at_pos != string::npos) {
+	if (at_pos != std::string::npos) {
 		auto userinfo = rest.substr(0, at_pos);
 		rest = rest.substr(at_pos + 1);
 		auto colon_pos = userinfo.find(':');
-		if (colon_pos != string::npos) {
+		if (colon_pos != std::string::npos) {
 			result.user = userinfo.substr(0, colon_pos);
 			result.password = userinfo.substr(colon_pos + 1);
 		} else {
@@ -103,7 +106,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	bool explicit_port = false;
 	if (!rest.empty() && rest.front() == '[') {
 		auto close = rest.find(']');
-		if (close == string::npos) {
+		if (close == std::string::npos) {
 			result.host = rest;
 		} else {
 			result.host = rest.substr(1, close - 1);
@@ -114,12 +117,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 			}
 		}
 	} else {
-		size_t ncolon = 0;
-		for (char c : rest) {
-			if (c == ':') {
-				ncolon++;
-			}
-		}
+		const auto ncolon = absl::c_count(rest, ':');
 		if (ncolon > 1) {
 			// bare IPv6 literal without brackets or port (e.g. ::1)
 			result.host = rest;
@@ -136,9 +134,9 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	// path (database) and query (?key=value&...) options, parsed from the tail
 	// split off the authority above.
 	if (!tail.empty()) {
-		string path = tail, query;
+		std::string_view path = tail, query;
 		auto qpos = tail.find('?');
-		if (qpos != string::npos) {
+		if (qpos != std::string::npos) {
 			path = tail.substr(0, qpos);
 			query = tail.substr(qpos + 1);
 		}
@@ -149,14 +147,14 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 			auto amp = query.find('&');
 			auto kv = query.substr(0, amp);
 			auto eq = kv.find('=');
-			if (eq != string::npos) {
+			if (eq != std::string::npos) {
 				auto qkey = kv.substr(0, eq);
 				ApplyParam(result, qkey, kv.substr(eq + 1));
-				if (StringUtil::Lower(qkey) == "port") {
+				if (absl::EqualsIgnoreCase(qkey, "port")) {
 					explicit_port = true;
 				}
 			}
-			if (amp == string::npos) {
+			if (amp == std::string::npos) {
 				break;
 			}
 			query = query.substr(amp + 1);
@@ -169,7 +167,7 @@ static ClickHouseConnectionParams ParseURI(const string &connection_string) {
 	return result;
 }
 
-ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(const string &connection_string) {
+ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(std::string_view connection_string) {
 	// Treat the input as a URI only when "://" is a real scheme separator at the
 	// start -- before the first '=' and the first whitespace. A key=value DSN
 	// whose VALUE legitimately contains "://" (e.g. password='http://tok@x') must
@@ -178,8 +176,8 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 		auto scheme_sep = connection_string.find("://");
 		auto eq = connection_string.find('=');
 		auto ws = connection_string.find_first_of(" \t");
-		bool is_uri = scheme_sep != string::npos && (eq == string::npos || scheme_sep < eq) &&
-		              (ws == string::npos || scheme_sep < ws);
+		bool is_uri = scheme_sep != std::string::npos && (eq == std::string::npos || scheme_sep < eq) &&
+		              (ws == std::string::npos || scheme_sep < ws);
 		if (is_uri) {
 			return ParseURI(connection_string);
 		}
@@ -192,7 +190,7 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 	// single-quoted to contain spaces (e.g. password='p w'); inside the quotes
 	// a literal quote/backslash is backslash-escaped (libpq DSN rules). Bare
 	// (unquoted) values parse exactly as before.
-	const auto &s = connection_string;
+	const auto s = connection_string;
 	size_t i = 0;
 	while (i < s.size()) {
 		while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) {
@@ -209,9 +207,9 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 			throw InvalidInputException("Invalid ClickHouse connection option \"%s\": expected key=value",
 			                            s.substr(key_start, i - key_start));
 		}
-		string key = s.substr(key_start, i - key_start);
+		const auto key = s.substr(key_start, i - key_start);
 		i++; // skip '='
-		string value;
+		std::string value;
 		if (i < s.size() && s[i] == '\'') {
 			i++; // opening quote
 			while (i < s.size() && s[i] != '\'') {
@@ -230,7 +228,7 @@ ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(cons
 				value += s[i++];
 			}
 		}
-		if (StringUtil::Lower(key) == "port") {
+		if (absl::EqualsIgnoreCase(key, "port")) {
 			explicit_port = true;
 		}
 		ApplyParam(result, key, value);
@@ -276,7 +274,7 @@ clickhouse::Client &ClickHouseConnection::GetClient() {
 	return *client;
 }
 
-clickhouse::Query ClickHouseConnection::MakeQuery(duckdb::ClientContext &context, const string &sql) {
+clickhouse::Query ClickHouseConnection::MakeQuery(duckdb::ClientContext &context, const std::string &sql) {
 	clickhouse::Query query(sql);
 	Value timeout_val;
 	if (context.TryGetCurrentSetting("ch_statement_timeout_millis", timeout_val) && !timeout_val.IsNull()) {
@@ -291,7 +289,7 @@ clickhouse::Query ClickHouseConnection::MakeQuery(duckdb::ClientContext &context
 	return query;
 }
 
-static void LogQuery(optional_ptr<ClientContext> context, const string &sql,
+static void LogQuery(optional_ptr<ClientContext> context, const std::string &sql,
                      std::chrono::steady_clock::time_point start) {
 	if (!context) {
 		return;
@@ -302,7 +300,7 @@ static void LogQuery(optional_ptr<ClientContext> context, const string &sql,
 }
 
 template <class CALL>
-static void LoggedCall(optional_ptr<ClientContext> context, const string &sql, CALL &&call) {
+static void LoggedCall(optional_ptr<ClientContext> context, const std::string &sql, CALL &&call) {
 	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	try {
@@ -323,7 +321,7 @@ void ClickHouseConnection::Execute(optional_ptr<ClientContext> context, clickhou
 	LoggedCall(context, query.GetText(), [&] { GetClient().Execute(query); });
 }
 
-void ClickHouseConnection::Select(optional_ptr<ClientContext> context, const string &sql,
+void ClickHouseConnection::Select(optional_ptr<ClientContext> context, const std::string &sql,
                                   clickhouse::SelectCallback callback) {
 	clickhouse::Query query(sql);
 	query.OnData(std::move(callback));
@@ -342,7 +340,7 @@ void ClickHouseConnection::BeginSelectWithExternalData(optional_ptr<ClientContex
 	LoggedCall(context, query.GetText(), [&] { GetClient().BeginSelectWithExternalData(query, external_tables); });
 }
 
-void ClickHouseConnection::Insert(optional_ptr<ClientContext> context, const string &table,
+void ClickHouseConnection::Insert(optional_ptr<ClientContext> context, const std::string &table,
                                   const clickhouse::Block &block) {
 	LoggedCall(context, absl::StrCat("INSERT INTO ", table, " (", block.GetRowCount(), " rows)"),
 	           [&] { GetClient().Insert(table, block); });
@@ -358,7 +356,7 @@ void ClickHouseConnection::Ping() {
 	GetClient().Ping();
 }
 
-void ClickHouseConnection::ThrowError(const char *op, const string &sql, const std::exception &error) {
+void ClickHouseConnection::ThrowError(const char *op, const std::string &sql, const std::exception &error) {
 	throw IOException("ClickHouse error %s: %s\nSQL: %s", op, error.what(), sql);
 }
 

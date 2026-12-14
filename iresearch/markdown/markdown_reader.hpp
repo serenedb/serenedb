@@ -84,7 +84,7 @@ public:
 	 * @param input Input expression for replacement
 	 * @param data Additional data for the replacement scan
 	 */
-	static unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
+	static std::unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
 	                                                    optional_ptr<ReplacementScanData> data);
 
 	/**
@@ -95,7 +95,7 @@ public:
 	 * @param ignore_errors Whether to ignore missing files
 	 * @return vector<OpenFileInfo> The resolved files, with what a listing knew of each
 	 */
-	static vector<OpenFileInfo> GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors);
+	static std::vector<OpenFileInfo> GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors);
 
 	/**
 	 * @brief Get files from glob pattern with cross-filesystem support
@@ -104,10 +104,10 @@ public:
 	 * @param pattern Glob pattern to match
 	 * @return vector<OpenFileInfo> The files matching the pattern
 	 */
-	static vector<OpenFileInfo> GetGlobFiles(ClientContext &context, const string &pattern);
+	static std::vector<OpenFileInfo> GetGlobFiles(ClientContext &context, const std::string &pattern);
 
 	struct MarkdownText {
-		shared_ptr<RowBuffer> owner;
+		std::shared_ptr<RowBuffer> owner;
 		std::string_view text;
 	};
 
@@ -119,7 +119,7 @@ public:
 	 * @param options Markdown read options
 	 * @return MarkdownText The file content and the buffer that holds it
 	 */
-	static MarkdownText ReadMarkdownFile(ClientContext &context, const string &file_path,
+	static MarkdownText ReadMarkdownFile(ClientContext &context, const std::string &file_path,
 	                                     const MarkdownReadOptions &options);
 
 	/**
@@ -130,7 +130,7 @@ public:
 	 * @param include_content Whether to render the content of each section
 	 * @return vector<markdown_utils::MarkdownSection> Parsed sections
 	 */
-	static vector<markdown_utils::MarkdownSection>
+	static std::vector<markdown_utils::MarkdownSection>
 	ProcessSections(std::string_view content, const MarkdownReadOptions &options, bool include_content);
 };
 

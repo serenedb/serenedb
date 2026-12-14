@@ -22,8 +22,20 @@ target_sources(
         registry.cpp
         remap_executable.cpp
         resource_manager.cpp
+        startup.cpp
         wildcard_utils.cpp
 )
+set_source_files_properties(
+    startup.cpp
+    TARGET_DIRECTORY iresearch
+    PROPERTIES
+        COMPILE_OPTIONS
+            "${SDB_ARCH_BASELINE_FLAGS};-fno-sanitize=all;-fno-stack-protector;-fno-builtin"
+        COMPILE_DEFINITIONS "SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>"
+)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(iresearch INTERFACE "LINKER:-e,SdbStart")
+endif()
 
 if(IRESEARCH_BENCH)
     return()

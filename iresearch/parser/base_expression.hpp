@@ -129,9 +129,9 @@ public:
 	//! PG-compatible target-list column name (port of FigureColname), used
 	//! for SELECT and RETURNING result column headers — falls back to
 	//! "?column?" when no name can be derived.
-	string GetColumnName() const;
+	std::string GetColumnName() const;
 	//! Convert the Expression to a String
-	virtual string ToString() const = 0;
+	virtual std::string ToString() const = 0;
 
 	//! Returns true if this expression is equal to another expression
 	virtual bool Equals(const BaseExpression &other) const;
@@ -164,6 +164,12 @@ public:
 
 protected:
 	virtual hash_t NodeHash() const = 0;
+};
+
+struct ExpressionNameFormatter {
+	void operator()(std::string *out, const auto &expression) const {
+		out->append(expression->GetName().GetIdentifierName());
+	}
 };
 
 } // namespace duckdb

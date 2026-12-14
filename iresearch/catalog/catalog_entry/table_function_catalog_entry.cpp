@@ -21,7 +21,7 @@ void TableFunctionCatalogEntry::FinalizeFunction(TableFunction &function) const 
 	function.SetQualifiedName(GetQualifiedName(name));
 }
 
-unique_ptr<CatalogEntry> TableFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> TableFunctionCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_TABLE_FUNCTION) {
 		throw InternalException("Attempting to alter TableFunctionCatalogEntry with unsupported alter type");
 	}
@@ -38,7 +38,7 @@ unique_ptr<CatalogEntry> TableFunctionCatalogEntry::AlterEntry(CatalogTransactio
 	}
 	CreateTableFunctionInfo new_info(std::move(new_set));
 	new_info.internal = internal;
-	return make_uniq<TableFunctionCatalogEntry>(catalog, ParentSchema(transaction), new_info);
+	return std::make_unique<TableFunctionCatalogEntry>(catalog, ParentSchema(transaction), new_info);
 }
 
 } // namespace duckdb

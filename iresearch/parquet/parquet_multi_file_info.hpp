@@ -19,13 +19,11 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
+#include <memory>
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -57,13 +55,13 @@ struct ParquetReadGlobalState : public GlobalTableFunctionState {
 	//! Index of row group within file currently up for scanning - into row_group_order when the file has one
 	idx_t row_group_index;
 	//! (Optional) The only row groups of the file that are read, in this order
-	unique_ptr<vector<idx_t>> row_group_order;
+	std::unique_ptr<std::vector<idx_t>> row_group_order;
 	//! (Optional) pointer to physical operator performing the scan
 	optional_ptr<const PhysicalOperator> op;
 	//! Row groups read but not yet reported to the profiler
-	atomic<idx_t> row_groups_scanned_unreported {0};
+	std::atomic<idx_t> row_groups_scanned_unreported {0};
 	//! Total considered, across all scan states
-	atomic<idx_t> total_row_groups_to_scan {0};
+	std::atomic<idx_t> total_row_groups_to_scan {0};
 };
 
 struct ParquetReadLocalState : public LocalTableFunctionState {
@@ -72,22 +70,22 @@ struct ParquetReadLocalState : public LocalTableFunctionState {
 };
 
 struct ParquetLookupCursor : LookupTaskOutput {
-	ParquetLookupCursor(ClientContext &context, ParquetReader &reader, const vector<LogicalType> &scan_types,
-	                    vector<idx_t> output_to_scan_col);
+	ParquetLookupCursor(ClientContext &context, ParquetReader &reader, const std::vector<LogicalType> &scan_types,
+	                    std::vector<idx_t> output_to_scan_col);
 
 	//! row_group_starts[i] = global row index of the first row in group i;
 	//! row_group_starts[num_groups] = total rows.
-	vector<idx_t> row_group_starts;
-	vector<LogicalType> scan_types;
-	vector<idx_t> output_to_scan_col;
+	std::vector<idx_t> row_group_starts;
+	std::vector<LogicalType> scan_types;
+	std::vector<idx_t> output_to_scan_col;
 	DataChunk scan_chunk;
 	SelectionVector scatter_sel;
-	vector<sel_t> selection;
+	std::vector<sel_t> selection;
 	ParquetReadLocalState reader_lstate;
 	idx_t cur_group = DConstants::INVALID_INDEX;
 	bool can_prefetch = false;
 
-	vector<unique_ptr<ParquetLookupCursor>> workers;
+	std::vector<std::unique_ptr<ParquetLookupCursor>> workers;
 };
 
 void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetReadGlobalState &reader_gstate,
@@ -95,41 +93,41 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
                        DataChunk &output);
 
 struct ParquetMultiFileInfo : MultiFileReaderInterface {
-	unique_ptr<BaseFileReaderOptions> InitializeOptions(ClientContext &context,
+	std::unique_ptr<BaseFileReaderOptions> InitializeOptions(ClientContext &context,
 	                                                    optional_ptr<TableFunctionInfo> info) override;
-	bool ParseCopyOption(ClientContext &context, const Identifier &key, const vector<Value> &values,
-	                     BaseFileReaderOptions &options, vector<Identifier> &expected_names,
-	                     vector<LogicalType> &expected_types) override;
+	bool ParseCopyOption(ClientContext &context, const Identifier &key, const std::vector<Value> &values,
+	                     BaseFileReaderOptions &options, std::vector<Identifier> &expected_names,
+	                     std::vector<LogicalType> &expected_types) override;
 	bool ParseOption(ClientContext &context, const Identifier &key, const Value &val, MultiFileOptions &file_options,
 	                 BaseFileReaderOptions &options) override;
-	void BindReader(ClientContext &context, vector<LogicalType> &return_types, vector<Identifier> &names,
+	void BindReader(ClientContext &context, std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
 	                MultiFileBindData &bind_data) override;
-	unique_ptr<TableFunctionData> InitializeBindData(MultiFileBindData &multi_file_data,
-	                                                 unique_ptr<BaseFileReaderOptions> options) override;
+	std::unique_ptr<TableFunctionData> InitializeBindData(MultiFileBindData &multi_file_data,
+	                                                 std::unique_ptr<BaseFileReaderOptions> options) override;
 	void FinalizeBindData(MultiFileBindData &multi_file_data) override;
 	void GetBindInfo(const TableFunctionData &bind_data, BindInfo &info) override;
 	optional_idx MaxThreads(const MultiFileBindData &bind_data, const MultiFileGlobalState &global_state,
 	                        FileExpandResult expand_result) override;
-	unique_ptr<GlobalTableFunctionState> InitializeGlobalState(ClientContext &context, MultiFileBindData &bind_data,
+	std::unique_ptr<GlobalTableFunctionState> InitializeGlobalState(ClientContext &context, MultiFileBindData &bind_data,
 	                                                           MultiFileGlobalState &global_state) override;
-	unique_ptr<LocalTableFunctionState> InitializeLocalState(ClientContext &, GlobalTableFunctionState &) override;
+	std::unique_ptr<LocalTableFunctionState> InitializeLocalState(ClientContext &, GlobalTableFunctionState &) override;
 
 	bool SupportsReadAhead(const MultiFileBindData &bind_data) const override {
 		return true;
 	}
-	shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                        BaseUnionData &union_data, const MultiFileBindData &bind_data_p) override;
-	shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                        const OpenFileInfo &file, idx_t file_idx,
 	                                        const MultiFileBindData &bind_data) override;
-	shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
+	std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
 	                                        BaseFileReaderOptions &options,
 	                                        const MultiFileOptions &file_options) override;
-	unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const MultiFileBindData &bind_data,
+	std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context, const MultiFileBindData &bind_data,
 	                                          idx_t file_count) override;
 	void GetVirtualColumns(ClientContext &context, MultiFileBindData &bind_data, virtual_column_map_t &result) override;
 	static void AddVirtualColumns(virtual_column_map_t &result);
-	unique_ptr<MultiFileReaderInterface> Copy() override;
+	std::unique_ptr<MultiFileReaderInterface> Copy() override;
 	FileGlobInput GetGlobInput() override;
 };
 

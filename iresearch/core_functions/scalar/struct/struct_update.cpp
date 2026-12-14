@@ -22,7 +22,7 @@ static void StructUpdateFunction(DataChunk &args, ExpressionState &state, Vector
 
 	auto &func_args = state.expr.Cast<BoundFunctionExpression>().GetChildren();
 	auto new_entries = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(args.ColumnCount(), true);
+	auto is_new_field = std::vector<bool>(args.ColumnCount(), true);
 
 	for (idx_t arg_idx = 1; arg_idx < func_args.size(); arg_idx++) {
 		auto &new_child = func_args[arg_idx];
@@ -53,7 +53,7 @@ static void StructUpdateFunction(DataChunk &args, ExpressionState &state, Vector
 	}
 }
 
-static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
@@ -70,7 +70,7 @@ static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input)
 	auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 
 	auto incoming_children = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(arguments.size(), true);
+	auto is_new_field = std::vector<bool>(arguments.size(), true);
 
 	// Record the names of the fields that are updated
 	auto &names = *input.GetArgumentNames();
@@ -83,11 +83,11 @@ static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input)
 		auto update = incoming_children.find(existing_child.first);
 		if (update == incoming_children.end()) {
 			// No update provided for the named value
-			new_children.push_back(make_pair(existing_child.first, existing_child.second));
+			new_children.push_back(std::make_pair(existing_child.first, existing_child.second));
 		} else {
 			// Update the struct with the new data of the same name
 			auto arg_idx = update->second;
-			new_children.emplace_back(make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
+			new_children.emplace_back(std::make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
 			is_new_field[arg_idx] = false;
 		}
 	}
@@ -95,20 +95,20 @@ static unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &input)
 	// Loop through the additional arguments (name/value pairs)
 	for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
 		if (is_new_field[arg_idx]) {
-			new_children.emplace_back(make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
+			new_children.emplace_back(std::make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
 		}
 	}
 
 	bound_function.SetReturnType(LogicalType::STRUCT(new_children));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-static unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 
 	auto incoming_children = identifier_tree_t<idx_t>();
-	auto is_new_field = vector<bool>(expr.GetChildren().size(), true);
+	auto is_new_field = std::vector<bool>(expr.GetChildren().size(), true);
 	auto new_stats = StructStats::CreateUnknown(expr.GetReturnType());
 	new_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 
@@ -141,8 +141,8 @@ static unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context, Func
 	return new_stats.ToUnique();
 }
 
-static unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &input) {
-	vector<FunctionArgument> arguments;
+static std::unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &input) {
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		auto name = i == 0 ? Identifier() : input.expression.GetChildren()[i]->GetAlias();
 		if (i > 0 && name.empty()) {
@@ -150,7 +150,7 @@ static unique_ptr<ParsedExpression> StructUpdateUnbind(FunctionUnbindInput &inpu
 		}
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
+	return std::make_unique<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
 	                                     std::move(arguments));
 }
 

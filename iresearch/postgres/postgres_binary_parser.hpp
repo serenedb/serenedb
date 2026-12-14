@@ -19,11 +19,11 @@ namespace duckdb {
 
 class PostgresBinaryParser {
 public:
-	PostgresBinaryParser(vector<LogicalType> types, vector<PostgresType> postgres_types,
+	PostgresBinaryParser(std::vector<LogicalType> types, std::vector<PostgresType> postgres_types,
 	                     PostgresTypeConfig type_config);
 
 	void SetBuffer(data_ptr_t buf, idx_t len);
-	bool ReadChunk(DataChunk &output, const vector<column_t> &column_ids);
+	bool ReadChunk(DataChunk &output, const std::vector<column_t> &column_ids);
 	void CheckHeader();
 
 	//! Decode one binary cell (a PGresult cell carries the same wire encoding
@@ -48,8 +48,8 @@ private:
 	data_ptr_t buffer_ptr = nullptr;
 	data_ptr_t end = nullptr;
 
-	vector<LogicalType> types;
-	vector<PostgresType> postgres_types;
+	std::vector<LogicalType> types;
+	std::vector<PostgresType> postgres_types;
 	PostgresTypeConfig type_config;
 
 private:
@@ -164,7 +164,7 @@ private:
 
 	static PostgresDecimalKind NonFiniteDecimalKindFromSign(uint16_t dec_sign);
 
-	static string NonFiniteDecimalKindToString(PostgresDecimalKind kind);
+	static std::string NonFiniteDecimalKindToString(PostgresDecimalKind kind);
 
 	template <class T, class OP = DecimalConversionInteger>
 	PostgresDecimal<T> ReadDecimal() {

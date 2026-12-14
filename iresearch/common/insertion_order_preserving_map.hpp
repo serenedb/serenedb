@@ -11,12 +11,12 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/string.hpp"
+#include <utility>
+#include <string>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_set.h>
@@ -29,7 +29,7 @@ template <typename KEY>
 struct InsertionOrderPreservingMapKey;
 
 template <>
-struct InsertionOrderPreservingMapKey<string> {
+struct InsertionOrderPreservingMapKey<std::string> {
 	using hasher = CaseInsensitiveStringHashFunction;
 	using key_equal = CaseInsensitiveStringEquality;
 };
@@ -40,16 +40,16 @@ struct InsertionOrderPreservingMapKey<Identifier> {
 	using key_equal = IdentifierEquality;
 };
 
-template <typename V, typename KEY = string, typename INDEX_MAP = case_insensitive_map_t<idx_t>>
+template <typename V, typename KEY = std::string, typename INDEX_MAP = case_insensitive_map_t<idx_t>>
 class InsertionOrderPreservingMap {
 public:
 	using key_type = KEY;                                                               // NOLINT: match stl API
 	using mapped_type = V;                                                              // NOLINT: match stl API
-	using value_type = pair<KEY, V>;                                                    // NOLINT: match stl API
-	using iterator = typename vector<value_type>::iterator;                             // NOLINT: match stl API
-	using const_iterator = typename vector<value_type>::const_iterator;                 // NOLINT: match stl API
-	using reverse_iterator = typename vector<value_type>::reverse_iterator;             // NOLINT: match stl API
-	using const_reverse_iterator = typename vector<value_type>::const_reverse_iterator; // NOLINT: match stl API
+	using value_type = std::pair<KEY, V>;                                                    // NOLINT: match stl API
+	using iterator = typename std::vector<value_type>::iterator;                             // NOLINT: match stl API
+	using const_iterator = typename std::vector<value_type>::const_iterator;                 // NOLINT: match stl API
+	using reverse_iterator = typename std::vector<value_type>::reverse_iterator;             // NOLINT: match stl API
+	using const_reverse_iterator = typename std::vector<value_type>::const_reverse_iterator; // NOLINT: match stl API
 
 public:
 	iterator begin() { // NOLINT: match stl API
@@ -92,8 +92,8 @@ public:
 		index.clear();
 	}
 
-	vector<KEY> Keys() const {
-		vector<KEY> keys;
+	std::vector<KEY> Keys() const {
+		std::vector<KEY> keys;
 		keys.reserve(entries.size());
 		for (auto &entry : entries) {
 			keys.push_back(entry.first);
@@ -133,7 +133,7 @@ public:
 	}
 
 	template <class K, class... ARGS>
-	pair<iterator, bool> try_emplace(K &&key, ARGS &&... args) { // NOLINT: match stl API
+	std::pair<iterator, bool> try_emplace(K &&key, ARGS &&... args) { // NOLINT: match stl API
 		const Insert<std::remove_cvref_t<K>> probe {this, &key, hasher(key)};
 		bool inserted = false;
 		const auto slot = index.lazy_emplace(probe, [&](const auto &construct) {
@@ -152,14 +152,14 @@ public:
 		return {std::prev(entries.end()), true};
 	}
 	template <class K, class M>
-	pair<iterator, bool> insert(K &&key, M &&value) { // NOLINT: match stl API
+	std::pair<iterator, bool> insert(K &&key, M &&value) { // NOLINT: match stl API
 		return try_emplace(std::forward<K>(key), std::forward<M>(value));
 	}
-	pair<iterator, bool> insert(value_type &&value) { // NOLINT: match stl API
+	std::pair<iterator, bool> insert(value_type &&value) { // NOLINT: match stl API
 		return try_emplace(std::move(value.first), std::move(value.second));
 	}
 	template <class K, class M>
-	pair<iterator, bool> insert_or_assign(K &&key, M &&value) { // NOLINT: match stl API
+	std::pair<iterator, bool> insert_or_assign(K &&key, M &&value) { // NOLINT: match stl API
 		auto result = try_emplace(std::forward<K>(key), std::forward<M>(value));
 		if (!result.second) {
 			result.first->second = std::forward<M>(value);
@@ -245,7 +245,7 @@ private:
 		}
 	};
 
-	vector<value_type> entries;
+	std::vector<value_type> entries;
 	absl::flat_hash_set<Slot, SlotHash, SlotEqual> index;
 	[[no_unique_address]] HASH hasher;
 	[[no_unique_address]] EQUAL equal;

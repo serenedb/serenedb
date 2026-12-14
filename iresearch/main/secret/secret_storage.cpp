@@ -3,7 +3,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/main/database_file_opener.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/buffered_file_reader.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -22,16 +22,16 @@
 
 namespace duckdb {
 
-TransactionSecretStorage::TransactionSecretStorage(const string &name_p)
+TransactionSecretStorage::TransactionSecretStorage(const std::string &name_p)
     : SecretStorage(name_p, TRANSACTION_STORAGE_OFFSET) {
 }
 
 TransactionSecretStorage::~TransactionSecretStorage() = default;
 
-unique_ptr<SecretEntry> TransactionSecretStorage::StoreSecret(unique_ptr<const BaseSecret> secret,
+std::unique_ptr<SecretEntry> TransactionSecretStorage::StoreSecret(std::unique_ptr<const BaseSecret> secret,
                                                               OnCreateConflict on_conflict,
                                                               optional_ptr<CatalogTransaction> transaction) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = secrets.find(secret->GetName());
 	if (entry != secrets.end()) {
 		switch (on_conflict) {
@@ -47,17 +47,17 @@ unique_ptr<SecretEntry> TransactionSecretStorage::StoreSecret(unique_ptr<const B
 		}
 	}
 
-	auto result = make_uniq<SecretEntry>(std::move(secret));
+	auto result = std::make_unique<SecretEntry>(std::move(secret));
 	result->persist_type = SecretPersistType::TRANSACTION;
 	result->storage_mode = storage_name;
 	auto secret_name = result->secret->GetName();
-	secrets.emplace(secret_name, make_uniq<SecretEntry>(*result));
+	secrets.emplace(secret_name, std::make_unique<SecretEntry>(*result));
 	return result;
 }
 
-vector<SecretEntry> TransactionSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
-	lock_guard<mutex> guard(lock);
-	vector<SecretEntry> result;
+std::vector<SecretEntry> TransactionSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
+	absl::MutexLock guard(lock);
+	std::vector<SecretEntry> result;
 	for (auto &entry : secrets) {
 		result.emplace_back(*entry.second);
 	}
@@ -66,7 +66,7 @@ vector<SecretEntry> TransactionSecretStorage::AllSecrets(optional_ptr<CatalogTra
 
 void TransactionSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
                                                 optional_ptr<CatalogTransaction> transaction) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = secrets.find(name);
 	if (entry == secrets.end()) {
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
@@ -77,9 +77,9 @@ void TransactionSecretStorage::DropSecretByName(const Identifier &name, OnEntryN
 	secrets.erase(entry);
 }
 
-SecretMatch TransactionSecretStorage::LookupSecret(const string &path, const string &type,
+SecretMatch TransactionSecretStorage::LookupSecret(const std::string &path, const std::string &type,
                                                    optional_ptr<CatalogTransaction> transaction) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto best_match = SecretMatch();
 	for (auto &entry : secrets) {
 		if (entry.second->secret->GetType() == type) {
@@ -89,17 +89,17 @@ SecretMatch TransactionSecretStorage::LookupSecret(const string &path, const str
 	return best_match;
 }
 
-unique_ptr<SecretEntry> TransactionSecretStorage::GetSecretByName(const string &name,
+std::unique_ptr<SecretEntry> TransactionSecretStorage::GetSecretByName(const std::string &name,
                                                                   optional_ptr<CatalogTransaction> transaction) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = secrets.find(name);
 	if (entry == secrets.end()) {
 		return nullptr;
 	}
-	return make_uniq<SecretEntry>(*entry->second);
+	return std::make_unique<SecretEntry>(*entry->second);
 }
 
-SecretMatch SecretStorage::SelectBestMatch(SecretEntry &secret_entry, const string &path, int64_t offset,
+SecretMatch SecretStorage::SelectBestMatch(SecretEntry &secret_entry, const std::string &path, int64_t offset,
                                            SecretMatch &current_best) {
 	// Get secret match score
 	auto match_score = secret_entry.secret->MatchScore(path);
@@ -139,9 +139,9 @@ constexpr const char *CONNECTION_SECRET_STATE_KEY = "connection_secret_storage";
 //! never a second snapshot to serve.
 //! All that is needed is undo - the pre-image of every secret the active transaction touched, replayed if it aborts.
 struct ConnectionSecretState : public ClientContextState {
-	mutex lock;
+	absl::Mutex lock;
 	//! The secrets of this connection: the last committed state, plus the changes of the active transaction
-	identifier_map_t<unique_ptr<SecretEntry>> secrets;
+	identifier_map_t<std::unique_ptr<SecretEntry>> secrets;
 
 	//! Records the pre-image of `name` before the active transaction modifies it, so that a rollback can restore it.
 	//! Only the first change per name is recorded, making the undo replay order-independent.
@@ -155,17 +155,17 @@ struct ConnectionSecretState : public ClientContextState {
 			return;
 		}
 		auto entry = secrets.find(name);
-		auto pre_image = entry == secrets.end() ? nullptr : make_uniq<SecretEntry>(*entry->second);
+		auto pre_image = entry == secrets.end() ? nullptr : std::make_unique<SecretEntry>(*entry->second);
 		undo_log.emplace(name, std::move(pre_image));
 	}
 
 	void TransactionCommit(MetaTransaction &transaction, ClientContext &context) override {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		undo_log.clear();
 	}
 
 	void TransactionRollback(MetaTransaction &transaction, ClientContext &context) override {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		for (auto &entry : undo_log) {
 			if (entry.second) {
 				secrets[entry.first] = std::move(entry.second);
@@ -179,7 +179,7 @@ struct ConnectionSecretState : public ClientContextState {
 
 private:
 	//! Pre-images of the secrets modified by the active transaction, a null entry meaning "did not exist"
-	identifier_map_t<unique_ptr<SecretEntry>> undo_log;
+	identifier_map_t<std::unique_ptr<SecretEntry>> undo_log;
 	//! The transaction the pre-images belong to
 	transaction_t undo_transaction_id = 0;
 };
@@ -199,14 +199,14 @@ optional_ptr<ConnectionSecretState> GetConnectionState(optional_ptr<CatalogTrans
 
 } // namespace
 
-unique_ptr<SecretEntry> ConnectionSecretStorage::StoreSecret(unique_ptr<const BaseSecret> secret,
+std::unique_ptr<SecretEntry> ConnectionSecretStorage::StoreSecret(std::unique_ptr<const BaseSecret> secret,
                                                              OnCreateConflict on_conflict,
                                                              optional_ptr<CatalogTransaction> transaction) {
 	auto state = GetConnectionState(transaction, true);
 	if (!state) {
 		throw InvalidInputException("Cannot create a connection-scoped secret without an active client context");
 	}
-	lock_guard<mutex> guard(state->lock);
+	absl::MutexLock guard(state->lock);
 	// Copy the name: we std::move(secret) below, after which a reference into it would dangle and the entry would be
 	// inserted under a garbage key (breaking later name-keyed lookups like DROP / GetSecretByName).
 	auto name = secret->GetName();
@@ -223,23 +223,23 @@ unique_ptr<SecretEntry> ConnectionSecretStorage::StoreSecret(unique_ptr<const Ba
 		}
 	}
 
-	auto entry = make_uniq<SecretEntry>(std::move(secret));
+	auto entry = std::make_unique<SecretEntry>(std::move(secret));
 	entry->persist_type = SecretPersistType::TEMPORARY;
 	entry->storage_mode = storage_name;
-	auto result = make_uniq<SecretEntry>(*entry);
+	auto result = std::make_unique<SecretEntry>(*entry);
 	state->StageChange(MetaTransaction::Get(transaction->GetContext()), name);
 	state->secrets[name] = std::move(entry);
 	return result;
 }
 
-SecretMatch ConnectionSecretStorage::LookupSecret(const string &path, const string &type,
+SecretMatch ConnectionSecretStorage::LookupSecret(const std::string &path, const std::string &type,
                                                   optional_ptr<CatalogTransaction> transaction) {
 	auto state = GetConnectionState(transaction, false);
 	if (!state) {
 		// No connection context (or nothing stored yet) - decline, so the global storages serve this lookup.
 		return SecretMatch();
 	}
-	lock_guard<mutex> guard(state->lock);
+	absl::MutexLock guard(state->lock);
 	auto best_match = SecretMatch();
 	for (auto &entry : state->secrets) {
 		if (entry.second->secret->GetType() == type) {
@@ -249,18 +249,18 @@ SecretMatch ConnectionSecretStorage::LookupSecret(const string &path, const stri
 	return best_match;
 }
 
-unique_ptr<SecretEntry> ConnectionSecretStorage::GetSecretByName(const string &name,
+std::unique_ptr<SecretEntry> ConnectionSecretStorage::GetSecretByName(const std::string &name,
                                                                  optional_ptr<CatalogTransaction> transaction) {
 	auto state = GetConnectionState(transaction, false);
 	if (!state) {
 		return nullptr;
 	}
-	lock_guard<mutex> guard(state->lock);
+	absl::MutexLock guard(state->lock);
 	auto entry = state->secrets.find(name);
 	if (entry == state->secrets.end()) {
 		return nullptr;
 	}
-	return make_uniq<SecretEntry>(*entry->second);
+	return std::make_unique<SecretEntry>(*entry->second);
 }
 
 void ConnectionSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotFound on_entry_not_found,
@@ -268,7 +268,7 @@ void ConnectionSecretStorage::DropSecretByName(const Identifier &name, OnEntryNo
 	auto state = GetConnectionState(transaction, false);
 	idx_t erased = 0;
 	if (state) {
-		lock_guard<mutex> guard(state->lock);
+		absl::MutexLock guard(state->lock);
 		if (state->secrets.find(name) != state->secrets.end()) {
 			state->StageChange(MetaTransaction::Get(transaction->GetContext()), name);
 			erased = state->secrets.erase(name);
@@ -279,13 +279,13 @@ void ConnectionSecretStorage::DropSecretByName(const Identifier &name, OnEntryNo
 	}
 }
 
-vector<SecretEntry> ConnectionSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
-	vector<SecretEntry> result;
+std::vector<SecretEntry> ConnectionSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
+	std::vector<SecretEntry> result;
 	auto state = GetConnectionState(transaction, false);
 	if (!state) {
 		return result;
 	}
-	lock_guard<mutex> guard(state->lock);
+	absl::MutexLock guard(state->lock);
 	for (auto &entry : state->secrets) {
 		result.push_back(*entry.second);
 	}

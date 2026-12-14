@@ -62,11 +62,11 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalMaterializedCTE &op) 
 	auto use_exchange = planning_recursive_cte_depth == 0 && !shape->second.contains_recursive_cte;
 
 	// Create the working_table that the PhysicalCTE will use for evaluation.
-	auto working_table = make_shared_ptr<ColumnDataCollection>(context, op.children[0]->types);
+	auto working_table = std::make_shared<ColumnDataCollection>(context, op.children[0]->types);
 
 	// Add the ColumnDataCollection to the context of this PhysicalPlanGenerator
 	recursive_cte_tables[op.table_index] = working_table;
-	materialized_ctes[op.table_index] = vector<const_reference<PhysicalOperator>>();
+	materialized_ctes[op.table_index] = std::vector<std::reference_wrapper<const PhysicalOperator>>();
 
 	// Create the plan for the left side. This is the materialization.
 	auto &left = CreatePlan(*op.children[0]);
@@ -76,12 +76,12 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalMaterializedCTE &op) 
 	const auto source_order = preserve_cte_order ? cte_body_order : OrderPreservationType::NO_ORDER;
 	materialized_cte_orders[op.table_index] = source_order;
 
-	shared_ptr<PipelineBroadcastExchange> exchange;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
 	if (use_exchange) {
 		auto completion_mode = cte_body_has_side_effects
 		                           ? PipelineBroadcastExchangeCompletionMode::RUN_TO_COMPLETION
 		                           : PipelineBroadcastExchangeCompletionMode::STOP_WHEN_UNCONSUMED;
-		exchange = make_shared_ptr<PipelineBroadcastExchange>(context, op.children[0]->types, completion_mode,
+		exchange = std::make_shared<PipelineBroadcastExchange>(context, op.children[0]->types, completion_mode,
 		                                                      source_order, use_batch_index);
 		materialized_cte_exchanges[op.table_index] = exchange;
 	}

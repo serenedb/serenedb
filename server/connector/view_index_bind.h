@@ -33,14 +33,14 @@ bool IndexNameTaken(duckdb::ClientContext& context,
                     const duckdb::CreateIndexInfo& info,
                     duckdb::CatalogEntry& relation);
 
-duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
+std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan);
+  std::unique_ptr<duckdb::LogicalOperator> plan);
 
-duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
+std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   catalog::SearchTableEntry& table,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan, bool plain);
+  std::unique_ptr<duckdb::LogicalOperator> plan, bool plain);
 
 }  // namespace sdb::connector

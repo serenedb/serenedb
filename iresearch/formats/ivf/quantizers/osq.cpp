@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
@@ -138,10 +140,13 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
     mean += delta / static_cast<double>(i + 1);
     m2 += delta * (x - mean);
   }
+  if (lo > hi) {
+    lo = hi = 0.0;
+  }
   const double sd = d != 0 ? std::sqrt(m2 / d) : 0.0;
   const double grid = kOsqGrid[bits - 1];
-  double a = d != 0 ? std::clamp(mean - grid * sd, lo, hi) : 0.0;
-  double b = d != 0 ? std::clamp(mean + grid * sd, lo, hi) : 0.0;
+  double a = std::clamp(mean - grid * sd, lo, hi);
+  double b = std::clamp(mean + grid * sd, lo, hi);
   const double points = static_cast<double>(1U << bits);
   if (b > a && norm2 > 0.0) {
     double loss = OsqLoss(v, d, a, b, points, norm2);
@@ -757,7 +762,7 @@ class OsqQuantizerReader final : public QuantizerReader {
     if constexpr (M == VectorMetric::InnerProduct) {
       _query.extra = static_cast<float>(centroid_dot);
     }
-    std::fill(_q.begin(), _q.end(), int8_t{0});
+    absl::c_fill(_q, int8_t{0});
     for (uint32_t i = 0; i < _lay.d; ++i) {
       _q[i] = static_cast<int8_t>(int32_t{_codes[i]} - _lay.query_offset);
     }

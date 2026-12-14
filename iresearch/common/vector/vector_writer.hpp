@@ -18,7 +18,7 @@ namespace duckdb {
 
 //! Returns StructVector::GetEntries(vector) (mutable) without requiring struct_vector.hpp
 //! to be complete in this header. Defined in struct_vector.cpp.
-DUCKDB_API vector<Vector> &VectorWriterGetStructEntries(Vector &vector);
+DUCKDB_API std::vector<Vector> &VectorWriterGetStructEntries(Vector &vector);
 
 //! List-vector helpers that avoid a circular include with list_vector.hpp.
 //! Defined in list_vector.cpp.
@@ -602,7 +602,7 @@ struct VectorScatterWriter<string_t> {
 		inline void Finalize() {
 			data[idx].Finalize();
 		}
-		inline string GetString() {
+		inline std::string GetString() {
 			return data[idx].GetString();
 		}
 

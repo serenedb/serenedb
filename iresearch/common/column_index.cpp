@@ -1,5 +1,7 @@
 #include "iresearch/common/column_index.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void ColumnIndex::SetPushdownExtractType(const LogicalType &type_information,
@@ -88,8 +90,8 @@ void ColumnIndex::VerifySinglePath() const {
 bool ColumnIndex::IsChildPathOf(const ColumnIndex &path) const {
 	VerifySinglePath();
 	path.VerifySinglePath();
-	reference<const ColumnIndex> a(*this);
-	reference<const ColumnIndex> b(path);
+	std::reference_wrapper<const ColumnIndex> a(*this);
+	std::reference_wrapper<const ColumnIndex> b(path);
 
 	while (true) {
 		if (a.get().HasPrimaryIndex()) {
@@ -126,20 +128,17 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex &path) const {
 	return true;
 }
 
-string ColumnIndex::GetName(const string &column_name) const {
+std::string ColumnIndex::GetName(const std::string &column_name) const {
 	if (index_type != ColumnIndexType::PUSHDOWN_EXTRACT) {
 		return column_name;
 	}
 	D_ASSERT(child_indexes.size() == 1);
 	auto &child = child_indexes[0];
-	string current_name = column_name + ".";
-	if (child.HasPrimaryIndex()) {
-		//! 'type' is the parent struct type at this level; child.GetPrimaryIndex() is the field's index within it
-		current_name += StructType::GetChildName(type, child.GetPrimaryIndex());
-	} else {
-		current_name += child.GetFieldName();
-	}
-	return child.GetName(current_name);
+	//! 'type' is the parent struct type at this level; child.GetPrimaryIndex() is the field's index within it
+	auto &field_name = child.HasPrimaryIndex()
+	                       ? StructType::GetChildName(type, child.GetPrimaryIndex()).GetIdentifierName()
+	                       : child.GetFieldName();
+	return child.GetName(absl::StrCat(column_name, ".", field_name));
 }
 
 } // namespace duckdb

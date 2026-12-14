@@ -11,7 +11,7 @@
 
 namespace duckdb {
 
-static duckdb::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInput &input) {
 	auto result = ICUDateFunc::Bind(input);
 
 	auto &info = result->Cast<ICUDateFunc::BindData>();
@@ -337,10 +337,6 @@ struct ICUDateAdd : public ICUDateFunc {
 
 timestamp_tz_t ICUDateFunc::Add(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval) {
 	return ICUCalendarAdd::Operation<timestamp_tz_t, interval_t, timestamp_tz_t>(timestamp, interval, calendar);
-}
-
-timestamp_tz_t ICUDateFunc::Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval) {
-	return ICUCalendarSub::Operation<timestamp_tz_t, interval_t, timestamp_tz_t>(timestamp, interval, calendar);
 }
 
 void RegisterICUDateAddFunctions(ExtensionLoader &loader) {

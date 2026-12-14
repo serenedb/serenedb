@@ -22,8 +22,8 @@ struct NextvalBindData : public FunctionData {
 	//! The sequence to use for the nextval computation; only if the sequence is a constant
 	SequenceCatalogEntry &sequence;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<NextvalBindData>(sequence);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<NextvalBindData>(sequence);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {

@@ -27,33 +27,33 @@ struct IcebergCopyInput {
 	//! For a CTAS, IcebergCopyToFile will send the create table request during Pipeline setup and then
 	//! Initialize copy options when field id and table location information is known.
 	explicit IcebergCopyInput(ClientContext &context, const IcebergTableMetadata &table_metadata,
-	                          const IcebergTableSchema &schema, unique_ptr<BoundCreateTableInfo> ctas_info = nullptr);
+	                          const IcebergTableSchema &schema, std::unique_ptr<BoundCreateTableInfo> ctas_info = nullptr);
 
 public:
 	const IcebergTableMetadata &table_metadata;
 	const IcebergTableSchema &schema;
-	string data_path;
+	std::string data_path;
 	//! Set of (key, value) options
-	identifier_map_t<vector<Value>> options;
+	identifier_map_t<std::vector<Value>> options;
 	//! Partition specification for the table (if partitioned)
 	optional_ptr<const IcebergPartitionSpec> partition_spec;
 	IcebergInsertVirtualColumns virtual_columns = IcebergInsertVirtualColumns::NONE;
 	//! For CREATE TABLE AS: what to create, and (via its `schema`) where.
-	unique_ptr<BoundCreateTableInfo> ctas_info;
+	std::unique_ptr<BoundCreateTableInfo> ctas_info;
 };
 
 struct IcebergCopyOptions {
 public:
-	IcebergCopyOptions(unique_ptr<CopyInfo> info, CopyFunction copy_function);
+	IcebergCopyOptions(std::unique_ptr<CopyInfo> info, CopyFunction copy_function);
 
 public:
-	unique_ptr<CopyInfo> info;
+	std::unique_ptr<CopyInfo> info;
 	CopyFunction copy_function;
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 
-	string file_path;
+	std::string file_path;
 	FilenamePattern filename_pattern;
-	string file_extension;
+	std::string file_extension;
 	CopyOverwriteMode overwrite_mode;
 	bool per_thread_output;
 	//! default target file size: 512MB, per the Iceberg spec default for write.target-file-size-bytes
@@ -71,14 +71,14 @@ public:
 	bool partition_output = false;
 	bool write_partition_columns = true;
 	bool write_empty_file = true;
-	vector<idx_t> partition_columns;
-	vector<BoundOrderByNode> order_columns;
-	vector<Identifier> names;
-	vector<LogicalType> expected_types;
+	std::vector<idx_t> partition_columns;
+	std::vector<BoundOrderByNode> order_columns;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> expected_types;
 	bool partitioned_paths = true;
 
 	//! Set of projection columns to execute prior to inserting (if any)
-	vector<unique_ptr<Expression>> projection_list;
+	std::vector<std::unique_ptr<Expression>> projection_list;
 };
 
 class IcebergInsertGlobalState : public GlobalSinkState {
@@ -86,20 +86,20 @@ public:
 	explicit IcebergInsertGlobalState(ClientContext &context);
 
 public:
-	void AddFiles(DataChunk &chunk, const string &table_name, const IcebergTableMetadata &table_metadata);
+	void AddFiles(DataChunk &chunk, const std::string &table_name, const IcebergTableMetadata &table_metadata);
 
 public:
 	ClientContext &context;
-	mutex lock;
-	vector<IcebergManifestEntry> written_files;
-	atomic<idx_t> insert_count;
+	absl::Mutex lock;
+	std::vector<IcebergManifestEntry> written_files;
+	std::atomic<idx_t> insert_count;
 };
 
 class IcebergInsert : public PhysicalOperator {
 public:
 	//! INSERT INTO
 	IcebergInsert(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table);
-	IcebergInsert(PhysicalPlan &physical_plan, const vector<LogicalType> &types, TableCatalogEntry &table);
+	IcebergInsert(PhysicalPlan &physical_plan, const std::vector<LogicalType> &types, TableCatalogEntry &table);
 
 	//! CREATE TABLE AS. The table itself is created by the IcebergCopyToFile below this insert,
 	//! which owns the BoundCreateTableInfo; see `ctas_copy_op`.
@@ -128,14 +128,14 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	static IcebergCopyToFile &PlanCopyForInsert(ClientContext &context, PhysicalPlanGenerator &planner,
 	                                            IcebergCopyInput &copy_input, optional_ptr<PhysicalOperator> plan);
 	static IcebergCopyOptions GetCopyOptions(ClientContext &context, const IcebergCopyInput &copy_input);
 
 	static PhysicalOperator &PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner,
 	                                    IcebergTableSchemaVersion &table);
-	static vector<IcebergManifestEntry> GetInsertManifestEntries(IcebergInsertGlobalState &global_state);
+	static std::vector<IcebergManifestEntry> GetInsertManifestEntries(IcebergInsertGlobalState &global_state);
 	static void AddWrittenFiles(IcebergInsertGlobalState &global_state, DataChunk &chunk,
 	                            optional_ptr<TableCatalogEntry> table);
 
@@ -152,8 +152,8 @@ public:
 		return false;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

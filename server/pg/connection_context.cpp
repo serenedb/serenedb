@@ -29,7 +29,6 @@
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -216,6 +215,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   : duckdb::ClientContext{db.shared_from_this(), identity.temporary},
     _user{identity.user},
     _system_user{identity.system_user},
+    _login_claims{identity.claims},
     _database_id{identity.database_id},
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
@@ -229,6 +229,10 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
+  if (!_login_claims.empty()) {
+    SetSetting("request.jwt.claims", _login_claims);
+    KeepSettingAsDefault("request.jwt.claims");
+  }
   _progress->pid = _backend_pid;
   _progress->datid = static_cast<int64_t>(_database_id);
   _progress->user = _user;
@@ -239,7 +243,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   _progress->status.Write({.state_change_us = _progress->backend_start_us});
   _progress->ctx = this;
   registered_state->Insert(duckdb::CopyNotices::NAME,
-                           duckdb::make_shared_ptr<CopyNotices>(*this));
+                           std::make_shared<CopyNotices>(*this));
   if (identity.database.empty()) {
     return;
   }
@@ -288,8 +292,8 @@ std::string ConnectionContext::SessionUserName() {
 }
 
 void ConnectionContext::ApplyRoleSettings() {
-  duckdb::vector<std::string> database_config;
-  duckdb::vector<std::string> database_role_config;
+  std::vector<std::string> database_config;
+  std::vector<std::string> database_role_config;
   catalog::ReadEntry<duckdb::DatabaseEntry>(
     GetDatabase(), [&](const duckdb::DatabaseEntry& database) {
       if (const auto config = database.SettingsOf(0)) {
@@ -299,7 +303,7 @@ void ConnectionContext::ApplyRoleSettings() {
         database_role_config = *config;
       }
     });
-  duckdb::vector<std::string> role_config;
+  std::vector<std::string> role_config;
   catalog::ReadEntry<duckdb::RoleEntry>(
     _user, [&](const duckdb::RoleEntry& role) { role_config = role.Config(); });
   for (const auto* config :
@@ -553,8 +557,8 @@ void ConnectionContext::ValidateIsolationLevel(
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("transaction isolation level \"",
-              duckdb::EnumUtil::ToChars(level), "\" is not supported"),
+      ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
+              "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
   }
   if (IsExplicitTransaction() && HadQueryInTransaction() &&
@@ -775,7 +779,7 @@ ConnectionContext::GetCopyOutputGate(const std::string& file_path) {
   return _send_gate;
 }
 
-duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
+std::shared_ptr<duckdb::ClientContext> CreateClientContext(
   duckdb::DatabaseInstance& db) {
   auto& manager = db.GetDatabaseManager();
   const auto name = manager.GetDefaultDatabase();
@@ -785,17 +789,17 @@ duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
       oid = attached->oid;
     }
   }
-  return duckdb::make_shared_ptr<ConnectionContext>(
+  return std::make_shared<ConnectionContext>(
     db, SessionIdentity{.user = irs::StaticStrings::kDefaultUser,
                         .role = pg::kRootUser,
                         .database = name.GetIdentifierName(),
                         .database_id = oid});
 }
 
-duckdb::unique_ptr<duckdb::Connection> MakeConnection(
+std::unique_ptr<duckdb::Connection> MakeConnection(
   duckdb::DatabaseInstance& db, const SessionIdentity& identity) {
-  return duckdb::make_uniq<duckdb::Connection>(
-    duckdb::make_shared_ptr<ConnectionContext>(db, identity));
+  return std::make_unique<duckdb::Connection>(
+    std::make_shared<ConnectionContext>(db, identity));
 }
 
 void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {

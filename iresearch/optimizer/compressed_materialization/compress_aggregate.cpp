@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-void CompressedMaterialization::CompressAggregate(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperator> &op) {
 	auto &aggregate = op->Cast<LogicalAggregate>();
 	const auto &group_limit = aggregate.group_limit;
 	const auto filtered_group =

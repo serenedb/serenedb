@@ -138,17 +138,17 @@ class BaseCatalog : public duckdb::Catalog {
   void DropEntries(
     duckdb::ClientContext& context,
     const duckdb::catalog_entry_vector_t& entries,
-    duckdb::catalog_entry_map_t<duckdb::vector<duckdb::DropInfo>>& drops) final;
+    duckdb::catalog_entry_map_t<std::vector<duckdb::DropInfo>>& drops) final;
 
   duckdb::catalog_entry_vector_t DropOrder(
     duckdb::CatalogTransaction transaction,
     const duckdb::catalog_entry_vector_t& entries);
 
-  virtual duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
+  virtual std::unique_ptr<duckdb::CatalogEntry> MakeTable(
     duckdb::CatalogTransaction transaction, Schema& schema,
     duckdb::BoundCreateTableInfo& info);
 
-  virtual duckdb::unique_ptr<duckdb::CatalogEntry> MakeIndex(
+  virtual std::unique_ptr<duckdb::CatalogEntry> MakeIndex(
     duckdb::CatalogTransaction transaction, Schema& schema,
     duckdb::CreateIndexInfo& info, duckdb::CatalogEntry& relation);
 
@@ -159,7 +159,7 @@ class BaseCatalog : public duckdb::Catalog {
   virtual void OnCommit() {}
 
   virtual void ReplayCreate(duckdb::ClientContext& context,
-                            duckdb::unique_ptr<duckdb::CreateInfo> info);
+                            std::unique_ptr<duckdb::CreateInfo> info);
 
   virtual void ReplayDrop(duckdb::ClientContext& context,
                           duckdb::CatalogEntry& entry);
@@ -195,7 +195,7 @@ class BaseCatalog : public duckdb::Catalog {
  protected:
   duckdb::optional_ptr<duckdb::CatalogEntry> AddTo(
     EntrySet& set, duckdb::CatalogTransaction transaction,
-    duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+    std::unique_ptr<duckdb::CatalogEntry> entry,
     duckdb::OnCreateConflict on_conflict);
 
   bool DropFrom(EntrySet& set, duckdb::CatalogTransaction transaction,

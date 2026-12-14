@@ -9,12 +9,12 @@ struct DuckDBDatabasesData : public GlobalTableFunctionState {
 	DuckDBDatabasesData() : offset(0) {
 	}
 
-	vector<shared_ptr<AttachedDatabase>> entries;
+	std::vector<std::shared_ptr<AttachedDatabase>> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBDatabasesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBDatabasesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -41,20 +41,20 @@ static unique_ptr<FunctionData> DuckDBDatabasesBind(ClientContext &context, Tabl
 
 	names.emplace_back("options");
 	return_types.emplace_back(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBDatabasesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBDatabasesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBDatabasesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBDatabasesData>();
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
 
 	// scan all the schemas for tables and collect them and collect them
 	auto &db_manager = DatabaseManager::Get(context);
 	result->entries = db_manager.GetDatabases(context);
 	auto needs_database = bind_data.DatabaseFilter(context);
-	std::erase_if(result->entries, [&](const shared_ptr<AttachedDatabase> &entry) {
+	std::erase_if(result->entries, [&](const std::shared_ptr<AttachedDatabase> &entry) {
 		return (!bind_data.include_hidden && entry->GetVisibility() == AttachVisibility::HIDDEN) ||
 		       (needs_database && !needs_database(*entry));
 	});
@@ -109,7 +109,7 @@ void DuckDBDatabasesFunction(ClientContext &context, TableFunctionInput &data_p,
 		internal.Append(Value::BOOLEAN(is_internal));
 		type.Append(Value(catalog.GetCatalogType()));
 		readonly.Append(Value::BOOLEAN(is_readonly));
-		InsertionOrderPreservingMap<string> options_map;
+		InsertionOrderPreservingMap<std::string> options_map;
 		for (const auto &option : attached.GetAttachOptions()) {
 			options_map.insert(option.first, option.second.ToString());
 		}

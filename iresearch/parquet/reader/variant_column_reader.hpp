@@ -20,16 +20,16 @@ public:
 
 public:
 	VariantColumnReader(ClientContext &context, const ParquetReader &reader, const ParquetColumnSchema &schema,
-	                    vector<unique_ptr<ColumnReader>> child_readers_p);
+	                    std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
 	VariantColumnReader(ClientContext &context, const ParquetReader &reader, const ParquetColumnSchema &schema,
-	                    vector<unique_ptr<ColumnReader>> child_readers_p, const struct ColumnIndex &index);
+	                    std::vector<std::unique_ptr<ColumnReader>> child_readers_p, const struct ColumnIndex &index);
 
 	ClientContext &context;
 	//! Optional: ColumnIndex used when pushing down extract to the scan
 	const struct ColumnIndex index;
 	//! Optional: Extract path distilled from 'index' (if set)
-	const vector<VariantPathComponent> extract_path;
-	vector<unique_ptr<ColumnReader>> child_readers;
+	const std::vector<VariantPathComponent> extract_path;
+	std::vector<std::unique_ptr<ColumnReader>> child_readers;
 
 public:
 	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
@@ -37,12 +37,12 @@ public:
 
 	idx_t Read(ColumnReaderInput &input, Vector &result) override;
 
-	unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) override;
+	std::unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) override;
 
 	void Skip(idx_t num_values) override;
 	idx_t GroupRowsAvailable() override;
 	void Convert(Vector &metadata, Vector &group, Vector &result, idx_t count);
-	void PrepareChunk(DataChunk &chunk, idx_t &capacity, const vector<LogicalType> &types, idx_t count);
+	void PrepareChunk(DataChunk &chunk, idx_t &capacity, const std::vector<LogicalType> &types, idx_t count);
 	uint64_t TotalCompressedSize() override;
 	void RegisterPrefetch(ThriftFileTransport &transport, bool allow_merge) override;
 	static bool TypedValueLayoutToType(const LogicalType &typed_value, LogicalType &logical_type);

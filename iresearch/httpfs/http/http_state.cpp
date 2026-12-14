@@ -2,36 +2,38 @@
 #include "iresearch/main/http/http_util.hpp"
 #include "iresearch/main/query_profiler.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-unique_ptr<CachedFileHandle> CachedFile::TryGetHandle() {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+std::unique_ptr<CachedFileHandle> CachedFile::TryGetHandle() {
+	absl::MutexLock guard(lock);
 	if (!cached_data) {
 		return nullptr;
 	}
-	return make_uniq<CachedFileHandle>(cached_data);
+	return std::make_unique<CachedFileHandle>(cached_data);
 }
 
-unique_ptr<CachedFileDownload> CachedFile::StartDownload(Allocator &allocator) {
-	annotated_unique_lock<annotated_mutex> guard(lock);
-	auto downloaded = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+std::unique_ptr<CachedFileDownload> CachedFile::StartDownload(Allocator &allocator) {
+	absl::MutexLock guard(lock);
+	auto downloaded = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return !downloading;
 	};
 	lock.Await(absl::Condition(&downloaded));
 	if (cached_data) {
 		return nullptr;
 	}
-	auto result = unique_ptr<CachedFileDownload>(new CachedFileDownload(shared_from_this(), allocator));
+	auto result = std::unique_ptr<CachedFileDownload>(new CachedFileDownload(shared_from_this(), allocator));
 	downloading = true;
 	return result;
 }
 
 void CachedFile::Invalidate() {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	cached_data.reset();
 }
 
-CachedFileHandle::CachedFileHandle(shared_ptr<CachedFileData> file_p) : file(std::move(file_p)) {
+CachedFileHandle::CachedFileHandle(std::shared_ptr<CachedFileData> file_p) : file(std::move(file_p)) {
 }
 
 const char *CachedFileHandle::GetData() const {
@@ -46,7 +48,7 @@ const HTTPMetadataCacheEntry &CachedFileHandle::GetMetadata() const {
 	return file->metadata;
 }
 
-CachedFileDownload::CachedFileDownload(shared_ptr<CachedFile> file_p, Allocator &allocator_p)
+CachedFileDownload::CachedFileDownload(std::shared_ptr<CachedFile> file_p, Allocator &allocator_p)
     : file(std::move(file_p)), allocator(allocator_p) {
 }
 
@@ -99,23 +101,23 @@ void CachedFileDownload::Reset() {
 	size = 0;
 }
 
-unique_ptr<CachedFileHandle> CachedFileDownload::Finalize(HTTPMetadataCacheEntry metadata) {
+std::unique_ptr<CachedFileHandle> CachedFileDownload::Finalize(HTTPMetadataCacheEntry metadata) {
 	metadata.length = size;
-	auto cached_data = make_shared_ptr<CachedFileData>(std::move(data), std::move(metadata));
-	annotated_lock_guard<annotated_mutex> guard(file->lock);
+	auto cached_data = std::make_shared<CachedFileData>(std::move(data), std::move(metadata));
+	absl::MutexLock guard(file->lock);
 	D_ASSERT(file->downloading);
 	D_ASSERT(!file->cached_data);
 	file->cached_data = cached_data;
 	file->downloading = false;
 	active = false;
-	return make_uniq<CachedFileHandle>(std::move(cached_data));
+	return std::make_unique<CachedFileHandle>(std::move(cached_data));
 }
 
 void CachedFileDownload::Abort() {
 	if (!active) {
 		return;
 	}
-	annotated_lock_guard<annotated_mutex> guard(file->lock);
+	absl::MutexLock guard(file->lock);
 	D_ASSERT(file->downloading);
 	file->downloading = false;
 	active = false;
@@ -134,7 +136,7 @@ void HTTPState::Reset() {
 	total_bytes_sent = 0;
 
 	// Reset per-path state
-	annotated_lock_guard<annotated_mutex> lock(file_states_mutex);
+	absl::MutexLock lock(file_states_mutex);
 	file_states.clear();
 }
 
@@ -188,11 +190,11 @@ HTTPStateCounters HTTPState::GetCounters() const {
 	return result;
 }
 
-shared_ptr<HTTPState> HTTPState::TryGetState(ClientContext &context) {
+std::shared_ptr<HTTPState> HTTPState::TryGetState(ClientContext &context) {
 	return context.registered_state->GetOrCreate<HTTPState>("http_state");
 }
 
-shared_ptr<HTTPState> HTTPState::TryGetState(optional_ptr<FileOpener> opener) {
+std::shared_ptr<HTTPState> HTTPState::TryGetState(optional_ptr<FileOpener> opener) {
 	auto client_context = FileOpener::TryGetClientContext(opener);
 	if (client_context) {
 		return TryGetState(*client_context);
@@ -200,53 +202,45 @@ shared_ptr<HTTPState> HTTPState::TryGetState(optional_ptr<FileOpener> opener) {
 	return nullptr;
 }
 
-void HTTPState::WriteProfilingInformation(std::ostream &ss) {
+void HTTPState::WriteProfilingInformation(std::string *out) {
 	auto counters = GetCounters();
-	string read = "in: " + StringUtil::BytesToHumanReadableString(counters.total_bytes_received);
-	string written = "out: " + StringUtil::BytesToHumanReadableString(counters.total_bytes_sent);
-	string head = "#HEAD: " + to_string(counters.head_count);
-	string get = "#GET: " + to_string(counters.get_count);
-	string put = "#PUT: " + to_string(counters.put_count);
-	string post = "#POST: " + to_string(counters.post_count);
-	string del = "#DELETE: " + to_string(counters.delete_count);
-	string options = "#OPTIONS: " + to_string(counters.options_count);
-	string patch = "#PATCH: " + to_string(counters.patch_count);
+	std::string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(counters.total_bytes_received));
+	std::string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(counters.total_bytes_sent));
+	std::string head = absl::StrCat("#HEAD: ", counters.head_count);
+	std::string get = absl::StrCat("#GET: ", counters.get_count);
+	std::string put = absl::StrCat("#PUT: ", counters.put_count);
+	std::string post = absl::StrCat("#POST: ", counters.post_count);
+	std::string del = absl::StrCat("#DELETE: ", counters.delete_count);
+	std::string options = absl::StrCat("#OPTIONS: ", counters.options_count);
+	std::string patch = absl::StrCat("#PATCH: ", counters.patch_count);
 
 	constexpr idx_t TOTAL_BOX_WIDTH = 39;
-	ss << "┌─────────────────────────────────────┐\n";
-	ss << "│┌───────────────────────────────────┐│\n";
-	ss << "││" + QueryProfiler::DrawPadded("HTTPFS HTTP Stats", TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││                                   ││\n";
-	ss << "││" + QueryProfiler::DrawPadded(read, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(written, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(head, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(get, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(put, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(post, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(del, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(options, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(patch, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "│└───────────────────────────────────┘│\n";
-	ss << "└─────────────────────────────────────┘\n";
+	const auto row = [](std::string_view text) { return QueryProfiler::DrawPadded(text, TOTAL_BOX_WIDTH - 4); };
+	absl::StrAppend(out, "┌─────────────────────────────────────┐\n", "│┌───────────────────────────────────┐│\n",
+	                "││", row("HTTPFS HTTP Stats"), "││\n", "││                                   ││\n",
+	                "││", row(read), "││\n", "││", row(written), "││\n", "││", row(head), "││\n",
+	                "││", row(get), "││\n", "││", row(put), "││\n", "││", row(post), "││\n",
+	                "││", row(del), "││\n", "││", row(options), "││\n", "││", row(patch), "││\n",
+	                "│└───────────────────────────────────┘│\n", "└─────────────────────────────────────┘\n");
 }
 
 bool HTTPState::RunCredentialRefresh(const std::function<bool()> &callback) {
-	annotated_lock_guard<annotated_mutex> guard(credential_refresh_mutex);
+	absl::MutexLock guard(credential_refresh_mutex);
 	return callback();
 }
 
 //! Get per-path state, create if it does not exist
-shared_ptr<HTTPFileState> HTTPState::GetFileState(const string &path) {
-	annotated_lock_guard<annotated_mutex> lock(file_states_mutex);
+std::shared_ptr<HTTPFileState> HTTPState::GetFileState(const std::string &path) {
+	absl::MutexLock lock(file_states_mutex);
 	auto &file_state = file_states[path];
 	if (!file_state) {
-		file_state = make_shared_ptr<HTTPFileState>();
+		file_state = std::make_shared<HTTPFileState>();
 	}
 	return file_state;
 }
 
-void HTTPState::EraseFileState(const string &path) {
-	annotated_lock_guard<annotated_mutex> lock(file_states_mutex);
+void HTTPState::EraseFileState(const std::string &path) {
+	absl::MutexLock lock(file_states_mutex);
 	file_states.erase(path);
 }
 

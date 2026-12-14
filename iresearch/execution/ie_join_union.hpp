@@ -94,17 +94,17 @@ struct IEJoinUnion {
 	                       ExpressionExecutor &executor, SortedTable &marked, int64_t increment, int64_t rid,
 	                       const ChunkRange &range);
 
-	static unique_ptr<ColumnDataCollection> ExtractColumn(SortedTable &table, idx_t col_idx,
+	static std::unique_ptr<ColumnDataCollection> ExtractColumn(SortedTable &table, idx_t col_idx,
 	                                                      BufferManager &buffer_manager) {
 		auto &collection = *table.sorted->payload_data;
-		vector<column_t> scan_ids(1, col_idx);
+		std::vector<column_t> scan_ids(1, col_idx);
 		TupleDataScanState scan_state;
 		collection.InitializeScan(scan_state, scan_ids);
 
 		DataChunk payload;
 		collection.InitializeScanChunk(scan_state, payload);
 
-		auto result = make_uniq<ColumnDataCollection>(buffer_manager, payload.GetTypes());
+		auto result = std::make_unique<ColumnDataCollection>(buffer_manager, payload.GetTypes());
 		ColumnDataAppendState append_state;
 		result->InitializeAppend(append_state);
 		while (collection.Scan(scan_state, payload)) {
@@ -148,17 +148,17 @@ struct IEJoinUnion {
 			state->SetPinPayload(true);
 		}
 
-		unique_ptr<ExternalBlockIteratorState> state;
+		std::unique_ptr<ExternalBlockIteratorState> state;
 		idx_t index = 0;
 		const bool strict;
 	};
 
 	IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCollection &p,
-	            const vector<JoinCondition> &conditions, const ChunkRange &chunks);
+	            const std::vector<JoinCondition> &conditions, const ChunkRange &chunks);
 
 	static void InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
-	                             const vector<JoinCondition> &conditions, unique_ptr<SortedTable> &l1,
-	                             unique_ptr<SortedTable> &l2);
+	                             const std::vector<JoinCondition> &conditions, std::unique_ptr<SortedTable> &l1,
+	                             std::unique_ptr<SortedTable> &l2);
 
 	//! Start the current row.
 	//! Returns false if there are no more rows to process
@@ -177,15 +177,15 @@ struct IEJoinUnion {
 	}
 
 	//! Inverted loop
-	idx_t JoinBlocks(unsafe_vector<idx_t> &lsel, unsafe_vector<idx_t> &rsel);
+	idx_t JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel);
 
 	//! B
-	vector<validity_t> bit_array;
+	std::vector<validity_t> bit_array;
 	ValidityMask bit_mask;
 	//! Bloom Filter
 	static constexpr idx_t BLOOM_CHUNK_BITS = 1024;
 	idx_t bloom_count;
-	vector<validity_t> bloom_array;
+	std::vector<validity_t> bloom_array;
 	ValidityMask bloom_filter;
 
 	//! Iteration state
@@ -193,8 +193,8 @@ struct IEJoinUnion {
 	idx_t i;
 	idx_t n_j;
 	idx_t j;
-	unique_ptr<UnionIterator> op2;
-	unique_ptr<UnionIterator> off2;
+	std::unique_ptr<UnionIterator> op2;
+	std::unique_ptr<UnionIterator> off2;
 	int64_t lrid = std::numeric_limits<int64_t>::max();
 
 	//! ANTI JOIN bookmark

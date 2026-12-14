@@ -230,4 +230,31 @@ TEST(LiteralTest, IntegerIsStoredInDecimalAndReadBackFromAnySpelling) {
   EXPECT_TRUE(RoundTrip(Literal::String("16")) == Literal::String("16"));
 }
 
+TEST(LiteralTest, LiteralsOfDifferentKindsOrSizesAreNotEqual) {
+  const auto small = Literal::Number("16");
+  const auto wide = Literal::Number("0x1_0000_0000_0000_0000");
+  EXPECT_TRUE(small != Literal::String("16"));
+  EXPECT_TRUE(small != Literal::Number("16.0"));
+  EXPECT_TRUE(small != wide);
+  EXPECT_TRUE(wide != small);
+  EXPECT_TRUE(Literal::Null() != Literal::Boolean(false));
+}
+
+TEST(LiteralTest, AssignmentKeepsTheValueOrTheText) {
+  auto literal = Literal::Number("16");
+  auto& same = literal;
+  literal = std::move(same);
+  EXPECT_TRUE(literal == Literal::Number("16"));
+  literal = Literal::String("a string longer than the inline buffer holds");
+  EXPECT_EQ(literal.text, "a string longer than the inline buffer holds");
+  auto& same_text = literal;
+  literal = std::move(same_text);
+  EXPECT_EQ(literal.text, "a string longer than the inline buffer holds");
+  const auto copy = literal;
+  literal = Literal::Number("-0x10");
+  EXPECT_EQ(literal.ToString(), "-16");
+  literal = copy;
+  EXPECT_TRUE(literal == copy);
+}
+
 }  // namespace

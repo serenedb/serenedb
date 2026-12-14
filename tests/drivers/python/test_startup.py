@@ -134,6 +134,29 @@ def test_directories_the_server_is_given_keep_their_permissions(
         assert _mode(path) == 0o755, path
 
 
+def test_directories_the_server_creates_in_a_given_one_are_private(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    datadir.mkdir()
+    datadir.chmod(0o755)
+    server = _Server(datadir, umask=0o022)
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            conn.execute("SELECT pg_backup_start('pudge')")
+            assert _mode(datadir / "backups") == 0o700
+            conn.execute("SELECT labelfile FROM pg_backup_stop()")
+    finally:
+        server.stop()
+    assert _mode(datadir) == 0o755
+    created = [path for path in datadir.iterdir() if path.is_dir()]
+    assert {"segments", "temp", "wal"} <= {path.name for path in created}
+    for path in created:
+        assert _mode(path) == 0o700, path
+
+
 def test_the_snapshot_is_private_and_the_wal_files_follow_the_umask(
         tmp_path: Path) -> None:
     datadir = tmp_path / "data"

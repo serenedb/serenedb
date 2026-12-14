@@ -96,9 +96,10 @@ CreatedBackup Create(duckdb::ClientContext& context, std::string_view name,
   SDB_ENSURE(log, "cannot start a backup of a server without a WAL");
   const auto& layout = catalog::ClusterOf().Layout();
   auto& fs = catalog::StorageFileSystem();
-  fs.CreateDirectoryExtended(
-    layout.BackupsDir(),
-    {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+  fs.CreateDirectoryExtended(layout.BackupsDir(),
+                             {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                              .sync = true,
+                              .owner_only = true});
 
   auto& pins = catalog::Pins::Get();
   if (!pins.Reserve(std::string{name})) {

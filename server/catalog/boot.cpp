@@ -533,7 +533,6 @@ void InitCatalog(const CatalogStart& start) {
     BeginStorageWork();
     opened = OpenServer(fs, layout, start);
     AdoptIdentity(opened.identity, layout, opened.created);
-    OpenLocations(fs.JoinPath(layout.directory, kLocationsFile));
   }
   auto conn = irs::DuckDBEngine::Instance().CreateConnection();
   auto& context = *conn->context;
@@ -651,21 +650,21 @@ void InitCatalog(const CatalogStart& start) {
     }
   }
   auto dropped = DroppedLocations(locations);
-  for (const auto& location : dropped) {
+  for (const auto& [location, tablespace] : dropped) {
     if (duckdb::Path::IsRemote(location) ||
         fs.DirectoryExists(StoreDirOf(location))) {
       directories.push_back(StoreDirOf(location));
     }
   }
-  const bool sweep = !clean || !Pins::Get().Empty();
+  const bool sweep = !clean || !Pins::Get().Empty() || !dropped.empty();
   std::vector<StoreListing> listings;
   if (sweep) {
     listings = ListStores(std::move(directories));
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
   const bool removed = !sweep || RemoveOrphans(listings, stores);
-  for (auto& location : dropped) {
-    ReleaseLocation(std::move(location));
+  for (auto& [location, tablespace] : dropped) {
+    ReleaseLocation(std::move(location), tablespace);
   }
   EndStorageWork(removed && recovered);
   std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;

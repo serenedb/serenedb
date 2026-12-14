@@ -690,41 +690,6 @@ name	value
 enable_progress_bar	on
 enable_progress_bar_print	off
 
-# DOCS_TEST: log_query_path
-
-# DOCS_TEST_RAW
-#| SET log_query_path = '/var/log/serenedb/queries.log';
-#| RESET log_query_path;
-
-# DOCS_TEST_BODY
-
-statement ok
-SET log_query_path = '${__TEST_DIR__}/queries.log';
-
-statement ok
-RESET log_query_path;
-
-# DOCS_TEST_END
-
-statement ok
-SET log_query_path = '${__TEST_DIR__}/queries.log';
-
-query
-SELECT 1 AS settings_log_probe;
-----
-settings_log_probe
-1
-
-statement ok
-RESET log_query_path;
-
-query
-SELECT content LIKE 'RESET log_query_path;%SELECT 1 AS settings_log_probe;%' AS appended
-FROM read_text('${__TEST_DIR__}/queries.log');
-----
-appended
-t
-
 # DOCS_TEST: write_log
 
 # DOCS_TEST_BODY

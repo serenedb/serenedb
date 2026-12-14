@@ -61,9 +61,8 @@ SHOW main.my_table
 i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL
 
-# "SHOW (SELECT ...)" describes the columns of the query, like DESCRIBE (deprecated) - not affected by show_behavior
 query rowsort
-SHOW (SELECT * FROM my_table)
+DESCRIBE (SELECT * FROM my_table)
 ----
 i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL

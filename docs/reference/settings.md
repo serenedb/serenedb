@@ -90,7 +90,7 @@ A change for the whole server always needs a superuser. This covers `SET GLOBAL`
 
 Some settings can be read only by a superuser or a member of `pg_read_all_settings`:
 
-- The settings that name a directory or file on the server, such as `temp_directory` and `log_query_path`.
+- The settings that name a directory or file on the server, such as `temp_directory`.
 - Most settings of object stores and HTTP requests, such as `s3_region` and `http_timeout`.
 - The settings of the database connectors and of Parquet, JSON and Iceberg files.
 - A few more, such as `Calendar` and `geometry_always_xy`.
@@ -263,12 +263,6 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 `PRAGMA enable_print_progress_bar` and `PRAGMA disable_print_progress_bar` turn the printing on and off. `PRAGMA enable_progress_bar` and `PRAGMA disable_progress_bar` do the same for `enable_progress_bar`:
 
 <SqlLogicTest id="reference/settings/progress_bar_pragmas" />
-
-## Query log
-
-`log_query_path` appends the text of each statement of the session to a file on the server, and `RESET` stops it. When the session names the same file again, the server keeps appending to it:
-
-<SqlLogicTest id="reference/settings/log_query_path" />
 
 ## Logging
 
@@ -715,7 +709,6 @@ What the server records about its queries and about itself. [Logging](../configu
 | `enable_profiling` | Turns profiling on and sets the format of the profile. Values: `query_tree`, `query_tree_optimizer`, `json`, `text`, `html`, `graphviz`, `yaml`, `mermaid`, `compact`, `no_output`. The default, `NULL`, leaves profiling off. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `enable_progress_bar` | Tracks the progress of long queries, so that `enable_progress_bar_print` can print it. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `enable_progress_bar_print` | Prints a progress bar for long queries to the standard output of the `serened` process when `enable_progress_bar` is on. The client does not receive it. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `log_query_path` | A file on the server that the text of each query of the session is appended to. Empty logs nothing. A file another session logs to is refused. A file the server creates for it gets the mode `0666` less the umask of `serened`, such as `0644`, so other users of the machine may read it. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `logging_level` | The lowest level of messages the logger records: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `FATAL`. | `VARCHAR` | `GLOBAL` | `superuser` | `INFO` |
 | `logging_mode` | Which messages the logger records: `LEVEL_ONLY` by level, `ENABLE_SELECTED` only the types in `enabled_log_types`, `DISABLE_SELECTED` all except the types in `disabled_log_types`. | `VARCHAR` | `GLOBAL` | `superuser` | `LEVEL_ONLY` |
 | `logging_storage` | Where the logger writes messages: `stdout`, `memory` or `file`. | `VARCHAR` | `GLOBAL` | `superuser` | `stdout` |

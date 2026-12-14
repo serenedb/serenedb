@@ -880,17 +880,6 @@
         "default_value": "false"
     },
     {
-        "name": "log_query_path",
-        "description": "Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.",
-        "type": "VARCHAR",
-        "default_scope": "local",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "superuser_read": true
-    },
-    {
         "name": "logging_level",
         "description": "Determines which 'severity' of log messages will be logged.",
         "type": "VARCHAR",

@@ -14,7 +14,6 @@
 #include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -767,27 +766,6 @@ unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &lock, 
 	// the query it belonged to may already be gone
 	D_ASSERT(!active_query || active_query->IsOpenResult(*result));
 	return result;
-}
-
-void ClientContext::LogQueryInternal(ClientContextLock &, std::string_view query) {
-	if (!client_data->log_query_writer) {
-#ifdef DUCKDB_FORCE_QUERY_LOG
-		try {
-			string log_path(DUCKDB_FORCE_QUERY_LOG);
-			client_data->log_query_writer = make_uniq<BufferedFileWriter>(FileSystem::GetFileSystem(*db), log_path,
-			                                                              BufferedFileWriter::DEFAULT_OPEN_FLAGS);
-		} catch (...) {
-			return;
-		}
-#else
-		return;
-#endif
-	}
-	// log query path is set: log the query
-	client_data->log_query_writer->WriteData(const_data_ptr_cast(query.data()), query.size());
-	client_data->log_query_writer->WriteData(const_data_ptr_cast("\n"), 1);
-	client_data->log_query_writer->Flush();
-	client_data->log_query_writer->Sync();
 }
 
 unique_ptr<QueryResult> ClientContext::Query(unique_ptr<SQLStatement> statement, QueryParameters parameters) {

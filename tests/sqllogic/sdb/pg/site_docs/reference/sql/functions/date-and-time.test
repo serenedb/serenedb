@@ -134,13 +134,12 @@ cet	paris
 query
 SELECT
     to_timestamp(1709214330.25) AS from_seconds,
-    epoch_ms(1709214330250) AS from_milliseconds,
-    make_timestamp_ms(1709214330250) AS also_from_milliseconds,
+    make_timestamp_ms(1709214330250) AS from_milliseconds,
     make_timestamp(1709214330250000) AS from_microseconds,
     make_timestamptz(1709214330250000) AS from_microseconds_tz;
 ----
-from_seconds	from_milliseconds	also_from_milliseconds	from_microseconds	from_microseconds_tz
-2024-02-29 13:45:30.25+00	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25+00
+from_seconds	from_milliseconds	from_microseconds	from_microseconds_tz
+2024-02-29 13:45:30.25+00	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25	2024-02-29 13:45:30.25+00
 
 # DOCS_TEST: from_unix_time_ns
 

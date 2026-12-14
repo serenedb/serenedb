@@ -2636,11 +2636,6 @@ ScalarFunctionSet EpochMsFun::GetFunctions() {
 	tstz_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_TZ);
 	operator_set.AddFunction(tstz_fun);
 
-	//	Deprecated inverse BIGINT => TIMESTAMP
-	ScalarFunction inverse_fun({}, LogicalType::TIMESTAMP, DatePart::EpochMillisOperator::Inverse);
-	inverse_fun.GetSignature().AddParameter("temporal", LogicalType::BIGINT);
-	operator_set.AddFunction(inverse_fun);
-
 	SetNonDecreasingExceptInterval(operator_set);
 	// these overflow at the representable extremes, so the failure must be reportable
 	operator_set.SetFallible();

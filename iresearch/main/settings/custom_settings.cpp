@@ -1066,28 +1066,6 @@ void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 }
 
 //===----------------------------------------------------------------------===//
-// Log Query Path
-//===----------------------------------------------------------------------===//
-void LogQueryPathSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.context) {
-		throw InvalidInputException("log_query_path can only be set when a context is present");
-	}
-	auto &client_data = ClientData::Get(*info.context);
-	auto path = input.ToString();
-	auto &writer = client_data.log_query_writer;
-	if (path.empty()) {
-		// empty path: clean up query writer
-		writer = nullptr;
-		return;
-	}
-	if (writer && writer->path == path) {
-		writer = nullptr;
-	}
-	writer = make_uniq<BufferedFileWriter>(FileSystem::GetFileSystem(*info.context->db), path,
-	                                       BufferedFileWriter::DEFAULT_OPEN_FLAGS | FileFlags::FILE_FLAGS_APPEND);
-}
-
-//===----------------------------------------------------------------------===//
 // Max Memory
 //===----------------------------------------------------------------------===//
 void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {

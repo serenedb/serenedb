@@ -166,7 +166,6 @@ late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMI
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
-log_query_path	(empty)	Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
@@ -494,7 +493,6 @@ late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMI
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
-log_query_path	(empty)	Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.

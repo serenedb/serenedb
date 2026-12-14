@@ -432,7 +432,6 @@ private:
 	unique_ptr<PreparedStatement>
 	PrepareOf(const shared_ptr<PreparedStatementEntry> &entry, unique_ptr<SQLStatement> statement,
 	          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom);
-	void LogQueryInternal(ClientContextLock &lock, std::string_view query);
 
 	unique_ptr<ClientContextLock> LockContext();
 

@@ -288,7 +288,7 @@ bool StoreLayout::AcquireLayout(duckdb::transaction_t owner,
       ERR_HINT("Retry once that transaction commits or rolls back."));
   }
   _layout.owner = owner;
-  if (change == TableChange::Schema) {
+  if (change != TableChange::Layout) {
     SDB_ASSERT(IsSearchTable());
     if (!_layout.schema_undo) {
       _layout.schema_undo = SchemaUndo{
@@ -298,6 +298,8 @@ bool StoreLayout::AcquireLayout(duckdb::transaction_t owner,
         .constraint_keys = _constraint_keys,
       };
     }
+  }
+  if (change == TableChange::Schema) {
     _schema_epoch.fetch_add(1);
   }
   return acquired;

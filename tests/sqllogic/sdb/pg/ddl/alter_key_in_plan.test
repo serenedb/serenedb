@@ -1,0 +1,321 @@
+# ALTER TABLE ADD UNIQUE / PRIMARY KEY / FOREIGN KEY build and check the key
+# the way CREATE UNIQUE INDEX does: writers keep writing while the ALTER runs,
+# and whoever commits first wins.
+
+statement ok
+CREATE TABLE akp (a int, b int)
+
+
+statement ok
+INSERT INTO akp SELECT g, g FROM generate_series(1, 3000) g
+
+
+# A duplicate committed while the ALTER's transaction is open fails its
+# commit; the writer is not refused.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE akp ADD CONSTRAINT akp_b_key UNIQUE (b)
+
+
+connection writer
+statement ok
+INSERT INTO akp VALUES (3001, 5)
+
+
+connection default
+statement error could not create unique index "akp_b_key"
+COMMIT
+
+
+statement ok
+DELETE FROM akp WHERE a = 3001
+
+
+# A writer whose statement was bound before the key committed checks its rows
+# at its commit.
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO akp VALUES (3002, 7)
+
+
+connection default
+statement ok
+ALTER TABLE akp ADD CONSTRAINT akp_b_key UNIQUE (b)
+
+
+connection writer
+statement error duplicate key value violates unique constraint "akp_b_key"
+COMMIT
+
+
+connection default
+statement error duplicate key value violates unique constraint "akp_b_key"
+INSERT INTO akp VALUES (3003, 9)
+
+
+# A writer bound before a key column was added fails its commit for the
+# changed table, which the client retries, not for the column's NULL.
+statement ok
+CREATE TABLE akp_column (a int)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO akp_column VALUES (1)
+
+
+connection default
+statement ok
+ALTER TABLE akp_column ADD COLUMN id int PRIMARY KEY
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: table "akp_column" was altered by a concurrent transaction
+HINT: Retry the transaction.
+
+
+statement ok
+DROP TABLE akp_column
+
+
+# ADD PRIMARY KEY refuses a NULL in a key column, naming the column.
+statement ok
+INSERT INTO akp VALUES (NULL, 3004)
+
+
+statement error
+ALTER TABLE akp ADD PRIMARY KEY (a)
+----
+db error: ERROR: column "a" of relation "akp" contains null values
+
+
+statement ok
+UPDATE akp SET a = 3004 WHERE a IS NULL
+
+
+statement ok
+INSERT INTO akp VALUES (3005, NULL)
+
+
+statement error
+ALTER TABLE akp ADD PRIMARY KEY (a, b)
+----
+db error: ERROR: column "b" of relation "akp" contains null values
+
+
+statement ok
+DELETE FROM akp WHERE b IS NULL
+
+
+# The column is named whatever the types of the key's columns.
+statement ok
+CREATE TABLE akp_types (a int, s text, d date)
+
+
+statement ok
+INSERT INTO akp_types VALUES (1, 'a', DATE '2020-01-01'), (NULL, 'x', DATE '2020-01-02')
+
+
+statement error
+ALTER TABLE akp_types ADD PRIMARY KEY (a, s)
+----
+db error: ERROR: column "a" of relation "akp_types" contains null values
+
+
+statement error
+ALTER TABLE akp_types ADD PRIMARY KEY (a, d)
+----
+db error: ERROR: column "a" of relation "akp_types" contains null values
+
+
+statement ok
+UPDATE akp_types SET a = 2, s = NULL WHERE a IS NULL
+
+
+statement error
+ALTER TABLE akp_types ADD PRIMARY KEY (d, s)
+----
+db error: ERROR: column "s" of relation "akp_types" contains null values
+
+
+statement ok
+DROP TABLE akp_types
+
+
+# A NULL committed while ADD PRIMARY KEY's transaction is open fails its
+# commit.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE akp ADD PRIMARY KEY (a)
+
+
+connection writer
+statement ok
+INSERT INTO akp VALUES (NULL, 3006)
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: column "a" of relation "akp" contains null values
+
+
+statement ok
+DELETE FROM akp WHERE a IS NULL
+
+
+statement ok
+ALTER TABLE akp ADD PRIMARY KEY (a)
+
+
+statement error duplicate key value violates unique constraint "akp_pkey"
+INSERT INTO akp VALUES (1, 3007)
+
+
+# A FOREIGN KEY is checked from both sides: a child row committed meanwhile,
+statement ok
+CREATE TABLE akp_child (id int, p int)
+
+
+statement ok
+INSERT INTO akp_child SELECT g, g FROM generate_series(1, 100) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE akp_child ADD CONSTRAINT akp_child_p_fkey FOREIGN KEY (p) REFERENCES akp (a)
+
+
+connection writer
+statement ok
+INSERT INTO akp_child VALUES (101, 999999)
+
+
+connection default
+statement error insert or update on table "akp_child" violates foreign key constraint "akp_child_p_fkey"
+COMMIT
+
+
+statement ok
+DELETE FROM akp_child WHERE id = 101
+
+
+# and a referenced row deleted meanwhile.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE akp_child ADD CONSTRAINT akp_child_p_fkey FOREIGN KEY (p) REFERENCES akp (a)
+
+
+connection writer
+statement ok
+DELETE FROM akp WHERE a = 50
+
+
+connection default
+statement error insert or update on table "akp_child" violates foreign key constraint "akp_child_p_fkey"
+COMMIT
+
+
+statement ok
+INSERT INTO akp VALUES (50, 50)
+
+
+# A child writer bound before the key committed checks its rows at its commit.
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO akp_child VALUES (102, 888888)
+
+
+connection default
+statement ok
+ALTER TABLE akp_child ADD CONSTRAINT akp_child_p_fkey FOREIGN KEY (p) REFERENCES akp (a)
+
+
+connection writer
+statement error insert or update on table "akp_child" violates foreign key constraint "akp_child_p_fkey"
+COMMIT
+
+
+connection default
+statement error update or delete on table "akp" violates foreign key constraint "akp_child_p_fkey" on table "akp_child"
+DELETE FROM akp WHERE a = 60
+
+
+# An UPDATE that patched a key column in place before the key existed fails
+# at its commit: the rows' key field would be stale.
+statement ok
+CREATE TABLE akp_patch (a int, b int)
+
+
+statement ok
+INSERT INTO akp_patch SELECT g, g FROM generate_series(1, 3000) g
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement count 1
+UPDATE akp_patch SET b = 100000 WHERE a = 7
+
+
+connection default
+statement ok
+ALTER TABLE akp_patch ADD CONSTRAINT akp_patch_b_key UNIQUE (b)
+
+
+connection writer
+statement error could not serialize access due to concurrent update
+COMMIT
+
+
+query
+SELECT b FROM akp_patch WHERE a = 7
+----
+b
+7
+
+
+statement ok
+DROP TABLE akp_patch
+
+
+statement ok
+DROP TABLE akp_child
+
+
+statement ok
+DROP TABLE akp

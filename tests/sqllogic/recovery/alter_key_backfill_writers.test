@@ -1,0 +1,244 @@
+control substitution on
+
+# Rows committed while ALTER TABLE ADD UNIQUE / PRIMARY KEY or CREATE UNIQUE
+# INDEX waits in its backfill: writers are never refused, a violation fails the
+# ALTER, and valid rows end up under the key.
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+CREATE TABLE akbw (a int, b int) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO akbw SELECT g, g FROM generate_series(1, 3000) g;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw;
+
+# A duplicate committed meanwhile fails ADD UNIQUE.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async error could not create unique index "akbw_b_key"
+ALTER TABLE akbw ADD CONSTRAINT akbw_b_key UNIQUE (b);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw VALUES (3001, 5);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement ok
+DELETE FROM akbw WHERE a = 3001;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw;
+
+# A new row and an UPDATE of the key column committed meanwhile: both commit,
+# ADD UNIQUE succeeds, and the key holds their values.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async ok
+ALTER TABLE akbw ADD CONSTRAINT akbw_b_key UNIQUE (b);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw VALUES (3002, 900002);
+
+connection writer
+statement count 1
+UPDATE akbw SET b = 900007 WHERE a = 7;
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'akbw'::regclass AND contype = 'u';
+----
+conname
+akbw_b_key
+
+statement error duplicate key value violates unique constraint "akbw_b_key"
+INSERT INTO akbw VALUES (4001, 900002);
+
+statement error duplicate key value violates unique constraint "akbw_b_key"
+INSERT INTO akbw VALUES (4002, 900007);
+
+statement ok
+INSERT INTO akbw VALUES (4003, 7);
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw;
+
+# A NULL committed in the key column meanwhile fails ADD PRIMARY KEY on the
+# NOT NULL it adds.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async error
+ALTER TABLE akbw ADD PRIMARY KEY (a);
+----
+db error: ERROR: column "a" of relation "akbw" contains null values
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw VALUES (NULL, 900100);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement ok
+DELETE FROM akbw WHERE a IS NULL;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw;
+
+# A duplicate key committed meanwhile fails ADD PRIMARY KEY.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async error could not create unique index "akbw_pkey"
+ALTER TABLE akbw ADD PRIMARY KEY (a);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw VALUES (11, 900200);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement ok
+DELETE FROM akbw WHERE b = 900200;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw;
+
+# A valid row committed meanwhile: ADD PRIMARY KEY succeeds and the key holds
+# it.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async ok
+ALTER TABLE akbw ADD PRIMARY KEY (a);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw VALUES (5001, 905001);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement error duplicate key value violates unique constraint "akbw_pkey"
+INSERT INTO akbw VALUES (5001, 905002);
+
+statement error
+INSERT INTO akbw VALUES (NULL, 905003);
+
+# CREATE UNIQUE INDEX: a duplicate committed meanwhile fails it.
+statement ok
+CREATE TABLE akbw_idx (a int, b int) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO akbw_idx SELECT g, g FROM generate_series(1, 3000) g;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw_idx;
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async error could not create unique index "akbw_idx_b"
+CREATE UNIQUE INDEX akbw_idx_b ON akbw_idx (b);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw_idx VALUES (3001, 5);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement ok
+DELETE FROM akbw_idx WHERE a = 3001;
+
+statement ok
+VACUUM (FLUSH_TABLE) akbw_idx;
+
+# CREATE UNIQUE INDEX: a new row committed meanwhile ends up in the index.
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async ok
+CREATE UNIQUE INDEX akbw_idx_b ON akbw_idx (b);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+connection writer
+statement ok
+INSERT INTO akbw_idx VALUES (3002, 900002);
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+statement error duplicate key value violates unique constraint "akbw_idx_b"
+INSERT INTO akbw_idx VALUES (4001, 900002);
+
+statement ok
+RESET sdb_faults;

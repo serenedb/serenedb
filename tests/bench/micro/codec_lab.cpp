@@ -271,7 +271,7 @@ void ProfileValues(const Column& column, Profile& p) {
   for (size_t v = 0; v < column.vectors.size(); ++v) {
     const auto count = column.counts[v];
     duckdb::UnifiedVectorFormat format;
-    column.vectors[v]->ToUnifiedFormat(count, format);
+    column.vectors[v]->ToUnifiedFormat(format);
     const auto* data = duckdb::UnifiedVectorFormat::GetData<T>(format);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = format.sel->get_index(i);
@@ -568,7 +568,7 @@ Timed Time(const irs::SegmentReader& reader, const Column& column,
       batch.ResetFromCache(cache);
       col->Scan(st, batch, take);
       if (flat) {
-        batch.Flatten(take);
+        batch.Flatten();
       }
       benchmark::DoNotOptimize(batch);
       pos += take;
@@ -739,7 +739,7 @@ void FillInts(const Column& column, codec_x::IntColumn& out) {
   for (size_t v = 0; v < column.vectors.size(); ++v) {
     const auto count = column.counts[v];
     duckdb::UnifiedVectorFormat format;
-    column.vectors[v]->ToUnifiedFormat(count, format);
+    column.vectors[v]->ToUnifiedFormat(format);
     const auto* data = duckdb::UnifiedVectorFormat::GetData<T>(format);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = format.sel->get_index(i);
@@ -795,7 +795,7 @@ void FillFloats(const Column& column, codec_x::FloatColumn& out) {
   for (size_t v = 0; v < column.vectors.size(); ++v) {
     const auto count = column.counts[v];
     duckdb::UnifiedVectorFormat format;
-    column.vectors[v]->ToUnifiedFormat(count, format);
+    column.vectors[v]->ToUnifiedFormat(format);
     const auto* data = duckdb::UnifiedVectorFormat::GetData<T>(format);
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = format.sel->get_index(i);
@@ -828,7 +828,7 @@ void ToText(const Column& column, codec_x::TextColumn& out) {
   uint64_t bytes = 0;
   for (size_t v = 0; v < column.vectors.size(); ++v) {
     duckdb::UnifiedVectorFormat format;
-    column.vectors[v]->ToUnifiedFormat(column.counts[v], format);
+    column.vectors[v]->ToUnifiedFormat(format);
     const auto* data =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     for (duckdb::idx_t i = 0; i < column.counts[v]; ++i) {
@@ -843,7 +843,7 @@ void ToText(const Column& column, codec_x::TextColumn& out) {
   out.valid.reserve(column.rows);
   for (size_t v = 0; v < column.vectors.size(); ++v) {
     duckdb::UnifiedVectorFormat format;
-    column.vectors[v]->ToUnifiedFormat(column.counts[v], format);
+    column.vectors[v]->ToUnifiedFormat(format);
     const auto* data =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     for (duckdb::idx_t i = 0; i < column.counts[v]; ++i) {

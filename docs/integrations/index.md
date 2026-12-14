@@ -68,7 +68,7 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 
 - [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP to the part of the Elasticsearch REST API that SereneDB serves. Support is partial. The guide's example runs with versions 8.19 and 9.5 of the Python `elasticsearch` client.
 - [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source. Support for Grafana 10.4.2 is partial.
-- [OpenTelemetry Collector](./opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
+- [OpenTelemetry Collector](../observability/opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
 
 ## Connection parameters
 

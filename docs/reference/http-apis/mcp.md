@@ -21,7 +21,7 @@ The endpoint is `POST /mcp` on that listener, here `http://127.0.0.1:8080/mcp`.
 
 The tools resolve tables in the `postgres` database. `db=` names another database, as in `?api=mcp&db=shop`, and the server does not start when that database does not exist.
 
-One listener can serve MCP and the [OpenTelemetry API](../../data/opentelemetry.md) together, as `?api=mcp&api=otel`. The [Elasticsearch API](../../integrations/elasticsearch-api.md#enabling-the-api) takes a listener of its own.
+One listener can serve MCP and the [OpenTelemetry API](../../observability/opentelemetry.md) together, as `?api=mcp&api=otel`. The [Elasticsearch API](../../integrations/elasticsearch-api.md#enabling-the-api) takes a listener of its own.
 
 Check that the endpoint answers:
 

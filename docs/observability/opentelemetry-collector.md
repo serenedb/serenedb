@@ -1,7 +1,9 @@
 ---
+redirect_from:
+    - /docs/integrations/opentelemetry-collector
 title: OpenTelemetry Collector
 description: "Set up an OpenTelemetry Collector to send logs, traces and metrics to SereneDB over OTLP/HTTP, and check that they arrive."
-sidebar_position: 8
+sidebar_position: 2
 split: page
 ---
 
@@ -9,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # OpenTelemetry Collector
 
-The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) sends logs, traces and metrics to SereneDB with its OTLP/HTTP exporter, `otlp_http`. SereneDB stores them in SQL tables: see [OpenTelemetry](../data/opentelemetry.md) for the tables, their schema and queries over them.
+The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) sends logs, traces and metrics to SereneDB with its OTLP/HTTP exporter, `otlp_http`. SereneDB stores them in SQL tables: see [OpenTelemetry](./opentelemetry.md) for the tables, their schema and queries over them.
 
 SereneDB receives OTLP over HTTP only, so the collector's gRPC exporter cannot send to it.
 
@@ -25,13 +27,13 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel'
 
 The listener answers `POST` requests on `/v1/logs`, `/v1/traces` and `/v1/metrics`, the default OTLP/HTTP paths. Port 4318 is the default OTLP/HTTP port, and any free port works. A collector on the same host receives OTLP on port 4318 too, so give one of them another port.
 
-At startup, the listener creates the tables that are missing, in the `public` schema of the `postgres` database. [Receiving OTLP over HTTP](../data/opentelemetry.md#receiving-otlp-over-http) shows how to put them in another database or schema.
+At startup, the listener creates the tables that are missing, in the `public` schema of the `postgres` database. [Receiving OTLP over HTTP](./opentelemetry.md#receiving-otlp-over-http) shows how to put them in another database or schema.
 
 ## Create a role for the collector
 
 The collector logs in to SereneDB as a role. Give it a role of its own that may insert into the OpenTelemetry tables:
 
-<SqlLogicTest id="integrations/opentelemetry-collector/collector_role" />
+<SqlLogicTest id="observability/opentelemetry-collector/collector_role" />
 
 An export runs as this role, so the role needs `INSERT` on every table the export writes to. Without it, a role with other privileges on the table gets `403`. A role with no privilege on the table gets `503`, as if the table were missing.
 
@@ -106,7 +108,7 @@ Collector releases before v0.144.0 name the exporter `otlphttp`, and releases be
 
 Once the collector runs, count the rows of each table, in the listener's database and as a role that may read the tables:
 
-<SqlLogicTest id="integrations/opentelemetry-collector/check_arrival" />
+<SqlLogicTest id="observability/opentelemetry-collector/check_arrival" />
 
 A table the collector sends nothing to has no rows, and its `newest` is `NULL`. When the counts stay at zero, the collector's log shows why its exports fail: see [Errors and retries](#errors-and-retries).
 
@@ -140,7 +142,7 @@ exporters:
 
 ## Batching
 
-SereneDB stores each export in one transaction, and its [batching guidance](../data/opentelemetry.md#batching) recommends few large exports. The `batch` section of the exporter's `sending_queue` merges the incoming data into such exports:
+SereneDB stores each export in one transaction, and its [batching guidance](./opentelemetry.md#batching) recommends few large exports. The `batch` section of the exporter's `sending_queue` merges the incoming data into such exports:
 
 - `min_size`: the exporter sends a batch once it holds this many items, 50000 in the example.
 - `flush_timeout`: the exporter sends a smaller batch once this time has passed, 5 seconds in the example.

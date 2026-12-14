@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Statistics propagation for the length function based on string length statistics
+
+statement ok
+CREATE DATABASE legacy;
+
+statement ok
+CREATE TABLE legacy.zeros AS
+SELECT from_hex('00000000000000000000000000000000')::BLOB AS b FROM range(10);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM legacy.zeros WHERE octet_length(b) = 16;
+----
+10
+
+query
+SELECT count(*) FROM legacy.zeros WHERE b <> ''::BLOB;
+----
+10

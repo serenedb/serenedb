@@ -237,7 +237,7 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
 template<typename Fn>
 void ForEachVectorBatch(const ColumnReader& col, ReadContext& ctx,
                         uint64_t rows, Fn&& fn) {
-  ColumnReader::VectorScratch scratch{col.Type()};
+  codecs::VectorScratch scratch{col.Type()};
   auto scan = col.InitScan(ctx);
   for (uint64_t done = 0; done < rows;) {
     const auto take = static_cast<size_t>(
@@ -341,7 +341,7 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
   const size_t parts = spare.size() + 1;
 
   std::vector<float> owned;
-  ColumnReader::VectorScratch scratch{col.Type()};
+  codecs::VectorScratch scratch{col.Type()};
   auto scan = col.InitScan(ctx);
   std::atomic<bool> ok{true};
 

@@ -157,32 +157,53 @@ std::string_view SymbolTable(const Header& h,
   return {reinterpret_cast<const char*>(base + h.off_symtab), h.symtab_size};
 }
 
+IRS_FORCE_INLINE void CheckEntry(const Prefixes& prefixes, uint32_t id,
+                                 uint64_t end, uint64_t limit) {
+  if (!(id <= prefixes.Count() && end <= limit)) [[unlikely]] {
+    ThrowCorrupted("text", "entry is inconsistent");
+  }
+}
+
 struct Fetch;
 
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
+  static constexpr bool kStoredSizes = false;
+  static constexpr bool kDecodesPrefixes = true;
+  static constexpr bool kWalksGroups = false;
+  static constexpr bool kPrefixedEntries = true;
   using Fetch = fsst_plus::Fetch;
 
   template<typename Frames>
-  Scan(const ColumnSegment&, const Frames& s)
-    : EntryScan{s}, ids{s.base + s.header.off_lcps, s.header.lcp_width} {
+  Scan(const ColumnSegment&, const Frames& s) : EntryScan{s} {
     if (!prefixes.Open(SymbolTable(s.header, s.base), s.header.dictionary_size,
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    prefix_ends.assign(prefixes.Count() + 1, 0);
-    for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
-      const auto encoded = prefixes.Encoded(id);
-      const auto at = heap.size();
-      heap.resize(at + encoded.size() * fsst::kMaxExpansion);
-      const auto room = heap.size() - at;
-      const auto n =
-        decoder.Decode(encoded.data(), encoded.size(), heap.data() + at, room);
-      if (n > room) [[unlikely]] {
-        ThrowCorrupted("text", "prefix is inconsistent");
+    const uint32_t count = prefixes.Count();
+    prefix_ends.assign(count + 1, 0);
+    uint64_t capacity = 0;
+    for (uint32_t id = 1; id <= count; ++id) {
+      capacity += prefixes.Encoded(id).size() * fsst::kMaxExpansion;
+    }
+    bool consistent = true;
+    heap.resize_and_overwrite(capacity, [&](char* out, size_t room) {
+      size_t at = 0;
+      for (uint32_t id = 1; id <= count; ++id) {
+        const auto encoded = prefixes.Encoded(id);
+        const auto n =
+          decoder.Decode(encoded.data(), encoded.size(), out + at, room - at);
+        if (n > room - at) [[unlikely]] {
+          consistent = false;
+          return at;
+        }
+        at += n;
+        prefix_ends[id] = at;
       }
-      heap.resize(at + n);
-      prefix_ends[id] = heap.size();
+      return at;
+    });
+    if (!consistent) [[unlikely]] {
+      ThrowCorrupted("text", "prefix is inconsistent");
     }
   }
 
@@ -193,40 +214,58 @@ struct Scan : EntryScan {
                  prefix_ends[id - 1], prefix_ends[id] - prefix_ends[id - 1]);
   }
 
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE uint64_t WalkEntriesFrom(Frames& s, const FrameMeta& m,
+                                            uint64_t enc_off, uint32_t from,
+                                            uint32_t to, Visit&& visit) {
+    const uint64_t enc_end = CompEnd(m);
+    for (auto e = from; e < to; ++e) {
+      const auto id = s.prefix_reader.At(e);
+      const uint64_t enc = s.length_reader.At(e);
+      CheckEntry(prefixes, id, enc_off + enc, enc_end);
+      visit(e, id, enc_off, enc);
+      enc_off += enc;
+    }
+    return enc_off;
+  }
+
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE void WalkEntries(Frames& s, uint32_t f, const FrameMeta& m,
+                                    uint32_t from, uint32_t to, Visit&& visit) {
+    runs.End(
+      f, to,
+      WalkEntriesFrom(s, m, runs.Start(s.length_reader, groups, m, f, from),
+                      from, to, visit));
+  }
+
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
     const auto& m = s.frames[f];
-    const auto end = s.FrameEnd(f);
-    const uint64_t enc_end = CompEnd(m);
-    uint64_t enc_off = m.comp_off;
     uint64_t off = 0;
-    for (auto e = m.first_entry; e < end; ++e) {
-      const auto id = ids.At(e);
-      const uint64_t enc = s.length_reader.At(e);
-      if (!(id <= prefixes.Count() && enc_off + enc <= enc_end)) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      const auto prefix = Prefix(id);
-      if (off + prefix.size() > m.raw_len) [[unlikely]] {
-        ThrowCorrupted("text", "frame is inconsistent");
-      }
-      if (!prefix.empty()) {
-        std::memcpy(out + off, prefix.data(), prefix.size());
-      }
-      const auto room = m.raw_len - off - prefix.size();
-      const auto dec = enc == 0
-                         ? 0
-                         : decoder.Decode(s.Data() + enc_off, enc,
-                                          out + off + prefix.size(), room);
-      if (dec > room) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      const std::string_view v{out + off, prefix.size() + dec};
-      s.Keep(e, v);
-      off += v.size();
-      enc_off += enc;
-    }
-    if (off != m.raw_len || enc_off != enc_end) [[unlikely]] {
+    const auto enc_end = WalkEntriesFrom(
+      s, m, m.comp_off, m.first_entry, s.FrameEnd(f),
+      [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+        IRS_FORCE_INLINE {
+          const auto prefix = Prefix(id);
+          if (off + prefix.size() > m.raw_len) [[unlikely]] {
+            ThrowCorrupted("text", "frame is inconsistent");
+          }
+          if (!prefix.empty()) {
+            std::memcpy(out + off, prefix.data(), prefix.size());
+          }
+          const auto room = m.raw_len - off - prefix.size();
+          const auto dec = enc == 0
+                             ? 0
+                             : decoder.Decode(s.Data() + enc_off, enc,
+                                              out + off + prefix.size(), room);
+          if (dec > room) [[unlikely]] {
+            ThrowCorrupted("text", "entry is inconsistent");
+          }
+          const std::string_view v{out + off, prefix.size() + dec};
+          s.Keep(e, v);
+          off += v.size();
+        });
+    if (off != m.raw_len || enc_end != CompEnd(m)) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
   }
@@ -236,21 +275,95 @@ struct Scan : EntryScan {
     const auto& m = s.frames[f];
     const auto enc_off = groups.EntryOffset(s.length_reader, m, f, e);
     const uint64_t enc = s.length_reader.At(e);
-    const auto id = ids.At(e);
-    if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(m))) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
+    const auto id = s.prefix_reader.At(e);
+    CheckEntry(prefixes, id, enc_off + enc, CompEnd(m));
     return DecodeAfter<fsst::kMaxExpansion>(decoder, Prefix(id),
                                             s.Data() + enc_off, enc, out);
+  }
+
+  template<typename Frames, typename Visit>
+  void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        WalkEntries(s, f, m, from, to,
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
+                        uint64_t enc) IRS_FORCE_INLINE {
+                      visit(e, Prefix(id).size() +
+                                 decoder.DecodedSize(s.Data() + enc_off, enc));
+                    });
+      });
+  }
+
+  template<typename Frames, typename Visit>
+  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    const auto* masks = decoder.LeadMasks();
+    if (prefix_chars.empty()) {
+      prefix_chars.resize(prefixes.Count() + 1);
+      for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
+        const auto prefix = Prefix(id);
+        prefix_chars[id] = static_cast<uint32_t>(
+          duckdb::Utf8CharacterCount(prefix.data(), prefix.size()));
+      }
+    }
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        WalkEntries(s, f, m, from, to,
+                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
+                        uint64_t enc) IRS_FORCE_INLINE {
+                      visit(e, prefix_chars[id] +
+                                 decoder.Chars(s.Data() + enc_off, enc, masks));
+                    });
+      });
+  }
+
+  template<typename Frames, typename Visit>
+  void FramePrefixes(Frames& s, uint32_t f, const FrameMeta& m, uint32_t first,
+                     uint32_t to, Visit& visit) {
+    constexpr auto kNoId = std::numeric_limits<uint32_t>::max();
+    const uint64_t limit = m.raw_len;
+    auto* out =
+      Reserve(heads, std::min(visit.Bound(), limit) + fsst::kPrefixSlack);
+    uint32_t held = kNoId;
+    uint32_t prev = kNoId;
+    uint64_t need = 0;
+    WalkEntries(s, f, m, first, to,
+                [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                  IRS_FORCE_INLINE {
+                    const auto prefix = Prefix(id);
+                    if (id == prev && prefix.size() >= need) {
+                      visit.Same(e);
+                      return;
+                    }
+                    std::string_view value = prefix;
+                    bool whole = enc == 0;
+                    need = visit.Entry(
+                      e, value, whole, limit,
+                      [&](uint64_t want) IRS_FORCE_INLINE {
+                        if (held != id) {
+                          if (!prefix.empty()) {
+                            std::memcpy(out, prefix.data(), prefix.size());
+                          }
+                          held = id;
+                        }
+                        const auto rest = want - prefix.size();
+                        const auto dec = decoder.DecodeHead(
+                          s.Data() + enc_off, enc, out + prefix.size(), rest);
+                        value = {out, prefix.size() + dec};
+                        whole = dec < rest || value.size() >= limit;
+                      });
+                    prev = id;
+                  });
   }
 
   uint64_t HeapBytes() const noexcept { return entry_heap_bytes + heap.size(); }
 
   fsst::Decoder<fsst::Fsst8> decoder;
   Prefixes prefixes;
-  PackedReader ids{nullptr, 0};
   std::string heap;
   std::vector<uint64_t> prefix_ends;
+  std::vector<uint32_t> prefix_chars;
 };
 
 struct Fetch {
@@ -265,20 +378,34 @@ struct Fetch {
 
   uint64_t DecodedBytes() const noexcept { return 0; }
 
-  void Emit(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
-            PackedReader& lengths, uint32_t lo, const FrameMeta& f,
-            uint32_t entry, duckdb::Vector& result, duckdb::idx_t result_idx,
-            bool) {
+  struct Located {
+    const char* in;
+    uint64_t enc;
+    std::string_view prefix;
+  };
+
+  Located Locate(const Header& h, duckdb::data_ptr_t base,
+                 PackedReader& lengths, uint32_t lo, const FrameMeta& f,
+                 uint32_t entry) {
     if (groups.Empty()) {
       Open(h, base);
     }
     const auto enc_off = groups.EntryOffset(lengths, f, lo, entry);
     const uint64_t enc = lengths.At(entry);
     const auto id = ids.At(entry);
-    if (!(id <= prefixes.Count() && enc_off + enc <= CompEnd(f))) [[unlikely]] {
-      ThrowCorrupted("text", "entry is inconsistent");
-    }
-    const auto prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id);
+    CheckEntry(prefixes, id, enc_off + enc, CompEnd(f));
+    return {
+      .in = reinterpret_cast<const char*>(base + h.off_data) + enc_off,
+      .enc = enc,
+      .prefix = id == 0 ? std::string_view{} : prefixes.Encoded(id),
+    };
+  }
+
+  void Emit(const ColumnSegment&, const Header& h, duckdb::data_ptr_t base,
+            PackedReader& lengths, uint32_t lo, const FrameMeta& f,
+            uint32_t entry, duckdb::Vector& result, duckdb::idx_t result_idx,
+            bool) {
+    const auto [in, enc, prefix] = Locate(h, base, lengths, lo, f, entry);
     const auto capacity = (prefix.size() + enc) * fsst::kMaxExpansion;
     auto* at = Reserve(buf, capacity);
     const auto head =
@@ -289,11 +416,7 @@ struct Fetch {
       ThrowCorrupted("text", "prefix is inconsistent");
     }
     const auto room = capacity - head;
-    const auto dec =
-      enc == 0 ? 0
-               : decoder->Decode(
-                   reinterpret_cast<const char*>(base + h.off_data) + enc_off,
-                   enc, at + head, room);
+    const auto dec = enc == 0 ? 0 : decoder->Decode(in, enc, at + head, room);
     if (dec > room) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
@@ -301,6 +424,23 @@ struct Fetch {
     auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
     out[result_idx] =
       duckdb::StringVector::AddStringOrBlob(result, at, head + dec);
+  }
+
+  uint64_t ByteLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry) {
+    const auto [in, enc, prefix] = Locate(h, base, lengths, lo, f, entry);
+    return decoder->DecodedSize(prefix.data(), prefix.size()) +
+           decoder->DecodedSize(in, enc);
+  }
+
+  uint64_t CharLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry, bool) {
+    const auto [in, enc, prefix] = Locate(h, base, lengths, lo, f, entry);
+    const auto* masks = decoder->LeadMasks();
+    return decoder->Chars(prefix.data(), prefix.size(), masks) +
+           decoder->Chars(in, enc, masks);
   }
 
   void Open(const Header& h, duckdb::const_data_ptr_t base) {

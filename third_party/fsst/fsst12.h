@@ -220,9 +220,25 @@ duckdb_fsst12_decompress_prefix(
    unsigned long long*__restrict__ symbol = (unsigned long long* __restrict__) decoder->symbol;
    unsigned char*__restrict__ strOut = (unsigned char* __restrict__) output;
    unsigned long posOut = 0, posIn = 0;
-   while (posOut < size && posIn+3 <= lenIn) {
+   while (posOut < size && posIn+4 <= lenIn) {
+      unsigned int code, code0, code1;
+      memcpy(&code, strIn+posIn, sizeof(unsigned int));
+      code0 = code & 4095;
+      code1 = (code >> 12) & 4095;
+      posIn += 3;
+      memcpy((void*) (strOut+posOut), &symbol[code0], sizeof(unsigned long long));
+      posOut += len[code0];
+      memcpy((void*) (strOut+posOut), &symbol[code1], sizeof(unsigned long long));
+      posOut += len[code1];
+   }
+   if (posOut < size && posIn+3 == lenIn) {
       unsigned int code = 0, code0, code1;
-      memcpy(&code, strIn+posIn, 3);
+      if (posIn != 0) {
+         memcpy(&code, strIn+posIn-1, sizeof(unsigned int));
+         code >>= 8;
+      } else {
+         memcpy(&code, strIn, 3);
+      }
       code0 = code & 4095;
       code1 = (code >> 12) & 4095;
       posIn += 3;

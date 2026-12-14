@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
@@ -80,6 +82,11 @@ struct StringStats {
 	DUCKDB_API static optional_idx MinStringLength(const BaseStatistics &stats);
 	//! Returns the total string length if known
 	DUCKDB_API static optional_idx TotalStringLength(const BaseStatistics &stats);
+	struct LengthRange {
+		idx_t min;
+		idx_t max;
+	};
+	DUCKDB_API static std::optional<LengthRange> TryGetLengthRange(const BaseStatistics &stats);
 	//! Whether or not the strings can contain unicode
 	DUCKDB_API static bool CanContainUnicode(const BaseStatistics &stats);
 	//! Returns the min value

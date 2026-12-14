@@ -124,13 +124,16 @@ EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
   return out;
 }
 
+bool HoldsString(const duckdb::Value& value) noexcept {
+  const auto type = value.type().id();
+  return type == duckdb::LogicalTypeId::VARCHAR ||
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept {
   const auto& value = constant.GetValue();
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &value;
+  return HoldsString(value) ? &value : nullptr;
 }
 
 uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,

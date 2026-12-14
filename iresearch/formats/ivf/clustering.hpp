@@ -78,7 +78,7 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
 template<typename Sink>
 void StreamRowBatches(const ColumnReader& vector_column, uint64_t rows,
                       ReadContext& ctx, Sink&& sink) {
-  ColumnReader::VectorScratch scratch{vector_column.Type()};
+  codecs::VectorScratch scratch{vector_column.Type()};
   auto scan = vector_column.InitScan(ctx);
   for (uint64_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
     const auto n = static_cast<duckdb::idx_t>(

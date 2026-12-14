@@ -253,7 +253,7 @@ void Bench(benchmark::State& state, size_t shape, bool dense) {
   const auto percent = static_cast<uint32_t>(state.range(0));
   const auto run = static_cast<uint32_t>(state.range(1));
   const auto windows = Windows(c.windows, percent, run);
-  irs::ColumnReader::VectorScratch scratch{duckdb::LogicalType::VARCHAR};
+  irs::codecs::VectorScratch scratch{duckdb::LogicalType::VARCHAR};
   uint64_t bytes = 0;
   for (auto _ : state) {
     auto scan = c.col->InitScan(*c.ctx);

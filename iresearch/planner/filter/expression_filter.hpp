@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/array_ptr.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -53,7 +55,24 @@ public:
 	                                                        ExpressionType expression_type);
 	//! Build a single-column filter comparing against a constant.
 	static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(ExpressionType comparison_type, Value constant);
+	static optional_ptr<const Expression> GetCharacterLengthInput(const Expression &expr);
+	static bool IsEmptinessType(const LogicalType &type);
+	struct LengthComparison {
+		optional_ptr<const Expression> input;
+		ExpressionType comparison;
+		int64_t constant;
+		bool characters;
+	};
+	static std::optional<LengthComparison> GetLengthComparison(const Expression &expr);
 	static bool IsSimpleFilterColumnRef(const Expression &expr);
+	static bool IsCharacterLength(const Identifier &name);
+	static bool IsStringSlice(const Expression &expr);
+	static optional_ptr<const Expression> GetByteLengthInput(const Expression &expr);
+	struct Emptiness {
+		optional_ptr<const Expression> input;
+		bool empty;
+	};
+	static std::optional<Emptiness> GetEmptiness(const Expression &expr);
 	//! Flips comparison_type for a constant on the left
 	static optional_ptr<const BoundConstantExpression>
 	TryGetColumnConstantComparison(const BoundFunctionExpression &comparison, ExpressionType &comparison_type);

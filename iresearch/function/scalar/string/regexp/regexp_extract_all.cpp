@@ -164,7 +164,7 @@ void RegexpExtractAll::Execute(DataChunk &args, ExpressionState &state, Vector &
 					child_writer.WriteStringRef(string_t(string_val.GetData(), 0));
 				}
 			} else {
-				regexp_util::VerifyUTF8Result(match_group.data(), match_group.size());
+				regexp_util::VerifyUTF8Result(re, match_group.data(), match_group.size());
 				// Every group is a substring of the original, we can find the offset via pointer
 				D_ASSERT(match_group.data() >= string_val.GetData());
 				auto offset = UnsafeNumericCast<idx_t>(match_group.data() - string_val.GetData());
@@ -216,7 +216,7 @@ static list_entry_t ExtractStructAllSingleTuple(ExpressionState &state, const st
 				}
 				cdata[current_list_size] = string_t(string_val.GetData(), 0);
 			} else {
-				regexp_util::VerifyUTF8Result(span.data(), span.size());
+				regexp_util::VerifyUTF8Result(re, span.data(), span.size());
 				auto offset = span.data() - string_val.GetData();
 				cdata[current_list_size] =
 				    string_t(string_val.GetData() + offset, UnsafeNumericCast<uint32_t>(span.size()));

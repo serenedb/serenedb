@@ -47,7 +47,7 @@ public:
 
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetExpression(ProjectionIndex proj_index) const;
-	bool ReachesExpressionPushdown() const;
+	bool ReachesCastPushdown() const;
 
 	static optional_ptr<LogicalProjection> Writable(optional_ptr<LogicalOperator> op);
 	template <class F>

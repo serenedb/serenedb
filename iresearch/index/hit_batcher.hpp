@@ -120,7 +120,7 @@ class HitBatcher {
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<ExtractBinding> extract_binding;
-    std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> scratch;
+    std::array<std::unique_ptr<irs::codecs::VectorScratch>, 2> scratch;
   };
 
   enum class Pending : uint8_t {
@@ -179,7 +179,7 @@ class HitBatcher {
   // Score staging IS the output: the emitted batch's chunk References the
   // staged vector (no copy), so batches ping-pong between two cache-backed
   // buffers -- Compact() flips and carries the leftover tail across.
-  std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
+  std::array<std::unique_ptr<irs::codecs::VectorScratch>, 2> _score_bufs;
   uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
@@ -193,7 +193,7 @@ class HitBatcher {
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through
   // VectorScratch::Reset() -- a stale pointer outlives the segment's pins.
-  std::unique_ptr<irs::ColumnReader::VectorScratch> _pk_out;
+  std::unique_ptr<irs::codecs::VectorScratch> _pk_out;
 
   // Pushed table filters: the per-segment chain rebuilt by BeginSegment from
   // the segment's active specs. `_score_filter` is the (computed) score-column

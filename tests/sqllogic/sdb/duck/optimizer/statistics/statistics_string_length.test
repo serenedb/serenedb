@@ -1,6 +1,8 @@
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: Statistics propagation for the length function based on string length statistics
 
 statement ok
@@ -79,3 +81,19 @@ query
 SELECT sum(length(v)) FROM null_mix WHERE length(v) < 10;
 ----
 NULL
+
+statement ok
+COPY (SELECT '' AS v FROM range(3)) TO '${__TEST_DIR__}/length_statistics_empty.parquet';
+
+query
+SELECT (stats(length(v))).min, (stats(length(v))).max FROM '${__TEST_DIR__}/length_statistics_empty.parquet' LIMIT 1;
+----
+0	0
+
+statement ok
+COPY (SELECT repeat('ab', 3 + i::INT) AS v FROM range(3) t(i)) TO '${__TEST_DIR__}/length_statistics_filled.parquet';
+
+query
+SELECT (stats(length(v))).min::BIGINT >= 1 FROM '${__TEST_DIR__}/length_statistics_filled.parquet' LIMIT 1;
+----
+true

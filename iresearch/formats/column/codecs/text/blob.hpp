@@ -963,11 +963,36 @@ struct Fetch {
     return decoded_total + inflater.Loaded();
   }
 
+  uint64_t ByteLength(const ColumnSegment&, const Header&, duckdb::data_ptr_t,
+                      PackedReader& lengths, uint32_t, const FrameMeta&,
+                      uint32_t entry) {
+    return lengths.At(entry);
+  }
+
   IRS_FORCE_INLINE void Emit(const ColumnSegment&, const Header& h,
                              duckdb::data_ptr_t base, PackedReader& lengths,
                              uint32_t lo, const FrameMeta& f, uint32_t entry,
                              duckdb::Vector& result, duckdb::idx_t result_idx,
                              bool batched) {
+    const auto value = Slice(h, base, lengths, lo, f, entry, batched);
+    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+    out[result_idx] =
+      duckdb::StringVector::AddStringOrBlob(result, value.data(), value.size());
+  }
+
+  uint64_t CharLength(const ColumnSegment&, const Header& h,
+                      duckdb::data_ptr_t base, PackedReader& lengths,
+                      uint32_t lo, const FrameMeta& f, uint32_t entry,
+                      bool batched) {
+    const auto value = Slice(h, base, lengths, lo, f, entry, batched);
+    return duckdb::Utf8CharacterCount(value.data(), value.size());
+  }
+
+  IRS_FORCE_INLINE std::string_view Slice(const Header& h,
+                                          duckdb::data_ptr_t base,
+                                          PackedReader& lengths, uint32_t lo,
+                                          const FrameMeta& f, uint32_t entry,
+                                          bool batched) {
     if (frame != lo) {
       Open(lo, f, batched);
     }
@@ -982,9 +1007,7 @@ struct Fetch {
     if (decoded < want) {
       Inflate(h, base, lo, f, want, batched);
     }
-    auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-    out[result_idx] =
-      duckdb::StringVector::AddStringOrBlob(result, frame_data + offset, len);
+    return {frame_data + offset, len};
   }
 
   void Open(uint32_t lo, const FrameMeta& f, bool batched) {
@@ -1065,10 +1088,70 @@ inline constexpr uint64_t kInlineHitCost = 32;
 template<typename Codec>
 struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
+  static constexpr bool kStoredSizes = true;
+  static constexpr bool kDecodesPrefixes = false;
+  static constexpr bool kWalksGroups = false;
+  static constexpr bool kPrefixedEntries = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
   Scan(const ColumnSegment&, const Frames&) {}
+
+  template<typename Frames, typename Visit>
+  IRS_FORCE_INLINE void ByteLengths(Frames& s, uint32_t first, uint32_t end,
+                                    Visit&& visit) {
+    s.length_reader.ForEach(
+      first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+        visit(static_cast<uint32_t>(e), uint64_t{len});
+      });
+  }
+
+  IRS_FORCE_INLINE static void CheckLength(uint64_t off, uint64_t len,
+                                           uint64_t raw_len) {
+    if (off + len > raw_len) [[unlikely]] {
+      ThrowCorrupted("text", "entry lengths are inconsistent");
+    }
+  }
+
+  template<typename Frames, typename Visit>
+  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    WalkValues(
+      s, first, end, [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
+        visit(e, duckdb::Utf8CharacterCount(value.data(), value.size()));
+      });
+  }
+
+  template<typename Frames, typename Visit>
+  void WalkValues(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
+    s.ForEachFrame(
+      first, end,
+      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
+        if (s.decoded[f]) {
+          for (auto e = from; e < to; ++e) {
+            visit(e, s.values[e].AsView());
+          }
+          return;
+        }
+        if (walk_frame != f) {
+          InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
+          walk_frame = f;
+          walk_entry = m.first_entry;
+          walk_off = 0;
+        } else if (from < walk_entry) {
+          walk_entry = m.first_entry;
+          walk_off = 0;
+        }
+        walk_off += s.length_reader.Sum(walk_entry, from);
+        s.length_reader.ForEach(
+          from, to, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+            CheckLength(walk_off, len, m.raw_len);
+            visit(static_cast<uint32_t>(e),
+                  std::string_view{walk.data() + walk_off, len});
+            walk_off += len;
+          });
+        walk_entry = to;
+      });
+  }
 
   template<typename Frames>
   void DecodeFrame(Frames& s, uint32_t f, char* out) {
@@ -1084,25 +1167,16 @@ struct Scan {
                                      Emit&& emit) {
     const auto& m = s.frames[f];
     const uint32_t first = m.first_entry;
-    const uint32_t end = s.FrameEnd(f);
     const uint64_t raw_len = m.raw_len;
-    auto& reader = s.length_reader;
     uint64_t off = 0;
-    for (uint32_t e = first; e < end;) {
-      const auto group = e / kGroup;
-      reader.Load(group);
-      const uint32_t* lengths = reader.values;
-      const auto stop =
-        static_cast<uint32_t>(std::min<uint64_t>(end, (group + 1) * kGroup));
-      for (; e < stop; ++e) {
-        const auto len = lengths[e % kGroup];
-        if (off + len > raw_len) [[unlikely]] {
-          ThrowCorrupted("text", "entry lengths are inconsistent");
-        }
-        emit(e - first, duckdb::string_t{out + off, len});
-        off += len;
-      }
-    }
+    s.length_reader.ForEach(first, s.FrameEnd(f),
+                            [&](duckdb::idx_t e, uint32_t len)
+                              IRS_FORCE_INLINE {
+                                CheckLength(off, len, raw_len);
+                                emit(static_cast<uint32_t>(e - first),
+                                     duckdb::string_t{out + off, len});
+                                off += len;
+                              });
     if (off != raw_len) [[unlikely]] {
       ThrowCorrupted("text", "entry lengths are inconsistent");
     }
@@ -1273,6 +1347,10 @@ struct Scan {
   FrameInflater<Codec> inflater;
   std::string raw;
   std::vector<uint32_t> ends;
+  std::string walk;
+  uint32_t walk_frame = kNoFrame;
+  uint32_t walk_entry = 0;
+  uint64_t walk_off = 0;
 };
 
 }  // namespace irs::codecs::text::blob

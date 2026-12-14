@@ -40,7 +40,6 @@ struct RegularStringSplit {
 };
 
 struct RegexpStringSplit {
-	//! \C can split a multi-byte character
 	static constexpr bool VERIFY_UTF8 = true;
 	static constexpr bool IS_REGEX = true;
 
@@ -213,17 +212,18 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 			continue;
 		}
 		auto delim = delim_entry.GetValue();
+		auto *data = get_data(delim);
 		auto emit = [&](const char *split_data, idx_t split_size) {
-			if (OP::VERIFY_UTF8) {
-				regexp_util::VerifyUTF8Result(split_data, split_size);
+			if constexpr (OP::VERIFY_UTF8) {
+				regexp_util::VerifyUTF8Result(*static_cast<const duckdb_re2::RE2 *>(data), split_data, split_size);
 			}
 			list.WriteElement().WriteStringRef(string_t(split_data, UnsafeNumericCast<uint32_t>(split_size)));
 			count_element();
 		};
 		if (ignore_degenerate) {
-			StringSplitter::SplitIgnoringDegenerate<OP>(input_entry.GetValue(), delim, get_data(delim), emit);
+			StringSplitter::SplitIgnoringDegenerate<OP>(input_entry.GetValue(), delim, data, emit);
 		} else {
-			StringSplitter::Split<OP>(input_entry.GetValue(), delim, get_data(delim), emit);
+			StringSplitter::Split<OP>(input_entry.GetValue(), delim, data, emit);
 		}
 	}
 

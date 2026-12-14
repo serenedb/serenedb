@@ -8,15 +8,15 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include <initializer_list>
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <optional>
+#include <memory>
 
 #include <climits>
 #include <span>
@@ -39,9 +39,9 @@ class BlockStreamDecoder;
 
 enum class BlockCodec : uint8_t { DEFLATE, GZIP, SNAPPY, ZSTD, LZ4, LZ4_FRAME, BROTLI, LZ4_HADOOP, ZLIB };
 
-optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer_list<BlockCodec> allowed,
+std::optional<BlockCodec> ParseBlockCodecOption(const std::string &value, std::initializer_list<BlockCodec> allowed,
                                            std::string_view format);
-int ParseBlockLevelOption(optional<BlockCodec> codec, optional<int64_t> level);
+int ParseBlockLevelOption(std::optional<BlockCodec> codec, std::optional<int64_t> level);
 
 constexpr idx_t SnappyMaxUncompressedLength(idx_t compressed_size) {
 	constexpr idx_t SNAPPY_COPY_BYTES = 3;
@@ -63,19 +63,19 @@ idx_t ZstdStreamOutSize();
 class BlockDecompressor {
 public:
 	bool TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, data_ptr_t dst, idx_t dst_size,
-	                   string &error);
+	                   std::string &error);
 	bool TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Allocator &allocator, idx_t padding,
-	                   AllocatedData &out, idx_t &size, string &error);
+	                   AllocatedData &out, idx_t &size, std::string &error);
 
 private:
 	class Output;
 
-	bool Decompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, string &error);
-	bool Stream(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, string &error);
-	bool Snappy(const_data_ptr_t src, idx_t src_size, Output &out, string &error);
-	bool Zstd(const_data_ptr_t src, idx_t src_size, Output &out, string &error);
-	bool Lz4(const_data_ptr_t src, idx_t src_size, Output &out, string &error);
-	bool Lz4Hadoop(const_data_ptr_t src, idx_t src_size, Output &out, string &error);
+	bool Decompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
+	bool Stream(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
+	bool Snappy(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
+	bool Zstd(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
+	bool Lz4(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
+	bool Lz4Hadoop(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error);
 };
 
 class BlockCompressor {
@@ -83,7 +83,7 @@ public:
 	static constexpr int DEFAULT_LEVEL = INT_MIN;
 
 	static bool TakesLevel(BlockCodec codec);
-	static int CheckLevel(BlockCodec codec, optional<int64_t> level);
+	static int CheckLevel(BlockCodec codec, std::optional<int64_t> level);
 
 	explicit BlockCompressor(BlockCodec codec, int level = DEFAULT_LEVEL);
 	~BlockCompressor();
@@ -106,10 +106,10 @@ private:
 private:
 	const BlockCodec codec;
 	const int level;
-	unique_ptr<z_stream_s> zlib;
+	std::unique_ptr<z_stream_s> zlib;
 	ZSTD_CCtx_s *zstd = nullptr;
 	LZ4F_cctx_s *lz4f = nullptr;
-	unsafe_unique_array<data_t> lz4_state;
+	std::unique_ptr<data_t[]> lz4_state;
 };
 
 template <class T>
@@ -117,7 +117,7 @@ class BlockCodecPool {
 public:
 	class Lease {
 	public:
-		Lease(BlockCodecPool &pool_p, unique_ptr<T> item_p) : pool(pool_p), item(std::move(item_p)) {
+		Lease(BlockCodecPool &pool_p, std::unique_ptr<T> item_p) : pool(pool_p), item(std::move(item_p)) {
 		}
 		~Lease() {
 			pool.Return(std::move(item));
@@ -134,18 +134,18 @@ public:
 
 	private:
 		BlockCodecPool &pool;
-		unique_ptr<T> item;
+		std::unique_ptr<T> item;
 	};
 
 	template <class... ARGS>
 	Lease Take(ARGS &&... args) {
-		return TakeOr([&]() { return make_uniq<T>(std::forward<ARGS>(args)...); });
+		return TakeOr([&]() { return std::make_unique<T>(std::forward<ARGS>(args)...); });
 	}
 
 	template <class CREATE>
 	Lease TakeOr(CREATE &&create) {
 		{
-			lock_guard<mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			if (!idle.empty()) {
 				auto item = std::move(idle.back());
 				idle.pop_back();
@@ -156,16 +156,16 @@ public:
 	}
 
 private:
-	void Return(unique_ptr<T> item) {
+	void Return(std::unique_ptr<T> item) {
 		if (!item) {
 			return;
 		}
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		idle.push_back(std::move(item));
 	}
 
-	mutex lock;
-	vector<unique_ptr<T>> idle;
+	absl::Mutex lock;
+	std::vector<std::unique_ptr<T>> idle;
 };
 
 using BlockDecompressorPool = BlockCodecPool<BlockDecompressor>;
@@ -200,7 +200,7 @@ public:
 	void Reset();
 	void IgnoreChecksums();
 	void LimitWindow(int window_log);
-	bool Decode(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error);
+	bool Decode(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error);
 	bool Started() const {
 		return started;
 	}
@@ -212,14 +212,14 @@ public:
 	}
 
 private:
-	bool Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error);
-	bool Zstd(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error);
-	bool Lz4Frame(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error);
-	bool Brotli(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, string &error);
+	bool Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error);
+	bool Zstd(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error);
+	bool Lz4Frame(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error);
+	bool Brotli(const_data_ptr_t &in, idx_t &in_size, data_ptr_t &out, idx_t &out_size, std::string &error);
 
 private:
 	const BlockCodec codec;
-	unique_ptr<z_stream_s> zlib;
+	std::unique_ptr<z_stream_s> zlib;
 	ZSTD_DCtx_s *zstd = nullptr;
 	LZ4F_dctx_s *lz4f = nullptr;
 	BrotliDecoderStateStruct *brotli = nullptr;
@@ -252,11 +252,11 @@ private:
 	BlockCompressor compressor;
 	BrotliEncoderStateStruct *brotli = nullptr;
 	idx_t lz4_out_size = 0;
-	unsafe_unique_array<data_t> lz4_pending;
+	std::unique_ptr<data_t[]> lz4_pending;
 	idx_t lz4_pending_half = 0;
 	idx_t lz4_pending_size = 0;
 	bool lz4_started = false;
-	vector<data_t> snappy_pending;
+	std::vector<data_t> snappy_pending;
 };
 
 } // namespace duckdb

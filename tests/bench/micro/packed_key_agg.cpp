@@ -86,7 +86,7 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const duckdb::unsafe_vector<duckdb::idx_t> filter;
+  const std::vector<duckdb::idx_t> filter;
   size_t total = 0;
   for (auto _ : state) {
     duckdb::GroupedAggregateHashTable ht(context, allocator,
@@ -114,7 +114,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const duckdb::unsafe_vector<duckdb::idx_t> filter;
+  const std::vector<duckdb::idx_t> filter;
   const size_t splits = size_t{1} << split_bits;
   std::vector<std::vector<int64_t>> slices(splits);
   size_t total = 0;

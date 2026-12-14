@@ -17,15 +17,15 @@ namespace duckdb {
 // operator by delegating to PlanInsert/PlanUpdate/PlanDelete, exactly as the
 // postgres connector does. UPDATE/DELETE therefore inherit the requirement that
 // the target has a single integer PRIMARY KEY (the ClickHouse row identifier).
-static unique_ptr<MergeIntoOperator> ClickHousePlanMergeIntoAction(ClickHouseCatalog &catalog, ClientContext &context,
+static std::unique_ptr<MergeIntoOperator> ClickHousePlanMergeIntoAction(ClickHouseCatalog &catalog, ClientContext &context,
                                                                    LogicalMergeInto &op, PhysicalPlanGenerator &planner,
                                                                    BoundMergeIntoAction &action,
                                                                    PhysicalOperator &child_plan) {
-	auto result = make_uniq<MergeIntoOperator>();
+	auto result = std::make_unique<MergeIntoOperator>();
 
 	result->action_type = action.action_type;
 	result->condition = std::move(action.condition);
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	for (auto &constraint : op.bound_constraints) {
 		bound_constraints.push_back(constraint->Copy());
 	}
@@ -51,7 +51,7 @@ static unique_ptr<MergeIntoOperator> ClickHousePlanMergeIntoAction(ClickHouseCat
 	}
 	case MergeActionType::MERGE_DELETE: {
 		LogicalDelete delete_op(op.table, TableIndex(0));
-		auto ref = make_uniq<BoundReferenceExpression>(LogicalType::BIGINT, op.row_id_start);
+		auto ref = std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, op.row_id_start);
 		delete_op.expressions.push_back(std::move(ref));
 		delete_op.bound_constraints = std::move(bound_constraints);
 		result->op = catalog.PlanDelete(context, planner, delete_op, child_plan);
@@ -83,12 +83,12 @@ PhysicalOperator &ClickHouseCatalog::PlanMergeInto(ClientContext &context, Physi
 	if (op.return_chunk) {
 		throw NotImplementedException("RETURNING is not implemented for ClickHouse MERGE INTO");
 	}
-	map<MergeActionCondition, vector<unique_ptr<MergeIntoOperator>>> actions;
+	std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions;
 
 	// plan the merge into clauses
 	idx_t write_count = 0;
 	for (auto &entry : op.actions) {
-		vector<unique_ptr<MergeIntoOperator>> planned_actions;
+		std::vector<std::unique_ptr<MergeIntoOperator>> planned_actions;
 		for (auto &action : entry.second) {
 			if (action->action_type == MergeActionType::MERGE_INSERT ||
 			    action->action_type == MergeActionType::MERGE_UPDATE ||

@@ -16,7 +16,7 @@ static bool HasDirectRangeArguments(const BoundScalarFunction &function) {
 }
 
 bool WindowRangeCast::Capture(const Expression &expression, optional_ptr<const Expression> input,
-                              vector<WindowRangeCast> &casts) {
+                              std::vector<WindowRangeCast> &casts) {
 	optional_ptr<const Expression> current = expression;
 	while (current.get() != input.get()) {
 		if (!BoundCastExpression::IsCast(*current)) {
@@ -34,7 +34,7 @@ bool WindowRangeCast::Capture(const Expression &expression, optional_ptr<const E
 }
 
 optional_ptr<const Expression> WindowRangeCast::Match(const Expression &expression,
-                                                      const vector<WindowRangeCast> &casts) {
+                                                      const std::vector<WindowRangeCast> &casts) {
 	optional_ptr<const Expression> current = expression;
 	for (auto &origin : casts) {
 		if (!BoundCastExpression::IsCast(*current)) {
@@ -53,7 +53,7 @@ optional_ptr<const Expression> WindowRangeCast::Match(const Expression &expressi
 	return current;
 }
 
-unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &expression,
+std::unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &expression,
                                                              optional_ptr<const Expression> order,
                                                              optional_ptr<const Expression> offset) {
 	if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -65,8 +65,8 @@ unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Capture(const Expression &e
 	if (!HasDirectRangeArguments(function) || call.GetChildren().size() != 2) {
 		return nullptr;
 	}
-	auto result = make_uniq<WindowRangeBoundary>();
-	vector<WindowRangeCast> offset_casts;
+	auto result = std::make_unique<WindowRangeBoundary>();
+	std::vector<WindowRangeCast> offset_casts;
 	if (!WindowRangeCast::Capture(*call.GetChildren()[0], order, result->order_casts) ||
 	    !WindowRangeCast::Capture(*call.GetChildren()[1], offset, offset_casts)) {
 		return nullptr;
@@ -134,8 +134,8 @@ void WindowRangeBoundary::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(108, "direction", direction);
 }
 
-unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Deserialize(Deserializer &deserializer) {
-	auto result = make_uniq<WindowRangeBoundary>();
+std::unique_ptr<WindowRangeBoundary> WindowRangeBoundary::Deserialize(Deserializer &deserializer) {
+	auto result = std::make_unique<WindowRangeBoundary>();
 	deserializer.ReadProperty(100, "function_name", result->function_name);
 	deserializer.ReadProperty(101, "arguments", result->arguments);
 	deserializer.ReadProperty(102, "return_type", result->return_type);

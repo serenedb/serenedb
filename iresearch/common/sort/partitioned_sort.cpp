@@ -12,13 +12,13 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 class PartitionedSortGlobalSinkState : public GlobalSinkState {
 public:
-	using GlobalStatePtr = unique_ptr<GlobalSinkState>;
+	using GlobalStatePtr = std::unique_ptr<GlobalSinkState>;
 
 	explicit PartitionedSortGlobalSinkState(SortStrategy &child_strategy) : child_strategy(child_strategy) {
 	}
 
 	optional_ptr<GlobalSinkState> GetOrCreatePartition(ClientContext &client, const Value &partition) {
-		lock_guard<mutex> l(lock);
+		absl::MutexLock l(lock);
 		// find the state that corresponds to this partition and combine
 		auto entry = strategy_sinks.find(partition);
 		if (entry != strategy_sinks.end()) {
@@ -27,7 +27,7 @@ public:
 		// no state yet for this partition - allocate a new one
 		auto new_global_state = child_strategy.GetGlobalSinkState(client);
 		auto result = new_global_state.get();
-		strategy_sinks.insert(make_pair(partition, std::move(new_global_state)));
+		strategy_sinks.insert(std::make_pair(partition, std::move(new_global_state)));
 		return result;
 	}
 
@@ -40,9 +40,9 @@ public:
 	//! The inner sort strategy
 	SortStrategy &child_strategy;
 	//! The partitioned sunk data. With partitioning there may be more than one
-	mutex lock;
+	absl::Mutex lock;
 	value_map_t<GlobalStatePtr> strategy_sinks;
-	vector<optional_ptr<GlobalSinkState>> bin_sinks;
+	std::vector<optional_ptr<GlobalSinkState>> bin_sinks;
 };
 
 //===--------------------------------------------------------------------===//
@@ -51,7 +51,7 @@ public:
 class PartitionedSortLocalSinkState : public LocalSinkState {
 public:
 	using GlobalStatePtr = optional_ptr<GlobalSinkState>;
-	using LocalStatePtr = unique_ptr<LocalSinkState>;
+	using LocalStatePtr = std::unique_ptr<LocalSinkState>;
 
 	explicit PartitionedSortLocalSinkState(ExecutionContext &context) {
 	}
@@ -82,13 +82,13 @@ public:
 //===--------------------------------------------------------------------===//
 // PartitionedSort
 //===--------------------------------------------------------------------===//
-PartitionedSort::PartitionedSort(ClientContext &client, const vector<BoundOrderByNode> &order_bys,
+PartitionedSort::PartitionedSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys,
                                  const Types &payload_types, const OperatorPartitionInfo &partition_info,
                                  bool require_payload)
     : SortStrategy(payload_types), partition_info(partition_info) {
 	//	Pipeline does the partitioning for us, so leave them out
-	vector<unique_ptr<Expression>> unpartitioned;
-	vector<unique_ptr<BaseStatistics>> unpartitioned_stats;
+	std::vector<std::unique_ptr<Expression>> unpartitioned;
+	std::vector<std::unique_ptr<BaseStatistics>> unpartitioned_stats;
 	OperatorPartitionInfo unpartitioned_info;
 	child_strategy = SortStrategy::Factory(client, unpartitioned, order_bys, payload_types, unpartitioned_stats,
 	                                       unpartitioned_info, 0, require_payload);
@@ -101,15 +101,15 @@ PartitionedSort::PartitionedSort(ClientContext &client, const vector<BoundOrderB
 //===--------------------------------------------------------------------===//
 // GetLocalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<LocalSinkState> PartitionedSort::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<PartitionedSortLocalSinkState>(context);
+std::unique_ptr<LocalSinkState> PartitionedSort::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<PartitionedSortLocalSinkState>(context);
 }
 
 //===--------------------------------------------------------------------===//
 // PartitionedSortGlobalSinkState
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSinkState> PartitionedSort::GetGlobalSinkState(ClientContext &client) const {
-	return make_uniq<PartitionedSortGlobalSinkState>(*child_strategy);
+std::unique_ptr<GlobalSinkState> PartitionedSort::GetGlobalSinkState(ClientContext &client) const {
+	return std::make_unique<PartitionedSortGlobalSinkState>(*child_strategy);
 }
 
 //===--------------------------------------------------------------------===//
@@ -140,7 +140,7 @@ SinkResultType PartitionedSort::Sink(ExecutionContext &context, DataChunk &chunk
 			auto column_name = absl::StrCat(partition_idx);
 			auto &partition = lstate.partition_info.partition_data[partition_idx];
 			D_ASSERT(Value::NotDistinctFrom(partition.min_val, partition.max_val));
-			partition_values.emplace_back(make_pair(std::move(column_name), partition.min_val));
+			partition_values.emplace_back(std::make_pair(std::move(column_name), partition.min_val));
 		}
 		lstate.current_partition = Value::STRUCT(std::move(partition_values));
 
@@ -169,7 +169,7 @@ SinkCombineResultType PartitionedSort::Combine(ExecutionContext &context, Operat
 SinkFinalizeType PartitionedSort::Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const {
 	auto &gsink = finalize.global_state.Cast<PartitionedSortGlobalSinkState>();
 	SinkFinalizeType result = SinkFinalizeType::READY;
-	lock_guard<mutex> sinks_guard(gsink.lock);
+	absl::MutexLock sinks_guard(gsink.lock);
 	for (auto &strategy_sink : gsink.strategy_sinks) {
 		OperatorSinkFinalizeInput hfinalize {*strategy_sink.second, finalize.interrupt_state};
 		result = child_strategy->Finalize(client, hfinalize);
@@ -205,7 +205,7 @@ ProgressData PartitionedSort::GetSinkProgress(ClientContext &context, GlobalSink
                                               const ProgressData source_progress) const {
 	auto &gsink = gstate.Cast<PartitionedSortGlobalSinkState>();
 	auto progress = source_progress;
-	lock_guard<mutex> sinks_guard(gsink.lock);
+	absl::MutexLock sinks_guard(gsink.lock);
 	for (auto &strategy_sink : gsink.strategy_sinks) {
 		progress.Add(child_strategy->GetSinkProgress(context, *strategy_sink.second, progress));
 	}
@@ -217,15 +217,15 @@ ProgressData PartitionedSort::GetSinkProgress(ClientContext &context, GlobalSink
 //===--------------------------------------------------------------------===//
 class PartitionedSortGlobalSourceState : public GlobalSourceState {
 public:
-	using GlobalStatePtr = unique_ptr<GlobalSourceState>;
-	using HashGroupPtr = unique_ptr<ColumnDataCollection>;
+	using GlobalStatePtr = std::unique_ptr<GlobalSourceState>;
+	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
 	using ChunkRow = PartitionedSort::ChunkRow;
 	using ChunkRows = PartitionedSort::ChunkRows;
 
 	PartitionedSortGlobalSourceState(ClientContext &client, PartitionedSortGlobalSinkState &gsink);
 
 	PartitionedSortGlobalSinkState &gsink;
-	vector<GlobalStatePtr> child_sources;
+	std::vector<GlobalStatePtr> child_sources;
 	ChunkRows chunk_rows;
 };
 
@@ -235,7 +235,7 @@ PartitionedSortGlobalSourceState::PartitionedSortGlobalSourceState(ClientContext
 	auto &child_strategy = gsink.child_strategy;
 
 	//	Process the sinks in a deterministic order so join sides match up.
-	set<Value> ordered_values;
+	std::set<Value> ordered_values;
 	for (auto &strategy_sink : gsink.strategy_sinks) {
 		ordered_values.insert(strategy_sink.first);
 	}
@@ -262,9 +262,9 @@ PartitionedSortGlobalSourceState::PartitionedSortGlobalSourceState(ClientContext
 //===--------------------------------------------------------------------===//
 // GetGlobalSourceState
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSourceState> PartitionedSort::GetGlobalSourceState(ClientContext &client,
+std::unique_ptr<GlobalSourceState> PartitionedSort::GetGlobalSourceState(ClientContext &client,
                                                                     GlobalSinkState &sink) const {
-	return make_uniq<PartitionedSortGlobalSourceState>(client, sink.Cast<PartitionedSortGlobalSinkState>());
+	return std::make_unique<PartitionedSortGlobalSourceState>(client, sink.Cast<PartitionedSortGlobalSinkState>());
 }
 
 //===--------------------------------------------------------------------===//

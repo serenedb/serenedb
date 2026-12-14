@@ -34,22 +34,22 @@ public:
 	OnConflictInfo();
 
 public:
-	unique_ptr<OnConflictInfo> Copy() const;
-	static bool Equals(const unique_ptr<OnConflictInfo> &left, const unique_ptr<OnConflictInfo> &right);
+	std::unique_ptr<OnConflictInfo> Copy() const;
+	static bool Equals(const std::unique_ptr<OnConflictInfo> &left, const std::unique_ptr<OnConflictInfo> &right);
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<OnConflictInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<OnConflictInfo> Deserialize(Deserializer &deserializer);
 
 	static std::string_view ActionToString(OnConflictAction action);
 
 public:
 	OnConflictAction action_type;
 
-	vector<Identifier> indexed_columns;
+	std::vector<Identifier> indexed_columns;
 	//! The SET information (if action_type == UPDATE)
-	unique_ptr<UpdateSetInfo> set_info;
+	std::unique_ptr<UpdateSetInfo> set_info;
 	//! The condition determining whether we apply the DO .. for conflicts that arise
-	unique_ptr<ParsedExpression> condition;
+	std::unique_ptr<ParsedExpression> condition;
 
 protected:
 	OnConflictInfo(const OnConflictInfo &other);
@@ -62,14 +62,14 @@ public:
 public:
 	InsertStatement();
 
-	unique_ptr<InsertQueryNode> node;
+	std::unique_ptr<InsertQueryNode> node;
 
 protected:
 	InsertStatement(const InsertStatement &other);
 
 public:
-	string ToString() const override;
-	unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
 };
 
 } // namespace duckdb

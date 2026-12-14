@@ -52,8 +52,7 @@ DuckExecutor::~DuckExecutor() { Drain(); }
 
 void DuckExecutor::Submit(yaclib::Job& job) noexcept {
   _state.fetch_add(kJob, std::memory_order_relaxed);
-  _scheduler.ScheduleTask(*_producer,
-                          duckdb::make_shared_ptr<JobTask>(*this, job),
+  _scheduler.ScheduleTask(*_producer, std::make_shared<JobTask>(*this, job),
                           duckdb::TaskSchedulerType::ASYNC);
 }
 

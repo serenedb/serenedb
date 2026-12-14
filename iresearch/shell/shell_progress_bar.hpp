@@ -23,16 +23,16 @@ public:
 	~ShellProgressBar();
 
 public:
-	void AddComponent(const string &text);
+	void AddComponent(const std::string &text);
 	void ClearComponents();
-	string GenerateProgressBar(ShellState &state, idx_t terminal_width);
+	std::string GenerateProgressBar(ShellState &state, idx_t terminal_width);
 
 private:
-	vector<unique_ptr<ProgressBarPrompt>> components;
+	std::vector<std::unique_ptr<ProgressBarPrompt>> components;
 	duckdb::ProgressBarDisplayInfo display_info;
 	int32_t percentage = 0;
 	double estimated_remaining_seconds = 0;
-	unique_ptr<duckdb::Connection> connection;
+	std::unique_ptr<duckdb::Connection> connection;
 };
 
 //! Displays a status bar alongside the progress bar

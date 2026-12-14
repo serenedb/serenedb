@@ -2,8 +2,8 @@
 
 #include "geos_c.h"
 
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <vector>
+#include <memory>
 
 namespace duckdb {
 
@@ -162,8 +162,8 @@ public:
 
 private:
 	GEOSContextHandle_t handle;
-	vector<GeosGeometry> geometries;
-	vector<GEOSGeometry *> pointers;
+	std::vector<GeosGeometry> geometries;
+	std::vector<GEOSGeometry *> pointers;
 };
 
 class PreparedGeosGeometry {
@@ -527,7 +527,7 @@ inline GeosGeometry GeosGeometry::get_coverage_clean(double snapping_distance, d
 		}
 	};
 
-	unique_ptr<GEOSCoverageCleanParams, ParamsDeleter> params(params_raw, ParamsDeleter{handle});
+	std::unique_ptr<GEOSCoverageCleanParams, ParamsDeleter> params(params_raw, ParamsDeleter{handle});
 
 	// Conditionally set optional parameters; check return codes and fail fast
 	if (snapping_distance >= 0) {

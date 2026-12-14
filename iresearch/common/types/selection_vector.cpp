@@ -1,7 +1,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/bit_utils.hpp"
 

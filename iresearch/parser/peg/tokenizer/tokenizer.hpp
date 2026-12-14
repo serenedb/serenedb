@@ -12,6 +12,8 @@
 #include "iresearch/parser/peg/token_type.hpp"
 #include "iresearch/parser/peg/matcher_token.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 enum class TokenizeState {
@@ -30,7 +32,7 @@ class Tokenizer;
 
 class TokenizerBehavior {
 public:
-	TokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens);
+	TokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens);
 	virtual ~TokenizerBehavior() = default;
 
 public:
@@ -49,7 +51,7 @@ public:
 
 public:
 	std::string_view sql;
-	vector<MatcherToken> &tokens;
+	std::vector<MatcherToken> &tokens;
 	bool has_block_comment = false;
 	idx_t last_block_comment_position = 0;
 };
@@ -142,7 +144,7 @@ public:
 		}
 	}
 	static bool CharacterIsIdentifierPart(char c) {
-		return StringUtil::CharacterIsAlphaNumeric(c) || c == '_' || c == '$' || static_cast<uint8_t>(c) >= 0x80;
+		return absl::ascii_isalnum(c) || c == '_' || c == '$' || static_cast<uint8_t>(c) >= 0x80;
 	}
 	static idx_t PrefixedIntegerLength(std::string_view text);
 	static bool CharacterIsControlFlow(char c) {
@@ -163,7 +165,7 @@ public:
 		if (StringUtil::CharacterIsOperator(c)) {
 			return false;
 		}
-		if (StringUtil::CharacterIsSpace(c)) {
+		if (absl::ascii_isspace(c)) {
 			return false;
 		}
 		if (CharacterIsControlFlow(c)) {

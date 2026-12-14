@@ -46,14 +46,14 @@ public:
 	//! The partitions (row groups) of a scan in the order the options ask for, without those OFFSET pruning skipped
 	//! and those the row limit makes unnecessary. statistics[i] holds the statistics of the order column in partition
 	//! i, nullptr when they are unknown
-	static vector<idx_t> OrderPartitions(const RowGroupOrderOptions &options,
-	                                     const vector<PartitionOrderStatistics> &statistics,
+	static std::vector<idx_t> OrderPartitions(const RowGroupOrderOptions &options,
+	                                     const std::vector<PartitionOrderStatistics> &statistics,
 	                                     const PartitionRowCount &row_count);
 
 	static OffsetPruningResult GetOffsetAfterPruning(OrderByStatistics order_by, OrderType order_type,
 	                                                 OrderByNullType null_order, const StorageIndex &column_idx,
 	                                                 idx_t row_offset, bool single_order_key,
-	                                                 vector<PartitionStatistics> &stats);
+	                                                 std::vector<PartitionStatistics> &stats);
 };
 
 } // namespace duckdb

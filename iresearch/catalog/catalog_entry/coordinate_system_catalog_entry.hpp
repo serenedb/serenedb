@@ -28,16 +28,16 @@ public:
 	}
 
 	//! The authority identifier of the coordinate system (e.g. "EPSG")
-	string authority;
+	std::string authority;
 
 	//! The code identifier of the coordinate system (e.g. "4326")
-	string code;
+	std::string code;
 
 	//! The PROJJSON definition of the coordinate system
-	string projjson_definition;
+	std::string projjson_definition;
 
 	//! The WKT2:2019 definition of the coordinate system
-	string wkt2_2019_definition;
+	std::string wkt2_2019_definition;
 };
 
 } // namespace duckdb

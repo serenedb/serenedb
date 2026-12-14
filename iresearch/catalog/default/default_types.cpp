@@ -10,11 +10,13 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/function/type_constructor.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
@@ -287,7 +289,7 @@ void RegisterStructConstructors(TypeConstructorSet &set) {
 // TUPLE Type
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindTupleType(BindLogicalTypeInput &input) {
-	vector<LogicalType> children;
+	std::vector<LogicalType> children;
 	children.reserve(input.modifiers.size());
 	for (auto &arg : input.modifiers) {
 		children.push_back(arg.GetTypeArgument());
@@ -551,14 +553,14 @@ LogicalType DefaultTypeGenerator::GetDefaultType(const Identifier &name) {
 	return LogicalType::INVALID;
 }
 
-LogicalType DefaultTypeGenerator::TryDefaultBind(const string &name, const vector<pair<string, Value>> &params,
+LogicalType DefaultTypeGenerator::TryDefaultBind(const std::string &name, const std::vector<std::pair<std::string, Value>> &params,
                                                  optional_ptr<ClientContext> context) {
 	auto entry = TryGetDefaultTypeEntry(Identifier(name));
 	if (!entry) {
 		return LogicalTypeId::INVALID;
 	}
 
-	vector<TypeArgument> args;
+	std::vector<TypeArgument> args;
 	for (auto &param : params) {
 		args.emplace_back(param.first, param.second);
 	}
@@ -570,7 +572,7 @@ DefaultTypeGenerator::DefaultTypeGenerator(Catalog &catalog, SchemaCatalogEntry 
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CatalogEntry> DefaultTypeGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultTypeGenerator::CreateDefaultEntry(ClientContext &context,
                                                                   const Identifier &entry_name) {
 	if (!ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		return nullptr;
@@ -586,22 +588,22 @@ unique_ptr<CatalogEntry> DefaultTypeGenerator::CreateDefaultEntry(ClientContext 
 	info.internal = true;
 	info.temporary = true;
 	info.constructors = GetConstructors(*entry, name);
-	return make_uniq_base<CatalogEntry, TypeCatalogEntry>(catalog, schema, info);
+	return std::make_unique<TypeCatalogEntry>(catalog, schema, info);
 }
 
-vector<Identifier> DefaultTypeGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultTypeGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	if (!ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		return result;
 	}
 	auto &internal_types = GetBuiltinTypes();
 	for (auto &type : internal_types) {
-		result.emplace_back(StringUtil::Lower(type.name));
+		result.emplace_back(absl::AsciiStrToLower(type.name));
 	}
 	idx_t count = 0;
 	const auto *external_types = duckdb_external_types(&count);
 	for (idx_t i = 0; i < count; i++) {
-		result.emplace_back(StringUtil::Lower(external_types[i].name));
+		result.emplace_back(absl::AsciiStrToLower(external_types[i].name));
 	}
 	return result;
 }

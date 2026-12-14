@@ -111,14 +111,14 @@ static bool IsTypeSupported(const Value &value) {
 	}
 }
 
-static string WriteIsNull(std::string_view column_name, const BoundOperatorExpression &op) {
+static std::string WriteIsNull(std::string_view column_name, const BoundOperatorExpression &op) {
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
 		return absl::StrCat(column_name, " IS NULL");
 	}
 	return {};
 }
 
-static string WriteIsNotNull(std::string_view column_name, const BoundOperatorExpression &op) {
+static std::string WriteIsNotNull(std::string_view column_name, const BoundOperatorExpression &op) {
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
 		return absl::StrCat(column_name, " IS NOT NULL");
 	}
@@ -127,7 +127,7 @@ static string WriteIsNotNull(std::string_view column_name, const BoundOperatorEx
 
 //! Serialize a comparison against a constant that compares above / below every value the column
 //! can contain - the comparison is always true (for non-NULL values) or always false
-static string WriteNonFiniteComparison(std::string_view column_name, ExpressionType comparison_type,
+static std::string WriteNonFiniteComparison(std::string_view column_name, ExpressionType comparison_type,
                                        dbconnector::table_scan::FilterConstantRange range) {
 	using dbconnector::table_scan::FilterConstantRange;
 
@@ -158,13 +158,13 @@ static bool Collates(const FilterPushdown::Config &config, const Value &constant
 	return constant.type().id() == LogicalTypeId::VARCHAR && !config.varchar_comparison_collation.empty();
 }
 
-static string WriteCollated(const FilterPushdown::Config &config, std::string_view constant_string) {
+static std::string WriteCollated(const FilterPushdown::Config &config, std::string_view constant_string) {
 	return absl::StrCat(constant_string, " COLLATE ",
 	                    query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config,
 	                                                              config.varchar_comparison_collation));
 }
 
-static string WriteComparison(const FilterPushdown::Config &config, std::string_view column_name,
+static std::string WriteComparison(const FilterPushdown::Config &config, std::string_view column_name,
                               ExpressionType comparison_type, const Value &constant) {
 	if (config.get_constant_range) {
 		auto range = config.get_constant_range(constant);
@@ -174,7 +174,7 @@ static string WriteComparison(const FilterPushdown::Config &config, std::string_
 	}
 	const auto constant_string = query::QueryWriter::WriteConstant(config.constant_config, constant);
 	const bool collates = Collates(config, constant);
-	const auto collated = collates ? WriteCollated(config, constant_string) : string();
+	const auto collated = collates ? WriteCollated(config, constant_string) : std::string();
 	const auto &compared = collates ? collated : constant_string;
 	if ((comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
@@ -192,10 +192,10 @@ static string WriteComparison(const FilterPushdown::Config &config, std::string_
 	return absl::StrCat(column_name, " ", operator_string, " ", compared);
 }
 
-static string WriteConjunction(const FilterPushdown::Config &config, std::string_view column_name,
-                               const vector<unique_ptr<Expression>> &filters, std::string_view op) {
+static std::string WriteConjunction(const FilterPushdown::Config &config, std::string_view column_name,
+                               const std::vector<std::unique_ptr<Expression>> &filters, std::string_view op) {
 	const bool is_or = op == "OR";
-	string result;
+	std::string result;
 	for (auto &filter : filters) {
 		auto new_filter = FilterPushdown::TransformFilterExpression(config, column_name, *filter);
 		if (new_filter.empty()) {
@@ -222,17 +222,17 @@ static string WriteConjunction(const FilterPushdown::Config &config, std::string
 	return result;
 }
 
-static string WriteCompareIn(const FilterPushdown::Config &config, std::string_view column_name,
+static std::string WriteCompareIn(const FilterPushdown::Config &config, std::string_view column_name,
                              const BoundOperatorExpression &op) {
 	if (op.GetChildren().empty() || !IsDirectReference(*op.GetChildren()[0])) {
 		return {};
 	}
 	const auto quoted_collation =
 	    config.varchar_comparison_collation.empty()
-	        ? string()
+	        ? std::string()
 	        : query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, config.varchar_comparison_collation);
-	string in_list;
-	string collated_list;
+	std::string in_list;
+	std::string collated_list;
 	bool collates = false;
 	for (idx_t i = 1; i < op.GetChildren().size(); i++) {
 		if (op.GetChildren()[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
@@ -266,12 +266,12 @@ static string WriteCompareIn(const FilterPushdown::Config &config, std::string_v
 	return absl::StrCat("(", column_name, " IN (", in_list, ") AND ", column_name, " IN (", collated_list, "))");
 }
 
-static string TransformExpressionSubject(const FilterPushdown::Config &config, std::string_view column_name,
+static std::string TransformExpressionSubject(const FilterPushdown::Config &config, std::string_view column_name,
                                          const Expression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_REF:
 	case ExpressionClass::BOUND_COLUMN_REF:
-		return string(column_name);
+		return std::string(column_name);
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();
 		idx_t child_idx;
@@ -302,7 +302,7 @@ static string TransformExpressionSubject(const FilterPushdown::Config &config, s
 	}
 }
 
-string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &config, std::string_view column_name,
+std::string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &config, std::string_view column_name,
                                                  const Expression &expr) {
 	if (BoundComparisonExpression::IsComparison(expr)) {
 		auto &comparison = expr.Cast<BoundFunctionExpression>();
@@ -363,12 +363,12 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 		if (func.Function().GetName() == OptionalFilterScalarFun::NAME && func.BindInfo()) {
 			auto &data = func.BindInfo()->Cast<OptionalFilterFunctionData>();
 			return data.child_filter_expr ? TransformFilterExpression(config, column_name, *data.child_filter_expr)
-			                              : string();
+			                              : std::string();
 		}
 		if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME && func.BindInfo()) {
 			auto &data = func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
 			return data.child_filter_expr ? TransformFilterExpression(config, column_name, *data.child_filter_expr)
-			                              : string();
+			                              : std::string();
 		}
 		return {};
 	}
@@ -377,14 +377,14 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 	}
 }
 
-string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, std::string_view column_name,
+std::string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, std::string_view column_name,
                                        const TableFilter &filter, column_t column_id) {
 	if (IsVirtualColumn(column_id)) {
 		// A rowid has no remote SQL identity; rendering anything (the old FALSE)
 		// makes the SQL narrower than the filter. Unrenderable -> stays local.
 		return {};
 	}
-	string column_name_quoted = query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, column_name);
+	std::string column_name_quoted = query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, column_name);
 	auto &expr = FilterUtil::GetExpression(filter, "FilterPushdown::TransformFilter");
 	return TransformFilterExpression(config, column_name_quoted, expr);
 }

@@ -22,7 +22,7 @@ struct CreatePragmaFunctionInfo : public CreateFunctionInfo {
 	PragmaFunctionSet functions;
 
 public:
-	DUCKDB_API unique_ptr<CreateInfo> Copy() const override;
+	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;
 };
 
 } // namespace duckdb

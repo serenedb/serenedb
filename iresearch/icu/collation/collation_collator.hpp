@@ -11,8 +11,8 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 
 namespace duckdb {
 namespace collation {
@@ -58,22 +58,22 @@ struct TailoredBlocks {
 	}
 
 	uint64_t bitmap[BITMAP_COUNT / 64] = {};
-	vector<uint32_t> bounds;
+	std::vector<uint32_t> bounds;
 };
 
 //! The buffers a collator works in, reused across the strings of a vector so that
 //! generating sort keys does not allocate for every string
 struct CollationBuffer {
 	//! the code points of the string
-	vector<uint32_t> text;
+	std::vector<uint32_t> text;
 	//! the collation elements of the string
-	vector<uint64_t> elements;
+	std::vector<uint64_t> elements;
 	//! the sort key, terminated by a null byte
-	vector<uint8_t> key;
+	std::vector<uint8_t> key;
 	//! the levels of the sort key that are written after the primary level
-	vector<uint8_t> levels[4];
-	vector<uint32_t> scratch;
-	vector<idx_t> skipped;
+	std::vector<uint8_t> levels[4];
+	std::vector<uint32_t> scratch;
+	std::vector<idx_t> skipped;
 };
 
 //! A collator is immutable once it is created, so that it can be shared between threads.
@@ -84,10 +84,10 @@ public:
 	}
 	//! Creates a collator for a collation name such as "de" or "fr_ca", falling back to the
 	//! root collation when the locale is unknown
-	explicit Collator(const string &collation);
+	explicit Collator(const std::string &collation);
 
 	//! The names of all collations, in sorted order
-	static vector<string> GetCollations();
+	static std::vector<std::string> GetCollations();
 
 	//! Writes the sort key of the given UTF-8 string into buffer.key, terminated by a null byte
 	void GetSortKey(const char *data, idx_t size, CollationBuffer &buffer) const;

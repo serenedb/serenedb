@@ -65,7 +65,7 @@ void PhysicalSet::SetCustomVariable(ClientContext &context, const Identifier &na
 	if (scope == SetScope::GLOBAL) {
 		throw CatalogException("option %s cannot be set globally", name);
 	}
-	Value text(value.IsNull() ? string() : value.ToString());
+	Value text(value.IsNull() ? std::string() : value.ToString());
 	auto &custom_settings = ClientConfig::GetConfig(context).custom_settings;
 	auto previous = custom_settings.find(name.GetIdentifierName());
 	context.OnSettingChange(name.GetIdentifierName(), scope,

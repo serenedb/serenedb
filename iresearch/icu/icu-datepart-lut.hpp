@@ -251,7 +251,7 @@ struct ICUDatePartLUT {
 	}
 
 	template <class RESULT>
-	static adapter_t<RESULT> Factory(const string &name);
+	static adapter_t<RESULT> Factory(const std::string &name);
 
 	template <class RESULT, class FALLBACK>
 	static bool TryExecute(const ZoneLUT *lut, Vector &input, Vector &result, idx_t count, adapter_t<RESULT> adapter,
@@ -260,9 +260,9 @@ struct ICUDatePartLUT {
 			return false;
 		}
 		UnaryExecutor::Execute<timestamp_tz_t, RESULT>(input, result, count,
-		                                               [&](timestamp_tz_t value) -> optional<RESULT> {
+		                                               [&](timestamp_tz_t value) -> std::optional<RESULT> {
 			                                               if (!value.IsFinite()) {
-				                                               return nullopt;
+				                                               return std::nullopt;
 			                                               }
 			                                               LocalTime local;
 			                                               if (TryLocalTime(*lut, value, local)) {
@@ -296,24 +296,24 @@ struct ICUDatePartLUT {
 };
 
 template <>
-inline ICUDatePartLUT::adapter_t<int64_t> ICUDatePartLUT::Factory(const string &name) {
+inline ICUDatePartLUT::adapter_t<int64_t> ICUDatePartLUT::Factory(const std::string &name) {
 	DatePartSpecifier part;
 	return TryGetDatePartSpecifier(name, part) ? BigintFactory(part) : nullptr;
 }
 
 template <>
-inline ICUDatePartLUT::adapter_t<double> ICUDatePartLUT::Factory(const string &name) {
+inline ICUDatePartLUT::adapter_t<double> ICUDatePartLUT::Factory(const std::string &name) {
 	DatePartSpecifier part;
 	return TryGetDatePartSpecifier(name, part) ? DoubleFactory(part) : nullptr;
 }
 
 template <>
-inline ICUDatePartLUT::adapter_t<date_t> ICUDatePartLUT::Factory(const string &name) {
+inline ICUDatePartLUT::adapter_t<date_t> ICUDatePartLUT::Factory(const std::string &name) {
 	return name == "last_day" ? LocalLastDay : nullptr;
 }
 
 template <>
-inline ICUDatePartLUT::adapter_t<string_t> ICUDatePartLUT::Factory(const string &name) {
+inline ICUDatePartLUT::adapter_t<string_t> ICUDatePartLUT::Factory(const std::string &name) {
 	if (name == "monthname") {
 		return LocalMonthName;
 	}

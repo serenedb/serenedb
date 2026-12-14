@@ -6,12 +6,12 @@
 namespace duckdb {
 
 ProjectionBinder::ProjectionBinder(Binder &binder, ClientContext &context, TableIndex proj_index_p,
-                                   vector<unique_ptr<Expression>> &proj_expressions_p, string clause_p)
+                                   std::vector<std::unique_ptr<Expression>> &proj_expressions_p, std::string clause_p)
     : ExpressionBinder(binder, context), proj_index(proj_index_p), proj_expressions(proj_expressions_p),
       clause(std::move(clause_p)) {
 }
 
-BindResult ProjectionBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult ProjectionBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	if (in_child_projection) {
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}
@@ -28,12 +28,12 @@ BindResult ProjectionBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_pt
 	auto return_type = result.expression->GetReturnType();
 	auto alias = result.expression->GetName();
 	auto proj_col_idx = ColumnBinding::PushExpression(proj_expressions, std::move(result.expression));
-	auto proj_ref = make_uniq<BoundColumnRefExpression>(return_type, ColumnBinding(proj_index, proj_col_idx));
+	auto proj_ref = std::make_unique<BoundColumnRefExpression>(return_type, ColumnBinding(proj_index, proj_col_idx));
 	proj_ref->SetAlias(std::move(alias));
 	return BindResult(std::move(proj_ref));
 }
 
-BindResult ProjectionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult ProjectionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
@@ -48,7 +48,7 @@ BindResult ProjectionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_p
 	}
 }
 
-string ProjectionBinder::UnsupportedAggregateMessage() {
+std::string ProjectionBinder::UnsupportedAggregateMessage() {
 	return absl::StrCat(clause, " cannot contain aggregate functions");
 }
 

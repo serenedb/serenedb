@@ -4,8 +4,8 @@
 #include "iresearch/common/projection_index.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -87,9 +87,9 @@ void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections
 	}
 }
 
-optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections) {
+std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections) {
 	if (IsVirtualColumn(binding.column_index)) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (const auto it = analyses.find(binding.table_index); it != analyses.end()) {
 		return {{it->second, binding.column_index, nullptr, binding.column_index}};
@@ -97,22 +97,22 @@ optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Pr
 
 	const auto projection_it = projections.find(binding.table_index);
 	if (projection_it == projections.end()) {
-		return nullopt;
+		return std::nullopt;
 	}
 
 	LogicalProjection &projection = *projection_it->second;
 	const auto &inner = projection.expressions[binding.column_index];
 	if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-		return nullopt;
+		return std::nullopt;
 	}
 	const ColumnBinding get_binding = inner->Cast<BoundColumnRefExpression>().Binding();
 	if (IsVirtualColumn(get_binding.column_index)) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (const auto it = analyses.find(get_binding.table_index); it != analyses.end()) {
 		return {{it->second, get_binding.column_index, &projection, binding.column_index}};
 	}
-	return nullopt;
+	return std::nullopt;
 }
 
 void CastCollect::VisitOperator(LogicalOperator &op) {
@@ -159,7 +159,7 @@ void CastCollect::VisitOperator(LogicalOperator &op) {
 	LogicalOperatorVisitor::VisitOperator(op);
 }
 
-unique_ptr<Expression> CastCollect::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> CastCollect::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (const auto binding = Resolve(expr.Binding(), analyses, projections)) {
 		// Column is used without cast applied to it, register a conflict.
 		// Not emplace() as we need to update the value if it was present
@@ -168,7 +168,7 @@ unique_ptr<Expression> CastCollect::VisitReplace(BoundColumnRefExpression &expr,
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (!BoundCastExpression::IsCast(expr)) {
 		// Descend into non-cast function children so e.g. fn(col, other) still sees "col"
 		return nullptr;
@@ -203,7 +203,7 @@ unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &expr, 
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> CastReplace::VisitReplace(BoundColumnRefExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> CastReplace::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) {
 	const auto binding = Resolve(expr.Binding(), analyses, projections);
 	if (!binding) {
 		return std::move(*ptr);
@@ -224,7 +224,7 @@ unique_ptr<Expression> CastReplace::VisitReplace(BoundColumnRefExpression &expr,
 	return std::move(*ptr);
 }
 
-unique_ptr<Expression> CastReplace::VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) {
+std::unique_ptr<Expression> CastReplace::VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) {
 	if (!BoundCastExpression::IsCast(expr)) {
 		return nullptr;
 	}

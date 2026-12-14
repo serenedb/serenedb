@@ -45,11 +45,11 @@ struct tpcds_append_information {
 	                         duckdb::TableAppend &append);
 
 	duckdb::ClientContext &context;
-	duckdb::unique_ptr<duckdb::TableAppendSink> sink;
+	std::unique_ptr<duckdb::TableAppendSink> sink;
 	duckdb::DataChunk chunk;
-	duckdb::vector<duckdb::LogicalType> types;
-	duckdb::vector<TPCDSAppendType> append_types;
-	duckdb::vector<uint8_t> decimal_scales;
+	std::vector<duckdb::LogicalType> types;
+	std::vector<TPCDSAppendType> append_types;
+	std::vector<uint8_t> decimal_scales;
 	duckdb::idx_t row = 0;
 	duckdb::idx_t active_row = duckdb::DConstants::INVALID_INDEX;
 	duckdb::idx_t active_col = 0;

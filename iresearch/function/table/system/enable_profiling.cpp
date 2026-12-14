@@ -7,6 +7,8 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/catalog/permissions.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 class EnableProfilingBindData : public TableFunctionData {
@@ -27,8 +29,8 @@ struct EnableProfilingState : public GlobalTableFunctionState {
 	optional_idx bound_role;
 };
 
-static unique_ptr<GlobalTableFunctionState> EnableProfilingInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<EnableProfilingState>(input.bound_role);
+static std::unique_ptr<GlobalTableFunctionState> EnableProfilingInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<EnableProfilingState>(input.bound_role);
 }
 
 static void EnableProfiling(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -75,18 +77,18 @@ static void EnableProfiling(ClientContext &context, TableFunctionInput &data, Da
 	}
 }
 
-static unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto bind_data = make_uniq<EnableProfilingBindData>();
+static std::unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto bind_data = std::make_unique<EnableProfilingBindData>();
 
 	for (const auto &named_param : input.named_parameters) {
 		const auto key = EnumFromString<ProfilingParameterNames>(named_param.first.GetIdentifierName());
 		switch (key) {
 		case ProfilingParameterNames::FORMAT:
-			bind_data->format = StringUtil::Lower(named_param.second.ToString());
+			bind_data->format = absl::AsciiStrToLower(named_param.second.ToString());
 			break;
 		case ProfilingParameterNames::COVERAGE:
-			bind_data->coverage = StringUtil::Lower(named_param.second.ToString());
+			bind_data->coverage = absl::AsciiStrToLower(named_param.second.ToString());
 			break;
 		case ProfilingParameterNames::SAVE_LOCATION:
 			bind_data->save_location = named_param.second.ToString();
@@ -110,8 +112,8 @@ static void DisableProfiling(ClientContext &context, TableFunctionInput &data, D
 	client_config.enable_profiler = false;
 }
 
-static unique_ptr<FunctionData> BindDisableProfiling(ClientContext &context, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindDisableProfiling(ClientContext &context, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 

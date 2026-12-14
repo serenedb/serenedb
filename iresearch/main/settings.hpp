@@ -30,7 +30,7 @@
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/execution/physical_table_scan_enum.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 
@@ -49,7 +49,7 @@ struct Settings {
 	}
 
 	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, string>::value, string>::type
+	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, std::string>::value, std::string>::type
 	Get(const SOURCE &source) {
 		Value result;
 		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
@@ -104,7 +104,7 @@ struct Settings {
 	//! Format a setting's Value as the text users see in SHOW / pg_settings.
 	//! PG-compliant: booleans render as "on"/"off", not "true"/"false".
 	DUCKDB_API static Value FormatDisplayValue(ClientContext &context, const Value &value);
-	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, vector<string> &config);
+	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config);
 	static std::string_view ConfigKey(std::string_view entry) {
 		return entry.substr(0, entry.find('='));
 	}
@@ -112,15 +112,15 @@ struct Settings {
 		const auto separator = entry.find('=');
 		return separator == std::string_view::npos ? std::string_view() : entry.substr(separator + 1);
 	}
-	DUCKDB_API static void ApplyConfigChange(vector<string> &config, const vector<string> &set_config,
-	                                         const vector<string> &reset_config, bool reset_all_config);
-	DUCKDB_API static string ConfigNameToSQL(std::string_view name);
-	DUCKDB_API static string ConfigToSQL(std::string_view entry);
-	DUCKDB_API static Identifier PathName(const vector<Identifier> &path);
+	DUCKDB_API static void ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
+	                                         const std::vector<std::string> &reset_config, bool reset_all_config);
+	DUCKDB_API static std::string ConfigNameToSQL(std::string_view name);
+	DUCKDB_API static std::string ConfigToSQL(std::string_view entry);
+	DUCKDB_API static Identifier PathName(const std::vector<Identifier> &path);
 	DUCKDB_API static bool IsValidCustomName(std::string_view name);
 	DUCKDB_API static void CheckCustomName(const Identifier &name);
 	DUCKDB_API static bool IsCustomName(const Identifier &name);
-	DUCKDB_API static optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
+	DUCKDB_API static std::optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
 	DUCKDB_API static void CheckValue(ClientContext &context, const Identifier &name, const Value &value);
 	DUCKDB_API static bool MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope);
 	DUCKDB_API static void CheckChange(const RoleAccess &role, const Identifier &name, const SettingAccess &access,

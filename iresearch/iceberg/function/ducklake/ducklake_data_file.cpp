@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -10,11 +11,11 @@ namespace iceberg {
 namespace ducklake {
 
 DuckLakeDataFile::DuckLakeDataFile(const IcebergManifestEntry &manifest_entry_p, DuckLakePartition &partition,
-                                   const string &table_name)
+                                   const std::string &table_name)
     : manifest_entry(manifest_entry_p), partition(partition) {
 	auto &data_file = manifest_entry.data_file;
 	path = data_file.file_path;
-	if (!StringUtil::CIEquals(data_file.file_format, "parquet")) {
+	if (!absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
 		throw InvalidInputException("Can't convert Iceberg table (name: %s) to DuckLake, because it contains a "
 		                            "data file with file_format '%s'",
 		                            table_name, data_file.file_format);
@@ -23,7 +24,7 @@ DuckLakeDataFile::DuckLakeDataFile(const IcebergManifestEntry &manifest_entry_p,
 	file_size_bytes = data_file.file_size_in_bytes;
 }
 
-string DuckLakeDataFile::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeDataFile::FinalizeEntry(int64_t table_id, const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	//! NOTE: partitions have to be finalized before data files
 	D_ASSERT(partition.partition_id.IsValid());
 	auto &snapshot = snapshots.at(start_snapshot);

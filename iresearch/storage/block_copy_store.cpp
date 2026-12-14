@@ -26,14 +26,14 @@ struct CopyHeader {
 
 } // namespace
 
-BlockCopyStore::BlockCopyStore(DatabaseInstance &db_p, const string &temp_directory_p, TemporaryFileManager &files_p,
-                               string staging_prefix_p)
+BlockCopyStore::BlockCopyStore(DatabaseInstance &db_p, const std::string &temp_directory_p, TemporaryFileManager &files_p,
+                               std::string staging_prefix_p)
     : db(db_p), files(files_p), temp_directory(temp_directory_p),
       directory(FileSystem::GetFileSystem(db_p).JoinPath(temp_directory_p, DIRECTORY)),
       staging_prefix(std::move(staging_prefix_p)) {
 }
 
-string BlockCopyStore::PathOf(const BlockCopyName &name) const {
+std::string BlockCopyStore::PathOf(const BlockCopyName &name) const {
 	return FileSystem::GetFileSystem(db).JoinPath(directory, name.ToString());
 }
 
@@ -47,8 +47,8 @@ void BlockCopyStore::Load(idx_t limit) {
 		idx_t size;
 		timestamp_t modified;
 	};
-	vector<Found> found;
-	vector<string> strays;
+	std::vector<Found> found;
+	std::vector<std::string> strays;
 	fs.ListFiles(directory, [&](OpenFileInfo &info) {
 		if (FileSystem::IsDirectory(info)) {
 			return;
@@ -86,7 +86,7 @@ void BlockCopyStore::Load(idx_t limit) {
 		fs.TryRemoveFile(path);
 	}
 	files.ReserveSizeOnDisk(total);
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	has_directory = true;
 	for (; kept < found.size(); kept++) {
 		auto &copy = found[kept];
@@ -123,7 +123,7 @@ void BlockCopyStore::MakeRoomLocked(FITS &&fits) {
 
 void BlockCopyStore::MakeRoom(idx_t needed) {
 	auto &fs = FileSystem::GetFileSystem(db);
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
 	const auto fits = [&] {
 		return files.GetTotalUsedSpaceInBytes() + needed <= max_swap;
@@ -141,7 +141,7 @@ void BlockCopyStore::MakeRoom(idx_t needed) {
 }
 
 bool BlockCopyStore::Hold(const BlockCopyName &name) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto entry = entries.find(name);
 	if (entry == entries.end() || entry->second.write != 0) {
 		return false;
@@ -151,7 +151,7 @@ bool BlockCopyStore::Hold(const BlockCopyName &name) {
 }
 
 void BlockCopyStore::Release(const BlockCopyName &name) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto entry = entries.find(name);
 	if (entry == entries.end() || entry->second.holds == 0) {
 		return;
@@ -173,7 +173,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
 	idx_t write;
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		const auto entry = entries.find(name);
 		if (entry != entries.end()) {
 			// another block of the same bytes wrote them, or is writing them
@@ -199,7 +199,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 	const auto path = PathOf(name);
 	const auto staging = fs.JoinPath(temp_directory, absl::StrCat(staging_prefix, "copy-", write));
 	const auto finish = [&](bool written) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		const auto entry = entries.find(name);
 		const bool mine = entry != entries.end() && entry->second.write == write;
 		if (written && mine) {
@@ -231,10 +231,10 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 	return true;
 }
 
-unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const BlockCopyName &name, FileBufferType type,
-                                            idx_t alloc_size, unique_ptr<FileBuffer> reusable_buffer) {
+std::unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const BlockCopyName &name, FileBufferType type,
+                                            idx_t alloc_size, std::unique_ptr<FileBuffer> reusable_buffer) {
 	auto &fs = FileSystem::GetFileSystem(db);
-	unique_ptr<FileBuffer> result;
+	std::unique_ptr<FileBuffer> result;
 	try {
 		auto handle = fs.OpenFile(PathOf(name), FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
 		CopyHeader header;
@@ -261,7 +261,7 @@ unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const BlockCop
 }
 
 void BlockCopyStore::Remove(const BlockCopyName &name) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	const auto entry = entries.find(name);
 	if (entry != entries.end()) {
 		EraseLocked(entry);
@@ -270,7 +270,7 @@ void BlockCopyStore::Remove(const BlockCopyName &name) {
 }
 
 idx_t BlockCopyStore::Bytes() const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return bytes;
 }
 

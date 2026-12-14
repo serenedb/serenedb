@@ -17,7 +17,7 @@ namespace duckdb {
 class AdditionalAuthenticatedData {
 public:
 	explicit AdditionalAuthenticatedData(Allocator &allocator)
-	    : additional_authenticated_data(make_uniq<MemoryStream>(allocator, INITIAL_AAD_CAPACITY)) {
+	    : additional_authenticated_data(std::make_unique<MemoryStream>(allocator, INITIAL_AAD_CAPACITY)) {
 	}
 	virtual ~AdditionalAuthenticatedData();
 
@@ -36,7 +36,7 @@ private:
 	static constexpr uint32_t INITIAL_AAD_CAPACITY = 32;
 
 protected:
-	unique_ptr<MemoryStream> additional_authenticated_data;
+	std::unique_ptr<MemoryStream> additional_authenticated_data;
 };
 
 } // namespace duckdb

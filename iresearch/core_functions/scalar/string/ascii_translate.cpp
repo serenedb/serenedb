@@ -69,7 +69,7 @@ bool AsciiTranslate::TryExecute(DataChunk &args, Vector &result) {
 	for (idx_t c = 0; c < 128; c++) {
 		deleted[c] = table[c] == DELETE;
 	}
-	vector<char> buffer;
+	std::vector<char> buffer;
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) {
 		auto data = reinterpret_cast<const unsigned char *>(input.GetData());
 		auto size = input.GetSize();

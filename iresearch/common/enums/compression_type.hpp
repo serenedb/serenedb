@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/storage/versions/storage_version.hpp"
 
@@ -61,7 +61,7 @@ inline bool CompressionTypeIsDeprecated(CompressionType type) {
 	return type == CompressionType::COMPRESSION_PATAS || type == CompressionType::COMPRESSION_CHIMP;
 }
 
-string CompressionTypeToString(CompressionType type);
+std::string_view CompressionTypeToString(CompressionType type);
 
 } // namespace duckdb
 

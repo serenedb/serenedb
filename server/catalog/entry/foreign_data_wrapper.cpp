@@ -29,20 +29,20 @@ ForeignDataWrapperCatalogEntry::ForeignDataWrapperCatalogEntry(
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> ForeignDataWrapperCatalogEntry::GetInfo()
+std::unique_ptr<duckdb::CreateInfo> ForeignDataWrapperCatalogEntry::GetInfo()
   const {
-  auto info = duckdb::make_uniq<duckdb::CreateForeignDataWrapperInfo>();
+  auto info = std::make_unique<duckdb::CreateForeignDataWrapperInfo>();
   info->SetName(name);
   info->oid = oid;
   return std::move(info);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> ForeignDataWrapperCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> ForeignDataWrapperCatalogEntry::Copy(
   duckdb::ClientContext&) const {
   duckdb::CreateForeignDataWrapperInfo info;
   info.SetName(name);
   info.oid = oid;
-  return duckdb::make_uniq<ForeignDataWrapperCatalogEntry>(catalog, info);
+  return std::make_unique<ForeignDataWrapperCatalogEntry>(catalog, info);
 }
 
 }  // namespace sdb::catalog

@@ -6,9 +6,9 @@
 
 namespace duckdb {
 
-using expression_list_t = vector<unique_ptr<ParsedExpression>>;
+using expression_list_t = std::vector<std::unique_ptr<ParsedExpression>>;
 
-static void AddChild(unique_ptr<ParsedExpression> &child, expression_list_t &new_children,
+static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t &new_children,
                      expression_list_t &replacements, StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
 	if (!StarExpression::IsColumnsUnpacked(*child)) {
 		// Just add the child directly
@@ -40,7 +40,7 @@ static void AddChild(unique_ptr<ParsedExpression> &child, expression_list_t &new
 	}
 }
 
-static void ReplaceInFunction(unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
+static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
                               optional_ptr<duckdb_re2::RE2> regex) {
 	auto &function_expr = expr->Cast<FunctionExpression>();
 
@@ -71,11 +71,11 @@ static void ReplaceInFunction(unique_ptr<ParsedExpression> &expr, expression_lis
 	}
 }
 
-static void ReplaceInOperator(unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
+static void ReplaceInOperator(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
                               optional_ptr<duckdb_re2::RE2> regex) {
 	auto &operator_expr = expr->Cast<OperatorExpression>();
 
-	vector<ExpressionType> allowed_types({
+	std::vector<ExpressionType> allowed_types({
 	    ExpressionType::OPERATOR_COALESCE,
 	    ExpressionType::COMPARE_IN,
 	    ExpressionType::COMPARE_NOT_IN,
@@ -100,7 +100,7 @@ static void ReplaceInOperator(unique_ptr<ParsedExpression> &expr, expression_lis
 	operator_expr.GetChildrenMutable() = std::move(new_children);
 }
 
-void Binder::ReplaceUnpackedStarExpression(unique_ptr<ParsedExpression> &expr, expression_list_t &star_list,
+void Binder::ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list,
                                            StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
 	D_ASSERT(expr);
 	auto expression_class = expr->GetExpressionClass();
@@ -123,7 +123,7 @@ void Binder::ReplaceUnpackedStarExpression(unique_ptr<ParsedExpression> &expr, e
 	}
 
 	// Visit the children of this expression, collecting the unpacked expressions
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child_expr) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child_expr) {
 		ReplaceUnpackedStarExpression(child_expr, star_list, star, regex);
 	});
 }

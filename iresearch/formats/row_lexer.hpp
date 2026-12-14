@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/formats/csv_grammar.hpp"
 
 namespace duckdb {
@@ -96,17 +96,17 @@ struct RowFields {
 
 	uint32_t *rows = nullptr;
 	uint32_t *ends = nullptr;
-	unsafe_unique_array<uint32_t> row_store;
-	unsafe_unique_array<uint32_t> end_store;
+	std::unique_ptr<uint32_t[]> row_store;
+	std::unique_ptr<uint32_t[]> end_store;
 	idx_t capacity = 0;
 	idx_t row_count = 0;
 	idx_t end_count = 0;
 	idx_t base = 0;
-	vector<RowAnomaly> anomalies;
+	std::vector<RowAnomaly> anomalies;
 	idx_t anomaly_head = 0;
-	vector<uint32_t> extras;
+	std::vector<uint32_t> extras;
 	idx_t open_extras = 0;
-	vector<RowEvent> events;
+	std::vector<RowEvent> events;
 	idx_t event_head = 0;
 };
 
@@ -193,7 +193,7 @@ struct RowCount {
 };
 
 struct RowShapes {
-	vector<RowCount> &rows;
+	std::vector<RowCount> &rows;
 	idx_t limit;
 	bool skip = false;
 };
@@ -225,7 +225,7 @@ public:
 	            CSVState origin_state, CsvRangeEntry &entry) const;
 	idx_t CountLines(const char *data, idx_t base, idx_t begin, idx_t end) const;
 	void CountRows(RowCursor &cursor, const char *data, idx_t base, idx_t end, bool last, RowShapes &shapes) const;
-	void FinishCount(RowCursor &cursor, vector<RowCount> &rows) const;
+	void FinishCount(RowCursor &cursor, std::vector<RowCount> &rows) const;
 
 private:
 	template <bool EXTRACT, bool SHAPE = false>
@@ -235,7 +235,7 @@ private:
 	bool LeanBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t end, uint32_t *&rows_out,
 	                uint32_t *&ends_out, RowShapes *shapes) const;
 	void EndRow(RowCursor &cursor, RowFields &fields, uint32_t entry, idx_t rows_written, uint32_t *&out) const;
-	void ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, vector<RowCount> &rows) const;
+	void ShapeRow(RowCursor &cursor, idx_t end, uint8_t flags, std::vector<RowCount> &rows) const;
 
 private:
 	const RowDialect dialect;
@@ -248,7 +248,7 @@ private:
 	bool lean;
 	bool plain_lean;
 	bool lean_shapes;
-	vector<uint64_t> patterns;
+	std::vector<uint64_t> patterns;
 };
 
 class RowLineBreakSearch {
@@ -284,8 +284,8 @@ public:
 private:
 	RowLexer lexer;
 	RowCursor cursor;
-	vector<RowCount> skipped;
-	vector<char> window;
+	std::vector<RowCount> skipped;
+	std::vector<char> window;
 	idx_t window_start;
 	idx_t rows;
 	idx_t start = DConstants::INVALID_INDEX;

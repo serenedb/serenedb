@@ -10,6 +10,9 @@
 #include "iresearch/main/database.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 constexpr LogLevel DefaultLogType::LEVEL;
@@ -26,8 +29,8 @@ constexpr LogLevel ProgressVerificationLogType::LEVEL;
 //===--------------------------------------------------------------------===//
 // QueryLogType
 //===--------------------------------------------------------------------===//
-string QueryLogType::ConstructLogMessage(std::string_view str) {
-	return string(str);
+std::string QueryLogType::ConstructLogMessage(std::string_view str) {
+	return std::string(str);
 }
 
 //===--------------------------------------------------------------------===//
@@ -37,13 +40,13 @@ FileSystemLogType::FileSystemLogType() : LogType(NAME, LEVEL, GetLogType()) {
 }
 
 // FIXME: Manual JSON strings are not winning any style points
-string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\",\"bytes\":\"%lld\",\"pos\":\"%llu\"}",
-	                          handle.file_system.GetName(), handle.path, op, bytes, pos);
+std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos) {
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\",\"bytes\":\"", bytes, "\",\"pos\":\"", pos, "\"}");
 }
-string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
-	return StringUtil::Format("{\"fs\":\"%s\",\"path\":\"%s\",\"op\":\"%s\"}", handle.file_system.GetName(),
-	                          handle.path, op);
+std::string FileSystemLogType::ConstructLogMessage(const FileHandle &handle, std::string_view op) {
+	return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(), "\",\"path\":\"", handle.path, "\",\"op\":\"", op,
+	                    "\"}");
 }
 
 LogicalType FileSystemLogType::GetLogType() {
@@ -85,8 +88,8 @@ LogicalType HTTPLogType::GetLogType() {
 }
 
 static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
-	vector<Value> keys;
-	vector<Value> values;
+	std::vector<Value> keys;
+	std::vector<Value> values;
 	for (const auto &header : headers) {
 		keys.emplace_back(header.first);
 		values.emplace_back(header.second);
@@ -97,12 +100,12 @@ static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
 static Value HTTPStatusToLogValue(HTTPStatusCode status) {
 	const auto name = magic_enum::enum_name(status);
 	if (name.empty()) {
-		return Value(to_string(static_cast<uint16_t>(status)));
+		return Value(absl::StrCat(static_cast<uint16_t>(status)));
 	}
 	return Value(name);
 }
 
-string HTTPLogType::ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response) {
+std::string HTTPLogType::ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response) {
 	child_list_t<Value> request_child_list = {
 	    {"type", Value(magic_enum::enum_name(request.type))},
 	    {"url", Value(request.url)},
@@ -148,8 +151,8 @@ LogicalType PhysicalOperatorLogType::GetLogType() {
 
 template <class ITERABLE>
 static Value StringPairIterableToMap(const ITERABLE &iterable) {
-	vector<Value> keys;
-	vector<Value> values;
+	std::vector<Value> keys;
+	std::vector<Value> values;
 	for (const auto &kv : iterable) {
 		keys.emplace_back(kv.first);
 		values.emplace_back(kv.second);
@@ -158,7 +161,7 @@ static Value StringPairIterableToMap(const ITERABLE &iterable) {
 }
 
 template <class PARAMETERS>
-static string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_type, const PARAMETERS &parameters,
+static std::string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_type, const PARAMETERS &parameters,
                                                   std::string_view class_p, std::string_view event,
                                                   std::span<const std::pair<std::string_view, std::string_view>> info) {
 	child_list_t<Value> child_list = {
@@ -172,15 +175,15 @@ static string ConstructPhysicalOperatorLogMessage(PhysicalOperatorType operator_
 	return Value::STRUCT(std::move(child_list)).ToString();
 }
 
-string PhysicalOperatorLogType::ConstructLogMessage(
+std::string PhysicalOperatorLogType::ConstructLogMessage(
     const PhysicalOperator &physical_operator, std::string_view class_p, std::string_view event,
     std::span<const std::pair<std::string_view, std::string_view>> info) {
 	return ConstructPhysicalOperatorLogMessage(physical_operator.type, physical_operator.ParamsToString(), class_p,
 	                                           event, info);
 }
 
-string PhysicalOperatorLogType::ConstructLogMessage(PhysicalOperatorType operator_type,
-                                                    const vector<pair<string, string>> &parameters,
+std::string PhysicalOperatorLogType::ConstructLogMessage(PhysicalOperatorType operator_type,
+                                                    const std::vector<std::pair<std::string, std::string>> &parameters,
                                                     std::string_view class_p, std::string_view event,
                                                     std::span<const std::pair<std::string_view, std::string_view>> info) {
 	return ConstructPhysicalOperatorLogMessage(operator_type, parameters, class_p, event, info);
@@ -200,7 +203,7 @@ LogicalType MetricsLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string MetricsLogType::ConstructLogMessage(std::string_view metric, const Value &value) {
+std::string MetricsLogType::ConstructLogMessage(std::string_view metric, const Value &value) {
 	child_list_t<Value> child_list = {
 	    {"metric", metric},
 	    {"value", value.ToString()},
@@ -224,11 +227,10 @@ LogicalType AdaptiveFilterLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
-                                                  const vector<idx_t> &permutation,
-                                                  const vector<pair<string, string>> &info) {
-	auto permutation_str =
-	    "[" + StringUtil::Join(permutation, permutation.size(), ", ", [](idx_t v) { return to_string(v); }) + "]";
+std::string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
+                                                  const std::vector<idx_t> &permutation,
+                                                  const std::vector<std::pair<std::string, std::string>> &info) {
+	auto permutation_str = absl::StrCat("[", absl::StrJoin(permutation, ", "), "]");
 	child_list_t<Value> child_list = {
 	    {"event", Value(event)},
 	    {"file_path", Value(file_path)},
@@ -257,21 +259,21 @@ LogicalType ParquetPrefetchLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ParquetPrefetchLogType::ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
-                                                   const char *strategy, const vector<vector<string>> &prefetch_groups,
-                                                   const vector<string> &minimal_filters,
+std::string ParquetPrefetchLogType::ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
+                                                   const char *strategy, const std::vector<std::vector<std::string>> &prefetch_groups,
+                                                   const std::vector<std::string> &minimal_filters,
                                                    uint64_t accepted_column_gap) {
-	vector<Value> outer;
+	std::vector<Value> outer;
 	outer.reserve(prefetch_groups.size());
 	for (auto &group : prefetch_groups) {
-		vector<Value> inner;
+		std::vector<Value> inner;
 		inner.reserve(group.size());
 		for (auto &name : group) {
 			inner.emplace_back(name);
 		}
 		outer.push_back(Value::LIST(LogicalType::VARCHAR, std::move(inner)));
 	}
-	vector<Value> minimal;
+	std::vector<Value> minimal;
 	minimal.reserve(minimal_filters.size());
 	for (auto &name : minimal_filters) {
 		minimal.emplace_back(name);
@@ -302,7 +304,7 @@ LogicalType AsyncTaskScheduleLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string AsyncTaskScheduleLogType::ConstructLogMessage(std::string_view pool, idx_t task_count) {
+std::string AsyncTaskScheduleLogType::ConstructLogMessage(std::string_view pool, idx_t task_count) {
 	child_list_t<Value> child_list = {
 	    {"pool", Value(pool)},
 	    {"task_count", Value::BIGINT(static_cast<int64_t>(task_count))},
@@ -326,8 +328,8 @@ LogicalType ProgressVerificationLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, const string &operator_name,
-                                                        const string &pipeline, const string &detail) {
+std::string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
+                                                        std::string_view pipeline, std::string_view detail) {
 	child_list_t<Value> child_list = {
 	    {"invariant", Value(invariant)},
 	    {"operator", Value(operator_name)},
@@ -355,10 +357,10 @@ LogicalType ExternalResourceLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ExternalResourceLogType::ConstructLogMessage(const string &resource_type, const string &resource_name,
-                                                    const string &operation, const string &error,
+std::string ExternalResourceLogType::ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
+                                                    std::string_view operation, std::string_view error,
                                                     const Value &extra_info) {
-	auto nullable = [](const string &s) {
+	auto nullable = [](std::string_view s) {
 		return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
 	};
 	child_list_t<Value> child_list = {

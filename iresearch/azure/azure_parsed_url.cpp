@@ -38,7 +38,7 @@ AzureParsedUrl ParseUrl(const std::string &url) {
 		    at_pos != std::string::npos) {
 			// syntax is abfs[s]://<container>@<storage account>.<endpoint>/[<path>]
 			const auto path_slash_pos = url.find('/', prefix_end_pos + 1);
-			if (path_slash_pos == string::npos) {
+			if (path_slash_pos == std::string::npos) {
 				throw IOException(invalid_url_format, url);
 			}
 
@@ -49,11 +49,11 @@ AzureParsedUrl ParseUrl(const std::string &url) {
 		} else {
 			// syntax is (abfs[s]|azure|az)://<storage account>.<endpoint>/<container>/[<path>]
 			const auto container_slash_pos = url.find('/', dot_pos);
-			if (container_slash_pos == string::npos) {
+			if (container_slash_pos == std::string::npos) {
 				throw IOException(invalid_url_format, url);
 			}
 			const auto path_slash_pos = url.find('/', container_slash_pos + 1);
-			if (path_slash_pos == string::npos) {
+			if (path_slash_pos == std::string::npos) {
 				throw IOException(invalid_url_format, url);
 			}
 			storage_account_name = url.substr(prefix_end_pos, dot_pos - prefix_end_pos);

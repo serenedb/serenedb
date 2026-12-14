@@ -16,18 +16,18 @@ struct DuckDBTypesData : public GlobalTableFunctionState {
 	}
 
 	struct ListedType {
-		reference<SchemaCatalogEntry> schema;
-		reference<TypeCatalogEntry> entry;
+		std::reference_wrapper<SchemaCatalogEntry> schema;
+		std::reference_wrapper<TypeCatalogEntry> entry;
 	};
-	vector<ListedType> entries;
+	std::vector<ListedType> entries;
 	idx_t offset;
 	//! Every type emits one row per constructor overload, like duckdb_functions() does for functions
 	idx_t constructor_offset;
-	unordered_set<int64_t> oids;
+	irs::containers::NodeHashSet<int64_t> oids;
 };
 
-static unique_ptr<FunctionData> DuckDBTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBTypesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -80,13 +80,13 @@ static unique_ptr<FunctionData> DuckDBTypesBind(ClientContext &context, TableFun
 	names.emplace_back("varargs");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBTypesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBTypesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBTypesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBTypesData>();
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
 	CatalogEntryRetriever retriever(NoCheck, context);
 	auto schemas = Catalog::GetAllSchemas(retriever, bind_data.include_hidden, bind_data.DatabaseFilter(context));
@@ -177,56 +177,51 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 		                     ? Value()
 		                     : Value::BIGINT(NumericCast<int64_t>(GetTypeIdSize(internal_type))));
 		logical_type.Append(Value(magic_enum::enum_name(type.id())));
-		string category;
-		switch (type.id()) {
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::DECIMAL:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::HUGEINT:
-		case LogicalTypeId::UHUGEINT:
-			category = "NUMERIC";
-			break;
-		case LogicalTypeId::DATE:
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIME_NS:
-		case LogicalTypeId::TIMESTAMP_SEC:
-		case LogicalTypeId::TIMESTAMP_MS:
-		case LogicalTypeId::TIMESTAMP:
-		case LogicalTypeId::TIMESTAMP_NS:
-		case LogicalTypeId::INTERVAL:
-		case LogicalTypeId::TIME_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
-			category = "DATETIME";
-			break;
-		case LogicalTypeId::CHAR:
-		case LogicalTypeId::VARCHAR:
-			category = "STRING";
-			break;
-		case LogicalTypeId::BOOLEAN:
-			category = "BOOLEAN";
-			break;
-		case LogicalTypeId::STRUCT:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::ARRAY:
-		case LogicalTypeId::MAP:
-		case LogicalTypeId::UNION:
-			category = "COMPOSITE";
-			break;
-		case LogicalTypeId::VARIANT:
-			category = "VARIANT";
-			break;
-		default:
-			break;
-		}
+		const auto category = [&]() -> std::string_view {
+			switch (type.id()) {
+			case LogicalTypeId::TINYINT:
+			case LogicalTypeId::SMALLINT:
+			case LogicalTypeId::INTEGER:
+			case LogicalTypeId::BIGINT:
+			case LogicalTypeId::DECIMAL:
+			case LogicalTypeId::FLOAT:
+			case LogicalTypeId::DOUBLE:
+			case LogicalTypeId::UTINYINT:
+			case LogicalTypeId::USMALLINT:
+			case LogicalTypeId::UINTEGER:
+			case LogicalTypeId::UBIGINT:
+			case LogicalTypeId::HUGEINT:
+			case LogicalTypeId::UHUGEINT:
+				return "NUMERIC";
+			case LogicalTypeId::DATE:
+			case LogicalTypeId::TIME:
+			case LogicalTypeId::TIME_NS:
+			case LogicalTypeId::TIMESTAMP_SEC:
+			case LogicalTypeId::TIMESTAMP_MS:
+			case LogicalTypeId::TIMESTAMP:
+			case LogicalTypeId::TIMESTAMP_NS:
+			case LogicalTypeId::INTERVAL:
+			case LogicalTypeId::TIME_TZ:
+			case LogicalTypeId::TIMESTAMP_TZ:
+			case LogicalTypeId::TIMESTAMP_TZ_NS:
+				return "DATETIME";
+			case LogicalTypeId::CHAR:
+			case LogicalTypeId::VARCHAR:
+				return "STRING";
+			case LogicalTypeId::BOOLEAN:
+				return "BOOLEAN";
+			case LogicalTypeId::STRUCT:
+			case LogicalTypeId::LIST:
+			case LogicalTypeId::ARRAY:
+			case LogicalTypeId::MAP:
+			case LogicalTypeId::UNION:
+				return "COMPOSITE";
+			case LogicalTypeId::VARIANT:
+				return "VARIANT";
+			default:
+				return {};
+			}
+		}();
 		type_category.Append(category.empty() ? Value() : Value(category));
 		comment.Append(Value(type_entry.comment));
 		tags.Append(Value::MAP(type_entry.tags));
@@ -236,7 +231,7 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 			auto enum_data = FlatVector::GetData<string_t>(EnumType::GetValuesInsertOrder(type));
 			idx_t size = EnumType::GetSize(type);
 
-			vector<Value> labels;
+			std::vector<Value> labels;
 			for (idx_t i = 0; i < size; i++) {
 				labels.emplace_back(enum_data[i]);
 			}
@@ -247,8 +242,8 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 		}
 
 		auto &signature = constructor.GetSignature();
-		vector<Value> parameter_names;
-		vector<Value> parameter_type_names;
+		std::vector<Value> parameter_names;
+		std::vector<Value> parameter_type_names;
 		for (auto &param : signature.GetParameters()) {
 			if (param.IsVariadic()) {
 				continue;

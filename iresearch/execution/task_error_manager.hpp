@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -21,13 +21,13 @@ public:
 	}
 
 	void PushError(ErrorData error) {
-		lock_guard<mutex> elock(error_lock);
+		absl::MutexLock elock(error_lock);
 		this->exceptions.push_back(std::move(error));
 		has_error = true;
 	}
 
 	ErrorData GetError() {
-		lock_guard<mutex> elock(error_lock);
+		absl::MutexLock elock(error_lock);
 		D_ASSERT(!exceptions.empty());
 
 		// FIXME: Should we try to get the biggest priority error?
@@ -42,23 +42,23 @@ public:
 	}
 
 	void ThrowException() {
-		lock_guard<mutex> elock(error_lock);
+		absl::MutexLock elock(error_lock);
 		D_ASSERT(!exceptions.empty());
 		auto &entry = exceptions[0];
 		entry.Throw();
 	}
 
 	void Reset() {
-		lock_guard<mutex> elock(error_lock);
+		absl::MutexLock elock(error_lock);
 		exceptions.clear();
 		has_error = false;
 	}
 
 private:
-	mutex error_lock;
+	absl::Mutex error_lock;
 	//! Exceptions that occurred during the execution of the current query
-	vector<ErrorData> exceptions;
+	std::vector<ErrorData> exceptions;
 	//! Lock-free error flag
-	atomic<bool> has_error;
+	std::atomic<bool> has_error;
 };
 } // namespace duckdb

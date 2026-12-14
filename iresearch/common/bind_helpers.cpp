@@ -12,19 +12,20 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
-Value ConvertVectorToValue(vector<Value> set) {
+Value ConvertVectorToValue(std::vector<Value> set) {
 	if (set.empty()) {
 		return Value::LIST(LogicalType::BOOLEAN, std::move(set));
 	}
 	return Value::LIST(std::move(set));
 }
 
-void ParseColumnsParameter(ClientContext &context, const Value &value, const string &function,
-                           vector<Identifier> &names, vector<LogicalType> &types) {
+void ParseColumnsParameter(ClientContext &context, const Value &value, const std::string &function,
+                           std::vector<Identifier> &names, std::vector<LogicalType> &types) {
 	auto &type = value.type();
 	if (type.id() != LogicalTypeId::STRUCT) {
 		throw BinderException("%s \"columns\" requires a struct of column names and type names", function);
@@ -45,18 +46,18 @@ void ParseColumnsParameter(ClientContext &context, const Value &value, const str
 	}
 }
 
-vector<idx_t> ParseColumnsOrdered(const vector<Value> &set, const vector<Identifier> &names,
+std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std::vector<Identifier> &names,
                                   const Identifier &option_name) {
-	vector<idx_t> result;
+	std::vector<idx_t> result;
 
 	if (set.empty()) {
 		throw BinderException("%s expects a column list or * as parameter", option_name);
 	}
 
 	// Maps option to bool indicating if its found and the index in the original set
-	identifier_map_t<pair<bool, idx_t>> option_map;
+	identifier_map_t<std::pair<bool, idx_t>> option_map;
 	for (idx_t i = 0; i < set.size(); i++) {
-		const auto [it, inserted] = option_map.emplace(make_pair(set[i].ToString(), make_pair(false, i)));
+		const auto [it, inserted] = option_map.emplace(std::make_pair(set[i].ToString(), std::make_pair(false, i)));
 		if (!inserted) {
 			throw BinderException("%s does now allow duplicate columns (found: %s)", option_name, set[i].ToString());
 		}
@@ -79,15 +80,15 @@ vector<idx_t> ParseColumnsOrdered(const vector<Value> &set, const vector<Identif
 	return result;
 }
 
-vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &names, const Identifier &option_name) {
-	vector<idx_t> result;
+std::vector<idx_t> ParseColumnsOrdered(const Value &value, const std::vector<Identifier> &names, const Identifier &option_name) {
+	std::vector<idx_t> result;
 
 	// Only accept a list of arguments
 	if (value.type().id() != LogicalTypeId::LIST) {
 		// Support a single argument if it's '*'
-		if (value.type().id() == LogicalTypeId::VARCHAR && value.GetValue<string>() == "*") {
+		if (value.type().id() == LogicalTypeId::VARCHAR && value.GetValue<std::string>() == "*") {
 			result.resize(names.size(), 0);
-			std::iota(std::begin(result), std::end(result), 0);
+			absl::c_iota(result, 0);
 			return result;
 		}
 		throw BinderException("%s expects a column list or * as parameter", option_name);
@@ -95,35 +96,31 @@ vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &
 	auto &children = ListValue::GetChildren(value);
 	// accept '*' as single argument
 	if (children.size() == 1 && children[0].type().id() == LogicalTypeId::VARCHAR &&
-	    children[0].GetValue<string>() == "*") {
+	    children[0].GetValue<std::string>() == "*") {
 		result.resize(names.size(), 0);
-		std::iota(std::begin(result), std::end(result), 0);
+		absl::c_iota(result, 0);
 		return result;
 	}
 	return ParseColumnsOrdered(children, names, option_name);
 }
 
-vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index, const Identifier &alias,
-                                          const vector<Identifier> &names, const vector<LogicalType> &types,
-                                          vector<OrderByNode> &orders) {
+std::vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index, const Identifier &alias,
+                                          const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
+                                          std::vector<OrderByNode> &orders) {
 	auto child_binder = Binder::CreateBinder(binder.context, &binder);
 	child_binder->bind_context.AddGenericBinding(table_index, alias, names, types);
 	ExpressionBinder expr_binder(*child_binder, binder.context);
-	vector<BoundOrderByNode> bound_orders;
+	std::vector<BoundOrderByNode> bound_orders;
 	for (auto &order : orders) {
 		bound_orders.emplace_back(order.type, order.null_order, expr_binder.Bind(order.expression));
 	}
 	return bound_orders;
 }
 
-vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const vector<Value> &set,
+std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vector<Value> &set,
                                              const BoundStatement &bound_statement, const Identifier &option_name) {
 	// Parse
-	vector<string> order_by_strings;
-	for (auto &value : set) {
-		order_by_strings.push_back(value.ToString());
-	}
-	const auto order_by_clause = StringUtil::Join(order_by_strings, ", ");
+	const auto order_by_clause = absl::StrJoin(set, ", ", ToStringFormatter());
 	auto parsed_orders = Parser(binder.context).ParseOrderList(order_by_clause);
 
 	// Bind
@@ -136,13 +133,13 @@ vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const vector<Value>
 	                                     bound_statement.types, parsed_orders);
 
 	// Convert BoundColumnRefExpression to BoundReferenceExpression
-	vector<Value> name_set;
-	case_insensitive_map_t<pair<idx_t, vector<reference<unique_ptr<Expression>>>>> name_map;
+	std::vector<Value> name_set;
+	case_insensitive_map_t<std::pair<idx_t, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>>> name_map;
 	for (auto &bound_order : bound_orders) {
 		ExpressionIterator::VisitExpressionClassMutable(
-		    bound_order.expression, ExpressionClass::BOUND_COLUMN_REF, [&](unique_ptr<Expression> &child) {
-			    auto [it, inserted] = name_map.emplace(make_pair(
-			        child->ToString(), make_pair(name_set.size(), vector<reference<unique_ptr<Expression>>>())));
+		    bound_order.expression, ExpressionClass::BOUND_COLUMN_REF, [&](std::unique_ptr<Expression> &child) {
+			    auto [it, inserted] = name_map.emplace(std::make_pair(
+			        child->ToString(), std::make_pair(name_set.size(), std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>())));
 			    it->second.second.push_back(child);
 			    if (inserted) {
 				    // Ensure we only add unique values
@@ -157,7 +154,7 @@ vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const vector<Value>
 		const auto &[idx, expressions] = name_map[name];
 		for (auto &expr : expressions) {
 			expr.get() =
-			    make_uniq<BoundReferenceExpression>(Identifier(name), expr.get()->GetReturnType(), indices[idx]);
+			    std::make_unique<BoundReferenceExpression>(Identifier(name), expr.get()->GetReturnType(), indices[idx]);
 		}
 	}
 

@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 struct BindingAlias;
@@ -48,17 +48,17 @@ struct QualifiedName {
 	}
 	//! Construct from an explicit schema path (the catalog/schema components actually present) and a name. Use this to
 	//! avoid passing INVALID_CATALOG/INVALID_SCHEMA placeholders for components that are not set.
-	QualifiedName(vector<Identifier> schema_path_p, Identifier name_p) : path(std::move(schema_path_p)) {
+	QualifiedName(std::vector<Identifier> schema_path_p, Identifier name_p) : path(std::move(schema_path_p)) {
 		path.push_back(std::move(name_p));
 	}
 	//! Construct from a complete path, including its final name.
-	static QualifiedName FromPath(vector<Identifier> path) {
+	static QualifiedName FromPath(std::vector<Identifier> path) {
 		QualifiedName result;
 		result.path = std::move(path);
 		return result;
 	}
 	//! Qualify a schema path with an explicit catalog, without inferring a catalog from the path's length.
-	static QualifiedName FromCatalogSchema(Identifier catalog, vector<Identifier> schema_path, Identifier name) {
+	static QualifiedName FromCatalogSchema(Identifier catalog, std::vector<Identifier> schema_path, Identifier name) {
 		if (schema_path.empty()) {
 			return QualifiedName(std::move(catalog), Identifier(), std::move(name));
 		}
@@ -91,20 +91,20 @@ struct QualifiedName {
 	}
 	//! The full underlying path. Most callers should use Catalog()/Schema()/Name(); this is for multi-level schema
 	//! support (e.g. nested CREATE SCHEMA), where the qualification can be deeper than [catalog, schema].
-	const vector<Identifier> &Path() const {
+	const std::vector<Identifier> &Path() const {
 		return path;
 	}
 
 	//! Return a copy of this name with the name replaced, keeping the (possibly nested) catalog/schema qualification
 	QualifiedName WithName(Identifier name) const {
-		vector<Identifier> qualification;
+		std::vector<Identifier> qualification;
 		if (!path.empty()) {
 			qualification.insert(qualification.end(), path.begin(), path.end() - 1);
 		}
 		return QualifiedName(std::move(qualification), std::move(name));
 	}
 	//! Return a copy of this name with the catalog/schema qualification replaced by the given path, keeping the name
-	QualifiedName WithQualification(vector<Identifier> schema_path) const {
+	QualifiedName WithQualification(std::vector<Identifier> schema_path) const {
 		return QualifiedName(std::move(schema_path), Name());
 	}
 	//! Drop the catalog component (if any), keeping the (possibly nested) schema path and the name
@@ -129,7 +129,7 @@ struct QualifiedName {
 		if (path.size() < 2) {
 			return QualifiedName(std::move(catalog), Identifier(), Name());
 		}
-		vector<Identifier> qualification;
+		std::vector<Identifier> qualification;
 		qualification.push_back(std::move(catalog));
 		// keep the (possibly nested) schema path, skipping the catalog component when the name is fully qualified
 		for (idx_t i = path.size() >= 3 ? 1 : 0; i + 1 < path.size(); i++) {
@@ -141,11 +141,11 @@ struct QualifiedName {
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
 	//! the schema will be set to INVALID_SCHEMA
 	static QualifiedName Parse(std::string_view input, IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
-	static vector<Identifier> ParseComponents(std::string_view input,
+	static std::vector<Identifier> ParseComponents(std::string_view input,
 	                                          IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
-	string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
+	std::string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
-	string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
+	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 
 	hash_t Hash() const;
 	bool operator==(const QualifiedName &rhs) const;
@@ -157,7 +157,7 @@ struct QualifiedName {
 private:
 	//! The full path (catalog/schema/name). The name is always the last element; the catalog/schema components that
 	//! are actually present precede it, and the schema part can be a nested chain ([catalog, s1, s2, ..., name]).
-	vector<Identifier> path;
+	std::vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
 };
@@ -173,8 +173,8 @@ struct QualifiedColumnName {
 	Identifier table;
 	Identifier column;
 
-	string ToString() const;
-	string ToDisplayString() const;
+	std::string ToString() const;
+	std::string ToDisplayString() const;
 
 	void Serialize(Serializer &serializer) const;
 	static QualifiedColumnName Deserialize(Deserializer &deserializer);

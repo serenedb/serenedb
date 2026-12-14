@@ -23,8 +23,8 @@
 #include <absl/functional/function_ref.h>
 
 #include <array>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/identifier.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -80,7 +80,7 @@ struct SerializationCaches {
 };
 
 struct SerializationSettings {
-  duckdb::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
+  std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
   // The session a regclass / regnamespace rendering resolves through.
@@ -127,11 +127,13 @@ IRS_FORCE_INLINE inline void CheckColumnCount(size_t columns,
 
 inline constexpr size_t kMaxParameters = std::numeric_limits<uint16_t>::max();
 
-[[noreturn]] void ThrowTooManyParameters(size_t parameters);
+[[noreturn]] void ThrowTooManyParameters(size_t parameters, size_t limit);
 
 IRS_FORCE_INLINE inline void CheckParameterCount(size_t parameters) {
-  if (parameters > kMaxParameters) [[unlikely]] {
-    ThrowTooManyParameters(parameters);
+  size_t limit = kMaxParameters;
+  SDB_IF_FAILURE("parameter_limit_100") { limit = 100; }
+  if (parameters > limit) [[unlikely]] {
+    ThrowTooManyParameters(parameters, limit);
   }
 }
 
@@ -211,7 +213,7 @@ class ChunkSerializer {
   std::vector<bool> _framed;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
-  duckdb::vector<duckdb::TextColumn> _text;
+  std::vector<duckdb::TextColumn> _text;
   std::vector<std::vector<ScratchField>> _fields;
   duckdb::TextRows _rows;
   message::Buffer _scratch{1 << 10, 1 << 20};

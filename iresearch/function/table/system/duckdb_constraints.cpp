@@ -14,6 +14,9 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 struct ConstraintEntry {
@@ -27,15 +30,15 @@ struct DuckDBConstraintsData : public GlobalTableFunctionState {
 	DuckDBConstraintsData() : offset(0), constraint_offset(0), unique_constraint_offset(0) {
 	}
 
-	vector<ConstraintEntry> entries;
+	std::vector<ConstraintEntry> entries;
 	idx_t offset;
 	idx_t constraint_offset;
 	idx_t unique_constraint_offset;
 	identifier_set_t constraint_names;
 };
 
-static unique_ptr<FunctionData> DuckDBConstraintsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBConstraintsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("database_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -86,13 +89,13 @@ static unique_ptr<FunctionData> DuckDBConstraintsBind(ClientContext &context, Ta
 	names.emplace_back("constraint_check_mode");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
-	auto result = make_uniq<DuckDBSystemIncludeHiddenBindData>();
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = DuckDBSystemIncludeHiddenBindData::ReadParameter(input);
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBConstraintsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBConstraintsData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBConstraintsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBConstraintsData>();
 
 	// scan all the schemas for tables and collect them
 	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
@@ -100,16 +103,16 @@ unique_ptr<GlobalTableFunctionState> DuckDBConstraintsInit(ClientContext &contex
 	auto schemas = Catalog::GetAllSchemas(retriever, bind_data.include_hidden, bind_data.DatabaseFilter(context));
 
 	for (auto &schema : schemas) {
-		vector<unique_ptr<ConstraintEntry>> entries;
+		std::vector<std::unique_ptr<ConstraintEntry>> entries;
 
 		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::TABLE_ENTRY, [&](CatalogEntry &entry) {
 			if (entry.type == CatalogType::TABLE_ENTRY) {
-				entries.push_back(make_uniq<ConstraintEntry>(context, entry.Cast<TableCatalogEntry>()));
+				entries.push_back(std::make_unique<ConstraintEntry>(context, entry.Cast<TableCatalogEntry>()));
 			}
 		});
 
 		sort(entries.begin(), entries.end(),
-		     [&](const unique_ptr<ConstraintEntry> &x, const unique_ptr<ConstraintEntry> &y) {
+		     [&](const std::unique_ptr<ConstraintEntry> &x, const std::unique_ptr<ConstraintEntry> &y) {
 			     return x->table.name < y->table.name;
 		     });
 		for (auto &entry : entries) {
@@ -121,13 +124,13 @@ unique_ptr<GlobalTableFunctionState> DuckDBConstraintsInit(ClientContext &contex
 }
 
 struct ExtraConstraintInfo {
-	vector<LogicalIndex> column_indexes;
-	vector<Identifier> column_names;
+	std::vector<LogicalIndex> column_indexes;
+	std::vector<Identifier> column_names;
 	Identifier referenced_table;
-	vector<Identifier> referenced_columns;
+	std::vector<Identifier> referenced_columns;
 };
 
-void ExtractReferencedColumns(const ParsedExpression &root_expr, vector<Identifier> &result) {
+void ExtractReferencedColumns(const ParsedExpression &root_expr, std::vector<Identifier> &result) {
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
 	    root_expr, [&](const ColumnRefExpression &colref) { result.emplace_back(colref.GetColumnName()); });
 }
@@ -179,33 +182,31 @@ ExtraConstraintInfo GetExtraConstraintInfo(const TableCatalogEntry &table, const
 	return result;
 }
 
-string GetConstraintName(const TableCatalogEntry &table, Constraint &constraint, const ExtraConstraintInfo &info) {
-	string result = table.name + "_";
+std::string GetConstraintName(const TableCatalogEntry &table, Constraint &constraint, const ExtraConstraintInfo &info) {
+	std::string columns;
 	for (auto &col : info.column_names) {
-		result += StringUtil::Lower(col.GetIdentifierName()) + "_";
+		absl::StrAppend(&columns, absl::AsciiStrToLower(col.GetIdentifierName()), "_");
 	}
 	for (auto &col : info.referenced_columns) {
-		result += StringUtil::Lower(col.GetIdentifierName()) + "_";
+		absl::StrAppend(&columns, absl::AsciiStrToLower(col.GetIdentifierName()), "_");
 	}
-	switch (constraint.type) {
-	case ConstraintType::CHECK:
-		result += "check";
-		break;
-	case ConstraintType::NOT_NULL:
-		result += "not_null";
-		break;
-	case ConstraintType::UNIQUE: {
-		auto &unique = constraint.Cast<UniqueConstraint>();
-		result += unique.IsPrimaryKey() ? "pkey" : "key";
-		break;
-	}
-	case ConstraintType::FOREIGN_KEY:
-		result += "fkey";
-		break;
-	default:
-		throw InternalException("Unsupported type for constraint name");
-	}
-	return result;
+	const auto kind = [&]() -> std::string_view {
+		switch (constraint.type) {
+		case ConstraintType::CHECK:
+			return "check";
+		case ConstraintType::NOT_NULL:
+			return "not_null";
+		case ConstraintType::UNIQUE: {
+			auto &unique = constraint.Cast<UniqueConstraint>();
+			return unique.IsPrimaryKey() ? "pkey" : "key";
+		}
+		case ConstraintType::FOREIGN_KEY:
+			return "fkey";
+		default:
+			throw InternalException("Unsupported type for constraint name");
+		}
+	}();
+	return absl::StrCat(table.name.GetIdentifierName(), "_", columns, kind);
 }
 
 void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -259,7 +260,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 		for (; data.constraint_offset < constraints.size() && count < STANDARD_VECTOR_SIZE; data.constraint_offset++) {
 			auto &constraint = constraints[data.constraint_offset];
 			// Processing constraint_type first due to shortcut (early continue)
-			string constraint_type;
+			std::string constraint_type;
 			switch (constraint->type) {
 			case ConstraintType::CHECK:
 				constraint_type = "CHECK";
@@ -297,11 +298,11 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 			if (data.constraint_names.find(constraint_name) != data.constraint_names.end()) {
 				// duplicate constraint name
 				idx_t index = 2;
-				while (data.constraint_names.find(constraint_name + "_" + to_string(index)) !=
+				while (data.constraint_names.find(absl::StrCat(constraint_name, "_", index)) !=
 				       data.constraint_names.end()) {
 					index++;
 				}
-				constraint_name += "_" + to_string(index);
+				absl::StrAppend(&constraint_name, "_", index);
 			}
 			constraint_index.Append(Value::BIGINT(NumericCast<int64_t>(data.unique_constraint_offset++)));
 			constraint_type_vec.Append(Value(constraint_type));
@@ -314,9 +315,9 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 			}
 			expression.Append(expression_text);
 
-			vector<Value> column_index_list;
-			vector<Value> column_name_list;
-			vector<Value> referenced_column_name_list;
+			std::vector<Value> column_index_list;
+			std::vector<Value> column_name_list;
+			std::vector<Value> referenced_column_name_list;
 			for (auto &col_index : info.column_indexes) {
 				column_index_list.push_back(Value::UBIGINT(col_index.index));
 			}

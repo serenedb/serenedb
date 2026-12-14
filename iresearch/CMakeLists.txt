@@ -35,7 +35,6 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
         ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/hyperloglog
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
@@ -158,7 +157,6 @@ add_library(
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_fsst>
     $<TARGET_OBJECTS:duckdb_utf8proc>
-    $<TARGET_OBJECTS:duckdb_hyperloglog>
     $<TARGET_OBJECTS:duckdb_fastpforlib>
     $<TARGET_OBJECTS:duckdb_skiplistlib>
     $<TARGET_OBJECTS:duckdb_mbedtls>

@@ -20,7 +20,7 @@ struct BindingAlias {
 	BindingAlias(Identifier schema, Identifier alias);
 	BindingAlias(Identifier catalog, Identifier schema, Identifier alias);
 	//! Construct from an explicit catalog + (possibly nested) schema path + alias
-	BindingAlias(Identifier catalog, const vector<Identifier> &schema_path, Identifier alias);
+	BindingAlias(Identifier catalog, const std::vector<Identifier> &schema_path, Identifier alias);
 	explicit BindingAlias(const StandardEntry &entry);
 
 	bool IsSet() const;
@@ -35,12 +35,12 @@ struct BindingAlias {
 		return qualified_name.Schema();
 	}
 	//! The full (possibly nested) schema path, outermost schema first (empty if unqualified)
-	vector<Identifier> GetSchemaPath() const;
+	std::vector<Identifier> GetSchemaPath() const;
 
 	//! Whether the (possibly less specific) `other` reference matches this (fully-qualified) binding alias
 	bool Matches(const BindingAlias &other) const;
 	bool operator==(const BindingAlias &other) const;
-	string ToString() const;
+	std::string ToString() const;
 
 private:
 	//! The catalog (empty if unqualified)

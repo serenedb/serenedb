@@ -7,8 +7,8 @@ namespace duckdb {
 
 struct MethodArguments {
 	bool distinct = false;
-	vector<FunctionArgument> arguments;
-	vector<OrderByNode> order_bys;
+	std::vector<FunctionArgument> arguments;
+	std::vector<OrderByNode> order_bys;
 	bool has_ignore_nulls = false;
 	bool ignore_nulls = false;
 };

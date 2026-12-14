@@ -23,7 +23,7 @@ static void CardinalityFunction(DataChunk &args, ExpressionState &state, Vector 
 	}
 }
 
-static unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.size() != 1) {
@@ -46,7 +46,7 @@ static unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &input) 
 	}
 
 	bound_function.SetReturnType(LogicalType::BIGINT);
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 ScalarFunction CardinalityFun::GetFunction() {

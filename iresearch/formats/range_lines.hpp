@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -26,7 +26,7 @@ public:
 	}
 
 private:
-	vector<optional_idx> lines;
+	std::vector<optional_idx> lines;
 	idx_t known = 0;
 	idx_t known_lines = 0;
 };
@@ -49,36 +49,36 @@ class RangeErrors {
 public:
 	template <class RAISE>
 	void Finish(idx_t range, idx_t records, RAISE &&raise) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		lines.Add(range, records);
 		RaiseIfLocated(raise);
 	}
 	template <class RAISE>
 	void Fail(idx_t range, idx_t record, PAYLOAD payload, RAISE &&raise) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (failure.Fail(range, record)) {
 			error = std::move(payload);
 		}
 		RaiseIfLocated(raise);
 	}
 	bool Failed() const {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		return failure.Failed();
 	}
 
 private:
 	template <class RAISE>
-	void RaiseIfLocated(RAISE &&raise) const DUCKDB_REQUIRES(lock) {
+	void RaiseIfLocated(RAISE &&raise) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		const auto line = failure.Line(lines);
 		if (line.IsValid()) {
 			raise(error, line.GetIndex());
 		}
 	}
 
-	mutable annotated_mutex lock;
-	RangeLines lines DUCKDB_GUARDED_BY(lock);
-	RangeFailure failure DUCKDB_GUARDED_BY(lock);
-	PAYLOAD error DUCKDB_GUARDED_BY(lock);
+	mutable absl::Mutex lock;
+	RangeLines lines ABSL_GUARDED_BY(lock);
+	RangeFailure failure ABSL_GUARDED_BY(lock);
+	PAYLOAD error ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

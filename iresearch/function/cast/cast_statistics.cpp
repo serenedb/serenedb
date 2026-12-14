@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-static unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(const BaseStatistics &input,
+static std::unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(const BaseStatistics &input,
                                                                          const LogicalType &target) {
 	// Bail out if the stats are not numeric
 	if (input.GetStatsType() != StatisticsType::NUMERIC_STATS) {
@@ -148,7 +148,7 @@ bool CastStatistics::CanPropagate(const LogicalType &source, const LogicalType &
 	return true;
 }
 
-static unique_ptr<BaseStatistics> StatisticsPropagateVariant(const BaseStatistics &input, const LogicalType &target) {
+static std::unique_ptr<BaseStatistics> StatisticsPropagateVariant(const BaseStatistics &input, const LogicalType &target) {
 	if (target.IsNested() || target.id() == LogicalTypeId::VARIANT) {
 		// only try this for non-nested
 		return nullptr;
@@ -165,7 +165,7 @@ static unique_ptr<BaseStatistics> StatisticsPropagateVariant(const BaseStatistic
 	}
 	// extract the typed stats
 	auto &typed_stats = VariantStats::GetTypedStats(shredded_stats);
-	unique_ptr<BaseStatistics> result;
+	std::unique_ptr<BaseStatistics> result;
 	if (structured_type == target) {
 		// type matches - return stats directly
 		result = typed_stats.ToUnique();
@@ -179,7 +179,7 @@ static unique_ptr<BaseStatistics> StatisticsPropagateVariant(const BaseStatistic
 	return result;
 }
 
-static unique_ptr<BaseStatistics> StatisticsPropagateArrayToList(const BaseStatistics &input, const LogicalType &source,
+static std::unique_ptr<BaseStatistics> StatisticsPropagateArrayToList(const BaseStatistics &input, const LogicalType &source,
                                                                  const LogicalType &target) {
 	D_ASSERT(source.id() == LogicalTypeId::ARRAY);
 	D_ASSERT(target.id() == LogicalTypeId::LIST);
@@ -196,7 +196,7 @@ static unique_ptr<BaseStatistics> StatisticsPropagateArrayToList(const BaseStati
 	return result.ToUnique();
 }
 
-unique_ptr<BaseStatistics> CastStatistics::TryPropagate(const BaseStatistics &stats, const LogicalType &source,
+std::unique_ptr<BaseStatistics> CastStatistics::TryPropagate(const BaseStatistics &stats, const LogicalType &source,
                                                         const LogicalType &target) {
 	if (source.id() == LogicalTypeId::VARIANT) {
 		return StatisticsPropagateVariant(stats, target);
@@ -219,7 +219,7 @@ unique_ptr<BaseStatistics> CastStatistics::TryPropagate(const BaseStatistics &st
 	return StatisticsOperationsNumericNumericCast(stats, target);
 }
 
-unique_ptr<BaseStatistics> CastStatistics::Propagate(CastStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> CastStatistics::Propagate(CastStatisticsInput &input) {
 	return TryPropagate(input.child_stats, input.source_type, input.target_type);
 }
 

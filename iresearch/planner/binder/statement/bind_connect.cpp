@@ -6,6 +6,8 @@
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BoundStatement Binder::Bind(ConnectStatement &stmt) {
@@ -22,8 +24,8 @@ BoundStatement Binder::Bind(ConnectStatement &stmt) {
 			auto bound_expr = option_binder.Bind(entry.second);
 			auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr);
 			if (val.IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for CONNECT option \"" + entry.first +
-				                      "\"");
+				throw BinderException(
+				    absl::StrCat("NULL is not supported as a valid option for CONNECT option \"", entry.first, "\""));
 			}
 			stmt.info->options[entry.first] = std::move(val);
 		}
@@ -35,7 +37,7 @@ BoundStatement Binder::Bind(ConnectStatement &stmt) {
 		BindExternalResource(*stmt.info->external_resource);
 	}
 
-	result.plan = make_uniq<LogicalConnect>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalConnect>(std::move(stmt.info));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;
@@ -48,7 +50,7 @@ BoundStatement Binder::Bind(DisconnectStatement &stmt) {
 	result.types = {LogicalType::BOOLEAN};
 	result.names = {"Success"};
 
-	result.plan = make_uniq<LogicalDisconnect>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDisconnect>(std::move(stmt.info));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;

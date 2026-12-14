@@ -357,7 +357,7 @@ def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records
                            crashed_during=lambda i, generation: "SIGSEGV in x")
     r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda *args, **kwargs: None,
                         outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
-    ctx = SimpleNamespace(root=tmp_path)
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0))
     if suite == "sqllogic":
         monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
         run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
@@ -368,6 +368,21 @@ def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records
     out = run(r)
     assert (out.status, out.signature) == (CRASHED, "SIGSEGV in x")
     assert released == [0]
+
+
+def test_a_test_waits_as_many_times_longer_as_its_build_runs_slower(monkeypatch, tmp_path):
+    argvs = []
+    pool = SimpleNamespace(acquire=lambda: (0, 1), release=lambda i: None,
+                           watch=lambda r, i: SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None),
+                           crashed_during=lambda i, generation: None)
+    r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda argv, **kwargs: argvs.append(argv),
+                        outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=8.0))
+    run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
+                               "servers", "serenedb")
+    assert run(r).status == PASSED
+    assert argvs[0][argvs[0].index("--retry-scale") + 1] == "8"
 
 
 def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
@@ -450,6 +465,9 @@ def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypa
     args.override = False
     assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [180.0, 180.0]
     assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [180.0]
+    ctx.config, ctx.timeout_floor, args.override = SimpleNamespace(slowdown=8.0), 900.0, True
+    assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [900.0 + 8 * (4 * 0.25 + 2 * 1.5)]
+    assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [900.0 + 8 * 60 * 0.5]
 
 
 def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
@@ -551,7 +569,7 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
                         outcome=lambda res: Outcome(PASSED, ""))
     assert units[0].run(r).status == PASSED
     assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
-                       "--shutdown-timeout", "60"], sqllogic.THREADS, base)]
+                       "--shutdown-timeout", "60", "--retry-scale", "1"], sqllogic.THREADS, base)]
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
         sqllogic.duck_units(ctx, args, [])

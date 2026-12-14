@@ -20,12 +20,12 @@ namespace duckdb {
 class TextEscaping {
 public:
 	TextEscaping();
-	TextEscaping(string quote, uint32_t backslashes, char delimiter, bool controls);
+	TextEscaping(std::string quote, uint32_t backslashes, char delimiter, bool controls);
 
 	TextEscaping InArray() const;
 	TextEscaping InRecord() const;
 
-	const string &Quote() const {
+	const std::string &Quote() const {
 		return quote;
 	}
 	char Delimiter() const {
@@ -39,10 +39,10 @@ public:
 	char *Write(char *out, std::string_view raw) const;
 	idx_t EscapedLength(std::string_view raw) const;
 	char *EscapeTo(char *out, std::string_view raw) const;
-	string Escape(std::string_view raw) const;
+	std::string Escape(std::string_view raw) const;
 
 private:
-	string quote;
+	std::string quote;
 	uint32_t backslashes;
 	char delimiter;
 	bool controls;
@@ -88,11 +88,11 @@ private:
 	const UnifiedVectorFormat *row_data = nullptr;
 	TextColumn raw;
 	idx_t first = 0;
-	vector<uint32_t> raw_sizes;
-	vector<idx_t> offsets;
-	string scratch;
-	vector<char *> raw_cursors;
-	vector<uint8_t> classes;
+	std::vector<uint32_t> raw_sizes;
+	std::vector<idx_t> offsets;
+	std::string scratch;
+	std::vector<char *> raw_cursors;
+	std::vector<uint8_t> classes;
 };
 
 } // namespace duckdb

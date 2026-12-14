@@ -14,15 +14,15 @@ namespace duckdb {
 
 class PartitionedSort : public SortStrategy {
 public:
-	PartitionedSort(ClientContext &client, const vector<BoundOrderByNode> &order_bys, const Types &payload_types,
+	PartitionedSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	                const OperatorPartitionInfo &partition_info, bool require_payload = false);
 
 public:
 	//===--------------------------------------------------------------------===//
 	// Sink Interface
 	//===--------------------------------------------------------------------===//
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
 	SinkNextBatchType NextBatch(ExecutionContext &, OperatorSinkNextBatchInput &) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
@@ -35,7 +35,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	// Source Interface
 	//===--------------------------------------------------------------------===//
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const override;
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -54,7 +54,7 @@ private:
 	//! The partitions over which this is grouped (if any)
 	const OperatorPartitionInfo &partition_info;
 	//! The inner sort strategy
-	unique_ptr<SortStrategy> child_strategy;
+	std::unique_ptr<SortStrategy> child_strategy;
 };
 
 } // namespace duckdb

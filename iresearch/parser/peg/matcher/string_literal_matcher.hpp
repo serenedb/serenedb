@@ -4,6 +4,8 @@
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 class StringLiteralMatcher : public AtomicMatcher {
@@ -52,7 +54,7 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "STRING_LITERAL";
 	}
 
@@ -87,7 +89,7 @@ private:
 			return false;
 		}
 		auto delimiter_end = token.text.find('$', 1);
-		if (delimiter_end == string::npos) {
+		if (delimiter_end == std::string::npos) {
 			return false;
 		}
 		delimiter_length = delimiter_end + 1;
@@ -96,7 +98,7 @@ private:
 			return false;
 		}
 		const auto delimiter = token.text.substr(0, delimiter_length);
-		return StringUtil::EndsWith(token.text, delimiter);
+		return absl::EndsWith(token.text, delimiter);
 	}
 
 	static std::string_view QuotedBody(const MatcherToken &token, const SpecialStringInfo &string_info) {

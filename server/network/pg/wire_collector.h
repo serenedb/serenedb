@@ -73,7 +73,7 @@ class WireSinkContext {
   };
 
   // Set by the hook; GetResult builds the placeholder result through it.
-  duckdb::weak_ptr<duckdb::ClientContext> context;
+  std::weak_ptr<duckdb::ClientContext> context;
 
   // --- set by the session before PendingQuery ---
   // _send, the direct-mode target; also the splice destination for chains.
@@ -88,8 +88,10 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  bool discard_rows = false;
   // Set by the hook when it takes this context; the session gates the wire
-  // drain on it (a non-QUERY_RESULT statement leaves the context unused).
+  // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
+  // context unused).
   bool engaged = false;
   std::vector<sdb::pg::VarFormat> formats;
   sdb::pg::SerializationContext proto;
@@ -129,6 +131,7 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
+    discard_rows = false;
     engaged = false;
     proto = sdb::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;
@@ -212,7 +215,7 @@ class WireSinkContext {
 // get_result_collector hook: returns the wire collector when a WireSinkContext
 // is armed in the ConnectionContext and the statement returns rows; falls
 // back to DuckDB's stock collector choice otherwise.
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data);
 
 }  // namespace sdb::network::pg

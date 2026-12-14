@@ -13,6 +13,10 @@
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <optional>
 
 namespace duckdb {
@@ -28,12 +32,12 @@ using Int64ListWriter = VectorWriter<VectorListType<int64_t>>;
 
 template <class MAP>
 static void WriteIntIntMap(IntIntMapWriter &writer, const MAP &map);
-static void WriteBoundsMap(IntStringMapWriter &writer, const unordered_map<int32_t, Value> &bounds);
-static void WriteInt32List(Int32ListWriter &writer, const vector<int32_t> &values);
-static void WriteInt64List(Int64ListWriter &writer, const vector<int64_t> &values);
+static void WriteBoundsMap(IntStringMapWriter &writer, const irs::containers::NodeHashMap<int32_t, Value> &bounds);
+static void WriteInt32List(Int32ListWriter &writer, const std::vector<int32_t> &values);
+static void WriteInt64List(Int64ListWriter &writer, const std::vector<int64_t> &values);
 static void WritePartitionStructRow(Vector &partition_vector, idx_t row_idx, const IcebergDataFile &data_file,
                                     const IcebergTableMetadata &table_metadata, const IcebergTableSchema &target_schema,
-                                    const vector<IcebergExtendedPartitionInfo> &schema_partition_info);
+                                    const std::vector<IcebergExtendedPartitionInfo> &schema_partition_info);
 
 struct DataFileVectorWriters {
 	explicit DataFileVectorWriters(Vector &data_file_vector, idx_t row_count,
@@ -67,7 +71,7 @@ struct DataFileVectorWriters {
 	}
 
 	void WriteRow(idx_t row_idx, const IcebergDataFile &data_file,
-	              const vector<IcebergExtendedPartitionInfo> &schema_partition_info) {
+	              const std::vector<IcebergExtendedPartitionInfo> &schema_partition_info) {
 		if (content) {
 			content->WriteValue(static_cast<int32_t>(data_file.content));
 		}
@@ -163,7 +167,7 @@ private:
 public:
 	const IcebergTableMetadata &table_metadata;
 	const IcebergTableSchema &target_schema;
-	vector<Vector> &data_file_entries;
+	std::vector<Vector> &data_file_entries;
 	VectorWriter<string_t> file_path;
 	VectorWriter<string_t> file_format;
 	Vector &partition;
@@ -178,16 +182,16 @@ public:
 	Int64ListWriter split_offsets;
 	Int32ListWriter equality_ids;
 	VectorWriter<int32_t> sort_order_id;
-	optional<VectorWriter<int32_t>> content;
-	optional<VectorWriter<string_t>> referenced_data_file;
-	optional<VectorWriter<int64_t>> first_row_id;
-	optional<VectorWriter<int64_t>> content_offset;
-	optional<VectorWriter<int64_t>> content_size_in_bytes;
+	std::optional<VectorWriter<int32_t>> content;
+	std::optional<VectorWriter<string_t>> referenced_data_file;
+	std::optional<VectorWriter<int64_t>> first_row_id;
+	std::optional<VectorWriter<int64_t>> content_offset;
+	std::optional<VectorWriter<int64_t>> content_size_in_bytes;
 };
 
 } // namespace
 
-string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
+std::string_view IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType type) {
 	switch (type) {
 	case IcebergManifestEntryContentType::DATA:
 		return "DATA";
@@ -200,7 +204,7 @@ string IcebergManifestEntryContentTypeToString(IcebergManifestEntryContentType t
 	}
 }
 
-string IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
+std::string_view IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType type) {
 	switch (type) {
 	case IcebergManifestEntryStatusType::EXISTING:
 		return "EXISTING";
@@ -213,14 +217,14 @@ string IcebergManifestEntryStatusTypeToString(IcebergManifestEntryStatusType typ
 	}
 }
 
-map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(const IcebergSnapshotScanInfo &snapshot_info,
+std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(const IcebergSnapshotScanInfo &snapshot_info,
                                                                  const IcebergTableMetadata &metadata,
-                                                                 const unordered_set<int32_t> &partition_spec_ids) {
+                                                                 const irs::containers::NodeHashSet<int32_t> &partition_spec_ids) {
 	D_ASSERT(!partition_spec_ids.empty());
 	auto &partition_specs = metadata.GetPartitionSpecs();
 	auto &schema = metadata.GetSchemaFromId(snapshot_info.schema_id);
 
-	map<idx_t, LogicalType> partition_field_id_to_type;
+	std::map<idx_t, LogicalType> partition_field_id_to_type;
 	for (auto &spec_id : partition_spec_ids) {
 		auto &partition_spec = partition_specs.at(spec_id);
 		auto &fields = partition_spec.GetFields();
@@ -236,19 +240,19 @@ map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(const IcebergSn
 	return partition_field_id_to_type;
 }
 
-LogicalType IcebergDataFile::PartitionStructType(const map<idx_t, LogicalType> &partition_field_id_to_type) {
+LogicalType IcebergDataFile::PartitionStructType(const std::map<idx_t, LogicalType> &partition_field_id_to_type) {
 	child_list_t<LogicalType> children;
 	if (partition_field_id_to_type.empty()) {
 		return LogicalType::SQLNULL;
 	} else {
 		for (auto &it : partition_field_id_to_type) {
-			children.emplace_back(StringUtil::Format("r%d", it.first), it.second);
+			children.emplace_back(absl::StrCat("r", it.first), it.second);
 		}
 	}
-	return LogicalType::STRUCT(children);
+	return LogicalType::STRUCT(std::move(children));
 }
 
-const vector<IcebergExtendedPartitionInfo>
+const std::vector<IcebergExtendedPartitionInfo>
 IcebergDataFile::GetExtendedPartitionInfo(const IcebergTableMetadata &metadata,
                                           const IcebergTableSchema &target_schema) const {
 	if (partition_info.empty()) {
@@ -262,7 +266,7 @@ IcebergDataFile::GetExtendedPartitionInfo(const IcebergTableMetadata &metadata,
 		const LogicalType *source_type;
 	};
 
-	unordered_map<uint64_t, PartitionFieldWithSourceType> field_id_to_partition_spec_and_source_type;
+	irs::containers::NodeHashMap<uint64_t, PartitionFieldWithSourceType> field_id_to_partition_spec_and_source_type;
 	for (auto &spec_pair : metadata.partition_specs) {
 		for (auto &field : spec_pair.second.fields) {
 			// Resolve promoted columns against the manifest schema; historical schemas are only
@@ -279,7 +283,7 @@ IcebergDataFile::GetExtendedPartitionInfo(const IcebergTableMetadata &metadata,
 		}
 	}
 
-	vector<IcebergExtendedPartitionInfo> ret;
+	std::vector<IcebergExtendedPartitionInfo> ret;
 	ret.reserve(partition_info.size());
 	for (auto &info : partition_info) {
 		auto it = field_id_to_partition_spec_and_source_type.find(info.field_id);
@@ -301,7 +305,7 @@ IcebergDataFile::GetExtendedPartitionInfo(const IcebergTableMetadata &metadata,
 	return ret;
 }
 
-void IcebergDataFile::SetFirstRowId(optional<int64_t> value) {
+void IcebergDataFile::SetFirstRowId(std::optional<int64_t> value) {
 	first_row_id = value;
 }
 
@@ -399,19 +403,19 @@ LogicalType IcebergDataFile::GetType(const IcebergTableMetadata &metadata, const
 	return LogicalType::STRUCT(std::move(children));
 }
 
-void IcebergManifestEntry::SetSequenceNumber(optional<sequence_number_t> value) {
+void IcebergManifestEntry::SetSequenceNumber(std::optional<sequence_number_t> value) {
 	sequence_number = value;
 }
 
-void IcebergManifestEntry::SetFileSequenceNumber(optional<sequence_number_t> value) {
+void IcebergManifestEntry::SetFileSequenceNumber(std::optional<sequence_number_t> value) {
 	file_sequence_number = value;
 }
 
-optional<sequence_number_t> IcebergManifestEntry::ExplicitSequenceNumber() const {
+std::optional<sequence_number_t> IcebergManifestEntry::ExplicitSequenceNumber() const {
 	return sequence_number;
 }
 
-optional<sequence_number_t> IcebergManifestEntry::ExplicitFileSequenceNumber() const {
+std::optional<sequence_number_t> IcebergManifestEntry::ExplicitFileSequenceNumber() const {
 	return file_sequence_number;
 }
 
@@ -443,7 +447,7 @@ sequence_number_t IcebergManifestEntry::GetFileSequenceNumber(const IcebergManif
 	return *file_sequence_number;
 }
 
-void IcebergManifestEntry::SetSnapshotId(optional<int64_t> value) {
+void IcebergManifestEntry::SetSnapshotId(std::optional<int64_t> value) {
 	snapshot_id = value;
 }
 
@@ -456,7 +460,7 @@ int64_t IcebergManifestEntry::GetSnapshotId() const {
 	return *snapshot_id;
 }
 
-optional<int64_t> IcebergManifestEntry::GetSnapshotId(const IcebergManifestFile &manifest_file) const {
+std::optional<int64_t> IcebergManifestEntry::GetSnapshotId(const IcebergManifestFile &manifest_file) const {
 	if (snapshot_id) {
 		return snapshot_id;
 	}
@@ -473,13 +477,13 @@ static Value CreateFieldID(int32_t field_id, bool nullable) {
 namespace {
 
 template <class MAP>
-static vector<const typename MAP::value_type *> EntriesByFieldId(const MAP &map) {
-	vector<const typename MAP::value_type *> entries;
+static std::vector<const typename MAP::value_type *> EntriesByFieldId(const MAP &map) {
+	std::vector<const typename MAP::value_type *> entries;
 	entries.reserve(map.size());
 	for (auto &entry : map) {
 		entries.push_back(&entry);
 	}
-	std::sort(entries.begin(), entries.end(), [](auto a, auto b) { return a->first < b->first; });
+	absl::c_sort(entries, [](auto a, auto b) { return a->first < b->first; });
 	return entries;
 }
 
@@ -497,7 +501,7 @@ static void WriteIntIntMap(IntIntMapWriter &writer, const MAP &map) {
 	}
 }
 
-static void WriteBoundsMap(IntStringMapWriter &writer, const unordered_map<int32_t, Value> &bounds) {
+static void WriteBoundsMap(IntStringMapWriter &writer, const irs::containers::NodeHashMap<int32_t, Value> &bounds) {
 	auto entries = EntriesByFieldId(bounds);
 	auto list = writer.WriteList(entries.size());
 	auto it = entries.begin();
@@ -514,7 +518,7 @@ static void WriteBoundsMap(IntStringMapWriter &writer, const unordered_map<int32
 	}
 }
 
-static void WriteInt32List(Int32ListWriter &writer, const vector<int32_t> &values) {
+static void WriteInt32List(Int32ListWriter &writer, const std::vector<int32_t> &values) {
 	auto list = writer.WriteList(values.size());
 	auto it = values.begin();
 	for (auto &entry_writer : list) {
@@ -522,7 +526,7 @@ static void WriteInt32List(Int32ListWriter &writer, const vector<int32_t> &value
 	}
 }
 
-static void WriteInt64List(Int64ListWriter &writer, const vector<int64_t> &values) {
+static void WriteInt64List(Int64ListWriter &writer, const std::vector<int64_t> &values) {
 	auto list = writer.WriteList(values.size());
 	auto it = values.begin();
 	for (auto &entry_writer : list) {
@@ -535,7 +539,7 @@ static void WritePartitionValue(Vector &vector, idx_t row_idx, const Value &valu
 		FlatVector::SetNull(vector, row_idx, true);
 		return;
 	}
-	string error_message;
+	std::string error_message;
 	auto cast_value = value.DefaultTryCastAs(vector.GetType(), &error_message, true);
 	if (!cast_value) {
 		throw InvalidInputException("Could not cast partition value %s to %s", value.type().ToString(),
@@ -546,7 +550,7 @@ static void WritePartitionValue(Vector &vector, idx_t row_idx, const Value &valu
 
 static void WritePartitionStructRow(Vector &partition_vector, idx_t row_idx, const IcebergDataFile &data_file,
                                     const IcebergTableMetadata &table_metadata, const IcebergTableSchema &target_schema,
-                                    const vector<IcebergExtendedPartitionInfo> &schema_partition_info) {
+                                    const std::vector<IcebergExtendedPartitionInfo> &schema_partition_info) {
 	auto &partition_children = StructVector::GetEntries(partition_vector);
 	if (schema_partition_info.empty()) {
 		D_ASSERT(!partition_children.empty());
@@ -555,7 +559,7 @@ static void WritePartitionStructRow(Vector &partition_vector, idx_t row_idx, con
 	}
 
 	auto extended_partition_info = data_file.GetExtendedPartitionInfo(table_metadata, target_schema);
-	unordered_map<uint64_t, const Value *> value_by_field_id;
+	irs::containers::NodeHashMap<uint64_t, const Value *> value_by_field_id;
 	for (auto &entry : extended_partition_info) {
 		value_by_field_id.emplace(entry.field_id, &entry.value);
 	}
@@ -574,7 +578,7 @@ static void WritePartitionStructRow(Vector &partition_vector, idx_t row_idx, con
 
 namespace manifest_file {
 
-static LogicalType PartitionStructType(vector<IcebergExtendedPartitionInfo> extended_partition_info) {
+static LogicalType PartitionStructType(std::vector<IcebergExtendedPartitionInfo> extended_partition_info) {
 	child_list_t<LogicalType> children;
 	if (extended_partition_info.empty()) {
 		children.emplace_back("__duckdb_empty_struct_marker", LogicalType::INTEGER);
@@ -648,8 +652,8 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	//! Create the types for the DataChunk
 
 	child_list_t<Value> field_ids;
-	vector<Identifier> names;
-	vector<LogicalType> types;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
 
 	// status: int
 	names.push_back("status");
@@ -817,7 +821,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
 	auto avro_codec =
 	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!StringUtil::CIEquals(avro_codec, "null")) {
+	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
 		copy_info.options["codec"].push_back(Value(avro_codec));
 	}
 

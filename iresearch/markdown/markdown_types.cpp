@@ -1,4 +1,7 @@
 #include "iresearch/markdown/markdown_types.hpp"
+
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
@@ -33,13 +36,13 @@ LogicalType MarkdownTypes::MdBlockType() {
 	//        encoding VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER)
 	// Note: This type is defined by md_block_utils extension; we just use the shape
 	child_list_t<LogicalType> struct_children;
-	struct_children.push_back(make_pair("kind", LogicalType::VARCHAR));         // 'block' or 'inline'
-	struct_children.push_back(make_pair("element_type", LogicalType::VARCHAR)); // 'heading', 'bold', etc.
-	struct_children.push_back(make_pair("content", LogicalType::VARCHAR));
-	struct_children.push_back(make_pair("level", LogicalType::INTEGER));
-	struct_children.push_back(make_pair("encoding", LogicalType::VARCHAR));
-	struct_children.push_back(make_pair("attributes", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)));
-	struct_children.push_back(make_pair("element_order", LogicalType::INTEGER));
+	struct_children.push_back(std::make_pair("kind", LogicalType::VARCHAR));         // 'block' or 'inline'
+	struct_children.push_back(std::make_pair("element_type", LogicalType::VARCHAR)); // 'heading', 'bold', etc.
+	struct_children.push_back(std::make_pair("content", LogicalType::VARCHAR));
+	struct_children.push_back(std::make_pair("level", LogicalType::INTEGER));
+	struct_children.push_back(std::make_pair("encoding", LogicalType::VARCHAR));
+	struct_children.push_back(std::make_pair("attributes", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)));
+	struct_children.push_back(std::make_pair("element_order", LogicalType::INTEGER));
 
 	return LogicalType::STRUCT(std::move(struct_children));
 }
@@ -54,7 +57,7 @@ static bool IsMarkdownType(const LogicalType &t) {
 
 static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
 		if (md_str.GetSize() == 0) {
 			return string_t();
 		}
@@ -65,10 +68,10 @@ static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, Cast
 		} catch (const std::exception &e) {
 			if (success) {
 				HandleCastError::AssignError(
-				    StringUtil::Format("Error converting Markdown to HTML: %s", ErrorData(e).RawMessage()), parameters);
+				    absl::StrCat("Error converting Markdown to HTML: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		}
 	});
 
@@ -77,7 +80,7 @@ static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, Cast
 
 static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
 		if (md_str.GetSize() == 0) {
 			return string_t();
 		}
@@ -88,10 +91,10 @@ static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, Cast
 		} catch (const std::exception &e) {
 			if (success) {
 				HandleCastError::AssignError(
-				    StringUtil::Format("Error converting Markdown to text: %s", ErrorData(e).RawMessage()), parameters);
+				    absl::StrCat("Error converting Markdown to text: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		}
 	});
 
@@ -115,7 +118,7 @@ static bool MdBlockListToMarkdownCast(Vector &source, Vector &result, idx_t coun
 // exactly. Registration and shape supplied by md_block_utils, who own the spec.
 static LogicalType MdBlockWithFilenameType() {
 	auto children = StructType::GetChildTypes(MarkdownTypes::MdBlockType());
-	children.push_back(make_pair(Vocab::FIELD_FILENAME, LogicalType::VARCHAR));
+	children.push_back(std::make_pair(Vocab::FIELD_FILENAME, LogicalType::VARCHAR));
 	return LogicalType::STRUCT(std::move(children));
 }
 

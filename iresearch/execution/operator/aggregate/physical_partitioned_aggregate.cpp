@@ -3,13 +3,16 @@
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/common/types/value_map.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 PhysicalPartitionedAggregate::PhysicalPartitionedAggregate(PhysicalPlan &physical_plan, ClientContext &context,
-                                                           vector<LogicalType> types,
-                                                           vector<unique_ptr<Expression>> aggregates_p,
-                                                           vector<unique_ptr<Expression>> groups_p,
-                                                           vector<column_t> partitions_p, idx_t estimated_cardinality)
+                                                           std::vector<LogicalType> types,
+                                                           std::vector<std::unique_ptr<Expression>> aggregates_p,
+                                                           std::vector<std::unique_ptr<Expression>> groups_p,
+                                                           std::vector<column_t> partitions_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PARTITIONED_AGGREGATE, std::move(types),
                        estimated_cardinality),
       partitions(std::move(partitions_p)), groups(std::move(groups_p)), aggregates(std::move(aggregates_p)) {
@@ -23,7 +26,7 @@ OperatorPartitionInfo PhysicalPartitionedAggregate::RequiredPartitionInfo() cons
 //===--------------------------------------------------------------------===//
 class PartitionedAggregateLocalSinkState : public LocalSinkState {
 public:
-	PartitionedAggregateLocalSinkState(const PhysicalPartitionedAggregate &op, const vector<LogicalType> &child_types,
+	PartitionedAggregateLocalSinkState(const PhysicalPartitionedAggregate &op, const std::vector<LogicalType> &child_types,
 	                                   ExecutionContext &context)
 	    : execute_state(context.client, op.aggregates, child_types) {
 	}
@@ -31,7 +34,7 @@ public:
 	//! The current partition
 	Value current_partition;
 	//! The local aggregate state for the current partition
-	unique_ptr<LocalUngroupedAggregateState> state;
+	std::unique_ptr<LocalUngroupedAggregateState> state;
 	//! The ungrouped aggregate execute state
 	UngroupedAggregateExecuteState execute_state;
 };
@@ -42,24 +45,24 @@ public:
 	    : op(op), aggregate_result(BufferAllocator::Get(context), op.types) {
 	}
 
-	mutex lock;
+	absl::Mutex lock;
 	const PhysicalPartitionedAggregate &op;
 	//! The per-partition aggregate states
-	value_map_t<unique_ptr<GlobalUngroupedAggregateState>> aggregate_states;
+	value_map_t<std::unique_ptr<GlobalUngroupedAggregateState>> aggregate_states;
 	//! Final aggregate result
 	ColumnDataCollection aggregate_result;
 
 	GlobalUngroupedAggregateState &GetOrCreatePartition(ClientContext &context, const Value &partition) {
-		lock_guard<mutex> l(lock);
+		absl::MutexLock l(lock);
 		// find the state that corresponds to this partition and combine
 		auto entry = aggregate_states.find(partition);
 		if (entry != aggregate_states.end()) {
 			return *entry->second;
 		}
 		// no state yet for this partition - allocate a new one
-		auto new_global_state = make_uniq<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), op.aggregates);
+		auto new_global_state = std::make_unique<GlobalUngroupedAggregateState>(BufferAllocator::Get(context), op.aggregates);
 		auto &result = *new_global_state;
-		aggregate_states.insert(make_pair(partition, std::move(new_global_state)));
+		aggregate_states.insert(std::make_pair(partition, std::move(new_global_state)));
 		return result;
 	}
 
@@ -75,17 +78,17 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalPartitionedAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<PartitionedAggregateGlobalSinkState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalPartitionedAggregate::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<PartitionedAggregateGlobalSinkState>(*this, context);
 }
 
 //===--------------------------------------------------------------------===//
 // Local State
 //===--------------------------------------------------------------------===//
 
-unique_ptr<LocalSinkState> PhysicalPartitionedAggregate::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalPartitionedAggregate::GetLocalSinkState(ExecutionContext &context) const {
 	D_ASSERT(sink_state);
-	return make_uniq<PartitionedAggregateLocalSinkState>(*this, children[0].get().GetTypes(), context);
+	return std::make_unique<PartitionedAggregateLocalSinkState>(*this, children[0].get().GetTypes(), context);
 }
 
 //===--------------------------------------------------------------------===//
@@ -100,16 +103,15 @@ SinkResultType PhysicalPartitionedAggregate::Sink(ExecutionContext &context, Dat
 		// initialize the partition
 		child_list_t<Value> partition_values;
 		for (idx_t partition_idx = 0; partition_idx < groups.size(); partition_idx++) {
-			auto column_name = to_string(partition_idx);
 			auto &partition = input.local_state.partition_info.partition_data[partition_idx];
 			D_ASSERT(Value::NotDistinctFrom(partition.min_val, partition.max_val));
-			partition_values.emplace_back(make_pair(std::move(column_name), partition.min_val));
+			partition_values.emplace_back(absl::StrCat(partition_idx), partition.min_val);
 		}
 		lstate.current_partition = Value::STRUCT(std::move(partition_values));
 
 		// initialize the state
 		auto &global_aggregate_state = gstate.GetOrCreatePartition(context.client, lstate.current_partition);
-		lstate.state = make_uniq<LocalUngroupedAggregateState>(global_aggregate_state);
+		lstate.state = std::make_unique<LocalUngroupedAggregateState>(global_aggregate_state);
 	}
 
 	// perform the aggregation
@@ -185,9 +187,9 @@ public:
 	}
 };
 
-unique_ptr<GlobalSourceState> PhysicalPartitionedAggregate::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalPartitionedAggregate::GetGlobalSourceState(ClientContext &context) const {
 	auto &gstate = sink_state->Cast<PartitionedAggregateGlobalSinkState>();
-	return make_uniq<PartitionedAggregateGlobalSourceState>(gstate);
+	return std::make_unique<PartitionedAggregateGlobalSourceState>(gstate);
 }
 
 SourceResultType PhysicalPartitionedAggregate::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -201,28 +203,10 @@ SourceResultType PhysicalPartitionedAggregate::GetDataInternal(ExecutionContext 
 //===--------------------------------------------------------------------===//
 // ParamsToString
 //===--------------------------------------------------------------------===//
-InsertionOrderPreservingMap<string> PhysicalPartitionedAggregate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	string groups_info;
-	for (idx_t i = 0; i < groups.size(); i++) {
-		if (i > 0) {
-			groups_info += "\n";
-		}
-		groups_info += groups[i]->GetName();
-	}
-	result["Groups"] = groups_info;
-	string aggregate_info;
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
-		if (i > 0) {
-			aggregate_info += "\n";
-		}
-		aggregate_info += aggregates[i]->GetName();
-		if (aggregate.GetFilter()) {
-			aggregate_info += " Filter: " + aggregate.GetFilter()->GetName();
-		}
-	}
-	result["Aggregates"] = aggregate_info;
+InsertionOrderPreservingMap<std::string> PhysicalPartitionedAggregate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

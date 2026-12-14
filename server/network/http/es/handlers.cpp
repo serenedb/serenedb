@@ -48,6 +48,7 @@
 #include "network/http/result_texts.h"
 #include "pg/connection_context.h"
 #include "pg/types/float.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::network::http::es {
@@ -90,13 +91,11 @@ constexpr std::string_view kConstantExplanation =
 std::string FirstActionIndex(std::string_view body, size_t capacity) {
   const auto line = body.substr(0, body.find('\n'));
   try {
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(line.data(), line.size(), capacity).get(doc) !=
-        simdjson::SUCCESS) {
+    utils::JsonParser json;
+    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
       return {};
     }
-    for (auto action : doc.get_object()) {
+    for (auto action : json.Document().get_object()) {
       for (auto param : action.value().get_object()) {
         std::string_view key;
         if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
@@ -402,14 +401,12 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
     return false;
   }
   try {
-    simdjson::padded_string padded{json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+    utils::JsonParser parser;
+    if (parser.Parse(json) != simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::object object;
-    if (doc.get_object().get(object) != simdjson::SUCCESS) {
+    if (parser.Document().get_object().get(object) != simdjson::SUCCESS) {
       return false;
     }
     for (auto field : object) {
@@ -1004,14 +1001,12 @@ class ScrollHandler final : public HttpHandler {
       return false;
     }
     try {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         return false;
       }
       simdjson::ondemand::object object;
-      if (doc.get_object().get(object) != simdjson::SUCCESS) {
+      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
         return false;
       }
       for (auto field : object) {
@@ -1400,15 +1395,13 @@ class MgetHandler final : public HttpHandler {
                            std::vector<std::string>& ids,
                            http::HttpResponseWriter& writer) {
     try {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
                    "malformed _mget body");
         return false;
       }
-      for (auto field : doc.get_object()) {
+      for (auto field : json.Document().get_object()) {
         std::string_view key;
         if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
           WriteError(writer, HttpStatus::BadRequest, "parsing_exception",

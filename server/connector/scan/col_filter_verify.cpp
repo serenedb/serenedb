@@ -210,56 +210,40 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
     return;
   }
   const auto& segment = g.reader[seg];
-  const bool uses_column_forms = UsesColumnForms(g, segment);
-  const bool per_segment = !uses_column_forms && g.column_checks.Active();
-  if (!per_segment) {
-    seg_cls.segment_dead = false;
-    seg_cls.active.clear();
-    for (size_t i = 0; i != g.col_filters.size(); ++i) {
-      if (uses_column_forms && g.col_filters[i].row_gather &&
-          g.column_checks.IsDeferred(i)) {
-        continue;
-      }
-      if (!AddSegmentColFilter(segment, g, g.col_filters[i], filter_states,
-                               seg_cls)) {
-        return;
-      }
+  const auto add = [&](const ScanGlobalState::ColFilter& filter) {
+    return AddSegmentColFilter(segment, g, filter, filter_states, seg_cls);
+  };
+  seg_cls.segment_dead = false;
+  seg_cls.active.clear();
+  for (size_t i = 0; i != g.col_filters.size(); ++i) {
+    if (!g.column_checks.IsDeferred(i) && !add(g.col_filters[i])) {
+      return;
     }
-    if (uses_column_forms) {
-      for (const auto& cf : g.dual_filters) {
-        if (!AddSegmentColFilter(segment, g, cf, filter_states, seg_cls)) {
-          return;
-        }
+  }
+  if (UsesColumnForms(g, segment)) {
+    for (const auto& filter : g.dual_filters) {
+      if (!add(filter)) {
+        return;
       }
     }
     return;
   }
-  seg_cls.segment_dead = false;
-  seg_cls.active.clear();
-  for (size_t i = 0; i != g.col_filters.size(); ++i) {
-    if (g.col_filters[i].row_gather && g.column_checks.IsDeferred(i)) {
-      continue;
-    }
-    if (!AddSegmentColFilter(segment, g, g.col_filters[i], filter_states,
-                             seg_cls)) {
-      return;
-    }
+  if (!g.column_checks.Active()) {
+    return;
   }
   EnsureSegmentQuery(g, this, seg);
   const auto checked = g.segments[seg].checked_duals;
   for (const auto& deferred : g.column_checks.deferred) {
     if ((checked & deferred.dual_mask) == 0 &&
-        !AddSegmentColFilter(segment, g, g.col_filters[deferred.col_filter],
-                             filter_states, seg_cls)) {
+        !add(g.col_filters[deferred.col_filter])) {
       return;
     }
   }
-  irs::ForEachSetBit(checked, [&](uint32_t i) {
-    if (!seg_cls.segment_dead) {
-      AddSegmentColFilter(segment, g, g.dual_filters[i], filter_states,
-                          seg_cls);
+  for (size_t i = 0; i != g.dual_filters.size(); ++i) {
+    if (irs::CheckBit(checked, i) && !add(g.dual_filters[i])) {
+      return;
     }
-  });
+  }
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,

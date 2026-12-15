@@ -4,6 +4,7 @@
 #include <array>
 #include <bitset>
 #include <utility>
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast_rules.hpp"

@@ -24,6 +24,7 @@
 #include <iresearch/index/merge/merge_memory.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
+#include <iresearch/storage/temporary_memory_manager.hpp>
 #include <limits>
 #include <random>
 #include <span>
@@ -39,6 +40,7 @@ using irs::MergeUnit;
 using irs::MergeUnitKind;
 using tests::merge::AnyUnitFits;
 using tests::merge::Fits;
+using tests::merge::MergeSession;
 
 std::vector<size_t> StartAll(irs::MergeWork& work) {
   std::vector<size_t> started;
@@ -664,6 +666,33 @@ TEST(MergeMemoryTest, GrowthStaysWithinTheReservation) {
   EXPECT_FALSE(memory.TakeReleased());
   EXPECT_TRUE(memory.TryHold(1));
   EXPECT_EQ(61, memory.Used());
+}
+
+TEST(MergeMemoryTest, GrowthAsksTheStatementForMore) {
+  const MergeSession session{1};
+  auto& context = session.Context();
+  const auto state =
+    duckdb::TemporaryMemoryManager::Get(context).Register(context);
+  irs::MergeMemory memory;
+  memory.Attach(context, *state);
+  memory.Request(100);
+  EXPECT_EQ(100, state->GetRemainingSize());
+  EXPECT_TRUE(memory.Within(100));
+  EXPECT_FALSE(memory.Within(101));
+  memory.Open(60);
+  EXPECT_TRUE(memory.TryHold(50));
+  EXPECT_EQ(110, memory.Used());
+  EXPECT_EQ(110, state->GetRemainingSize());
+  memory.Request(1000);
+  memory.SetReservation(110);
+  EXPECT_TRUE(memory.TryHold(10));
+  EXPECT_EQ(1000, state->GetRemainingSize());
+  memory.Request(0);
+  EXPECT_EQ(0, state->GetReservation());
+  EXPECT_FALSE(memory.Within(0));
+  memory.Detach();
+  EXPECT_FALSE(memory.TryHold(1));
+  EXPECT_EQ(0, state->GetRemainingSize());
 }
 
 }  // namespace

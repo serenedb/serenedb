@@ -78,17 +78,12 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
       admission{
         MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
       waker{std::make_shared<MergeWaker>(*this)} {
-    run.plan.Memory().SetGrow(
-      [&context, &state = *reservation](uint64_t demand) {
-        state.SetRemainingSizeAndUpdateReservation(
-          context, std::max<uint64_t>(demand, state.GetRemainingSize()));
-        return state.GetReservation();
-      });
+    run.plan.Memory().Attach(context, *reservation);
   }
 
   ~MergeWorkGlobalState() final {
     auto& memory = run.plan.Memory();
-    memory.SetGrow(nullptr);
+    memory.Detach();
     waker->Detach();
     admission->Leave(*waker, memory.Units() != 0);
   }
@@ -165,7 +160,7 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
 };
 
 duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
-  duckdb::ExecutionContext& context, duckdb::DataChunk&,
+  duckdb::ExecutionContext&, duckdb::DataChunk&,
   duckdb::OperatorSourceInput& input) const {
   auto& global = input.global_state.Cast<MergeWorkGlobalState>();
   auto& local = input.local_state.Cast<MergeWorkLocalState>();
@@ -184,15 +179,7 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
       return global.BlockSource(input.interrupt_state);
     }
     auto& memory = _run.plan.Memory();
-    if (const auto demand =
-          memory.Demand(_run.stages.Memory(*next), _run.threads);
-        demand != 0) {
-      global.reservation->SetRemainingSizeAndUpdateReservation(context.client,
-                                                               demand);
-    } else {
-      global.reservation->SetZero();
-    }
-    memory.SetReservation(global.reservation->GetReservation());
+    memory.Request(memory.Demand(_run.stages.Memory(*next), _run.threads));
     SDB_IF_FAILURE("irs::ExecuteMerge::NoMemory") { memory.SetReservation(0); }
     const bool idle = memory.Units() == 0;
     auto unit =

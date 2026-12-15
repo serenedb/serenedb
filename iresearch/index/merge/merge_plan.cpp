@@ -539,7 +539,7 @@ void MergePlan::PlanTermSplits() {
     uint64_t terms = 0;
     uint64_t volume = 0;
   };
-  if (_threads < 2 || _docs == 0) {
+  if (_threads <= 1 || _docs == 0) {
     return;
   }
   std::vector<Candidate> candidates;
@@ -577,7 +577,7 @@ void MergePlan::PlanTermSplits() {
   for (auto& candidate : candidates) {
     const auto parts = std::min({math::DivCeil64(candidate.volume, target),
                                  candidate.terms / kTermsPerPart, max_parts});
-    if (parts < 2) {
+    if (parts <= 1) {
       continue;
     }
     if (_part_root.empty()) {

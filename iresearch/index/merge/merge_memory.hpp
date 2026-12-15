@@ -20,13 +20,13 @@
 
 #pragma once
 
-#include <absl/functional/any_invocable.h>
-
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/temporary_memory_manager.hpp>
 #include <limits>
-#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 
@@ -47,8 +47,25 @@ class MergeMemory {
     _reservation.store(bytes, std::memory_order_relaxed);
   }
 
-  void SetGrow(absl::AnyInvocable<uint64_t(uint64_t) const> grow) noexcept {
-    _grow = std::move(grow);
+  void Attach(duckdb::ClientContext& context,
+              duckdb::TemporaryMemoryState& state) noexcept {
+    _context = &context;
+    _state = &state;
+  }
+
+  void Detach() noexcept {
+    _context = nullptr;
+    _state = nullptr;
+  }
+
+  void Request(uint64_t demand) {
+    SDB_ASSERT(_context && _state);
+    if (demand != 0) {
+      _state->SetRemainingSizeAndUpdateReservation(*_context, demand);
+    } else {
+      _state->SetZero();
+    }
+    SetReservation(_state->GetReservation());
   }
 
   void Open(uint64_t memory) noexcept {
@@ -74,10 +91,10 @@ class MergeMemory {
     if (Reserve(bytes)) {
       return true;
     }
-    if (!_grow) {
+    if (!_state) {
       return false;
     }
-    SetReservation(_grow(Used() + bytes));
+    Request(std::max<uint64_t>(Used() + bytes, _state->GetRemainingSize()));
     return Reserve(bytes);
   }
 
@@ -135,7 +152,8 @@ class MergeMemory {
   std::atomic_uint64_t _peak{0};
   std::atomic_uint64_t _reservation{std::numeric_limits<uint64_t>::max()};
   std::atomic_bool _released{false};
-  absl::AnyInvocable<uint64_t(uint64_t) const> _grow;
+  duckdb::ClientContext* _context = nullptr;
+  duckdb::TemporaryMemoryState* _state = nullptr;
   size_t _units = 0;
 };
 

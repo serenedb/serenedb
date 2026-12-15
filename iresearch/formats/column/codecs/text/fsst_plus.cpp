@@ -169,7 +169,6 @@ struct Fetch;
 struct Scan : EntryScan {
   static constexpr ByteCodec kCodec = ByteCodec::FsstPlus;
   static constexpr bool kStoredSizes = false;
-  static constexpr bool kDecodesPrefixes = true;
   static constexpr bool kWalksGroups = false;
   static constexpr bool kPrefixedEntries = true;
   using Fetch = fsst_plus::Fetch;
@@ -281,41 +280,33 @@ struct Scan : EntryScan {
                                             s.Data() + enc_off, enc, out);
   }
 
-  template<typename Frames, typename Visit>
-  void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        WalkEntries(s, f, m, from, to,
-                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
-                        uint64_t enc) IRS_FORCE_INLINE {
+  template<ColumnOutput O, typename Frames, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
+                    uint32_t to, Visit&& visit) {
+    if constexpr (O == ColumnOutput::OctetLength) {
+      WalkEntries(s, f, m, from, to,
+                  [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                    IRS_FORCE_INLINE {
                       visit(e, Prefix(id).size() +
                                  decoder.DecodedSize(s.Data() + enc_off, enc));
                     });
-      });
-  }
-
-  template<typename Frames, typename Visit>
-  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    const auto* masks = decoder.LeadMasks();
-    if (prefix_chars.empty()) {
-      prefix_chars.resize(prefixes.Count() + 1);
-      for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
-        const auto prefix = Prefix(id);
-        prefix_chars[id] = static_cast<uint32_t>(
-          duckdb::Utf8CharacterCount(prefix.data(), prefix.size()));
+    } else {
+      const auto* masks = decoder.LeadMasks();
+      if (prefix_chars.empty()) {
+        prefix_chars.resize(prefixes.Count() + 1);
+        for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
+          const auto prefix = Prefix(id);
+          prefix_chars[id] = static_cast<uint32_t>(
+            duckdb::Utf8CharacterCount(prefix.data(), prefix.size()));
+        }
       }
-    }
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        WalkEntries(s, f, m, from, to,
-                    [&](uint32_t e, uint32_t id, uint64_t enc_off,
-                        uint64_t enc) IRS_FORCE_INLINE {
+      WalkEntries(s, f, m, from, to,
+                  [&](uint32_t e, uint32_t id, uint64_t enc_off, uint64_t enc)
+                    IRS_FORCE_INLINE {
                       visit(e, prefix_chars[id] +
                                  decoder.Chars(s.Data() + enc_off, enc, masks));
                     });
-      });
+    }
   }
 
   template<typename Frames, typename Visit>

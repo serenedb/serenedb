@@ -24,7 +24,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/swar.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -68,6 +67,11 @@ inline constexpr std::array kScannedColumns{
 
 using ScannedAxis = ArrayAxis<kScannedColumns>;
 
+inline constexpr std::array kMeasuredColumns{
+  ColumnOutput::OctetLength, ColumnOutput::Utf8Length, ColumnOutput::Emptiness};
+
+using MeasuredAxis = ArrayAxis<kMeasuredColumns>;
+
 struct OutputArgs {
   uint32_t skip = 0;
   uint32_t take = 0;
@@ -84,11 +88,6 @@ struct Output<ColumnOutput::OctetLength> {
     return static_cast<int64_t>(value.GetSize());
   }
 };
-
-IRS_FORCE_INLINE inline uint8_t LeadByteFlags(uint64_t word) noexcept {
-  return static_cast<uint8_t>(duckdb::SwarWord::PackFlags(
-    ~duckdb::Utf8ContinuationBytes(word) & duckdb::SwarWord::MSB));
-}
 
 template<>
 struct Output<ColumnOutput::Utf8Length> {
@@ -174,23 +173,33 @@ class ScanColumn {
   void Apply(const duckdb::Vector& values, duckdb::idx_t count, From from,
              To to, duckdb::Vector& out, bool ascii) const {
     SDB_ASSERT(IsDerived(_output));
-    irs::Resolve(_output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      if constexpr (O == ColumnOutput::Substring) {
-        duckdb::StringVector::AddHeapReference(out, values);
-        Map<duckdb::string_t>(
-          values, count, from, to, out,
-          [args = _args, ascii](duckdb::string_t value)
-            IRS_FORCE_INLINE { return Slices::Of(value, args, ascii); });
-      } else if constexpr (IsDerived(O)) {
-        irs::Resolve(
-          ForSegment(O, ascii) != O, [&]<bool kBytes>() IRS_FORCE_INLINE {
-            using Measure = irs::Output<kBytes ? ColumnOutput::OctetLength : O>;
-            Map<int64_t>(values, count, from, to, out,
-                         [](duckdb::string_t value)
-                           IRS_FORCE_INLINE { return Measure::Of(value); });
-          });
-      }
-    });
+    irs::Resolve<ScannedAxis>(
+      ForSegment(_output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+        if constexpr (O == ColumnOutput::Substring) {
+          duckdb::StringVector::AddHeapReference(out, values);
+          Map<duckdb::string_t>(
+            values, count, from, to, out,
+            [args = _args, ascii](duckdb::string_t value)
+              IRS_FORCE_INLINE { return Slices::Of(value, args, ascii); });
+        } else if constexpr (IsDerived(O)) {
+          Map<int64_t>(values, count, from, to, out,
+                       [](duckdb::string_t value) IRS_FORCE_INLINE {
+                         return irs::Output<O>::Of(value);
+                       });
+        }
+      });
+  }
+
+  void Copy(const duckdb::Vector& source, duckdb::idx_t from,
+            duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at) const {
+    if (!Derived()) {
+      out.Copy(source, *duckdb::FlatVector::IncrementalSelectionVector(),
+               from + count, from, at, count);
+      return;
+    }
+    Apply(
+      source, count, [from](duckdb::idx_t i) { return from + i; },
+      [at](duckdb::idx_t i) { return at + i; }, out, false);
   }
 
   bool operator==(const ScanColumn&) const = default;
@@ -231,6 +240,24 @@ class ScanColumn {
   OutputArgs _args;
   ColumnOutput _output = ColumnOutput::Invalid;
 };
+
+template<typename A = AxisOf<ColumnOutput>, typename F>
+IRS_FORCE_INLINE decltype(auto) ResolveFor(ColumnOutput output, bool ascii,
+                                           F&& f) {
+  return Resolve<A>(ScanColumn::ForSegment(output, ascii), std::forward<F>(f));
+}
+
+template<ColumnOutput O>
+IRS_FORCE_INLINE auto Derive(duckdb::string_t value, OutputArgs args,
+                             bool ascii) noexcept {
+  if constexpr (O == ColumnOutput::Substring) {
+    return Slices::Of(value, args, ascii);
+  } else if constexpr (ScanColumn::IsDerived(O)) {
+    return Output<O>::Of(value);
+  } else {
+    return value;
+  }
+}
 
 struct ScanFilter {
   static ScanFilter Of(const duckdb::Expression& expr);

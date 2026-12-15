@@ -143,18 +143,8 @@ struct Fsst12 {
                     : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
   }
 
-  static size_t DecompressedSize(const Imported& imported,
-                                 const unsigned char* in,
-                                 size_t size) noexcept {
-    if (!imported) {
-      return DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
-    }
-    const auto* len = imported->decoder.len;
-    size_t bytes = 0;
-    return Codes(in, size,
-                 [&](uint32_t code) IRS_FORCE_INLINE { bytes += len[code]; })
-             ? bytes
-             : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+  static const uint8_t* Lengths(const Imported& imported) noexcept {
+    return imported ? imported->decoder.len : nullptr;
   }
 
   static constexpr size_t kCodes = 4096;
@@ -174,24 +164,9 @@ struct Fsst12 {
     return masks.data();
   }
 
-  template<typename Visit>
-  IRS_FORCE_INLINE static bool Symbols(const Imported& imported,
-                                       const uint8_t* masks,
-                                       const unsigned char* in, size_t size,
-                                       Visit&& visit) noexcept {
-    if (!imported) {
-      return false;
-    }
-    const auto* len = imported->decoder.len;
-    return Codes(in, size, [&](uint32_t code) IRS_FORCE_INLINE {
-      visit(uint32_t{len[code]}, uint32_t{masks[code]});
-    });
-  }
-
- private:
-  template<typename Code>
+  template<typename Code, typename Literal>
   IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
-                                     Code&& code) noexcept {
+                                     Code&& code, Literal&&) noexcept {
     size_t i = 0;
     for (; i + sizeof(uint32_t) <= size; i += 3) {
       const auto block = duckdb::Load<uint32_t>(in + i);
@@ -363,7 +338,7 @@ IRS_TARGET_AVX512_VBMI2 IRS_NO_INLINE uint64_t ChainSizes512(
   PackedReader& lengths, PackedReader& lcps, uint32_t first, uint32_t end,
   uint64_t enc_off, uint64_t enc_end, uint64_t prev_len, Visit& visit) {
   constexpr uint64_t kWindow = 64;
-  const auto lanes = fsst::LoadSizeLanes(decoder.Sizes());
+  const auto lanes = fsst::LoadSizeLanes(decoder.Lengths());
   const auto* codes = reinterpret_cast<const unsigned char*>(in);
   fsst::SizePlanes planes{};
   uint64_t base = 0;
@@ -453,6 +428,10 @@ class LeadBits {
       return _counts[_word] + std::popcount(_cur);
     }
 
+    IRS_FORCE_INLINE uint64_t Size() const noexcept {
+      return uint64_t{_word} * 64 + _shift;
+    }
+
     IRS_FORCE_INLINE void Append(uint32_t len, uint64_t mask) noexcept {
       const auto shift = _shift;
       _cur |= mask << shift;
@@ -508,21 +487,17 @@ void ChainChars(const fsst::Decoder<Impl>& fsst, const uint8_t* masks,
     CheckChain(lcp, prev_len, enc_off + enc, enc_end);
     bits.Reserve(lcp + enc * fsst::kMaxExpansion);
     auto cursor = bits.Share(lcp);
-    uint64_t chars = cursor.Chars();
-    uint64_t len = lcp;
     if (!fsst.Symbols(in + enc_off, enc, masks,
                       [&](uint32_t n, uint32_t mask) IRS_FORCE_INLINE {
                         cursor.Append(n, mask);
-                        chars += std::popcount(mask);
-                        len += n;
                       })) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
     cursor.Finish();
     if (e >= first) {
-      visit(e, chars);
+      visit(e, cursor.Chars());
     }
-    prev_len = len;
+    prev_len = cursor.Size();
     enc_off += enc;
   }
 }
@@ -662,7 +637,6 @@ template<typename Impl>
 struct Scan {
   static constexpr ByteCodec kCodec = Impl::kCodec;
   static constexpr bool kStoredSizes = false;
-  static constexpr bool kDecodesPrefixes = true;
   static constexpr bool kWalksGroups = true;
   static constexpr bool kPrefixedEntries = true;
   using Fetch = fsst_front::Fetch<Impl>;
@@ -1042,9 +1016,7 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-      buffer.ShrinkHead(capacity + kCopyChunk - written);
-    }
+    Release(buffer, capacity + kCopyChunk - written);
   }
 
   template<typename Frames>
@@ -1101,50 +1073,37 @@ struct Scan {
       probe, [&](uint32_t, std::string_view v) { return before(v); });
   }
 
-  template<typename Frames, typename Visit>
-  void ByteLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        runs.End(
-          f, to,
-          ChainSizes(
-            decoder, s.Data(), s.length_reader, s.prefix_reader, from, to,
-            runs.Start(s.length_reader, groups, m, f, from), CompEnd(m),
-            from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max(),
-            visit));
-      });
-  }
-
-  template<typename Frames, typename Visit>
-  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        const auto g = (from - m.first_entry) / kChainRestart;
-        const auto restart = m.first_entry + g * kChainRestart;
-        const auto enc_off = groups.Offset(s.length_reader, m, f, g);
-        if constexpr (Frames::kDedup) {
-          ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
-                     s.prefix_reader, restart, from, to, enc_off, CompEnd(m),
-                     bits, visit);
-        } else if (s.decoded[f]) {
-          for (auto e = from; e < to; ++e) {
-            visit(e, duckdb::Utf8CharacterCount(s.values[e].GetData(),
-                                                s.values[e].GetSize()));
-          }
-        } else {
-          WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                      restart, to, enc_off, CompEnd(m), chain,
-                      [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
-                        if (e >= from) {
-                          visit(e,
-                                duckdb::Utf8CharacterCount(v.data(), v.size()));
-                        }
-                        return true;
-                      });
-        }
-      });
+  template<ColumnOutput O, typename Frames, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
+                    uint32_t to, Visit&& visit) {
+    if constexpr (O == ColumnOutput::OctetLength) {
+      runs.End(
+        f, to,
+        ChainSizes(
+          decoder, s.Data(), s.length_reader, s.prefix_reader, from, to,
+          runs.Start(s.length_reader, groups, m, f, from), CompEnd(m),
+          from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max(),
+          visit));
+    } else {
+      const auto g = (from - m.first_entry) / kChainRestart;
+      const auto restart = m.first_entry + g * kChainRestart;
+      const auto enc_off = groups.Offset(s.length_reader, m, f, g);
+      if constexpr (Frames::kDedup) {
+        ChainChars(decoder, decoder.LeadMasks(), s.Data(), s.length_reader,
+                   s.prefix_reader, restart, from, to, enc_off, CompEnd(m),
+                   bits, visit);
+      } else {
+        WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
+                    restart, to, enc_off, CompEnd(m), chain,
+                    [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
+                      if (e >= from) {
+                        visit(e,
+                              duckdb::Utf8CharacterCount(v.data(), v.size()));
+                      }
+                      return true;
+                    });
+      }
+    }
   }
 
   template<typename Frames, typename Visit>

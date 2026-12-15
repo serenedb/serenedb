@@ -58,7 +58,10 @@ inline constexpr uint64_t kEncodeExpansion = 2;
 inline constexpr uint64_t kEncodeSlack = 8;
 
 inline uint8_t LeadMask(uint64_t symbol, uint32_t len) noexcept {
-  return static_cast<uint8_t>(LeadByteFlags(symbol) & ((1u << len) - 1));
+  return static_cast<uint8_t>(
+    duckdb::SwarWord::PackFlags(~duckdb::Utf8ContinuationBytes(symbol) &
+                                duckdb::SwarWord::MSB) &
+    ((1u << len) - 1));
 }
 
 struct Fsst8 {
@@ -120,17 +123,8 @@ struct Fsst8 {
                                          in, bytes, out);
   }
 
-  static size_t DecompressedSize(const Imported& imported,
-                                 const unsigned char* in,
-                                 size_t size) noexcept {
-    size_t bytes = 0;
-    return Codes(
-             in, size,
-             [&](uint32_t code)
-               IRS_FORCE_INLINE { bytes += imported.len[code]; },
-             [&](uint32_t) IRS_FORCE_INLINE { ++bytes; })
-             ? bytes
-             : DUCKDB_FSST_DECOMPRESS_INVALID_INPUT;
+  static const uint8_t* Lengths(const Imported& imported) noexcept {
+    return imported.len;
   }
 
   static const uint8_t* LeadMasks(const Imported& imported,
@@ -145,23 +139,6 @@ struct Fsst8 {
     return masks.data();
   }
 
-  template<typename Visit>
-  IRS_FORCE_INLINE static bool Symbols(const Imported& imported,
-                                       const uint8_t* masks,
-                                       const unsigned char* in, size_t size,
-                                       Visit&& visit) noexcept {
-    return Codes(
-      in, size,
-      [&](uint32_t code) IRS_FORCE_INLINE {
-        visit(uint32_t{imported.len[code]}, uint32_t{masks[code]});
-      },
-      [&](uint32_t literal) IRS_FORCE_INLINE {
-        visit(1u, uint32_t{!duckdb::Utf8Proc::IsContinuation(
-                    static_cast<uint8_t>(literal))});
-      });
-  }
-
- private:
   template<typename Code, typename Literal>
   IRS_FORCE_INLINE static bool Codes(const unsigned char* in, size_t size,
                                      Code&& code, Literal&& literal) noexcept {
@@ -285,7 +262,8 @@ inline constexpr uint64_t kEscapedSize = std::numeric_limits<uint64_t>::max();
 IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline SizeLanes LoadSizeLanes(
   const uint8_t* sizes) noexcept {
   return {_mm512_loadu_si512(sizes), _mm512_loadu_si512(sizes + 64),
-          _mm512_loadu_si512(sizes + 128), _mm512_loadu_si512(sizes + 192)};
+          _mm512_loadu_si512(sizes + 128),
+          _mm512_maskz_loadu_epi8(~__mmask64{0} >> 1, sizes + 192)};
 }
 
 IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline uint64_t CodesSize512(
@@ -351,15 +329,15 @@ template<typename Impl>
 class Decoder {
  public:
   bool Import(std::string_view table) noexcept {
-    return Impl::Import(_imported, table) && FillSizes();
+    return Impl::Import(_imported, table);
   }
 
   bool Import(std::string_view table, const ColumnSegment& segment,
               bool shared) {
-    return Impl::Import(_imported, table, segment, shared) && FillSizes();
+    return Impl::Import(_imported, table, segment, shared);
   }
 
-  const uint8_t* Sizes() const noexcept { return _sizes.data(); }
+  const uint8_t* Lengths() const noexcept { return Impl::Lengths(_imported); }
 
   size_t Decode(const char* in, size_t in_length, char* out,
                 size_t capacity) const noexcept {
@@ -385,12 +363,17 @@ class Decoder {
   }
 
   IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
-    const auto dec = Impl::DecompressedSize(
-      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
-    if (dec > in_length * kMaxExpansion) [[unlikely]] {
+    const auto* len = Lengths();
+    size_t bytes = 0;
+    if (!len ||
+        !Impl::Codes(
+          reinterpret_cast<const unsigned char*>(in), in_length,
+          [&](uint32_t code) IRS_FORCE_INLINE { bytes += len[code]; },
+          [&](uint32_t) IRS_FORCE_INLINE { ++bytes; }) ||
+        bytes > in_length * kMaxExpansion) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }
-    return dec;
+    return bytes;
   }
 
   const uint8_t* LeadMasks() { return Impl::LeadMasks(_imported, _masks); }
@@ -399,10 +382,17 @@ class Decoder {
   IRS_FORCE_INLINE bool Symbols(const char* in, size_t in_length,
                                 const uint8_t* masks,
                                 Visit&& visit) const noexcept {
+    const auto* len = Lengths();
     return in_length == 0 ||
-           Impl::Symbols(_imported, masks,
-                         reinterpret_cast<const unsigned char*>(in), in_length,
-                         std::forward<Visit>(visit));
+           (len && Impl::Codes(
+                     reinterpret_cast<const unsigned char*>(in), in_length,
+                     [&](uint32_t code) IRS_FORCE_INLINE {
+                       visit(uint32_t{len[code]}, uint32_t{masks[code]});
+                     },
+                     [&](uint32_t literal) IRS_FORCE_INLINE {
+                       visit(1u, uint32_t{!duckdb::Utf8Proc::IsContinuation(
+                                   static_cast<uint8_t>(literal))});
+                     }));
   }
 
   uint64_t Chars(const char* in, size_t in_length, const uint8_t* masks) const {
@@ -417,17 +407,8 @@ class Decoder {
   }
 
  private:
-  bool FillSizes() noexcept {
-    if constexpr (std::is_same_v<Impl, Fsst8>) {
-      std::memcpy(_sizes.data(), _imported.len, FSST_ESC);
-      _sizes[FSST_ESC] = 0;
-    }
-    return true;
-  }
-
   typename Impl::Imported _imported{};
   std::vector<uint8_t> _masks;
-  std::array<uint8_t, Fsst8::kCodes> _sizes{};
 };
 
 }  // namespace irs::codecs::text::fsst

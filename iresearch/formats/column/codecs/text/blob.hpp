@@ -1089,22 +1089,12 @@ template<typename Codec>
 struct Scan {
   static constexpr ByteCodec kCodec = Codec::kCodec;
   static constexpr bool kStoredSizes = true;
-  static constexpr bool kDecodesPrefixes = false;
   static constexpr bool kWalksGroups = false;
   static constexpr bool kPrefixedEntries = false;
   using Fetch = blob::Fetch<Codec>;
 
   template<typename Frames>
   Scan(const ColumnSegment&, const Frames&) {}
-
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE void ByteLengths(Frames& s, uint32_t first, uint32_t end,
-                                    Visit&& visit) {
-    s.length_reader.ForEach(
-      first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-        visit(static_cast<uint32_t>(e), uint64_t{len});
-      });
-  }
 
   IRS_FORCE_INLINE static void CheckLength(uint64_t off, uint64_t len,
                                            uint64_t raw_len) {
@@ -1113,44 +1103,28 @@ struct Scan {
     }
   }
 
-  template<typename Frames, typename Visit>
-  void CharLengths(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    WalkValues(
-      s, first, end, [&](uint32_t e, std::string_view value) IRS_FORCE_INLINE {
-        visit(e, duckdb::Utf8CharacterCount(value.data(), value.size()));
+  template<ColumnOutput O, typename Frames, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, const FrameMeta& m, uint32_t from,
+                    uint32_t to, Visit&& visit) {
+    static_assert(O == ColumnOutput::Utf8Length);
+    if (walk_frame != f) {
+      InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
+      walk_frame = f;
+      walk_entry = m.first_entry;
+      walk_off = 0;
+    } else if (from < walk_entry) {
+      walk_entry = m.first_entry;
+      walk_off = 0;
+    }
+    walk_off += s.length_reader.Sum(walk_entry, from);
+    s.length_reader.ForEach(
+      from, to, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+        CheckLength(walk_off, len, m.raw_len);
+        visit(static_cast<uint32_t>(e),
+              duckdb::Utf8CharacterCount(walk.data() + walk_off, len));
+        walk_off += len;
       });
-  }
-
-  template<typename Frames, typename Visit>
-  void WalkValues(Frames& s, uint32_t first, uint32_t end, Visit&& visit) {
-    s.ForEachFrame(
-      first, end,
-      [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        if (s.decoded[f]) {
-          for (auto e = from; e < to; ++e) {
-            visit(e, s.values[e].AsView());
-          }
-          return;
-        }
-        if (walk_frame != f) {
-          InflateFrame(s.header, s.base, m, f, Reserve(walk, m.raw_len));
-          walk_frame = f;
-          walk_entry = m.first_entry;
-          walk_off = 0;
-        } else if (from < walk_entry) {
-          walk_entry = m.first_entry;
-          walk_off = 0;
-        }
-        walk_off += s.length_reader.Sum(walk_entry, from);
-        s.length_reader.ForEach(
-          from, to, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-            CheckLength(walk_off, len, m.raw_len);
-            visit(static_cast<uint32_t>(e),
-                  std::string_view{walk.data() + walk_off, len});
-            walk_off += len;
-          });
-        walk_entry = to;
-      });
+    walk_entry = to;
   }
 
   template<typename Frames>

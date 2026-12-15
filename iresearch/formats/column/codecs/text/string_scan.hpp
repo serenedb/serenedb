@@ -297,10 +297,6 @@ std::shared_ptr<DecodedDictionary> CachedDictionary(
 
 inline constexpr uint64_t kSizedEntriesShare = 4;
 
-constexpr bool SizeEveryEntry(uint64_t sized, uint64_t entry_count) noexcept {
-  return sized * kSizedEntriesShare >= entry_count;
-}
-
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
 
 Header SegmentHeader(duckdb::const_data_ptr_t base,
@@ -341,6 +337,12 @@ inline char* Reserve(std::string& scratch, uint64_t bytes) {
 
 inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
+}
+
+inline void Release(std::string&, uint64_t) noexcept {}
+
+inline void Release(duckdb::ArenaAllocator& arena, uint64_t bytes) {
+  arena.ShrinkHead(bytes);
 }
 
 template<typename Keep>
@@ -432,9 +434,7 @@ std::string_view DecodeAfter(const Decoder& decoder, std::string_view prefix,
   if (dec > room) [[unlikely]] {
     ThrowCorrupted("text", "entry is inconsistent");
   }
-  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-    out.ShrinkHead(room - dec);
-  }
+  Release(out, room - dec);
   return {at, prefix.size() + dec};
 }
 

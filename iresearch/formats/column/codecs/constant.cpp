@@ -126,41 +126,26 @@ constexpr DecompressionFunction kValidityDecompression{
   .fetch_rows = FetchRowsValidity,
 };
 
-template<typename T>
-T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
-          duckdb::Vector& result) {
-  if constexpr (kStored<T>) {
-    if (!bytes) {
-      return T{};
-    }
-    const T value{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                  static_cast<uint32_t>(segment.size)};
-    return value.IsInlined()
-             ? value
-             : duckdb::StringVector::AddStringOrBlob(result, value);
-  } else {
-    return duckdb::NumericStats::GetMinUnsafe<T>(segment.stats);
-  }
-}
-
 template<typename T, ColumnOutput O, typename Write>
 void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
                duckdb::Vector& result, OutputArgs args, Write&& write) {
-  if constexpr (kStored<T> && ScanColumn::IsDerived(O)) {
-    const T stored = bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                               static_cast<uint32_t>(segment.size)}
-                           : T{};
-    if constexpr (O == ColumnOutput::Substring) {
-      const auto slice = Slices::Of(
-        stored, args, !duckdb::StringStats::CanContainUnicode(segment.stats));
-      write(slice.IsInlined()
-              ? slice
-              : duckdb::StringVector::AddStringOrBlob(result, slice));
+  if constexpr (kStored<T>) {
+    const auto value =
+      Derive<O>(bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
+                          static_cast<uint32_t>(segment.size)}
+                      : T{},
+                args,
+                O == ColumnOutput::Substring &&
+                  !duckdb::StringStats::CanContainUnicode(segment.stats));
+    if constexpr (std::is_same_v<std::remove_const_t<decltype(value)>, T>) {
+      write(value.IsInlined()
+              ? value
+              : duckdb::StringVector::AddStringOrBlob(result, value));
     } else {
-      write(Output<O>::Of(stored));
+      write(value);
     }
   } else {
-    write(ValueOf<T>(segment, bytes, result));
+    write(duckdb::NumericStats::GetMinUnsafe<T>(segment.stats));
   }
 }
 

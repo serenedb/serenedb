@@ -1017,6 +1017,30 @@ CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until,
   }
 }
 
+size_t Connection::TakeCopyRows(absl::FunctionRef<bool(std::string_view)> row) {
+  if (_copy_left != 0) {
+    return 0;
+  }
+  Release();
+  const auto front = _in.Front();
+  size_t taken = 0;
+  size_t rows = 0;
+  for (;;) {
+    const auto rest = front.substr(taken);
+    const auto payload = CopyPayload(rest);
+    if (payload == 0 || rest.size() - kFrameHeader < payload) {
+      break;
+    }
+    taken += kFrameHeader + payload;
+    ++rows;
+    if (!row(rest.substr(kFrameHeader, payload))) {
+      break;
+    }
+  }
+  _borrowed = taken;
+  return rows;
+}
+
 std::optional<CopyStatus> Connection::CopyMessage(char type,
                                                   std::string_view payload) {
   switch (type) {

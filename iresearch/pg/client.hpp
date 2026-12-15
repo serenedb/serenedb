@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -159,6 +160,7 @@ class Connection {
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
   CopyStatus NextCopyPiece(std::string_view& piece, Deadline until,
                            size_t rows = 1);
+  size_t TakeCopyRows(absl::FunctionRef<bool(std::string_view)> row);
   bool InPlace() const noexcept { return _borrowed != 0; }
   void RetainConsumed(duckdb::message::Chain* sink) noexcept {
     _in.RetainConsumed(sink);

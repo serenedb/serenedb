@@ -215,6 +215,13 @@ std::string_view PostgresBinaryReader::SkipHeader(std::string_view piece) {
 bool PostgresBinaryReader::NextBatch(idx_t rows_left) {
 	auto &conn = con.GetConn();
 	while (!ended && !builder->Ready()) {
+		if (header.size() == irs::pg::kPgCopyHeader.size() && extension == 0 &&
+		    conn.TakeCopyRows([&](std::string_view row) {
+			    builder->Feed(row, true);
+			    return !builder->Ready();
+		    }) != 0) {
+			continue;
+		}
 		std::string_view piece;
 		auto status = conn.NextCopyPiece(piece, irs::pg::kNoWait);
 		if (status == irs::pg::CopyStatus::Pending) {

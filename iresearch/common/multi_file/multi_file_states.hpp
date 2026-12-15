@@ -276,7 +276,7 @@ enum class MultiFileDecodeResult : uint8_t {
 enum class MultiFileClaimResult : uint8_t {
 	CLAIMED,   //! the current file's next unit of work (e.g. a parquet row group)
 	EXHAUSTED, //! the scan is exhausted
-	WAIT_OPEN  //! the current file is still being opened
+	BUSY       //! another thread is claiming, the caller asked not to wait for it
 };
 
 enum class FileClaim : uint8_t { CLAIMED, DONE, RETRY };
@@ -320,6 +320,7 @@ public:
 	//! Number of rows scanned by this thread (for profiling)
 	idx_t rows_scanned = 0;
 	idx_t rows_before_job = 0;
+	std::unique_ptr<LocalTableFunctionState> spare_state;
 };
 
 struct MultiFileLookupWorkspace {

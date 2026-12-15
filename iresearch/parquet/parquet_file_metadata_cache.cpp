@@ -91,15 +91,13 @@ ParquetCacheValidity ParquetFileMetadataCache::IsValid(const OpenFileInfo &info,
 	}
 
 	const auto &extended_info = *info.extended_info;
-	CacheValidationInfo current;
-	if (!extended_info.TryGetOption("last_modified", current.last_modified)) {
+	if (!extended_info.last_modified) {
 		return ParquetCacheValidity::UNKNOWN;
 	}
-	extended_info.TryGetOption("etag", current.version_tag);
-	idx_t file_size;
-	if (extended_info.TryGetOption("file_size", file_size)) {
-		current.file_size = file_size;
-	}
+	CacheValidationInfo current;
+	current.last_modified = *extended_info.last_modified;
+	current.version_tag = extended_info.etag.value_or(std::string());
+	current.file_size = extended_info.file_size;
 	return CacheValidation::IsValid(validation, current) ? ParquetCacheValidity::VALID : ParquetCacheValidity::INVALID;
 }
 

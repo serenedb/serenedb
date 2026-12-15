@@ -97,13 +97,13 @@ static bool ListBlob(const Azure::Storage::Blobs::Models::BlobItem &blob, idx_t 
 		return false;
 	}
 	info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-	auto &options = info.extended_info->options;
-	options.emplace("type", Value("file"));
-	options.emplace("file_size", Value::BIGINT(blob.BlobSize));
-	options.emplace("last_modified", Value::TIMESTAMP(AzureStorageFileSystem::ToTimestamp(blob.Details.LastModified)));
+	auto &extended_info = *info.extended_info;
+	extended_info.directory = false;
+	extended_info.file_size = NumericCast<idx_t>(blob.BlobSize);
+	extended_info.last_modified = AzureStorageFileSystem::ToTimestamp(blob.Details.LastModified);
 	auto etag = AzureStorageFileSystem::StripETagQuotes(blob.Details.ETag.ToString());
 	if (!etag.empty()) {
-		options.emplace("etag", Value(std::move(etag)));
+		extended_info.etag = std::move(etag);
 	}
 	callback(info);
 	return true;
@@ -432,12 +432,12 @@ std::vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const std::string &pa
 			if (is_match) {
 				OpenFileInfo info(absl::StrCat(path_result_prefix, "/", key.Name));
 				info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				auto &options = info.extended_info->options;
-				options.emplace("file_size", Value::BIGINT(key.BlobSize));
-				options.emplace("last_modified", Value::TIMESTAMP(ToTimestamp(key.Details.LastModified)));
+				auto &extended_info = *info.extended_info;
+				extended_info.file_size = NumericCast<idx_t>(key.BlobSize);
+				extended_info.last_modified = ToTimestamp(key.Details.LastModified);
 				auto etag = StripETagQuotes(key.Details.ETag.ToString());
 				if (!etag.empty()) {
-					options.emplace("etag", Value(std::move(etag)));
+					extended_info.etag = std::move(etag);
 				}
 				result.push_back(std::move(info));
 			}
@@ -490,7 +490,7 @@ bool AzureBlobStorageFileSystem::ListFilesExtended(const std::string &path_in,
 			}
 			rv = true;
 			info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			info.extended_info->options.emplace("type", Value("directory"));
+			info.extended_info->directory = true;
 			callback(info);
 		}
 	}

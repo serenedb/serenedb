@@ -18,7 +18,9 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
@@ -741,8 +743,9 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 
 static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file) {
 	CSVReaderOptions options;
-	const auto caching = FileSystem::GetFileSystem(context).IsPipe(file.path) ? CachingMode::CACHE_REMOTE_ONLY
-	                                                                          : CachingMode::ALWAYS_CACHE;
+	const bool cached = CachingFileSystem::ShouldCacheFile(DatabaseInstance::GetDatabase(context), file.path) &&
+	                    (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
+	const auto caching = cached ? CachingMode::ALWAYS_CACHE : CachingMode::CACHE_REMOTE_ONLY;
 	return CSVBufferManager::Open(context, options, file, false,
 	                              CSVFileHandle::OpenFile(context, file, options, caching));
 }

@@ -146,7 +146,7 @@ protected:
 	bool TryCanonicalizeExistingPath(std::string &path_p);
 
 	std::string VersionTagFromMetadata(const FileMetadata &file_metadata);
-	void FillFileOptions(const FileMetadata &file_metadata, irs::containers::NodeHashMap<std::string, Value> &options);
+	void FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info);
 
 private:
 	//! Set the file pointer of a file handle to a specified location. Reads and writes will happen from this location

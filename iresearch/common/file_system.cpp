@@ -655,14 +655,7 @@ bool FileSystem::RemoveDirectoryExtended(const std::string &directory, const Rem
 }
 
 bool FileSystem::IsDirectory(const OpenFileInfo &info) {
-	if (!info.extended_info) {
-		return false;
-	}
-	std::string type;
-	if (!info.extended_info->TryGetOption("type", type)) {
-		return false;
-	}
-	return type == "directory";
+	return info.extended_info && info.extended_info->directory.value_or(false);
 }
 
 bool FileSystem::ListFiles(const std::string &directory, const std::function<void(const std::string &, bool)> &callback,
@@ -692,7 +685,7 @@ bool FileSystem::ListFiles(const std::string &directory, const std::function<voi
 			    OpenFileInfo info(path);
 			    if (is_dir) {
 				    info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				    info.extended_info->options["type"] = "directory";
+				    info.extended_info->directory = true;
 			    }
 			    callback(info);
 		    },

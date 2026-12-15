@@ -176,16 +176,13 @@ public:
 		states.pop_back();
 		return state;
 	}
-	//! Take every pooled state
-	std::vector<std::unique_ptr<STATE>> TakeAll() {
-		absl::MutexLock guard(lock);
-		return std::move(states);
-	}
 
 private:
 	absl::Mutex lock;
 	std::vector<std::unique_ptr<STATE>> states ABSL_GUARDED_BY(lock);
 };
+
+enum class ScanReadAheadProduce : uint8_t { DONE, SKIPPED, BUSY };
 
 //! Outcome of ScanReadAhead::AcquireJob
 enum class ScanReadAheadAcquire : uint8_t {
@@ -210,9 +207,9 @@ public:
 
 public:
 	//! Claims the next job and schedules its I/O, filling io_tasks when the I/O was detached to the pool.
-	//! Returns null when there are no more jobs to produce.
 	//! The callback must assign the job's batch index, densely from 0 in claim order.
-	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(std::vector<std::unique_ptr<AsyncTask>> &io_tasks)>;
+	using ProduceJobCallback = std::function<std::unique_ptr<ScanReadAheadJob>(
+	    std::vector<std::unique_ptr<AsyncTask>> &io_tasks, ScanReadAheadProduce &outcome)>;
 
 	//! Settle the claimed job's scheduled I/O, blocking until it completed, and release its budget charge
 	void WaitForJob(ScanReadAheadJob &job);
@@ -239,6 +236,8 @@ public:
 	//! Cancel the tasks that have not started yet and wait for the ones that are running. The scheduled closures
 	//! reference the scan they were scheduled for, so they must not outlive it
 	void CancelAndDrain();
+	void WakeParkedClaims();
+	void SkipBatch(idx_t batch_index);
 
 private:
 	//! Settles the reservation taken by TryReserveSlot
@@ -249,7 +248,9 @@ private:
 			if (!committed) {
 				read_ahead.ReleaseSlot();
 			}
-			--read_ahead.active_producers;
+			if (--read_ahead.active_producers == 0 && read_ahead.IsDone()) {
+				read_ahead.WakeParkedClaims();
+			}
 		}
 
 		ScanReadAhead &read_ahead;
@@ -258,6 +259,9 @@ private:
 
 	//! Try to produce one job into the queue.
 	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule);
+	bool TryParkClaim(TableFunctionInput &data_p);
+	std::vector<InterruptState> TakeParkedClaims(idx_t count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::vector<InterruptState> AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Check if scan is done, i.e., no more jobs to do
 	bool IsDone() const;
 	//! Whether any thread holds a reserved slot it has not pushed a job for yet
@@ -292,6 +296,7 @@ private:
 
 	mutable absl::Mutex lock;
 	std::deque<std::unique_ptr<ScanReadAheadJob>> ready_queue;
+	std::atomic<idx_t> ready_jobs {0};
 	//! Jobs pushed out of order, held back until all earlier batch indexes are admitted to the queue
 	std::map<idx_t, std::unique_ptr<ScanReadAheadJob>> pending_jobs;
 	//! The batch index the queue admits next
@@ -303,6 +308,9 @@ private:
 	std::atomic<bool> done {false};
 	//! Threads that reserved a slot but have not pushed their job yet
 	std::atomic<idx_t> active_producers {0};
+	std::atomic<bool> claim_contended {false};
+	optional_ptr<StateWithBlockableTasks> parked_on ABSL_GUARDED_BY(lock);
+	idx_t parked_claims ABSL_GUARDED_BY(lock) = 0;
 	//! Async I/O executor (async pool)
 	std::shared_ptr<TaskExecutor> executor;
 };

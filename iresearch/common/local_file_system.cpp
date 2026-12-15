@@ -275,9 +275,13 @@ public:
 		}
 	};
 	bool IsPipe() override {
-		struct stat status;
-		return fstat(fd, &status) == 0 && (S_ISFIFO(status.st_mode) || S_ISCHR(status.st_mode));
+		const auto file_type = Type();
+		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
 	}
+	FileType Type();
+
+private:
+	std::atomic<FileType> type {FileType::FILE_TYPE_INVALID};
 };
 
 static void CloseFileAndAppendError(int fd, std::string &extended_error) {
@@ -714,8 +718,17 @@ timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
 	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).last_modification_time;
 }
 
+FileType UnixFileHandle::Type() {
+	auto known = type.load(std::memory_order_relaxed);
+	if (known == FileType::FILE_TYPE_INVALID) {
+		known = StatsInternal(fd, path).file_type;
+		type.store(known, std::memory_order_relaxed);
+	}
+	return known;
+}
+
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_type;
+	return handle.Cast<UnixFileHandle>().Type();
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
@@ -930,14 +943,13 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			continue;
 		}
 		// now stat the file to figure out if it is a regular file or directory
-		std::string full_path = JoinPath(normalized_dir, name);
 		struct stat status;
-		auto res = stat(full_path.c_str(), &status);
+		auto res = fstatat(dirfd(dir), name.c_str(), &status, 0);
 		if (res != 0) {
 			const int error = errno;
 			if (options.strict && error != ENOENT) {
-				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s", full_path,
-				                  strerror(error));
+				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s",
+				                  JoinPath(normalized_dir, name), strerror(error));
 			}
 			continue;
 		}
@@ -945,15 +957,9 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			// not a file or directory: skip
 			continue;
 		}
-		// create extended info
 		info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = info.extended_info->options;
-		// file type
-		Value file_type(S_ISDIR(status.st_mode) ? "directory" : "file");
-		auto file_metadata = StatsFromStruct(status);
-		options.emplace("type", std::move(file_type));
-
-		FillFileOptions(file_metadata, options);
+		info.extended_info->directory = S_ISDIR(status.st_mode);
+		FillFileOptions(StatsFromStruct(status), *info.extended_info);
 
 		// invoke callback
 		callback(info);
@@ -1967,14 +1973,11 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			if (name != "." && name != "..") {
 				OpenFileInfo info(name);
 				info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				auto &options = info.extended_info->options;
-				// file type
-				Value file_type(entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? "directory" : "file");
-				options.emplace("type", std::move(file_type));
+				info.extended_info->directory = (entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
 				auto metadata = StatsFromDirInfo(*entry);
 				metadata.device_id = volume_serial_number;
-				FillFileOptions(metadata, options);
+				FillFileOptions(metadata, *info.extended_info);
 
 				callback(info);
 			}
@@ -2480,13 +2483,10 @@ std::string LocalFileSystem::VersionTagFromMetadata(const FileMetadata &stats) {
 	return std::string(char_ptr_cast(version_tag), sizeof(uint64_t) * 4);
 }
 
-void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, irs::containers::NodeHashMap<std::string, Value> &options) {
-	// file size
-	options.emplace("file_size", Value::BIGINT(file_metadata.file_size));
-	// last modified time
-	options.emplace("last_modified", Value::TIMESTAMP(file_metadata.last_modification_time));
-	// version tag
-	options.emplace("etag", Value::BLOB_RAW(VersionTagFromMetadata(file_metadata)));
+void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info) {
+	info.file_size = NumericCast<idx_t>(file_metadata.file_size);
+	info.last_modified = file_metadata.last_modification_time;
+	info.etag = VersionTagFromMetadata(file_metadata);
 }
 
 std::string LocalFileSystem::GetVersionTag(FileHandle &handle) {
@@ -2534,9 +2534,8 @@ std::optional<FileType> LocalFileSystem::DescribeFile(OpenFileInfo &file, option
 	// a regular file comes with its type, size, modification time and version tag, as from a glob
 	if (file_metadata->file_type == FileType::FILE_TYPE_REGULAR) {
 		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = file.extended_info->options;
-		options.emplace("type", Value("file"));
-		FillFileOptions(*file_metadata, options);
+		file.extended_info->directory = false;
+		FillFileOptions(*file_metadata, *file.extended_info);
 	}
 	return file_metadata->file_type;
 }

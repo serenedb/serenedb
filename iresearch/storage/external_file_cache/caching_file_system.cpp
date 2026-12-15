@@ -104,8 +104,8 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto new_extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	*new_extended_info = extended_info;
 	new_extended_info->options.erase("force_full_download");
-	if (!new_extended_info->options.count("file_size")) {
-		new_extended_info->options["file_size"] = Value::UBIGINT(GetFileSize());
+	if (!new_extended_info->file_size.IsValid()) {
+		new_extended_info->file_size = GetFileSize();
 	}
 	path.extended_info = new_extended_info;
 	return force_full_download;
@@ -182,6 +182,10 @@ FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t loca
 }
 
 void CachingFileHandle::MapLocalFile() {
+	maps = true;
+}
+
+void CachingFileHandle::Map() {
 	auto client = context.GetClientContext();
 	if (!client || CacheAllowed() || !OnDiskFile()) {
 		return;
@@ -206,8 +210,11 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	if (rows && nr_bytes >= MAPPED_READ_MIN_BYTES) {
-		return ReadMapped(nr_bytes, location);
+	if (nr_bytes >= MAPPED_READ_MIN_BYTES && maps.load(std::memory_order_relaxed)) {
+		absl::call_once(mapped, [this] { Map(); });
+		if (rows) {
+			return ReadMapped(nr_bytes, location);
+		}
 	}
 	auto file = GetInputFile();
 	if (!file) {

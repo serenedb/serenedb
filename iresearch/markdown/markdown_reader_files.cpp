@@ -90,11 +90,10 @@ static bool IsMarkdownFileName(const std::string &path) {
 //===--------------------------------------------------------------------===//
 
 static std::string ListedType(const OpenFileInfo &file) {
-	std::string type;
-	if (file.extended_info) {
-		file.extended_info->TryGetOption("type", type);
+	if (!file.extended_info || !file.extended_info->directory) {
+		return std::string();
 	}
-	return type;
+	return *file.extended_info->directory ? "directory" : "file";
 }
 
 std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
@@ -114,7 +113,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 		if (fs.FileExists(markdown_path)) {
 			OpenFileInfo file(markdown_path);
 			file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			file.extended_info->options.emplace("type", Value("file"));
+			file.extended_info->directory = false;
 			result.push_back(std::move(file));
 			return;
 		}

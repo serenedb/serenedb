@@ -76,13 +76,12 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 				if (Glob(elt.Name.data(), elt.Name.length(), path_pattern.data(), path_pattern.length())) {
 					OpenFileInfo info(elt.Name);
 					info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-					auto &options = info.extended_info->options;
-					options.emplace("file_size", Value::BIGINT(elt.FileSize));
-					options.emplace("last_modified",
-					                Value::TIMESTAMP(AzureStorageFileSystem::ToTimestamp(elt.LastModified)));
+					auto &extended_info = *info.extended_info;
+					extended_info.file_size = NumericCast<idx_t>(elt.FileSize);
+					extended_info.last_modified = AzureStorageFileSystem::ToTimestamp(elt.LastModified);
 					auto etag = AzureStorageFileSystem::StripETagQuotes(elt.ETag);
 					if (!etag.empty()) {
-						options.emplace("etag", Value(std::move(etag)));
+						extended_info.etag = std::move(etag);
 					}
 					out_result->push_back(std::move(info));
 				}
@@ -379,15 +378,14 @@ bool AzureDfsStorageFileSystem::ListFilesExtended(const std::string &path_in,
 			// only returns the child name without prefix.
 			OpenFileInfo info(child.Name.substr(child_strip_len));
 			info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			auto &options = info.extended_info->options;
-			Value file_type(child.IsDirectory ? "directory" : "file");
-			options.emplace("type", std::move(file_type));
-			options.emplace("file_size", Value::BIGINT(UnsafeNumericCast<int64_t>(child.FileSize)));
-			options.emplace("last_modified", Value::TIMESTAMP(ToTimestamp(child.LastModified)));
+			auto &extended_info = *info.extended_info;
+			extended_info.directory = child.IsDirectory;
+			extended_info.file_size = NumericCast<idx_t>(child.FileSize);
+			extended_info.last_modified = ToTimestamp(child.LastModified);
 			if (!child.IsDirectory) {
 				auto etag = StripETagQuotes(child.ETag);
 				if (!etag.empty()) {
-					options.emplace("etag", Value(std::move(etag)));
+					extended_info.etag = std::move(etag);
 				}
 			}
 

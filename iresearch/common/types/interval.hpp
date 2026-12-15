@@ -132,11 +132,11 @@ public:
 
 public:
 	//! Convert a string to an interval object
-	static bool FromString(const string &str, interval_t &result);
+	static bool FromString(const std::string &str, interval_t &result);
 	//! Convert a string to an interval object
-	static bool FromCString(const char *str, idx_t len, interval_t &result, string *error_message, bool strict);
+	static bool FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict);
 	//! Convert an interval object to a string
-	static string ToString(const interval_t &val);
+	static std::string ToString(const interval_t &val);
 
 	static interval_t FromMonthDayMillis(const_data_ptr_t input) {
 		constexpr auto limit = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
@@ -151,7 +151,7 @@ public:
 		result.micros = static_cast<int64_t>(LoadLE<uint32_t>(input + 2 * sizeof(uint32_t))) * MICROS_PER_MSEC;
 		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowMonthDayMillisRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowMonthDayMillisRange();
 
 	//! Convert milliseconds to a normalised interval
 	static interval_t FromMicro(int64_t micros) {
@@ -186,8 +186,8 @@ public:
 		}
 		return FromMicro(delta_us);
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInfiniteDifference();
-	[[noreturn]] DUCKDB_API static void ThrowDifferenceRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInfiniteDifference();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowDifferenceRange();
 
 	//! Returns the inverted interval
 	static interval_t Invert(interval_t interval) {
@@ -199,7 +199,7 @@ public:
 		}
 		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
 
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);

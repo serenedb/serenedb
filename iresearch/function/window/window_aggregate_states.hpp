@@ -49,9 +49,9 @@ struct WindowAggregateStates {
 	//! The allocator to use
 	ArenaAllocator allocator;
 	//! Data pointer that contains the state data
-	vector<data_t> states;
+	std::vector<data_t> states;
 	//! Reused result state container for the window functions
-	unique_ptr<Vector> statef;
+	std::unique_ptr<Vector> statef;
 };
 
 } // namespace duckdb

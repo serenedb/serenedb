@@ -279,7 +279,7 @@ class AIFunctionsTest : public ::testing::Test {
     Run("SET sdb_ai_retry_initial_delay_ms = 1");
   }
 
-  duckdb::unique_ptr<duckdb::QueryResult> Run(const std::string& sql) {
+  std::unique_ptr<duckdb::QueryResult> Run(const std::string& sql) {
     auto result = _conn.Query(sql);
     EXPECT_FALSE(result->HasError()) << sql << ": " << result->GetError();
     return result;
@@ -819,7 +819,7 @@ TEST_F(AIFunctionsTest, CancelDuringRetryAfter) {
     held->entered.WaitForNotification();
     _conn.Interrupt();
   }};
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   const auto elapsed = Timed([&] {
     result = _conn.Query("SELECT ai_generate('x', secret_name := 'chat')");
   });
@@ -1247,7 +1247,7 @@ TEST_F(AIFunctionsTest, PreparedStatementsResolveAtExecution) {
   });
   Start();
   auto execute = [](duckdb::PreparedStatement& statement) {
-    duckdb::vector<duckdb::Value> values;
+    std::vector<duckdb::Value> values;
     return statement.Execute(values);
   };
   auto succeed = [&](duckdb::PreparedStatement& statement) {
@@ -1349,7 +1349,7 @@ TEST_F(AIFunctionsTest, CancelWithoutAsyncThreads) {
     _conn.Interrupt();
     held->release.Notify();
   }};
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   const auto elapsed = Timed([&] {
     result = _conn.Query(
       "SELECT ai_generate(range::VARCHAR, secret_name := 'chat') FROM "
@@ -1371,7 +1371,7 @@ TEST_F(AIFunctionsTest, PrepareAfterExhaustedQuota) {
   Run("SELECT ai_similarity('a', 'b', 'm', 'chat')");
   auto prepared = _conn.Prepare("SELECT ai_similarity('c', 'd', 'm', 'chat')");
   ASSERT_FALSE(prepared->HasError()) << prepared->GetError();
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   auto result = prepared->Execute(values);
   ASSERT_FALSE(result->HasError()) << result->GetError();
 }

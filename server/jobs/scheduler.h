@@ -30,7 +30,6 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <memory>
@@ -81,25 +80,24 @@ struct JobStatus {
 struct JobDefinition {
   duckdb::idx_t database_oid = 0;
   duckdb::Identifier catalog;
-  duckdb::shared_ptr<duckdb::SchemaInfo> schema;
+  std::shared_ptr<duckdb::SchemaInfo> schema;
   duckdb::Identifier name;
   duckdb::idx_t oid = 0;
   duckdb::idx_t owner = 0;
-  std::shared_ptr<
-    const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>>
+  std::shared_ptr<const std::vector<std::unique_ptr<duckdb::SQLStatement>>>
     body;
 };
 
 struct JobState {
   absl::Mutex mutex;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
+  std::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
   duckdb::idx_t session_database = 0;
-  duckdb::vector<duckdb::CatalogSearchEntry> session_path;
+  std::vector<duckdb::CatalogSearchEntry> session_path;
   JobDefinition definition;
   JobStatus status;
   uint64_t timer = 0;
   bool dropped = false;
-  std::vector<duckdb::shared_ptr<duckdb::ClientContext>> contexts;
+  std::vector<std::shared_ptr<duckdb::ClientContext>> contexts;
 };
 
 class JobScheduler final {

@@ -64,9 +64,9 @@ std::string_view ParseInfo::RoutineKeyword(bool include_functions, bool include_
 	return !include_procedures ? "FUNCTION" : !include_functions ? "PROCEDURE" : "ROUTINE";
 }
 
-string RoleSpec::ToString() const {
+std::string RoleSpec::ToString() const {
 	if (type != RoleSpecType::NAME) {
-		return string(magic_enum::enum_name(type));
+		return std::string(magic_enum::enum_name(type));
 	}
 	if (IsPublic()) {
 		return "PUBLIC";
@@ -77,26 +77,26 @@ string RoleSpec::ToString() const {
 	return keyword ? SQLQuotedIdentifier::ToString(name) : SQLIdentifier::ToString(name);
 }
 
-string RoleSpec::ToString(const vector<RoleSpec> &roles) {
+std::string RoleSpec::ToString(const std::vector<RoleSpec> &roles) {
 	return absl::StrJoin(roles, ", ", ToStringFormatter());
 }
 
-string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
-                        const unordered_map<string, Value> &options) {
+std::string RenderOptionList(const case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
+                        const irs::containers::NodeHashMap<std::string, Value> &options) {
 	if (parsed_options.empty() && options.empty()) {
 		return {};
 	}
-	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
+	auto parsed = absl::StrJoin(parsed_options, ", ", [](std::string *out, const auto &opt) {
 		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());
 	});
-	auto bound = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+	auto bound = absl::StrJoin(options, ", ", [](std::string *out, const auto &opt) {
 		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second.ToSQLString());
 	});
 	return absl::StrCat(" (", parsed, parsed_options.empty() || options.empty() ? "" : ", ", bound, ")");
 }
 
-string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
-	vector<string> items;
+std::string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
+	std::vector<std::string> items;
 	items.reserve(options.size());
 	for (auto &option : options) {
 		items.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));

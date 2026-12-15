@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/printer.hpp"
 
 namespace duckdb {
@@ -77,12 +77,12 @@ public:
 	void Render(std::string_view text, TreeRenderType type) override {
 		result += text;
 	}
-	const string &str() { // NOLINT: mimic string stream
+	const std::string &str() { // NOLINT: mimic string stream
 		return result;
 	}
 
 private:
-	string result;
+	std::string result;
 };
 
 //! Prints the rendered tree directly to an output stream, ignoring the segment types.
@@ -91,7 +91,7 @@ public:
 	explicit PrinterTreeRenderer(OutputStream stream = OutputStream::STREAM_STDERR) : stream(stream) {
 	}
 	void Render(std::string_view text, TreeRenderType type) override {
-		Printer::RawPrint(stream, string(text));
+		Printer::RawPrint(stream, std::string(text));
 	}
 
 private:

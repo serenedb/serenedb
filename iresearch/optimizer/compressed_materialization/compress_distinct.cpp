@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-void CompressedMaterialization::CompressDistinct(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::CompressDistinct(std::unique_ptr<LogicalOperator> &op) {
 	auto &distinct = op->Cast<LogicalDistinct>();
 	auto &distinct_targets = distinct.distinct_targets;
 

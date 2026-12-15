@@ -11,8 +11,8 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <vector>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/parser/query_node.hpp"
@@ -28,26 +28,26 @@ public:
 public:
 	CopyInfo();
 
-	//! List of columns to copy to/from
-	vector<Identifier> select_list;
 	//! Whether or not this is a copy to file (false) or copy from a file (true)
 	bool is_from;
-	//! The file format of the external file
-	string format;
 	//! If the format is manually set (i.e., via the format parameter) or was discovered by inspecting the file path
 	bool is_format_auto_detected;
+	//! List of columns to copy to/from
+	std::vector<Identifier> select_list;
+	//! The file format of the external file
+	std::string format;
 	//! Expression to determine the file path (if any)
-	unique_ptr<ParsedExpression> file_path_expression;
+	std::unique_ptr<ParsedExpression> file_path_expression;
 	//! The file path to copy to/from
-	string file_path;
+	std::string file_path;
 	//! Set of (key, value) options
-	identifier_map_t<unique_ptr<ParsedExpression>> parsed_options;
+	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_options;
 	//! Set of (key, value) options
-	identifier_map_t<vector<Value>> options;
+	identifier_map_t<std::vector<Value>> options;
 	//! The SQL statement used instead of a table when copying data out to a file
-	unique_ptr<QueryNode> select_statement;
+	std::unique_ptr<QueryNode> select_statement;
 	//! Optional WHERE clause for filtering rows during COPY FROM (PG 12+)
-	unique_ptr<ParsedExpression> where_clause;
+	std::unique_ptr<ParsedExpression> where_clause;
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -70,16 +70,16 @@ public:
 	}
 
 public:
-	string CopyOptionsToString() const;
+	std::string CopyOptionsToString() const;
 
 public:
-	unique_ptr<CopyInfo> Copy() const;
+	std::unique_ptr<CopyInfo> Copy() const;
 	bool Equals(const CopyInfo &other) const;
-	string ToString() const;
-	string TablePartToString() const;
+	std::string ToString() const;
+	std::string TablePartToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	//! Qualified name of the table to copy to/from (catalog.schema.table)

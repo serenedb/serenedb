@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/string.hpp"
+#include <optional>
+#include <string>
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types.hpp"
@@ -22,14 +22,14 @@ struct DeserializeResult {
 public:
 	DeserializeResult(Value &&val) : value(std::move(val)) {
 	}
-	DeserializeResult(const string &error) : error(error) {
+	DeserializeResult(const std::string &error) : error(error) {
 	}
 
 public:
 	bool HasError() const {
 		return !error.empty();
 	}
-	const string GetError() const {
+	const std::string GetError() const {
 		D_ASSERT(HasError());
 		return error;
 	}
@@ -40,7 +40,7 @@ public:
 
 public:
 	Value value;
-	string error;
+	std::string error;
 };
 
 struct SerializeResult {
@@ -52,14 +52,14 @@ public:
 	SerializeResult() : original_type(LogicalType::INVALID), value(Value()) {
 	}
 
-	explicit SerializeResult(const string &error) : error(error) {
+	explicit SerializeResult(const std::string &error) : error(error) {
 	}
 
 public:
 	bool HasError() const {
 		return !error.empty();
 	}
-	string GetError() const {
+	std::string GetError() const {
 		D_ASSERT(HasError());
 		return error;
 	}
@@ -74,7 +74,7 @@ public:
 	}
 
 public:
-	string error;
+	std::string error;
 	LogicalType original_type;
 	Value value;
 };
@@ -90,7 +90,7 @@ public:
 	//! Pass 'bound' when deserializing a lower/upper bound: invalid UTF-8 string bounds are then repaired
 	//! where possible.
 	static DeserializeResult DeserializeValue(const string_t &blob, const LogicalType &target,
-	                                          optional<SerializeBound> bound = nullopt);
+	                                          std::optional<SerializeBound> bound = std::nullopt);
 	static SerializeResult SerializeValue(IcebergColumnStats &stats, const LogicalType &column_type,
 	                                      SerializeBound bound_type);
 	static SerializeResult SerializeValue(Value input_value, const LogicalType &column_type, SerializeBound bound_type,
@@ -100,7 +100,7 @@ public:
 	// Computes a truncated, incremented upper bound for a string. Returns false
 	// (and leaves `result` untouched) when no valid bound can be produced, so the
 	// caller can omit the optional upper bound instead of failing.
-	static bool TruncateAndIncrementString(std::string_view input, string &result,
+	static bool TruncateAndIncrementString(std::string_view input, std::string &result,
 	                                       idx_t max_length = MAX_STRING_UPPERBOUND_LENGTH);
 };
 

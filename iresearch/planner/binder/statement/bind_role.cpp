@@ -18,18 +18,18 @@ static SettingAccess AccessOf(ClientContext &context, const Identifier &name) {
 	return access ? *access : SettingAccess();
 }
 
-static void CheckConfig(ClientContext &context, const vector<string> &set_config, const vector<string> &reset_config) {
+static void CheckConfig(ClientContext &context, const std::vector<std::string> &set_config, const std::vector<std::string> &reset_config) {
 	for (auto &entry : set_config) {
 		Settings::CheckValue(context, Identifier(Settings::ConfigKey(entry)),
-		                     entry.find('=') == string::npos ? Value() : Value(Settings::ConfigValue(entry)));
+		                     entry.find('=') == std::string::npos ? Value() : Value(Settings::ConfigValue(entry)));
 	}
 	for (auto &key : reset_config) {
 		Settings::CheckCustomName(Identifier(key));
 	}
 }
 
-static void CheckConfigChange(ClientContext &context, const RoleAccess &caller, const vector<string> &set_config,
-                              vector<string> &reset_config, bool &reset_all_config, const vector<string> &current) {
+static void CheckConfigChange(ClientContext &context, const RoleAccess &caller, const std::vector<std::string> &set_config,
+                              std::vector<std::string> &reset_config, bool &reset_all_config, const std::vector<std::string> &current) {
 	for (auto &entry : set_config) {
 		const Identifier name(Settings::ConfigKey(entry));
 		Settings::CheckChange(caller, name, AccessOf(context, name), SetScope::SESSION);
@@ -72,7 +72,7 @@ static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, con
 	if (membership ? Check<AclMode::Admin>(context, caller, role) : Check<AclMode::Own>(context, caller, role)) {
 		return;
 	}
-	string detail;
+	std::string detail;
 	if (change == RoleChange::MEMBERS) {
 		detail = absl::StrCat("Only roles with the ADMIN option on role \"", name, "\" may add or drop members.");
 	} else if (membership) {
@@ -108,10 +108,10 @@ optional_ptr<RoleEntry> Binder::BindRole(const RoleSpec &role, OnEntryNotFound i
 	throw CatalogException::MissingObject(CatalogType::ROLE_ENTRY, Identifier(role.ToString()));
 }
 
-string Binder::RoleName(idx_t role) {
+std::string Binder::RoleName(idx_t role) {
 	auto &system = Catalog::GetSystemCatalog(context);
 	auto entry = system.LookupOwner(system.GetCatalogTransaction(context), role);
-	return entry && entry->type == CatalogType::ROLE_ENTRY ? entry->name.GetIdentifierName() : string();
+	return entry && entry->type == CatalogType::ROLE_ENTRY ? entry->name.GetIdentifierName() : std::string();
 }
 
 static idx_t ResolveMembershipGrantor(Binder &binder, const RoleAccess &caller, const RoleEntry &granted,
@@ -159,7 +159,7 @@ static idx_t ResolveMembershipGrantor(Binder &binder, const RoleAccess &caller, 
 
 static void BindMemberships(Binder &binder, const RoleAccess &caller, AlterRoleInfo &info) {
 	auto &context = binder.context;
-	vector<reference<RoleEntry>> members;
+	std::vector<std::reference_wrapper<RoleEntry>> members;
 	for (auto &spec : info.members) {
 		if (auto member = binder.BindRole(spec, OnEntryNotFound::RETURN_NULL)) {
 			spec = RoleSpec(member->name);
@@ -339,7 +339,7 @@ static void CheckDatabaseSettings(ClientContext &context, const RoleAccess &call
 	}
 	auto current = database.SettingsOf(info.role_id);
 	CheckConfigChange(context, caller, info.set_config, info.reset_config, info.reset_all_config,
-	                  current ? *current : vector<string>());
+	                  current ? *current : std::vector<std::string>());
 }
 
 void Binder::BindAlterDatabaseSettings(AlterDatabaseSettingsInfo &info) {

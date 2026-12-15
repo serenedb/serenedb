@@ -80,9 +80,9 @@ std::string_view NormalizeSegment(std::string_view segment ABSL_ATTRIBUTE_LIFETI
 
 //! The SDK's non-RFC path encoder (urlEncodeSegment with s_compliantRfc3986Encoding false).
 //! Unreserved characters plus the reserved set AWS chose to leave alone for compatibility.
-string WireEncodeSegment(std::string_view segment) {
+std::string WireEncodeSegment(std::string_view segment) {
 	static const char *HEX_DIGIT = "0123456789ABCDEF";
-	string result;
+	std::string result;
 	for (auto character : segment) {
 		auto ch = static_cast<unsigned char>(character);
 		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
@@ -114,13 +114,13 @@ string WireEncodeSegment(std::string_view segment) {
 	return result;
 }
 
-string GetPayloadHash(const char *buffer, idx_t buffer_len) {
+std::string GetPayloadHash(const char *buffer, idx_t buffer_len) {
 	if (buffer_len > 0) {
 		hash_bytes payload_hash_bytes;
 		hash_str payload_hash_str;
 		sha256(buffer, buffer_len, payload_hash_bytes);
 		hex256(payload_hash_bytes, payload_hash_str);
-		return string((char *)payload_hash_str, sizeof(payload_hash_str));
+		return std::string((char *)payload_hash_str, sizeof(payload_hash_str));
 	} else {
 		return "";
 	}
@@ -128,28 +128,28 @@ string GetPayloadHash(const char *buffer, idx_t buffer_len) {
 
 } // namespace
 
-string AWSInput::CanonicalPath() const {
+std::string AWSInput::CanonicalPath() const {
 	if (path_segments.empty()) {
 		return "/";
 	}
-	string result;
+	std::string result;
 	for (auto &segment : path_segments) {
 		absl::StrAppend(&result, "/", StringUtil::URLEncode(NormalizeSegment(segment)));
 	}
 	return result;
 }
 
-string AWSInput::WirePath() const {
+std::string AWSInput::WirePath() const {
 	// GetURIString appended no path at all when the segment list was empty, rather than "/".
-	string result;
+	std::string result;
 	for (auto &segment : path_segments) {
 		absl::StrAppend(&result, "/", WireEncodeSegment(NormalizeSegment(segment)));
 	}
 	return result;
 }
 
-string AWSInput::QueryString() const {
-	string result;
+std::string AWSInput::QueryString() const {
+	std::string result;
 	for (auto &param : query_string_parameters) {
 		absl::StrAppend(&result, result.empty() ? "?" : "&", StringUtil::URLEncode(param.first), "=",
 		                StringUtil::URLEncode(param.second));
@@ -157,12 +157,12 @@ string AWSInput::QueryString() const {
 	return result;
 }
 
-string AWSInput::URL() const {
+std::string AWSInput::URL() const {
 	return absl::StrCat(use_https ? "https://" : "http://", authority, WirePath(), QueryString());
 }
 
-unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientContext &context, HTTPHeaders &headers,
-                                           const string &data) {
+std::unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientContext &context, HTTPHeaders &headers,
+                                           const std::string &data) {
 	auto &db = DatabaseInstance::GetDatabase(context);
 
 	HTTPHeaders res(db);
@@ -170,7 +170,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	res["host"] = authority;
 	// If access key is not set, we don't set the headers at all to allow accessing public files through s3 urls
 
-	string payload_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; // Empty payload hash
+	std::string payload_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; // Empty payload hash
 
 	if (!data.empty()) {
 		payload_hash = GetPayloadHash(data.c_str(), data.size());
@@ -180,15 +180,15 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	// we can pass date/time but this is mostly useful in testing. normally we just get the current datetime
 	// here.
 	auto timestamp = Timestamp::GetCurrentTimestamp();
-	string date_now = StrfTimeFormat::Format(timestamp, "%Y%m%d");
-	string datetime_now = StrfTimeFormat::Format(timestamp, "%Y%m%dT%H%M%SZ");
+	std::string date_now = StrfTimeFormat::Format(timestamp, "%Y%m%d");
+	std::string datetime_now = StrfTimeFormat::Format(timestamp, "%Y%m%dT%H%M%SZ");
 
 	res["x-amz-date"] = datetime_now;
 	res["x-amz-content-sha256"] = payload_hash;
 	if (session_token.length() > 0) {
 		res["x-amz-security-token"] = session_token;
 	}
-	string content_type;
+	std::string content_type;
 	if (headers.HasHeader("Content-Type")) {
 		content_type = headers.GetHeaderValue("Content-Type");
 	}
@@ -197,7 +197,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	}
 	hash_bytes canonical_request_hash;
 	hash_str canonical_request_hash_str;
-	string access_delegation;
+	std::string access_delegation;
 	if (headers.HasHeader("X-Iceberg-Access-Delegation")) {
 		access_delegation = headers.GetHeaderValue("X-Iceberg-Access-Delegation");
 	}
@@ -209,7 +209,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	                 session_token.empty() ? "" : ";x-amz-security-token",
 	                 access_delegation.empty() ? "" : ";x-iceberg-access-delegation");
 
-	string url_encoded_path = CanonicalPath();
+	std::string url_encoded_path = CanonicalPath();
 
 	{
 		// it's unclear to be why we need to transform %2F into %252F, see
@@ -251,7 +251,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	                 "/aws4_request, SignedHeaders=", signed_headers, ", Signature=",
 	                 std::string_view {const_char_ptr_cast(signature_str), sizeof(hash_str)});
 
-	string request_url = URL();
+	std::string request_url = URL();
 	auto session = db.config.GetHTTPTransportManager().CreateSession(context, request_url);
 	auto &params = session.Parameters();
 

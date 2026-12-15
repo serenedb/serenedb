@@ -4,16 +4,16 @@
 
 namespace duckdb {
 
-static vector<column_t> MakeSequentialColumnIds(idx_t count) {
-	vector<column_t> ids;
+static std::vector<column_t> MakeSequentialColumnIds(idx_t count) {
+	std::vector<column_t> ids;
 	for (idx_t i = 0; i < count; i++) {
 		ids.push_back(i);
 	}
 	return ids;
 }
 
-PostgresBinaryFileReader::PostgresBinaryFileReader(ClientContext &context, const string &file_path,
-                                                   vector<LogicalType> types_p, vector<PostgresType> postgres_types_p,
+PostgresBinaryFileReader::PostgresBinaryFileReader(ClientContext &context, const std::string &file_path,
+                                                   std::vector<LogicalType> types_p, std::vector<PostgresType> postgres_types_p,
                                                    PostgresTypeConfig type_config, idx_t buffer_size_p)
     : column_ids(MakeSequentialColumnIds(types_p.size())),
       parser(std::move(types_p), std::move(postgres_types_p), type_config), buffer_size(buffer_size_p), file_offset(0),
@@ -24,7 +24,7 @@ PostgresBinaryFileReader::PostgresBinaryFileReader(ClientContext &context, const
 	if (file_size == 0) {
 		throw IOException("Postgres binary file '%s' is empty", file_path);
 	}
-	read_buffer = make_uniq_array<data_t>(buffer_size);
+	read_buffer = std::make_unique<data_t[]>(buffer_size);
 	if (!FillBuffer()) {
 		throw IOException("Failed to read postgres binary file '%s'", file_path);
 	}

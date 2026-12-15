@@ -24,18 +24,18 @@ namespace duckdb {
 
 //! Empty `extra_info` map for an ExternalResource log entry.
 static Value NoExtraInfo() {
-	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>());
+	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::vector<Value>(), std::vector<Value>());
 }
 
 //! Single-entry `extra_info` map for an ExternalResource log entry.
-static Value ExtraInfo(const string &key, const string &value) {
+static Value ExtraInfo(const std::string &key, const std::string &value) {
 	return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, {Value(key)}, {Value(value)});
 }
 
 //! Log one recipe callback invocation (on response). `resource_type` may be empty (rendered NULL) when
 //! the callsite does not know it; `error` is empty on success.
-static void LogExternalResourceOperation(ClientContext &context, const string &resource_type,
-                                         const string &resource_name, const char *operation, const string &error,
+static void LogExternalResourceOperation(ClientContext &context, const std::string &resource_type,
+                                         const std::string &resource_name, const char *operation, const std::string &error,
                                          const Value &extra_info) {
 	DUCKDB_LOG(context, ExternalResourceLogType, resource_type, resource_name, operation, error, extra_info);
 }
@@ -49,14 +49,14 @@ static constexpr int64_t DEFAULT_POLL_INTERVAL_SECONDS = 5;
 static constexpr int64_t MAX_READINESS_SECONDS = 30LL * 24 * 60 * 60;
 
 //! Look up a key in a MAP(VARCHAR, VARCHAR) Value. Returns false if absent (or the map is NULL).
-static bool MapTryGet(const Value &map_value, std::string_view key, string &out) {
+static bool MapTryGet(const Value &map_value, std::string_view key, std::string &out) {
 	if (map_value.IsNull()) {
 		return false;
 	}
 	for (auto &entry : MapValue::GetChildren(map_value)) {
 		auto &kv = StructValue::GetChildren(entry);
 		if (!kv[0].IsNull() && StringValue::Get(kv[0]) == key) {
-			out = kv[1].IsNull() ? string() : StringValue::Get(kv[1]);
+			out = kv[1].IsNull() ? std::string() : StringValue::Get(kv[1]);
 			return true;
 		}
 	}
@@ -86,7 +86,7 @@ Value RequireResourceMap(const Value &value, std::string_view function_name, std
 
 //! Read a seconds-valued named parameter, rejecting anything outside [minimum, MAX_READINESS_SECONDS]. The
 //! upper bound keeps the poll loop's steady_clock arithmetic from overflowing.
-static int64_t ReadSecondsParameter(const string &key, const Value &value, int64_t minimum) {
+static int64_t ReadSecondsParameter(const std::string &key, const Value &value, int64_t minimum) {
 	auto seconds = value.GetValue<int64_t>();
 	if (seconds < minimum || seconds > MAX_READINESS_SECONDS) {
 		throw InvalidInputException("create_external_resource: '%s' must be between %lld and %lld, got %lld", key,
@@ -96,8 +96,8 @@ static int64_t ReadSecondsParameter(const string &key, const Value &value, int64
 }
 
 struct CreateExternalResourceBindData : public TableFunctionData {
-	string type_name;
-	string resource_name;
+	std::string type_name;
+	std::string resource_name;
 	Value params;
 	//! When set (non-NULL), adopt this existing handle instead of calling `create` to provision a new one.
 	Value adopt_handle;
@@ -110,15 +110,15 @@ struct CreateExternalResourceState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<FunctionData> CreateExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
-                                                           vector<LogicalType> &return_types,
-                                                           vector<Identifier> &names) {
-	auto result = make_uniq<CreateExternalResourceBindData>();
+static std::unique_ptr<FunctionData> CreateExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
+                                                           std::vector<LogicalType> &return_types,
+                                                           std::vector<Identifier> &names) {
+	auto result = std::make_unique<CreateExternalResourceBindData>();
 	if (input.inputs[0].IsNull()) {
 		throw InvalidInputException("create_external_resource: the type name must not be NULL");
 	}
 	result->type_name = StringValue::Get(input.inputs[0]);
-	result->params = Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>());
+	result->params = Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::vector<Value>(), std::vector<Value>());
 	for (auto &np : input.named_parameters) {
 		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
 		if (key == "params" && !np.second.IsNull()) {
@@ -160,9 +160,9 @@ static unique_ptr<FunctionData> CreateExternalResourceBind(ClientContext &contex
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> CreateExternalResourceInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> CreateExternalResourceInit(ClientContext &context,
                                                                        TableFunctionInitInput &input) {
-	return make_uniq<CreateExternalResourceState>();
+	return std::make_unique<CreateExternalResourceState>();
 }
 
 static void CreateExternalResourceFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -215,7 +215,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				                            type->create_function);
 			}
 			handle = RequireResourceMap(result->Collection().GetRows().GetValue(0, 0), type->create_function, "handle");
-			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "create", string(),
+			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "create", std::string(),
 			                             NoExtraInfo());
 		} catch (std::exception &ex) {
 			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "create",
@@ -233,10 +233,10 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	bool deleter_returned = false;
 	struct TeardownGuard {
 		ClientContext &context;
-		const string &resource_type;
-		const string &resource_name;
+		const std::string &resource_type;
+		const std::string &resource_name;
 		Connection &con;
-		const string &destroy_function;
+		const std::string &destroy_function;
 		const Value &handle;
 		bool teardown;
 		const bool &done;
@@ -249,7 +249,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				                        handle.ToSQLString(), ")");
 				auto res = con.Query(sql);
 				LogExternalResourceOperation(context, resource_type, resource_name, "destroy",
-				                             res->HasError() ? res->GetError() : string(), NoExtraInfo());
+				                             res->HasError() ? res->GetError() : std::string(), NoExtraInfo());
 			} catch (std::exception &ex) {
 				// best-effort: never mask the original failure with a teardown error, but do record it - a
 				// throwing Query() would otherwise leave the failed teardown invisible.
@@ -297,7 +297,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 			}
 			auto status_rows = sres->Collection().GetRows();
 			auto state_val = status_rows.GetValue(0, 0);
-			auto status_state = state_val.IsNull() ? string() : state_val.ToString();
+			auto status_state = state_val.IsNull() ? std::string() : state_val.ToString();
 			if (status_state == "failed") {
 				throw IOException("create_external_resource: resource \"%s\" reported state 'failed'",
 				                  bind_data.type_name);
@@ -309,7 +309,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 				throw IOException("create_external_resource: timed out awaiting readiness for \"%s\" (last state '%s')",
 				                  bind_data.type_name, status_state);
 			}
-			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "status", string(),
+			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "status", std::string(),
 			                             status_state.empty() ? NoExtraInfo() : ExtraInfo("state", status_state));
 		} catch (std::exception &ex) {
 			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "status",
@@ -330,7 +330,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	}
 
 	// Baseline enforcement: an catalog resource must expose 'uri' + 'attached_db_type' in its result.
-	string uri, attached_db_type;
+	std::string uri, attached_db_type;
 	bool has_uri = MapTryGet(status_result, "uri", uri);
 	bool has_type = MapTryGet(status_result, "attached_db_type", attached_db_type);
 	if (type->kind == "catalog") {
@@ -349,7 +349,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	// If the callbacks live in a non-default search path, hand back the destroy function fully qualified so the
 	// deleter binding stays resolvable from any other connection later (e.g. when DETACH fires it). Callbacks on
 	// the default path are left as-is so the returned name is stable across catalogs/configs.
-	string deleter_function = type->destroy_function;
+	std::string deleter_function = type->destroy_function;
 	if (!deleter_function.empty() && !type->search_path.empty()) {
 		con.BeginTransaction();
 		auto qualified = QualifyTableCallback(*con.context, deleter_function);
@@ -394,7 +394,7 @@ void CreateExternalResourceFun::RegisterFunction(BuiltinFunctions &set) {
 //===--------------------------------------------------------------------===//
 
 struct DestroyExternalResourceBindData : public TableFunctionData {
-	string deleter_function;
+	std::string deleter_function;
 	Value deleter_payload;
 };
 
@@ -402,10 +402,10 @@ struct DestroyExternalResourceState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names) {
-	auto result = make_uniq<DestroyExternalResourceBindData>();
+static std::unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names) {
+	auto result = std::make_unique<DestroyExternalResourceBindData>();
 	if (input.inputs[0].IsNull() || StringValue::Get(input.inputs[0]).empty()) {
 		throw InvalidInputException("destroy_external_resource: the deleter function must not be NULL or empty");
 	}
@@ -417,9 +417,9 @@ static unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &conte
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> DestroyExternalResourceInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> DestroyExternalResourceInit(ClientContext &context,
                                                                         TableFunctionInitInput &input) {
-	return make_uniq<DestroyExternalResourceState>();
+	return std::make_unique<DestroyExternalResourceState>();
 }
 
 static void DestroyExternalResourceFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -440,9 +440,9 @@ static void DestroyExternalResourceFunction(ClientContext &context, TableFunctio
 			throw IOException("destroy_external_resource: deleter function \"%s\" failed: %s",
 			                  bind_data.deleter_function, result->GetError());
 		}
-		LogExternalResourceOperation(context, string(), string(), "destroy", string(), NoExtraInfo());
+		LogExternalResourceOperation(context, std::string(), std::string(), "destroy", std::string(), NoExtraInfo());
 	} catch (std::exception &ex) {
-		LogExternalResourceOperation(context, string(), string(), "destroy", ErrorData(ex).RawMessage(), NoExtraInfo());
+		LogExternalResourceOperation(context, std::string(), std::string(), "destroy", ErrorData(ex).RawMessage(), NoExtraInfo());
 		throw;
 	}
 	output.data[0].Append(Value::BOOLEAN(true));

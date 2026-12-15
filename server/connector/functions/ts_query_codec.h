@@ -24,9 +24,9 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/common/unique_ptr.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -124,7 +124,7 @@ std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
 std::optional<duckdb::Value> TryFoldTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
 
-duckdb::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
+std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   std::string_view text, duckdb::ClientContext& context);
 
 }  // namespace sdb::connector

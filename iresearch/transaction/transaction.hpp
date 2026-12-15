@@ -11,7 +11,7 @@
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/transaction/transaction_data.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
@@ -36,10 +36,10 @@ public:
 	DUCKDB_API virtual ~Transaction();
 
 	TransactionManager &manager;
-	weak_ptr<ClientContext> context;
+	std::weak_ptr<ClientContext> context;
 	//! The current active query for the transaction. Set to MAXIMUM_QUERY_ID if
 	//! no query is active.
-	atomic<transaction_t> active_query;
+	std::atomic<transaction_t> active_query;
 
 public:
 	DUCKDB_API static Transaction &Get(ClientContext &context, AttachedDatabase &db);

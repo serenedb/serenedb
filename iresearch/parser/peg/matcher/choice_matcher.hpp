@@ -3,7 +3,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -14,7 +14,7 @@ public:
 public:
 	ChoiceMatcher() : Matcher(TYPE) {
 	}
-	explicit ChoiceMatcher(vector<reference<Matcher>> &&matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
+	explicit ChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
 
 	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
@@ -26,8 +26,8 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
-		string result;
+	std::string ToString() const override {
+		std::string result;
 		for (auto &matcher : matchers) {
 			absl::StrAppend(&result, result.empty() ? "" : " / ", matcher.get().GetName());
 		}
@@ -35,8 +35,8 @@ public:
 	}
 
 public:
-	vector<reference<Matcher>> matchers;
 	bool dispatch_on_literal = false;
+	std::vector<std::reference_wrapper<Matcher>> matchers;
 };
 
 } // namespace duckdb

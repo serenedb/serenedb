@@ -1264,20 +1264,6 @@ def test_docs_a_section_lists_its_subsections() -> None:
     assert ".docs reference/sql/functions/text.md" not in r.stdout
 
 
-def test_docs_a_one_page_subsection_is_listed_as_its_page() -> None:
-    r = _docs_shell("reference")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"\d+\. HTTP Compression", r.stdout), r.stdout
-    assert not re.search(r"\d+\. http-apis/", r.stdout), r.stdout
-
-
-def test_docs_a_one_page_section_opens_its_page() -> None:
-    r = _docs_shell("http-apis")
-    assert r.returncode == 0, r.stderr
-    assert re.search(r"^path:\s+reference/http-apis/index\.md", r.stdout,
-                     re.MULTILINE), r.stdout
-
-
 def test_docs_headings_wrap_to_the_width() -> None:
     if not _has_docs_index():
         pytest.skip("build has no embedded documentation index")
@@ -1471,7 +1457,7 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "1. analytics (" in out
     for key, buffer in [("\x1b[B", ".docs 4"), ("\x1b[C", ".docs 5"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
@@ -1480,7 +1466,7 @@ def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="8. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")

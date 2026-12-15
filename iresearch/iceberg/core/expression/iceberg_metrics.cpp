@@ -46,7 +46,7 @@ IcebergMetricsConfig GetDefaultMetricsConfig(const IcebergTableMetadata &table_m
 }
 
 IcebergMetricsConfig GetColumnMetricsConfig(const IcebergTableMetadata &table_metadata,
-                                            const IcebergMetricsConfig &default_config, const string &column_name) {
+                                            const IcebergMetricsConfig &default_config, const std::string &column_name) {
 	auto prop = table_metadata.GetTableProperty(absl::StrCat("write.metadata.metrics.column.", column_name));
 	if (prop.empty()) {
 		return default_config;

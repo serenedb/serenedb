@@ -33,10 +33,10 @@ public:
 	}
 
 public:
-	const shared_ptr<Binder> &GetBinder() const {
+	const std::shared_ptr<Binder> &GetBinder() const {
 		return binder;
 	}
-	shared_ptr<Binder> &GetBinderMutable() {
+	std::shared_ptr<Binder> &GetBinderMutable() {
 		return binder;
 	}
 	const BoundStatement &Subquery() const {
@@ -51,22 +51,22 @@ public:
 	SubqueryType &SubqueryTypeMutable() {
 		return subquery_type;
 	}
-	const vector<unique_ptr<Expression>> &GetChildren() const {
+	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
 		return children;
 	}
-	vector<unique_ptr<Expression>> &GetChildrenMutable() {
+	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
 		return children;
 	}
-	const vector<LogicalType> &GetChildTypes() const {
+	const std::vector<LogicalType> &GetChildTypes() const {
 		return child_types;
 	}
-	vector<LogicalType> &ChildTypesMutable() {
+	std::vector<LogicalType> &ChildTypesMutable() {
 		return child_types;
 	}
-	const vector<LogicalType> &GetChildTargets() const {
+	const std::vector<LogicalType> &GetChildTargets() const {
 		return child_targets;
 	}
-	vector<LogicalType> &ChildTargetsMutable() {
+	std::vector<LogicalType> &ChildTargetsMutable() {
 		return child_targets;
 	}
 	ExpressionType ComparisonType() const {
@@ -85,11 +85,11 @@ public:
 		return false;
 	}
 	using Expression::IsVolatile;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	bool PropagatesNullValues() const override;
 
@@ -98,20 +98,20 @@ protected:
 
 private:
 	//! The binder used to bind the subquery node
-	shared_ptr<Binder> binder;
+	std::shared_ptr<Binder> binder;
 	//! The bound subquery node
 	BoundStatement subquery;
 	//! The subquery type
 	SubqueryType subquery_type;
 	//! the child expressions to compare with (in case of IN, ANY, ALL operators)
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	//! The comparison type of the child expression with the subquery (in case of ANY, ALL operators)
 	ExpressionType comparison_type;
 	//! The LogicalTypes of the subquery result. Only used for ANY expressions.
-	vector<LogicalType> child_types;
+	std::vector<LogicalType> child_types;
 	//! The target LogicalType of the subquery result (i.e. to which type it should be casted, if child_type <>
 	//! child_target). Only used for ANY expressions.
-	vector<LogicalType> child_targets;
+	std::vector<LogicalType> child_targets;
 	bool per_call = false;
 };
 } // namespace duckdb

@@ -12,7 +12,7 @@
 #include "iresearch/common/enums/constraint_check_mode.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
@@ -21,20 +21,20 @@ namespace duckdb {
 struct ColumnSegmentInfo {
 	idx_t row_group_index;
 	idx_t column_id;
-	string column_path;
+	std::string column_path;
 	idx_t segment_idx;
-	string segment_type;
+	std::string segment_type;
 	idx_t segment_start;
 	idx_t segment_count;
 	idx_t segment_size = 0;
-	string compression_type;
+	std::string compression_type;
 	Value segment_stats;
 	bool has_updates;
 	bool persistent;
 	block_id_t block_id;
-	vector<block_id_t> additional_blocks;
+	std::vector<block_id_t> additional_blocks;
 	idx_t block_offset;
-	string segment_info;
+	std::string segment_info;
 };
 
 //! The position of a scan over the column segment info of a table
@@ -49,7 +49,7 @@ struct IndexInfo {
 	bool is_primary;
 	bool is_foreign;
 	ConstraintCheckMode check_mode = ConstraintCheckMode::DEFAULT;
-	unordered_set<column_t> column_set;
+	irs::containers::NodeHashSet<column_t> column_set;
 	bool removal_needs_column_values = true;
 };
 
@@ -59,7 +59,7 @@ public:
 	//! The (estimated) cardinality of the table
 	optional_idx cardinality;
 	//! Info of the indexes of a table
-	vector<IndexInfo> index_info;
+	std::vector<IndexInfo> index_info;
 };
 
 } // namespace duckdb

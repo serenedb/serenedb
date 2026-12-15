@@ -15,10 +15,10 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
-    Binder &binder, unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right,
-    unique_ptr<Expression> condition, const unordered_set<TableIndex> &left_bindings, JoinType join_type) {
-	auto filter = make_uniq<LogicalFilter>(std::move(condition));
+std::unique_ptr<LogicalOperator> RecursiveDependentJoinPlanner::PlanPairDependentLateralJoin(
+    Binder &binder, std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
+    std::unique_ptr<Expression> condition, const irs::containers::NodeHashSet<TableIndex> &left_bindings, JoinType join_type) {
+	auto filter = std::make_unique<LogicalFilter>(std::move(condition));
 	filter->AddChild(std::move(right));
 	right = std::move(filter);
 	auto correlated_columns = LateralBinder::InsertLateralScope(*right, left_bindings);
@@ -28,8 +28,8 @@ unique_ptr<LogicalOperator> RecursiveDependentJoinPlanner::PlanPairDependentLate
 	return binder.PlanLateralJoin(std::move(left), std::move(right), correlated_columns, join_type, nullptr);
 }
 
-static bool HasPairDependentSubquery(Expression &expression, const unordered_set<TableIndex> &left_bindings,
-                                     const unordered_set<TableIndex> &right_bindings) {
+static bool HasPairDependentSubquery(Expression &expression, const irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                     const irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY &&
 	    JoinSide::GetCurrentJoinSide(expression, left_bindings, right_bindings) == JoinSide::BOTH) {
 		return true;
@@ -64,28 +64,28 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(Logical
 	if (!join.condition || !SupportsPairDependentRewrite(join.join_type)) {
 		return false;
 	}
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*op.children[0], left_bindings);
 	LogicalJoin::GetTableReferences(*op.children[1], right_bindings);
 	return HasPairDependentSubquery(*join.condition, left_bindings, right_bindings);
 }
 
-static unique_ptr<LogicalOperator> RestoreJoinOutput(Binder &binder, unique_ptr<LogicalOperator> plan,
-                                                     const vector<ColumnBinding> &expected_bindings,
+static std::unique_ptr<LogicalOperator> RestoreJoinOutput(Binder &binder, std::unique_ptr<LogicalOperator> plan,
+                                                     const std::vector<ColumnBinding> &expected_bindings,
                                                      BindingReplacementGraph &replacements) {
 	plan->ResolveOperatorTypes();
 	auto output = ColumnBindingLayout(plan->GetColumnBindings(), "normalized pair-dependent join output");
 	if (output.HasSameLayout(expected_bindings)) {
 		return plan;
 	}
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(expected_bindings.size());
 	for (auto &binding : expected_bindings) {
 		auto position = output.GetPosition(binding);
-		expressions.push_back(make_uniq<BoundColumnRefExpression>(plan->types[position], binding));
+		expressions.push_back(std::make_unique<BoundColumnRefExpression>(plan->types[position], binding));
 	}
-	auto projection = make_uniq<LogicalProjection>(binder.GenerateTableIndex(), std::move(expressions));
+	auto projection = std::make_unique<LogicalProjection>(binder.GenerateTableIndex(), std::move(expressions));
 	projection->children.push_back(std::move(plan));
 	auto projection_bindings = projection->GetColumnBindings();
 	for (idx_t i = 0; i < expected_bindings.size(); i++) {
@@ -95,7 +95,7 @@ static unique_ptr<LogicalOperator> RestoreJoinOutput(Binder &binder, unique_ptr<
 }
 
 bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(Binder &binder,
-                                                                         unique_ptr<LogicalOperator> &op,
+                                                                         std::unique_ptr<LogicalOperator> &op,
                                                                          BindingReplacementGraph &replacements) {
 	if (!op || !CanRewritePairDependentJoinCondition(*op)) {
 		return false;
@@ -104,8 +104,8 @@ bool RecursiveDependentJoinPlanner::TryRewritePairDependentJoinCondition(Binder 
 	auto &join = op->Cast<LogicalAnyJoin>();
 	auto join_type = join.join_type;
 	auto expected_bindings = op->GetColumnBindings();
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*op->children[0], left_bindings);
 	LogicalJoin::GetTableReferences(*op->children[1], right_bindings);
 	if (join_type == JoinType::OUTER) {

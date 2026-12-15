@@ -13,8 +13,8 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/clickhouse/clickhouse_connection.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_connection_pool.hpp"
@@ -25,7 +25,7 @@ class ClickHouseSchemaEntry;
 
 class ClickHouseCatalog : public Catalog {
 public:
-	explicit ClickHouseCatalog(AttachedDatabase &db_p, const string &connection_string, AccessMode access_mode,
+	explicit ClickHouseCatalog(AttachedDatabase &db_p, const std::string &connection_string, AccessMode access_mode,
 	                           ClientContext &context);
 	~ClickHouseCatalog();
 
@@ -33,10 +33,10 @@ public:
 
 public:
 	void Initialize(bool load_builtin) override;
-	string GetCatalogType() override {
+	std::string GetCatalogType() override {
 		return "clickhouse";
 	}
-	optional<Identifier> GetDefaultSchema() const override {
+	std::optional<Identifier> GetDefaultSchema() const override {
 		return Identifier(default_schema.empty() ? "default" : default_schema);
 	}
 
@@ -58,13 +58,13 @@ public:
 	PhysicalOperator &PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner, LogicalMergeInto &op,
 	                                PhysicalOperator &plan) override;
 
-	unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
-	                                            unique_ptr<LogicalOperator> plan) override;
+	std::unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
+	                                            std::unique_ptr<LogicalOperator> plan) override;
 
 	DatabaseSize GetDatabaseSize(ClientContext &context) override;
 
 	bool InMemory() override;
-	string GetDBPath() override;
+	std::string GetDBPath() override;
 
 	//! This catalog is data on a remote server, like PostgresCatalog. Only
 	//! IS_REMOTE: pushdown runs through the shared dbconnector optimizer, not
@@ -82,7 +82,7 @@ public:
 	ClickHouseConnectionPool &GetConnectionPool() {
 		return *connection_pool;
 	}
-	shared_ptr<ClickHouseConnectionPool> GetConnectionPoolPtr() {
+	std::shared_ptr<ClickHouseConnectionPool> GetConnectionPoolPtr() {
 		return connection_pool;
 	}
 	const ClickHouseConnectionParams &GetConnectionParams() const {
@@ -99,13 +99,13 @@ public:
 	//! schema_query skips one server round trip per bind; cleared with the rest
 	//! of the metadata cache.
 	struct DescribeCacheEntry {
-		vector<string> names;
-		vector<LogicalType> types;
-		vector<bool> stringified;
-		vector<string> clickhouse_types;
+		std::vector<std::string> names;
+		std::vector<LogicalType> types;
+		std::vector<bool> stringified;
+		std::vector<std::string> clickhouse_types;
 	};
-	bool TryGetDescribe(const string &key, DescribeCacheEntry &out) {
-		lock_guard<mutex> guard(describe_cache_lock);
+	bool TryGetDescribe(const std::string &key, DescribeCacheEntry &out) {
+		absl::MutexLock guard(describe_cache_lock);
 		auto it = describe_cache.find(key);
 		if (it == describe_cache.end()) {
 			return false;
@@ -113,8 +113,8 @@ public:
 		out = it->second;
 		return true;
 	}
-	void StoreDescribe(const string &key, DescribeCacheEntry entry) {
-		lock_guard<mutex> guard(describe_cache_lock);
+	void StoreDescribe(const std::string &key, DescribeCacheEntry entry) {
+		absl::MutexLock guard(describe_cache_lock);
 		describe_cache.emplace(key, std::move(entry));
 	}
 
@@ -132,18 +132,18 @@ private:
 	void DropSchema(ClientContext &context, DropInfo &info) override;
 
 private:
-	string default_schema;
-	mutex schema_lock;
-	case_insensitive_map_t<unique_ptr<ClickHouseSchemaEntry>> schemas;
+	std::string default_schema;
+	absl::Mutex schema_lock;
+	case_insensitive_map_t<std::unique_ptr<ClickHouseSchemaEntry>> schemas;
 	// Dropped schema entries are parked here (not destroyed) for the catalog's
 	// lifetime, so a concurrently-bound statement holding a raw pointer into a
 	// schema (and its table/retired_tables entries) never dangles.
-	vector<unique_ptr<ClickHouseSchemaEntry>> retired_schemas;
+	std::vector<std::unique_ptr<ClickHouseSchemaEntry>> retired_schemas;
 
-	shared_ptr<ClickHouseConnectionPool> connection_pool;
+	std::shared_ptr<ClickHouseConnectionPool> connection_pool;
 
-	mutex describe_cache_lock;
-	unordered_map<string, DescribeCacheEntry> describe_cache;
+	absl::Mutex describe_cache_lock;
+	irs::containers::NodeHashMap<std::string, DescribeCacheEntry> describe_cache;
 };
 
 } // namespace duckdb

@@ -57,10 +57,10 @@ JoinHashTable::InsertState::InsertState(const JoinHashTable &ht)
 }
 
 JoinHashTable::JoinHashTable(ClientContext &context_p, const PhysicalOperator &op_p,
-                             const vector<JoinCondition> &conditions_p, vector<LogicalType> btypes, JoinType type_p,
-                             const idx_t initial_radix_bits, const vector<idx_t> &output_columns_p,
-                             unique_ptr<ResidualPredicateInfo> residual_p, optional_ptr<Expression> predicate_ptr,
-                             const vector<idx_t> &output_in_probe)
+                             const std::vector<JoinCondition> &conditions_p, std::vector<LogicalType> btypes, JoinType type_p,
+                             const idx_t initial_radix_bits, const std::vector<idx_t> &output_columns_p,
+                             std::unique_ptr<ResidualPredicateInfo> residual_p, optional_ptr<Expression> predicate_ptr,
+                             const std::vector<idx_t> &output_in_probe)
     : context(context_p), op(op_p), buffer_manager(BufferManager::GetBufferManager(context)), conditions(conditions_p),
       build_types(std::move(btypes)), output_columns(output_columns_p), entry_size(0), tuple_size(0),
       vfound(Value::BOOLEAN(false), count_t(STANDARD_VECTOR_SIZE)), join_type(type_p), finalized(false),
@@ -106,8 +106,8 @@ JoinHashTable::JoinHashTable(ClientContext &context_p, const PhysicalOperator &o
 	// Layout-dependent state is published lazily on the first Sink chunk (see FinishInitWithLayout).
 }
 
-void JoinHashTable::FinishInitWithLayout(shared_ptr<TupleDataLayout> published_layout,
-                                         vector<uint8_t> dict_index_width_p) {
+void JoinHashTable::FinishInitWithLayout(std::shared_ptr<TupleDataLayout> published_layout,
+                                         std::vector<uint8_t> dict_index_width_p) {
 	D_ASSERT(!layout_ptr);
 	layout_ptr = std::move(published_layout);
 	if (dict_index_width_p.empty()) {
@@ -119,8 +119,8 @@ void JoinHashTable::FinishInitWithLayout(shared_ptr<TupleDataLayout> published_l
 
 	// Initialize the row matcher that are used for filtering during the probing only if there are non-equality preds
 	if (!non_equality_predicates.empty()) {
-		row_matcher_probe = unique_ptr<RowMatcher>(new RowMatcher());
-		row_matcher_probe_no_match_sel = unique_ptr<RowMatcher>(new RowMatcher());
+		row_matcher_probe = std::unique_ptr<RowMatcher>(new RowMatcher());
+		row_matcher_probe_no_match_sel = std::unique_ptr<RowMatcher>(new RowMatcher());
 
 		row_matcher_probe->Initialize(false, *layout_ptr, non_equality_predicates, non_equality_predicate_columns);
 		row_matcher_probe_no_match_sel->Initialize(true, *layout_ptr, non_equality_predicates,
@@ -140,11 +140,11 @@ void JoinHashTable::FinishInitWithLayout(shared_ptr<TupleDataLayout> published_l
 	entry_size = layout_ptr->GetRowWidth();
 
 	data_collection =
-	    make_uniq<TupleDataCollection>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, nullptr, context);
-	sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
+	    std::make_unique<TupleDataCollection>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, nullptr, context);
+	sink_collection = std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
 	                                                  layout_ptr->ColumnCount() - 1, context);
 
-	dead_end = make_unsafe_uniq_array_uninitialized<data_t>(layout_ptr->GetRowWidth());
+	dead_end = std::make_unique_for_overwrite<data_t[]>(layout_ptr->GetRowWidth());
 	memset(dead_end.get(), 0, layout_ptr->GetRowWidth());
 
 	// indexed parallel to build_types / payload columns (not to output_columns)
@@ -158,7 +158,7 @@ void JoinHashTable::InitializeUncorrelatedMarkJoin() {
 	D_ASSERT(join_type == JoinType::MARK);
 	D_ASSERT(mark_join_info.correlated_types.empty());
 	mark_join_info.uncorrelated_has_null = false;
-	mark_join_info.uncorrelated_condition_rows = make_uniq<ColumnDataCollection>(context, condition_types);
+	mark_join_info.uncorrelated_condition_rows = std::make_unique<ColumnDataCollection>(context, condition_types);
 }
 
 bool JoinHashTable::HasUncorrelatedMarkJoin() const {
@@ -167,13 +167,13 @@ bool JoinHashTable::HasUncorrelatedMarkJoin() const {
 
 void JoinHashTable::Merge(JoinHashTable &other) {
 	{
-		lock_guard<mutex> guard(data_lock);
+		absl::MutexLock guard(data_lock);
 		data_collection->Combine(*other.data_collection);
 	}
 
 	if (join_type == JoinType::MARK) {
 		auto &info = mark_join_info;
-		lock_guard<mutex> mj_lock(info.mj_lock);
+		absl::MutexLock mj_lock(info.mj_lock);
 		has_null = has_null || other.has_null;
 		if (!info.correlated_types.empty()) {
 			auto &other_info = other.mark_join_info;
@@ -456,7 +456,7 @@ static uint8_t DictIndexWidth(idx_t dict_size) {
 //! dict sel. UnsafeNumericCast is safe: the publisher sized the width to the dictionary, so every index fits.
 template <class INDEX_T>
 static void ScatterDictIndices(const SelectionVector &dict_sel, idx_t count, const LogicalType &index_type,
-                               Allocator &allocator, vector<AllocatedData> &buffers, vector<Vector> &vectors) {
+                               Allocator &allocator, std::vector<AllocatedData> &buffers, std::vector<Vector> &vectors) {
 	buffers.emplace_back(allocator.Allocate(count * sizeof(INDEX_T)));
 	vectors.emplace_back(index_type, buffers.back().get(), count);
 	auto idx_data = FlatVector::GetDataMutable<INDEX_T>(vectors.back());
@@ -467,7 +467,7 @@ static void ScatterDictIndices(const SelectionVector &dict_sel, idx_t count, con
 
 //! Dispatch on the chosen index width (1/2/4 B) to the matching templated ScatterDictIndices
 static void ScatterDictIndices(uint8_t index_width, const SelectionVector &dict_sel, idx_t count, Allocator &allocator,
-                               vector<AllocatedData> &buffers, vector<Vector> &vectors) {
+                               std::vector<AllocatedData> &buffers, std::vector<Vector> &vectors) {
 	switch (index_width) {
 	case sizeof(uint8_t):
 		ScatterDictIndices<uint8_t>(dict_sel, count, LogicalType::UTINYINT, allocator, buffers, vectors);
@@ -629,7 +629,7 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 	// special case: correlated mark join
 	if (join_type == JoinType::MARK && !mark_join_info.correlated_types.empty()) {
 		auto &info = mark_join_info;
-		lock_guard<mutex> mj_lock(info.mj_lock);
+		absl::MutexLock mj_lock(info.mj_lock);
 		// Correlated MARK join
 		// for the correlated mark join we need to keep track of COUNT(*) and COUNT(COLUMN) for each of the correlated
 		// columns push into the aggregate hash table
@@ -639,7 +639,7 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 		}
 		info.group_chunk.SetChildCardinality(keys.size());
 		if (info.correlated_payload.data.empty()) {
-			vector<LogicalType> types;
+			std::vector<LogicalType> types;
 			types.push_back(keys.data[info.correlated_types.size()].GetType());
 			info.correlated_payload.InitializeEmpty(types);
 		}
@@ -663,8 +663,8 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 	D_ASSERT(build_types.size() == payload.ColumnCount());
 	// Scratch index vectors for narrowed columns, allocated via the buffer manager so the bytes are accounted.
 	// buffers own the bytes, vectors are flat views; both must outlive the ToUnifiedFormat / AppendUnified below.
-	vector<AllocatedData> dict_idx_buffers;
-	vector<Vector> dict_idx_vectors;
+	std::vector<AllocatedData> dict_idx_buffers;
+	std::vector<Vector> dict_idx_vectors;
 	for (idx_t i = 0; i < payload.ColumnCount(); i++) {
 		auto &incoming = payload.data[i];
 		const uint8_t index_width = i < dict_index_width.size() ? dict_index_width[i] : 0;
@@ -717,7 +717,7 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 	sink_collection->AppendUnified(append_state, source_chunk, *current_sel, added_count);
 }
 
-idx_t JoinHashTable::PrepareKeys(DataChunk &keys, vector<TupleDataVectorFormat> &vector_data,
+idx_t JoinHashTable::PrepareKeys(DataChunk &keys, std::vector<TupleDataVectorFormat> &vector_data,
                                  optional_ptr<const SelectionVector> &current_sel, SelectionVector &sel,
                                  bool build_side) {
 	// figure out which keys are NULL, and create a selection vector out of them
@@ -759,7 +759,7 @@ static data_ptr_t LoadPointer(const const_data_ptr_t &source) {
 //! happen and we need to return the pointer to the to row with which the new entry would have collided. In any other
 //! case we return a nullptr
 template <bool PARALLEL, bool EXPECT_EMPTY>
-static inline data_ptr_t InsertRowToEntry(atomic<ht_entry_t> &entry, const data_ptr_t &row_ptr_to_insert,
+static inline data_ptr_t InsertRowToEntry(std::atomic<ht_entry_t> &entry, const data_ptr_t &row_ptr_to_insert,
                                           const hash_t &salt, const idx_t &pointer_offset) {
 	const ht_entry_t desired_entry(salt, row_ptr_to_insert);
 	if (PARALLEL) {
@@ -822,7 +822,7 @@ static inline void PerformKeyComparison(JoinHashTable::InsertState &state, JoinH
 }
 
 template <bool PARALLEL>
-static inline void InsertMatchesAndIncrementMisses(unsafe_optional_ptr<atomic<ht_entry_t>> entries,
+static inline void InsertMatchesAndIncrementMisses(unsafe_optional_ptr<std::atomic<ht_entry_t>> entries,
                                                    JoinHashTable::InsertState &state, JoinHashTable &ht,
                                                    const data_ptr_t lhs_row_locations[], idx_t ht_offsets[],
                                                    const hash_t hash_salts[], const idx_t capacity_mask,
@@ -862,7 +862,7 @@ static inline void InsertMatchesAndIncrementMisses(unsafe_optional_ptr<atomic<ht
 }
 
 template <bool PARALLEL>
-static void InsertHashesLoop(unsafe_optional_ptr<atomic<ht_entry_t>> entries, Vector &row_locations, Vector &hashes_v,
+static void InsertHashesLoop(unsafe_optional_ptr<std::atomic<ht_entry_t>> entries, Vector &row_locations, Vector &hashes_v,
                              JoinHashTable::InsertState &state, const TupleDataCollection &data_collection,
                              JoinHashTable &ht) {
 	D_ASSERT(hashes_v.GetType().id() == LogicalType::HASH);
@@ -931,7 +931,7 @@ static void InsertHashesLoop(unsafe_optional_ptr<atomic<ht_entry_t>> entries, Ve
 			ht_entry_t entry;
 			bool occupied;
 			while (true) {
-				atomic<ht_entry_t> &atomic_entry = entries.get()[ht_offset];
+				std::atomic<ht_entry_t> &atomic_entry = entries.get()[ht_offset];
 				entry = atomic_entry.load(std::memory_order_acquire);
 				occupied = entry.IsOccupied();
 
@@ -1004,7 +1004,7 @@ void JoinHashTable::InsertHashes(Vector &hashes_v, TupleDataChunkState &chunk_st
 	}
 }
 
-unique_ptr<PrefixRangeFilter::BuildState> JoinHashTable::InitializePrefixRangeBuildState() {
+std::unique_ptr<PrefixRangeFilter::BuildState> JoinHashTable::InitializePrefixRangeBuildState() {
 	D_ASSERT(prefix_range_filter);
 	return prefix_range_filter->InitializeBuildState(context);
 }
@@ -1255,8 +1255,8 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure &scan_structure, DataChunk 
 	if (dict_state.dictionary_id.empty() || dict_state.dictionary_id != dictionary_id) {
 		// new dictionary - initialize the per-id cache
 		if (dict_size > dict_state.capacity) {
-			dict_state.dictionary_pointers = make_uniq<Vector>(LogicalType::POINTER, dict_size);
-			dict_state.found_entry = make_unsafe_uniq_array<bool>(dict_size);
+			dict_state.dictionary_pointers = std::make_unique<Vector>(LogicalType::POINTER, dict_size);
+			dict_state.found_entry = std::make_unique<bool[]>(dict_size);
 			dict_state.capacity = dict_size;
 		}
 		memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
@@ -1302,7 +1302,7 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure &scan_structure, DataChunk 
 	if (unique_count > 0) {
 		auto &unique_values = dict_state.unique_values;
 		if (unique_values.ColumnCount() == 0) {
-			unique_values.InitializeEmpty(vector<LogicalType> {equality_types[0]});
+			unique_values.InitializeEmpty(std::vector<LogicalType> {equality_types[0]});
 			TupleDataCollection::InitializeChunkState(dict_state.unique_key_state, {equality_types[0]});
 		}
 		unique_values.data[0].Slice(dictionary_vector, unique_entries, unique_count);
@@ -1378,7 +1378,7 @@ bool JoinHashTable::TryProbeConstant(ScanStructure &scan_structure, DataChunk &k
 	auto &dict_state = *probe_state.dict_state;
 	auto &unique_values = dict_state.unique_values;
 	if (unique_values.ColumnCount() == 0) {
-		unique_values.InitializeEmpty(vector<LogicalType> {equality_types[0]});
+		unique_values.InitializeEmpty(std::vector<LogicalType> {equality_types[0]});
 		TupleDataCollection::InitializeChunkState(dict_state.unique_key_state, {equality_types[0]});
 	}
 	SelectionVector sel(1);
@@ -1428,15 +1428,15 @@ bool JoinHashTable::TryProbeConstant(ScanStructure &scan_structure, DataChunk &k
 ScanStructure::ScanStructure(JoinHashTable &ht_p, TupleDataChunkState &key_state_p)
     : key_state(key_state_p), pointers(LogicalType::POINTER), count(0), sel_vector(STANDARD_VECTOR_SIZE),
       chain_match_sel_vector(STANDARD_VECTOR_SIZE), chain_no_match_sel_vector(STANDARD_VECTOR_SIZE),
-      found_match(make_unsafe_uniq_array_uninitialized<bool>(STANDARD_VECTOR_SIZE)), ht(ht_p), finished(false),
+      found_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)), ht(ht_p), finished(false),
       is_null(true), rhs_pointers(LogicalType::POINTER), lhs_sel_vector(STANDARD_VECTOR_SIZE), last_match_count(0),
       last_sel_vector(STANDARD_VECTOR_SIZE) {
 	if (ht.residual_predicate) {
-		residual_executor = make_uniq<ExpressionExecutor>(ht.context);
+		residual_executor = std::make_unique<ExpressionExecutor>(ht.context);
 		residual_executor->AddExpression(*ht.residual_predicate);
 
 		// initialize residual state
-		residual_state = make_uniq<ResidualPredicateProbeState>();
+		residual_state = std::make_unique<ResidualPredicateProbeState>();
 
 		// determine column types needed
 		idx_t total_columns = 0;
@@ -1447,8 +1447,8 @@ ScanStructure::ScanStructure(JoinHashTable &ht_p, TupleDataChunkState &key_state
 			total_columns = MaxValue(total_columns, entry.first + 1);
 		}
 
-		vector<LogicalType> eval_types(total_columns, LogicalType::INVALID);
-		vector<bool> initialize_columns(total_columns, false);
+		std::vector<LogicalType> eval_types(total_columns, LogicalType::INVALID);
+		std::vector<bool> initialize_columns(total_columns, false);
 
 		// fill in probe types
 		for (const auto &entry : ht.residual_info->probe_input_to_probe_map) {
@@ -2077,7 +2077,7 @@ void ScanStructure::NextMarkJoin(DataChunk &keys, DataChunk &probe_data, DataChu
 		ConstructMarkJoinResult(keys, probe_data, result);
 	} else {
 		auto &info = ht.mark_join_info;
-		lock_guard<mutex> mj_lock(info.mj_lock);
+		absl::MutexLock mj_lock(info.mj_lock);
 
 		// there are correlated columns
 		// first we fetch the counts from the aggregate hashtable corresponding to these entries
@@ -2385,7 +2385,7 @@ idx_t JoinHashTable::ScanKeyColumn(Vector &addresses, Vector &result, idx_t colu
 	return key_count;
 }
 
-idx_t JoinHashTable::GetTotalSize(const vector<idx_t> &partition_sizes, const vector<idx_t> &partition_counts,
+idx_t JoinHashTable::GetTotalSize(const std::vector<idx_t> &partition_sizes, const std::vector<idx_t> &partition_counts,
                                   idx_t &max_partition_size, idx_t &max_partition_count) const {
 	const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
 	const auto mark_join_size =
@@ -2415,11 +2415,11 @@ idx_t JoinHashTable::GetTotalSize(const vector<idx_t> &partition_sizes, const ve
 	return total_size + PointerTableSize(total_count) + mark_join_size;
 }
 
-idx_t JoinHashTable::GetTotalSize(const vector<reference<JoinHashTable>> &local_hts, idx_t &max_partition_size,
+idx_t JoinHashTable::GetTotalSize(const std::vector<std::reference_wrapper<JoinHashTable>> &local_hts, idx_t &max_partition_size,
                                   idx_t &max_partition_count) const {
 	const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
-	vector<idx_t> partition_sizes(num_partitions, 0);
-	vector<idx_t> partition_counts(num_partitions, 0);
+	std::vector<idx_t> partition_sizes(num_partitions, 0);
+	std::vector<idx_t> partition_counts(num_partitions, 0);
 	for (auto &ht : local_hts) {
 		ht.get().GetSinkCollection().GetSizesAndCounts(partition_sizes, partition_counts);
 	}
@@ -2477,7 +2477,7 @@ void JoinHashTable::SetRepartitionRadixBits(const idx_t max_ht_size, const idx_t
 		}
 	}
 	radix_bits += added_bits;
-	sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
+	sink_collection = std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
 	                                                  layout_ptr->ColumnCount() - 1, context);
 
 	// Need to initialize again after changing the number of bits
@@ -2511,7 +2511,7 @@ idx_t JoinHashTable::FinishedPartitionCount() const {
 
 void JoinHashTable::Repartition(JoinHashTable &global_ht) {
 	auto new_sink_collection =
-	    make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
+	    std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
 	                                    layout_ptr->ColumnCount() - 1, context);
 	sink_collection->Repartition(context, *new_sink_collection);
 	sink_collection = std::move(new_sink_collection);
@@ -2530,8 +2530,8 @@ void JoinHashTable::Reset() {
 static void ResetMarkJoinInfo(JoinHashTable &ht) {
 	auto &info = ht.mark_join_info;
 	if (!info.correlated_types.empty()) {
-		vector<AggregateObject> correlated_aggregates;
-		vector<LogicalType> payload_types;
+		std::vector<AggregateObject> correlated_aggregates;
+		std::vector<LogicalType> payload_types;
 		correlated_aggregates.reserve(info.correlated_aggregates.size());
 		payload_types.reserve(info.correlated_aggregates.size());
 		for (auto &expr : info.correlated_aggregates) {
@@ -2540,7 +2540,7 @@ static void ResetMarkJoinInfo(JoinHashTable &ht) {
 			payload_types.push_back(aggr.GetReturnType());
 		}
 		auto &allocator = BufferAllocator::Get(ht.context);
-		info.correlated_counts = make_uniq<GroupedAggregateHashTable>(ht.context, allocator, info.correlated_types,
+		info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(ht.context, allocator, info.correlated_types,
 		                                                              payload_types, std::move(correlated_aggregates));
 		info.group_chunk.Reset();
 		info.correlated_payload.Reset();
@@ -2548,7 +2548,7 @@ static void ResetMarkJoinInfo(JoinHashTable &ht) {
 	}
 	if (info.uncorrelated_condition_rows) {
 		info.uncorrelated_has_null = false;
-		info.uncorrelated_condition_rows = make_uniq<ColumnDataCollection>(ht.context, ht.condition_types);
+		info.uncorrelated_condition_rows = std::make_unique<ColumnDataCollection>(ht.context, ht.condition_types);
 	}
 }
 
@@ -2562,7 +2562,7 @@ void JoinHashTable::ResetForNewIterationSinglePartition() {
 	// and re-creating many radix partitions when only one thread builds the hash table.
 	if (radix_bits != 0) {
 		radix_bits = 0;
-		sink_collection = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, idx_t(0),
+		sink_collection = std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, idx_t(0),
 		                                                  layout_ptr->ColumnCount() - 1, context);
 	} else {
 		sink_collection->Reset();
@@ -2610,7 +2610,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
 	// Create vector with unfinished partition indices
 	auto &partitions = sink_collection->GetPartitions();
 	auto min_partition_size = NumericLimits<idx_t>::Maximum();
-	vector<idx_t> partition_indices;
+	std::vector<idx_t> partition_indices;
 	partition_indices.reserve(num_partitions);
 	for (idx_t partition_idx = 0; partition_idx < num_partitions; partition_idx++) {
 		if (completed_partitions.RowIsValidUnsafe(partition_idx)) {
@@ -2694,10 +2694,10 @@ void JoinHashTable::ProbeAndSpill(ScanStructure &scan_structure, DataChunk &prob
 	               scan_structure.pointers, scan_structure.sel_vector, scan_structure.has_null_value_filter);
 }
 
-ProbeSpill::ProbeSpill(JoinHashTable &ht, ClientContext &context, const vector<LogicalType> &probe_types)
+ProbeSpill::ProbeSpill(JoinHashTable &ht, ClientContext &context, const std::vector<LogicalType> &probe_types)
     : ht(ht), context(context), probe_types(probe_types) {
 	global_partitions =
-	    make_uniq<RadixPartitionedColumnData>(context, probe_types, ht.radix_bits, probe_types.size() - 1);
+	    std::make_unique<RadixPartitionedColumnData>(context, probe_types, ht.radix_bits, probe_types.size() - 1);
 	column_ids.reserve(probe_types.size());
 	for (column_t column_id = 0; column_id < probe_types.size(); column_id++) {
 		column_ids.emplace_back(column_id);
@@ -2706,9 +2706,9 @@ ProbeSpill::ProbeSpill(JoinHashTable &ht, ClientContext &context, const vector<L
 
 ProbeSpillLocalState ProbeSpill::RegisterThread() {
 	ProbeSpillLocalAppendState result;
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	local_partitions.emplace_back(global_partitions->CreateShared());
-	local_partition_append_states.emplace_back(make_uniq<PartitionedColumnDataAppendState>());
+	local_partition_append_states.emplace_back(std::make_unique<PartitionedColumnDataAppendState>());
 	local_partitions.back()->InitializeAppendState(*local_partition_append_states.back());
 
 	result.local_partition = local_partitions.back().get();
@@ -2738,7 +2738,7 @@ void ProbeSpill::PrepareNextProbe() {
 	if (partitions.empty() || ht.current_partitions.CheckAllInvalid(partitions.size())) {
 		// Can't probe, just make an empty one
 		global_spill_collection =
-		    make_uniq<ColumnDataCollection>(BufferManager::GetBufferManager(context), probe_types);
+		    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(context), probe_types);
 	} else {
 		// Move current partitions to the global spill collection
 		for (idx_t partition_idx = 0; partition_idx < partitions.size(); partition_idx++) {
@@ -2754,7 +2754,7 @@ void ProbeSpill::PrepareNextProbe() {
 			partition.reset();
 		}
 	}
-	consumer = make_uniq<ColumnDataConsumer>(*global_spill_collection, column_ids);
+	consumer = std::make_unique<ColumnDataConsumer>(*global_spill_collection, column_ids);
 	consumer->InitializeScan();
 }
 
@@ -2771,7 +2771,7 @@ struct DictionaryEmissionActivation {
 	static constexpr idx_t PROBE_BUILD_RATIO = 100;
 };
 
-idx_t JoinHashTable::ComputeBuildPayloadBytes(const vector<LogicalType> &rhs_output_types) const {
+idx_t JoinHashTable::ComputeBuildPayloadBytes(const std::vector<LogicalType> &rhs_output_types) const {
 	// the size of variable-size strings isn't counted here because they are already stored in the TupleDataCollection
 	idx_t payload_bytes_per_row = 0;
 	for (const auto &type : rhs_output_types) {

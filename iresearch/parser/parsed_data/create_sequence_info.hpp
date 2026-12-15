@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
 
 #include "iresearch/common/identifier.hpp"
@@ -53,22 +53,22 @@ struct CreateSequenceInfo : public CreateInfo {
 	int64_t start_value;
 	//! Whether or not the sequence cycles
 	bool cycle;
+	bool serial = false;
 	uint64_t cache;
 	//! The most recently returned value
-	optional<int64_t> last_value;
-	optional<int64_t> recorded_start;
-	vector<Identifier> owned_by;
+	std::optional<int64_t> last_value;
+	std::optional<int64_t> recorded_start;
+	std::vector<Identifier> owned_by;
 	optional_idx owner_column;
-	bool serial = false;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	string ToString() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

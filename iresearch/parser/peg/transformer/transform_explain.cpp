@@ -12,12 +12,12 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 		throw InvalidInputException("Expected a string as argument to FORMAT");
 	}
 	// the format name is validated when the renderer is created (needs a ClientContext); only normalize it here
-	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<string>()));
+	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<std::string>()));
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
-    PEGTransformer &transformer, const optional<Identifier> &analyze_keyword,
-    const optional<vector<GenericCopyOption>> &explain_option_list, unique_ptr<SQLStatement> explainable_statements) {
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
+    PEGTransformer &transformer, const std::optional<Identifier> &analyze_keyword,
+    const std::optional<std::vector<GenericCopyOption>> &explain_option_list, std::unique_ptr<SQLStatement> explainable_statements) {
 	auto explain_type = analyze_keyword ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
 	bool format_is_set = false;
 	bool sql_is_set = false;
@@ -61,28 +61,28 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 		explain_type = ExplainType::EXPLAIN_SQL;
 	}
 	auto statement = std::move(explainable_statements);
-	return make_uniq<ExplainStatement>(std::move(statement), explain_type, format);
+	return std::make_unique<ExplainStatement>(std::move(statement), explain_type, format);
 }
 
 Identifier PEGTransformerFactory::TransformExplainOptionName(PEGTransformer &transformer, ParseResult &choice_result) {
 	return transformer.Transform<Identifier>(choice_result);
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformExplainSelectStatement(PEGTransformer &transformer,
-                                                       unique_ptr<SelectStatement> select_statement_internal) {
+                                                       std::unique_ptr<SelectStatement> select_statement_internal) {
 	return std::move(select_statement_internal);
 }
 
-vector<GenericCopyOption>
+std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
-                                                  const vector<GenericCopyOption> &explain_option) {
+                                                  const std::vector<GenericCopyOption> &explain_option) {
 	return explain_option;
 }
 
 GenericCopyOption PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer,
                                                                 const Identifier &explain_option_name,
-                                                                optional<unique_ptr<ParsedExpression>> expression) {
+                                                                std::optional<std::unique_ptr<ParsedExpression>> expression) {
 	GenericCopyOption copy_option;
 	copy_option.name = Identifier(absl::AsciiStrToLower(explain_option_name.GetIdentifierName()));
 	if (!expression) {

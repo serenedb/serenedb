@@ -385,8 +385,8 @@ struct SystemOneBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SystemOneBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SystemOneBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -396,7 +396,7 @@ struct SystemOneBindData final : public AIFunctionData {
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
+std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   const auto instructions = FoldString(input, 1, kFn, "instructions");
@@ -406,7 +406,7 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemOneBind(
   const auto questions = FoldArgument(input, 5, kFn, "questions");
   const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
 
-  auto bind = duckdb::make_uniq<SystemOneBindData>();
+  auto bind = std::make_unique<SystemOneBindData>();
   bind->endpoint = {
     .fn = std::string{kFn},
     .api = &kSystemOneApi,

@@ -18,7 +18,7 @@ const FileCompressionType FileCompressionType::ZSTD = FileCompressionType("zstd"
 FileCompressionType::FileCompressionType() : compression("uncompressed") {
 }
 
-FileCompressionType::FileCompressionType(string compression_p) : compression(std::move(compression_p)) {
+FileCompressionType::FileCompressionType(std::string compression_p) : compression(std::move(compression_p)) {
 	compression = absl::AsciiStrToLower(compression);
 	if (compression == "infer" || compression == "auto") {
 		compression = "auto_detect";
@@ -47,11 +47,11 @@ bool FileCompressionType::IsAutoDetect() const {
 	return compression == "auto_detect";
 }
 
-const string &FileCompressionType::ToString() const {
+const std::string &FileCompressionType::ToString() const {
 	return compression;
 }
 
-string CompressionExtensionFromType(const FileCompressionType &type) {
+std::string CompressionExtensionFromType(const FileCompressionType &type) {
 	if (type == FileCompressionType::GZIP) {
 		return ".gz";
 	}
@@ -61,7 +61,7 @@ string CompressionExtensionFromType(const FileCompressionType &type) {
 	throw NotImplementedException("Compression Extension of file compression type is not implemented");
 }
 
-bool IsFileCompressed(string path, const FileCompressionType &type) {
+bool IsFileCompressed(std::string path, const FileCompressionType &type) {
 	auto extension = CompressionExtensionFromType(type);
 	std::size_t question_mark_pos = std::string::npos;
 	if (!absl::StartsWith(path, "\\\\?\\")) {
@@ -74,7 +74,7 @@ bool IsFileCompressed(string path, const FileCompressionType &type) {
 	return false;
 }
 
-void AppendCompressionExtension(string &extension, const FileCompressionType &type) {
+void AppendCompressionExtension(std::string &extension, const FileCompressionType &type) {
 	if ((type == FileCompressionType::GZIP || type == FileCompressionType::ZSTD) &&
 	    !IsFileCompressed(extension, type)) {
 		extension += CompressionExtensionFromType(type);

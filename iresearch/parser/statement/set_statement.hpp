@@ -31,17 +31,17 @@ public:
 
 class SetVariableStatement : public SetStatement {
 public:
-	SetVariableStatement(Identifier name_p, unique_ptr<ParsedExpression> value_p, SetScope scope_p);
+	SetVariableStatement(Identifier name_p, std::unique_ptr<ParsedExpression> value_p, SetScope scope_p);
 
 protected:
 	SetVariableStatement(const SetVariableStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 
 public:
-	unique_ptr<ParsedExpression> value;
+	std::unique_ptr<ParsedExpression> value;
 };
 
 class ResetVariableStatement : public SetStatement {
@@ -52,8 +52,8 @@ protected:
 	ResetVariableStatement(const ResetVariableStatement &other) = default;
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

@@ -68,8 +68,8 @@ struct RegexpSplitBindData final : public RegexpMatchesBindData {
 
 	bool ignore_degenerate;
 
-	unique_ptr<FunctionData> Copy() const final {
-		return make_uniq<RegexpSplitBindData>(*this, ignore_degenerate);
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RegexpSplitBindData>(*this, ignore_degenerate);
 	}
 
 	bool Equals(const FunctionData &other_p) const final {
@@ -78,9 +78,9 @@ struct RegexpSplitBindData final : public RegexpMatchesBindData {
 	}
 };
 
-unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
 	auto matches = RegexpMatchesBind(input);
-	return make_uniq<RegexpSplitBindData>(matches->Cast<RegexpMatchesBindData>(),
+	return std::make_unique<RegexpSplitBindData>(matches->Cast<RegexpMatchesBindData>(),
 	                                      Catalog::DefaultCompatibility(input.GetClientContext()) ==
 	                                          SqlCompatibility::POSTGRES);
 }
@@ -235,7 +235,7 @@ void StringSplitFunction(DataChunk &args, ExpressionState &state, Vector &result
 	    args, state, result, [](const string_t &) -> void * { return nullptr; }, false);
 }
 
-string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, vector<idx_t> &delimiters) {
+string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, std::vector<idx_t> &delimiters) {
 	const auto input_data = input.GetData();
 	const auto input_size = input.GetSize();
 	const auto empty = string_t(input_data, 0);
@@ -287,7 +287,7 @@ string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t pos
 }
 
 void SplitPartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<idx_t> delimiters;
+	std::vector<idx_t> delimiters;
 	TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
 	    args.data[0], args.data[1], args.data[2], result, [&](string_t input, string_t delimiter, int64_t position) {
 		    return SplitPart(input, delimiter, position, delimiters);

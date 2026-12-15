@@ -11,7 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/queue.hpp"
+#include <queue>
 #include "iresearch/shell/linenoise/terminal.hpp"
 #include "iresearch/shell/linenoise/linenoise.h"
 
@@ -54,8 +54,8 @@ enum class CompletionType {
 };
 
 struct Completion {
-	string completion;
-	string original_completion;
+	std::string completion;
+	std::string original_completion;
 	optional_idx original_completion_length;
 	idx_t cursor_pos;
 	CompletionType completion_type;
@@ -65,7 +65,7 @@ struct Completion {
 };
 
 struct TabCompletion {
-	vector<Completion> completions;
+	std::vector<Completion> completions;
 	optional_idx selected;
 	bool menu = false;
 };
@@ -82,7 +82,7 @@ public:
 
 private:
 	//! Remaining key presses that haven't been consumed yet
-	queue<KeyPress> remaining_presses;
+	std::queue<KeyPress> remaining_presses;
 
 private:
 	BufferedKeyPresses();
@@ -163,11 +163,11 @@ public:
 	size_t ColAndRowToPosition(int target_row, int target_col) const;
 	static bool HandleANSIEscape(const char *buf, size_t len, size_t &cpos);
 
-	string AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
-	                              vector<highlightToken> &tokens, RenderTruncation truncation) const;
-	void AddErrorHighlighting(idx_t render_start, idx_t render_end, vector<highlightToken> &tokens) const;
+	std::string AddContinuationMarkers(const char *buf, size_t len, int plen, int cursor_row, idx_t rows_to_render,
+	                              std::vector<highlightToken> &tokens, RenderTruncation truncation) const;
+	void AddErrorHighlighting(idx_t render_start, idx_t render_end, std::vector<highlightToken> &tokens) const;
 
-	bool AddCompletionMarker(const char *buf, idx_t len, string &result_buffer, vector<highlightToken> &tokens) const;
+	bool AddCompletionMarker(const char *buf, idx_t len, std::string &result_buffer, std::vector<highlightToken> &tokens) const;
 
 	static bool IsNewline(char c);
 	static bool IsWordBoundary(char c);
@@ -181,7 +181,7 @@ public:
 	static void DisableCompletionRendering();
 	static void EnableErrorRendering();
 	static void DisableErrorRendering();
-	static string GetTemporaryDirectory();
+	static std::string GetTemporaryDirectory();
 	static bool Write(int fd, const char *data, idx_t size);
 
 public:

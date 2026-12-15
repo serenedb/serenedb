@@ -38,10 +38,10 @@ struct MarkdownSection {
 	int level;                // Heading level (1-6)
 	std::string title;        // Heading text
 	std::string_view content; // Section content (including subsections)
-	shared_ptr<const std::string> owned_content;
+	std::shared_ptr<const std::string> owned_content;
 
 	void OwnContent(std::string text) {
-		owned_content = make_shared_ptr<const std::string>(std::move(text));
+		owned_content = std::make_shared<const std::string>(std::move(text));
 		content = *owned_content;
 	}
 	std::string parent_id; // Parent section ID (empty for top-level)

@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/deque.hpp"
+#include <deque>
 #include "iresearch/common/enums/file_write_mode.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/serializer/async_memory_governor.hpp"
 
@@ -58,12 +58,12 @@ using AsyncWriteCompletionCallback = std::function<void(idx_t offset, idx_t size
 class AsyncWriteRequest {
 public:
 	AsyncWriteRequest() = default;
-	AsyncWriteRequest(unique_ptr<AsyncWritePayload> payload, idx_t offset,
+	AsyncWriteRequest(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
 	                  AsyncWriteCompletionCallback completion = nullptr);
 
 	idx_t Size() const;
 
-	unique_ptr<AsyncWritePayload> payload;
+	std::unique_ptr<AsyncWritePayload> payload;
 	idx_t offset = 0;
 	AsyncWriteCompletionCallback completion;
 };
@@ -128,7 +128,7 @@ private:
 	//! Return how many bytes one task should reserve after skipping already scheduled bytes.
 	idx_t SelectPendingRequestBytes(idx_t skip_bytes) const;
 	//! Move one reserved prefix of pending requests into a write task. Caller owns a scheduled task slot.
-	idx_t TakeRequests(deque<PendingRequest> &requests);
+	idx_t TakeRequests(std::deque<PendingRequest> &requests);
 	//! Release one scheduled/running task slot and its in-flight byte accounting.
 	void FinishTask(idx_t task_size);
 	//! Release a task slot for a scheduled task that never entered the queue because another task failed.
@@ -160,9 +160,9 @@ private:
 	idx_t task_byte_budget = AsyncWriteConfig::TASK_BYTE_BUDGET;
 
 	//! Protects state shared between the submitting thread and async write tasks.
-	mutex lock;
+	absl::Mutex lock;
 	//! Positional requests waiting for an async task.
-	deque<PendingRequest> pending_requests;
+	std::deque<PendingRequest> pending_requests;
 	//! Bytes queued in pending_requests that have not been taken by a task yet.
 	idx_t pending_bytes = 0;
 	//! Bytes owned by write tasks that have not reached the target yet.
@@ -174,13 +174,13 @@ private:
 	//! Scheduled write tasks that have not yet claimed a request.
 	idx_t pending_tasks = 0;
 	//! Per-task byte reservations for scheduled tasks that have not yet claimed their requests.
-	deque<idx_t> pending_task_bytes;
+	std::deque<idx_t> pending_task_bytes;
 	//! Set after Close() has drained the queue. Further submissions are rejected.
 	bool closed = false;
 
 	//! Async task executor. If absent, writes are performed synchronously on submission.
 	//! Keep this after task-accounting fields so queued task destructors can still release slots.
-	unique_ptr<TaskExecutor> executor;
+	std::unique_ptr<TaskExecutor> executor;
 };
 
 //! Stream target used by ManagedAsyncWriteStreamQueue. Sequential fallback is handled here, not in AsyncWriteQueue.
@@ -299,7 +299,7 @@ private:
 	AsyncWriteTarget &target;
 
 	//! Low-level positional request scheduler.
-	unique_ptr<AsyncWriteQueue> write_queue;
+	std::unique_ptr<AsyncWriteQueue> write_queue;
 	//! Shared TemporaryMemoryManager reservation governor bounding queued async write data.
 	ManagedAsyncMemoryGovernor memory_governor;
 	//! Maximum number of submitted/running drain requests for this queue.
@@ -308,9 +308,9 @@ private:
 	idx_t drain_task_byte_budget = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET;
 
 	//! Protects state shared between registering threads and async completion callbacks.
-	mutex lock;
+	absl::Mutex lock;
 	//! Positional payloads queued for submission to AsyncWriteQueue.
-	deque<PendingWrite> pending_writes;
+	std::deque<PendingWrite> pending_writes;
 	//! Bytes queued in pending_writes that have not been submitted to AsyncWriteQueue yet.
 	idx_t pending_bytes = 0;
 	//! Bytes tracked by a wrapper before they become positional requests.
@@ -350,7 +350,7 @@ public:
 	//! Return whether the async task executor has captured an error.
 	DUCKDB_API bool HasError();
 	//! Add an owned payload at the next contiguous logical offset to the configured sync/async write path.
-	DUCKDB_API void RegisterWrite(unique_ptr<AsyncWritePayload> payload, idx_t offset,
+	DUCKDB_API void RegisterWrite(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
 	                              ScheduleMode schedule_mode = ScheduleMode::ALLOW);
 	//! Enter a registration batch, delaying async draining until the batch is left.
 	DUCKDB_API void BeginBatch();
@@ -377,11 +377,11 @@ public:
 
 private:
 	struct PendingWrite {
-		PendingWrite(unique_ptr<AsyncWritePayload> payload, idx_t offset);
+		PendingWrite(std::unique_ptr<AsyncWritePayload> payload, idx_t offset);
 
 		idx_t Size() const;
 
-		unique_ptr<AsyncWritePayload> payload;
+		std::unique_ptr<AsyncWritePayload> payload;
 		idx_t offset;
 	};
 
@@ -406,16 +406,16 @@ private:
 	//! Move one byte-budgeted prefix of pending writes into a physical async request.
 	bool TakePendingWriteRequest(AsyncWriteRequest &request, SchedulePolicy policy);
 	//! Convert one or more contiguous pending writes into a lazily materialized payload.
-	unique_ptr<AsyncWritePayload> CreatePayload(deque<PendingWrite> writes, idx_t size);
+	std::unique_ptr<AsyncWritePayload> CreatePayload(std::deque<PendingWrite> writes, idx_t size);
 	//! Materialize one pending concurrent-sequential physical request before publishing it to the lower queue.
-	unique_ptr<AsyncWritePayload> CreateMaterializedPayload(idx_t end, idx_t size);
+	std::unique_ptr<AsyncWritePayload> CreateMaterializedPayload(idx_t end, idx_t size);
 	//! Release byte accounting for one submitted physical request.
 	void CompleteSubmittedWrite(idx_t offset, idx_t size, optional_ptr<const ErrorData> error);
-	idx_t LatchError(shared_ptr<const ErrorData> error) DUCKDB_REQUIRES(lock);
+	idx_t LatchError(std::shared_ptr<const ErrorData> error) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Latch one local scheduling failure, stop publication, and discard unsubmitted stream work.
 	void FailLocalScheduling(ErrorData error, idx_t unaccepted_size = 0);
 	//! Return the locally latched scheduling failure, if any. Caller must hold lock.
-	shared_ptr<const ErrorData> GetLocalError() const DUCKDB_REQUIRES(lock);
+	std::shared_ptr<const ErrorData> GetLocalError() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! Validate a new registration against the contiguous offset contract.
 	idx_t ValidateRegistrationOffset(idx_t offset, idx_t write_size) const;
@@ -438,7 +438,7 @@ private:
 	ManagedAsyncWriteStreamTarget &target;
 
 	//! Managed queue that owns TMM reservation, backpressure, and task scheduling for physical write requests.
-	unique_ptr<ManagedAsyncWriteQueue> write_queue;
+	std::unique_ptr<ManagedAsyncWriteQueue> write_queue;
 	//! The write ordering contract exposed by the target.
 	FileWriteMode write_mode = FileWriteMode::SEQUENTIAL;
 	//! Maximum number of submitted/running drain requests for this queue.
@@ -453,11 +453,11 @@ private:
 	bool limit_coalesced_write_size = false;
 
 	//! Protects state shared between the registering thread and async completion callbacks.
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 	//! Serializes selection, materialization, accounting transfer, and lower-queue publication.
-	mutex submission_lock;
+	absl::Mutex submission_lock;
 	//! Pending payloads in registration order with pre-assigned logical offsets.
-	deque<PendingWrite> pending_writes;
+	std::deque<PendingWrite> pending_writes;
 	//! Bytes queued in pending_writes that have not been submitted to AsyncWriteQueue yet.
 	idx_t pending_bytes = 0;
 	//! Bytes submitted to AsyncWriteQueue that have not completed yet.
@@ -473,7 +473,7 @@ private:
 	//! Set after Close() has drained the queue. Further write registration is rejected.
 	bool closed = false;
 	//! First failure: a request the lower async queue refused, or a submitted write that failed.
-	shared_ptr<const ErrorData> local_error DUCKDB_GUARDED_BY(lock);
+	std::shared_ptr<const ErrorData> local_error ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

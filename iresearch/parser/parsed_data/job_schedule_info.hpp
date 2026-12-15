@@ -5,13 +5,13 @@
 namespace duckdb {
 struct JobScheduleInfo {
 	JobScheduleKind kind;
-	unique_ptr<ParsedExpression> interval;
-	unique_ptr<ParsedExpression> offset;
-	unique_ptr<ParsedExpression> randomize;
 	bool concurrent = false;
+	std::unique_ptr<ParsedExpression> interval;
+	std::unique_ptr<ParsedExpression> offset;
+	std::unique_ptr<ParsedExpression> randomize;
 
-	unique_ptr<JobScheduleInfo> Copy() const {
-		auto result = make_uniq<JobScheduleInfo>();
+	std::unique_ptr<JobScheduleInfo> Copy() const {
+		auto result = std::make_unique<JobScheduleInfo>();
 		result->kind = kind;
 		result->interval = interval ? interval->Copy() : nullptr;
 		result->offset = offset ? offset->Copy() : nullptr;

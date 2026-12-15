@@ -10,7 +10,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception_format_value.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -100,7 +100,7 @@ class Exception : public std::runtime_error {
 public:
 	DUCKDB_API Exception(ExceptionType exception_type, std::string_view message);
 
-	DUCKDB_API Exception(const unordered_map<string, string> &extra_info, ExceptionType exception_type,
+	DUCKDB_API Exception(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType exception_type,
 	                     std::string_view message);
 
 public:
@@ -108,7 +108,7 @@ public:
 	DUCKDB_API static ExceptionType StringToExceptionType(std::string_view type);
 
 	template <typename... ARGS>
-	static string ConstructMessage(std::string_view msg, ARGS const &...params) {
+	static std::string ConstructMessage(std::string_view msg, ARGS const &...params) {
 		const std::size_t num_args = sizeof...(ARGS);
 		if (num_args == 0) {
 			return std::string(msg);
@@ -117,28 +117,28 @@ public:
 		return ConstructMessageRecursive(msg, values, params...);
 	}
 
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(const Expression &expr);
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(const ParsedExpression &expr);
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(const QueryErrorContext &error_context);
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(const TableRef &ref);
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(QueryLocation error_location);
-	DUCKDB_API static unordered_map<string, string> InitializeExtraInfo(std::string_view subtype,
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const Expression &expr);
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const ParsedExpression &expr);
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const QueryErrorContext &error_context);
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(const TableRef &ref);
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(QueryLocation error_location);
+	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> InitializeExtraInfo(std::string_view subtype,
 	                                                                    QueryLocation error_location);
 
 	//! Whether this exception type can occur during execution of a query
 	DUCKDB_API static bool IsExecutionError(ExceptionType type);
-	DUCKDB_API static string ToJSON(ExceptionType type, std::string_view message);
+	DUCKDB_API static std::string ToJSON(ExceptionType type, std::string_view message);
 
-	DUCKDB_API static string ToJSON(const unordered_map<string, string> &extra_info, ExceptionType type,
+	DUCKDB_API static std::string ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
 	                                std::string_view message);
 
 	DUCKDB_API static bool InvalidatesTransaction(ExceptionType exception_type);
 	DUCKDB_API static bool InvalidatesDatabase(ExceptionType exception_type);
 
-	DUCKDB_API static string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
+	DUCKDB_API static std::string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
 
 	template <class T, typename... ARGS>
-	static string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values,
+	static std::string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values,
 	                                        const T &param, ARGS &&...params) {
 		values.push_back(ExceptionFormatValue::CreateFormatValue(param));
 		return ConstructMessageRecursive(msg, values, params...);
@@ -146,7 +146,7 @@ public:
 
 	DUCKDB_API static bool UncaughtException();
 
-	DUCKDB_API static void SetQueryLocation(QueryLocation error_location, unordered_map<string, string> &extra_info);
+	DUCKDB_API static void SetQueryLocation(QueryLocation error_location, irs::containers::NodeHashMap<std::string, std::string> &extra_info);
 };
 
 //===--------------------------------------------------------------------===//
@@ -173,17 +173,17 @@ public:
 
 	template <typename... ARGS>
 	static PermissionException WithDetail(std::string_view detail, std::string_view msg, ARGS &&...params) {
-		return PermissionException(unordered_map<string, string> {{"detail", string(detail)}},
+		return PermissionException(irs::containers::NodeHashMap<std::string, std::string> {{"detail", std::string(detail)}},
 		                           ConstructMessage(msg, std::forward<ARGS>(params)...));
 	}
 	template <typename... ARGS>
 	static PermissionException WithHint(std::string_view hint, std::string_view msg, ARGS &&...params) {
-		return PermissionException(unordered_map<string, string> {{"hint", string(hint)}},
+		return PermissionException(irs::containers::NodeHashMap<std::string, std::string> {{"hint", std::string(hint)}},
 		                           ConstructMessage(msg, std::forward<ARGS>(params)...));
 	}
 
 private:
-	DUCKDB_API PermissionException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API PermissionException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 };
 
 class OutOfRangeException : public Exception {
@@ -217,13 +217,13 @@ public:
 	}
 
 private:
-	string ExtendOutOfMemoryError(std::string_view msg);
+	std::string ExtendOutOfMemoryError(std::string_view msg);
 };
 
 class SyntaxException : public Exception {
 public:
 	DUCKDB_API explicit SyntaxException(std::string_view msg);
-	DUCKDB_API explicit SyntaxException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API explicit SyntaxException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit SyntaxException(std::string_view msg, ARGS &&...params)
@@ -255,7 +255,7 @@ class IOException : public Exception {
 public:
 	DUCKDB_API explicit IOException(std::string_view msg);
 
-	DUCKDB_API explicit IOException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API explicit IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 	explicit IOException(ExceptionType exception_type, std::string_view msg) : Exception(exception_type, msg) {
 	}
 
@@ -265,7 +265,7 @@ public:
 	}
 
 	template <typename... ARGS>
-	explicit IOException(const unordered_map<string, string> &extra_info, std::string_view msg, ARGS &&...params)
+	explicit IOException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg, ARGS &&...params)
 	    : IOException(extra_info, ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 };
@@ -283,14 +283,14 @@ public:
 class NotImplementedException : public Exception {
 public:
 	DUCKDB_API explicit NotImplementedException(std::string_view msg);
-	explicit NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	explicit NotImplementedException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit NotImplementedException(std::string_view msg, ARGS &&...params)
 	    : NotImplementedException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 	template <typename... ARGS>
-	explicit NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg,
+	explicit NotImplementedException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg,
 	                                 ARGS &&...params)
 	    : NotImplementedException(extra_info, ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
@@ -308,7 +308,7 @@ public:
 
 class SequenceException : public Exception {
 public:
-	DUCKDB_API SequenceException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API SequenceException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit SequenceException(std::string_view msg, ARGS &&...params)
@@ -325,7 +325,7 @@ class InterruptException : public Exception {
 public:
 	static constexpr const char *INTERRUPT_MESSAGE = "Interrupted!";
 	DUCKDB_API InterruptException();
-	DUCKDB_API explicit InterruptException(const string &message);
+	DUCKDB_API explicit InterruptException(const std::string &message);
 };
 
 class FatalException : public Exception {
@@ -348,7 +348,7 @@ protected:
 class InternalException : public Exception {
 public:
 	DUCKDB_API explicit InternalException(std::string_view msg);
-	InternalException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	InternalException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit InternalException(std::string_view msg, ARGS &&...params)
@@ -356,7 +356,7 @@ public:
 	}
 
 	template <typename... ARGS>
-	explicit InternalException(const unordered_map<string, string> &extra_info, std::string_view msg, ARGS &&...params)
+	explicit InternalException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg, ARGS &&...params)
 	    : InternalException(extra_info, ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 };
@@ -364,7 +364,7 @@ public:
 class InvalidInputException : public Exception {
 public:
 	DUCKDB_API explicit InvalidInputException(std::string_view msg);
-	DUCKDB_API explicit InvalidInputException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API explicit InvalidInputException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit InvalidInputException(std::string_view msg, ARGS &&...params)
@@ -382,7 +382,7 @@ class InvalidConfigurationException : public Exception {
 public:
 	DUCKDB_API explicit InvalidConfigurationException(std::string_view msg);
 
-	DUCKDB_API explicit InvalidConfigurationException(const unordered_map<string, string> &extra_info,
+	DUCKDB_API explicit InvalidConfigurationException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info,
 	                                                  std::string_view msg);
 
 	template <typename... ARGS>

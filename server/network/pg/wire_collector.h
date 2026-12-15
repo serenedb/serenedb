@@ -73,7 +73,7 @@ class WireSinkContext {
   };
 
   // Set by the hook; GetResult builds the placeholder result through it.
-  duckdb::weak_ptr<duckdb::ClientContext> context;
+  std::weak_ptr<duckdb::ClientContext> context;
 
   // --- set by the session before PendingQuery ---
   // _send, the direct-mode target; also the splice destination for chains.
@@ -215,7 +215,7 @@ class WireSinkContext {
 // get_result_collector hook: returns the wire collector when a WireSinkContext
 // is armed in the ConnectionContext and the statement returns rows; falls
 // back to DuckDB's stock collector choice otherwise.
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data);
 
 }  // namespace sdb::network::pg

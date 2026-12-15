@@ -5,14 +5,14 @@ namespace duckdb {
 
 VariantPathBindData::VariantPathBindData() : FunctionData() {
 }
-VariantPathBindData::VariantPathBindData(const string &input_path) : FunctionData() {
+VariantPathBindData::VariantPathBindData(const std::string &input_path) : FunctionData() {
 	if (input_path.empty()) {
 		paths.emplace_back();
 	} else {
 		paths.push_back({VariantPathComponent(input_path)});
 	}
 }
-VariantPathBindData::VariantPathBindData(const vector<string> &input_paths) : FunctionData() {
+VariantPathBindData::VariantPathBindData(const std::vector<std::string> &input_paths) : FunctionData() {
 	for (const auto &path : input_paths) {
 		if (path.empty()) {
 			paths.emplace_back();
@@ -22,8 +22,8 @@ VariantPathBindData::VariantPathBindData(const vector<string> &input_paths) : Fu
 	}
 }
 
-unique_ptr<FunctionData> VariantPathBindData::Copy() const {
-	return make_uniq<VariantPathBindData>(*this);
+std::unique_ptr<FunctionData> VariantPathBindData::Copy() const {
+	return std::make_unique<VariantPathBindData>(*this);
 }
 
 bool VariantPathBindData::Equals(const FunctionData &other) const {
@@ -45,20 +45,20 @@ bool VariantPathBindData::Equals(const FunctionData &other) const {
 	return true;
 }
 
-static vector<string> CollectPaths(const Value &constant_arg, const string &function_name) {
-	vector<string> paths;
+static std::vector<std::string> CollectPaths(const Value &constant_arg, const std::string &function_name) {
+	std::vector<std::string> paths;
 	const auto &children = ListValue::GetChildren(constant_arg);
 	for (const auto &child : children) {
 		if (child.IsNull()) {
 			throw BinderException("'%s' does not accept NULL paths", function_name);
 		}
-		paths.push_back(child.GetValue<string>());
+		paths.push_back(child.GetValue<std::string>());
 	}
 
 	return paths;
 }
 
-unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	const auto &function_name = input.GetBoundFunction().GetName();
 
@@ -70,7 +70,7 @@ unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(BindScalarFunctionInp
 
 	if (arguments.size() == 1) {
 		// No path supplied, execute function over the root of the variant
-		return make_uniq<VariantPathBindData>();
+		return std::make_unique<VariantPathBindData>();
 	}
 
 	const auto &path_expr = *arguments[1];
@@ -91,10 +91,10 @@ unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(BindScalarFunctionInp
 
 	const auto path_type_id = constant_arg.type().id();
 	if (path_type_id == LogicalTypeId::VARCHAR) {
-		return make_uniq<VariantPathBindData>(constant_arg.GetValue<string>());
+		return std::make_unique<VariantPathBindData>(constant_arg.GetValue<std::string>());
 	}
 	if (path_type_id == LogicalTypeId::LIST) {
-		return make_uniq<VariantPathBindData>(CollectPaths(constant_arg, function_name.GetIdentifierName()));
+		return std::make_unique<VariantPathBindData>(CollectPaths(constant_arg, function_name.GetIdentifierName()));
 	}
 
 	throw BinderException("%s received an unexpected type for the second argument", function_name);

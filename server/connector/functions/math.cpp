@@ -110,12 +110,12 @@ struct RandomNormalLocalState : duckdb::FunctionLocalState {
   duckdb::RandomEngine random_engine;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
   auto& random_engine = duckdb::RandomEngine::Get(state.GetContext());
-  duckdb::lock_guard<duckdb::mutex> guard(random_engine.lock);
-  return duckdb::make_uniq<RandomNormalLocalState>(
+  absl::MutexLock guard(random_engine.lock);
+  return std::make_unique<RandomNormalLocalState>(
     random_engine.NextRandomInteger64());
 }
 
@@ -150,7 +150,7 @@ void RandomNormalFunction(duckdb::DataChunk& args,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDivInt(
+std::unique_ptr<duckdb::FunctionData> BindDivInt(
   duckdb::BindScalarFunctionInput& input) {
   const auto divisor = input.TryGetConstant(1);
   if (!divisor ||
@@ -436,7 +436,7 @@ bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
          duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDateBin(
+std::unique_ptr<duckdb::FunctionData> BindDateBin(
   duckdb::BindScalarFunctionInput& input) {
   const auto stride = input.TryGetConstant(0);
   const auto origin = input.TryGetConstant(2);
@@ -598,13 +598,13 @@ duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,
   return type;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindScale(
+std::unique_ptr<duckdb::FunctionData> BindScale(
   duckdb::BindScalarFunctionInput& input) {
   DecimalArgument(input, 0);
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDecimalGcd(
+std::unique_ptr<duckdb::FunctionData> BindDecimalGcd(
   duckdb::BindScalarFunctionInput& input) {
   const auto type = duckdb::LogicalType::DECIMAL(
     duckdb::Decimal::MAX_WIDTH_DECIMAL,
@@ -617,7 +617,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindDecimalGcd(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::Expression> ScaleExpression(
+std::unique_ptr<duckdb::Expression> ScaleExpression(
   duckdb::FunctionBindExpressionInput& input) {
   const auto scale =
     duckdb::DecimalType::GetScale(input.children[0]->GetReturnType());
@@ -642,13 +642,13 @@ void MinScaleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [&](T value) { return MinScale(value, scale); });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindTrimScale(
+std::unique_ptr<duckdb::FunctionData> BindTrimScale(
   duckdb::BindScalarFunctionInput& input) {
   input.GetBoundFunction().SetReturnType(DecimalArgument(input, 0));
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::Expression> TrimScaleExpression(
+std::unique_ptr<duckdb::Expression> TrimScaleExpression(
   duckdb::FunctionBindExpressionInput& input) {
   auto& child = input.children[0];
   if (!child->IsFoldable()) {
@@ -662,7 +662,7 @@ duckdb::unique_ptr<duckdb::Expression> TrimScaleExpression(
     static_cast<uint8_t>(MinScale(duckdb::IntegralValue::Get(value), scale));
   const auto type = duckdb::LogicalType::DECIMAL(
     std::max<uint8_t>(width - scale + trimmed, 1), trimmed);
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     value.DefaultCastAs(type));
 }
 
@@ -711,7 +711,7 @@ void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDivTrunc(
+std::unique_ptr<duckdb::FunctionData> BindDivTrunc(
   duckdb::BindScalarFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   for (duckdb::idx_t i = 0; i < 2; ++i) {
@@ -722,7 +722,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindDivTrunc(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindMinScale(
+std::unique_ptr<duckdb::FunctionData> BindMinScale(
   duckdb::BindScalarFunctionInput& input) {
   const auto physical = DecimalArgument(input, 0).InternalType();
   auto& function = input.GetBoundFunction();
@@ -738,7 +738,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindMinScale(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindDateSubtract(
+std::unique_ptr<duckdb::Expression> BindDateSubtract(
   duckdb::FunctionBindExpressionInput& input) {
   return duckdb::FunctionBinder{input.context}.BindScalarFunction(
     duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"-"},
@@ -1008,10 +1008,10 @@ struct ClampSortKeyState final : duckdb::FunctionLocalState {
                                    duckdb::OrderByNullType::NULLS_LAST};
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
+std::unique_ptr<duckdb::FunctionLocalState> ClampSortKeyInit(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<ClampSortKeyState>();
+  return std::make_unique<ClampSortKeyState>();
 }
 
 void ClampSortKeyFunction(duckdb::DataChunk& args,
@@ -1054,7 +1054,7 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
   result.SetVectorType(result_type);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ClampBind(
+std::unique_ptr<duckdb::FunctionData> ClampBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& arguments = input.GetArguments();
@@ -1421,7 +1421,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     for (duckdb::idx_t arity = 0; arity <= 2; ++arity) {
       duckdb::ScalarFunction func{
         "random_normal",
-        duckdb::vector<duckdb::LogicalType>(arity, duckdb::LogicalType::DOUBLE),
+        std::vector<duckdb::LogicalType>(arity, duckdb::LogicalType::DOUBLE),
         duckdb::LogicalType::DOUBLE, RandomNormalFunction};
       func.SetInitStateCallback(RandomNormalInitLocalState);
       func.SetVolatile();

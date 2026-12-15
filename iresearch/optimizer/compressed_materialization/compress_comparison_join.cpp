@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-static void PopulateBindingMap(CompressedMaterializationInfo &info, const vector<ColumnBinding> &bindings_out,
-                               const vector<LogicalType> &types, LogicalOperator &op_in) {
+static void PopulateBindingMap(CompressedMaterializationInfo &info, const std::vector<ColumnBinding> &bindings_out,
+                               const std::vector<LogicalType> &types, LogicalOperator &op_in) {
 	const auto bindings_in = op_in.GetColumnBindings();
 	for (const auto &binding : bindings_in) {
 		// Joins do not change bindings, input binding is output binding
@@ -70,7 +70,7 @@ bool CompressedMaterialization::TryGetVariantJoinKeyInfo(const Expression &expr,
 	return true;
 }
 
-unique_ptr<BaseStatistics> CompressedMaterialization::CastVariantJoinKeyStats(const VariantJoinKeyInfo &key_info,
+std::unique_ptr<BaseStatistics> CompressedMaterialization::CastVariantJoinKeyStats(const VariantJoinKeyInfo &key_info,
                                                                               const LogicalType &target_type) {
 	if (key_info.shredded_type == target_type) {
 		return key_info.typed_stats->ToUnique();
@@ -78,7 +78,7 @@ unique_ptr<BaseStatistics> CompressedMaterialization::CastVariantJoinKeyStats(co
 	return CastStatistics::TryPropagate(*key_info.typed_stats, key_info.shredded_type, target_type);
 }
 
-unique_ptr<Expression> CompressedMaterialization::CreateVariantJoinKeyCast(unique_ptr<Expression> input,
+std::unique_ptr<Expression> CompressedMaterialization::CreateVariantJoinKeyCast(std::unique_ptr<Expression> input,
                                                                            const LogicalType &shredded_type,
                                                                            const LogicalType &target_type) {
 	input = BoundCastExpression::AddCastToType(context, std::move(input), shredded_type);
@@ -114,7 +114,7 @@ bool CompressedMaterialization::TryCompressVariantComparisonJoinKey(JoinConditio
 	return true;
 }
 
-void CompressedMaterialization::CompressComparisonJoin(unique_ptr<LogicalOperator> &op) {
+void CompressedMaterialization::CompressComparisonJoin(std::unique_ptr<LogicalOperator> &op) {
 	auto &join = op->Cast<LogicalComparisonJoin>();
 	if (join.join_type == JoinType::MARK) {
 		// Tricky to get bindings right. RHS binding stays the same even though it changes type. Skip for now

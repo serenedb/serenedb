@@ -13,13 +13,13 @@ struct DuckDBPreparedStatementsData : public GlobalTableFunctionState {
 	DuckDBPreparedStatementsData() : offset(0) {
 	}
 
-	vector<std::pair<string, shared_ptr<PreparedStatementData>>> entries;
+	std::vector<std::pair<std::string, std::shared_ptr<PreparedStatementData>>> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBPreparedStatementsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                             vector<LogicalType> &return_types,
-                                                             vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBPreparedStatementsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                             std::vector<LogicalType> &return_types,
+                                                             std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -34,9 +34,9 @@ static unique_ptr<FunctionData> DuckDBPreparedStatementsBind(ClientContext &cont
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBPreparedStatementsInit(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> DuckDBPreparedStatementsInit(ClientContext &context,
                                                                   TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBPreparedStatementsData>();
+	auto result = std::make_unique<DuckDBPreparedStatementsData>();
 	auto &prepared_statements = context.client_data->prepared_statements;
 	for (auto &it : prepared_statements) {
 		result->entries.emplace_back(it.first, it.second->plan);
@@ -74,7 +74,7 @@ void DuckDBPreparedStatementsFunction(ClientContext &context, TableFunctionInput
 		if (named_parameter_map.empty()) {
 			parameter_types_vec.Append(Value(LogicalType::LIST(LogicalType::VARCHAR)));
 		} else {
-			vector<Value> parameter_types;
+			std::vector<Value> parameter_types;
 			for (idx_t i = 0; i < prepared_statement.properties.parameter_count; i++) {
 				parameter_types.push_back(LogicalType(LogicalTypeId::UNKNOWN).ToString());
 			}
@@ -84,7 +84,7 @@ void DuckDBPreparedStatementsFunction(ClientContext &context, TableFunctionInput
 		case StatementReturnType::QUERY_RESULT: {
 			if (prepared_statement.physical_plan) {
 				auto plan_types = prepared_statement.physical_plan->Root().GetTypes();
-				vector<Value> return_types;
+				std::vector<Value> return_types;
 				for (auto &type : plan_types) {
 					return_types.push_back(type.ToString());
 				}

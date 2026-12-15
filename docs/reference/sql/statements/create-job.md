@@ -11,6 +11,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 A **job** is a catalog object that runs SQL statements on a schedule, inside the server. It lives in a schema next to tables and views, is persisted with the database, and keeps running across restarts until it is suspended or dropped.
 
+[Scheduled jobs](../../../analytics/scheduled-jobs.md) has recipes for jobs that roll up, delete and archive rows.
+
 ## Examples
 
 Roll up yesterday's events every day at 02:00 UTC, and run it once right away:

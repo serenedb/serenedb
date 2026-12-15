@@ -16,8 +16,8 @@ struct PragmaVersionData : public GlobalTableFunctionState {
 	bool finished;
 };
 
-static unique_ptr<FunctionData> PragmaVersionBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaVersionBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("library_version");
 	return_types.emplace_back(LogicalType::VARCHAR);
 	names.emplace_back("source_id");
@@ -27,8 +27,8 @@ static unique_ptr<FunctionData> PragmaVersionBind(ClientContext &context, TableF
 	return nullptr;
 }
 
-static unique_ptr<GlobalTableFunctionState> PragmaVersionInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<PragmaVersionData>();
+static std::unique_ptr<GlobalTableFunctionState> PragmaVersionInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<PragmaVersionData>();
 }
 
 static void PragmaVersionFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -96,7 +96,7 @@ const char *DuckDB::ReleaseCodename() {
 	return "Unknown Version";
 }
 
-string DuckDB::Platform() {
+std::string DuckDB::Platform() {
 	return DuckDBPlatform();
 }
 
@@ -107,15 +107,15 @@ struct PragmaPlatformData : public GlobalTableFunctionState {
 	bool finished;
 };
 
-static unique_ptr<FunctionData> PragmaPlatformBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaPlatformBind(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("platform");
 	return_types.emplace_back(LogicalType::VARCHAR);
 	return nullptr;
 }
 
-static unique_ptr<GlobalTableFunctionState> PragmaPlatformInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<PragmaPlatformData>();
+static std::unique_ptr<GlobalTableFunctionState> PragmaPlatformInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<PragmaPlatformData>();
 }
 
 static void PragmaPlatformFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {

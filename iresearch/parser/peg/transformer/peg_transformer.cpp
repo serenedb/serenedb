@@ -12,6 +12,7 @@
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,7 @@ static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
 	return code_point;
 }
 
-static void AppendUnicodeEscape(std::string_view text, size_t &pos, string &out) {
+static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string &out) {
 	auto code_point = ReadUnicodeEscape(text, pos);
 	if (code_point >= 0xD800 && code_point <= 0xDBFF) {
 		if (pos + 2 >= text.size() || text[pos + 1] != '\\' || (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
@@ -80,19 +81,19 @@ static void AppendUnicodeEscape(std::string_view text, size_t &pos, string &out)
 	out.append(utf8, static_cast<size_t>(size));
 }
 
-unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
+std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 	switch (string_type) {
 	case SpecialStringCharacter::STANDARD:
-		return ConstantExpression::String(string(result));
+		return ConstantExpression::String(std::string(result));
 	case SpecialStringCharacter::NATIONAL_STRING:
-		return make_uniq<CastExpression>(LogicalType::VARCHAR, ConstantExpression::String(string(result)));
+		return std::make_unique<CastExpression>(LogicalType::VARCHAR, ConstantExpression::String(std::string(result)));
 	case SpecialStringCharacter::HEXADECIMAL_STRING:
 		// result contains raw hex digits (e.g. "FF" for X'FF')
-		return ConstantExpression::Hex(string(result));
+		return ConstantExpression::Hex(std::string(result));
 	case SpecialStringCharacter::BIT_STRING:
-		return ConstantExpression::Bit(string(result));
+		return ConstantExpression::Bit(std::string(result));
 	case SpecialStringCharacter::ESCAPE_STRING:
-		string escaped_result;
+		std::string escaped_result;
 		escaped_result.reserve(result.size());
 
 		for (size_t i = 0; i < result.size(); ++i) {
@@ -173,7 +174,7 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 				escaped_result += result[i];
 			}
 		}
-		if (escaped_result.find('\0') != string::npos) {
+		if (escaped_result.find('\0') != std::string::npos) {
 			throw ParserException("Null character not permitted in escape string literal");
 		}
 		UnicodeInvalidReason reason;
@@ -186,7 +187,7 @@ unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		}
 		return ConstantExpression::String(std::move(escaped_result));
 	}
-	return ConstantExpression::String(string(result));
+	return ConstantExpression::String(std::string(result));
 }
 
 void ParseResult::ThrowEmptyOptionalError() {
@@ -199,10 +200,10 @@ TransformStep TransformStep::Child(TransformInput input) {
 
 TransformStep TransformStep::Complete(arena_ptr<TransformResultValue> result) {
 	D_ASSERT(result);
-	return TransformStep(nullopt, std::move(result));
+	return TransformStep(std::nullopt, std::move(result));
 }
 
-optional<TransformInput> TransformStep::GetChild() {
+std::optional<TransformInput> TransformStep::GetChild() {
 	return child;
 }
 
@@ -498,17 +499,17 @@ void PEGTransformer::VerifyResultHeight(const ParseResult &parse_result, Transfo
 			measure.Verify(*expr);
 		}
 	};
-	if (auto expr = TryGetTransformResult<unique_ptr<ParsedExpression>>(result)) {
+	if (auto expr = TryGetTransformResult<std::unique_ptr<ParsedExpression>>(result)) {
 		verify(expr->get());
-	} else if (auto window = TryGetTransformResult<unique_ptr<WindowExpression>>(result)) {
+	} else if (auto window = TryGetTransformResult<std::unique_ptr<WindowExpression>>(result)) {
 		verify(window->get());
-	} else if (auto list = TryGetTransformResult<vector<unique_ptr<ParsedExpression>>>(result)) {
+	} else if (auto list = TryGetTransformResult<std::vector<std::unique_ptr<ParsedExpression>>>(result)) {
 		for (auto &entry : *list) {
 			verify(entry.get());
 		}
-	} else if (auto named = TryGetTransformResult<pair<Identifier, unique_ptr<ParsedExpression>>>(result)) {
+	} else if (auto named = TryGetTransformResult<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>(result)) {
 		verify(named->second.get());
-	} else if (auto named_string = TryGetTransformResult<pair<string, unique_ptr<ParsedExpression>>>(result)) {
+	} else if (auto named_string = TryGetTransformResult<std::pair<std::string, std::unique_ptr<ParsedExpression>>>(result)) {
 		verify(named_string->second.get());
 	}
 	if (measure.deepest > height) {
@@ -522,16 +523,16 @@ void PEGTransformer::SetResultLocation(ParseResult &parse_result, TransformResul
 	if (!parse_result.location.IsValid()) {
 		return;
 	}
-	auto expression_result = TryGetTransformResult<unique_ptr<ParsedExpression>>(result);
+	auto expression_result = TryGetTransformResult<std::unique_ptr<ParsedExpression>>(result);
 	if (expression_result && *expression_result && !(*expression_result)->HasQueryLocation()) {
 		SetQueryLocation(**expression_result, parse_result.GetLocation());
 		return;
 	}
-	auto table_ref_result = TryGetTransformResult<unique_ptr<TableRef>>(result);
+	auto table_ref_result = TryGetTransformResult<std::unique_ptr<TableRef>>(result);
 	if (table_ref_result && *table_ref_result && !(*table_ref_result)->query_location.IsValid()) {
 		SetQueryLocation(**table_ref_result, parse_result.GetLocation());
 	}
-	auto base_table_result = TryGetTransformResult<unique_ptr<BaseTableRef>>(result);
+	auto base_table_result = TryGetTransformResult<std::unique_ptr<BaseTableRef>>(result);
 	if (base_table_result && *base_table_result && !(*base_table_result)->query_location.IsValid()) {
 		SetQueryLocation(**base_table_result, parse_result.GetLocation());
 	}
@@ -593,29 +594,29 @@ void PEGTransformer::SetParamCount(idx_t new_count) {
 	prepared_statement_parameter_index = new_count;
 }
 
-unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(unique_ptr<CreatePivotEntry> entry) {
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateTypeInfo>();
+std::unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(std::unique_ptr<CreatePivotEntry> entry) {
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateTypeInfo>();
 	info->temporary = true;
 	info->internal = false;
 	info->SetQualifiedName(QualifiedName(Identifier(std::move(entry->enum_name))));
 	info->on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
 
 	// generate the query that will result in the enum creation
-	unique_ptr<QueryNode> subselect;
+	std::unique_ptr<QueryNode> subselect;
 	if (!entry->subquery) {
 		auto select_node = std::move(entry->base);
 		auto columnref = entry->column->Copy();
-		auto cast = make_uniq<CastExpression>(LogicalType::VARCHAR, std::move(columnref));
+		auto cast = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(columnref));
 		select_node->select_list.push_back(std::move(cast));
 
 		auto is_not_null =
-		    make_uniq<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(entry->column));
+		    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(entry->column));
 		select_node->where_clause = std::move(is_not_null);
 
 		// order by the column
-		select_node->modifiers.push_back(make_uniq<DistinctModifier>());
-		auto modifier = make_uniq<OrderModifier>();
+		select_node->modifiers.push_back(std::make_unique<DistinctModifier>());
+		auto modifier = std::make_unique<OrderModifier>();
 		modifier->orders.emplace_back(OrderType::ASCENDING, OrderByNullType::ORDER_DEFAULT,
 		                              ConstantExpression::Integer(1));
 		select_node->modifiers.push_back(std::move(modifier));
@@ -624,7 +625,7 @@ unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(unique_ptr<Creat
 		subselect = std::move(entry->subquery);
 	}
 
-	auto select = make_uniq<SelectStatement>();
+	auto select = std::make_unique<SelectStatement>();
 	select->node = std::move(subselect);
 	info->query = std::move(select);
 	info->type = LogicalType::INVALID;
@@ -633,8 +634,8 @@ unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(unique_ptr<Creat
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(unique_ptr<SQLStatement> statement) {
-	auto result = make_uniq<MultiStatement>();
+std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_ptr<SQLStatement> statement) {
+	auto result = std::make_unique<MultiStatement>();
 	for (auto &pivot : pivot_entries) {
 		if (pivot->has_parameters) {
 			throw ParserException(
@@ -654,7 +655,7 @@ unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(unique_ptr<SQLStat
 	return std::move(result);
 }
 
-void PEGTransformer::PivotEntryCheck(const string &type) {
+void PEGTransformer::PivotEntryCheck(const std::string &type) {
 	if (!pivot_entries.empty()) {
 		throw ParserException(
 		    "PIVOT statements with pivot elements extracted from the data cannot be used in %ss.\nIn order to use "
@@ -692,11 +693,11 @@ void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const W
 		throw ParserException("window %s is already defined", window_name);
 	}
 	D_ASSERT(running_frame);
-	current_windows[window_name] = {unique_ptr_cast<ParsedExpression, WindowExpression>(window.Copy()),
+	current_windows[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()),
 	                                running_frame->height};
 }
 
-unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
+std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
 	if (window_clauses.empty()) {
 		throw ParserException("window %s does not exist", window_name);
 	}
@@ -708,7 +709,7 @@ unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &w
 	if (running_frame) {
 		running_frame->height = MaxValue(running_frame->height, it->second.height);
 	}
-	return unique_ptr_cast<ParsedExpression, WindowExpression>(it->second.window->Copy());
+	return irs::utils::downCast<WindowExpression>(it->second.window->Copy());
 }
 
 void PEGTransformer::SetQueryLocation(ParsedExpression &expr, QueryLocation query_location) {

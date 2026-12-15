@@ -253,7 +253,7 @@ void ColFilterChain::FinishBind() {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
       if (!c.nested && c.extract_path.empty()) {
-        c.output = {.output = irs::ColumnOutput::RowsOnly};
+        c.output = {.output = irs::ColumnOutput::FilterOnly};
         ConfigureScan(c);
       }
     } else if (c.nested) {

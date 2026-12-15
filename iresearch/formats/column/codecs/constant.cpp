@@ -265,7 +265,7 @@ void FilterAs(const ColumnSegment& segment, ColumnScanState& state,
     sel_count = 0;
     return;
   }
-  if constexpr (O != ColumnOutput::RowsOnly) {
+  if constexpr (O != ColumnOutput::FilterOnly) {
     ScanAs<T, O>(segment, state, vector_count, result, 0, kEntire);
   }
 }

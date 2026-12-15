@@ -3425,7 +3425,7 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
           }
         };
         const irs::ColumnOutput outputs[] = {
-          irs::ColumnOutput::Values, irs::ColumnOutput::RowsOnly, length};
+          irs::ColumnOutput::Values, irs::ColumnOutput::FilterOnly, length};
         for (const int64_t constant : {0, 1, 9, 12, 20}) {
           for (const auto cmp :
                {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL,

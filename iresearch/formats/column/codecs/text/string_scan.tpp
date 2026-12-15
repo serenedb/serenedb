@@ -480,7 +480,7 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
 
 template<ColumnOutput O>
 inline constexpr ColumnOutput kScanned =
-  O == ColumnOutput::RowsOnly ? ColumnOutput::Values : O;
+  O == ColumnOutput::FilterOnly ? ColumnOutput::Values : O;
 
 template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,

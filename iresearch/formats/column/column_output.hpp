@@ -44,17 +44,17 @@
 namespace irs {
 
 enum class ColumnOutput : uint8_t {
+  Invalid,
   Values,
   OctetLength,
   Utf8Length,
   Substring,
-  RowsOnly,
-  Invalid,
+  FilterOnly,
 };
 
 inline constexpr std::array kScanOutputs{
   ColumnOutput::Values, ColumnOutput::OctetLength, ColumnOutput::Utf8Length,
-  ColumnOutput::Substring, ColumnOutput::RowsOnly};
+  ColumnOutput::Substring, ColumnOutput::FilterOnly};
 
 template<>
 struct AxisFor<ColumnOutput> {
@@ -275,7 +275,7 @@ LengthComparison LengthComparisonOf(const duckdb::Expression& expr);
 inline bool ReadsLengths(const LengthComparison& cmp,
                          ColumnOutput scanned) noexcept {
   return cmp.output != ColumnOutput::Invalid &&
-         (scanned == ColumnOutput::RowsOnly || scanned == cmp.output ||
+         (scanned == ColumnOutput::FilterOnly || scanned == cmp.output ||
           (IsLength(scanned) && cmp.emptiness));
 }
 
@@ -324,7 +324,7 @@ inline ScanReads ReadsOf(ColumnOutput output,
   if (!ReadsLengths(*filter, output)) {
     return ScanReads::Values;
   }
-  if (output == ColumnOutput::RowsOnly) {
+  if (output == ColumnOutput::FilterOnly) {
     return filter->emptiness ? ScanReads::Emptiness : lengths(filter->output);
   }
   return lengths(output);

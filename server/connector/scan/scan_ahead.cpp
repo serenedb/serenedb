@@ -89,7 +89,7 @@ irs::ScanReads AheadReads(const ScanGlobalState& g, irs::field_id field,
   }
   const auto cmp =
     irs::LengthComparisonOf(*filter->Cast<duckdb::ExpressionFilter>().expr);
-  return irs::ReadsOf(output.value_or(irs::ColumnOutput::RowsOnly), &cmp);
+  return irs::ReadsOf(output.value_or(irs::ColumnOutput::FilterOnly), &cmp);
 }
 
 bool Ahead(std::span<const ScanGlobalState::AheadField> fields,

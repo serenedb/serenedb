@@ -1176,7 +1176,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
   const bool every_row =
     verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  if (every_row && state.spec.output == ColumnOutput::RowsOnly) {
+  if (every_row && state.spec.output == ColumnOutput::FilterOnly) {
     return;
   }
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);

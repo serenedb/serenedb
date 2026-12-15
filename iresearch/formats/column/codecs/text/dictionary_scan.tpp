@@ -1329,7 +1329,7 @@ struct DictionaryScan final : SegmentScanState {
     } else if (verdicts.Matches() != dict_count) {
       sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }
-    if constexpr (O != ColumnOutput::RowsOnly) {
+    if constexpr (O != ColumnOutput::FilterOnly) {
       using T = Entries<O>;
       if (!T::Ready(*this) && (room || dense) &&
           verdicts.Matches() * 4 >= dict_count) {

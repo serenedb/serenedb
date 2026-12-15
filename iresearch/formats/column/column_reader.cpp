@@ -1107,7 +1107,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
           duckdb::idx_t end) IRS_FORCE_INLINE {
         if (null_check == NullCheckKind::None &&
-            s.st.spec.output != ColumnOutput::RowsOnly) {
+            s.st.spec.output != ColumnOutput::FilterOnly) {
           duckdb::ImmutableStrings::Copy(part, result, end, first,
                                          base + first);
         }

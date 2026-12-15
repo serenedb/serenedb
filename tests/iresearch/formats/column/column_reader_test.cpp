@@ -2965,7 +2965,8 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, nonempty);
   auto sizes = col.InitScan(r.Ctx());
-  irs::SetScanOutput(sizes, {.output = irs::ColumnOutput::RowsOnly}, &nonempty);
+  irs::SetScanOutput(sizes, {.output = irs::ColumnOutput::FilterOnly},
+                     &nonempty);
   uint64_t kept = 0;
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -2997,14 +2998,15 @@ TEST(ScanReadsTest, LengthsAndEmptinessNeedNoValues) {
     .constant = 5};
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Values, nullptr), ScanReads::Values);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Substring, nullptr), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, nullptr), ScanReads::Values);
+  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, nullptr), ScanReads::Values);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::OctetLength, nullptr),
             ScanReads::OctetLengths);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, nullptr),
             ScanReads::Utf8Lengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &values), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &empty), ScanReads::Emptiness);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::RowsOnly, &longer),
+  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &values), ScanReads::Values);
+  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &empty),
+            ScanReads::Emptiness);
+  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &longer),
             ScanReads::Utf8Lengths);
   EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, &empty),
             ScanReads::Utf8Lengths);
@@ -3151,7 +3153,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       auto filter_state =
         duckdb::TableFilterState::Initialize(*con.context, filter);
       auto state = col.InitScan(r.Ctx());
-      irs::SetScanOutput(state, {.output = ColumnOutput::RowsOnly}, &filter);
+      irs::SetScanOutput(state, {.output = ColumnOutput::FilterOnly}, &filter);
       uint64_t kept = 0;
       for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};

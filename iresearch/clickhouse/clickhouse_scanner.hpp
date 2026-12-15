@@ -42,6 +42,7 @@ struct ClickHouseBindData final : dbconnector::BindData {
   std::string rowid_column;
   optional_ptr<TableCatalogEntry> table_entry;
   optional_idx cardinality;
+  std::string primary_key;
 
   dbconnector::optimizer::OrderByAndLimitBindData& GetOrderByAndLimitBindData()
     final {
@@ -58,10 +59,15 @@ void DescribeClickHouse(ClientContext& context,
                         const ClickHouseConnectionParams& params,
                         std::string_view sql, ClickHouseColumns& columns);
 
-optional_idx ClickHouseRowCount(ClientContext& context,
-                                const ClickHouseConnectionParams& params,
-                                std::string_view database,
-                                std::string_view table);
+struct ClickHouseTableStats {
+  optional_idx rows;
+  std::string primary_key;
+};
+
+ClickHouseTableStats ClickHouseStats(ClientContext& context,
+                                     const ClickHouseConnectionParams& params,
+                                     std::string_view database,
+                                     std::string_view table);
 
 TableFunction ClickHouseScanFunction(bool filter_pushdown);
 TableFunction ClickHouseQueryFunction();

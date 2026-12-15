@@ -41,7 +41,7 @@
 namespace duckdb {
 namespace {
 
-constexpr idx_t kSplitRows = 1 << 20;
+constexpr idx_t kSplitRows = 1 << 18;
 
 struct ClickHouseGlobalState final : GlobalTableFunctionState {
   std::string sql;
@@ -147,48 +147,35 @@ std::string SplitKey(const ClickHouseColumns& columns,
 
 std::pair<std::string, std::vector<std::string>> SplitScan(
   ClientContext& context, const ClickHouseBindData& bind, idx_t parts) {
-  const auto table = absl::StrCat(ClickHouseStringLiteral(bind.database), ", ",
-                                  ClickHouseStringLiteral(bind.table));
-  std::string key;
-  std::vector<std::string> bounds;
+  const auto key = SplitKey(bind.columns, bind.primary_key);
+  if (key.empty()) {
+    return {};
+  }
+  auto quoted = ClickHouseQuoteIdentifier(key);
+  std::vector<std::string> marks;
   try {
     ReadClickHouse(
       context, bind.params, "splitting a scan",
-      absl::StrCat("SELECT primary_key FROM system.tables WHERE (database, "
-                   "name) = (",
-                   table, ")"),
+      absl::StrCat("SELECT toString(", quoted, ") FROM mergeTreeIndex(",
+                   ClickHouseStringLiteral(bind.database), ", ",
+                   ClickHouseStringLiteral(bind.table), ") ORDER BY ", quoted),
       [&](DataChunk& chunk) {
-        if (chunk.size() != 0) {
-          key =
-            SplitKey(bind.columns,
-                     FlatVector::GetData<string_t>(chunk.data[0])[0].AsView());
-        }
-      });
-    if (key.empty()) {
-      return {};
-    }
-    ReadClickHouse(
-      context, bind.params, "splitting a scan",
-      absl::StrCat(
-        "SELECT arrayMap(i -> toString(s[toUInt64(floor(length(s) * i / ",
-        parts, ")) + 1]), range(1, ", parts,
-        ")) FROM (SELECT arraySort(groupArray(", ClickHouseQuoteIdentifier(key),
-        ")) AS s FROM mergeTreeIndex(", table, "))"),
-      [&](DataChunk& chunk) {
+        const auto* values = FlatVector::GetData<string_t>(chunk.data[0]);
         for (idx_t row = 0; row < chunk.size(); ++row) {
-          for (const auto& bound :
-               ListValue::GetChildren(chunk.GetValue(0, row))) {
-            auto text = StringValue::Get(bound);
-            if (bounds.empty() || bounds.back() != text) {
-              bounds.push_back(std::move(text));
-            }
-          }
+          marks.emplace_back(values[row].AsView());
         }
       });
   } catch (const IOException&) {
     return {};
   }
-  return {ClickHouseQuoteIdentifier(key), std::move(bounds)};
+  std::vector<std::string> bounds;
+  for (idx_t i = 1; i < parts && !marks.empty(); ++i) {
+    const auto& bound = marks[marks.size() * i / parts];
+    if (bounds.empty() || bounds.back() != bound) {
+      bounds.push_back(bound);
+    }
+  }
+  return {std::move(quoted), std::move(bounds)};
 }
 
 std::vector<std::string> ScanTasks(ClientContext& context,
@@ -197,8 +184,8 @@ std::vector<std::string> ScanTasks(ClientContext& context,
                                    const ClickHouseGlobalState& state) {
   const auto rows =
     bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
-  const auto parts = MinValue<idx_t>(
-    TaskScheduler::GetScheduler(context).NumberOfThreads(), rows / kSplitRows);
+  const auto parts =
+    MinValue<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
   const auto [key, bounds] =
     bind.table.empty() || parts < 2 ||
         !bind.order_by_and_limit.order_by_clause.empty() ||
@@ -423,8 +410,10 @@ std::unique_ptr<FunctionData> BindScan(ClientContext& context,
     absl::StrCat("DESCRIBE TABLE ", ClickHouseQuoteIdentifier(bind->database),
                  ".", ClickHouseQuoteIdentifier(bind->table)),
     bind->columns);
-  bind->cardinality =
-    ClickHouseRowCount(context, bind->params, bind->database, bind->table);
+  auto stats =
+    ClickHouseStats(context, bind->params, bind->database, bind->table);
+  bind->cardinality = stats.rows;
+  bind->primary_key = std::move(stats.primary_key);
   Output(bind->columns, types, names);
   return bind;
 }
@@ -644,21 +633,27 @@ void DescribeClickHouse(ClientContext& context,
   });
 }
 
-optional_idx ClickHouseRowCount(ClientContext& context,
-                                const ClickHouseConnectionParams& params,
-                                std::string_view database,
-                                std::string_view table) {
-  optional_idx result;
+ClickHouseTableStats ClickHouseStats(ClientContext& context,
+                                     const ClickHouseConnectionParams& params,
+                                     std::string_view database,
+                                     std::string_view table) {
+  ClickHouseTableStats result;
   try {
     ReadClickHouse(
       context, params, "counting rows",
-      absl::StrCat("SELECT total_rows FROM system.tables WHERE database = ",
-                   ClickHouseStringLiteral(database),
-                   " AND name = ", ClickHouseStringLiteral(table)),
+      absl::StrCat(
+        "SELECT total_rows, primary_key FROM system.tables WHERE database = ",
+        ClickHouseStringLiteral(database),
+        " AND name = ", ClickHouseStringLiteral(table)),
       [&](DataChunk& chunk) {
-        if (chunk.size() != 0 && !FlatVector::IsNull(chunk.data[0], 0)) {
-          result = FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+        if (chunk.size() == 0) {
+          return;
         }
+        if (!FlatVector::IsNull(chunk.data[0], 0)) {
+          result.rows = FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+        }
+        result.primary_key =
+          FlatVector::GetData<string_t>(chunk.data[1])[0].AsView();
       });
   } catch (const std::exception&) {
     return {};

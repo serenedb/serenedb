@@ -24,8 +24,8 @@
 
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/clickhouse/clickhouse_connection.hpp>
+#include <iresearch/clickhouse/clickhouse_scanner.hpp>
 #include <iresearch/clickhouse/clickhouse_types.hpp>
-#include <iresearch/common/optional_idx.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <string>
 #include <string_view>
@@ -60,7 +60,7 @@ class ClickHouseTableEntry final : public TableCatalogEntry {
   ClickHouseColumns _clickhouse;
   absl::Mutex _mutex;
   bool _counted ABSL_GUARDED_BY(_mutex) = false;
-  optional_idx _rows ABSL_GUARDED_BY(_mutex);
+  ClickHouseTableStats _stats ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace duckdb

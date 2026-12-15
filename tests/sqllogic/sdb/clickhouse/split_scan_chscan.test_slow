@@ -31,6 +31,9 @@ statement ok
 SET logging_level = 'debug';
 
 statement ok
+SET threads = 4;
+
+statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chsplit (TYPE clickhouse);
 
 foreach table split_id split_s split_ts split_none
@@ -76,7 +79,7 @@ FROM sdb_logs_parsed('ClickHouseQueryLog')
 WHERE connection_id = current_connection_id();
 ----
 splits	upper
-5	5
+5	15
 
 statement ok
 DETACH chsplit;

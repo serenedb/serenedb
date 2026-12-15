@@ -108,9 +108,10 @@ TableFunction ClickHouseTableEntry::GetScanFunction(
     absl::MutexLock lock{&_mutex};
     if (!_counted) {
       _counted = true;
-      _rows = ClickHouseRowCount(context, Params(), Database(), Table());
+      _stats = ClickHouseStats(context, Params(), Database(), Table());
     }
-    bind->cardinality = _rows;
+    bind->cardinality = _stats.rows;
+    bind->primary_key = _stats.primary_key;
   }
   bind_data = std::move(bind);
   auto function = ClickHouseScanFunction(true);

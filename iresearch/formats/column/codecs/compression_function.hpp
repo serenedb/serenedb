@@ -36,7 +36,6 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
-#include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>

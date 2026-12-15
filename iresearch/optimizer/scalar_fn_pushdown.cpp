@@ -1,15 +1,10 @@
 #include "iresearch/optimizer/scalar_fn_pushdown.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
-#include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_comparison_expression.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 
 namespace duckdb {
@@ -30,10 +25,6 @@ optional_ptr<const BoundColumnRefExpression> ComputedColumn(const BoundFunctionE
 }
 
 } // namespace
-
-std::unique_ptr<LogicalOperator> ScalarFnPushdown::Optimize(std::unique_ptr<LogicalOperator> op) {
-	return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context, std::move(op));
-}
 
 void ScalarFnCollect::VisitOperator(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION &&

@@ -27,7 +27,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/string_type.hpp>
@@ -36,8 +35,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"

@@ -57,7 +57,7 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 
 	if (!pipeline.operators.empty()) {
 		auto chunk = std::make_unique<DataChunk>();
-		chunk->Initialize(BufferAllocator::Get(context.client), pipeline.source->GetTypes());
+		pipeline.source->InitializeOutputChunk(BufferAllocator::Get(context.client), *chunk);
 		intermediate_chunks.push_back(std::move(chunk));
 	}
 	for (auto &op : pipeline.operators) {
@@ -81,7 +81,7 @@ void PipelineExecutor::InitializeOperators() {
 		context.client.InterruptCheck();
 		if (i > 0) {
 			auto chunk = std::make_unique<DataChunk>();
-			chunk->Initialize(BufferAllocator::Get(context.client), pipeline.operators[i - 1].get().GetTypes());
+			pipeline.operators[i - 1].get().InitializeOutputChunk(BufferAllocator::Get(context.client), *chunk);
 			intermediate_chunks.push_back(std::move(chunk));
 		}
 		intermediate_states.push_back(pipeline.operators[i].get().GetOperatorState(context));
@@ -911,7 +911,7 @@ void PipelineExecutor::SampleProgress() {
 
 void PipelineExecutor::InitializeChunk(DataChunk &chunk) {
 	auto &last_op = pipeline.operators.empty() ? *pipeline.source : pipeline.operators.back().get();
-	chunk.Initialize(BufferAllocator::Get(context.client), last_op.GetTypes());
+	last_op.InitializeOutputChunk(BufferAllocator::Get(context.client), chunk);
 }
 
 void PipelineExecutor::StartOperator(PhysicalOperator &op) {

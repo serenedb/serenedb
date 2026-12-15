@@ -397,7 +397,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   if (!dense && column_internal::FetchSparse(
                   c.point, *_col_reader, *c.reader,
                   std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state->st.column)) {
+                  out, at, &c.state->st.column)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

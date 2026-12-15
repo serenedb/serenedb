@@ -48,14 +48,14 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
                         duckdb::Vector& out, duckdb::idx_t at,
-                        const ScanColumn& output = ScanColumn::Values()) {
+                        const ScanColumn* output = nullptr) {
   const auto hits = static_cast<duckdb::idx_t>(docs.size());
   if ((hits != 1 && hits * kPointDensity >= span) || column.Type().IsNested()) {
     return false;
   }
   if (!point) {
-    point = std::make_unique<ColumnReader::PointReader>(col_reader, column,
-                                                        false, output);
+    point = std::make_unique<ColumnReader::PointReader>(
+      col_reader, column, false, output ? *output : ScanColumn::Values());
   }
   point->FetchRows(docs, doc_limits::min(), out, at);
   return true;
@@ -66,7 +66,7 @@ void ScatterRuns(const Kind& self, ColumnReader::ScanState& s, uint64_t anchor,
                  const duckdb::SelectionVector& sel, duckdb::idx_t begin,
                  duckdb::idx_t end, duckdb::Vector& out, duckdb::idx_t at) {
   uint64_t pos = self.Kind::GatherCursor(s);
-  codecs::ForEachRun(sel, begin, end, codecs::Contiguous,
+  codecs::ForEachRun(sel, begin, end,
                      [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
                          duckdb::idx_t) IRS_FORCE_INLINE {
                        const uint64_t target = anchor + first;

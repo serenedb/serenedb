@@ -263,6 +263,10 @@ struct RelationSpec {
   bool StoresExpression(ColumnId field) const noexcept {
     return inverted_config && !inverted_config->StoredExpression(field).empty();
   }
+  bool Reads(ColumnId column) const noexcept {
+    return column > kMaxRealColumnIdValue ? StoresExpression(column)
+                                          : Stores(column);
+  }
   catalog::IndexTokenizers ResolveTokenizers(
     duckdb::ClientContext& context) const {
     return {context,

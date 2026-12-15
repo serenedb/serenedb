@@ -161,10 +161,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   if (col_id == kInvertedIndexScoreId) {
     return true;
   }
-  if (col_id > kMaxRealColumnIdValue) {
-    return bind.relation.StoresExpression(col_id);
-  }
-  return bind.relation.Stores(col_id);
+  return bind.relation.Reads(col_id);
 }
 
 bool IResearchPushdownProjectionExpression(
@@ -184,9 +181,7 @@ bool IResearchPushdownProjectionExpression(
       bind.ExpressionOf(bind_column)) {
     return false;
   }
-  const auto col_id = bind.columns.ids[bind_column];
-  if (col_id > kMaxRealColumnIdValue ? !bind.relation.StoresExpression(col_id)
-                                     : !bind.relation.Stores(col_id)) {
+  if (!bind.relation.Reads(bind.columns.ids[bind_column])) {
     return false;
   }
   bind.expressions.push_back({

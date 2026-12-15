@@ -49,13 +49,6 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
   return fields.size();
 }
 
-duckdb::Vector& GatherScratch(std::unique_ptr<irs::codecs::VectorScratch>& slot,
-                              const duckdb::LogicalType& type) {
-  auto& scratch = codecs::Scratch(slot, type);
-  duckdb::FlatVector::ValidityMutable(scratch).Reset();
-  return scratch;
-}
-
 void SetAllNull(duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n) {
   auto& validity = duckdb::FlatVector::ValidityMutable(out_vec);
   if (at == 0) {
@@ -225,7 +218,7 @@ void ExtractBinding::ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec,
     }
     return;
   }
-  auto& scratch = GatherScratch(_scratch, leaf.Type());
+  auto& scratch = codecs::Scratch(_scratch, leaf.Type());
   if (fastpath) {
     leaf.Scan(leaf_state, scratch, n);
   } else {
@@ -316,14 +309,14 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
           irs::column_internal::GatherRows(*leaf, *leaf_scan, local, out_vec,
                                            out_off, entire_group);
         } else {
-          auto& scratch = GatherScratch(_scratch, leaf_type);
+          auto& scratch = codecs::Scratch(_scratch, leaf_type);
           irs::column_internal::GatherRows(*leaf, *leaf_scan, local, scratch, 0,
                                            /*whole_output=*/true);
           PlaceCast(scratch, scan_type, out_vec, out_off, glen, _casted,
                     entire_group);
         }
       } else {
-        auto& variant = GatherScratch(_variant, VariantType());
+        auto& variant = codecs::Scratch(_variant, VariantType());
         irs::column_internal::GatherRows(variant_col, variant_state,
                                          Sub(rows, i, glen), variant, 0,
                                          /*whole_output=*/true);
@@ -338,7 +331,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
     return;
   }
 
-  auto& variant = GatherScratch(_variant, VariantType());
+  auto& variant = codecs::Scratch(_variant, VariantType());
   irs::column_internal::GatherRows(column, variant_state, rows, variant, 0);
 
   const bool direct_out = variant_out && entire && at == 0;

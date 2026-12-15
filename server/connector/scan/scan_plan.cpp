@@ -215,6 +215,19 @@ void WrapScoreRefsWithEmit(std::unique_ptr<duckdb::Expression>& expr,
     });
 }
 
+void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
+                          const duckdb::TableFilter& filter,
+                          duckdb::LogicalType type) {
+  const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
+                        filter, "BindExpressionFilter")
+                        .expr;
+  cf.filter = &filter;
+  cf.type = std::move(type);
+  cf.null_check = DetectNullCheck(expr);
+  cf.not_null = MakeNotNullReplacement(filter, cf.type);
+  cf.split = irs::ScanFilter::Of(expr);
+}
+
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
   const auto score_emit = bind_data.score.vector
@@ -259,7 +272,6 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
     } else {
       auto& cf = state.col_filters.emplace_back();
       cf.field = col_id;
-      cf.filter = &entry.Filter();
       const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
                             entry.Filter(), "BuildTableFilter")
                             .expr;
@@ -268,6 +280,18 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       cf.optional =
         duckdb::ExpressionFilter::IsRootNonSelectivityOptionalFilter(
           entry.Filter());
+      auto type = bind_data.columns.types[bind_index];
+      if (proj_idx < state.projected_column_indexes.size()) {
+        const auto& column_index = state.projected_column_indexes[proj_idx];
+        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
+          DecodeExtractPath(column_index, type, cf.extract_path);
+          type = column_index.GetScanType();
+        }
+      }
+      BindExpressionFilter(cf, entry.Filter(), std::move(type));
+      if (!cf.extract_path.empty()) {
+        cf.split = {};
+      }
       if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(expr)) {
         const auto& per_row = state.dynamic_filters.emplace_back(
           std::make_unique<duckdb::ExpressionFilter>(
@@ -277,35 +301,8 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
               .column_indexes));
         cf.filter = per_row.get();
       }
-      cf.null_check = DetectNullCheck(expr);
-      cf.type = bind_data.columns.types[bind_index];
-      if (proj_idx < state.projected_column_indexes.size()) {
-        const auto& column_index = state.projected_column_indexes[proj_idx];
-        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
-          DecodeExtractPath(column_index, bind_data.columns.types[bind_index],
-                            cf.extract_path);
-          cf.type = column_index.GetScanType();
-        }
-      }
-      cf.not_null = MakeNotNullReplacement(entry.Filter(), cf.type);
-      if (cf.extract_path.empty()) {
-        cf.split = irs::ScanFilter::Of(expr);
-      }
     }
   }
-}
-
-void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
-                          const duckdb::TableFilter& filter,
-                          duckdb::LogicalType type) {
-  const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
-                        filter, "BindExpressionFilter")
-                        .expr;
-  cf.filter = &filter;
-  cf.type = std::move(type);
-  cf.null_check = DetectNullCheck(expr);
-  cf.not_null = MakeNotNullReplacement(filter, cf.type);
-  cf.split = irs::ScanFilter::Of(expr);
 }
 
 void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {

@@ -422,6 +422,35 @@ class ColumnReader {
              : codecs::Scratch(s.produced, s.st.column.Type());
   }
 
+  static duckdb::TableFilterState& FilteredState(
+    ScanState& s, duckdb::TableFilterState& filter_state) noexcept {
+    return s.st.filtered.Derived() &&
+               ScanColumn::Provides(s.st.column.Output(),
+                                    s.st.filtered.Output())
+             ? *s.split_state
+             : filter_state;
+  }
+
+  template<typename Fill>
+  IRS_FORCE_INLINE static duckdb::idx_t FilterProduced(
+    ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
+    duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
+    duckdb::Vector& out, bool ascii, Fill&& fill) {
+    auto& column = Produced(s, out);
+    fill(column);
+    const auto kept = codecs::FilterRows(
+      sel, column, FilteredState(s, filter_state), span, sel_count);
+    if (&column != &out && s.st.output.Derived()) {
+      const duckdb::SelectionVector every_row;
+      const auto& listed = kept == span ? every_row : sel;
+      const auto survivor = [&listed](duckdb::idx_t i) {
+        return listed.get_index(i);
+      };
+      s.st.output.Apply(column, kept, survivor, survivor, out, ascii);
+    }
+    return kept;
+  }
+
   void FinishStats(duckdb::BaseStatistics stats);
 
   duckdb::idx_t ScanVector(ScanState& s, duckdb::Vector& result,
@@ -456,8 +485,6 @@ class ColumnReader {
   void PrefetchPrefix(size_t block, ScanState& s) const noexcept;
   uint64_t MeasurePrefix(const duckdb::InputFile& file, size_t block,
                          ScanState& s) const noexcept;
-  uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
-                       const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
@@ -490,11 +517,6 @@ class ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& result) const;
-  duckdb::idx_t FilterScanned(ScanState& s, duckdb::idx_t span,
-                              duckdb::SelectionVector& sel,
-                              duckdb::idx_t sel_count,
-                              duckdb::TableFilterState& filter_state,
-                              duckdb::Vector& result, bool ascii) const;
 
   void BeginScanVector(ScanState& s) const;
   void GatherWindow(ScanState& s, uint64_t anchor,

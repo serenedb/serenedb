@@ -371,46 +371,19 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
 
-template<typename Joins, typename Visit>
+template<typename Visit>
 IRS_FORCE_INLINE void ForEachRun(const duckdb::SelectionVector& rows,
                                  duckdb::idx_t begin, duckdb::idx_t end,
-                                 Joins&& joins, Visit&& visit) {
+                                 Visit&& visit) {
   for (duckdb::idx_t i = begin; i < end;) {
     const auto first = rows.get_index(i);
-    auto last = first;
     auto j = i + 1;
-    for (; j < end && joins(last, rows.get_index(j)); ++j) {
-      last = rows.get_index(j);
+    while (j < end && rows.get_index(j) == first + (j - i)) {
+      ++j;
     }
-    visit(i, j, first, last + 1);
+    visit(i, j, first, first + (j - i));
     i = j;
   }
-}
-
-IRS_FORCE_INLINE inline bool Contiguous(duckdb::idx_t last,
-                                        duckdb::idx_t next) noexcept {
-  return next == last + 1;
-}
-
-inline bool ReadsFiltered(const ColumnScanState& state) noexcept {
-  return state.filtered.Derived() &&
-         ScanColumn::Provides(state.column.Output(), state.filtered.Output());
-}
-
-inline duckdb::idx_t FilterColumn(
-  ColumnScanState& state, duckdb::Vector& column, duckdb::SelectionVector& sel,
-  duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
-  duckdb::idx_t span, duckdb::Vector& result, bool ascii) {
-  const auto kept = FilterRows(sel, column, filter_state, span, sel_count);
-  if (state.output.Derived() && state.output != state.column) {
-    const duckdb::SelectionVector every_row;
-    const auto& listed = kept == span ? every_row : sel;
-    const auto survivor = [&listed](duckdb::idx_t i) {
-      return listed.get_index(i);
-    };
-    state.output.Apply(column, kept, survivor, survivor, result, ascii);
-  }
-  return kept;
 }
 
 }  // namespace irs::codecs

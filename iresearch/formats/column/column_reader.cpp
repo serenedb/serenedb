@@ -454,7 +454,11 @@ uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
                                      size_t block,
                                      ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  const auto bytes = BytesToRead(file, block, s);
+  if (m.byte_size == 0 || !file.IsPaged() || !ReadsPrefix(block, s)) {
+    return m.byte_size;
+  }
+  const auto bytes = m.codec->decompression.prefix_bytes(
+    file.Data() + m.file_offset, m.byte_size);
   if (bytes != m.byte_size) {
     const auto measured = PrefixRowBytes(bytes, m.tuple_count);
     auto known = _prefix_row_bytes.load(std::memory_order_relaxed);
@@ -476,16 +480,6 @@ void ColumnReader::PrefetchPrefix(size_t block, ScanState& s) const noexcept {
       !BytesInMemory(*file, m.file_offset + bytes - 1, 1)) {
     file->Prefetch(m.file_offset, bytes);
   }
-}
-
-uint64_t ColumnReader::BytesToRead(const duckdb::InputFile& file, size_t block,
-                                   const ScanState& s) const noexcept {
-  const auto& m = _segments[block];
-  if (m.byte_size == 0 || !file.IsPaged() || !ReadsPrefix(block, s)) {
-    return m.byte_size;
-  }
-  return m.codec->decompression.prefix_bytes(file.Data() + m.file_offset,
-                                             m.byte_size);
 }
 
 bool ColumnReader::ReadsPrefix(size_t block,
@@ -525,9 +519,8 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
   }
   s.st.output = std::move(output);
   s.st.filtered = std::move(filtered);
-  const bool derived = s.st.filtered.Derived();
-  s.split = derived ? split : nullptr;
-  s.split_state = derived ? split_state : nullptr;
+  s.split = split;
+  s.split_state = split_state;
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(
@@ -1092,6 +1085,8 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   const duckdb::SelectionVector every_row;
   const auto& listed = sel_count == span ? every_row : sel;
   ResetAllValid(result, span);
+  const bool copies = null_check == NullCheckKind::None &&
+                      s.st.output.Output() != ColumnOutput::FilterOnly;
   const uint64_t end = anchor + span;
   duckdb::idx_t kept = 0;
   duckdb::idx_t next = 0;
@@ -1116,11 +1111,10 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
                   filter_state, null_check, part);
     codecs::ForEachRun(
-      part_rows, 0, approved, codecs::Contiguous,
+      part_rows, 0, approved,
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
           duckdb::idx_t end) IRS_FORCE_INLINE {
-        if (null_check == NullCheckKind::None &&
-            s.st.output.Output() != ColumnOutput::FilterOnly) {
+        if (copies) {
           duckdb::ImmutableStrings::Copy(part, result, end, first,
                                          base + first);
         }
@@ -1181,23 +1175,14 @@ duckdb::idx_t ColumnReader::FilterBlock(
   } else {
     ResetAllValid(result, span);
     approved =
-      FilterScanned(s, span, sel, approved, filter_state, result,
-                    within_segment && s.st.output.Derived() &&
-                      !duckdb::StringStats::CanContainUnicode(seg.stats));
+      FilterProduced(s, span, sel, approved, filter_state, result,
+                     within_segment && s.st.output.Derived() &&
+                       !duckdb::StringStats::CanContainUnicode(seg.stats),
+                     [&](duckdb::Vector& column) {
+                       ColumnReader::ScanCount(s, column, span, 0);
+                     });
   }
   return approved;
-}
-
-duckdb::idx_t ColumnReader::FilterScanned(
-  ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
-  duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
-  duckdb::Vector& result, bool ascii) const {
-  auto& column = Produced(s, result);
-  ColumnReader::ScanCount(s, column, span, 0);
-  return codecs::FilterColumn(
-    s.st, column, sel, sel_count,
-    codecs::ReadsFiltered(s.st) ? *s.split_state : filter_state, span, result,
-    ascii);
 }
 
 bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,
@@ -1280,7 +1265,7 @@ class ListColumnReader final : public ColumnReader {
       codecs::Scratch(List(s).codes, duckdb::LogicalType::UBIGINT, hits);
     uint64_t pos = GatherCursor(s);
     codecs::ForEachRun(
-      sel, 0, hits, codecs::Contiguous,
+      sel, 0, hits,
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first, duckdb::idx_t)
         IRS_FORCE_INLINE {
           const uint64_t target = anchor + first;

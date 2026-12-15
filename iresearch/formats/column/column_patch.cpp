@@ -187,27 +187,14 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
   }
 }
 
-void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
-                 duckdb::Vector& out, duckdb::idx_t at, size_t length,
-                 const ScanColumn& column) {
-  if (!column.Derived()) {
-    out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
-             chunk.values.size(), index, at, length);
-    return;
-  }
-  column.Apply(
-    chunk.values, length, [index](duckdb::idx_t i) { return index + i; },
-    [at](duckdb::idx_t i) { return at + i; }, out, false);
-}
-
 void ApplyRange(const ColumnPatch& patch, uint64_t first, uint64_t count,
                 duckdb::Vector& out, duckdb::idx_t at,
                 const ScanColumn& column) {
   ForEachRun(patch, first, first + count,
              [&](const ColumnPatch::Chunk& chunk, size_t index, uint64_t row,
                  size_t length) {
-               CopyEntries(chunk, index, out, at + (row - first), length,
-                           column);
+               column.Copy(chunk.values, index, length, out,
+                           at + (row - first));
              });
 }
 
@@ -685,9 +672,8 @@ duckdb::idx_t NullColumnReader::GatherFilter(
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
   auto& column = Produced(s, scratch);
   duckdb::ConstantVector::SetNull(column, duckdb::count_t{span});
-  return codecs::FilterRows(
-    sel, column, codecs::ReadsFiltered(s.st) ? *s.split_state : filter_state,
-    span, sel_count);
+  return codecs::FilterRows(sel, column, FilteredState(s, filter_state), span,
+                            sel_count);
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
@@ -779,7 +765,7 @@ void PatchedColumnReader::ApplySelected(const ScanColumn& column,
                    return;
                  }
                  if (anchor + sel.get_index(i) == target) {
-                   CopyEntries(chunk, index + k, out, at + i, 1, column);
+                   column.Copy(chunk.values, index + k, 1, out, at + i);
                  }
                }
              });
@@ -824,16 +810,15 @@ duckdb::idx_t PatchedColumnReader::GatherFilter(
     scratch.Reference(duckdb::Vector{
       s.st.output.Derived() ? s.st.output.Type() : Type(), span});
   }
-  auto& column = Produced(s, scratch);
-  _patch_base->ScanCount(s, column, span, 0);
-  if (column.size() < span) {
-    duckdb::FlatVector::SetSize(column, span);
-  }
-  ApplyRange(*_patch, anchor, span, column, 0, s.st.column);
-  return codecs::FilterColumn(
-    s.st, column, sel, sel_count,
-    codecs::ReadsFiltered(s.st) ? *s.split_state : filter_state, span, scratch,
-    false);
+  return FilterProduced(s, span, sel, sel_count, filter_state, scratch, false,
+                        [&](duckdb::Vector& column) {
+                          _patch_base->ScanCount(s, column, span, 0);
+                          if (column.size() < span) {
+                            duckdb::FlatVector::SetSize(column, span);
+                          }
+                          ApplyRange(*_patch, anchor, span, column, 0,
+                                     s.st.column);
+                        });
 }
 
 bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
@@ -846,7 +831,7 @@ bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
     if (it != chunk->offsets.end() && *it == offset) {
       const auto index =
         static_cast<size_t>(std::distance(chunk->offsets.begin(), it));
-      CopyEntries(*chunk, index, out, out_offset, 1, reader.Column());
+      reader.Column().Copy(chunk->values, index, 1, out, out_offset);
       return duckdb::FlatVector::Validity(chunk->values).RowIsValid(index);
     }
   }

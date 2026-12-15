@@ -84,15 +84,14 @@ class TermCountsOf : public TermCounts {
   IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t doc,
                              doc_id_t max) {
     while (doc < max) {
-      if (const auto hint = posting.Probe(doc); hint != doc) {
-        doc = hint;
-        continue;
+      const auto hint = posting.Probe(doc);
+      if (hint >= max) {
+        return false;
       }
-      const auto next = _set.Probe(doc);
-      if (next == doc) {
+      doc = _set.Probe(hint);
+      if (doc == hint && posting.Probe(hint) == hint) {
         return true;
       }
-      doc = next;
     }
     return false;
   }

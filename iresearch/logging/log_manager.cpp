@@ -189,12 +189,8 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_
 	SetLogStorageInternal(db, storage_name);
 }
 
-void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
+std::shared_ptr<LogStorage> LogManager::CreateLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
 	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
-
-	if (config.storage == storage_name_to_lower) {
-		return;
-	}
 
 	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
 		auto &fs = FileSystem::GetFileSystem(db);
@@ -203,20 +199,33 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 		}
 	}
 
-	// Flush the old storage, we are going to replace it.
-	log_storage->FlushAll();
-
 	if (storage_name_to_lower == LogConfig::IN_MEMORY_STORAGE_NAME) {
-		log_storage = std::make_shared<InMemoryLogStorage>(db);
-	} else if (storage_name_to_lower == LogConfig::STDOUT_STORAGE_NAME) {
-		log_storage = std::make_shared<StdOutLogStorage>(db);
-	} else if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		log_storage = std::make_shared<FileLogStorage>(db);
-	} else if (registered_log_storages.find(storage_name_to_lower) != registered_log_storages.end()) {
-		log_storage = registered_log_storages[storage_name_to_lower];
-	} else {
+		return std::make_shared<InMemoryLogStorage>(db);
+	}
+	if (storage_name_to_lower == LogConfig::STDOUT_STORAGE_NAME) {
+		return std::make_shared<StdOutLogStorage>(db);
+	}
+	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
+		return std::make_shared<FileLogStorage>(db);
+	}
+	auto registered = registered_log_storages.find(storage_name_to_lower);
+	if (registered == registered_log_storages.end()) {
 		throw InvalidInputException("Log storage '%s' is not yet registered", storage_name);
 	}
+	return registered->second;
+}
+
+void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
+	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
+
+	if (config.storage == storage_name_to_lower) {
+		return;
+	}
+
+	auto storage = CreateLogStorageInternal(db, storage_name);
+	// Flush the old storage, we are going to replace it.
+	log_storage->FlushAll();
+	log_storage = std::move(storage);
 	config.storage = storage_name_to_lower;
 }
 
@@ -225,30 +234,39 @@ void LogManager::UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_m
 	log_storage->UpdateConfig(db, config_value);
 }
 
-void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_logger_types) {
+void LogManager::EnableLogging(DatabaseInstance &db, LogConfig new_config, const std::vector<std::string> &log_types,
+                               case_insensitive_map_t<Value> &storage_config) {
 	absl::MutexLock lck(lock);
 
-	LogConfig new_config = config;
-	new_config.enabled_log_types.clear();
-
-	LogLevel min_log_level = LogLevel::LOG_FATAL;
-
-	for (const auto &enabled_logger_type : enabled_logger_types) {
-		auto lookup = LookupLogTypeInternal(enabled_logger_type);
-		if (!lookup) {
-			throw InvalidInputException("Unknown log type: '%s'", enabled_logger_type);
+	if (log_types.empty()) {
+		new_config.mode = LogMode::LEVEL_ONLY;
+	} else {
+		new_config.enabled_log_types.clear();
+		LogLevel min_log_level = LogLevel::LOG_FATAL;
+		for (const auto &log_type : log_types) {
+			auto lookup = LookupLogTypeInternal(log_type);
+			if (!lookup) {
+				throw InvalidInputException("Unknown log type: '%s'", log_type);
+			}
+			new_config.enabled_log_types.insert(lookup->name);
+			min_log_level = MinValue(min_log_level, lookup->level);
 		}
-
-		new_config.enabled_log_types.insert(lookup->name);
-
-		min_log_level = MinValue(min_log_level, lookup->level);
+		new_config.level = min_log_level;
+		new_config.mode = LogMode::ENABLE_SELECTED;
 	}
-
-	new_config.level = min_log_level;
-	new_config.mode = LogMode::ENABLE_SELECTED;
 	new_config.enabled = true;
 
-	SetConfigInternal(new_config);
+	auto storage = absl::AsciiStrToLower(new_config.storage) == config.storage
+	                   ? log_storage
+	                   : CreateLogStorageInternal(db, new_config.storage);
+	if (!storage_config.empty()) {
+		storage->UpdateConfig(db, storage_config);
+	}
+	if (storage != log_storage) {
+		log_storage->FlushAll();
+		log_storage = std::move(storage);
+	}
+	SetConfigInternal(std::move(new_config));
 }
 
 void LogManager::TruncateLogStorage() {

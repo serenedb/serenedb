@@ -133,6 +133,7 @@ protected:
 	//! This method is called in a chained way down the class hierarchy. This allows each class to interpret its own
 	//! part of the config. Unhandled config values that are left over will result in an error
 	virtual void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config);
+	virtual void ValidateConfig(const case_insensitive_map_t<Value> &config);
 	//! ResetAllBuffers will clear all buffered data. To be overridden by child classes to ensure their buffers are
 	//! flushed too
 	virtual void ResetAllBuffers();
@@ -192,6 +193,7 @@ protected:
 	void ResetAllBuffers() override;
 	//! Implements CSVLogStorage specific config handling
 	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void ValidateConfig(const case_insensitive_map_t<Value> &config) override;
 
 	/// Interface to child classes
 
@@ -275,12 +277,22 @@ protected:
 
 	//! Handles the config related to the FileLogStorage
 	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void ValidateConfig(const case_insensitive_map_t<Value> &config) override;
 	//! Lazily initializes the CSV files before first flush
 	void BeforeFlush(LoggingTargetTable table, DataChunk &chunk) override;
 	//! Calls `Sync` on the FileWriters to ensure a LogStorage Flush is flushed to disk immediately
 	void AfterFlush(LoggingTargetTable table, DataChunk &chunk) override;
 
 private:
+	struct ParsedConfig {
+		std::string path;
+		bool path_provided = false;
+		bool normalize_contexts = false;
+		bool require_reinitializing_files = false;
+		case_insensitive_map_t<Value> remaining;
+	};
+
+	ParsedConfig ParseConfig(const case_insensitive_map_t<Value> &config) const;
 	//! Initialize the csv file for `table`
 	void InitializeFile(DatabaseInstance &db, LoggingTargetTable table);
 	//! Initialize the filewriter to be passed to the CSVWriter

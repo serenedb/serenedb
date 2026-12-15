@@ -19,25 +19,25 @@ namespace duckdb {
 namespace crypto_hash_scalar {
 
 struct LocalState : public FunctionLocalState {
-	LocalState(shared_ptr<EncryptionUtil> encryption_util_p, CryptoHashFunction function)
+	LocalState(std::shared_ptr<EncryptionUtil> encryption_util_p, CryptoHashFunction function)
 	    : encryption_util(std::move(encryption_util_p)) {
 		D_ASSERT(encryption_util);
 		hash_state = encryption_util->CreateHashState(function);
 		D_ASSERT(hash_state);
 	}
 
-	shared_ptr<EncryptionUtil> encryption_util;
-	unique_ptr<CryptoHashState> hash_state;
+	std::shared_ptr<EncryptionUtil> encryption_util;
+	std::unique_ptr<CryptoHashState> hash_state;
 };
 
 template <CryptoHashFunction FUNCTION>
-unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &, FunctionData *) {
+std::unique_ptr<FunctionLocalState> InitLocalState(ExpressionState &state, const BoundFunctionExpression &, FunctionData *) {
 	auto &context = state.GetContext();
 	auto &config = DBConfig::GetConfig(context);
 	if (!config.options.force_mbedtls && config.encryption_util && config.encryption_util->SupportsHash(FUNCTION)) {
-		return make_uniq<LocalState>(config.encryption_util, FUNCTION);
+		return std::make_unique<LocalState>(config.encryption_util, FUNCTION);
 	}
-	return make_uniq<LocalState>(context.db->GetMbedTLSUtil(config.options.force_mbedtls), FUNCTION);
+	return std::make_unique<LocalState>(context.db->GetMbedTLSUtil(config.options.force_mbedtls), FUNCTION);
 }
 
 struct StringData {

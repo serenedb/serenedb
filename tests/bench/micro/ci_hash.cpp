@@ -115,7 +115,7 @@ inline void SwarLowerInto(const char* data, size_t len, char* out) {
 }
 inline void ByteLowerInto(const char* data, size_t len, char* out) {
   for (size_t i = 0; i < len; ++i) {
-    out[i] = duckdb::StringUtil::CharacterToLower(data[i]);
+    out[i] = absl::ascii_tolower(data[i]);
   }
 }
 
@@ -247,10 +247,10 @@ void BmHash(benchmark::State& state) {
   // correctness: case variants must hash equal
   std::string up = data, lo = data;
   for (auto& c : up) {
-    c = duckdb::StringUtil::CharacterToUpper(c);
+    c = absl::ascii_toupper(c);
   }
   for (auto& c : lo) {
-    c = duckdb::StringUtil::CharacterToLower(c);
+    c = absl::ascii_tolower(c);
   }
   if (Fn(up.data(), up.size()) != Fn(lo.data(), lo.size())) {
     state.SkipWithError("CI hash not case-insensitive");
@@ -358,8 +358,7 @@ const Data& GetData(size_t n) {
     std::string s;
     for (size_t i = 0; i < len; ++i) {
       char c = char('a' + (next() >> 56) % 26);
-      s.push_back(
-        upper && (next() & 1) ? duckdb::StringUtil::CharacterToUpper(c) : c);
+      s.push_back(upper && (next() & 1) ? absl::ascii_toupper(c) : c);
     }
     return s;
   };
@@ -370,7 +369,7 @@ const Data& GetData(size_t n) {
     std::string up = r.keys[next() % r.keys.size()];  // mixed-case hit
     for (auto& c : up) {
       if (next() & 1) {
-        c = duckdb::StringUtil::CharacterToUpper(c);
+        c = absl::ascii_toupper(c);
       }
     }
     r.queries.push_back(up);

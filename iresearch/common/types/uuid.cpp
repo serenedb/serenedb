@@ -1,5 +1,5 @@
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/random_engine.hpp"
 

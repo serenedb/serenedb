@@ -12,21 +12,21 @@
 #include "iresearch/common/enums/output_type.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/metric_type.hpp"
-#include "iresearch/common/set.hpp"
+#include <set>
 #include "iresearch/main/profiler/metrics.hpp"
 
 namespace duckdb {
 
 struct QueryProfileResult;
-enum class ProfilingParameterNames : uint8_t { FORMAT, COVERAGE, SAVE_LOCATION, MODE, METRICS };
+enum class ProfilingParameterNames : uint8_t { FORMAT, COVERAGE, SAVE_LOCATION, METRICS };
 
 class GatheredMetrics {
 public:
 	GatheredMetrics() = default;
-	explicit GatheredMetrics(const vector<string> &tracked_metrics);
+	explicit GatheredMetrics(const std::vector<std::string> &tracked_metrics);
 	GatheredMetrics(GatheredMetrics &) = default;
 	GatheredMetrics &operator=(GatheredMetrics const &) = default;
 
@@ -37,7 +37,7 @@ public:
 	void SetMetric(std::string_view key, idx_t value);
 	void SetMetric(std::string_view key, double value);
 	void SetMetric(std::string_view key, std::string_view value);
-	void SetMetric(std::string_view key, const string &value) {
+	void SetMetric(std::string_view key, const std::string &value) {
 		SetMetric(key, std::string_view(value));
 	}
 	void SetMetric(std::string_view key, const char *value) {
@@ -50,7 +50,7 @@ public:
 	}
 
 	bool AnyOperatorMetricTracked() const {
-		string operator_prefix = "operator.";
+		std::string operator_prefix = "operator.";
 		if (MetricIsTracked(operator_prefix)) {
 			return true;
 		}
@@ -77,17 +77,17 @@ public:
 	void MetricsToProfileResult(QueryProfileResult &result) const;
 
 private:
-	void InitTrackedMetrics(const vector<string> &patterns);
+	void InitTrackedMetrics(const std::vector<std::string> &patterns);
 
 private:
 	//! When tracked_metrics contains "*", all metrics are enabled and pattern matching is skipped.
 	bool track_all = false;
 	//! Exact metric names from tracked_metrics globs with no wildcard characters.
-	unordered_set<string> tracked_exact;
+	irs::containers::NodeHashSet<std::string> tracked_exact;
 	//! Prefix strings from tracked_metrics patterns of the form "prefix*" (stored without the trailing '*').
-	set<string> tracked_prefixes;
+	std::set<std::string> tracked_prefixes;
 	//! Arbitrary glob patterns from tracked_metrics that don't fit the prefix category.
-	vector<string> tracked_globs;
+	std::vector<std::string> tracked_globs;
 	//! Contains all enabled metrics.
 	profiler_metrics_t metrics;
 };

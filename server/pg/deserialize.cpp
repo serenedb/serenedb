@@ -28,6 +28,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <simdutf.h>
 
 #include <cstdint>
 #include <cstring>
@@ -55,6 +56,7 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/formats/array_tokenizer.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
@@ -64,6 +66,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -177,6 +180,19 @@ struct BoolBin {
     }
     sink.Fixed(data[0] != 0);
     return true;
+  }
+};
+
+template<typename Bin>
+struct ValidTextBin {
+  template<typename Sink>
+  IRS_FORCE_INLINE static bool Decode(DeserializeContext& context,
+                                      std::string_view data, Sink& sink) {
+    if (!simdutf::validate_utf8_text(data.data(), data.size())) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+    }
+    return Bin::Decode(context, data, sink);
   }
 };
 
@@ -652,7 +668,7 @@ bool PgDecimalMagnitude(std::string_view data, const duckdb::LogicalType& type,
   THROW_SQL_ERROR(ERR_CODE(IsFinite(value) ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
                                            : ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Failed to cast decimal value ", PgNumericText(value),
-                          " to type ", duckdb::TypeIdToString(type)));
+                          " to type ", magic_enum::enum_name(type)));
 }
 
 bool PgIntegerMagnitude(std::string_view data, duckdb::PhysicalType type,
@@ -918,8 +934,8 @@ struct BlobText {
   }
 };
 
-duckdb::unique_ptr<duckdb::Calendar> MakeCalendar(
-  duckdb::unique_ptr<duckdb::TimeZone> tz) {
+std::unique_ptr<duckdb::Calendar> MakeCalendar(
+  std::unique_ptr<duckdb::TimeZone> tz) {
   if (!tz) {
     return nullptr;
   }
@@ -1301,6 +1317,7 @@ duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
         ctx.column_failure = ctx.failure;
       }
       ctx.failure = {};
+      duckdb::FlatVector::SetNull(vec, offset + row, true);
       failed[row / 64] |= uint64_t{1} << (row % 64);
       ++failures;
     }
@@ -1415,7 +1432,7 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
   const auto count = static_cast<duckdb::idx_t>(dims[depth]);
   const auto cur = duckdb::ListVector::GetListSize(vec);
   duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetEntry(vec);
+  auto& child = duckdb::ListVector::GetChildMutable(vec);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto child_index = cur + i;
     if (depth + 1 < ndim) {
@@ -1541,7 +1558,7 @@ bool DeserializeBinaryFixedArray(DeserializeContext& ctx, std::string_view data,
   if (leaf_fn == nullptr) {
     return false;
   }
-  auto& child = duckdb::ArrayVector::GetEntry(vec);
+  auto& child = duckdb::ArrayVector::GetChildMutable(vec);
   size_t offset = 20;
   for (duckdb::idx_t i = 0; i < size; ++i) {
     if (offset + 4 > data.size()) {
@@ -1863,7 +1880,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   }
   const auto count = static_cast<duckdb::idx_t>(elements.size());
   duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetEntry(vec);
+  auto& child = duckdb::ListVector::GetChildMutable(vec);
   TextScratch scratch{ctx};
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto index = cur + i;
@@ -2056,7 +2073,7 @@ bool DecodeNumberArrayValue(std::string_view data, ValueSink& sink,
       data.size() != 20 + static_cast<size_t>(count) * kStride) {
     return false;
   }
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   values.reserve(static_cast<size_t>(count));
   const char* p = data.data() + 20;
   for (int32_t i = 0; i < count; ++i, p += kStride) {
@@ -2342,7 +2359,7 @@ bool DeserializeTextVector(DeserializeContext&, std::string_view data,
   }
   const auto cur = duckdb::ListVector::GetListSize(vec);
   duckdb::ListVector::Reserve(vec, cur + values.size());
-  absl::c_copy(values, Out<T>(duckdb::ListVector::GetEntry(vec)) + cur);
+  absl::c_copy(values, Out<T>(duckdb::ListVector::GetChildMutable(vec)) + cur);
   Out<duckdb::list_entry_t>(vec)[row] = {cur, values.size()};
   duckdb::ListVector::SetListSize(vec, cur + values.size());
   return true;
@@ -2452,12 +2469,12 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<CharBin, CharText, Sink>(binary);
       }
       if (IsXml(type)) {
-        return SelectDecoder<XmlIn, XmlIn, Sink>(binary);
+        return SelectDecoder<ValidTextBin<XmlIn>, XmlIn, Sink>(binary);
       }
       if (type.IsJSONType()) {
-        return SelectDecoder<JsonBin, JsonText, Sink>(binary);
+        return SelectDecoder<ValidTextBin<JsonBin>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<VarcharBin, VarcharText, Sink>(binary);
+      return SelectDecoder<ValidTextBin<VarcharBin>, VarcharText, Sink>(binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
@@ -2524,7 +2541,8 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
       if (connector::IsTSQueryStructType(type)) {
-        return DecoderFor<TsqueryCore, Sink>();
+        return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
+          binary);
       }
       if (IsRange(type)) {
         return SelectDecoder<Nested<DeserializeBinaryRange>,
@@ -2738,10 +2756,6 @@ duckdb::LogicalType ShapeType(const NumericShape& shape,
 }
 
 }  // namespace
-
-bool ReceivesText(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::VARCHAR && !IsChar(type);
-}
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type) {

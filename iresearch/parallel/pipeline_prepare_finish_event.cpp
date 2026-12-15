@@ -2,13 +2,13 @@
 
 namespace duckdb {
 
-PipelinePrepareFinishEvent::PipelinePrepareFinishEvent(shared_ptr<Pipeline> pipeline_p)
+PipelinePrepareFinishEvent::PipelinePrepareFinishEvent(std::shared_ptr<Pipeline> pipeline_p)
     : BasePipelineEvent(std::move(pipeline_p)) {
 }
 
 class PipelinePreFinishTask : public ExecutorTask {
 public:
-	explicit PipelinePreFinishTask(Pipeline &pipeline_p, shared_ptr<Event> event_p)
+	explicit PipelinePreFinishTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p)
 	    : ExecutorTask(pipeline_p.executor, std::move(event_p)), pipeline(pipeline_p) {
 	}
 
@@ -21,14 +21,14 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "PipelinePreFinishTask";
 	}
 };
 
 void PipelinePrepareFinishEvent::Schedule() {
-	vector<shared_ptr<Task>> tasks;
-	tasks.push_back(make_uniq<PipelinePreFinishTask>(*pipeline, shared_from_this()));
+	std::vector<std::shared_ptr<Task>> tasks;
+	tasks.push_back(std::make_unique<PipelinePreFinishTask>(*pipeline, shared_from_this()));
 	SetTasks(std::move(tasks));
 }
 

@@ -21,16 +21,16 @@ public:
 public:
 	DetachInfo();
 
-	//! The alias of the attached database
-	Identifier name;
 	//! Whether to throw an exception if alias is not found
 	OnEntryNotFound if_not_found;
+	//! The alias of the attached database
+	Identifier name;
 
 public:
-	unique_ptr<DetachInfo> Copy() const;
-	string ToString() const;
+	std::unique_ptr<DetachInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

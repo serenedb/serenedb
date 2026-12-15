@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -38,22 +38,22 @@ enum class AttachVisibility { SHOWN, HIDDEN };
 //! they have to apply to any database type.
 struct AttachOptions {
 	//! Constructor for databases we attach when using ATTACH DATABASE.
-	AttachOptions(const unordered_map<string, Value> &options, const AccessMode default_access_mode);
+	AttachOptions(const irs::containers::NodeHashMap<std::string, Value> &options, const AccessMode default_access_mode);
 
 	//! The setting an attach option controls, lower-cased. All four spellings of the access mode
 	//! (readonly, read_only, readwrite, read_write) share one setting, so two of them in the same
 	//! statement are a collision rather than two independent options.
-	static string OptionSetting(std::string_view name);
+	static std::string OptionSetting(std::string_view name);
 
 	//! Defaults to the access mode configured in the DBConfig, unless specified otherwise.
 	AccessMode access_mode;
 	//! The database type. Empty means an in-memory DuckDB database.
-	string db_type;
+	std::string db_type;
 	std::function<InternalCatalog(AttachedDatabase &)> create_catalog;
 	//! The verbatim path before extension-prefix stripping. Unset if not from an ATTACH statement.
-	optional<string> original_path;
+	std::optional<std::string> original_path;
 	//! Set of remaining (key, value) options
-	unordered_map<string, Value> options;
+	irs::containers::NodeHashMap<std::string, Value> options;
 	//! (optionally) a catalog can be provided with a default table
 	QualifiedName default_table;
 	//! Whether this is the main database.
@@ -67,19 +67,19 @@ struct AttachOptions {
 	optional_idx foreign_server;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): on detach, `<deleter_function>(<deleter_payload>)`
 	//! runs to tear down the external resource the attachment owns.
-	string deleter_function;
+	std::string deleter_function;
 	Value deleter_payload;
 	//! Type and name of the owned resource, for teardown logging only. The name is the database alias,
 	//! or empty where there is none (CONNECT).
-	string deleter_resource_type;
-	string deleter_resource_name;
+	std::string deleter_resource_type;
+	std::string deleter_resource_name;
 	//! Registered resource this attachment BORROWS (from `ATTACH/CONNECT TO EXTERNAL RESOURCE <name>`): it binds
 	//! no deleter and does not block DESTROY, it only lets DESTROY report what it invalidated. Empty if none.
-	string borrowed_resource_name;
+	std::string borrowed_resource_name;
 };
 
 //! The AttachedDatabase represents an attached database instance.
-class AttachedDatabase : public CatalogEntry, public enable_shared_from_this<AttachedDatabase> {
+class AttachedDatabase : public CatalogEntry, public std::enable_shared_from_this<AttachedDatabase> {
 public:
 	//! Create the built-in system database (without storage).
 	explicit AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type = AttachedDatabaseType::SYSTEM_DATABASE);
@@ -118,11 +118,11 @@ public:
 	}
 	//! Move the deleter binding out, if any. Call once the attachment is out of the databases map and
 	//! held exclusively, and run the deleter only with no lock held -- it executes SQL.
-	unique_ptr<ResourceDeleter> ExtractDeleter();
-	void SetReplaced(shared_ptr<AttachedDatabase> database) {
+	std::unique_ptr<ResourceDeleter> ExtractDeleter();
+	void SetReplaced(std::shared_ptr<AttachedDatabase> database) {
 		replaced = std::move(database);
 	}
-	shared_ptr<AttachedDatabase> TakeReplaced() {
+	std::shared_ptr<AttachedDatabase> TakeReplaced() {
 		return std::move(replaced);
 	}
 	bool IsSystem() const;
@@ -151,29 +151,29 @@ public:
 		return ephemeral;
 	}
 	//! The registered external resource this attachment borrows, or empty if it borrows none.
-	const string &GetBorrowedResourceName() const {
+	const std::string &GetBorrowedResourceName() const {
 		return borrowed_resource_name;
 	}
-	const unordered_map<string, Value> &GetAttachOptions() const {
+	const irs::containers::NodeHashMap<std::string, Value> &GetAttachOptions() const {
 		return attach_options;
 	}
 	//! The verbatim ATTACH path before extension-prefix stripping. Unset if not from an ATTACH statement.
-	const optional<string> &GetOriginalPath() const {
+	const std::optional<std::string> &GetOriginalPath() const {
 		return original_path;
 	}
-	static Identifier ExtractDatabaseName(DatabaseInstance &db, const string &dbpath);
+	static Identifier ExtractDatabaseName(DatabaseInstance &db, const std::string &dbpath);
 	// Invoke Close() on an attached database, if its use count is 1.
 	// Only call this in places where you know that the (last) shared pointer is about to go out of scope.
-	static void InvokeCloseIfLastReference(shared_ptr<AttachedDatabase> &attached_database, ClientContext &context);
+	static void InvokeCloseIfLastReference(std::shared_ptr<AttachedDatabase> &attached_database, ClientContext &context);
 	//! Obtain a reference unless closing the database has already started.
-	static shared_ptr<AttachedDatabase> TryGetReference(const weak_ptr<AttachedDatabase> &attached_database);
+	static std::shared_ptr<AttachedDatabase> TryGetReference(const std::weak_ptr<AttachedDatabase> &attached_database);
 
 private:
 	DatabaseInstance &db;
 	ValidChecker validity;
-	unique_ptr<Catalog> catalog;
-	unique_ptr<TransactionManager> transaction_manager;
-	atomic<AttachedDatabaseType> type;
+	std::unique_ptr<Catalog> catalog;
+	std::unique_ptr<TransactionManager> transaction_manager;
+	std::atomic<AttachedDatabaseType> type;
 	const bool opened_read_only;
 	optional_ptr<Catalog> parent_catalog;
 	optional_ptr<StorageExtension> storage_extension;
@@ -184,17 +184,17 @@ private:
 	bool is_initial_database = false;
 	bool is_closed = false;
 	bool is_closing = false;
-	shared_ptr<mutex> close_lock;
-	unordered_map<string, Value> attach_options;
-	optional<string> original_path;
+	std::shared_ptr<absl::Mutex> close_lock;
+	irs::containers::NodeHashMap<std::string, Value> attach_options;
+	std::optional<std::string> original_path;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): moved out via ExtractDeleter on detach.
-	string deleter_function;
+	std::string deleter_function;
 	Value deleter_payload;
-	string deleter_resource_type;
-	string deleter_resource_name;
+	std::string deleter_resource_type;
+	std::string deleter_resource_name;
 	//! Registered resource this attachment borrows without owning; see AttachOptions.
-	string borrowed_resource_name;
-	shared_ptr<AttachedDatabase> replaced;
+	std::string borrowed_resource_name;
+	std::shared_ptr<AttachedDatabase> replaced;
 
 private:
 	//! Clean any (shared) resources held by the database.

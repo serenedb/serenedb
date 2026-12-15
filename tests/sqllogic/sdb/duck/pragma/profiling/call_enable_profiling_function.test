@@ -90,29 +90,6 @@ statement error Invalid output file type: db
 CALL enable_profiling(save_location='${__TEST_DIR__}/other_file.db')
 
 #########################################################################################################################
-#            test setting mode
-#########################################################################################################################
-
-query
-SELECT CURRENT_SETTING('profiling_mode');
-----
-standard
-
-statement ok
-CALL enable_profiling(mode='detailed')
-
-query
-SELECT CURRENT_SETTING('profiling_mode');
-----
-standard
-
-statement error
-CALL enable_profiling(mode='i dont exist hehe')
-
-statement error
-CALL enable_profiling(mode='true')
-
-#########################################################################################################################
 #            test setting metrics
 #########################################################################################################################
 
@@ -203,7 +180,7 @@ query.total_time
 
 # Set metrics straight into function with other settings too
 statement ok
-CALL enable_profiling(['io.total_bytes_read', 'io.total_bytes_written'], mode = 'detailed');
+CALL enable_profiling(['io.total_bytes_read', 'io.total_bytes_written'], coverage = 'select');
 
 query
 SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
@@ -211,14 +188,9 @@ SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 io.total_bytes_read
 io.total_bytes_written
 
-query
-SELECT CURRENT_SETTING('profiling_mode');
-----
-standard
-
 # Other way around doesn't work
 statement error Unnamed parameters cannot come after named parameters
-CALL enable_profiling(mode = 'detailed', ['LATENCY', 'RESULT_SET_SIZE']);
+CALL enable_profiling(coverage = 'select', ['LATENCY', 'RESULT_SET_SIZE']);
 
 #########################################################################################################################
 #            test setting format AND save location
@@ -250,7 +222,7 @@ CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.j
 #########################################################################################################################
 
 statement ok
-CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.txt', coverage='select', mode='standard', metrics=['query.sql', 'query.total_time'])
+CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.txt', coverage='select', metrics=['query.sql', 'query.total_time'])
 
 query
 SELECT CURRENT_SETTING('enable_profiling');
@@ -266,11 +238,6 @@ query
 SELECT CURRENT_SETTING('profiling_coverage');
 ----
 SELECT
-
-query
-SELECT CURRENT_SETTING('profiling_mode');
-----
-standard
 
 query
 SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;

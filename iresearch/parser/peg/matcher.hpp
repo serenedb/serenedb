@@ -11,7 +11,7 @@
 #include "iresearch/common/arena_containers/arena_ptr.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/parser/parser_options.hpp"
@@ -52,7 +52,7 @@ enum class CandidateType { KEYWORD, IDENTIFIER, LITERAL };
 
 struct AutoCompleteCandidate {
 	// NOLINTNEXTLINE: allow implicit conversion from string
-	AutoCompleteCandidate(string candidate_p, SuggestionState suggestion_type, int32_t score_bonus = 0,
+	AutoCompleteCandidate(std::string candidate_p, SuggestionState suggestion_type, int32_t score_bonus = 0,
 	                      CandidateType candidate_type = CandidateType::IDENTIFIER)
 	    : candidate(std::move(candidate_p)), suggestion_type(suggestion_type), score_bonus(score_bonus),
 	      candidate_type(candidate_type) {
@@ -60,7 +60,7 @@ struct AutoCompleteCandidate {
 	// NOLINTNEXTLINE: allow implicit conversion from const char*
 	AutoCompleteCandidate(const char *candidate_p, SuggestionState suggestion_type, int32_t score_bonus = 0,
 	                      CandidateType candidate_type = CandidateType::IDENTIFIER)
-	    : AutoCompleteCandidate(string(candidate_p), suggestion_type, score_bonus, candidate_type) {
+	    : AutoCompleteCandidate(std::string(candidate_p), suggestion_type, score_bonus, candidate_type) {
 	}
 	// NOLINTNEXTLINE: allow implicit conversion from Identifier
 	AutoCompleteCandidate(const Identifier &candidate_p, SuggestionState suggestion_type, int32_t score_bonus = 0,
@@ -68,7 +68,7 @@ struct AutoCompleteCandidate {
 	    : AutoCompleteCandidate(candidate_p.GetIdentifierName(), suggestion_type, score_bonus, candidate_type) {
 	}
 
-	string candidate;
+	std::string candidate;
 	//! Type being suggested
 	SuggestionState suggestion_type;
 	//! The higher the score bonus, the more likely this candidate will be chosen
@@ -84,13 +84,13 @@ struct AutoCompleteCandidate {
 };
 
 struct AutoCompleteSuggestion {
-	AutoCompleteSuggestion(string text_p, idx_t pos, string type_p, idx_t score, char extra_char_p)
+	AutoCompleteSuggestion(std::string text_p, idx_t pos, std::string type_p, idx_t score, char extra_char_p)
 	    : text(std::move(text_p)), pos(pos), type(std::move(type_p)), score(score), extra_char(extra_char_p) {
 	}
 
-	string text;
+	std::string text;
 	idx_t pos;
-	string type;
+	std::string type;
 	idx_t score;
 	char extra_char;
 };
@@ -182,29 +182,29 @@ private:
 	}
 	data_ptr_t AllocateInNewChunk(idx_t size);
 
-	vector<AllocatedData> chunks;
+	std::vector<AllocatedData> chunks;
 	idx_t chunk_index = 0;
 	idx_t position = 0;
 };
 
 struct MatchContext {
-	MatchContext(vector<MatcherSuggestion> &suggestions_p, ParseResultAllocator &allocator_p, idx_t &max_token_index_p,
+	MatchContext(std::vector<MatcherSuggestion> &suggestions_p, ParseResultAllocator &allocator_p, idx_t &max_token_index_p,
 	             MatchMode mode_p = MatchMode::BUILD_PARSE_RESULT,
 	             IdentifierCaseMode identifier_case_mode_p = IdentifierCaseMode::PRESERVE_CASE,
 	             ParserPackratCache *packrat_cache_p = nullptr)
 	    : suggestions(suggestions_p), allocator(allocator_p), max_token_index(max_token_index_p),
-	      identifier_case_mode(identifier_case_mode_p), packrat_cache(packrat_cache_p), mode(mode_p) {
+	      packrat_cache(packrat_cache_p), identifier_case_mode(identifier_case_mode_p), mode(mode_p) {
 	}
 
-	vector<MatcherSuggestion> &suggestions;
+	std::vector<MatcherSuggestion> &suggestions;
 	ParseResultAllocator &allocator;
 	MatchProcessArena processes;
 	idx_t &max_token_index;
-	IdentifierCaseMode identifier_case_mode;
 	ParserPackratCache *packrat_cache;
+	IdentifierCaseMode identifier_case_mode;
 	MatchMode mode;
 	bool annotate_tokens = false;
-	vector<unique_ptr<reference_set_t<const Matcher>>> suggestion_scopes;
+	std::vector<std::unique_ptr<reference_set_t<const Matcher>>> suggestion_scopes;
 };
 
 struct MatchState {
@@ -297,7 +297,7 @@ public:
 	virtual ~MatchProcess() = default;
 
 	//! Resume matching, optionally with the result of the previously requested child.
-	virtual MatchStep Resume(const optional<MatcherResult> &child_result) = 0;
+	virtual MatchStep Resume(const std::optional<MatcherResult> &child_result) = 0;
 };
 
 struct MatcherFirstSet {
@@ -305,7 +305,7 @@ struct MatcherFirstSet {
 	bool any_token = true;
 	uint8_t token_classes = 0;
 	keyword_categories_t word_categories;
-	vector<uint64_t> literals;
+	std::vector<uint64_t> literals;
 
 	void AddLiteral(idx_t literal_id) {
 		auto word = literal_id / 64;
@@ -422,12 +422,12 @@ public:
 	}
 	virtual SuggestionType AddSuggestion(MatchState &state) const;
 	virtual SuggestionType AddSuggestionInternal(MatchState &state) const = 0;
-	virtual string ToString() const = 0;
+	virtual std::string ToString() const = 0;
 
 	MatcherType Type() const {
 		return type;
 	}
-	void SetName(string name_p) {
+	void SetName(std::string name_p) {
 		name = std::move(name_p);
 	}
 	void SetRule(const CompiledGrammarRule &rule_p) {
@@ -440,7 +440,7 @@ public:
 	bool HasName() const {
 		return !name.empty();
 	}
-	string GetName() const;
+	std::string GetName() const;
 	optional_idx GetPackratSlot() const {
 		return packrat_slot;
 	}
@@ -484,19 +484,19 @@ protected:
 
 protected:
 	friend class MatcherAllocator;
-	MatcherType type;
-	uint32_t allocation_index = 0;
-	string name;
+	std::string name;
 	optional_idx packrat_slot;
+	optional_ptr<const CompiledGrammarRule> rule;
+	MatcherType type;
 	bool atomic = false;
 	bool collapsible = false;
 	bool built_in_match = false;
-	optional_ptr<const CompiledGrammarRule> rule;
+	bool checks_after_word = false;
 	MatcherFirstSet first_set;
 	optional_ptr<const GrammarLiteralTable> first_set_table;
 	MatcherFirstSet after_word_set;
+	uint32_t allocation_index = 0;
 	bool can_end_after_word = false;
-	bool checks_after_word = false;
 
 private:
 	DUCKDB_API bool CanFollowWord(MatchState &state) const;
@@ -532,7 +532,7 @@ public:
 
 class MatcherAllocator {
 public:
-	Matcher &Allocate(unique_ptr<Matcher> matcher);
+	Matcher &Allocate(std::unique_ptr<Matcher> matcher);
 	void SetPackratMemoized(Matcher &matcher);
 	void ComputeFirstSets(const GrammarLiteralTable &table);
 	idx_t PackratSlotCount() const {
@@ -540,12 +540,12 @@ public:
 	}
 
 private:
-	void ComputeAfterWordSets(const vector<idx_t> &parent_begin, const vector<idx_t> &parents);
+	void ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents);
 	optional_ptr<const ChainEdges> ComputeChainEdges(Matcher &matcher, const GrammarLiteralTable &table);
 
 private:
-	vector<unique_ptr<Matcher>> matchers;
-	vector<unique_ptr<ChainEdges>> chain_edges;
+	std::vector<std::unique_ptr<Matcher>> matchers;
+	std::vector<std::unique_ptr<ChainEdges>> chain_edges;
 	idx_t packrat_slots = 0;
 };
 
@@ -590,17 +590,17 @@ public:
 	void PushChild(ParseResult &child) {
 		children.push_back(child);
 	}
-	std::span<const reference<ParseResult>> PendingChildren(idx_t begin) const {
-		return std::span<const reference<ParseResult>>(children).subspan(begin);
+	std::span<const std::reference_wrapper<ParseResult>> PendingChildren(idx_t begin) const {
+		return std::span<const std::reference_wrapper<ParseResult>>(children).subspan(begin);
 	}
 	void DiscardChildren(idx_t begin) {
 		children.erase(children.begin() + NumericCast<int64_t>(begin), children.end());
 	}
-	std::span<reference<ParseResult>> TakeChildren(idx_t begin);
+	std::span<std::reference_wrapper<ParseResult>> TakeChildren(idx_t begin);
 
 private:
 	ArenaAllocator arena;
-	vector<reference<ParseResult>> children;
+	std::vector<std::reference_wrapper<ParseResult>> children;
 };
 
 inline std::string_view MatchState::FoldIdentifier(std::string_view text) const {

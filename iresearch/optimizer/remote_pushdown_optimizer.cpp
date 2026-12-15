@@ -77,7 +77,7 @@ CatalogPushdownResult CatalogPushdownResult::RemoteReference(Catalog &catalog) {
 }
 
 RemotePushdownOptimizer::RemotePushdownOptimizer(Binder &binder)
-    : binder(binder), owned_pushdown_state(make_uniq<RemotePushdownState>()), pushdown_state(*owned_pushdown_state) {
+    : binder(binder), owned_pushdown_state(std::make_unique<RemotePushdownState>()), pushdown_state(*owned_pushdown_state) {
 }
 
 RemotePushdownOptimizer::RemotePushdownOptimizer(optional_ptr<RemotePushdownOptimizer> parent_p)
@@ -112,7 +112,7 @@ void RemotePushdownOptimizer::FindRemoteCatalogsInSearchPath() {
 }
 
 void RemotePushdownOptimizer::ResolveQualification(const QualifiedName &name, Identifier &catalog_name,
-                                                   vector<Identifier> &schema_path) {
+                                                   std::vector<Identifier> &schema_path) {
 	// BindTableName resolves the "x.name" catalog-or-schema ambiguity the same way the binder does, and returns
 	// [catalog, schema path..., name] - so a nested schema path survives instead of collapsing onto Catalog()
 	if (name.Path().empty()) {
@@ -127,8 +127,8 @@ void RemotePushdownOptimizer::ResolveQualification(const QualifiedName &name, Id
 
 optional_ptr<CatalogEntry> RemotePushdownOptimizer::LookupEntry(const Identifier &catalog_name,
                                                                 const EntryLookupInfo &lookup,
-                                                                const vector<Identifier> &schema_path) {
-	vector<Identifier> qualification;
+                                                                const std::vector<Identifier> &schema_path) {
+	std::vector<Identifier> qualification;
 	if (!catalog_name.empty()) {
 		qualification.push_back(catalog_name);
 	}
@@ -143,10 +143,10 @@ optional_ptr<CatalogEntry> RemotePushdownOptimizer::LookupEntry(const Identifier
 }
 
 bool RemotePushdownOptimizer::EntryExistsInLocalCatalog(const EntryLookupInfo &lookup,
-                                                        const vector<Identifier> &schema_path) {
+                                                        const std::vector<Identifier> &schema_path) {
 	for (auto &local_entry : pushdown_state.local_catalogs_in_search_path) {
 		// if the name specifies a schema use it, otherwise use the search path schema
-		vector<Identifier> schema = schema_path.empty() ? vector<Identifier> {local_entry.GetSchema()} : schema_path;
+		std::vector<Identifier> schema = schema_path.empty() ? std::vector<Identifier> {local_entry.GetSchema()} : schema_path;
 		if (LookupEntry(local_entry.GetCatalog(), lookup, schema)) {
 			return true;
 		}
@@ -222,7 +222,7 @@ CatalogPushdownResult RemotePushdownOptimizer::Merge(CatalogPushdownResult a, Ca
 	return CatalogPushdownResult::Unknown();
 }
 
-void RemotePushdownOptimizer::Rewrite(unique_ptr<SQLStatement> &statement) {
+void RemotePushdownOptimizer::Rewrite(std::unique_ptr<SQLStatement> &statement) {
 	CatalogPushdownResult result;
 	switch (statement->type) {
 	case StatementType::SELECT_STATEMENT:
@@ -498,7 +498,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteNode(InsertQueryNode &node
 
 CatalogPushdownResult RemotePushdownOptimizer::RewriteNode(DeleteQueryNode &node) {
 	auto result = Rewrite(node.table);
-	vector<CatalogPushdownResult> using_results;
+	std::vector<CatalogPushdownResult> using_results;
 	for (auto &using_clause : node.using_clauses) {
 		auto using_result = Rewrite(using_clause);
 		using_results.push_back(using_result);
@@ -576,7 +576,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteNode(MergeQueryNode &node)
 
 CatalogPushdownResult RemotePushdownOptimizer::RewriteNode(SetOperationNode &node) {
 	// Rewrite each child independently so we can push down individual children if needed
-	vector<CatalogPushdownResult> child_results;
+	std::vector<CatalogPushdownResult> child_results;
 	child_results.reserve(node.children.size());
 	auto result = CatalogPushdownResult::NoCatalogReference();
 	for (auto &child : node.children) {
@@ -649,7 +649,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteNode(SetOperationNode &nod
 CatalogPushdownResult RemotePushdownOptimizer::ResolveDDLTarget(const QualifiedName &name, DDLTarget target,
                                                                 CatalogType entry_type) {
 	Identifier catalog_name;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	ResolveQualification(name, catalog_name, schema_path);
 	if (!catalog_name.empty()) {
 		return ResolveRemoteCatalog(catalog_name, RemoteCapability::EXECUTE_STATEMENT);
@@ -811,7 +811,7 @@ void RemotePushdownOptimizer::TrackLocalTable(const TableRef &ref) {
 	}
 }
 
-CatalogPushdownResult RemotePushdownOptimizer::Rewrite(unique_ptr<TableRef> &ref) {
+CatalogPushdownResult RemotePushdownOptimizer::Rewrite(std::unique_ptr<TableRef> &ref) {
 	StackDepth::Check();
 	CatalogPushdownResult result;
 	switch (ref->type) {
@@ -878,7 +878,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionOnly(TableFun
 
 	// Figure out
 	Identifier catalog_name;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	ResolveQualification(func_expr.GetQualifiedName(), catalog_name, schema_path);
 
 	// If the function has an explicit catalog prefix, check if it's remote
@@ -899,7 +899,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionOnly(TableFun
 	FindRemoteCatalogsInSearchPath();
 	EntryLookupInfo func_lookup(CatalogType::TABLE_FUNCTION_ENTRY, QualifiedName(func_expr.FunctionName()));
 	for (auto &local_entry : pushdown_state.local_catalogs_in_search_path) {
-		vector<Identifier> schema = schema_path.empty() ? vector<Identifier> {local_entry.GetSchema()} : schema_path;
+		std::vector<Identifier> schema = schema_path.empty() ? std::vector<Identifier> {local_entry.GetSchema()} : schema_path;
 		auto entry = LookupEntry(local_entry.GetCatalog(), func_lookup, schema);
 		if (entry && entry->type == CatalogType::TABLE_FUNCTION_ENTRY) {
 			auto &tf_entry = entry->Cast<TableFunctionCatalogEntry>();
@@ -935,7 +935,7 @@ CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionOnly(TableFun
 	return CatalogPushdownResult::Unknown();
 }
 
-CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionArgument(unique_ptr<ParsedExpression> &arg) {
+CatalogPushdownResult RemotePushdownOptimizer::RewriteTableFunctionArgument(std::unique_ptr<ParsedExpression> &arg) {
 	// folding names the constant after the expression it replaces, but the binder reads an alias on a
 	// table function argument as a named parameter - so only an alias the user wrote may survive
 	const bool user_aliased = !arg->GetAlias().empty();
@@ -1017,7 +1017,7 @@ CatalogPushdownResult RemotePushdownOptimizer::Rewrite(BaseTableRef &ref) {
 	// Resolve the schema-as-catalog ambiguity using the binder's own resolution logic. This keeps the whole
 	// (possibly nested) schema path, so a reference like s1.child.t is not mistaken for catalog "s1"
 	Identifier catalog_name;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	ResolveQualification(ref.GetQualifiedName(), catalog_name, schema_path);
 
 	// Case 0: check if this is a CTE reference (must have no explicit catalog/schema)
@@ -1096,7 +1096,7 @@ ExpressionPushdownResult RemotePushdownOptimizer::AnalyzeExpression(const Subque
 CatalogPushdownResult RemotePushdownOptimizer::CheckCatalogQualification(const ParsedExpression &expr,
                                                                          const QualifiedName &name) {
 	Identifier catalog_name;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	ResolveQualification(name, catalog_name, schema_path);
 	if (catalog_name.empty()) {
 		return CatalogPushdownResult::NoCatalogReference();
@@ -1170,9 +1170,9 @@ ExpressionPushdownResult RemotePushdownOptimizer::AnalyzeExpression(const Column
 }
 
 RemotePushdownOptimizer::ConstantFoldResult
-RemotePushdownOptimizer::TryConstantFold(unique_ptr<ParsedExpression> &expr) {
+RemotePushdownOptimizer::TryConstantFold(std::unique_ptr<ParsedExpression> &expr) {
 	// bind a copy of the expression (binding modifies the expression in-place)
-	unique_ptr<Expression> bound_expr;
+	std::unique_ptr<Expression> bound_expr;
 	try {
 		auto expr_copy = expr->Copy();
 		auto fold_binder = Binder::CreateBinder(binder.context);
@@ -1203,7 +1203,7 @@ RemotePushdownOptimizer::TryConstantFold(unique_ptr<ParsedExpression> &expr) {
 		// evaluating the expression raises an error (e.g. an out-of-range error)
 		return ConstantFoldResult::FOLD_ERROR;
 	}
-	unique_ptr<ParsedExpression> folded;
+	std::unique_ptr<ParsedExpression> folded;
 	try {
 		folded = ConstantExpression::FromValue(fold_result);
 	} catch (const NotImplementedException &) {
@@ -1225,10 +1225,10 @@ void RemotePushdownOptimizer::KeepFoldsIn(QueryNode &node) {
 		return;
 	}
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
+	    node, [&](std::unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
 }
 
-void RemotePushdownOptimizer::KeepFoldsInExpression(unique_ptr<ParsedExpression> &expr_slot) {
+void RemotePushdownOptimizer::KeepFoldsInExpression(std::unique_ptr<ParsedExpression> &expr_slot) {
 	auto &undos = pushdown_state.fold_undos;
 	auto it = undos.find(&expr_slot);
 	if (it != undos.end()) {
@@ -1240,13 +1240,13 @@ void RemotePushdownOptimizer::KeepFoldsInExpression(unique_ptr<ParsedExpression>
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr_slot, [&](unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
+	    *expr_slot, [&](std::unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
 	if (expr_slot->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 		auto &subquery = expr_slot->Cast<SubqueryExpression>();
 		if (subquery.Subquery() && subquery.Subquery()->node) {
 			ParsedExpressionIterator::EnumerateQueryNodeChildren(
 			    *subquery.SubqueryMutable()->node,
-			    [&](unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
+			    [&](std::unique_ptr<ParsedExpression> &child) { KeepFoldsInExpression(child); });
 		}
 	}
 }
@@ -1290,15 +1290,15 @@ ExpressionPushdownResult RemotePushdownOptimizer::AnalyzeExpression(const Parsed
 	}
 }
 
-ExpressionPushdownResult RemotePushdownOptimizer::RewriteExpression(unique_ptr<ParsedExpression> &expr,
+ExpressionPushdownResult RemotePushdownOptimizer::RewriteExpression(std::unique_ptr<ParsedExpression> &expr,
                                                                     ExpressionFoldingMode mode) {
 	StackDepth::Check();
 	// rewrite the children - foldable subtrees are folded at the last possible moment, so that
 	// every maximal foldable subtree is bound and evaluated exactly once
 	auto result = CatalogPushdownResult::NoCatalogReference();
-	vector<reference<unique_ptr<ParsedExpression>>> foldable_children;
+	std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> foldable_children;
 	bool all_children_foldable = true;
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		auto child_state = RewriteExpression(child, ExpressionFoldingMode::FOLD_EXPRESSION);
 		if (child_state.foldability == ExpressionFoldability::FOLDABLE) {
 			// defer - the subtree is folded when it turns out to be a maximal foldable subtree
@@ -1336,7 +1336,7 @@ ExpressionPushdownResult RemotePushdownOptimizer::RewriteExpression(unique_ptr<P
 	return state;
 }
 
-CatalogPushdownResult RemotePushdownOptimizer::FoldExpression(unique_ptr<ParsedExpression> &expr) {
+CatalogPushdownResult RemotePushdownOptimizer::FoldExpression(std::unique_ptr<ParsedExpression> &expr) {
 	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
 		// replace the expression with its locally-evaluated result
 		switch (TryConstantFold(expr)) {
@@ -1356,7 +1356,7 @@ CatalogPushdownResult RemotePushdownOptimizer::FoldExpression(unique_ptr<ParsedE
 	return result;
 }
 
-CatalogPushdownResult RemotePushdownOptimizer::Rewrite(unique_ptr<ParsedExpression> &expr, ExpressionFoldingMode mode) {
+CatalogPushdownResult RemotePushdownOptimizer::Rewrite(std::unique_ptr<ParsedExpression> &expr, ExpressionFoldingMode mode) {
 	auto state = RewriteExpression(expr, mode);
 	if (state.foldability == ExpressionFoldability::FOLDABLE) {
 		// the entire expression is foldable - fold it at the root
@@ -1365,8 +1365,8 @@ CatalogPushdownResult RemotePushdownOptimizer::Rewrite(unique_ptr<ParsedExpressi
 	return state.result;
 }
 
-unique_ptr<TableRef> RemotePushdownOptimizer::CreateRemoteFunctionRef(CatalogPushdownResult &result,
-                                                                      unique_ptr<QueryNode> node) {
+std::unique_ptr<TableRef> RemotePushdownOptimizer::CreateRemoteFunctionRef(CatalogPushdownResult &result,
+                                                                      std::unique_ptr<QueryNode> node) {
 	return result.catalog->RemoteExecute(binder.context, std::move(node));
 }
 
@@ -1907,7 +1907,7 @@ void RemotePushdownOptimizer::StripCatalogName(SQLStatement &statement, const Ca
 	}
 }
 
-unique_ptr<QueryNode> GetNodeFromStatement(SQLStatement &statement) {
+std::unique_ptr<QueryNode> GetNodeFromStatement(SQLStatement &statement) {
 	switch (statement.type) {
 	case StatementType::SELECT_STATEMENT:
 		return std::move(statement.Cast<SelectStatement>().node);
@@ -1924,16 +1924,16 @@ unique_ptr<QueryNode> GetNodeFromStatement(SQLStatement &statement) {
 	}
 }
 
-unique_ptr<SelectStatement> RemotePushdownOptimizer::WrapRemoteRef(unique_ptr<TableRef> ref) {
-	auto select_node = make_uniq<SelectNode>();
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+std::unique_ptr<SelectStatement> RemotePushdownOptimizer::WrapRemoteRef(std::unique_ptr<TableRef> ref) {
+	auto select_node = std::make_unique<SelectNode>();
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	select_node->from_table = std::move(ref);
-	auto select_stmt = make_uniq<SelectStatement>();
+	auto select_stmt = std::make_unique<SelectStatement>();
 	select_stmt->node = std::move(select_node);
 	return select_stmt;
 }
 
-void RemotePushdownOptimizer::FinishPushdown(unique_ptr<SQLStatement> &statement, CatalogPushdownResult result) {
+void RemotePushdownOptimizer::FinishPushdown(std::unique_ptr<SQLStatement> &statement, CatalogPushdownResult result) {
 	if (result.reference_type != CatalogReferenceType::SINGLE_REMOTE_CATALOG) {
 		return;
 	}
@@ -1957,7 +1957,7 @@ void RemotePushdownOptimizer::FinishPushdown(unique_ptr<SQLStatement> &statement
 	statement = WrapRemoteRef(result.catalog->RemoteExecute(binder.context, std::move(statement)));
 }
 
-void RemotePushdownOptimizer::FinishPushdown(unique_ptr<QueryNode> &node, CatalogPushdownResult result) {
+void RemotePushdownOptimizer::FinishPushdown(std::unique_ptr<QueryNode> &node, CatalogPushdownResult result) {
 	if (result.reference_type != CatalogReferenceType::SINGLE_REMOTE_CATALOG) {
 		return;
 	}
@@ -1977,8 +1977,8 @@ void RemotePushdownOptimizer::FinishPushdown(unique_ptr<QueryNode> &node, Catalo
 	}
 	StripCatalogName(*node, result.catalog->GetName());
 	KeepFoldsIn(*node);
-	auto select_node = make_uniq<SelectNode>();
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+	auto select_node = std::make_unique<SelectNode>();
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	select_node->from_table = CreateRemoteFunctionRef(result, std::move(node));
 	node = std::move(select_node);
 }

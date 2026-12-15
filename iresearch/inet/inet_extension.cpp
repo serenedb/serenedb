@@ -23,6 +23,8 @@
 #include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <memory>
 #include <string.h>
 
@@ -39,9 +41,9 @@ static constexpr idx_t INET_MASK_IDX = 2;
 
 static LogicalType make_inet_struct_type() {
 	child_list_t<LogicalType> children;
-	children.push_back(make_pair("ip_type", LogicalType::UTINYINT));
-	children.push_back(make_pair("address", LogicalType::HUGEINT));
-	children.push_back(make_pair("mask", LogicalType::USMALLINT));
+	children.push_back(std::make_pair("ip_type", LogicalType::UTINYINT));
+	children.push_back(std::make_pair("address", LogicalType::HUGEINT));
+	children.push_back(std::make_pair("mask", LogicalType::USMALLINT));
 	return LogicalType::STRUCT(std::move(children));
 }
 
@@ -266,15 +268,15 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
 			            : ipaddress_from_string(input.GetData(), input.GetSize());
 		} catch (const std::exception &) {
-			HandleCastError::AssignError(StringUtil::Format("invalid input syntax for type %s: \"%s\"",
-			                                                CIDR ? "cidr" : "inet", input.GetString()),
-			                             parameters);
+			HandleCastError::AssignError(
+			    absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet", ": \"", input.AsView(), "\""),
+			    parameters);
 			out.SetNull(row);
 			success = false;
 			continue;
 		}
 		if (CIDR && ipaddress_has_host_bits(&inet)) {
-			const auto message = StringUtil::Format("invalid cidr value: \"%s\"", input.GetString());
+			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
 				throw Exception({{"detail", "Value has bits set to right of mask."}}, ExceptionType::CONVERSION,
 				                message);
@@ -306,18 +308,18 @@ struct StructToInetCastData : public BoundCastData {
 	BoundCastInfo to_variant;
 	BoundCastInfo to_text;
 
-	unique_ptr<BoundCastData> Copy() const override {
-		return make_uniq<StructToInetCastData>(to_fields.Copy(), to_variant.Copy(), to_text.Copy());
+	std::unique_ptr<BoundCastData> Copy() const override {
+		return std::make_unique<StructToInetCastData>(to_fields.Copy(), to_variant.Copy(), to_text.Copy());
 	}
 };
 
 struct StructToInetLocalState : public FunctionLocalState {
-	unique_ptr<FunctionLocalState> to_fields;
-	unique_ptr<FunctionLocalState> to_variant;
-	unique_ptr<FunctionLocalState> to_text;
+	std::unique_ptr<FunctionLocalState> to_fields;
+	std::unique_ptr<FunctionLocalState> to_variant;
+	std::unique_ptr<FunctionLocalState> to_text;
 };
 
-static unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStateParameters &parameters,
+static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStateParameters &parameters,
                                                               const BoundCastInfo &cast) {
 	if (!cast.HasFunction() || !cast.HasInitLocalState()) {
 		return nullptr;
@@ -326,16 +328,16 @@ static unique_ptr<FunctionLocalState> InitChildCastLocalState(CastLocalStatePara
 	return cast.InitLocalState(child_parameters);
 }
 
-static unique_ptr<FunctionLocalState> InitStructToInetLocalState(CastLocalStateParameters &parameters) {
+static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<StructToInetCastData>();
-	auto result = make_uniq<StructToInetLocalState>();
+	auto result = std::make_unique<StructToInetLocalState>();
 	result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
 	result->to_variant = InitChildCastLocalState(parameters, cast_data.to_variant);
 	result->to_text = InitChildCastLocalState(parameters, cast_data.to_text);
 	return std::move(result);
 }
 
-static bool RunChildCast(const BoundCastInfo &cast, const unique_ptr<FunctionLocalState> &local_state, Vector &source,
+static bool RunChildCast(const BoundCastInfo &cast, const std::unique_ptr<FunctionLocalState> &local_state, Vector &source,
                          Vector &result, idx_t count, CastParameters &parameters) {
 	CastParameters child_parameters(parameters, cast.GetCastData(), local_state.get());
 	return cast.Cast(source, result, count, child_parameters);
@@ -389,7 +391,7 @@ static bool FieldsToInet(const StructToInetCastData &cast_data, StructToInetLoca
 			reason = "bits are set to the right of the mask";
 		}
 		if (reason) {
-			HandleCastError::AssignError(StringUtil::Format("Invalid %s value: %s", CIDR ? "CIDR" : "INET", reason),
+			HandleCastError::AssignError(absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
 			                             parameters);
 			out.SetNull(row);
 			success = false;
@@ -486,7 +488,7 @@ static BoundCastInfo BindStructToInetCast(BindCastInput &input, const LogicalTyp
 	if (source.IsJSONType() || source.id() == LogicalTypeId::VARIANT) {
 		to_text = input.GetCastFunction(LogicalType::VARIANT(), LogicalType::VARCHAR);
 	}
-	auto cast_data = make_uniq<StructToInetCastData>(input.GetCastFunction(source, make_inet_struct_type()),
+	auto cast_data = std::make_unique<StructToInetCastData>(input.GetCastFunction(source, make_inet_struct_type()),
 	                                                 std::move(to_variant), std::move(to_text));
 	return BoundCastInfo(StructToInetCast<CIDR>, std::move(cast_data), InitStructToInetLocalState);
 }
@@ -826,27 +828,21 @@ static void AddReversedFunction(DataChunk &args, ExpressionState &state, Vector 
 	    [](PrimitiveType<hugeint_t> lhs, INET_T rhs) -> INET_T { return AddImplementation(rhs, lhs.val); });
 }
 
-static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, string &out) {
+static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, std::string &out) {
 	if (bits == 0) {
 		out += '0';
 	}
 	idx_t at = 0;
 	for (int b = bits / 8; b > 0; --b) {
-		out += std::to_string(bytes[at++]);
-		if (b > 1) {
-			out += '.';
-		}
+		absl::StrAppend(&out, bytes[at++], b > 1 ? "." : "");
 	}
 	if (const int b = bits % 8; b > 0) {
-		if (!out.empty()) {
-			out += '.';
-		}
-		out += std::to_string(bytes[at] & (((1U << b) - 1) << (8 - b)));
+		absl::StrAppend(&out, out.empty() ? "" : ".", bytes[at] & (((1U << b) - 1) << (8 - b)));
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
-static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
+static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, std::string &out) {
 	if (bits == 0) {
 		out += "::/0";
 		return;
@@ -884,31 +880,21 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 	idx_t at = 0;
 	for (int word = 0; word < words; ++word) {
 		if (zero_length != 0 && word >= zero_start && word < zero_start + zero_length) {
-			if (word == zero_start) {
-				out += ':';
-			}
-			if (word == words - 1) {
-				out += ':';
-			}
+			absl::StrAppend(&out, word == zero_start ? ":" : "", word == words - 1 ? ":" : "");
 			at += 2;
 			continue;
 		}
 		if (ipv4 && word > 5) {
-			out += word == 6 ? ':' : '.';
-			out += std::to_string(s[at++]);
+			absl::StrAppend(&out, word == 6 ? ":" : ".", s[at++]);
 			if (word != 7 || bits > 120) {
-				out += '.';
-				out += std::to_string(s[at++]);
+				absl::StrAppend(&out, ".", s[at++]);
 			}
 		} else {
-			if (!out.empty()) {
-				out += ':';
-			}
-			out += StringUtil::Format("%x", s[at] * 256 + s[at + 1]);
+			absl::StrAppend(&out, out.empty() ? "" : ":", absl::Hex(s[at] * 256 + s[at + 1]));
 			at += 2;
 		}
 	}
-	out += "/" + std::to_string(bits);
+	absl::StrAppend(&out, "/", bits);
 }
 
 template <bool CIDR>
@@ -932,7 +918,7 @@ static void AbbrevFunction(DataChunk &args, ExpressionState &state, Vector &resu
 				    bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
 			    }
 		    }
-		    string text;
+		    std::string text;
 		    if (inet.type == INET_IP_ADDRESS_V6) {
 			    AppendCidrAbbrevV6(bytes, inet.mask, text);
 		    } else {
@@ -1071,7 +1057,7 @@ static bool CombineInetAndCidr(LogicalTypeResolver &, const LogicalType &, const
 	return true;
 }
 
-static vector<string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
+static std::vector<std::string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
 	if (type == CollationType::EQUALITY_COLLATIONS || sql_type.id() != LogicalTypeId::STRUCT ||
 	    (sql_type.GetAlias() != INET_TYPE_NAME && sql_type.GetAlias() != CIDR_TYPE_NAME)) {
 		return {};

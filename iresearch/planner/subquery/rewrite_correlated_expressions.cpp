@@ -53,8 +53,8 @@ void RewriteCorrelatedExpressions::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-unique_ptr<Expression> RewriteCorrelatedExpressions::VisitReplace(BoundColumnRefExpression &expr,
-                                                                  unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> RewriteCorrelatedExpressions::VisitReplace(BoundColumnRefExpression &expr,
+                                                                  std::unique_ptr<Expression> *expr_ptr) {
 	if (expr.Depth() == 0) {
 		return nullptr;
 	}
@@ -88,18 +88,18 @@ void RewriteCorrelatedAggregates::Rewrite(LogicalOperator &op,
 	rewriter.VisitOperator(op);
 }
 
-unique_ptr<Expression> RewriteCorrelatedAggregates::VisitReplace(BoundColumnRefExpression &expr,
-                                                                 unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> RewriteCorrelatedAggregates::VisitReplace(BoundColumnRefExpression &expr,
+                                                                 std::unique_ptr<Expression> *expr_ptr) {
 	auto entry = replacement_map.find(expr.Binding());
 	if (entry != replacement_map.end()) {
 		// Replace this with CASE WHEN the aggregate group is missing THEN EMPTY_RESULT ELSE AGGREGATE END.
-		auto is_null = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+		auto is_null = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 		is_null->GetChildrenMutable().push_back(
-		    make_uniq<BoundColumnRefExpression>(LogicalType::BIGINT, entry->second.marker));
+		    std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT, entry->second.marker));
 		auto check = std::move(is_null);
-		auto result_if_true = make_uniq<BoundColumnRefExpression>(expr.GetReturnType(), entry->second.empty_result);
+		auto result_if_true = std::make_unique<BoundColumnRefExpression>(expr.GetReturnType(), entry->second.empty_result);
 		auto result_if_false = std::move(*expr_ptr);
-		return make_uniq<BoundCaseExpression>(std::move(check), std::move(result_if_true), std::move(result_if_false));
+		return std::make_unique<BoundCaseExpression>(std::move(check), std::move(result_if_true), std::move(result_if_false));
 	}
 	return nullptr;
 }

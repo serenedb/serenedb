@@ -63,7 +63,7 @@ public:
 		if (miniblock_offset == number_of_values_in_a_miniblock) {
 			return;
 		}
-		auto data = make_unsafe_uniq_array<int64_t>(number_of_values_in_a_miniblock);
+		auto data = std::make_unique<int64_t[]>(number_of_values_in_a_miniblock);
 		GetBatchInternal<int64_t>(data_ptr_cast(data.get()), number_of_values_in_a_miniblock - miniblock_offset);
 	}
 

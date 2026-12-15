@@ -23,11 +23,11 @@ public:
 	explicit AggregateFunctionRewriter(Optimizer &optimizer);
 	~AggregateFunctionRewriter();
 
-	void Optimize(unique_ptr<LogicalOperator> &op);
+	void Optimize(std::unique_ptr<LogicalOperator> &op);
 
 private:
 	Optimizer &optimizer;
-	vector<unique_ptr<AggregateRewriteRule>> rules;
+	std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
 };
 
 } // namespace duckdb

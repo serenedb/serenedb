@@ -21,13 +21,13 @@ public:
 public:
 	Vector data;
 	//! Optional id to uniquely identify re-occurring dictionaries
-	string id;
+	std::string id;
 	//! True iff the producer wraps this same entry in every output chunk for its lifetime (stable id, no flat
 	//! fall-through), making it a global dictionary. Set only via CreateReusableGlobalDictionary.
 	bool global_dictionary = false;
 	//! For caching the hashes of a child buffer (mutable: cache is logically const)
-	mutable mutex cached_hashes_lock;
-	mutable unique_ptr<Vector> cached_hashes;
+	mutable absl::Mutex cached_hashes_lock;
+	mutable std::unique_ptr<Vector> cached_hashes;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a DictionaryEntry
@@ -56,10 +56,10 @@ public:
 		}
 		return entry->data.size();
 	}
-	void SetDictionaryId(string id) {
+	void SetDictionaryId(std::string id) {
 		entry->id = std::move(id);
 	}
-	const string &GetDictionaryId() const {
+	const std::string &GetDictionaryId() const {
 		return entry->id;
 	}
 
@@ -141,7 +141,7 @@ struct DictionaryVector {
 		const auto &dict_buffer = vector.Buffer().Cast<DictionaryBuffer>();
 		return dict_buffer.GetDictionarySize();
 	}
-	static inline const string &DictionaryId(const Vector &vector) {
+	static inline const std::string &DictionaryId(const Vector &vector) {
 		VerifyDictionary(vector);
 		const auto &dict_buffer = vector.Buffer().Cast<DictionaryBuffer>();
 		return dict_buffer.GetDictionaryId();

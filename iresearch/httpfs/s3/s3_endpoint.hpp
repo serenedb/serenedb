@@ -17,18 +17,18 @@ public:
 
 public:
 	//! Construction and comparison
-	static NormalizedS3Endpoint Parse(const string &endpoint, bool fallback_use_ssl);
+	static NormalizedS3Endpoint Parse(const std::string &endpoint, bool fallback_use_ssl);
 	bool operator==(const NormalizedS3Endpoint &other) const;
 
 	//! Endpoint properties
 	bool IsEmpty() const;
 	bool IsIPv6() const;
 	bool UsesSSL() const;
-	const string &GetHost() const;
-	const string &GetBasePath() const;
-	string GetAuthority() const;
-	string GetProtocol() const;
-	string GetCanonicalValue() const;
+	const std::string &GetHost() const;
+	const std::string &GetBasePath() const;
+	std::string GetAuthority() const;
+	std::string_view GetProtocol() const;
+	std::string GetCanonicalValue() const;
 
 private:
 	enum class Scheme : uint8_t { HTTP, HTTPS };
@@ -36,17 +36,17 @@ private:
 private:
 	//! Provider finalization helpers
 	bool IsDefaultPort() const;
-	void SetHost(string host_p);
+	void SetHost(std::string host_p);
 
 private:
 	//! Endpoint authority and scheme
-	string host;
+	std::string host;
 	optional_idx port;
 	Scheme scheme = Scheme::HTTPS;
 	bool is_ipv6 = false;
 
 	//! Request path prefix
-	string base_path;
+	std::string base_path;
 };
 
 } // namespace duckdb

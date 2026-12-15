@@ -11,6 +11,7 @@
 #include "iresearch/formats/copy_from.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
 
+#include <simdutf.h>
 #include <string_view>
 
 namespace duckdb {
@@ -21,9 +22,8 @@ std::string_view UnescapePostgresText(std::string_view field, char *out, bool &e
 
 std::string_view UnquotePostgresCsv(std::string_view field, char quote, char escape, char *out);
 
-bool CopyValidText(std::string_view bytes);
 
-string CopyInvalidUtf8(std::string_view bytes);
+std::string CopyInvalidUtf8(std::string_view bytes);
 
 template <class ALLOCATE>
 CopyFieldKind ReadCopyFieldInto(const CopyFromRules &rules, idx_t column, std::string_view raw, ALLOCATE &&out,
@@ -40,7 +40,7 @@ CopyFieldKind ReadCopyFieldInto(const CopyFromRules &rules, idx_t column, std::s
 		if (raw.find('\\') != std::string_view::npos) {
 			bool escaped_high_or_nul;
 			value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
-			if (escaped_high_or_nul && !CopyValidText(value)) {
+			if (escaped_high_or_nul && !simdutf::validate_utf8_text(value.data(), value.size())) {
 				ThrowCopyError("22021", CopyInvalidUtf8(value));
 			}
 		}
@@ -92,8 +92,8 @@ private:
 	void LearnLineBreak(const char *data, idx_t at, idx_t size);
 
 private:
-	string pending;
-	string carry;
+	std::string pending;
+	std::string carry;
 	uint64_t escape_carry = 0;
 	bool at_line_start = true;
 	bool ended = false;
@@ -102,10 +102,11 @@ private:
 	bool cr_pending = false;
 };
 
-string CopyPrintout(std::string_view value);
+std::string CopyPrintout(std::string_view value);
 
-string CopyContext(const string &source, idx_t line, const string &column, bool has_value, const string &value);
-string CopyContext(const string &source, std::string_view position, const string &column, bool has_value,
-                   const string &value);
+std::string CopyContext(std::string_view source, idx_t line, std::string_view column, bool has_value,
+                   std::string_view value);
+std::string CopyContext(std::string_view source, std::string_view position, std::string_view column, bool has_value,
+                   std::string_view value);
 
 } // namespace duckdb

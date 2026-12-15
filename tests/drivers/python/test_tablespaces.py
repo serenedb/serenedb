@@ -9,6 +9,7 @@ import fcntl
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fake_azure import FakeAzure
-from fake_s3 import FakeS3
+from fake_s3 import GCS_HOST, FakeS3
 from serened import reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
@@ -173,6 +174,25 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
+
+
+def test_a_location_and_its_segments_are_created_private(
+        tmp_path: Path) -> None:
+    created = tmp_path / "created"
+    given = tmp_path / "given"
+    given.mkdir()
+    given.chmod(0o755)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE created LOCATION '{created}'")
+            conn.execute(f"CREATE TABLESPACE given LOCATION '{given}'")
+    finally:
+        server.stop()
+    for path in (created, created / "segments", given / "segments"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o700, path
+    assert stat.S_IMODE(given.stat().st_mode) == 0o755
 
 
 def test_a_missing_location_takes_no_table_until_it_is_back(
@@ -811,6 +831,51 @@ def test_a_write_out_of_cache_blocks_uploads_every_byte(tmp_path: Path, kind: st
             assert _count_fox(again) == 20000
         finally:
             again.stop()
+
+
+def _proxied_store(server: _Server, fake: FakeS3, host: str, location: str) -> None:
+    with server.connect() as conn:
+        conn.execute(f"SET GLOBAL http_proxy = '{fake.endpoint}'")
+        conn.execute(
+            "CREATE PERSISTENT SECRET index_store (TYPE s3, KEY_ID 'key', "
+            f"SECRET 'secret', ENDPOINT '{host}', URL_STYLE 'path', "
+            f"USE_SSL false, SCOPE '{location}')")
+
+
+def test_google_cloud_storage_through_an_s3_url_takes_multipart_uploads(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/gcs-{tmp_path.name}"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _proxied_store(server, fake, GCS_HOST, location)
+            _create_tablespace(server, location)
+            _fill_docs(server, 300000)
+            with server.connect() as conn:
+                conn.execute(CREATE_INDEX)
+            assert _count_fox(server) == 300000
+        finally:
+            server.stop()
+    assert fake.requests["PUT_PART"] > 2, fake.requests
+    assert fake.requests["CHECKSUM"] > fake.requests["COMPLETE_UPLOAD"] > 0, fake.requests
+
+
+def test_r2_through_an_s3_url_fails_without_a_region_hint(tmp_path: Path) -> None:
+    location = f"s3://bucket/r2-hint-{tmp_path.name}"
+    with FakeS3() as fake:
+        fake.session_tokens = {"none"}
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _proxied_store(server, fake, "account.r2.cloudflarestorage.com", location)
+            with server.connect() as conn, pytest.raises(psycopg.Error) as error:
+                conn.execute(f"COPY (SELECT 1 AS id) TO '{location}/one.csv'")
+        finally:
+            server.stop()
+    assert "ExpiredToken" in str(error.value), error.value
+    assert "region" not in str(error.value), error.value
+    assert fake.requests["EXPIRED"] > 0, fake.requests
 
 
 def test_uploads_without_a_checksum_send_their_body_hash(tmp_path: Path) -> None:

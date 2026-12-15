@@ -58,9 +58,9 @@ const uhugeint_t Uhugeint::POWERS_OF_TEN[] {
     uhugeint_t(1000000000000000000) * uhugeint_t(1000000000000000000) * uhugeint_t(10),
     uhugeint_t(1000000000000000000) * uhugeint_t(1000000000000000000) * uhugeint_t(100)};
 
-string Uhugeint::ToString(uhugeint_t input) {
+std::string Uhugeint::ToString(uhugeint_t input) {
 	char buffer[NumberText::SLACK];
-	return string(buffer, NumberText::WriteUnsigned(input, buffer));
+	return std::string(buffer, NumberText::WriteUnsigned(input, buffer));
 }
 
 //===--------------------------------------------------------------------===//
@@ -127,7 +127,11 @@ uhugeint_t::operator hugeint_t() const {
 	return {static_cast<int64_t>(this->upper), this->lower};
 }
 
-string uhugeint_t::ToString() const {
+[[noreturn, gnu::noinline]] void Uhugeint::ThrowOutOfRange(const char *format, uhugeint_t lhs, uhugeint_t rhs) {
+	throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
+}
+
+std::string uhugeint_t::ToString() const {
 	return Uhugeint::ToString(*this);
 }
 

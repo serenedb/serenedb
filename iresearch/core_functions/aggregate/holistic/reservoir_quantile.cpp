@@ -5,7 +5,7 @@
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/common/queue.hpp"
+#include <queue>
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
@@ -66,12 +66,12 @@ struct ReservoirQuantileBindData : public FunctionData {
 	    : quantiles(1, quantile_p), sample_size(sample_size_p), decimal_type(LogicalType::INVALID) {
 	}
 
-	ReservoirQuantileBindData(vector<double> quantiles_p, idx_t sample_size_p)
+	ReservoirQuantileBindData(std::vector<double> quantiles_p, idx_t sample_size_p)
 	    : quantiles(std::move(quantiles_p)), sample_size(sample_size_p), decimal_type(LogicalType::INVALID) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto result = make_uniq<ReservoirQuantileBindData>(quantiles, sample_size);
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto result = std::make_unique<ReservoirQuantileBindData>(quantiles, sample_size);
 		result->decimal_type = decimal_type;
 		return std::move(result);
 	}
@@ -89,8 +89,8 @@ struct ReservoirQuantileBindData : public FunctionData {
 		serializer.WriteProperty(102, "decimal_type", bind_data.decimal_type);
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
-		auto result = make_uniq<ReservoirQuantileBindData>();
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+		auto result = std::make_unique<ReservoirQuantileBindData>();
 		deserializer.ReadProperty(100, "quantiles", result->quantiles);
 		deserializer.ReadProperty(101, "sample_size", result->sample_size);
 		result->decimal_type =
@@ -98,7 +98,7 @@ struct ReservoirQuantileBindData : public FunctionData {
 		return std::move(result);
 	}
 
-	vector<double> quantiles;
+	std::vector<double> quantiles;
 	idx_t sample_size;
 	LogicalType decimal_type;
 };
@@ -318,9 +318,9 @@ double CheckReservoirQuantile(const Value &quantile_val) {
 
 //! Binds the quantile parameter and the sample size into the bind data. They stay part of the expression tree, and
 //! the aggregate is handed them along with the input - the update callbacks only consume the leading input argument
-unique_ptr<FunctionData> BindReservoirQuantile(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindReservoirQuantile(BindAggregateFunctionInput &input) {
 	Value quantile_val = input.GetConstant(1);
-	vector<double> quantiles;
+	std::vector<double> quantiles;
 	if (quantile_val.type().id() != LogicalTypeId::LIST) {
 		quantiles.push_back(CheckReservoirQuantile(quantile_val));
 	} else {
@@ -335,10 +335,10 @@ unique_ptr<FunctionData> BindReservoirQuantile(BindAggregateFunctionInput &input
 		throw BinderException("Size of the RESERVOIR_QUANTILE sample must be bigger than 0");
 	}
 
-	return make_uniq<ReservoirQuantileBindData>(quantiles, NumericCast<idx_t>(sample_size));
+	return std::make_unique<ReservoirQuantileBindData>(quantiles, NumericCast<idx_t>(sample_size));
 }
 
-static unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(Deserializer &deserializer,
+static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(Deserializer &deserializer,
                                                                     BoundAggregateFunction &function);
 
 static void SetDecimalImplementation(BoundAggregateFunction &function, const LogicalType &decimal_type, bool is_list) {
@@ -380,7 +380,7 @@ static void SetDecimalImplementation(BoundAggregateFunction &function, const Log
 	function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
 }
 
-static unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(Deserializer &deserializer,
+static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(Deserializer &deserializer,
                                                                     BoundAggregateFunction &function) {
 	auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
 	auto &bind_data = result->Cast<ReservoirQuantileBindData>();
@@ -398,7 +398,7 @@ static unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(Deserializer
 	return result;
 }
 
-unique_ptr<FunctionData> BindReservoirQuantileDecimal(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -448,7 +448,7 @@ void DefineReservoirQuantile(AggregateFunctionSet &set, const LogicalType &type)
 	set.AddFunction(fun);
 }
 
-void GetReservoirQuantileDecimalFunction(AggregateFunctionSet &set, const vector<LogicalType> &arguments,
+void GetReservoirQuantileDecimalFunction(AggregateFunctionSet &set, const std::vector<LogicalType> &arguments,
                                          const LogicalType &return_value) {
 	auto fun = AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>, int64_t, int64_t,
 	                                             ReservoirQuantileScalarOperation>(arguments[0], return_value);

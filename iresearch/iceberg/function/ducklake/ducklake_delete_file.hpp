@@ -14,18 +14,18 @@ namespace ducklake {
 
 struct DuckLakeDeleteFile {
 public:
-	DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const string &table_name);
+	DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const std::string &table_name);
 
 public:
-	string FinalizeEntry(int64_t table_id, vector<DuckLakeDataFile> &all_data_files,
-	                     const map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	std::string FinalizeEntry(int64_t table_id, std::vector<DuckLakeDataFile> &all_data_files,
+	                     const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
 
 public:
-	string path;
-	string file_format;
+	std::string path;
+	std::string file_format;
 	int64_t record_count;
 	int64_t file_size_bytes;
-	string data_file_path;
+	std::string data_file_path;
 
 	//! The id is assigned after we've processed all tables
 	optional_idx delete_file_id;

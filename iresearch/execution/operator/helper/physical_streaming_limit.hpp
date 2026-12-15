@@ -19,7 +19,7 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::STREAMING_LIMIT;
 
 public:
-	PhysicalStreamingLimit(PhysicalPlan &physical_plan, vector<LogicalType> types, BoundLimitNode limit_val_p,
+	PhysicalStreamingLimit(PhysicalPlan &physical_plan, std::vector<LogicalType> types, BoundLimitNode limit_val_p,
 	                       BoundLimitNode offset_val_p, idx_t estimated_cardinality, bool parallel);
 
 	BoundLimitNode limit_val;
@@ -28,8 +28,8 @@ public:
 
 public:
 	// Operator interface
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
-	unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                           GlobalOperatorState &gstate, OperatorState &state) const override;
 
@@ -42,7 +42,7 @@ public:
 		return PipelineSourceConsumption::MAY_STOP_EARLY;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

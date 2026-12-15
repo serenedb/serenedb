@@ -452,6 +452,14 @@ def test_startup_parameter_bad_value_is_fatal():
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
 
 
+def test_startup_unrecognized_protocol_option_is_negotiated():
+    m = _startup_collect({"_pq_.sdb_unknown": "on"})
+    assert "Z" in types(m) and "E" not in types(m), errors(m)
+    assert [body for t, body in m if t == "v"] == [
+        struct.pack("!ii", 196608, 1) + _cstr("_pq_.sdb_unknown")
+    ]
+
+
 def test_startup_utf8_client_encoding_no_warning():
     # The matching encoding (UTF8 and its aliases) applies cleanly: connection up,
     # no client_encoding NoticeResponse.
@@ -719,21 +727,23 @@ def _list_of_parameters(count: int) -> str:
     return "select [" + ", ".join(f"${i}::int" for i in range(1, count + 1)) + "]"
 
 
-def test_describe_of_more_parameters_than_the_protocol_counts_is_54000(conn):
-    conn.sock.settimeout(60)
-    conn.parse("widest_params", _list_of_parameters(65535))
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_describe_of_more_parameters_than_the_limit_is_54000(conn):
+    conn.run_ok("set sdb_faults='parameter_limit_100'")
+    conn.parse("widest_params", _list_of_parameters(100))
     conn.describe("S", "widest_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
     (description,) = [p for t, p in m if t == "t"]
-    assert struct.unpack("!H", description[:2])[0] == 65535
-    conn.parse("too_many_params", _list_of_parameters(65536))
+    assert struct.unpack("!H", description[:2])[0] == 100
+    conn.parse("too_many_params", _list_of_parameters(101))
     conn.describe("S", "too_many_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert [(e["C"], e["M"]) for e in errors(m)] == [
-        ("54000", "statement exceeds maximum allowed number of parameters (65535)")
+        ("54000", "statement exceeds maximum allowed number of parameters (100)")
     ], errors(m)
     assert "t" not in types(m)
     m = conn.run_ok("select 42")
@@ -1023,6 +1033,41 @@ def test_malformed_typed_parameter_names_the_value(conn, sql, param, sqlstate,
          'invalid byte sequence for encoding "UTF8": 0xff'),
         ("select $1::int4", 23, 0, b"1\x00",
          'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 10 + b"\x00" + b"a" * 89,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 70 + b"\x00" + b"a" * 29,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 10 + b"\xff" + b"a" * 89,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 70 + b"\xff" + b"a" * 29,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 63 + b"\xc3",
+         'invalid byte sequence for encoding "UTF8": 0xc3'),
+        ("select $1::text", 25, 1, b"a" * 300 + b"\x00" + b"a" * 299,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 300 + b"\xff" + b"a" * 299,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1,
+         b"a" * 100 + "\u00e9".encode() + b"a" * 200 + b"\xff" + b"a" * 297,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 599 + b"\xc3",
+         'invalid byte sequence for encoding "UTF8": 0xc3'),
+        ("select $1::json", 114, 1, b'"a\xffb"',
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::jsonb", 3802, 1, b'\x01"a\x00b"',
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::xml", 142, 1, b"<a>\xff</a>",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text[]", 1009, 1,
+         struct.pack("!6i", 1, 0, 25, 1, 1, 3) + b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text[]", 1009, 1,
+         struct.pack("!6i", 1, 0, 25, 1, 1, 3) + b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::tsquery::text", 0, 1, b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::tsquery::text", 0, 1, b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
     ],
 )
 def test_parameter_text_must_be_utf8_without_zero_bytes(conn, sql, oid, fmt,
@@ -1036,6 +1081,28 @@ def test_parameter_text_must_be_utf8_without_zero_bytes(conn, sql, oid, fmt,
     assert [(e.get("M"), e.get("W")) for e in errors(m)] == [
         (message, "unnamed portal parameter $1 = '...'")
     ]
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        b"a" * 64,
+        b"a" * 100,
+        b"a" * 63 + "\u00e9".encode() + b"a" * 35,
+        "\u00e9".encode() * 100,
+        b"a" * 600,
+        b"a" * 300 + "\u00e9".encode() + b"a" * 298,
+        "\u00e9".encode() * 300,
+    ],
+)
+def test_binary_text_parameter_of_any_length_arrives_whole(conn, param):
+    conn.parse("", "select $1::text", oids=(25,))
+    conn.bind("", "", params=(param,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert errors(m) == []
+    assert first_field(m) == param
 
 
 def test_malformed_parameter_of_a_named_portal_names_the_portal(conn):

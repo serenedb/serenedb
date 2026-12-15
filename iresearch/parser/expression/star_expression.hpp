@@ -38,10 +38,10 @@ public:
 	qualified_column_set_t &ExcludeListMutable() {
 		return exclude_list;
 	}
-	const identifier_map_t<unique_ptr<ParsedExpression>> &ReplaceList() const {
+	const identifier_map_t<std::unique_ptr<ParsedExpression>> &ReplaceList() const {
 		return replace_list;
 	}
-	identifier_map_t<unique_ptr<ParsedExpression>> &ReplaceListMutable() {
+	identifier_map_t<std::unique_ptr<ParsedExpression>> &ReplaceListMutable() {
 		return replace_list;
 	}
 	const qualified_column_map_t<Identifier> &RenameList() const {
@@ -50,10 +50,10 @@ public:
 	qualified_column_map_t<Identifier> &RenameListMutable() {
 		return rename_list;
 	}
-	const unique_ptr<ParsedExpression> &Expression() const {
+	const std::unique_ptr<ParsedExpression> &Expression() const {
 		return expr;
 	}
-	unique_ptr<ParsedExpression> &ExpressionMutable() {
+	std::unique_ptr<ParsedExpression> &ExpressionMutable() {
 		return expr;
 	}
 	bool IsColumns() const {
@@ -63,7 +63,7 @@ public:
 		return columns;
 	}
 
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
@@ -71,36 +71,23 @@ public:
 	static bool IsColumns(const ParsedExpression &a);
 	static bool IsColumnsUnpacked(const ParsedExpression &a);
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
-	static unique_ptr<ParsedExpression>
-	DeserializeStarExpression(Identifier &&relation_name, const identifier_set_t &exclude_list,
-	                          identifier_map_t<unique_ptr<ParsedExpression>> &&replace_list, bool columns,
-	                          unique_ptr<ParsedExpression> expr, bool unpacked,
-	                          const qualified_column_set_t &qualified_exclude_list,
-	                          qualified_column_map_t<Identifier> &&rename_list);
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
+	//! Whether or not this is a COLUMNS expression
+	bool columns = false;
 	//! The relation name in case of tbl.*, or empty if this is a normal *
 	Identifier relation_name;
 	//! List of columns to exclude from the STAR expression
 	qualified_column_set_t exclude_list;
 	//! List of columns to replace with another expression
-	identifier_map_t<unique_ptr<ParsedExpression>> replace_list;
+	identifier_map_t<std::unique_ptr<ParsedExpression>> replace_list;
 	//! List of columns to rename
 	qualified_column_map_t<Identifier> rename_list;
 	//! The expression to select the columns (regular expression or list)
-	unique_ptr<ParsedExpression> expr;
-	//! Whether or not this is a COLUMNS expression
-	bool columns = false;
-
-public:
-	// these methods exist for backwards compatibility of (de)serialization
-	StarExpression(const identifier_set_t &exclude_list, qualified_column_set_t qualified_set);
-
-	identifier_set_t SerializedExcludeList() const;
-	qualified_column_set_t SerializedQualifiedExcludeList() const;
+	std::unique_ptr<ParsedExpression> expr;
 };
 } // namespace duckdb

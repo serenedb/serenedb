@@ -74,7 +74,7 @@ DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const duckdb::LogicalType& type) {
   SDB_ASSERT(options.plan);
   auto bind =
-    duckdb::make_uniq<GeoCheckBind>(std::make_shared<const GeoCheckData>(
+    std::make_unique<GeoCheckBind>(std::make_shared<const GeoCheckData>(
       GeoCheckData{irs::ParserOf(options), options.plan->acceptor}));
   return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
                InitCheck<GeoCheckState, GeoCheckData>);

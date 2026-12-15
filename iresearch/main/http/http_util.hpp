@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/http_status_code.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/time_point.hpp"
+#include <absl/base/attributes.h>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -52,13 +53,13 @@ struct HTTPParams {
 	bool override_verify_ssl = false;
 	bool verify_ssl = true;
 
-	string http_proxy;
+	std::string http_proxy;
 	idx_t http_proxy_port = 0;
-	string http_proxy_username;
-	string http_proxy_password;
-	unordered_map<string, string> extra_headers;
+	std::string http_proxy_username;
+	std::string http_proxy_password;
+	irs::containers::NodeHashMap<std::string, std::string> extra_headers;
 	HTTPUtil &http_util;
-	shared_ptr<Logger> logger;
+	std::shared_ptr<Logger> logger;
 
 public:
 	void Initialize(optional_ptr<FileOpener> opener);
@@ -97,13 +98,13 @@ private:
 };
 
 struct SignatureV4Params {
-	string canonical_request;
-	string credential_scope;
-	string region;
-	string service;
-	string secret_access_key;
-	string date_now;
-	string datetime_now;
+	std::string canonical_request;
+	std::string credential_scope;
+	std::string region;
+	std::string service;
+	std::string secret_access_key;
+	std::string date_now;
+	std::string datetime_now;
 };
 
 enum class RequestType : uint8_t {
@@ -123,21 +124,21 @@ struct HTTPClientInitializationOptions {
 };
 
 struct HTTPHeaders {
-	using header_values_t = vector<string>;
-	using header_map_t = case_insensitive_map_t<string>;
+	using header_values_t = std::vector<std::string>;
+	using header_map_t = case_insensitive_map_t<std::string>;
 
 public:
 	HTTPHeaders() = default;
 	explicit HTTPHeaders(DatabaseInstance &db);
 	DUCKDB_API ~HTTPHeaders();
 
-	void Insert(string key, string value);
+	void Insert(std::string key, std::string value);
 	//! Append another field line without combining its value.
-	void Append(string key, string value);
-	bool HasHeader(const string &key) const;
+	void Append(std::string key, std::string value);
+	bool HasHeader(std::string_view key) const;
 	//! Return the first field value.
-	string GetHeaderValue(const string &key) const;
-	header_values_t GetHeaderValues(const string &key) const;
+	const std::string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+	std::span<const std::string> GetHeaderValues(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	header_map_t::iterator begin() { // NOLINT: match stl API
 		return headers.begin();
@@ -172,38 +173,38 @@ struct HTTPResponse {
 	DUCKDB_API ~HTTPResponse();
 
 	HTTPStatusCode status;
-	string url;
-	string body;
-	string request_error;
+	std::string url;
+	std::string body;
+	std::string request_error;
 	//! Whether the request failed before any of it reached the server, so retrying it repeats nothing
 	bool unsent = false;
-	string reason;
+	std::string reason;
 	HTTPHeaders headers;
 	bool success = true;
 
 public:
-	bool HasHeader(const string &key) const;
-	string GetHeaderValue(const string &key) const;
+	bool HasHeader(std::string_view key) const;
+	const std::string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	bool Success() const;
 
 	bool HasRequestError() const;
-	const string &GetRequestError() const;
-	const string &GetError() const;
+	const std::string &GetRequestError() const;
+	const std::string &GetError() const;
 
 	bool ShouldRetry() const;
 };
 
 struct BaseRequest {
-	BaseRequest(RequestType type, const string &url, const HTTPHeaders &headers, HTTPParams &params);
+	BaseRequest(RequestType type, const std::string &url, const HTTPHeaders &headers, HTTPParams &params);
 	// Non-virtual on purpose: these types carry no vtable and are only destroyed as their concrete
 	// stack type, so keeping the dtor non-virtual preserves object layout / ABI.
 	DUCKDB_API ~BaseRequest();
 
 	RequestType type;
-	string url;
-	string path;
-	string proto_host_port;
+	std::string url;
+	std::string path;
+	std::string proto_host_port;
 	HTTPHeaders headers;
 	HTTPParams &params;
 	//! Whether or not to return failed requests (instead of throwing)
@@ -245,7 +246,7 @@ struct BaseRequest {
 };
 
 struct GetRequestInfo : public BaseRequest {
-	GetRequestInfo(const string &url, const HTTPHeaders &headers, HTTPParams &params,
+	GetRequestInfo(const std::string &url, const HTTPHeaders &headers, HTTPParams &params,
 	               std::function<bool(const HTTPResponse &response)> response_handler_p,
 	               std::function<bool(const_data_ptr_t data, idx_t data_length)> content_handler_p)
 	    : BaseRequest(RequestType::GET_REQUEST, url, headers, params), content_handler(std::move(content_handler_p)),
@@ -281,60 +282,60 @@ private:
 };
 
 struct BodyRequestInfo : public BaseRequest {
-	BodyRequestInfo(RequestType type, const string &path, const HTTPHeaders &headers, HTTPParams &params,
-	                const_data_ptr_t buffer_in, idx_t buffer_in_len, const string &content_type)
+	BodyRequestInfo(RequestType type, const std::string &path, const HTTPHeaders &headers, HTTPParams &params,
+	                const_data_ptr_t buffer_in, idx_t buffer_in_len, const std::string &content_type)
 	    : BaseRequest(type, path, headers, params), buffer_in(buffer_in), buffer_in_len(buffer_in_len),
 	      content_type(content_type) {
 		request_body_length = buffer_in_len;
 	}
-	DUCKDB_API BodyRequestInfo(RequestType type, const string &path, const HTTPHeaders &headers, HTTPParams &params,
-	                           std::span<const HTTPBodyPiece> body, const string &content_type);
+	DUCKDB_API BodyRequestInfo(RequestType type, const std::string &path, const HTTPHeaders &headers, HTTPParams &params,
+	                           std::span<const HTTPBodyPiece> body, const std::string &content_type);
 	DUCKDB_API ~BodyRequestInfo();
 
 	const_data_ptr_t buffer_in;
 	idx_t buffer_in_len;
 	std::span<const HTTPBodyPiece> pieces;
-	const string &content_type;
+	const std::string &content_type;
 };
 
 struct PutRequestInfo : public BodyRequestInfo {
-	PutRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params,
-	               std::span<const HTTPBodyPiece> body, const string &content_type)
+	PutRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params,
+	               std::span<const HTTPBodyPiece> body, const std::string &content_type)
 	    : BodyRequestInfo(RequestType::PUT_REQUEST, path, headers, params, body, content_type) {
 	}
 	DUCKDB_API ~PutRequestInfo();
 };
 
 struct PatchRequestInfo : public BodyRequestInfo {
-	PatchRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params,
-	                 std::span<const HTTPBodyPiece> body, const string &content_type)
+	PatchRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params,
+	                 std::span<const HTTPBodyPiece> body, const std::string &content_type)
 	    : BodyRequestInfo(RequestType::PATCH_REQUEST, path, headers, params, body, content_type) {
 	}
 	DUCKDB_API ~PatchRequestInfo();
 };
 
 struct HeadRequestInfo : public BaseRequest {
-	HeadRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params)
+	HeadRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params)
 	    : BaseRequest(RequestType::HEAD_REQUEST, path, headers, params) {
 	}
 	DUCKDB_API ~HeadRequestInfo();
 };
 
 struct DeleteRequestInfo : public BaseRequest {
-	DeleteRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params)
+	DeleteRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params)
 	    : BaseRequest(RequestType::DELETE_REQUEST, path, headers, params) {
 	}
 	DUCKDB_API ~DeleteRequestInfo();
 };
 
 struct OptionsRequestInfo : public BaseRequest {
-	OptionsRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params)
+	OptionsRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params)
 	    : BaseRequest(RequestType::OPTIONS_REQUEST, path, headers, params) {
 	}
 };
 
 struct PostRequestInfo : public BaseRequest {
-	PostRequestInfo(const string &path, const HTTPHeaders &headers, HTTPParams &params, const_data_ptr_t buffer_in,
+	PostRequestInfo(const std::string &path, const HTTPHeaders &headers, HTTPParams &params, const_data_ptr_t buffer_in,
 	                idx_t buffer_in_len)
 	    : BaseRequest(RequestType::POST_REQUEST, path, headers, params), buffer_in(buffer_in),
 	      buffer_in_len(buffer_in_len) {
@@ -345,7 +346,7 @@ struct PostRequestInfo : public BaseRequest {
 
 	const_data_ptr_t buffer_in;
 	idx_t buffer_in_len;
-	string buffer_out;
+	std::string buffer_out;
 	//! Used to send a GET request with a body (non-standard but supported by some servers)
 	bool send_post_as_get_request = false;
 };
@@ -353,7 +354,7 @@ struct PostRequestInfo : public BaseRequest {
 class HTTPClient {
 public:
 	HTTPClient() = default;
-	explicit HTTPClient(const string &proto_host_port) : base_url(proto_host_port) {
+	explicit HTTPClient(const std::string &proto_host_port) : base_url(proto_host_port) {
 	}
 	virtual ~HTTPClient() = default;
 	//! Apply all request-local settings before use, including clearing absent credentials.
@@ -362,20 +363,20 @@ public:
 	//! Must account for connection-affecting state not represented by HTTPTransportConfig.
 	DUCKDB_API virtual bool CanReuse(const HTTPParams &http_params) const;
 
-	virtual unique_ptr<HTTPResponse> Get(GetRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Put(PutRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Head(HeadRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Delete(DeleteRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Post(PostRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Options(OptionsRequestInfo &info) = 0;
-	virtual unique_ptr<HTTPResponse> Patch(PatchRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Get(GetRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Put(PutRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Head(HeadRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Delete(DeleteRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Post(PostRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Options(OptionsRequestInfo &info) = 0;
+	virtual std::unique_ptr<HTTPResponse> Patch(PatchRequestInfo &info) = 0;
 	//! Remove request-local credentials, headers, callbacks and borrowed state before pooling.
 	//! Throw if cleanup cannot make the client reusable; the manager will destroy it.
 	virtual void Cleanup() {};
 
-	unique_ptr<HTTPResponse> Request(BaseRequest &request);
+	std::unique_ptr<HTTPResponse> Request(BaseRequest &request);
 
-	const string &GetBaseUrl() const {
+	const std::string &GetBaseUrl() const {
 		return base_url;
 	}
 
@@ -386,7 +387,7 @@ public:
 
 private:
 	//! The base URL (scheme + host + port) this client was created for
-	const string base_url;
+	const std::string base_url;
 };
 
 enum class HTTPTransportReusePolicy : uint8_t {
@@ -422,29 +423,29 @@ public:
 public:
 	static HTTPUtil &Get(DatabaseInstance &db);
 
-	virtual string GetName() const;
+	virtual std::string GetName() const;
 	//! Defaults to EPHEMERAL. Reuse requires the CanReuse, Initialize and Cleanup contracts.
 	DUCKDB_API virtual HTTPTransportReusePolicy GetTransportReusePolicy() const;
 
-	virtual unique_ptr<HTTPParams> InitializeParameters(DatabaseInstance &db, const string &path);
-	virtual unique_ptr<HTTPParams> InitializeParameters(ClientContext &context, const string &path);
-	virtual unique_ptr<HTTPParams> InitializeParameters(optional_ptr<FileOpener> opener,
+	virtual std::unique_ptr<HTTPParams> InitializeParameters(DatabaseInstance &db, const std::string &path);
+	virtual std::unique_ptr<HTTPParams> InitializeParameters(ClientContext &context, const std::string &path);
+	virtual std::unique_ptr<HTTPParams> InitializeParameters(optional_ptr<FileOpener> opener,
 	                                                    optional_ptr<FileOpenerInfo> info);
 
-	virtual unique_ptr<HTTPClient> InitializeClient(HTTPParams &http_params, const string &proto_host_port);
-	DUCKDB_API virtual unique_ptr<HTTPClient> InitializeClientExtended(HTTPParams &http_params,
-	                                                                   const string &proto_host_port,
+	virtual std::unique_ptr<HTTPClient> InitializeClient(HTTPParams &http_params, const std::string &proto_host_port);
+	DUCKDB_API virtual std::unique_ptr<HTTPClient> InitializeClientExtended(HTTPParams &http_params,
+	                                                                   const std::string &proto_host_port,
 	                                                                   const HTTPClientInitializationOptions &options);
 
 	//! Close a client — implementations may cache it for reuse
-	virtual void CloseClient(unique_ptr<HTTPClient> &&client);
+	virtual void CloseClient(std::unique_ptr<HTTPClient> &&client);
 
 	//! Perform a checked request that throws when the provider returns no response.
-	unique_ptr<HTTPResponse> Request(BaseRequest &request);
-	unique_ptr<HTTPResponse> Request(BaseRequest &request, unique_ptr<HTTPClient> &client);
+	std::unique_ptr<HTTPResponse> Request(BaseRequest &request);
+	std::unique_ptr<HTTPResponse> Request(BaseRequest &request, std::unique_ptr<HTTPClient> &client);
 
 	//! Advanced provider hook used by the checked Request wrappers.
-	virtual unique_ptr<HTTPResponse> SendRequest(BaseRequest &request, unique_ptr<HTTPClient> &client);
+	virtual std::unique_ptr<HTTPResponse> SendRequest(BaseRequest &request, std::unique_ptr<HTTPClient> &client);
 	virtual void LogRequest(BaseRequest &request, optional_ptr<HTTPResponse> response);
 
 	//! Whether a failed request should be retried, possibly using HTTPResponse information, and allowing overrides
@@ -453,21 +454,21 @@ public:
 	//! Whether replaying this request is safe. POST is the only method we cannot assume is idempotent.
 	DUCKDB_API static bool IsIdempotent(RequestType type);
 
-	static void ParseHTTPProxyHost(string &proxy_value, string &hostname_out, idx_t &port_out, idx_t default_port = 80);
-	static void DecomposeURL(const string &url, string &path_out, string &proto_host_port_out);
+	static void ParseHTTPProxyHost(std::string &proxy_value, std::string &hostname_out, idx_t &port_out, idx_t default_port = 80);
+	static void DecomposeURL(const std::string &url, std::string &path_out, std::string &proto_host_port_out);
 	static HTTPStatusCode ToStatusCode(int32_t status_code);
-	static string GetStatusMessage(HTTPStatusCode status);
-	static string CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params);
+	static std::string GetStatusMessage(HTTPStatusCode status);
+	static std::string CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params);
 
 private:
-	unique_ptr<HTTPClient> InitializeClientWithPolicy(BaseRequest &request, HTTPClientCachePolicy cache_policy);
-	unique_ptr<HTTPResponse> SendRequestOnce(BaseRequest &request, HTTPClient &client,
+	std::unique_ptr<HTTPClient> InitializeClientWithPolicy(BaseRequest &request, HTTPClientCachePolicy cache_policy);
+	std::unique_ptr<HTTPResponse> SendRequestOnce(BaseRequest &request, HTTPClient &client,
 	                                         HTTPClientCachePolicy initial_cache_policy,
 	                                         HTTPClientCachePolicy &retry_cache_policy);
 
 public:
-	static duckdb::unique_ptr<HTTPResponse>
-	RunRequestWithRetry(const std::function<unique_ptr<HTTPResponse>(void)> &on_request, const BaseRequest &request,
+	static std::unique_ptr<HTTPResponse>
+	RunRequestWithRetry(const std::function<std::unique_ptr<HTTPResponse>(void)> &on_request, const BaseRequest &request,
 	                    const std::function<void(void)> &retry_cb);
 };
 } // namespace duckdb

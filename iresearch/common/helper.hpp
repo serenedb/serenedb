@@ -8,9 +8,13 @@
 
 #pragma once
 
+#include "iresearch/common/assert.hpp"
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
+
+#include <functional>
+#include <memory>
 #include <string.h>
 #include <type_traits>
 
@@ -53,124 +57,6 @@ template <class... T>
 struct AlwaysFalse {
 	static constexpr bool VALUE = false;
 };
-
-template<typename T>
-using reference = std::reference_wrapper<T>;
-
-template<class DATA_TYPE, bool SAFE = true>
-struct TemplatedUniqueIf
-{
-    typedef unique_ptr<DATA_TYPE, std::default_delete<DATA_TYPE>, SAFE> templated_unique_single_t;
-};
-
-template<class DATA_TYPE, size_t N>
-struct TemplatedUniqueIf<DATA_TYPE[N]>
-{
-    typedef void TemplatedUniqueArrayKnownBound; // NOLINT: mimic std style
-};
-
-template<class DATA_TYPE, class... ARGS>
-inline
-typename TemplatedUniqueIf<DATA_TYPE, true>::templated_unique_single_t
-make_uniq(ARGS&&... args) // NOLINT: mimic std style
-{
-    return unique_ptr<DATA_TYPE, std::default_delete<DATA_TYPE>, true>(new DATA_TYPE(std::forward<ARGS>(args)...));
-}
-
-template<class DATA_TYPE, class... ARGS>
-inline
-shared_ptr<DATA_TYPE>
-make_shared_ptr(ARGS&&... args) // NOLINT: mimic std style
-{
-	return shared_ptr<DATA_TYPE>(duckdb_base_std::make_shared<DATA_TYPE>(std::forward<ARGS>(args)...));
-}
-
-template<class DATA_TYPE, class... ARGS>
-inline
-typename TemplatedUniqueIf<DATA_TYPE, false>::templated_unique_single_t
-make_unsafe_uniq(ARGS&&... args) // NOLINT: mimic std style
-{
-    return unique_ptr<DATA_TYPE, std::default_delete<DATA_TYPE>, false>(new DATA_TYPE(std::forward<ARGS>(args)...));
-}
-
-template<class DATA_TYPE>
-inline unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, true>
-make_uniq_array(size_t n) // NOLINT: mimic std style
-{
-	return unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, true>(new DATA_TYPE[n]());
-}
-
-template<class DATA_TYPE>
-inline unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, true>
-make_uniq_array_uninitialized(size_t n) // NOLINT: mimic std style
-{
-	return unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, true>(new DATA_TYPE[n]);
-}
-
-template<class DATA_TYPE>
-inline unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, false>
-make_unsafe_uniq_array(size_t n) // NOLINT: mimic std style
-{
-	return unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, false>(new DATA_TYPE[n]());
-}
-
-template<class DATA_TYPE>
-inline unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, false>
-make_unsafe_uniq_array_uninitialized(size_t n) // NOLINT: mimic std style
-{
-	return unique_ptr<DATA_TYPE[], std::default_delete<DATA_TYPE[]>, false>(new DATA_TYPE[n]);
-}
-
-template<class DATA_TYPE, class... ARGS>
-    typename TemplatedUniqueIf<DATA_TYPE>::TemplatedUniqueArrayKnownBound
-    make_uniq(ARGS&&...) = delete; // NOLINT: mimic std style
-
-
-template <typename S, typename T, typename... ARGS>
-unique_ptr<S> make_uniq_base(ARGS &&... args) { // NOLINT: mimic std style
-	return unique_ptr<S>(new T(std::forward<ARGS>(args)...));
-}
-
-#ifdef DUCKDB_ENABLE_DEPRECATED_API
-template <typename S, typename T, typename... Args>
-unique_ptr<S> make_unique_base(Args &&... args) {
-	return unique_ptr<S>(new T(std::forward<Args>(args)...));
-}
-#endif // DUCKDB_ENABLE_DEPRECATED_API
-
-template <typename SRC, typename TGT>
-unique_ptr<TGT> unique_ptr_cast(unique_ptr<SRC> src) { // NOLINT: mimic std style
-	return unique_ptr<TGT>(static_cast<TGT *>(src.release()));
-}
-
-template <typename SRC, typename TGT>
-shared_ptr<TGT> shared_ptr_cast(shared_ptr<SRC> src) { // NOLINT: mimic std style
-	return shared_ptr<TGT>(std::static_pointer_cast<TGT, SRC>(src.internal));
-}
-
-#ifdef DUCKDB_DEBUG_MOVE
-template<class T>
-typename std::remove_reference<T>::type&& move(T&& t) noexcept {
-	// the nonsensical sizeof check ensures this is never instantiated
-	static_assert(sizeof(T) == 0, "Use std::move instead of unqualified move or duckdb::move");
-}
-#endif
-
-template <class T, class... ARGS>
-static duckdb::unique_ptr<T> make_unique(ARGS&&... __args) { // NOLINT: mimic std style
-#ifndef DUCKDB_ENABLE_DEPRECATED_API
-	static_assert(sizeof(T) == 0, "Use make_uniq instead of make_unique!");
-#endif // DUCKDB_ENABLE_DEPRECATED_API
-	return unique_ptr<T>(new T(std::forward<ARGS>(__args)...));
-}
-
-template <class T, class... ARGS>
-static duckdb::shared_ptr<T> make_shared(ARGS&&... __args) { // NOLINT: mimic std style
-#ifndef DUCKDB_ENABLE_DEPRECATED_API
-	static_assert(sizeof(T) == 0, "Use make_shared_ptr instead of make_shared!");
-#endif // DUCKDB_ENABLE_DEPRECATED_API
-	return shared_ptr<T>(new T(std::forward<ARGS>(__args)...));
-}
 
 template <typename T>
 constexpr T MaxValue(T a, T b) {
@@ -249,18 +135,15 @@ void Store(const T &val, data_ptr_t ptr) {
 //! If the shared pointers are not the same, the penalty is very low (on the order of 1%~ slower)
 //! This method should always be preferred if there is a (reasonable) chance that the pointers are the same
 template<class T>
-void AssignSharedPointer(shared_ptr<T> &target, const shared_ptr<T> &source) {
+void AssignSharedPointer(std::shared_ptr<T> &target, const std::shared_ptr<T> &source) {
 	if (target.get() != source.get()) {
 		target = source;
 	}
 }
 
-template<typename T>
-using const_reference = std::reference_wrapper<const T>;
-
 //! Returns whether or not two reference wrappers refer to the same object
 template<class T, class U>
-bool RefersToSameObject(const reference<T> &a, const reference<U> &b) {
+bool RefersToSameObject(const std::reference_wrapper<T> &a, const std::reference_wrapper<U> &b) {
 	return RefersToSameObject(a.get(), b.get());
 }
 

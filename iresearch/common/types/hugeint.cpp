@@ -59,9 +59,9 @@ const hugeint_t Hugeint::POWERS_OF_TEN[] {
     hugeint_t(1000000000000000000) * hugeint_t(1000000000000000000) * hugeint_t(10),
     hugeint_t(1000000000000000000) * hugeint_t(1000000000000000000) * hugeint_t(100)};
 
-string Hugeint::ToString(hugeint_t input) {
+std::string Hugeint::ToString(hugeint_t input) {
 	char buffer[NumberText::SLACK];
-	return string(buffer, NumberText::WriteSigned(input, buffer));
+	return std::string(buffer, NumberText::WriteSigned(input, buffer));
 }
 
 //===--------------------------------------------------------------------===//
@@ -148,7 +148,15 @@ hugeint_t::operator uhugeint_t() const {
 	return {static_cast<uint64_t>(this->upper), this->lower};
 }
 
-string hugeint_t::ToString() const {
+[[noreturn, gnu::noinline]] void Hugeint::ThrowNegateOutOfRange() {
+	throw OutOfRangeException("Negation of HUGEINT is out of range!");
+}
+
+[[noreturn, gnu::noinline]] void Hugeint::ThrowOutOfRange(const char *format, hugeint_t lhs, hugeint_t rhs) {
+	throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
+}
+
+std::string hugeint_t::ToString() const {
 	return Hugeint::ToString(*this);
 }
 

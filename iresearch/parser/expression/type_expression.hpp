@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -20,15 +20,16 @@ class TypeExpression : public ParsedExpression {
 public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::TYPE;
 
-	TypeExpression(QualifiedName qualified_name, vector<unique_ptr<ParsedExpression>> children);
-	TypeExpression(Identifier type_name, vector<unique_ptr<ParsedExpression>> children);
-	TypeExpression(const string &type_name, vector<unique_ptr<ParsedExpression>> children);
+	TypeExpression(QualifiedName qualified_name, std::vector<std::unique_ptr<ParsedExpression>> children);
+	TypeExpression(Identifier type_name, std::vector<std::unique_ptr<ParsedExpression>> children);
+	TypeExpression(const std::string &type_name, std::vector<std::unique_ptr<ParsedExpression>> children);
 
 public:
 	//! The type expression that binds back to `type`. The inverse of binding a TypeExpression: every
 	//! parameterised built-in is written out with its parameters, and a type that carries an alias (a
 	//! user-defined type) is named by that alias. Throws for types that have no SQL spelling.
-	DUCKDB_API static unique_ptr<TypeExpression> FromLogicalType(const LogicalType &type);
+	DUCKDB_API static std::unique_ptr<TypeExpression> FromLogicalType(const LogicalType &type);
+	DUCKDB_API static std::unique_ptr<TypeExpression> Bound(const LogicalType &type);
 	//! Whether the type ID has a SQL spelling
 	DUCKDB_API static bool IsSQLType(LogicalTypeId id);
 	//! Whether the complete type can be written as a SQL type expression
@@ -61,10 +62,10 @@ public:
 	void SetCatalog(Identifier new_catalog) {
 		qualified_name = qualified_name.WithCatalog(std::move(new_catalog));
 	}
-	const vector<unique_ptr<ParsedExpression>> &GetChildren() const {
+	const std::vector<std::unique_ptr<ParsedExpression>> &GetChildren() const {
 		return children;
 	}
-	vector<unique_ptr<ParsedExpression>> &GetChildren() {
+	std::vector<std::unique_ptr<ParsedExpression>> &GetChildren() {
 		return children;
 	}
 	const LogicalType &GetBoundType() const {
@@ -72,15 +73,15 @@ public:
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 	void Verify() const override;
 
@@ -91,7 +92,7 @@ private:
 	QualifiedName qualified_name;
 
 	//! Children of the type expression (e.g. type parameters)
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 
 	//! The catalog type this expression was made from, which binding returns as is
 	LogicalType bound_type = LogicalType::INVALID;

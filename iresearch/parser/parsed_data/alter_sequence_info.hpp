@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 
 namespace duckdb {
@@ -24,7 +24,7 @@ struct AlterSequenceInfo : public AlterInfo {
 public:
 	CatalogType GetCatalogType() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	explicit AlterSequenceInfo(AlterSequenceType type);
@@ -36,24 +36,24 @@ struct RenameSequenceInfo
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterSequenceInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterSequenceInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameSequenceInfo() = default;
 };
 
 struct RestartSequenceInfo : public AlterSequenceInfo {
-	RestartSequenceInfo(const AlterEntryData &data, optional<int64_t> restart_with);
+	RestartSequenceInfo(const AlterEntryData &data, std::optional<int64_t> restart_with);
 
-	optional<int64_t> restart_with;
+	std::optional<int64_t> restart_with;
 	uint64_t usage_count = 0;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterSequenceInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterSequenceInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RestartSequenceInfo();

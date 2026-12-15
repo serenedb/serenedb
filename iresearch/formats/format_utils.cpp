@@ -127,9 +127,11 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
   }
 }
 
-duckdb::shared_ptr<duckdb::InputFile> OpenInput(
-  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
-  uint64_t size, duckdb::MappedFileAccess access) {
+std::shared_ptr<duckdb::InputFile> OpenInput(duckdb::FileSystem& fs,
+                                             std::string_view root,
+                                             std::string_view name,
+                                             uint64_t size,
+                                             duckdb::MappedFileAccess access) {
   if (size == 0) {
     return nullptr;
   }
@@ -155,14 +157,15 @@ std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
   return out;
 }
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
+std::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out) {
   out.Close();
   return out.fs.OpenInputFile(out.path, duckdb::MappedFileAccess::RANDOM);
 }
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind) {
+std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,
+                                               FileTracker& tracker,
+                                               uint8_t kind) {
   SDB_ASSERT(out.Position() != 0);
   tracker.Closed(kind, out.Position());
   return CloseOutput(out);
@@ -173,7 +176,7 @@ void LazyOutput::Open() {
   _out = PrepareOutput(*_tracker, _kind);
 }
 
-duckdb::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
+std::shared_ptr<duckdb::InputFile> LazyOutput::Close() {
   SDB_ASSERT(_out);
   auto file = CloseOutput(*_out, *_tracker, _kind);
   _out.reset();

@@ -99,7 +99,7 @@ void ValidateParsed(std::string_view owner, duckdb::ParsedExpression& expr) {
 
 std::unique_ptr<duckdb::ParsedExpression> ParseInputExpression(
   std::string_view owner, std::string_view text) {
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> exprs;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> exprs;
   try {
     exprs = duckdb::Parser::GetBuiltinParser().ParseExpressionList(text);
   } catch (const std::exception& e) {
@@ -137,7 +137,7 @@ void VerifyFunctionsExist(duckdb::ClientContext& ctx, std::string_view owner,
     });
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
+std::unique_ptr<duckdb::Expression> BindInputExpression(
   BindContext& bind_ctx, std::string_view owner,
   const duckdb::ParsedExpression& parsed, const duckdb::LogicalType& input) {
   auto& ctx = bind_ctx.client;
@@ -154,7 +154,7 @@ duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
                                    columns, bound_columns};
   check_binder.target_type =
     duckdb::LogicalType{duckdb::LogicalTypeId::INVALID};
-  duckdb::unique_ptr<duckdb::Expression> bound;
+  std::unique_ptr<duckdb::Expression> bound;
   try {
     bound = check_binder.Bind(expr);
   } catch (const std::exception& e) {
@@ -178,8 +178,8 @@ void RunInTransaction(duckdb::ClientContext& ctx, Fn&& fn) {
   }
 }
 
-duckdb::unique_ptr<duckdb::Expression> AsTokens(
-  duckdb::ClientContext& ctx, duckdb::unique_ptr<duckdb::Expression> bound) {
+std::unique_ptr<duckdb::Expression> AsTokens(
+  duckdb::ClientContext& ctx, std::unique_ptr<duckdb::Expression> bound) {
   const auto& type = bound->GetReturnType();
   const auto id = type.id();
   const bool list =
@@ -298,7 +298,7 @@ struct SqlCall {
       function = call.Function().GetFunctionCallback();
       state = &node_state;
       const auto& exprs = call.GetChildren();
-      duckdb::vector<duckdb::LogicalType> types;
+      std::vector<duckdb::LogicalType> types;
       types.reserve(exprs.size());
       for (const auto& child : exprs) {
         types.push_back(child->GetReturnType());
@@ -393,11 +393,11 @@ std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
 
 BoundSql BindSql(BindContext& ctx, std::string_view owner,
                  std::string_view text, const duckdb::LogicalType& input,
-                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
-                   duckdb::unique_ptr<duckdb::Expression>)>
+                 absl::FunctionRef<std::unique_ptr<duckdb::Expression>(
+                   std::unique_ptr<duckdb::Expression>)>
                    shape) {
   const auto parsed = ParseInputExpression(owner, text);
-  duckdb::unique_ptr<duckdb::Expression> bound;
+  std::unique_ptr<duckdb::Expression> bound;
   RunInTransaction(ctx.client, [&] {
     bound = shape(BindInputExpression(ctx, owner, *parsed, input));
   });
@@ -420,8 +420,8 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   };
 }
 
-BoundSqlExpression::BoundSqlExpression(
-  std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr)
+BoundSqlExpression::BoundSqlExpression(std::string bytes,
+                                       std::unique_ptr<duckdb::Expression> expr)
   : _bytes{std::move(bytes)}, _expr{std::move(expr)} {}
 
 BoundSqlExpression::~BoundSqlExpression() = default;
@@ -433,7 +433,7 @@ const duckdb::Expression& BoundSqlExpression::Get(duckdb::ClientContext& ctx,
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
     duckdb::bound_parameter_map_t params;
-    duckdb::unique_ptr<duckdb::Expression> expr;
+    std::unique_ptr<duckdb::Expression> expr;
     RunInTransaction(ctx, [&] {
       try {
         expr = duckdb::BinaryDeserializer::Deserialize<duckdb::Expression>(

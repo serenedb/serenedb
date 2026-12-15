@@ -4,8 +4,8 @@
 
 namespace duckdb {
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalMaterializedCTE &op,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalMaterializedCTE &op,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// the CTE is evaluated once, so the statistics of its definition hold for every reference to it
 	auto definition_node_stats = PropagateStatistics(op.children[0]);
 
@@ -23,7 +23,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalMate
 		cte_stats.column_stats.push_back(entry->second->ToUnique());
 	}
 	if (definition_node_stats) {
-		cte_stats.node_stats = make_uniq<NodeStatistics>(*definition_node_stats);
+		cte_stats.node_stats = std::make_unique<NodeStatistics>(*definition_node_stats);
 	}
 	cte_stats_map[op.table_index] = std::move(cte_stats);
 
@@ -31,8 +31,8 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalMate
 	return PropagateStatistics(op.children[1]);
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCTERef &op,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCTERef &op,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (op.is_recurring) {
 		// the recurring table is filled during execution - the definition does not describe it
 		return nullptr;
@@ -57,7 +57,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalCTER
 	if (!cte_stats.node_stats) {
 		return nullptr;
 	}
-	return make_uniq<NodeStatistics>(*cte_stats.node_stats);
+	return std::make_unique<NodeStatistics>(*cte_stats.node_stats);
 }
 
 } // namespace duckdb

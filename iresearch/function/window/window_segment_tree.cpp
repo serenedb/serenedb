@@ -35,7 +35,7 @@ WindowSegmentTree::WindowSegmentTree(const BoundWindowExpression &wexpr, WindowS
 
 class WindowSegmentTreeGlobalState : public WindowAggregatorGlobalState {
 public:
-	using AtomicCounters = vector<std::atomic<idx_t>>;
+	using AtomicCounters = std::vector<std::atomic<idx_t>>;
 
 	WindowSegmentTreeGlobalState(ClientContext &context, const WindowSegmentTree &aggregator, idx_t group_count,
 	                             const ValidityMask &partition_mask);
@@ -45,17 +45,17 @@ public:
 	//! The actual window segment tree: an array of aggregate states that represent all the intermediate nodes
 	WindowAggregateStates levels_flat_native;
 	//! For each level, the starting location in the levels_flat_native array
-	vector<idx_t> levels_flat_start;
+	std::vector<idx_t> levels_flat_start;
 	//! The level being built (read)
 	std::atomic<idx_t> build_level;
 	//! The number of entries started so far at each level
-	unique_ptr<AtomicCounters> build_started;
+	std::unique_ptr<AtomicCounters> build_started;
 	//! The number of entries completed so far at each level
-	unique_ptr<AtomicCounters> build_completed;
+	std::unique_ptr<AtomicCounters> build_completed;
 	//! The tree allocators.
 	//! We need to hold onto them for the tree lifetime,
 	//! not the lifetime of the local state that constructed part of the tree
-	vector<unique_ptr<ArenaAllocator>> tree_allocators;
+	std::vector<std::unique_ptr<ArenaAllocator>> tree_allocators;
 
 	// TREE_FANOUT needs to cleanly divide STANDARD_VECTOR_SIZE
 	static constexpr idx_t TREE_FANOUT = 16;
@@ -68,12 +68,12 @@ public:
 
 	enum FramePart : uint8_t { FULL = 0, LEFT = 1, RIGHT = 2 };
 
-	WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr, unique_ptr<WindowCursor> cursor,
+	WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr, std::unique_ptr<WindowCursor> cursor,
 	                      const ValidityArray &filter_mask);
 	~WindowSegmentTreePart();
 
-	unique_ptr<WindowSegmentTreePart> Copy() const {
-		return make_uniq<WindowSegmentTreePart>(allocator, aggr, cursor->Copy(), filter_mask);
+	std::unique_ptr<WindowSegmentTreePart> Copy() const {
+		return std::make_unique<WindowSegmentTreePart>(allocator, aggr, cursor->Copy(), filter_mask);
 	}
 
 	void FlushStates(bool combining);
@@ -118,9 +118,9 @@ public:
 	//! The size of a single aggregate state
 	const idx_t state_size;
 	//! Data pointer that contains a vector of states, used for intermediate window segment aggregation
-	vector<data_t> state;
+	std::vector<data_t> state;
 	//! Scanned data state
-	unique_ptr<WindowCursor> cursor;
+	std::unique_ptr<WindowCursor> cursor;
 	//! Input data chunk, used for leaf segment aggregation
 	DataChunk leaves;
 	//! The filtered rows in inputs.
@@ -134,7 +134,7 @@ public:
 	//! Count of buffered values
 	idx_t flush_count;
 	//! Cache of right side tree ranges for ordered aggregates
-	vector<RightEntry> right_stack;
+	std::vector<RightEntry> right_stack;
 };
 
 class WindowSegmentTreeLocalState : public WindowAggregatorLocalState {
@@ -146,9 +146,9 @@ public:
 	void Evaluate(ExecutionContext &context, const WindowSegmentTreeGlobalState &gsink, const DataChunk &bounds,
 	              Vector &result, idx_t count, idx_t row_idx);
 	//! The left (default) segment tree part
-	unique_ptr<WindowSegmentTreePart> part;
+	std::unique_ptr<WindowSegmentTreePart> part;
 	//! The right segment tree part (for EXCLUDE)
-	unique_ptr<WindowSegmentTreePart> right_part;
+	std::unique_ptr<WindowSegmentTreePart> right_part;
 };
 
 void WindowSegmentTree::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
@@ -160,7 +160,7 @@ void WindowSegmentTree::Finalize(ExecutionContext &context, CollectionPtr collec
 }
 
 WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr,
-                                             unique_ptr<WindowCursor> cursor_p, const ValidityArray &filter_mask)
+                                             std::unique_ptr<WindowCursor> cursor_p, const ValidityArray &filter_mask)
     : allocator(allocator), aggr(aggr),
       order_insensitive(aggr.function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT),
       filter_mask(filter_mask), state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
@@ -187,14 +187,14 @@ WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const Ag
 WindowSegmentTreePart::~WindowSegmentTreePart() {
 }
 
-unique_ptr<GlobalSinkState> WindowSegmentTree::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowSegmentTree::GetGlobalState(ClientContext &context, idx_t group_count,
                                                               const ValidityMask &partition_mask) const {
-	return make_uniq<WindowSegmentTreeGlobalState>(context, *this, group_count, partition_mask);
+	return std::make_unique<WindowSegmentTreeGlobalState>(context, *this, group_count, partition_mask);
 }
 
-unique_ptr<LocalSinkState> WindowSegmentTree::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowSegmentTree::GetLocalState(ExecutionContext &context,
                                                             const GlobalSinkState &gstate) const {
-	return make_uniq<WindowSegmentTreeLocalState>(context);
+	return std::make_unique<WindowSegmentTreeLocalState>(context);
 }
 
 void WindowSegmentTreePart::FlushStates(bool combining) {
@@ -333,12 +333,12 @@ WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(ClientContext &client
 	// Start by building from the bottom level
 	build_level = 0;
 
-	build_started = make_uniq<AtomicCounters>(levels_flat_start.size());
+	build_started = std::make_unique<AtomicCounters>(levels_flat_start.size());
 	for (auto &counter : *build_started) {
 		counter = 0;
 	}
 
-	build_completed = make_uniq<AtomicCounters>(levels_flat_start.size());
+	build_completed = std::make_unique<AtomicCounters>(levels_flat_start.size());
 	for (auto &counter : *build_completed) {
 		counter = 0;
 	}
@@ -350,7 +350,7 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 
 	//	Single part for constructing the tree
 	auto &gstate = gastate.Cast<WindowSegmentTreeGlobalState>();
-	auto cursor = make_uniq<WindowCursor>(*collection, gastate.aggregator.child_idx);
+	auto cursor = std::make_unique<WindowCursor>(*collection, gastate.aggregator.child_idx);
 	const auto leaf_count = collection->size();
 	auto &filter_mask = gstate.filter_mask;
 	WindowSegmentTreePart gtstate(allocator, gastate.aggr, std::move(cursor), filter_mask);
@@ -443,7 +443,7 @@ void WindowSegmentTreeLocalState::Evaluate(ExecutionContext &context, const Wind
 	auto peer_end = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
 
 	if (!part) {
-		part = make_uniq<WindowSegmentTreePart>(allocator, gtstate.aggr, cursor->Copy(), gtstate.filter_mask);
+		part = std::make_unique<WindowSegmentTreePart>(allocator, gtstate.aggr, cursor->Copy(), gtstate.filter_mask);
 	}
 
 	if (gtstate.aggregator.exclude_mode != WindowExcludeMode::NO_OTHER) {

@@ -22,8 +22,8 @@ public:
 	SchemaCatalogEntry &schema;
 
 public:
-	unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
-	vector<Identifier> GetDefaultEntries() override;
+	std::unique_ptr<CatalogEntry> CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) override;
+	std::vector<Identifier> GetDefaultEntries() override;
 };
 
 } // namespace duckdb

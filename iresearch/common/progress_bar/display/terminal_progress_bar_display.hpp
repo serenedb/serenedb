@@ -61,8 +61,8 @@ public:
 public:
 	void Update(double percentage) override;
 	void Finish() override;
-	static string FormatETA(double seconds, bool elapsed = false);
-	static string FormatProgressBar(const ProgressBarDisplayInfo &display_info, int32_t percentage);
+	static std::string FormatETA(double seconds, bool elapsed = false);
+	static std::string FormatProgressBar(const ProgressBarDisplayInfo &display_info, int32_t percentage);
 	static double EstimateRemainingSeconds(double percentage, double elapsed_seconds,
 	                                       double observed_progress_per_second = 0.0);
 

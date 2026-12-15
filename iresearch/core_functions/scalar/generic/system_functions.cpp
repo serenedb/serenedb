@@ -44,7 +44,7 @@ bool VisitUsableSearchPath(ClientContext &context, const CatalogSearchPath &sear
 	return searched_current_catalog;
 }
 
-const CatalogSearchPath &SearchPathOf(ClientContext &context, const shared_ptr<CatalogSearchPath> &function_path) {
+const CatalogSearchPath &SearchPathOf(ClientContext &context, const std::shared_ptr<CatalogSearchPath> &function_path) {
 	return function_path ? *function_path : *ClientData::Get(context).catalog_search_path;
 }
 
@@ -61,8 +61,8 @@ struct CurrentSchemasBindData : public FunctionData {
 	Value result;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CurrentSchemasBindData>(result);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CurrentSchemasBindData>(result);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<CurrentSchemasBindData>();
@@ -70,7 +70,7 @@ public:
 	}
 };
 
-unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
@@ -83,7 +83,7 @@ unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
 		result_val = Value(LogicalType::LIST(LogicalType::VARCHAR));
 	} else {
 		auto implicit_schemas = BooleanValue::Get(schema_value);
-		vector<Value> schema_list;
+		std::vector<Value> schema_list;
 		auto &search_path = SearchPathOf(
 		    context, input.HasBinder() ? input.GetBinder().EntryRetriever().FunctionSearchPath() : nullptr);
 		// PG-compliant implicit prefix: pg_temp (if the session has any temp
@@ -122,7 +122,7 @@ unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
 		});
 		result_val = Value::LIST(LogicalType::VARCHAR, schema_list);
 	}
-	return make_uniq<CurrentSchemasBindData>(std::move(result_val));
+	return std::make_unique<CurrentSchemasBindData>(std::move(result_val));
 }
 
 // current_schemas
@@ -132,7 +132,7 @@ void CurrentSchemasFunction(DataChunk &input, ExpressionState &state, Vector &re
 	result.Reference(info.result, count_t(input.size()));
 }
 
-unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &search_path =
 	    SearchPathOf(context, input.HasBinder() ? input.GetBinder().EntryRetriever().FunctionSearchPath() : nullptr);
@@ -150,7 +150,7 @@ unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
 			schema = Value(*default_schema);
 		}
 	}
-	return make_uniq<CurrentSchemasBindData>(std::move(schema));
+	return std::make_unique<CurrentSchemasBindData>(std::move(schema));
 }
 
 // in_search_path
@@ -159,8 +159,8 @@ void InSearchPathFunction(DataChunk &input, ExpressionState &state, Vector &resu
 	auto &search_path = ClientData::Get(context).catalog_search_path;
 	BinaryExecutor::Execute<string_t, string_t, bool>(
 	    input.data[0], input.data[1], result, [&](string_t db_name, string_t schema_name) {
-		    return search_path->SchemaInSearchPath(context, Identifier(db_name.GetString()),
-		                                           Identifier(schema_name.GetString()));
+		    return search_path->SchemaInSearchPath(context, Identifier(db_name.AsView()),
+		                                           Identifier(schema_name.AsView()));
 	    });
 }
 
@@ -176,7 +176,7 @@ void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &resu
 // version
 void VersionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	auto &product_version = DBConfig::GetConfig(state.GetContext()).options.product_version;
-	auto val = Value(product_version.empty() ? string(DuckDB::LibraryVersion()) : product_version);
+	auto val = Value(product_version.empty() ? DuckDB::LibraryVersion() : product_version);
 	result.Reference(val, count_t(input.size()));
 }
 

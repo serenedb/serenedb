@@ -19,21 +19,21 @@
 namespace duckdb {
 
 struct ClickHouseConnectionParams {
-	string host;
+	std::string host;
 	uint16_t port = 9000;
-	string user = "default";
-	string password;
-	string database = "default";
+	std::string user = "default";
+	std::string password;
+	std::string database = "default";
 	bool secure = false;
 	clickhouse::CompressionMethod compression = clickhouse::CompressionMethod::LZ4;
 
-	static ClickHouseConnectionParams FromConnectionString(const string &connection_string);
+	static ClickHouseConnectionParams FromConnectionString(std::string_view connection_string);
 	clickhouse::ClientOptions ToClientOptions() const;
 };
 
 //! Parse a decimal port string strictly (no locale, no partial parse),
 //! throwing InvalidInputException on failure. Replaces std::stoul.
-uint16_t ParseClickHousePort(const string &value);
+uint16_t ParseClickHousePort(std::string_view value);
 
 class ClickHouseConnection {
 public:
@@ -56,20 +56,20 @@ public:
 	//! bound is in fractional seconds). The postgres analog is the SET
 	//! statement_timeout applied to scan connections. Used on the scan and execute
 	//! paths (not catalog-metadata queries, matching postgres).
-	static clickhouse::Query MakeQuery(duckdb::ClientContext &context, const string &sql);
+	static clickhouse::Query MakeQuery(duckdb::ClientContext &context, const std::string &sql);
 
 	void Execute(optional_ptr<ClientContext> context, clickhouse::Query query);
-	void Select(optional_ptr<ClientContext> context, const string &sql, clickhouse::SelectCallback callback);
+	void Select(optional_ptr<ClientContext> context, const std::string &sql, clickhouse::SelectCallback callback);
 	void BeginSelect(optional_ptr<ClientContext> context, clickhouse::Query query);
 	void BeginSelectWithExternalData(optional_ptr<ClientContext> context, clickhouse::Query query,
 	                                 const clickhouse::ExternalTables &external_tables);
-	void Insert(optional_ptr<ClientContext> context, const string &table, const clickhouse::Block &block);
+	void Insert(optional_ptr<ClientContext> context, const std::string &table, const clickhouse::Block &block);
 	std::optional<clickhouse::Block> NextBlock();
 	void Ping();
 
 	//! Uniform error translation: throw an IOException naming the failed operation and
 	//! carrying the SQL that failed.
-	[[noreturn]] static void ThrowError(const char *op, const string &sql, const std::exception &error);
+	[[noreturn]] static void ThrowError(const char *op, const std::string &sql, const std::exception &error);
 
 	//! Whether idle connections are cached for reuse across transactions/scans
 	//! (ch_connection_cache; on by default). When off, every lease opens a fresh

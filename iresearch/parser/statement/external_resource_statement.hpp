@@ -28,23 +28,23 @@ public:
 	explicit ExternalResourceStatement(ExternalResourceOperation operation);
 
 	ExternalResourceOperation operation;
+	//! Whether `SHOW ALL` was used (include discovered resources, not just locally registered).
+	bool all = false;
 	//! The resource type ('<recipe>'): a string literal, so it is fixed at parse time. Set for CREATE and REGISTER.
-	string type;
+	std::string type;
 	//! The local name: the `AS <name>` alias for CREATE/REGISTER (optional), or the target for DESTROY.
 	Identifier name;
 	//! Create params `(k v, ...)`. Set for CREATE.
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> options;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
 	//! The `FROM <value>` handle expression. Set for REGISTER.
-	unique_ptr<ParsedExpression> handle;
-	//! Whether `SHOW ALL` was used (include discovered resources, not just locally registered).
-	bool all = false;
+	std::unique_ptr<ParsedExpression> handle;
 
 protected:
 	ExternalResourceStatement(const ExternalResourceStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

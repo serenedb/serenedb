@@ -13,11 +13,11 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/list.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <list>
+#include <absl/synchronization/mutex.h>
+#include <memory>
+#include <string>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -35,7 +35,7 @@ template <typename Key, typename Val, typename Payload = DefaultPayload,
 class SharedLruCache {
 public:
 	using key_type = Key;
-	using mapped_type = shared_ptr<Val>;
+	using mapped_type = std::shared_ptr<Val>;
 	using hasher = KeyHash;
 	using key_equal = KeyEqual;
 
@@ -51,14 +51,14 @@ public:
 
 	// Insert `value` with key `key` and explicit memory size. This will replace any previous entry with the same key.
 	template <typename... Types>
-	void Put(Key key, shared_ptr<Val> value, Types... constructor_args) {
+	void Put(Key key, std::shared_ptr<Val> value, Types... constructor_args) {
 		// Remove existing entry if present
 		auto existing_it = entry_map.find(key);
 		if (existing_it != entry_map.end()) {
 			DeleteImpl(existing_it);
 		}
 
-		auto payload = make_uniq<Payload>(std::forward<Types>(constructor_args)...);
+		auto payload = std::make_unique<Payload>(std::forward<Types>(constructor_args)...);
 		auto payload_weight = payload->GetWeight();
 
 		// Evict entries if needed to make room
@@ -92,7 +92,7 @@ public:
 
 	// Look up the entry with key `key`. Return nullptr if not found.
 	template <typename K>
-	shared_ptr<Val> Get(const K &key) {
+	std::shared_ptr<Val> Get(const K &key) {
 		auto entry_map_iter = entry_map.find(key);
 		if (entry_map_iter == entry_map.end()) {
 			return nullptr;
@@ -150,11 +150,11 @@ public:
 
 private:
 	struct Entry {
-		shared_ptr<Val> value;
+		std::shared_ptr<Val> value;
 		idx_t memory;
-		typename list<Key>::iterator lru_iterator;
+		typename std::list<Key>::iterator lru_iterator;
 		// Record payload weight, which is used for global weight control.
-		unique_ptr<Payload> payload;
+		std::unique_ptr<Payload> payload;
 		idx_t payload_weight;
 	};
 
@@ -188,7 +188,7 @@ private:
 		}
 	};
 
-	using EntryMap = unordered_map<KeyConstReference, Entry, KeyReferenceHash, KeyReferenceEqual>;
+	using EntryMap = irs::containers::NodeHashMap<KeyConstReference, Entry, KeyReferenceHash, KeyReferenceEqual>;
 
 	void DeleteImpl(typename EntryMap::iterator iter) {
 		auto lru_iterator = iter->second.lru_iterator;
@@ -218,7 +218,7 @@ private:
 	idx_t max_total_weight;
 	idx_t current_total_weight;
 	EntryMap entry_map;
-	list<Key> lru_list;
+	std::list<Key> lru_list;
 };
 
 } // namespace duckdb

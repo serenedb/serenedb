@@ -55,13 +55,13 @@ duckdb::BindInfo SystemTableGetBindInfo(
 void SystemTableNoScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
                        duckdb::DataChunk&) {}
 
-duckdb::unique_ptr<duckdb::NodeStatistics> SystemTableCardinality(
+std::unique_ptr<duckdb::NodeStatistics> SystemTableCardinality(
   duckdb::ClientContext&, const duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<duckdb::NodeStatistics>(
+  return std::make_unique<duckdb::NodeStatistics>(
     bind_data->Cast<SystemTableBindData>().table.Rows());
 }
 
-duckdb::unique_ptr<duckdb::BaseStatistics> SystemTableStatistics(
+std::unique_ptr<duckdb::BaseStatistics> SystemTableStatistics(
   duckdb::ClientContext&, duckdb::TableFunctionGetStatisticsInput& input) {
   const auto& table = input.bind_data->Cast<SystemTableBindData>().table;
   const auto column = input.column_index.GetPrimaryIndex();
@@ -138,7 +138,7 @@ void SystemTableScanSerialize(
   serializer.WriteProperty(102, "table", entry.name);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> SystemTableScanDeserialize(
+std::unique_ptr<duckdb::FunctionData> SystemTableScanDeserialize(
   duckdb::Deserializer& deserializer, duckdb::BoundTableFunction& function) {
   const auto catalog =
     deserializer.ReadProperty<duckdb::Identifier>(100, "catalog");
@@ -153,7 +153,7 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemTableScanDeserialize(
   const auto& functions = entry.Table().Functions();
   function.init_global = functions.init;
   function.function = functions.scan;
-  return duckdb::make_uniq<SystemTableBindData>(entry);
+  return std::make_unique<SystemTableBindData>(entry);
 }
 
 duckdb::TableFunction SystemScanFunction(duckdb::Identifier name,
@@ -181,10 +181,10 @@ duckdb::TableFunction SystemEntryScanFunction(
   return func;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> SystemFunctionBind(
+std::unique_ptr<duckdb::FunctionData> SystemFunctionBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
   const auto& table = input.info->Cast<SystemFunctionInfo>().table;
   for (const auto& column : table.Columns().Logical()) {
     types.emplace_back(column.Type());
@@ -197,15 +197,15 @@ duckdb::unique_ptr<duckdb::FunctionData> SystemFunctionBind(
   if (input.binder) {
     input.binder->GetStatementProperties().RegisterDBRead(catalog, context);
   }
-  return duckdb::make_uniq<SystemTableBindData>(table, catalog, nullptr);
+  return std::make_unique<SystemTableBindData>(table, catalog, nullptr);
 }
 
 }  // namespace
 
 duckdb::TableFunction BindSystemTableScan(
   catalog::SystemTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
-  bind_data = duckdb::make_uniq<SystemTableBindData>(entry);
+  std::unique_ptr<duckdb::FunctionData>& bind_data) {
+  bind_data = std::make_unique<SystemTableBindData>(entry);
   return SystemEntryScanFunction(entry.Table().Functions());
 }
 
@@ -217,8 +217,7 @@ void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
     auto function = SystemScanFunction(duckdb::Identifier{table->Sql().name},
                                        table->Functions());
     function.bind = SystemFunctionBind;
-    function.function_info =
-      duckdb::make_shared_ptr<SystemFunctionInfo>(*table);
+    function.function_info = std::make_shared<SystemFunctionInfo>(*table);
     if (table->SuperuserOnly()) {
       function.required_capability = duckdb::RoleCapability::Superuser;
     }

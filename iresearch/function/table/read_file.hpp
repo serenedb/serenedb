@@ -15,7 +15,7 @@
 namespace duckdb {
 
 struct ReadFileBindData : public TableFunctionData {
-	unique_ptr<BaseFileReaderOptions> options;
+	std::unique_ptr<BaseFileReaderOptions> options;
 
 	static constexpr const idx_t FILE_NAME_COLUMN = 0;
 	static constexpr const idx_t FILE_CONTENT_COLUMN = 1;
@@ -27,8 +27,8 @@ struct ReadFileGlobalState : public GlobalTableFunctionState {
 	ReadFileGlobalState() {
 	}
 
-	shared_ptr<MultiFileList> file_list;
-	vector<idx_t> column_ids;
+	std::shared_ptr<MultiFileList> file_list;
+	std::vector<idx_t> column_ids;
 	bool requires_file_open = false;
 	bool requires_file_metadata = false;
 };

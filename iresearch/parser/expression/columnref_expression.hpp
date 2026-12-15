@@ -10,7 +10,7 @@
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 struct BindingAlias;
@@ -29,16 +29,16 @@ public:
 	//! Only specify the column name, the table name will be derived later
 	explicit ColumnRefExpression(Identifier column_name);
 	//! Specify a set of names
-	explicit ColumnRefExpression(vector<Identifier> column_names);
+	explicit ColumnRefExpression(std::vector<Identifier> column_names);
 
-	static unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name);
-	static unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name, Identifier table_name);
+	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name);
+	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name, Identifier table_name);
 
 public:
-	const vector<Identifier> &ColumnNames() const {
+	const std::vector<Identifier> &ColumnNames() const {
 		return column_names;
 	}
-	vector<Identifier> &ColumnNamesMutable() {
+	std::vector<Identifier> &ColumnNamesMutable() {
 		return column_names;
 	}
 
@@ -59,21 +59,21 @@ public:
 	}
 
 	Identifier GetName() const override;
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
-	//! The stack of names in order of which they appear (column_names[0].column_names[1].column_names[2]....)
-	vector<Identifier> column_names;
-	optional_idx macro_parameter;
 	bool macro_argument = false;
+	//! The stack of names in order of which they appear (column_names[0].column_names[1].column_names[2]....)
+	std::vector<Identifier> column_names;
+	optional_idx macro_parameter;
 
 private:
 	ColumnRefExpression();

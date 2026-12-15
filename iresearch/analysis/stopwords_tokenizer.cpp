@@ -27,14 +27,14 @@
 namespace irs::analysis {
 
 StopwordsTokenizer::StopwordsTokenizer(
-  duckdb::shared_ptr<const StopwordSet> stopwords) noexcept
+  std::shared_ptr<const StopwordSet> stopwords) noexcept
   : TypedTokenizer{kTraits}, _stopwords{std::move(stopwords)} {
   SDB_ASSERT(_stopwords);
 }
 
 Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
-  auto stopwords = duckdb::make_uniq<StopwordSet>(opts.mask);
+  auto stopwords = std::make_unique<StopwordSet>(opts.mask);
   if (!opts.stopwords_path.empty()) {
     dict::LoadStopwords(*stopwords, opts.stopwords_path);
   }

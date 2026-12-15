@@ -23,17 +23,17 @@ class MappedRowSource;
 class CSVBufferManager {
 public:
 	CSVBufferManager(ClientContext &context, const CSVReaderOptions &options, const OpenFileInfo &file,
-	                 bool per_file_single_threaded, unique_ptr<CSVFileHandle> file_handle);
+	                 bool per_file_single_threaded, std::unique_ptr<CSVFileHandle> file_handle);
 	virtual ~CSVBufferManager() = default;
 
 	//! Opens the file and creates the buffer manager matching its layout
-	static shared_ptr<CSVBufferManager> Open(ClientContext &context, const CSVReaderOptions &options,
+	static std::shared_ptr<CSVBufferManager> Open(ClientContext &context, const CSVReaderOptions &options,
 	                                         const OpenFileInfo &file, bool per_file_single_threaded = false,
-	                                         unique_ptr<CSVFileHandle> file_handle = nullptr);
+	                                         std::unique_ptr<CSVFileHandle> file_handle = nullptr);
 
 	//! Returns a buffer from a buffer id (starting from 0). If it's in the auto-detection then we cache new buffers
 	//! Otherwise we remove them from the cache if they are already there, or just return them bypassing the cache.
-	virtual shared_ptr<CSVBufferHandle> GetBuffer(const idx_t buffer_idx) = 0;
+	virtual std::shared_ptr<CSVBufferHandle> GetBuffer(const idx_t buffer_idx) = 0;
 	virtual void ResetBuffer(const idx_t buffer_idx) = 0;
 	//! If this buffer manager is done. In the context of a buffer manager it means that it read all buffers at least
 	//! once.
@@ -45,15 +45,15 @@ public:
 	virtual idx_t ReadInOrder(char *data, idx_t count, idx_t offset) {
 		return ReadBuffered(data, count, offset);
 	}
-	virtual shared_ptr<CSVBufferHandle> CachedBuffer(const idx_t buffer_idx) {
+	virtual std::shared_ptr<CSVBufferHandle> CachedBuffer(const idx_t buffer_idx) {
 		return GetBuffer(buffer_idx);
 	}
 	//! Resets the buffer manager so the file can be scanned again from the top (e.g., a recursive CTE rescan)
 	virtual void ResetBufferManager() = 0;
 
 	//! unique_ptr to the file handle, gets stolen after sniffing
-	unique_ptr<CSVFileHandle> file_handle;
-	shared_ptr<MappedRowSource> mapped;
+	std::unique_ptr<CSVFileHandle> file_handle;
+	std::shared_ptr<MappedRowSource> mapped;
 
 	//! Whether buffer byte ranges follow deterministically from the file size
 	bool HasKnownBufferRanges() const;
@@ -65,7 +65,7 @@ public:
 	//! Returns the buffer size set for this CSV buffer manager
 	idx_t GetBufferSize() const;
 
-	string GetFilePath() const;
+	std::string GetFilePath() const;
 
 	bool AnyBufferUnpinned() const;
 
@@ -77,11 +77,11 @@ protected:
 	//! The file this Buffer Manager refers to
 	const OpenFileInfo file;
 	//! The cached buffers
-	vector<shared_ptr<CSVBuffer>> cached_buffers;
+	std::vector<std::shared_ptr<CSVBuffer>> cached_buffers;
 	//! The size of the buffer, if the csv file has a smaller size than this, we will use that instead to malloc less
 	idx_t buffer_size;
 	//! Because the buffer manager can be accessed in Parallel we need a mutex.
-	mutex main_mutex;
+	absl::Mutex main_mutex;
 };
 
 } // namespace duckdb

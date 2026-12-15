@@ -3,6 +3,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include <absl/strings/ascii.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -19,7 +20,7 @@
 namespace duckdb {
 
 namespace {
-DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const LogicalType &type) {
+DatePartSpecifier GetDateTypePartSpecifier(const std::string &specifier, const LogicalType &type) {
 	const auto part = GetDatePartSpecifier(specifier);
 	switch (type.id()) {
 	case LogicalType::TIMESTAMP:
@@ -71,29 +72,12 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 		break;
 	}
 
-	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
+	const auto type_name = absl::AsciiStrToLower(magic_enum::enum_name(type.id()));
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
 }
 
-std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
-	switch (part) {
-	case DatePartSpecifier::DOW:
-		return DayOfWeekFun::Name;
-	case DatePartSpecifier::DOY:
-		return DayOfYearFun::Name;
-	case DatePartSpecifier::JULIAN_DAY:
-		return JulianDayFun::Name;
-	case DatePartSpecifier::MILLISECONDS:
-		return MillisecondsFun::Name;
-	case DatePartSpecifier::MICROSECONDS:
-		return MicrosecondsFun::Name;
-	default:
-		return magic_enum::enum_name(part);
-	}
-}
-
 template <int64_t MIN, int64_t MAX, class T>
-unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(vector<BaseStatistics> &child_stats) {
+std::unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(std::vector<BaseStatistics> &child_stats) {
 	// we can only propagate simple date part statistics if the child has stats
 	auto &nstats = child_stats[0];
 	if (!NumericStats::HasMinMax(nstats)) {
@@ -126,9 +110,9 @@ struct DateCacheLocalState : public FunctionLocalState {
 };
 
 template <class OP>
-unique_ptr<FunctionLocalState> InitDateCacheLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> InitDateCacheLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                        FunctionData *bind_data) {
-	return make_uniq<DateCacheLocalState<OP>>();
+	return std::make_unique<DateCacheLocalState<OP>>();
 }
 
 struct DatePart {
@@ -158,7 +142,7 @@ struct DatePart {
 	}
 
 	template <class T, class OP, class TR = int64_t>
-	static unique_ptr<BaseStatistics> PropagateDatePartStatistics(vector<BaseStatistics> &child_stats,
+	static std::unique_ptr<BaseStatistics> PropagateDatePartStatistics(std::vector<BaseStatistics> &child_stats,
 	                                                              const LogicalType &stats_type = LogicalType::BIGINT) {
 		// we can only propagate complex date part stats if the child has stats
 		auto &nstats = child_stats[0];
@@ -191,7 +175,7 @@ struct DatePart {
 	//! Some parts (e.g. month) are monotone as long as the input stays within a single parent period (e.g. year)
 	//! If so, evaluating the part at the endpoints gives exact bounds - otherwise fall back to the fixed [MIN, MAX]
 	template <int64_t MIN, int64_t MAX, class T, class OP, class PARENT_OP>
-	static unique_ptr<BaseStatistics> PropagatePartWithinParentStatistics(vector<BaseStatistics> &child_stats) {
+	static std::unique_ptr<BaseStatistics> PropagatePartWithinParentStatistics(std::vector<BaseStatistics> &child_stats) {
 		auto &nstats = child_stats[0];
 		if (!NumericStats::HasMinMax(nstats)) {
 			return nullptr;
@@ -249,7 +233,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, YearOperator>(input.child_stats);
 		}
 	};
@@ -261,7 +245,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			// min/max of month operator is [1, 12]
 			return PropagatePartWithinParentStatistics<1, 12, T, MonthOperator, YearOperator>(input.child_stats);
 		}
@@ -282,7 +266,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			// min/max of day operator is [1, 31]
 			return PropagatePartWithinParentStatistics<1, 31, T, DayOperator, YearMonthParentOperator>(
 			    input.child_stats);
@@ -302,7 +286,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, DecadeOperator>(input.child_stats);
 		}
 	};
@@ -330,7 +314,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, CenturyOperator>(input.child_stats);
 		}
 	};
@@ -352,7 +336,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, MillenniumOperator>(input.child_stats);
 		}
 	};
@@ -369,7 +353,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			// min/max of quarter operator is [1, 4]
 			return PropagatePartWithinParentStatistics<1, 4, T, QuarterOperator, YearOperator>(input.child_stats);
 		}
@@ -389,7 +373,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<0, 6, T>(input.child_stats);
 		}
 	};
@@ -402,7 +386,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<1, 7, T>(input.child_stats);
 		}
 	};
@@ -414,7 +398,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<1, 366, T, DayOfYearOperator, YearOperator>(input.child_stats);
 		}
 	};
@@ -426,7 +410,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<1, 53, T, WeekOperator, ISOYearOperator>(input.child_stats);
 		}
 	};
@@ -438,7 +422,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, ISOYearOperator>(input.child_stats);
 		}
 	};
@@ -457,7 +441,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, YearWeekOperator>(input.child_stats);
 		}
 	};
@@ -476,7 +460,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, EpochNanosecondsOperator>(input.child_stats);
 		}
 	};
@@ -495,7 +479,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, EpochMicrosecondsOperator>(input.child_stats);
 		}
 	};
@@ -507,7 +491,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, EpochMillisOperator>(input.child_stats);
 		}
 
@@ -529,7 +513,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 59999999999, T, NanosecondsOperator,
 			                                           DayHourMinuteParentOperator>(input.child_stats);
 		}
@@ -542,7 +526,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 59999999, T, MicrosecondsOperator,
 			                                           DayHourMinuteParentOperator>(input.child_stats);
 		}
@@ -555,7 +539,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 59999, T, MillisecondsOperator, DayHourMinuteParentOperator>(
 			    input.child_stats);
 		}
@@ -568,7 +552,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 59, T, SecondsOperator, DayHourMinuteParentOperator>(
 			    input.child_stats);
 		}
@@ -581,7 +565,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 59, T, MinutesOperator, DayHourParentOperator>(
 			    input.child_stats);
 		}
@@ -594,7 +578,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagatePartWithinParentStatistics<0, 24, T, HoursOperator, DayParentOperator>(input.child_stats);
 		}
 	};
@@ -628,7 +612,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, EpochOperator, double>(input.child_stats, LogicalType::DOUBLE);
 		}
 	};
@@ -645,7 +629,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<0, 1, T>(input.child_stats);
 		}
 	};
@@ -680,7 +664,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<0, 0, T>(input.child_stats);
 		}
 	};
@@ -693,7 +677,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<0, 0, T>(input.child_stats);
 		}
 	};
@@ -706,7 +690,7 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateSimpleDatePartStatistics<0, 0, T>(input.child_stats);
 		}
 	};
@@ -718,13 +702,13 @@ struct DatePart {
 		}
 
 		template <class T>
-		static unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 			return PropagateDatePartStatistics<T, JulianDayOperator, double>(input.child_stats, LogicalType::DOUBLE);
 		}
 	};
 
 	struct StructOperator {
-		using part_codes_t = vector<DatePartSpecifier>;
+		using part_codes_t = std::vector<DatePartSpecifier>;
 		using part_mask_t = uint64_t;
 
 		enum MaskBits : uint8_t {
@@ -790,7 +774,7 @@ struct DatePart {
 		}
 
 		template <typename P>
-		static inline P HasPartValue(vector<P> part_values, DatePartSpecifier part) {
+		static inline P HasPartValue(std::vector<P> part_values, DatePartSpecifier part) {
 			auto idx = size_t(part);
 			if (IsBigintDatepart(part)) {
 				return part_values[idx - size_t(DatePartSpecifier::BEGIN_BIGINT)];
@@ -799,8 +783,8 @@ struct DatePart {
 			}
 		}
 
-		using bigint_vec = vector<int64_t *>;
-		using double_vec = vector<double *>;
+		using bigint_vec = std::vector<int64_t *>;
+		using double_vec = std::vector<double *>;
 
 		template <class TA>
 		static inline void Operation(bigint_vec &bigint_values, double_vec &double_values, const TA &input,
@@ -1548,7 +1532,7 @@ double DatePart::EpochOperator::Operation(interval_t input) {
 
 //	TODO: We can't propagate interval statistics because we can't easily compare interval_t for order.
 template <>
-unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<interval_t>(ClientContext &context,
+std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<interval_t>(ClientContext &context,
                                                                                     FunctionStatisticsInput &input) {
 	return nullptr;
 }
@@ -1569,7 +1553,7 @@ double DatePart::EpochOperator::Operation(dtime_tz_t input) {
 }
 
 template <>
-unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dtime_t>(ClientContext &context,
+std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dtime_t>(ClientContext &context,
                                                                                  FunctionStatisticsInput &input) {
 	auto result = NumericStats::CreateEmpty(LogicalType::DOUBLE);
 	result.CopyValidity(input.child_stats[0]);
@@ -1620,7 +1604,7 @@ int64_t DatePart::TimezoneOperator::Operation(dtime_tz_t input) {
 }
 
 template <>
-unique_ptr<BaseStatistics> DatePart::TimezoneOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
+std::unique_ptr<BaseStatistics> DatePart::TimezoneOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
                                                                                        FunctionStatisticsInput &input) {
 	return PropagateSimpleDatePartStatistics<-16 * 60 * 60 + 1, 16 * 60 * 60 - 1, dtime_tz_t>(input.child_stats);
 }
@@ -1641,7 +1625,7 @@ int64_t DatePart::TimezoneHourOperator::Operation(dtime_tz_t input) {
 }
 
 template <>
-unique_ptr<BaseStatistics>
+std::unique_ptr<BaseStatistics>
 DatePart::TimezoneHourOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
                                                                 FunctionStatisticsInput &input) {
 	return PropagateSimpleDatePartStatistics<-15, 15, dtime_tz_t>(input.child_stats);
@@ -1663,7 +1647,7 @@ int64_t DatePart::TimezoneMinuteOperator::Operation(dtime_tz_t input) {
 }
 
 template <>
-unique_ptr<BaseStatistics>
+std::unique_ptr<BaseStatistics>
 DatePart::TimezoneMinuteOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
                                                                   FunctionStatisticsInput &input) {
 	return PropagateSimpleDatePartStatistics<-59, 59, dtime_tz_t>(input.child_stats);
@@ -2015,16 +1999,16 @@ void DatePartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto &date_arg = args.data[1];
 
 	BinaryExecutor::Execute<string_t, T, double>(
-	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> optional<double> {
+	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> std::optional<double> {
 		    if (date.IsFinite()) {
-			    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+			    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 			    if (IsBigintDatepart(part_code)) {
 				    return ExtractElement<T>(part_code, date);
 			    } else {
 				    return ExtractDoubleElement<T>(part_code, date);
 			    }
 		    } else {
-			    return nullopt;
+			    return std::nullopt;
 		    }
 	    });
 }
@@ -2196,7 +2180,7 @@ static function_statistics_t DatePartUnaryStatistics(DatePartSpecifier part_code
 	throw InternalException("Unrecognized DatePartSpecifier in DatePartUnaryStatistics");
 }
 
-unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto part_constant = input.TryGetConstant(0);
@@ -2210,7 +2194,7 @@ unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments().erase(bound_function.GetArguments().begin());
 	const auto type = (arguments[0]->GetReturnType().id());
 	const auto part_code = GetDateTypePartSpecifier(part_name, type);
-	bound_function.SetName(Identifier(StringUtil::Lower(DatePartUnaryFunctionName(part_code))));
+	bound_function.SetName(Identifier(DatePartUnaryFunctionName(part_code)));
 
 	if (IsBigintDatepart(part_code)) {
 		bound_function.SetReturnType(LogicalType::BIGINT);
@@ -2322,7 +2306,7 @@ struct DayNameOperator {
 };
 
 struct StructDatePart {
-	using part_codes_t = vector<DatePartSpecifier>;
+	using part_codes_t = std::vector<DatePartSpecifier>;
 
 	struct BindData : public VariableReturnBindData {
 		part_codes_t part_codes;
@@ -2331,12 +2315,12 @@ struct StructDatePart {
 		    : VariableReturnBindData(stype), part_codes(part_codes_p) {
 		}
 
-		unique_ptr<FunctionData> Copy() const override {
-			return make_uniq<BindData>(stype, part_codes);
+		std::unique_ptr<FunctionData> Copy() const override {
+			return std::make_unique<BindData>(stype, part_codes);
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		// collect names and deconflict, construct return type
@@ -2363,14 +2347,14 @@ struct StructDatePart {
 				name_collision_set.insert(part_name);
 				part_codes.emplace_back(part_code);
 				const auto part_type = IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
-				struct_children.emplace_back(make_pair(part_name, part_type));
+				struct_children.emplace_back(std::make_pair(part_name, part_type));
 			}
 		} else {
 			throw BinderException("%s can only take constant lists of part names", bound_function.GetName());
 		}
 
 		bound_function.SetReturnType(LogicalType::STRUCT(struct_children));
-		return make_uniq<BindData>(bound_function.GetReturnType(), part_codes);
+		return std::make_unique<BindData>(bound_function.GetReturnType(), part_codes);
 	}
 
 	template <typename INPUT_TYPE>
@@ -2394,7 +2378,7 @@ struct StructDatePart {
 
 		// The first computer of a part "owns" it
 		// and other requesters just reference the owner
-		vector<size_t> owners(int(DatePartSpecifier::JULIAN_DAY) + 1, child_entries.size());
+		std::vector<size_t> owners(int(DatePartSpecifier::JULIAN_DAY) + 1, child_entries.size());
 		for (size_t col = 0; col < child_entries.size(); ++col) {
 			const auto part_index = size_t(info.part_codes[col]);
 			if (owners[part_index] == child_entries.size()) {
@@ -2471,11 +2455,11 @@ struct StructDatePart {
 		serializer.WriteProperty(101, "part_codes", info.part_codes);
 	}
 
-	static unique_ptr<FunctionData> DeserializeFunction(Deserializer &deserializer,
+	static std::unique_ptr<FunctionData> DeserializeFunction(Deserializer &deserializer,
 	                                                    BoundScalarFunction &bound_function) {
 		auto stype = deserializer.ReadProperty<LogicalType>(100, "stype");
-		auto part_codes = deserializer.ReadProperty<vector<DatePartSpecifier>>(101, "part_codes");
-		return make_uniq<BindData>(std::move(stype), std::move(part_codes));
+		auto part_codes = deserializer.ReadProperty<std::vector<DatePartSpecifier>>(101, "part_codes");
+		return std::make_unique<BindData>(std::move(stype), std::move(part_codes));
 	}
 
 	template <typename INPUT_TYPE>
@@ -2798,15 +2782,15 @@ ScalarFunctionSet JulianDayFun::GetFunctions() {
 
 //! Binding date_part with a constant part replaces it with the unary part function (year, month, ...), so the bound
 //! call has one argument and must be rendered under the replacement's own name
-static unique_ptr<ParsedExpression> DatePartUnbind(FunctionUnbindInput &input) {
+static std::unique_ptr<ParsedExpression> DatePartUnbind(FunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
 	if (input.children.size() == 1) {
-		return make_uniq<FunctionExpression>(function.GetQualifiedName(), std::move(input.children));
+		return std::make_unique<FunctionExpression>(function.GetQualifiedName(), std::move(input.children));
 	}
 	if (input.children.size() != 2) {
 		return nullptr;
 	}
-	return make_uniq<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(input.children));
+	return std::make_unique<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(input.children));
 }
 
 // Names the "part,ts" pair shared by date_part's per-type overloads.

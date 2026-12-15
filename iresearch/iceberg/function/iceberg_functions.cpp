@@ -8,8 +8,8 @@
 class ExtensionLoader;
 
 namespace duckdb {
-vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(ExtensionLoader &loader) {
-	vector<TableFunctionSet> functions;
+std::vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(ExtensionLoader &loader) {
+	std::vector<TableFunctionSet> functions;
 
 	functions.push_back(GetIcebergSnapshotsFunction());
 	functions.push_back(GetIcebergScanFunction(loader));
@@ -33,8 +33,8 @@ vector<TableFunctionSet> IcebergFunctions::GetTableFunctions(ExtensionLoader &lo
 	return functions;
 }
 
-vector<ScalarFunctionSet> IcebergFunctions::GetScalarFunctions() {
-	vector<ScalarFunctionSet> functions;
+std::vector<ScalarFunctionSet> IcebergFunctions::GetScalarFunctions() {
+	std::vector<ScalarFunctionSet> functions;
 
 	functions.push_back(GetIcebergBucketFunction());
 	functions.push_back(GetIcebergTruncateFunction());

@@ -387,6 +387,14 @@ std::string Select(std::string column, const ClickHouseType& type) {
     case ClickHouseTime::None:
       break;
   }
+  if (type.type.id() == LogicalTypeId::DECIMAL) {
+    const auto width = DecimalType::GetWidth(type.type);
+    return absl::StrCat("reinterpret(", column, ", '",
+                        width <= Decimal::MAX_WIDTH_INT32   ? "Int32"
+                        : width <= Decimal::MAX_WIDTH_INT64 ? "Int64"
+                                                            : "Int128",
+                        "')");
+  }
   return type.wire.empty()
            ? column
            : absl::StrCat("CAST(", column, " AS ", type.wire, ")");

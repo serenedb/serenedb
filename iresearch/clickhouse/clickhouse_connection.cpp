@@ -237,6 +237,16 @@ void Align(ArrowSchema& schema, const LogicalType& type) {
         ArrowSchemaSetFormat(schema, std::string{format.substr(0, 4)});
       }
       return;
+    case LogicalTypeId::DECIMAL:
+      if (format == "i" || format == "l" || format == "w:16") {
+        ArrowSchemaSetFormat(
+          schema, absl::StrCat("d:", DecimalType::GetWidth(type), ",",
+                               DecimalType::GetScale(type),
+                               format == "i"   ? ",32"
+                               : format == "l" ? ",64"
+                                               : ""));
+      }
+      return;
     case LogicalTypeId::BLOB:
       if (format == "u" || format == "U") {
         ArrowSchemaSetFormat(schema, format == "u" ? "z" : "Z");

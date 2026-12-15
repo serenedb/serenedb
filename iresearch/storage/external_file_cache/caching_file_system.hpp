@@ -55,10 +55,10 @@ public:
 public:
 	//! Get shared ownership of the underlying FileHandle
 	DUCKDB_API std::shared_ptr<FileHandle> GetFileHandle();
-	DUCKDB_API void MapLocalFile();
 	//! Read [nr_bytes] bytes at the requested [location].
 	//! Returns a buffer handle group that keeps the data pinned in memory.
 	DUCKDB_API FileBufferHandleGroup Read(idx_t nr_bytes, idx_t location);
+	DUCKDB_API std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool ReadAhead(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool CacheAllowed() const;
 	DatabaseInstance &GetDatabase() const {
@@ -85,6 +85,7 @@ private:
 	std::shared_ptr<InputFile> GetInputFile();
 	FileBufferHandleGroup ReadUncached(idx_t nr_bytes, idx_t location);
 	FileBufferHandleGroup ReadMapped(idx_t nr_bytes, idx_t location);
+	FileBufferHandleGroup PinMapped(idx_t nr_bytes, idx_t location);
 	void Map();
 	//! Record a timed read of a local file into the throughput estimate
 	void RecordReadThroughput(double total_seconds, idx_t bytes);
@@ -115,7 +116,6 @@ private:
 
 	//! Current position (if non-seeking reads)
 	idx_t position;
-	std::atomic<bool> maps {false};
 	absl::once_flag mapped;
 	std::shared_ptr<MappedRowSource> rows;
 

@@ -14,7 +14,6 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t MAPPED_READ_MIN_BYTES = idx_t(1) << 20;
 
 FileBufferHandleGroup OnePin(FilePin pin) {
 	std::vector<FilePin> pins;
@@ -181,10 +180,6 @@ FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t loca
 	return OnePin(std::move(buf));
 }
 
-void CachingFileHandle::MapLocalFile() {
-	maps = true;
-}
-
 void CachingFileHandle::Map() {
 	auto client = context.GetClientContext();
 	if (!client || CacheAllowed() || !OnDiskFile()) {
@@ -196,25 +191,38 @@ void CachingFileHandle::Map() {
 	}
 }
 
-FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t location) {
+FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes, idx_t location) {
 	const auto &mapping = rows->Mapping();
 	const auto data = mapping->GetData(location, nr_bytes);
-	rows->Want(location, location + nr_bytes);
 	GetFileHandle()->ReadInPlace(context, nr_bytes, location);
 	std::vector<FilePin> pins;
 	pins.emplace_back(std::make_shared<MappedRange>(mapping, location, location + nr_bytes), data, nr_bytes);
 	return FileBufferHandleGroup(std::move(pins));
 }
 
+FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t location) {
+	const auto &mapping = rows->Mapping();
+	if (!mapping->IsCached(location, nr_bytes)) {
+		mapping->Populate(location, nr_bytes);
+	}
+	return PinMapped(nr_bytes, location);
+}
+
+std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
+	absl::call_once(mapped, [this] { Map(); });
+	if (!rows || !rows->Mapping()->IsCached(location, nr_bytes)) {
+		return std::nullopt;
+	}
+	return PinMapped(nr_bytes, location);
+}
+
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t location) {
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	if (nr_bytes >= MAPPED_READ_MIN_BYTES && maps.load(std::memory_order_relaxed)) {
-		absl::call_once(mapped, [this] { Map(); });
-		if (rows) {
-			return ReadMapped(nr_bytes, location);
-		}
+	absl::call_once(mapped, [this] { Map(); });
+	if (rows) {
+		return ReadMapped(nr_bytes, location);
 	}
 	auto file = GetInputFile();
 	if (!file) {

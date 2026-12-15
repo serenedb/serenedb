@@ -1141,6 +1141,7 @@ public:
 	void Close() override;
 	void Advise(MappedFileAccess access) override;
 	void Prefetch(idx_t location, idx_t nr_bytes) override;
+	void Populate(idx_t location, idx_t nr_bytes) override;
 	void Evict(idx_t location, idx_t nr_bytes) override;
 	void Release(idx_t location, idx_t nr_bytes) override;
 	bool IsCached(idx_t location, idx_t nr_bytes) override;
@@ -1234,6 +1235,22 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 		::posix_fadvise(fd, NumericCast<off_t>(location + at), NumericCast<off_t>(chunk), POSIX_FADV_WILLNEED);
 #endif
 	}
+}
+
+void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
+	if (location >= size) {
+		return;
+	}
+	nr_bytes = MinValue(nr_bytes, size - location);
+#ifdef MADV_POPULATE_READ
+	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto begin = location / page * page;
+	const auto end = AlignValue(location + nr_bytes, page);
+	if (::madvise(data + begin, end - begin, MADV_POPULATE_READ) == 0) {
+		return;
+	}
+#endif
+	Prefetch(location, nr_bytes);
 }
 
 std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr_bytes) {

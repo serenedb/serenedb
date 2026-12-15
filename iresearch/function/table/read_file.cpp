@@ -69,18 +69,44 @@ struct OpenedFile {
 	bool skipped = false;
 };
 
+class FilterStates {
+public:
+	TableFilterState &Get(ClientContext &context, idx_t position, const TableFilter &filter) {
+		if (states.size() <= position) {
+			states.resize(position + 1);
+		}
+		auto &[known, state] = states[position];
+		if (known != &filter) {
+			known = &filter;
+			state = TableFilterState::Initialize(context, filter);
+		}
+		return *state;
+	}
+
+private:
+	std::vector<std::pair<const TableFilter *, std::unique_ptr<TableFilterState>>> states;
+};
+
 struct ReadFileGlobalState final : public GlobalTableFunctionState {
+	ReadFileGlobalState(const OpenFileInfo &file_p, const LogicalType &content_type_p)
+	    : file(file_p), content_type(content_type_p), remote(FileSystem::IsRemoteFile(file.path)) {
+	}
+
+	const OpenFileInfo &file;
+	const LogicalType &content_type;
+	bool remote;
 	std::vector<FileColumn> columns;
 	optional_ptr<const TableFilterSet> filters;
 	bool reads_content = false;
 	bool reads_metadata = false;
-	OpenedFile file;
+	OpenedFile opened;
 	std::atomic<bool> claimed {false};
 	std::atomic<bool> done {false};
 };
 
 struct ReadFileLocalState final : public LocalTableFunctionState {
 	AllocatedData content;
+	FilterStates filters;
 };
 
 void CheckContentSize(const std::string &path, idx_t size) {
@@ -104,21 +130,21 @@ void NullUnless(Vector &target, ExceptionType null_on, WRITE &&write) {
 	}
 }
 
-void WriteColumn(const ReadFileBindData &bind, OpenedFile &file, FileColumn column, Vector &target) {
+void WriteColumn(const ReadFileGlobalState &state, OpenedFile &opened, FileColumn column, Vector &target) {
 	switch (column) {
 	case FileColumn::FILENAME:
-		FlatVector::GetDataMutable<string_t>(target)[0] = StringVector::AddString(target, bind.file.path);
+		FlatVector::GetDataMutable<string_t>(target)[0] = StringVector::AddString(target, state.file.path);
 		return;
 	case FileColumn::SIZE:
 		NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&]() {
 			FlatVector::GetDataMutable<int64_t>(target)[0] =
-			    file.metadata ? file.metadata->file_size : NumericCast<int64_t>(file.handle->GetFileSize());
+			    opened.metadata ? opened.metadata->file_size : NumericCast<int64_t>(opened.handle->GetFileSize());
 		});
 		return;
 	case FileColumn::LAST_MODIFIED:
 		NullUnless(target, ExceptionType::CONVERSION, [&]() {
-			const auto modified = file.metadata ? file.metadata->last_modification_time
-			                                    : file.handle->file_system.GetLastModifiedTime(*file.handle);
+			const auto modified = opened.metadata ? opened.metadata->last_modification_time
+			                                      : opened.handle->file_system.GetLastModifiedTime(*opened.handle);
 			FlatVector::GetDataMutable<timestamp_tz_t>(target)[0] = timestamp_tz_t(modified);
 		});
 		return;
@@ -131,12 +157,12 @@ void WriteColumn(const ReadFileBindData &bind, OpenedFile &file, FileColumn colu
 	}
 }
 
-LogicalType ColumnType(const ReadFileBindData &bind, FileColumn column) {
+LogicalType ColumnType(const ReadFileGlobalState &state, FileColumn column) {
 	switch (column) {
 	case FileColumn::FILENAME:
 		return LogicalType::VARCHAR;
 	case FileColumn::CONTENT:
-		return bind.content_type;
+		return state.content_type;
 	case FileColumn::LAST_MODIFIED:
 		return LogicalType::TIMESTAMP_TZ;
 	case FileColumn::SIZE:
@@ -146,84 +172,111 @@ LogicalType ColumnType(const ReadFileBindData &bind, FileColumn column) {
 	}
 }
 
-bool Passes(ClientContext &context, const TableFilter &filter, Vector &value) {
-	const auto state = TableFilterState::Initialize(context, filter);
+bool Passes(TableFilterState &filter, Vector &value) {
 	SelectionVector selection;
 	idx_t approved = 1;
-	irs::FilterSelection(selection, value, *state, 1, approved);
+	irs::FilterSelection(selection, value, filter, 1, approved);
 	return approved == 1;
 }
 
-bool PassesStage(ClientContext &context, const ReadFileBindData &bind, const ReadFileGlobalState &state,
-                 OpenedFile &file, FilterStage stage) {
+bool PassesStage(ClientContext &context, const ReadFileGlobalState &state, OpenedFile &opened, FilterStage stage,
+                 FilterStates &filters, optional_ptr<DataChunk> output = nullptr) {
 	if (!state.filters) {
 		return true;
 	}
+	idx_t position = 0;
 	for (auto &entry : *state.filters) {
-		const auto column = state.columns[entry.GetIndex().GetIndex()];
+		const auto index = entry.GetIndex().GetIndex();
+		const auto column = state.columns[index];
 		if (StageOf(column) != stage) {
+			position++;
 			continue;
 		}
-		Vector value(ColumnType(bind, column), idx_t(1));
-		WriteColumn(bind, file, column, value);
-		if (!Passes(context, entry.Filter(), value)) {
+		auto &filter = filters.Get(context, position++, entry.Filter());
+		if (output) {
+			if (!Passes(filter, output->data[index])) {
+				return false;
+			}
+			continue;
+		}
+		Vector value(ColumnType(state, column), idx_t(1));
+		WriteColumn(state, opened, column, value);
+		if (!Passes(filter, value)) {
 			return false;
 		}
 	}
 	return true;
 }
 
-bool OpenHandle(ClientContext &context, const ReadFileBindData &bind, const ReadFileGlobalState &state,
-                OpenedFile &file) {
+std::optional<FileMetadata> ListedMetadata(const OpenFileInfo &file) {
+	FileMetadata metadata;
+	idx_t size;
+	if (!file.extended_info || !file.extended_info->TryGetOption("file_size", size) ||
+	    !file.extended_info->TryGetOption("last_modified", metadata.last_modification_time)) {
+		return std::nullopt;
+	}
+	metadata.file_size = NumericCast<int64_t>(size);
+	return metadata;
+}
+
+bool OpenHandle(ClientContext &context, const ReadFileGlobalState &state, OpenedFile &opened) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	if (state.reads_content || (state.reads_metadata && bind.remote)) {
-		auto flags = FileFlags::FILE_FLAGS_READ;
-		if (bind.remote) {
-			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
+	if (!state.reads_content && state.reads_metadata) {
+		opened.metadata = ListedMetadata(state.file);
+		if (opened.metadata) {
+			return true;
 		}
-		flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-		file.handle = fs.OpenFile(bind.file, flags);
+	}
+	if (state.reads_content || (state.reads_metadata && state.remote)) {
+		auto flags = FileFlags::FILE_FLAGS_READ;
+		if (state.remote) {
+			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
+			flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+		}
+		opened.handle = fs.OpenFile(state.file, flags);
 		return true;
 	}
 	if (state.reads_metadata) {
-		file.metadata = fs.GetStatsIfExists(bind.file);
-		return file.metadata.has_value();
+		opened.metadata = fs.GetStatsIfExists(state.file);
+		return opened.metadata.has_value();
 	}
-	if (!bind.remote || (bind.file.extended_info && bind.file.extended_info->options.contains("file_size"))) {
+	if (!state.remote || (state.file.extended_info && state.file.extended_info->options.contains("file_size"))) {
 		return true;
 	}
-	return fs.FileExists(bind.file.path);
+	return fs.FileExists(state.file.path);
 }
 
-bool Open(ClientContext &context, const ReadFileBindData &bind, const ReadFileGlobalState &state, OpenedFile &file) {
-	if (!file.opened) {
-		file.opened = true;
-		file.skipped = !PassesStage(context, bind, state, file, FilterStage::NAME) ||
-		               !OpenHandle(context, bind, state, file) ||
-		               !PassesStage(context, bind, state, file, FilterStage::METADATA);
-		if (file.skipped) {
-			file.handle.reset();
+bool Open(ClientContext &context, const ReadFileGlobalState &state, OpenedFile &opened, FilterStates &filters) {
+	if (!opened.opened) {
+		opened.opened = true;
+		opened.skipped = !PassesStage(context, state, opened, FilterStage::NAME, filters) ||
+		                 !OpenHandle(context, state, opened) ||
+		                 !PassesStage(context, state, opened, FilterStage::METADATA, filters);
+		if (opened.skipped) {
+			opened.handle.reset();
 		}
 	}
-	return !file.skipped;
+	return !opened.skipped;
 }
 
-string_t ReadContent(ClientContext &context, const ReadFileBindData &bind, OpenedFile &file, AllocatedData &buffer) {
-	const auto &path = bind.file.path;
-	idx_t size = file.content.GetSize();
-	auto data = file.content.get();
+string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, OpenedFile &opened,
+                     AllocatedData &buffer) {
+	const auto &path = state.file.path;
+	idx_t size = opened.content.GetSize();
+	auto data = opened.content.get();
 	if (!data) {
-		const idx_t expected = file.handle->GetFileSize();
+		const idx_t expected = opened.handle->GetFileSize();
 		CheckContentSize(path, expected);
 		if (buffer.GetSize() / 2 > MaxValue(expected, KEPT_BUFFER_BYTES)) {
 			buffer.Reset();
 		}
-		size = ReadFileToEnd(context, *file.handle, path, BufferAllocator::Get(context), buffer, 0, MAX_CONTENT_BYTES);
+		size = ReadFileToEnd(context, *opened.handle, path, BufferAllocator::Get(context), buffer, expected, 0,
+		                     MAX_CONTENT_BYTES);
 		CheckContentSize(path, size);
 		data = buffer.get();
 	}
 	const string_t content(const_char_ptr_cast(data), NumericCast<uint32_t>(size));
-	if (bind.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
+	if (state.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
 		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
 		                            "may want to use read_blob instead.",
 		                            path);
@@ -231,35 +284,30 @@ string_t ReadContent(ClientContext &context, const ReadFileBindData &bind, Opene
 	return content;
 }
 
-bool EmitRow(ClientContext &context, const ReadFileBindData &bind, const ReadFileGlobalState &state, OpenedFile &file,
+bool EmitRow(ClientContext &context, const ReadFileGlobalState &state, OpenedFile &opened, FilterStates &filters,
              AllocatedData &buffer, DataChunk &output) {
-	if (!Open(context, bind, state, file)) {
+	if (!Open(context, state, opened, filters)) {
 		return false;
 	}
 	for (idx_t i = 0; i < state.columns.size(); i++) {
 		const auto column = state.columns[i];
 		auto &target = output.data[i];
 		if (column != FileColumn::CONTENT) {
-			WriteColumn(bind, file, column, target);
+			WriteColumn(state, opened, column, target);
 			continue;
 		}
 		NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&]() {
-			FlatVector::GetDataMutable<string_t>(target)[0] = ReadContent(context, bind, file, buffer);
-			if (file.content.IsSet()) {
-				StringVector::AddAuxiliaryData(target, std::make_unique<SharedDataHolder<AllocatedData>>(
-				                                           std::make_shared<AllocatedData>(std::move(file.content))));
+			FlatVector::GetDataMutable<string_t>(target)[0] = ReadContent(context, state, opened, buffer);
+			if (opened.content.IsSet()) {
+				StringVector::AddAuxiliaryData(
+				    target, std::make_unique<OwnedDataHolder<AllocatedData>>(std::move(opened.content)));
 			}
 		});
 	}
-	file.handle.reset();
-	if (state.filters) {
-		for (auto &entry : *state.filters) {
-			const auto index = entry.GetIndex().GetIndex();
-			if (state.columns[index] == FileColumn::CONTENT && !Passes(context, entry.Filter(), output.data[index])) {
-				output.Reset();
-				return false;
-			}
-		}
+	opened.handle.reset();
+	if (!PassesStage(context, state, opened, FilterStage::CONTENT, filters, output)) {
+		output.Reset();
+		return false;
 	}
 	output.SetChildCardinality(1);
 	return true;
@@ -283,8 +331,10 @@ std::unique_ptr<FunctionData> ReadFileBind(ClientContext &context, TableFunction
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, TableFunctionInitInput &input) {
+	auto &bind = input.bind_data->Cast<ReadFileBindData>();
 	auto &file_input = TableFunctionFileInitInput::Get(input);
-	auto result = std::make_unique<ReadFileGlobalState>();
+	auto result =
+	    std::make_unique<ReadFileGlobalState>(file_input.file ? *file_input.file : bind.file, bind.content_type);
 	result->columns.reserve(input.column_ids.size());
 	for (const auto column_id : input.column_ids) {
 		const auto virtual_column = file_input.VirtualColumn(column_id);
@@ -308,6 +358,14 @@ std::unique_ptr<LocalTableFunctionState> ReadFileInitLocal(ExecutionContext &, T
 	return std::make_unique<ReadFileLocalState>();
 }
 
+void ReadFileReopen(ClientContext &, TableFunctionInput &input) {
+	auto &state = input.global_state->Cast<ReadFileGlobalState>();
+	state.remote = FileSystem::IsRemoteFile(state.file.path);
+	state.opened = OpenedFile();
+	state.claimed.store(false, std::memory_order_relaxed);
+	state.done.store(false, std::memory_order_relaxed);
+}
+
 bool ReadFileClaim(ClientContext &, TableFunctionInput &input) {
 	return !input.global_state->Cast<ReadFileGlobalState>().claimed.exchange(true, std::memory_order_relaxed);
 }
@@ -316,37 +374,39 @@ bool ReadFileReadsAhead(optional_ptr<const FunctionData> bind_data) {
 	return bind_data && bind_data->Cast<ReadFileBindData>().remote;
 }
 
+bool OpenAhead(ClientContext &context, ReadFileGlobalState &state) {
+	FilterStates filters;
+	return Open(context, state, state.opened, filters);
+}
+
 void ReadFilePrepareReadAhead(ClientContext &context, TableFunctionInput &input) {
-	auto &state = input.global_state->Cast<ReadFileGlobalState>();
-	Open(context, input.bind_data->Cast<ReadFileBindData>(), state, state.file);
+	OpenAhead(context, input.global_state->Cast<ReadFileGlobalState>());
 }
 
 idx_t ReadFileHeldBytes(ClientContext &context, TableFunctionInput &input) {
 	auto &state = input.global_state->Cast<ReadFileGlobalState>();
-	return Open(context, input.bind_data->Cast<ReadFileBindData>(), state, state.file) && state.reads_content
-	           ? state.file.handle->GetFileSize()
-			   : 0;
+	return OpenAhead(context, state) && state.reads_content ? state.opened.handle->GetFileSize() : 0;
 }
 
 AsyncResult ReadFileScheduleIO(ClientContext &context, TableFunctionInput &input) {
-	auto &bind = input.bind_data->Cast<ReadFileBindData>();
 	auto &state = input.global_state->Cast<ReadFileGlobalState>();
-	if (!bind.remote || !Open(context, bind, state, state.file) || !state.reads_content) {
+	if (!state.remote || !OpenAhead(context, state) || !state.reads_content) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	auto &file = state.file;
-	const idx_t size = file.handle->GetFileSize();
-	CheckContentSize(bind.file.path, size);
+	auto &opened = state.opened;
+	const idx_t size = opened.handle->GetFileSize();
+	CheckContentSize(state.file.path, size);
 	if (size == 0) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	file.content = BufferAllocator::Get(context).Allocate(size);
+	opened.content = BufferAllocator::Get(context).Allocate(size);
 	std::vector<std::unique_ptr<AsyncTask>> reads;
+	reads.reserve((size + RemoteRowSource::CHUNK_BYTES - 1) / RemoteRowSource::CHUNK_BYTES);
 	for (idx_t offset = 0; offset < size; offset += RemoteRowSource::CHUNK_BYTES) {
-		const FileRead read {file.content.get() + offset, MinValue(RemoteRowSource::CHUNK_BYTES, size - offset),
+		const FileRead read {opened.content.get() + offset, MinValue(RemoteRowSource::CHUNK_BYTES, size - offset),
 		                     offset};
 		reads.push_back(std::make_unique<CallbackAsyncTask>(
-		    [&handle = *file.handle, read, query = QueryContext(context)]() { ReadFileAt(handle, read, query); },
+		    [&handle = *opened.handle, read, query = QueryContext(context)]() { ReadFileAt(handle, read, query); },
 		    read.size));
 	}
 	return AsyncResult::FromTasks(std::move(reads), TaskScheduler::QueryAsyncPool(context));
@@ -357,8 +417,8 @@ void ReadFileScan(ClientContext &context, TableFunctionInput &input, DataChunk &
 	if (state.done.load(std::memory_order_relaxed)) {
 		return;
 	}
-	EmitRow(context, input.bind_data->Cast<ReadFileBindData>(), state, state.file,
-	        input.local_state->Cast<ReadFileLocalState>().content, output);
+	auto &local = input.local_state->Cast<ReadFileLocalState>();
+	EmitRow(context, state, state.opened, local.filters, local.content, output);
 	state.done.store(true, std::memory_order_relaxed);
 }
 
@@ -367,16 +427,21 @@ void ReadFileLookup(ClientContext &context, TableFunctionInput &input, DataChunk
 	if (row == input.pk_lookups.end()) {
 		return;
 	}
-	OpenedFile file;
-	auto content = std::make_shared<AllocatedData>();
 	auto &state = input.global_state->Cast<ReadFileGlobalState>();
-	if (!EmitRow(context, input.bind_data->Cast<ReadFileBindData>(), state, file, *content, output)) {
+	OpenedFile opened;
+	AllocatedData content;
+	if (!EmitRow(context, state, opened, input.local_state->Cast<ReadFileLocalState>().filters, content, output)) {
 		return;
 	}
 	input.pk_survivors[0] = NumericCast<idx_t>(row - input.pk_lookups.begin());
+	if (!content.IsSet()) {
+		return;
+	}
 	for (idx_t i = 0; i < state.columns.size(); i++) {
 		if (state.columns[i] == FileColumn::CONTENT) {
-			StringVector::AddAuxiliaryData(output.data[i], std::make_unique<SharedDataHolder<AllocatedData>>(content));
+			StringVector::AddAuxiliaryData(output.data[i],
+			                               std::make_unique<OwnedDataHolder<AllocatedData>>(std::move(content)));
+			return;
 		}
 	}
 }
@@ -431,6 +496,7 @@ void RegisterReadFile(BuiltinFunctions &set, const char *name, const char *singl
 	settings.lookup_is_io = true;
 	settings.whole_file_column = static_cast<idx_t>(FileColumn::CONTENT);
 	settings.held_bytes = ReadFileHeldBytes;
+	settings.reopen = ReadFileReopen;
 	set.AddFunction(TableFunctionMultiFileWrapper::CreateFunctionSet(SingleFileFunction<CONTENT>(single_file_name),
 	                                                                 name, std::move(settings)));
 	set.AddFunction(SingleFileFunction<CONTENT>(single_file_name));

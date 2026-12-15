@@ -24,7 +24,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -52,8 +51,6 @@ bool MultiFileGlobalState::ClaimsInOrder(ClientContext &context) {
 }
 
 namespace {
-
-using RetiredReaders = absl::InlinedVector<std::shared_ptr<BaseFileReader>, 4>;
 
 class MultiFileFunction : public TableFunction {
 public:
@@ -1023,7 +1020,8 @@ public:
 	static MultiFileClaimResult ClaimPlannedJob(ClientContext &context, const MultiFileBindData &bind_data,
 	                                            MultiFileGlobalState &gstate,
 	                                            ScanReadAheadJobWrapper<MultiFileScanJobState> &job,
-	                                            std::unique_lock<absl::Mutex> &parallel_lock, RetiredReaders &retired) {
+	                                            std::unique_lock<absl::Mutex> &parallel_lock,
+	                                            std::vector<std::shared_ptr<BaseFileReader>> &retired) {
 		while (gstate.planned_claim < gstate.planned_files.size()) {
 			if (gstate.error_opening_file) {
 				return MultiFileClaimResult::EXHAUSTED;
@@ -1099,8 +1097,9 @@ public:
 		return FileClaim::CLAIMED;
 	}
 
-	static void HoldFile(ClientContext &context, HeldMemory &memory, MultiFileScanJobState &job) {
-		const auto bytes = job.reader->HeldBytes(context);
+	static void HoldFile(ClientContext &context, HeldMemory &memory,
+	                     ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
+		const auto bytes = job.reader->Cast<TableFunctionFileReader>().HeldBytes(context);
 		if (memory.waiting_jobs.load(std::memory_order_relaxed) > 0 || !job.hold.TryGrow(memory, bytes)) {
 			job.waits_for = memory;
 			job.waits_for_bytes = bytes;
@@ -1109,16 +1108,17 @@ public:
 	}
 
 	static void CloseFile(ClientContext &context, MultiFileGlobalState &gstate, MultiFileReaderData &reader_data,
-	                      RetiredReaders &retired) {
+	                      std::vector<std::shared_ptr<BaseFileReader>> &retired) {
 		reader_data.file_state = MultiFileFileState::CLOSED;
 		reader_data.reader->FinishFile(context, *gstate.global_state);
 		reader_data.closed_reader = reader_data.reader;
 		retired.push_back(std::move(reader_data.reader));
 	}
 
-	static bool TakeRun(MultiFileGlobalState &gstate, MultiFileScanJobState &job) {
+	static bool TakeRun(MultiFileGlobalState &gstate, ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
 		const auto finished = job.run.size();
 		job.run.clear();
+		job.run.reserve(gstate.run_files);
 		job.run_position = 0;
 		job.hold.Release();
 		OpenFileInfo file;
@@ -1149,10 +1149,9 @@ public:
 
 	static bool OpenOwnFile(ClientContext &context, const MultiFileBindData &bind_data, MultiFileGlobalState &gstate,
 	                        MultiFileScanJobState &job, OpenFileInfo file, idx_t file_index) {
-		auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-		if (!gstate.shares_mapping || !job.own_data ||
-		    !job.own_data->reader->Cast<TableFunctionFileReader>().Reopen(context, file, file_index, data.options,
-		                                                                  bind_data.file_options)) {
+		if (gstate.shares_mapping && job.own_data) {
+			job.reader->Cast<TableFunctionFileReader>().Reopen(context, std::move(file), file_index);
+		} else {
 			auto own_data = std::make_unique<MultiFileReaderData>(std::move(file));
 			if (TrySkipFileFromFilters(context, bind_data, gstate, *own_data, file_index)) {
 				return false;
@@ -1234,13 +1233,14 @@ public:
 	static bool MappingIsPerScan(const MultiFileBindData &bind_data, const MultiFileGlobalState &gstate) {
 		auto &reader_bind = bind_data.reader_bind;
 		auto &interface = *bind_data.interface;
-		return reader_bind.hive_partitioning_indexes.empty() && !reader_bind.filename_idx.IsValid() &&
+		return interface.settings.reopen && reader_bind.hive_partitioning_indexes.empty() &&
 		       reader_bind.schema.empty() && !gstate.multi_file_reader_state &&
 		       (interface.settings.reuses_local_state || !interface.function.init_local) &&
-		       absl::c_all_of(gstate.column_indexes, [](const ColumnIndex &column) {
-			       return !column.IsVirtualColumn() ||
-				          column.GetPrimaryIndex() == MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER ||
-				          column.GetPrimaryIndex() == COLUMN_IDENTIFIER_EMPTY;
+		       absl::c_all_of(gstate.column_indexes, [&](const ColumnIndex &column) {
+			       const auto index = column.GetPrimaryIndex();
+			       return index == MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER ||
+				          index == COLUMN_IDENTIFIER_EMPTY ||
+				          (!column.IsVirtualColumn() && reader_bind.filename_idx != index);
 		       });
 	}
 
@@ -1252,7 +1252,7 @@ public:
 		}
 		const auto previous = std::move(job.reader);
 		const auto previous_file = job.file_index;
-		RetiredReaders retired;
+		auto &retired = job.retired;
 		std::unique_lock<absl::Mutex> parallel_lock(gstate.lock);
 		if (gstate.planned) {
 			return ClaimPlannedJob(context, bind_data, gstate, job, parallel_lock, retired);
@@ -1334,7 +1334,9 @@ public:
 
 	static bool ClaimNextJob(ClientContext &context, const MultiFileBindData &bind_data, MultiFileGlobalState &gstate,
 	                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
-		return ClaimNextJobInternal(context, bind_data, gstate, job) == MultiFileClaimResult::CLAIMED;
+		const auto result = ClaimNextJobInternal(context, bind_data, gstate, job);
+		job.retired.clear();
+		return result == MultiFileClaimResult::CLAIMED;
 	}
 
 	static std::unique_ptr<LocalTableFunctionState>

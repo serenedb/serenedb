@@ -104,9 +104,6 @@ public:
 	DUCKDB_API virtual void PrepareReader(ClientContext &context, GlobalTableFunctionState &);
 	//! Called after opening when the scan is driven by read-ahead, lets the reader pre-open scan resources
 	DUCKDB_API virtual void PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &);
-	virtual idx_t HeldBytes(ClientContext &context) {
-		return 0;
-	}
 
 	virtual bool NeedsLocalState(const LocalTableFunctionState &lstate) const {
 		return false;

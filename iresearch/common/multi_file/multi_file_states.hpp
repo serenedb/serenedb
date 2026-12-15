@@ -293,21 +293,7 @@ struct MultiFileScanJobState {
 	std::vector<OpenFileInfo> run;
 	idx_t run_begin = 0;
 	idx_t run_position = 0;
-	MemoryHold hold;
-	optional_ptr<HeldMemory> waits_for;
-	idx_t waits_for_bytes = 0;
-
-	bool TryAdmitState() {
-		if (!waits_for) {
-			return true;
-		}
-		if (!hold.TryGrow(*waits_for, waits_for_bytes)) {
-			return false;
-		}
-		waits_for->waiting_jobs.fetch_sub(1, std::memory_order_relaxed);
-		return true;
-	}
-
+	std::vector<std::shared_ptr<BaseFileReader>> retired;
 	//! The scan state the job's I/O and decoding operate on, declared last so it is destroyed before the reader
 	std::unique_ptr<LocalTableFunctionState> scan_state;
 };

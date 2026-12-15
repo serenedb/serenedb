@@ -274,6 +274,10 @@ public:
 			DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
 		}
 	};
+	bool IsPipe() override {
+		struct stat status;
+		return fstat(fd, &status) == 0 && (S_ISFIFO(status.st_mode) || S_ISCHR(status.st_mode));
+	}
 };
 
 static void CloseFileAndAppendError(int fd, std::string &extended_error) {
@@ -703,18 +707,15 @@ bool LocalFileSystem::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.file_size;
+	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.last_modification_time;
+	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).last_modification_time;
 }
 
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.file_type;
+	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_type;
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
@@ -2525,26 +2526,35 @@ static bool IsSymbolicLink(const std::string &path) {
 #endif
 }
 
-OpenFileInfo LocalFileSystem::DescribeFile(std::string path, optional_ptr<FileOpener> opener) {
-	OpenFileInfo info(std::move(path));
+std::optional<FileType> LocalFileSystem::DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener) {
+	auto file_metadata = GetStatsIfExists(file, opener);
+	if (!file_metadata) {
+		return std::nullopt;
+	}
 	// a regular file comes with its type, size, modification time and version tag, as from a glob
-	if (auto file_metadata = GetStatsIfExists(info, opener)) {
-		info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = info.extended_info->options;
+	if (file_metadata->file_type == FileType::FILE_TYPE_REGULAR) {
+		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+		auto &options = file.extended_info->options;
 		options.emplace("type", Value("file"));
 		FillFileOptions(*file_metadata, options);
 	}
-	return info;
+	return file_metadata->file_type;
 }
 
 std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener,
                                                            bool absolute_path) {
 	std::vector<OpenFileInfo> result;
-	if (FileExists(path, opener)) {
-		result.push_back(DescribeFile(path, opener));
-	} else if (IsPipe(path, opener)) {
-		result.emplace_back(path);
-	} else if (!absolute_path) {
+	const auto add = [&](std::string candidate) {
+		OpenFileInfo file(std::move(candidate));
+		const auto type = DescribeFile(file, opener);
+		if (type != FileType::FILE_TYPE_REGULAR && type != FileType::FILE_TYPE_FIFO &&
+		    type != FileType::FILE_TYPE_CHARDEV) {
+			return false;
+		}
+		result.push_back(std::move(file));
+		return true;
+	};
+	if (!add(path) && !absolute_path) {
 		Value value;
 		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
 			auto search_paths_str = value.ToString();
@@ -2553,12 +2563,7 @@ std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::strin
 				search_paths.pop_back();
 			}
 			for (auto search_path : search_paths) {
-				auto joined_path = JoinPath(search_path, path);
-				if (FileExists(joined_path, opener)) {
-					result.push_back(DescribeFile(std::move(joined_path), opener));
-				} else if (IsPipe(joined_path, opener)) {
-					result.emplace_back(joined_path);
-				}
+				add(JoinPath(search_path, path));
 			}
 		}
 	}
@@ -2754,11 +2759,10 @@ bool LocalGlobResult::ExpandNextPath() const {
 		} else {
 			if (is_last_component) {
 				// last component - we are emitting a result here
-				auto filename = fs.JoinPath(current_path, next_component);
-				if (fs.FileExists(filename, opener)) {
-					expanded_files.push_back(fs.DescribeFile(std::move(filename), opener));
-				} else if (fs.DirectoryExists(filename, opener)) {
-					expanded_files.emplace_back(std::move(filename));
+				OpenFileInfo file(fs.JoinPath(current_path, next_component));
+				const auto type = fs.DescribeFile(file, opener);
+				if (type == FileType::FILE_TYPE_REGULAR || type == FileType::FILE_TYPE_DIR) {
+					expanded_files.push_back(std::move(file));
 				}
 			} else {
 				// not the last component - add the next directory as "to-be-expanded"

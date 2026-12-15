@@ -111,7 +111,15 @@ private:
 //! Base of the job types driven by ScanReadAhead
 struct ScanReadAheadJob {
 	virtual ~ScanReadAheadJob();
-	virtual bool TryAdmit() {
+
+	bool TryAdmit() {
+		if (!waits_for) {
+			return true;
+		}
+		if (!hold.TryGrow(*waits_for, waits_for_bytes)) {
+			return false;
+		}
+		waits_for->waiting_jobs.fetch_sub(1, std::memory_order_relaxed);
 		return true;
 	}
 
@@ -130,6 +138,9 @@ struct ScanReadAheadJob {
 	std::shared_ptr<ReadAheadJobCompletion> io_completion;
 	//! Total bytes of scheduled I/O for this job
 	idx_t io_bytes = 0;
+	MemoryHold hold;
+	optional_ptr<HeldMemory> waits_for;
+	idx_t waits_for_bytes = 0;
 
 private:
 	ScanReadAheadJob() = default;
@@ -144,9 +155,6 @@ template <class JOB_STATE>
 struct ScanReadAheadJobWrapper final : public ScanReadAheadJob, public JOB_STATE {
 	~ScanReadAheadJobWrapper() override {
 		SettleIO();
-	}
-	bool TryAdmit() override {
-		return JOB_STATE::TryAdmitState();
 	}
 };
 

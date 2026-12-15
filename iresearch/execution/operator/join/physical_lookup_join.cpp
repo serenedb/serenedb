@@ -71,7 +71,7 @@ std::unique_ptr<LocalSinkState> PhysicalLookupJoin::GetLocalSinkState(ExecutionC
 SinkResultType PhysicalLookupJoin::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
 	auto copy = std::make_unique<DataChunk>();
-	copy->Initialize(context.client, chunk.GetTypes(), chunk.size());
+	copy->Initialize(context.client, children[0].get().GetTypes(), chunk.size());
 	chunk.Copy(*copy);
 	local.count += copy->size();
 	local.input.push_back(std::move(copy));
@@ -83,7 +83,8 @@ SinkCombineResultType PhysicalLookupJoin::Combine(ExecutionContext &, OperatorSi
 	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
 	absl::MutexLock guard(sink.lock);
 	sink.count += local.count;
-	absl::c_move(local.input, std::back_inserter(sink.input));
+	sink.input.insert(sink.input.end(), std::make_move_iterator(local.input.begin()),
+	                  std::make_move_iterator(local.input.end()));
 	return SinkCombineResultType::FINISHED;
 }
 

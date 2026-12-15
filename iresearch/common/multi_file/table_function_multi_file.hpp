@@ -86,8 +86,9 @@ struct TableFunctionFileInitInput {
 	//! (Optional) The virtual columns among the column indexes, as a map of the index they are projected in to the
 	//! virtual column id wanted there. A virtual column gets an index of its own, past the columns the function bound
 	optional_ptr<const irs::containers::NodeHashMap<column_t, column_t>> virtual_columns;
-	//! The index of the file this function reads within the scan, and the files the scan reads in total.
+	//! The file this function reads, its index within the scan, and the files the scan reads in total.
 	//! TableFunctionInitInput::op is the operator all those files are read for
+	optional_ptr<const OpenFileInfo> file;
 	optional_idx file_index;
 	optional_ptr<const MultiFileList> files;
 	//! (Optional) The only partitions of the file the function reads - indexes into what its get_partition_stats lists
@@ -147,6 +148,7 @@ typedef AsyncResult (*table_function_schedule_io_t)(ClientContext &context, Tabl
 //! Lets the function pre-open the resources its scan needs, so that claiming a batch does no I/O
 typedef void (*table_function_prepare_read_ahead_t)(ClientContext &context, TableFunctionInput &input);
 typedef idx_t (*table_function_held_bytes_t)(ClientContext &context, TableFunctionInput &input);
+typedef void (*table_function_reopen_t)(ClientContext &context, TableFunctionInput &input);
 //! Combines the schemas of several individually bound files into one. The names and types are pre-filled with the
 //! schemas of the files combined by name - the function can replace or adjust them. Returns the bind data describing
 //! the combined schema, which is then handed to the bind of every file that is read - or nullptr when the files must
@@ -234,6 +236,7 @@ struct TableFunctionMultiFileSettings {
 	bool lookup_is_io = false;
 	optional_idx whole_file_column;
 	table_function_held_bytes_t held_bytes = nullptr;
+	table_function_reopen_t reopen = nullptr;
 	//! Whether one local state may be used to scan several files in turn - the scan then keeps the state it created
 	//! rather than making a new one per file, so that what the function learns while reading a file (like the order
 	//! its filters are best applied in) carries over to the next
@@ -315,7 +318,7 @@ public:
 	void AddVirtualColumn(column_t virtual_column_id) override;
 	void PrepareReader(ClientContext &context, GlobalTableFunctionState &gstate) override;
 	void PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &gstate) override;
-	idx_t HeldBytes(ClientContext &context) override;
+	idx_t HeldBytes(ClientContext &context);
 	void FinishFile(ClientContext &context, GlobalTableFunctionState &gstate) override;
 	bool NeedsLocalState(const LocalTableFunctionState &lstate) const override;
 	bool CanScanIntoOutput() const override {
@@ -344,8 +347,7 @@ public:
 	void BindFunction(ClientContext &context, const TableFunctionFileReaderOptions &options,
 	                  const MultiFileOptions &file_options, bool schema_only = false,
 	                  optional_ptr<const FunctionData> file_bind_data = nullptr);
-	bool Reopen(ClientContext &context, const OpenFileInfo &next, idx_t file_idx,
-	            const TableFunctionFileReaderOptions &options, const MultiFileOptions &file_options);
+	void Reopen(ClientContext &context, OpenFileInfo next, idx_t file_idx);
 	void ReadCardinality(ClientContext &context);
 	//! The cardinality of this file (if the wrapped function can provide one)
 	optional_idx GetCardinality() const {
@@ -387,11 +389,6 @@ public:
 	}
 
 private:
-	std::shared_ptr<FunctionData> BindFile(ClientContext &context, const TableFunctionFileReaderOptions &options,
-	                                       const MultiFileOptions &file_options, bool schema_only,
-	                                       optional_ptr<const FunctionData> file_bind_data,
-	                                       std::vector<LogicalType> &file_types, std::vector<Identifier> &file_names,
-	                                       TableFunctionFileBindInfo &file_info);
 	//! Take the operator and file count of the scan this file is read for from its state
 	void SetScanState(GlobalTableFunctionState &gstate);
 	void PrepareInitInput();

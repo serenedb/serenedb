@@ -82,11 +82,20 @@ bool TableFunctionFileReader::UseCastMap() const {
 	return settings.supports_cast_map;
 }
 
-std::shared_ptr<FunctionData>
-TableFunctionFileReader::BindFile(ClientContext &context, const TableFunctionFileReaderOptions &options,
-                                  const MultiFileOptions &file_options, bool schema_only,
-                                  optional_ptr<const FunctionData> file_bind_data, std::vector<LogicalType> &file_types,
-                                  std::vector<Identifier> &file_names, TableFunctionFileBindInfo &file_info) {
+void TableFunctionFileReader::Reopen(ClientContext &context, OpenFileInfo next, idx_t file_idx) {
+	D_ASSERT(global_state);
+	file = std::move(next);
+	file_list_idx = file_idx;
+	file_input.file_index = file_idx;
+	file_is_assigned = false;
+	exhausted = false;
+	TableFunctionInput input(bind_data.get(), nullptr, global_state.get());
+	settings.reopen(context, input);
+}
+
+void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFunctionFileReaderOptions &options,
+                                           const MultiFileOptions &file_options, bool schema_only,
+                                           optional_ptr<const FunctionData> file_bind_data) {
 	if (!function.bind) {
 		throw InternalException("Table function %s cannot be wrapped in a multi file function - it has no bind",
 		                        function.name);
@@ -113,38 +122,11 @@ TableFunctionFileReader::BindFile(ClientContext &context, const TableFunctionFil
 		file_input.expected_bind_data = options.schema_bind_data.get();
 	}
 	bind_input.multi_file_input = file_input;
+	TableFunctionFileBindInfo file_info;
 	bind_input.file_info = file_info;
-	return function.bind(context, bind_input, file_types, file_names);
-}
-
-bool TableFunctionFileReader::Reopen(ClientContext &context, const OpenFileInfo &next, idx_t file_idx,
-                                     const TableFunctionFileReaderOptions &options,
-                                     const MultiFileOptions &file_options) {
-	init_input.reset();
-	global_state.reset();
-	file = next;
-	file_list_idx = file_idx;
-	std::vector<LogicalType> file_types;
-	std::vector<Identifier> file_names;
-	TableFunctionFileBindInfo file_info;
-	bind_data = BindFile(context, options, file_options, false, nullptr, file_types, file_names, file_info);
-	if (file_types != types || file_names != names || !file_info.columns.empty() || settings.get_file_columns) {
-		return false;
-	}
-	metadata = std::move(file_info.metadata);
-	file_is_assigned = false;
-	exhausted = false;
-	prepared = false;
-	return true;
-}
-
-void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFunctionFileReaderOptions &options,
-                                           const MultiFileOptions &file_options, bool schema_only,
-                                           optional_ptr<const FunctionData> file_bind_data) {
-	TableFunctionFileBindInfo file_info;
 	names.clear();
 	types.clear();
-	bind_data = BindFile(context, options, file_options, schema_only, file_bind_data, types, names, file_info);
+	bind_data = function.bind(context, bind_input, types, names);
 	if (settings.get_file_columns && bind_data) {
 		// the function describes the columns of its file itself - names and types alone would lose their nested
 		// structure and the identifiers that map the files of a scan onto one another
@@ -272,6 +254,7 @@ void TableFunctionFileReader::PrepareInitInput() {
 	if (!filter_global_indices.empty()) {
 		file_input.filter_global_indices = filter_global_indices;
 	}
+	file_input.file = file;
 	file_input.file_index = file_list_idx;
 	file_input.files = scan_files;
 	if (!cast_map.empty()) {

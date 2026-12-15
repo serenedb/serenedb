@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/posting/doc_input.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -171,10 +170,8 @@ double IndexClauseCost(double candidates, uint64_t leaves, uint64_t postings,
                       : static_cast<double>(postings);
   double best = l * kLeafOpen + candidates * l;
   if (leaves > 1) {
-    const double touched = windows * (1.0 - std::exp(-candidates / windows));
-    const double window = l * kLeafOpen + touched * (0.25 * l + 4.0) +
-                          read * (touched / windows) * kScatter +
-                          candidates * kBitTest;
+    const double window = l * kLeafOpen + windows * (0.25 * l + 4.0) +
+                          read * kScatter + candidates * kBitTest;
     best = std::min(best, window);
   }
   if (!split) {

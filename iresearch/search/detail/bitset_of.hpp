@@ -370,20 +370,6 @@ inline bool FoldProbeIsFaster(uint64_t interrogations, size_t terms,
   return interrogations * terms >= docs + SegmentWords(docs_count);
 }
 
-inline bool WindowProbeIsFaster(uint64_t interrogations, size_t terms,
-                                uint64_t docs, doc_id_t docs_count) noexcept {
-  if (terms < 2 || interrogations == 0) {
-    return false;
-  }
-  const auto windows = static_cast<double>(SegmentWindows(docs_count));
-  const auto c = static_cast<double>(interrogations);
-  const auto t = static_cast<double>(terms);
-  const auto d = static_cast<double>(docs);
-  const double touched = windows * (1.0 - std::exp(-c / windows));
-  return c * t >= touched * (2.0 * t + static_cast<double>(kWindowWords)) +
-                    d * (touched / windows) + c;
-}
-
 template<typename Terms>
 bool TakeProbeBitset(Terms terms, const duckdb::InputFile* doc,
                      doc_id_t docs_count, uint64_t interrogations) noexcept {

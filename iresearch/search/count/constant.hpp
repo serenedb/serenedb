@@ -32,8 +32,6 @@ class Constant : public Root {
 
   uint64_t Run(doc_id_t, doc_id_t) final { return _count; }
 
-  bool Whole() const noexcept final { return true; }
-
  private:
   uint64_t _count;
 };

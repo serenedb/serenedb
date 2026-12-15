@@ -57,8 +57,6 @@ class WholeCount : public Root {
 
   uint64_t Finish() final { return _rest ? _rest->Finish() : 0; }
 
-  bool Whole() const noexcept final { return true; }
-
  private:
   uint64_t _count;
   doc_id_t _reach;

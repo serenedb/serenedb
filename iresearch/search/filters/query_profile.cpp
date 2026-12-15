@@ -186,8 +186,6 @@ class ProfiledCount : public QueryProfile::Profiled<count::Root> {
     _counter.Docs(count);
     return count;
   }
-
-  bool Whole() const noexcept final { return _inner->Whole(); }
 };
 
 class ProfiledTop : public QueryProfile::Profiled<top::Root> {

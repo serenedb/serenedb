@@ -30,8 +30,11 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -371,6 +374,33 @@ void RunKeys(const ScanGlobalState& g,
   }
 }
 
+bool ConstantCount(const irs::Filter& filter) {
+  if (filter.type() == irs::Type<irs::ByTerm>::id()) {
+    return true;
+  }
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return false;
+  }
+  const auto& boolean = irs::utils::downCast<irs::BooleanFilter>(filter);
+  size_t terms = 0;
+  size_t others = 0;
+  for (const auto occur :
+       {irs::Occur::Must, irs::Occur::Should, irs::Occur::MustNot}) {
+    terms += boolean.Terms(occur).size();
+    for (const auto& child : boolean.Filters(occur)) {
+      if (child && child->type() == irs::Type<irs::ByTerm>::id()) {
+        ++terms;
+      } else {
+        ++others;
+      }
+      if (terms > 1 || others > 0) {
+        return false;
+      }
+    }
+  }
+  return terms == 1 && others == 0;
+}
+
 std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
                                     const irs::Filter* where) {
   const auto& bind = g.Bind();
@@ -492,6 +522,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 
   const auto where = g.ClaimedWhere();
+  const bool constant_count = g.shape == ScanShape::Count &&
+                              g.col_filters.empty() && where &&
+                              ConstantCount(*where);
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
   irs::ColFilterStateCache states;
@@ -510,7 +543,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     const auto& sub = g.reader[seg];
     const auto& groups = segment.groups;
     const auto count = groups.Count();
-    const bool split = g.splittable && count > 1;
+    const bool split =
+      g.splittable && count > 1 &&
+      !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
       ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);

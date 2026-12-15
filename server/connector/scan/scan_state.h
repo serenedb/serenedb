@@ -383,11 +383,9 @@ struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
-  irs::BlockingOnce whole_check;
   uint64_t checked_duals = 0;
   bool skips = false;
   bool split = false;
-  bool whole_counted = false;
 };
 
 class ScanBarrier {

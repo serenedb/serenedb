@@ -135,8 +135,6 @@ class TermCount : public Root {
     return count;
   }
 
-  bool Whole() const noexcept final { return true; }
-
  private:
   uint64_t Count(doc_id_t min, doc_id_t max) {
     const auto count = _posting.state.cookie.docs_count;
@@ -207,8 +205,6 @@ class AllCount : public Root {
     const auto stop = std::min(max, _end);
     return stop > min ? stop - min : 0;
   }
-
-  bool Whole() const noexcept final { return true; }
 
  private:
   doc_id_t _end;

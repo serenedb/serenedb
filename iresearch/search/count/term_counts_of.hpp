@@ -20,13 +20,12 @@
 
 #pragma once
 
-#include <algorithm>
 #include <memory>
 #include <vector>
 
 #include "iresearch/search/count/term_counts.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -37,24 +36,17 @@ class TermCountsOf : public TermCounts {
  public:
   TermCountsOf(detail::LazyBitset& set, const duckdb::InputFile* doc,
                IndexFeatures layout, bool bounds) noexcept
-    : _set{set}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
+    : _set{set}, _reader{doc}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
+    detail::CountAgainst sink{_set, min, max};
     if (term.docs_count == 1) {
-      const auto doc = doc_limits::min() + term.doc_delta;
-      return doc >= min && doc < max && _set.Contains(doc);
+      sink.Doc(doc_limits::min() + term.doc_delta);
+    } else {
+      _reader.Read(term, _bounds, FeaturesHaveFreq(_layout), sink);
     }
-    max = std::min(max, _set.End());
-    const auto first = _set.Probe(min, max);
-    if (first >= max) {
-      return 0;
-    }
-    _set.Reach(max);
-    detail::PostingFill<Input> posting{term, _doc, _layout, _bounds,
-                                       FeaturesHaveFreq(_layout)};
-    return posting.CountIn(first, max, _set.Words(),
-                           detail::BitsetStorage::kMin);
+    return sink.Total();
   }
 
   bool Any(uint32_t ordinal, const PostingMeta& term, doc_id_t min,
@@ -85,28 +77,46 @@ class TermCountsOf : public TermCounts {
       return _set.Contains(doc_limits::min() + term.doc_delta);
     }
     detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    return Scan(posting, doc_limits::min(), doc_limits::eof());
-  }
-
- private:
-  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t doc,
-                             doc_id_t max) {
-    while (doc < max) {
-      if (const auto hint = posting.Probe(doc); hint != doc) {
-        doc = hint;
-        continue;
+    auto doc = doc_limits::min();
+    for (;;) {
+      doc = posting.Probe(doc);
+      if (doc_limits::eof(doc)) {
+        return false;
       }
-      const auto next = _set.Probe(doc, max);
+      const auto next = _set.Probe(doc);
       if (next == doc) {
         return true;
       }
+      if (doc_limits::eof(next)) {
+        return false;
+      }
       doc = next;
     }
-    return false;
+  }
+
+ private:
+  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t min,
+                             doc_id_t max) {
+    auto doc = min;
+    for (;;) {
+      doc = posting.Probe(doc);
+      if (doc >= max) {
+        return false;
+      }
+      const auto next = _set.Probe(doc);
+      if (next == doc) {
+        return true;
+      }
+      if (next >= max) {
+        return false;
+      }
+      doc = next;
+    }
   }
 
   detail::LazyBitset& _set;
   std::vector<std::unique_ptr<detail::PostingProbe<Input>>> _probes;
+  detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;
   bool _bounds;

@@ -49,10 +49,6 @@ class Subtract : public Root {
 
   uint64_t Finish() final { return _total->Finish() - _excluded->Finish(); }
 
-  bool Whole() const noexcept final {
-    return _total->Whole() && _excluded->Whole();
-  }
-
  private:
   Root::ptr _total;
   Root::ptr _excluded;

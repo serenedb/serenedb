@@ -165,6 +165,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	} else {
 		require_rebind();
 	}
+	for (auto &filter : filters) {
+		if (filter->is_index_condition) {
+			ExpressionBarrier::RejectIndexCondition(*filter->filter);
+		}
+	}
 	// Partial type-based filter pushdown is not implemented for table in-out functions.
 	const bool requires_partial_pushdown = !get.children.empty() && get.function.supports_pushdown_type;
 	// WITH ORDINALITY numbers the rows the function emits, so pushing a filter into the function would renumber the

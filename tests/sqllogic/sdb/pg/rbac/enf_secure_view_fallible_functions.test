@@ -1,0 +1,127 @@
+statement ok
+DROP ROLE IF EXISTS esvf_reader;
+
+
+statement ok
+CREATE ROLE esvf_reader LOGIN PASSWORD 'esvf_pw';
+
+
+statement ok
+CREATE TABLE esvf_data (id INT, setting TEXT, typmod INT, classid OID);
+
+
+statement ok
+INSERT INTO esvf_data VALUES (1, 'search_path', -1, 1259), (2, 'esvf_hidden_value', 12345, 424242), (3, 'TimeZone', -1, 1259);
+
+
+statement ok
+CREATE TABLE esvf_allowed (id INT);
+
+
+statement ok
+INSERT INTO esvf_allowed VALUES (1), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvf_joined AS SELECT d.id, d.setting, d.typmod, d.classid FROM esvf_data d JOIN esvf_allowed a ON d.id = a.id;
+
+
+statement ok
+CREATE SECURE VIEW esvf_listed AS SELECT id, setting FROM esvf_data WHERE id IN (SELECT id FROM esvf_allowed);
+
+
+statement ok
+GRANT SELECT ON esvf_joined, esvf_listed TO esvf_reader;
+
+
+statement ok
+CREATE TABLE esvf_copy AS SELECT * FROM esvf_joined;
+
+
+query
+SELECT count(*) AS n FROM esvf_copy
+WHERE current_setting(setting) IS DISTINCT FROM 'x'
+  AND format_type(1186, typmod) IS DISTINCT FROM 'x'
+  AND information_schema._pg_interval_type(1186, typmod) IS DISTINCT FROM 'x'
+  AND pg_describe_object(classid, 1, 0) IS DISTINCT FROM 'x'
+  AND (pg_identify_object(classid, 1, 0)).type IS DISTINCT FROM 'x'
+  AND pg_get_acl(classid, 1, 0)::TEXT IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE current_setting(setting) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_listed WHERE current_setting(setting) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE format_type(1186, typmod) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE information_schema._pg_interval_type(1186, typmod) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE pg_describe_object(classid, 1, 0) IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE (pg_identify_object(classid, 1, 0)).type IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT count(*) AS n FROM esvf_joined WHERE pg_get_acl(classid, 1, 0)::TEXT IS DISTINCT FROM 'x';
+----
+n
+2
+
+
+connection c_esvf user=esvf_reader password=esvf_pw
+query
+SELECT current_setting('TimeZone') IS NOT NULL AS known;
+----
+known
+t
+
+
+statement ok
+DROP VIEW esvf_listed;
+
+
+statement ok
+DROP VIEW esvf_joined;
+
+
+statement ok
+DROP ROLE esvf_reader;

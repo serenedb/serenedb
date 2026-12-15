@@ -6,7 +6,6 @@
 #include <stdint.h>
 #include <atomic>
 
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -63,49 +62,6 @@ struct ParquetMetadataCacheEntry {
 	bool has_deletes;
 };
 
-struct ParquetReadBindData : public TableFunctionData {
-	// These come from the initial_reader, but need to be stored in case the initial_reader is removed by a filter
-	idx_t initial_file_cardinality;
-	idx_t initial_file_row_groups;
-	idx_t initial_file_size = 0;
-	idx_t initial_file_data_size = 0;
-	idx_t explicit_cardinality = 0; // can be set to inject exterior cardinality knowledge (e.g. from a data lake)
-	std::unique_ptr<ParquetFileReaderOptions> options;
-	irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression> projection_expressions;
-
-	ParquetOptions &GetParquetOptions() {
-		return options->options;
-	}
-	const ParquetOptions &GetParquetOptions() const {
-		return options->options;
-	}
-
-	std::unique_ptr<FunctionData> Copy() const override {
-		auto result = std::make_unique<ParquetReadBindData>();
-		result->initial_file_cardinality = initial_file_cardinality;
-		result->initial_file_row_groups = initial_file_row_groups;
-		result->initial_file_size = initial_file_size;
-		result->initial_file_data_size = initial_file_data_size;
-		result->explicit_cardinality = explicit_cardinality;
-		result->options = std::make_unique<ParquetFileReaderOptions>(options->options);
-		result->projection_expressions = projection_expressions;
-		return std::move(result);
-	}
-
-	const std::vector<ParquetMetadataCacheEntry> &TryLoadCaches(const MultiFileBindData &bind_data, ClientContext &context);
-
-private:
-	std::vector<ParquetMetadataCacheEntry> caches;
-	bool attempted_to_load_caches = false;
-};
-
-void ParquetMultiFileInfo::BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
-                                      std::vector<Identifier> &names, MultiFileBindData &bind_data) {
-	auto &parquet_bind = bind_data.bind_data->Cast<ParquetReadBindData>();
-	bind_data.reader_bind = bind_data.multi_file_reader->BindReader(
-	    context, return_types, names, *bind_data.file_list, bind_data, *parquet_bind.options, bind_data.file_options);
-}
-
 static bool ParquetScanPushdownExpression(ClientContext &context, const LogicalGet &get, Expression &expr) {
 	return true;
 }
@@ -158,17 +114,6 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(ClientContext &
 		result.emplace_back(std::move(metadata_entry), is_valid, has_deletes);
 	}
 	return result;
-}
-
-const std::vector<ParquetMetadataCacheEntry> &ParquetReadBindData::TryLoadCaches(const MultiFileBindData &bind_data,
-                                                                            ClientContext &context) {
-	if (attempted_to_load_caches) {
-		return caches;
-	}
-	// only attempt to load the caches once
-	attempted_to_load_caches = true;
-	caches = LoadMetadataCaches(context, *bind_data.file_list);
-	return caches;
 }
 
 //! The row groups of every file of the scan, taken from their cached metadata - empty unless all of it can be used
@@ -439,189 +384,34 @@ TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
 	return result;
 }
 
-std::unique_ptr<BaseFileReaderOptions> ParquetMultiFileInfo::InitializeOptions(ClientContext &context,
-                                                                          optional_ptr<TableFunctionInfo> info) {
-	return std::make_unique<ParquetFileReaderOptions>(context);
-}
-
-bool ParquetMultiFileInfo::ParseCopyOption(ClientContext &context, const Identifier &key, const std::vector<Value> &values,
-                                           BaseFileReaderOptions &file_options, std::vector<Identifier> &,
-                                           std::vector<LogicalType> &) {
-	const auto declared =
-	    TableFunctionMultiFileWrapper::GetDeclaredOption(ParquetScanFunction::GetSingleFileFunction(), key);
-	if (!declared) {
-		return false;
-	}
-	MultiFileOptions multi_file_options;
-	return ParseOption(context, declared->first,
-	                   TableFunctionMultiFileWrapper::CopyOptionValue(key, declared->second, values),
-	                   multi_file_options, file_options);
-}
-
-bool ParquetMultiFileInfo::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
-                                       MultiFileOptions &file_options, BaseFileReaderOptions &base_options) {
-	auto &parquet_options = base_options.Cast<ParquetFileReaderOptions>();
-	auto &options = parquet_options.options;
+void ParquetScanFunction::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
+                                      ParquetOptions &options) {
 	if (val.IsNull()) {
 		throw BinderException("Cannot use NULL as argument to %s", key);
 	}
-	if (key == "compression") {
-		// COMPRESSION has no effect on parquet read.
-		// These options are determined from the file.
-		return true;
-	}
 	if (key == "binary_as_string") {
 		options.binary_as_string = BooleanValue::Get(val);
-		return true;
+		return;
 	}
 	if (key == "can_have_nan") {
 		options.can_have_nan = BooleanValue::Get(val);
-		return true;
+		return;
 	}
 	if (key == "explicit_cardinality") {
 		options.explicit_cardinality = UBigIntValue::Get(val);
-		return true;
+		return;
 	}
 	if (key == "encryption_config") {
 		options.encryption_config = ParquetEncryptionConfig::Create(context, val);
-		return true;
+		return;
 	}
 	if (key == "prefetch_strategy") {
 		options.prefetch_strategy = ParquetPrefetchStrategyOptionFromString(StringValue::Get(val));
-		return true;
+		return;
 	}
 	if (key == "utf8_validation") {
 		options.utf8_validation_option = ParseUtf8Validation(StringValue::Get(val));
-		return true;
 	}
-	return false;
-}
-
-std::unique_ptr<TableFunctionData> ParquetMultiFileInfo::InitializeBindData(MultiFileBindData &multi_file_data,
-                                                                       std::unique_ptr<BaseFileReaderOptions> options_p) {
-	auto result = std::make_unique<ParquetReadBindData>();
-	// Set the explicit cardinality if requested
-	result->options = irs::utils::downCast<ParquetFileReaderOptions>(std::move(options_p));
-	auto &parquet_options = result->GetParquetOptions();
-	if (parquet_options.explicit_cardinality) {
-		auto file_count = multi_file_data.file_list->GetTotalFileCount();
-		result->explicit_cardinality = parquet_options.explicit_cardinality;
-		result->initial_file_cardinality = result->explicit_cardinality / (file_count ? file_count : 1);
-	}
-	return std::move(result);
-}
-
-void ParquetMultiFileInfo::GetBindInfo(const TableFunctionData &bind_data_p, BindInfo &info) {
-	auto &bind_data = bind_data_p.Cast<ParquetReadBindData>();
-	auto &parquet_options = bind_data.GetParquetOptions();
-	info.type = ScanType::PARQUET;
-	info.InsertOption("binary_as_string", Value::BOOLEAN(parquet_options.binary_as_string));
-}
-
-optional_idx ParquetMultiFileInfo::MaxThreads(const MultiFileBindData &bind_data_p,
-                                              const MultiFileGlobalState &global_state,
-                                              FileExpandResult expand_result) {
-	if (expand_result == FileExpandResult::MULTIPLE_FILES) {
-		// always launch max threads if we are reading multiple files
-		return optional_idx();
-	}
-	auto &bind_data = bind_data_p.bind_data->Cast<ParquetReadBindData>();
-	return MaxValue(bind_data.initial_file_row_groups, static_cast<idx_t>(1));
-}
-
-void ParquetMultiFileInfo::FinalizeBindData(MultiFileBindData &multi_file_data) {
-	auto &bind_data = multi_file_data.bind_data->Cast<ParquetReadBindData>();
-	if (multi_file_data.initial_reader) {
-		auto &initial_reader = multi_file_data.initial_reader->Cast<ParquetReader>();
-		bind_data.initial_file_cardinality = initial_reader.NumRows();
-		bind_data.initial_file_row_groups = initial_reader.NumRowGroups();
-		bind_data.initial_file_size = initial_reader.GetFileSize();
-		bind_data.initial_file_data_size = initial_reader.GetDataSize();
-		if (bind_data.initial_file_data_size >= bind_data.initial_file_size) {
-			// this should not be possible - we need at least some metadata in the file
-			// FIXME: should this throw an error?
-			bind_data.initial_file_data_size = bind_data.initial_file_size - 1;
-		}
-		bind_data.options->options = initial_reader.parquet_options;
-	}
-}
-
-std::unique_ptr<NodeStatistics> ParquetMultiFileInfo::GetCardinality(ClientContext &context,
-                                                                const MultiFileBindData &bind_data, idx_t file_count) {
-	auto &parquet_data = bind_data.bind_data->Cast<ParquetReadBindData>();
-	if (parquet_data.explicit_cardinality) {
-		return std::make_unique<NodeStatistics>(parquet_data.explicit_cardinality);
-	}
-	if (file_count == 1) {
-		// if we have one file we can just use the cardinality of that file
-		return std::make_unique<NodeStatistics>(parquet_data.initial_file_cardinality);
-	}
-	// multiple parquet files
-	// check if we have cached Parquet metadata we can use to get the estimate
-	auto &caches = parquet_data.TryLoadCaches(bind_data, context);
-	if (!caches.empty()) {
-		// we have cached Parquet data - use it to get the cardinality estimate
-		idx_t cardinality = 0;
-		for (auto &cache : caches) {
-			// note: since this is just an estimate we don't need to look at whether or not the cache is valid
-			cardinality += cache.metadata->metadata->num_rows;
-		}
-		return std::make_unique<NodeStatistics>(cardinality);
-	}
-	// we don't have any scan data - check if we can get some intel from the file list
-	// in particular - if we have file sizes, we try to estimate rows per file from the file size
-	MultiFileListScanData scan_data;
-	scan_data.scan_type = MultiFileListScanType::FETCH_IF_AVAILABLE;
-	bind_data.file_list->InitializeScan(scan_data);
-	OpenFileInfo file;
-	idx_t initial_cardinality = MaxValue<idx_t>(parquet_data.initial_file_cardinality, 1ULL);
-	idx_t estimated_bytes_per_row = parquet_data.initial_file_data_size / initial_cardinality;
-	// for very small cardinalities, compression doesn't really work well
-	// to compensate if initial_cardinality is small we decrease estimated_bytes_per_row
-	// for 1 row we divide by 10, for 2 rows we divide by 9, etc
-	if (initial_cardinality < 10) {
-		estimated_bytes_per_row /= 11 - initial_cardinality;
-	}
-	estimated_bytes_per_row = MaxValue<idx_t>(estimated_bytes_per_row, 10ULL);
-
-	idx_t files_with_sizes = 0;
-	idx_t estimated_file_row_count = 0;
-	while (bind_data.file_list->Scan(scan_data, file)) {
-		if (!file.extended_info) {
-			// no extended info
-			estimated_file_row_count = 0;
-			break;
-		}
-		idx_t current_file_size;
-		if (!file.extended_info->TryGetOption("file_size", current_file_size)) {
-			// no file size available
-			estimated_file_row_count = 0;
-			break;
-		}
-		// we have the file size - estimate row count based on estimated bytes per row
-		files_with_sizes++;
-		idx_t rows_in_this_file = MaxValue<idx_t>(current_file_size / estimated_bytes_per_row, 1ULL);
-		estimated_file_row_count += rows_in_this_file;
-	}
-	idx_t per_file_cardinality;
-	if (estimated_file_row_count > 0) {
-		// use estimate based on file sizes
-		per_file_cardinality = estimated_file_row_count / files_with_sizes;
-	} else {
-		// no estimate based on file sizes - use initial file cardinality
-		per_file_cardinality = parquet_data.initial_file_cardinality;
-	}
-	// if we have several files, our cardinality estimate can be way off if our initial file is ~empty
-	// we set the minimum per file cardinality to 1000 just to avoid greatly underestimating
-	idx_t min_per_file_cardinality = 1000ULL;
-	if (per_file_cardinality < min_per_file_cardinality) {
-		per_file_cardinality = min_per_file_cardinality;
-	}
-	return std::make_unique<NodeStatistics>(per_file_cardinality * file_count);
-}
-
-std::unique_ptr<BaseStatistics> ParquetReader::GetStatistics(ClientContext &context, const Identifier &name) {
-	return ReadStatistics(name);
 }
 
 double ParquetReader::GetProgressInFile(ClientContext &context) {
@@ -629,65 +419,12 @@ double ParquetReader::GetProgressInFile(ClientContext &context) {
 	return 100.0 * (static_cast<double>(read_rows) / static_cast<double>(NumRows()));
 }
 
-void ParquetMultiFileInfo::AddVirtualColumns(virtual_column_map_t &result) {
+virtual_column_map_t ParquetScanFunction::VirtualColumns(ClientContext &, optional_ptr<FunctionData>) {
+	virtual_column_map_t result;
 	MultiFileReader::AddFileRowNumberColumn(result);
 	result.emplace(ParquetReader::COLUMN_IDENTIFIER_FILE_ROW_GROUP_NUMBER,
 	               TableColumn("file_row_group_number", LogicalType::UBIGINT));
-}
-
-void ParquetMultiFileInfo::GetVirtualColumns(ClientContext &, MultiFileBindData &, virtual_column_map_t &result) {
-	AddVirtualColumns(result);
-}
-
-std::shared_ptr<BaseFileReader> ParquetMultiFileInfo::CreateReader(ClientContext &context, GlobalTableFunctionState &,
-                                                              BaseUnionData &union_data_p,
-                                                              const MultiFileBindData &bind_data_p) {
-	auto &union_data = union_data_p.Cast<ParquetUnionData>();
-	return std::make_shared<ParquetReader>(context, union_data.file, union_data.options, union_data.metadata);
-}
-
-std::shared_ptr<BaseFileReader> ParquetMultiFileInfo::CreateReader(ClientContext &context, GlobalTableFunctionState &,
-                                                              const OpenFileInfo &file, idx_t file_idx,
-                                                              const MultiFileBindData &multi_bind_data) {
-	auto &bind_data = multi_bind_data.bind_data->Cast<ParquetReadBindData>();
-	return std::make_shared<ParquetReader>(context, file, bind_data.GetParquetOptions(), nullptr,
-	                                      bind_data.projection_expressions);
-}
-
-std::shared_ptr<BaseFileReader> ParquetMultiFileInfo::CreateReader(ClientContext &context, const OpenFileInfo &file,
-                                                              BaseFileReaderOptions &options_p,
-                                                              const MultiFileOptions &) {
-	auto &options = options_p.Cast<ParquetFileReaderOptions>();
-	return std::make_shared<ParquetReader>(context, file, options.options);
-}
-
-std::shared_ptr<BaseUnionData> ParquetReader::GetUnionData(idx_t file_idx) {
-	auto result = std::make_unique<ParquetUnionData>(file);
-	result->names.reserve(columns.size());
-	result->types.reserve(columns.size());
-	for (auto &column : columns) {
-		result->names.push_back(column.name.GetIdentifierName());
-		result->types.push_back(column.type);
-	}
-
-	result->options = parquet_options;
-	result->metadata = metadata;
-	if (file_idx == 0) {
-		result->reader = shared_from_this();
-	} else {
-		result->root_schema = std::move(root_schema);
-	}
-	return std::move(result);
-}
-
-std::unique_ptr<GlobalTableFunctionState> ParquetMultiFileInfo::InitializeGlobalState(ClientContext &, MultiFileBindData &,
-                                                                                 MultiFileGlobalState &global_state) {
-	return std::make_unique<ParquetReadGlobalState>(global_state.op);
-}
-
-std::unique_ptr<LocalTableFunctionState> ParquetMultiFileInfo::InitializeLocalState(ClientContext &,
-                                                                               GlobalTableFunctionState &) {
-	return std::make_unique<ParquetReadLocalState>();
+	return result;
 }
 
 bool ParquetReader::TryInitializeScan(ClientContext &context, GlobalTableFunctionState &gstate_p,
@@ -751,14 +488,6 @@ AsyncResult ParquetReader::Scan(ClientContext &context, GlobalTableFunctionState
 		gstate.row_groups_scanned_unreported += scan_state.row_groups_decoded - decoded_before;
 	}
 	return result;
-}
-
-std::unique_ptr<MultiFileReaderInterface> ParquetMultiFileInfo::Copy() {
-	return std::make_unique<ParquetMultiFileInfo>();
-}
-
-FileGlobInput ParquetMultiFileInfo::GetGlobInput() {
-	return FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "parquet");
 }
 
 } // namespace duckdb

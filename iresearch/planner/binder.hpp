@@ -78,6 +78,7 @@ class CopyQueryNode;
 class LogicalVacuum;
 
 class ColumnList;
+struct DomainInfo;
 class ExternalDependency;
 class FunctionSignature;
 class TableFunction;
@@ -389,6 +390,12 @@ public:
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpression &expression);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ColumnDefinition &column);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, CreateTableInfo &info);
+	void QualifyUserFunctions(const SchemaCatalogEntry &home, DomainInfo &info);
+	void BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain_name, DomainInfo &info,
+	                    const LogicalType &base_type, LogicalDependencyList &dependencies);
+	static std::vector<std::unique_ptr<BoundConstraint>>
+	BindDomainConstraints(ClientContext &context, const SchemaCatalogEntry &schema, const Identifier &domain_name,
+	                      const DomainInfo &info, const LogicalType &value_type);
 	std::unique_ptr<BoundConstraint> BindConstraint(const Constraint &constraint, const Identifier &table,
 	                                           const ColumnList &columns);
 	std::unique_ptr<BoundConstraint> BindUniqueConstraint(const Constraint &constraint, const Identifier &table,

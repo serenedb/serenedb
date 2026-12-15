@@ -3,6 +3,7 @@
 #include <array>
 #include "iresearch/common/common.hpp"
 #include <optional>
+#include <string_view>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/httpfs/http/http_object_version.hpp"
@@ -121,7 +122,7 @@ private:
 	S3Provider(S3ProviderMatch route_p, S3CompatibilityProfile profile_p);
 
 private:
-	static HTTPObjectVersion ParseVersionValue(HTTPObjectVersionType type, const std::string &value);
+	static HTTPObjectVersion ParseVersionValue(HTTPObjectVersionType type, std::string_view value);
 
 private:
 	//! Finalized route and compatibility policy

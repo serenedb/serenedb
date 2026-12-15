@@ -427,8 +427,6 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog", "getpgusername", "() AS CAST(current_user AS name)"},
   {"pg_catalog", "pg_jit_available", "() AS false"},
   {"pg_catalog", "pg_numa_available", "() AS false"},
-  {"pg_catalog", "pg_sleep",
-   "(seconds) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
   {"pg_catalog", "pg_sleep_for",
    R"((duration INTERVAL) AS
       pg_sleep(extract(epoch FROM clock_timestamp() + duration) -

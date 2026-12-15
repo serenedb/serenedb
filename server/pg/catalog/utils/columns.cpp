@@ -144,10 +144,7 @@ const std::vector<std::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
 
 std::optional<OwnedConstraint> FindConstraint(const Session& session,
                                               uint64_t oid) {
-  if (!session.database || oid == kInvalidOid) {
-    return std::nullopt;
-  }
-  auto owner = session.database->LookupOwner(*session.transaction, oid);
+  auto owner = ShownOwner(session, oid);
   const auto* constraints = owner ? ConstraintsOf(*owner) : nullptr;
   if (!constraints) {
     return std::nullopt;

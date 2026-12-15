@@ -55,7 +55,7 @@ DROP DOMAIN [ IF EXISTS ] name [, ...] [ RESTRICT | CASCADE ]
 
 A `CHECK` expression refers to the value being checked as `VALUE`. A constraint without a name is named `<domain>_check` or `<domain>_not_null`, with a number added when that name is taken. `COLLATE` is allowed only for a text base type.
 
-A column of a domain type is described to clients by the domain's base type. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains`, `domain_constraints` and `column_domain_usage` list domains, their constraints and the columns that use them.
+A column or a value of a domain over a built-in type is described by the base type: to clients, in `pg_attribute` and `information_schema.columns`, and by `pg_typeof`. A domain over an enum or a composite type is described by the domain itself. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains` and `domain_constraints` list domains and their constraints.
 
 ## Limitations
 
@@ -63,3 +63,5 @@ A column of a domain type is described to clients by the domain's base type. The
 - `ALTER DOMAIN ... RENAME TO` and `ALTER DOMAIN ... SET SCHEMA` fail while a column uses the domain.
 - A domain cannot be defined over a domain of another database.
 - A type alias (`CREATE TYPE name AS type`) cannot be defined over a domain.
+- `information_schema.column_domain_usage` does not list a column of a domain over a built-in type.
+- A query parameter cast to a domain (`$1::name`) is not checked until a table stores it.

@@ -55,7 +55,7 @@ db error: ERROR: value for domain dx_pos violates check constraint "dx_pos_odd"
 
 
 statement error
-INSERT INTO dx_t VALUES (3, 1, 200, 'sad', 'y')
+INSERT INTO dx_t VALUES (3, 1, 201, 'sad', 'y')
 ----
 db error: ERROR: value for domain dx_small violates check constraint "dx_small_check"
 

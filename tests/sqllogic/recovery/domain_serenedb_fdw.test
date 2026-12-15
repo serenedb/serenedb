@@ -27,7 +27,7 @@ statement ok
 SELECT * FROM pg_backup_stop();
 
 statement ok
-ALTER DOMAIN dsf_pos ADD CONSTRAINT dsf_pos_small CHECK (VALUE < 10)
+ALTER DOMAIN dsf_pos ADD CONSTRAINT dsf_pos_small CHECK (VALUE < 10) NOT VALID
 
 statement ok
 CREATE SERVER dsf_snap FOREIGN DATA WRAPPER serenedb_fdw

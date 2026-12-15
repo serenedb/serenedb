@@ -32,7 +32,7 @@ query
 SELECT id, v, pg_typeof(v) FROM t;
 ----
 id	v	pg_typeof
-1	5	d
+1	5	integer
 
 
 connection after_crash

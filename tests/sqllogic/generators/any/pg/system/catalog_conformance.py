@@ -14,8 +14,8 @@ CAUSES = {
     "index_desc": "CREATE INDEX drops DESC",
     "numeric": "A bare numeric is DECIMAL(38,10)",
     "owner": "The bootstrap superuser has oid 16384, not 10",
-    "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, and a jsonb column "
-              "is json",
+    "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, a jsonb column "
+              "is json, and a column of a domain over a built-in type has the base type",
     "quoted_keywords": "quote_ident, regclass and regtype quote words only DuckDB reserves",
     "ri_triggers": "SereneDB checks foreign keys without internal triggers",
     "serial_sequence": "serial creates a bigint sequence where PostgreSQL creates an integer one",

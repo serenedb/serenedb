@@ -77,7 +77,7 @@ Each line is a rule of fields separated by spaces. A field lists several values 
 
 Rules are matched first-to-last against the connection's type, database, role, and client address; the first match decides the method. For example, the ruleset above trusts every client from the private `10.0.0.0/8` network and requires a password from everywhere else.
 
-The connection types are `local` (a unix socket), `host` (TCP, with or without TLS), `hostssl` (TCP with TLS) and `hostnossl` (TCP without TLS). `hostgssenc` rules are accepted and never match, since SereneDB has no GSSAPI encryption; `hostnogssenc` matches like `host`.
+The connection types are `local` (a unix socket), `host` (TCP, with or without TLS), `hostssl` (TCP with TLS) and `hostnossl` (TCP without TLS). `hostgssenc` rules are accepted and never match, since SereneDB has no GSSAPI encryption; `hostnogssenc` matches like `host`. [TLS](../../get-started/connect.md#tls) shows how the server and its clients set up connections with TLS.
 
 | Method | Effect |
 |---|---|
@@ -179,7 +179,15 @@ Both files may pull in other files. A line `include <file>` reads that file's ru
 
 serened does not start when its `pg_hba.conf` or `pg_ident.conf` cannot be read or has an error: fix the file and start it again. Without the files, the default rules and no maps apply.
 
-The same rules decide a login to the HTTP APIs, such as the [Elasticsearch API](../../integrations/elasticsearch-api.md#authentication), whose `Authorization` header carries a role and its password as base64 of `<role>:<password>` after `Basic`, `ApiKey` or `Bearer`: the request's client address, its role and the listener's database pick the rule, and the rule's method checks the password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, `ldap` and `radius` check the password with their servers, `oauth` and `jwt` take the password as the token, `ident` asks the client's host, and `cert` accepts an HTTPS request whose client certificate matches the role; `clientcert` and `map` options are checked as for PostgreSQL connections, `system_user` shows the method and identity in the same way, and a refused login gets `401`.
+<DocCallout type="attention" title="The superuser cannot be locked out">
+
+Whatever ruleset you install, the bootstrap superuser keeps its local access — an un-droppable safety rule is checked first. It lets `postgres` in without a password while it has none; once it has one, the rule asks for it, unless the first rule of your ruleset that matches the connection is `trust`. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
+
+</DocCallout>
+
+## Logins to the HTTP APIs
+
+The same rules decide a login to the HTTP APIs, such as the [Elasticsearch API](../../integrations/elasticsearch-api.md#authentication) and the [MCP endpoint](../../reference/http-apis/mcp.md#log-in), whose `Authorization` header carries a role and its password as base64 of `<role>:<password>` after `Basic`, `ApiKey` or `Bearer`: the request's client address, its role and the listener's database pick the rule, and the rule's method checks the password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, `ldap` and `radius` check the password with their servers, `oauth` and `jwt` take the password as the token, `ident` asks the client's host, and `cert` accepts an HTTPS request whose client certificate matches the role; `clientcert` and `map` options are checked as for PostgreSQL connections, `system_user` shows the method and identity in the same way, and a refused login gets `401`.
 
 A token can also come alone, as OAuth clients send it: `Authorization: Bearer <token>`. Its role is then the one the first `oauth` or `jwt` rule for the request's address and database maps the token's identity to (`sub` for `oauth`, the `jwt_matching_claim_key` claim for `jwt`): the identity itself without a map, or the role the first map line matching the identity names; of an array claim, the first value that maps to a role. That role's own rule then decides the login, as for any other request; the token's role claim, as PostgREST reads it, is `jwt_matching_claim_key=role` with no map.
 
@@ -192,12 +200,6 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:9200?api=es&anon
 A refused request gets `401` with `WWW-Authenticate: Basic realm="serenedb"`. Where an `oauth` rule applies to the request's address and database, a `Bearer` challenge follows with the rule's scope and `resource_metadata`, the address of the request's `/.well-known/oauth-protected-resource` document (RFC 9728), which names the issuer and the scopes: MCP clients find where to get a token this way. A `jwt` rule adds a plain `Bearer` challenge.
 
 Every request carries its credentials, so every request is a login of its own. A connection keeps a checked `Authorization` header and accepts it again without the full check until a role, a role membership or a database changes, the rules or the user name maps change, the role's password passes its `VALID UNTIL`, or the token expires; other DDL, such as creating a table, keeps it. A keep-alive client therefore asks an LDAP or RADIUS server once until one of these happens, not on every request, and a changed password, rule, map, role or role membership takes effect on its next request. The header carries the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
-
-<DocCallout type="attention" title="The superuser cannot be locked out">
-
-Whatever ruleset you install, the bootstrap superuser keeps its local access — an un-droppable safety rule is checked first. It lets `postgres` in without a password while it has none; once it has one, the rule asks for it, unless the first rule of your ruleset that matches the connection is `trust`. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
-
-</DocCallout>
 
 ## Connections through a proxy
 

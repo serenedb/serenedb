@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (SELECT '## Section ' || lpad(i::VARCHAR, 5, '0') || chr(10) || chr(10) || 'Body ' || i || ' ' || repeat('lorem ipsum ', 40) || chr(10) AS line FROM range(12000) t(i))
+TO '${__TEST_DIR__}/mlp.md' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET late_materialization_lookup_max_rows = 10000;
+
+query
+EXPLAIN (FORMAT compact) SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/mlp.md') ORDER BY title DESC LIMIT 5000;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5000) Key: file_index, file_row_number
+  TOP_N (est=5000) Top: 5000; Order By: title DESC
+    READ_MARKDOWN_SECTIONS (est=15302) Function: READ_MARKDOWN_SECTIONS; Projections: title; Column Filter: optional: Dynamic Filter (title > ?)
+  READ_MARKDOWN_SECTIONS (est=5000) Function: READ_MARKDOWN_SECTIONS; Projections: content
+
+query
+SELECT count(*) AS n, min(title) AS first, max(title) AS last, bool_and(starts_with(content, 'Body ' || ltrim(title[9:], '0') || ' lorem')) AS matches
+FROM (SELECT title, content FROM read_markdown_sections('${__TEST_DIR__}/mlp.md') ORDER BY title DESC LIMIT 5000);
+----
+n	first	last	matches
+5000	Section 07000	Section 11999	t

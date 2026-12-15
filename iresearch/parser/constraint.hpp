@@ -64,6 +64,7 @@ public:
 	DUCKDB_API virtual ~Constraint();
 
 	ConstraintType type;
+	bool validated = true;
 	//! User-specified constraint name (from CONSTRAINT name ...), or empty.
 	std::string constraint_name;
 	idx_t oid = 0;

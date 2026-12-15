@@ -200,7 +200,7 @@ TEST_F(DatabaseDirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   ClaimLocation(location);
   std::ofstream{owner, std::ios::trunc} << "another\n";
   EXPECT_THROW(ClaimLocation(location), irs::SqlException);
-  ReleaseLocation(location);
+  ReleaseLocation(location, 1);
   Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
 }
@@ -213,7 +213,7 @@ TEST_F(DatabaseDirectoryTest, AReleasedLocationKeepsItsOwnerUntilItsFilesGo) {
   const auto owner = _root / "released" / kOwnerFile;
   const auto file = std::filesystem::path{store} / "0000000000000007.col";
   std::ofstream{file} << "rows";
-  ReleaseLocation(location);
+  ReleaseLocation(location, 1);
   Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(owner));
   BeginStorageWork();
@@ -226,7 +226,7 @@ TEST_F(DatabaseDirectoryTest, AClaimAfterAReleaseKeepsTheOwner) {
   const auto location = Path("reclaimed");
   std::filesystem::create_directories(StoreDirOf(location));
   ClaimLocation(location);
-  ReleaseLocation(location);
+  ReleaseLocation(location, 1);
   ClaimLocation(location);
   Runtime::Get().Background().Drain();
   EXPECT_TRUE(std::filesystem::exists(_root / "reclaimed" / kOwnerFile));

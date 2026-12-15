@@ -68,11 +68,11 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 
 - [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP to the part of the Elasticsearch REST API that SereneDB serves. Support is partial. The guide's example runs with versions 8.19 and 9.5 of the Python `elasticsearch` client.
 - [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source. Support for Grafana 10.4.2 is partial.
-- [OpenTelemetry Collector](./opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
+- [OpenTelemetry Collector](../observability/opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
 
 ## Connection parameters
 
-PostgreSQL connections require a user name. If the startup packet omits the database name or sends an empty one, SereneDB connects to the database named after that user. An explicit database name takes precedence.
+PostgreSQL connections require a user name. If the startup packet omits the database name or sends an empty one, SereneDB connects to the database named after that user. An explicit database name takes precedence. [Connect](../get-started/connect.md) shows how clients write these settings in a connection string.
 
 Any other parameter in the startup packet, such as `search_path`, `TimeZone` or `role`, is applied as if the session ran `SET` with the user's privileges, after the user's [role defaults](../reference/sql/statements/alter-role.md). A parameter the user may not set, such as a `role` the user cannot `SET ROLE` to, refuses the connection. The `options` parameter takes PostgreSQL's `-c name=value` and `--name=value` arguments, applied the same way before the other parameters.
 

@@ -73,6 +73,18 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 
 <SqlLogicTest id="reference/sql/statements/show/example_006" />
 
+## Check the version
+
+`SHOW server_version` returns the PostgreSQL version the server reports to clients:
+
+<SqlLogicTest id="reference/sql/statements/show/server_version" />
+
+`SELECT version()` adds the SereneDB release:
+
+<SqlLogicTest id="reference/sql/statements/show/version" />
+
+[Check the version](../../../resources/releases/versioning.md#check-the-version) shows how to check it from the command line.
+
 ## See also
 
 - [DESCRIBE](describe.md) returns the columns of a table or query.

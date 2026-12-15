@@ -14,9 +14,17 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
+#include <string_view>
 
 namespace duckdb {
+
+namespace {
+
+constexpr std::string_view GCS_GENERATION_TAG = "gcs-generation:";
+
+} // namespace
 
 const char *S3Provider::GetVersionParameterName(HTTPObjectVersionType type) {
 	switch (type) {
@@ -29,12 +37,12 @@ const char *S3Provider::GetVersionParameterName(HTTPObjectVersionType type) {
 	}
 }
 
-HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, const std::string &value) {
+HTTPObjectVersion S3Provider::ParseVersionValue(HTTPObjectVersionType type, std::string_view value) {
 	if (type == HTTPObjectVersionType::S3_VERSION_ID) {
 		if (value.empty()) {
 			throw InvalidInputException("%s cannot be empty", GetVersionParameterName(type));
 		}
-		return HTTPObjectVersion(type, value);
+		return HTTPObjectVersion(type, std::string{value});
 	}
 	D_ASSERT(type == HTTPObjectVersionType::GCS_GENERATION);
 	uint64_t generation = 0;
@@ -109,6 +117,15 @@ HTTPObjectVersion S3Provider::ReadObjectVersion(const ExtendedOpenFileInfo &info
 			versions.emplace(name, entry->second.ToString());
 		}
 	}
+	if (versions.empty() && GetType() == S3ProviderType::GCS) {
+		const auto entry = info.options.find("etag");
+		if (entry != info.options.end()) {
+			std::string_view tag = StringValue::Get(entry->second);
+			if (absl::ConsumePrefix(&tag, GCS_GENERATION_TAG)) {
+				return ParseVersionValue(HTTPObjectVersionType::GCS_GENERATION, tag);
+			}
+		}
+	}
 	return ParseObjectVersion(GetType(), versions);
 }
 
@@ -124,7 +141,7 @@ void S3Provider::ApplyReadCondition(const HTTPReadCondition &condition, HTTPHead
 
 std::string S3Provider::GetVersionTag(const HTTPObjectVersion &version, const std::string &etag) const {
 	if (version.GetType() == HTTPObjectVersionType::GCS_GENERATION) {
-		return absl::StrCat("gcs-generation:", version.GetValue());
+		return absl::StrCat(GCS_GENERATION_TAG, version.GetValue());
 	}
 	return etag;
 }

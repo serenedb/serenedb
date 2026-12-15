@@ -350,7 +350,7 @@ Calculates the weighted average of all non-null values in `arg`, where each valu
 
 ## Approximate Aggregates
 
-The table below shows the available approximate aggregate functions.
+The table below shows the available approximate aggregate functions. [Approximate counts and percentiles](../../../analytics/analytical-sql.md#approximate-counts-and-percentiles) compares them with the exact functions on a table of sales.
 
 | Function                                              | Description                                                                                                                | Example                            |
 | :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- | :--------------------------------- |

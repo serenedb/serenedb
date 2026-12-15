@@ -13,8 +13,7 @@ import RailroadSource from './pivot.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-The `PIVOT` statement allows distinct values within a column to be separated into their own columns.
-The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value.
+The `PIVOT` statement allows distinct values within a column to be separated into their own columns. The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value. [Analytical SQL](../../../analytics/analytical-sql.md#pivot-and-unpivot) shows `PIVOT` and `UNPIVOT` on a table of sales.
 
 SereneDB implements both the SQL Standard `PIVOT` syntax and a simplified `PIVOT` syntax that automatically detects the columns to create while pivoting.
 `PIVOT_WIDER` may also be used in place of the `PIVOT` keyword.

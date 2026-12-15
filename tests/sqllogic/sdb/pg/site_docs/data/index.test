@@ -577,6 +577,29 @@ filename	content	size	last_modified	date	part
 data/parquet-testing/hive-partitioning/simple/part=a/date=2012-01-01/data_0.parquet	<slt:ignore>	<slt:ignore>	2024-11-12 02:23:20	2012-01-01	a
 data/parquet-testing/hive-partitioning/simple/part=b/date=2013-01-01/data_0.parquet	<slt:ignore>	<slt:ignore>	2024-11-12 02:23:20	2013-01-01	b
 
+# DOCS_TEST: read_file_skip
+
+statement ok
+COPY (SELECT 'A short note.' AS content) TO '${__TEST_DIR__}/data_index_read_file_example_005_note.txt' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (SELECT repeat('log line ', 500) AS content) TO '${__TEST_DIR__}/data_index_read_file_example_005_server.log' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT parse_filename(filename) AS file, size, content
+#| FROM read_text('notes/*')
+#| WHERE size < 1000;
+
+# DOCS_TEST_BODY
+
+query
+SELECT regexp_replace(filename, '^.*_example_005_', '') AS file, size, rtrim(content, chr(10)) AS content
+FROM read_text('${__TEST_DIR__}/data_index_read_file_example_005_*')
+WHERE size < 1000;
+----
+file	size	content
+note.txt	14	A short note.
+
 # DOCS_TEST: insert_rows
 
 # DOCS_TEST_BODY

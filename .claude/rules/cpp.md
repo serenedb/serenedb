@@ -25,6 +25,8 @@ Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`,
 ## Performance
 
 - No unnecessary copy or allocation; none at all in hot paths.
+- A class carries no avoidable padding: its small members (flags, enums, 32-bit integers) are declared together, and first in a class whose base ends short of its alignment, where they fall into the base's tail padding. `-Wpadded` names the padding, `-Xclang -fdump-record-layouts-simple` the offsets. Reordering an existing class moves scalar members only: members with a constructor or a destructor keep their order, and constructor initializer lists and designated initializers follow the declarations.
+- In a state shared between threads a lock-guarded member stays behind its lock, and an atomic that is written often shares no cache line with members other threads read.
 - Refactors are free at runtime, an absent feature costs nothing, and test-only instrumentation exists only in debug builds.
 - Engine behaviour never depends on measured durations or wall-clock freshness: use exact, structural signals.
 - Microbenchmarks explain, end-to-end numbers decide: nothing gets slower than main on a meaningful case, and a benchmark is never tuned for at the expense of what it doesn't measure. The end-to-end numbers come from the `bench` suite against the merge base ([testing.md](testing.md), "Running").

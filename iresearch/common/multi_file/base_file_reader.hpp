@@ -156,24 +156,6 @@ public:
 	}
 };
 
-//! Parent class of file reader options
-class BaseFileReaderOptions {
-public:
-	DUCKDB_API virtual ~BaseFileReaderOptions() = default;
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
 //! Parent class of union data - used for the UNION BY NAME. This is effectively a cache that is kept around per file
 //! that can be used to speed up opening the same file again afterwards - to avoid doing double work.
 class BaseUnionData {

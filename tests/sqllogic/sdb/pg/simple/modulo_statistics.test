@@ -168,13 +168,14 @@ s
 {"has_no_null":true,"has_null":true}
 
 query
-SELECT stats(i8 % i8) = stats(i16 % i16) AND stats(i16 % i16) = stats(i32 % i32) AND stats(i32 % i32) = stats(i64 % i64)
-       AND stats(i64 % i64) = stats(h % h) AND stats(h % h) = stats(u8 % u8) AND stats(u8 % u8) = stats(u16 % u16)
-       AND stats(u16 % u16) = stats(u32 % u32) AND stats(u32 % u32) = stats(u64 % u64) AS same, stats(u64 % u64) AS s
+SELECT stats(i8 % i8) = stats(i16 % i16) AS same1, stats(i16 % i16) = stats(i32 % i32) AS same2,
+       stats(i32 % i32) = stats(i64 % i64) AS same3, stats(i64 % i64) = stats(h % h) AS same4,
+       stats(h % h) = stats(u8 % u8) AS same5, stats(u8 % u8) = stats(u16 % u16) AS same6,
+       stats(u16 % u16) = stats(u32 % u32) AS same7, stats(u32 % u32) = stats(u64 % u64) AS same8, stats(u64 % u64) AS s
 FROM modulo_statistics WHERE id = 1;
 ----
-same	s
-t	{"has_no_null":true,"has_null":true}
+same1	same2	same3	same4	same5	same6	same7	same8	s
+t	t	t	t	t	t	t	t	{"has_no_null":true,"has_null":true}
 
 query
 SELECT stats(i64 % (p + 1)) AS s FROM modulo_statistics LIMIT 1;

@@ -70,3 +70,24 @@ SELECT count(*) AS n FROM crn;
 ----
 n
 0
+
+
+statement ok
+CREATE TABLE crn_later (i INTEGER, s TEXT);
+
+
+statement count 1
+COPY (SELECT '\x3109ff0a3209615c74620a315c3036323309c3a90a'::BYTEA) TO '${__TEST_DIR__}/crn_later.txt' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn_later FROM '${__TEST_DIR__}/crn_later.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+query
+SELECT count(*) AS n FROM crn_later;
+----
+n
+0

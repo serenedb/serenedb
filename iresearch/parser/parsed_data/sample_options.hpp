@@ -30,8 +30,8 @@ public:
 	Value sample_size;
 	bool is_percentage;
 	SampleMethod method;
-	optional_idx seed = optional_idx::Invalid();
 	bool repeatable;
+	optional_idx seed = optional_idx::Invalid();
 	double sample_rate = -1.0;
 
 	std::unique_ptr<SampleOptions> Copy();

@@ -73,13 +73,13 @@ private:
 	bool can_seek = false;
 	bool on_disk_file = false;
 	bool is_pipe = false;
+	//! If we finished reading the file
+	bool finished = false;
 	std::atomic<idx_t> uncompressed_bytes_read {0};
 
 	idx_t file_size = 0;
 
 	idx_t requested_bytes = 0;
-	//! If we finished reading the file
-	bool finished = false;
 };
 
 } // namespace duckdb

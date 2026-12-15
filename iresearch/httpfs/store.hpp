@@ -96,7 +96,6 @@ struct Call {
   std::span<const std::span<const char>> body;
   std::string_view payload_hash;
   uint64_t expected_bytes = 0;
-  std::span<const std::span<char>> destination;
 };
 
 struct Failure {
@@ -327,8 +326,7 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                               .headers = headers.View(),
                               .body = call.body,
                               .expected_bytes = call.expected_bytes,
-                              .budget = &attempts.budget,
-                              .destination = call.destination},
+                              .budget = &attempts.budget},
                              _options, capture);
     if (result.status == 0) {
       failure.status = 0;

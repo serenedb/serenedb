@@ -128,7 +128,6 @@ struct Request {
   std::span<const std::span<const char>> body;
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
-  std::span<const std::span<char>> destination;
 };
 
 class Headers {

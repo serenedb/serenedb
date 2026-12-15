@@ -73,6 +73,7 @@ class BinaryCopyDecoder {
   duckdb::idx_t Parse(duckdb::DataChunk& output, duckdb::idx_t row);
 
   DeserializeContext& Context() noexcept { return _dctx; }
+  void TrustText() noexcept { _texts.clear(); }
   bool Failed() const noexcept { return static_cast<bool>(_error.error); }
   const CopyRowError& Error() const noexcept { return _error; }
   uint64_t Lines() const noexcept { return _lines; }

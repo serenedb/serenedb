@@ -948,18 +948,10 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
     *this, handle,    Targets{targets, progress}, Now(), http::Clock::now(), {},
     false, coordinate};
   const auto capacity = sink.targets.Capacity();
-  absl::InlinedVector<std::span<char>, 4> destination;
-  for (const auto& target : targets) {
-    if (target.data != nullptr) {
-      destination.emplace_back(reinterpret_cast<char*>(target.data),
-                               target.size);
-    }
-  }
   Call call{.method = http::Method::Get,
             .op = Op::Get,
             .key = handle.key,
-            .expected_bytes = capacity,
-            .destination = {destination.data(), destination.size()}};
+            .expected_bytes = capacity};
   call.headers.Set(
     "Range", absl::StrCat("bytes=", location, "-", location + capacity - 1));
   handle.store->Select(call, {.condition = handle.read.condition,

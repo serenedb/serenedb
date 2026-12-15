@@ -158,6 +158,10 @@ PostgresBinaryReader::PostgresBinaryReader(ClientContext &context, PostgresConne
       decoder(context, CopyTypes(column_ids, bind_data, output_types), Positions(column_ids.size())),
       padding(PaddedColumns(column_ids, bind_data)), chunks(POOLED_CHUNKS) {
 	decoder.Context().numeric_nan_as_null = bind_data.type_config.numeric_nan_as_null;
+	auto &conn = con_p.GetConn();
+	if (conn.Parameter("client_encoding") == "UTF8" && conn.Parameter("server_encoding") != "SQL_ASCII") {
+		decoder.TrustText();
+	}
 }
 
 PostgresBinaryReader::~PostgresBinaryReader() {

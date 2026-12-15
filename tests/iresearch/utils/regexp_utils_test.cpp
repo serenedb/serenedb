@@ -2550,6 +2550,61 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   EXPECT_TRUE(unconstrained.ExemptKeys().empty());
 }
 
+TEST_F(RegexpUtilsTest, dot_star_part_is_an_exempt_prefix) {
+  using Part = irs::RegexpAcceptor::Part;
+  using Kind = irs::RegexpAcceptor::PartKind;
+  struct Case {
+    std::string_view pattern;
+    Kind kind;
+    std::string_view prefix;
+  };
+  constexpr Case kCases[]{
+    {"bur.*", Kind::Perl, "bur"},
+    {"bur.*", Kind::PosixEre, "bur"},
+    {"bur.*", Kind::PerlBytes, "bur"},
+    {"bur.*", Kind::PosixEreBytes, "bur"},
+    {"bur(?s).*", Kind::Perl, "bur"},
+    {"bur(?s).*", Kind::PerlBytes, "bur"},
+    {"bur.*?", Kind::Perl, "bur"},
+    {"a\\.b.*", Kind::Perl, "a.b"},
+    {"^bur.*", Kind::Perl, "bur"},
+    {"[b]ur.*", Kind::Perl, "bur"},
+    {"\xC3\xA9t.*", Kind::Perl, "\xC3\xA9t"},
+    {"\xE9t.*", Kind::PerlBytes, "\xE9t"},
+    {"", Kind::Perl, ""},
+    {".*", Kind::Perl, ""},
+    {"^.*", Kind::Perl, ""},
+    {"bur.+", Kind::Perl, ""},
+    {"(?i)bur.*", Kind::Perl, ""},
+    {"bur[0-9]*", Kind::Perl, ""},
+    {"bur[^x]*", Kind::Perl, ""},
+    {"bur.*|x", Kind::Perl, ""},
+    {"(bur).*", Kind::Perl, ""},
+  };
+  for (const auto& c : kCases) {
+    SCOPED_TRACE(testing::Message("Pattern: '")
+                 << c.pattern << "', kind " << static_cast<int>(c.kind));
+    const Part parts[]{
+      {c.kind, ToBytesView(c.pattern)},
+      {Kind::Wildcard, ToBytesView("%tion")},
+    };
+    const irs::RegexpAcceptor acceptor{parts};
+    ASSERT_TRUE(acceptor.ok());
+    if (c.prefix.empty()) {
+      EXPECT_TRUE(acceptor.ExemptKeys().empty());
+      EXPECT_TRUE(acceptor.RequiredSuffixes().empty());
+      continue;
+    }
+    ASSERT_EQ(1, acceptor.RequiredSuffixes().size());
+    EXPECT_EQ("tion", irs::ViewCast<char>(
+                        irs::bytes_view{acceptor.RequiredSuffixes()[0]}));
+    ASSERT_EQ(1, acceptor.ExemptKeys().size());
+    EXPECT_EQ(c.prefix, irs::ViewCast<char>(
+                          irs::bytes_view{acceptor.ExemptKeys()[0].key}));
+    EXPECT_TRUE(acceptor.ExemptKeys()[0].prefix);
+  }
+}
+
 TEST_F(RegexpUtilsTest, required_bytes) {
   const auto bytes = [](const irs::ByteSet& set) {
     std::string out;

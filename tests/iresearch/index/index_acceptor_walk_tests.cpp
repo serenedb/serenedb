@@ -1705,6 +1705,11 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
      part(Kind::Wildcard, "%ment")},
     {part(Kind::Term, "parliamentary"), part(Kind::Prefix, "international"),
      part(Kind::Term, "parliament"), part(Kind::Wildcard, "%ness")},
+    {part(Kind::Perl, "a.*"), part(Kind::Wildcard, "%den")},
+    {part(Kind::PosixEre, "atl.*"), part(Kind::Perl, ".*(ion|ing)")},
+    {part(Kind::Perl, "a(?s).*"), part(Kind::Term, "zz"),
+     part(Kind::Wildcard, "%ment")},
+    {part(Kind::PerlBytes, "atl.*"), part(Kind::WildcardBytes, "%den")},
   };
   for (const auto& parts : unions) {
     const auto key = irs::UnionKey(parts);

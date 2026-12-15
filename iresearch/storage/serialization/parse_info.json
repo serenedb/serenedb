@@ -1910,13 +1910,13 @@
         "id": 303,
         "name": "constraint_name",
         "type": "std::string",
-        "default": "string()"
+        "default": "std::string()"
       },
       {
         "id": 304,
         "name": "new_constraint_name",
         "type": "std::string",
-        "default": "string()"
+        "default": "std::string()"
       },
       {
         "id": 305,

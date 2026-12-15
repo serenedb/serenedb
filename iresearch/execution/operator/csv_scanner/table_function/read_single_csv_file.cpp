@@ -91,7 +91,7 @@ static void SniffCSVFile(ClientContext &context, ReadSingleCSVFileData &result, 
                          const MultiFileOptions &file_options, std::vector<LogicalType> &return_types,
                          std::vector<Identifier> &names) {
 	auto &options = result.options;
-	result.buffer_manager = CSVBufferManager::Open(context, options, options.file_path, false);
+	result.buffer_manager = CSVBufferManager::Open(context, options, result.file, false);
 	if (file_schema.Empty()) {
 		// the columns of this file are fixed - only its dialect is sniffed
 		CSVSniffer sniffer(options, file_options, result.buffer_manager);

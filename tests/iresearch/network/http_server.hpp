@@ -53,6 +53,7 @@ struct Reply {
   size_t piece = 0;
   std::chrono::milliseconds gap{0};
   bool hold = false;
+  size_t cipher_piece = 0;
 };
 
 struct Certificate {
@@ -231,10 +232,36 @@ class Server {
           }
           goto done;
         }
-        if (reply.piece == 0) {
+        if (ssl != nullptr && reply.cipher_piece != 0) {
+          auto* socket = SSL_get_rbio(ssl);
+          auto* memory = BIO_new(BIO_s_mem());
+          SSL_set0_wbio(ssl, memory);
+          SSL_write(ssl, reply.bytes.data(),
+                    static_cast<int>(reply.bytes.size()));
+          char* data = nullptr;
+          const auto size =
+            static_cast<size_t>(BIO_get_mem_data(memory, &data));
+          for (size_t at = 0; at < size; at += reply.cipher_piece) {
+            if (at != 0) {
+              std::this_thread::sleep_for(reply.gap);
+            }
+            const auto take = std::min(reply.cipher_piece, size - at);
+            for (size_t sent = 0; sent < take;) {
+              const auto got =
+                ::send(fd, data + at + sent, take - sent, MSG_NOSIGNAL);
+              if (got <= 0) {
+                break;
+              }
+              sent += static_cast<size_t>(got);
+            }
+          }
+          BIO_up_ref(socket);
+          SSL_set0_wbio(ssl, socket);
+        } else if (reply.piece == 0) {
           write(reply.bytes);
         }
-        for (size_t at = 0; reply.piece != 0 && at < reply.bytes.size();
+        for (size_t at = 0; reply.cipher_piece == 0 && reply.piece != 0 &&
+                            at < reply.bytes.size();
              at += reply.piece) {
           if (at != 0) {
             std::this_thread::sleep_for(reply.gap);

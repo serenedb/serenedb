@@ -419,6 +419,9 @@ CopyStatus Connection::FillUntil(Deadline until, size_t rows) {
                                                return counted(got);
                                              })
                         : _stream->ReadUntil(into, until, read);
+  if (rows > 1) {
+    _stream->HoldReads();
+  }
   switch (status) {
     case irs::network::Stream::Status::Done:
       _in.CommitWrite(read);

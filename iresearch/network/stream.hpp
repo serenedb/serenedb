@@ -107,6 +107,7 @@ class Stream final {
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read);
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read,
                    absl::FunctionRef<bool(std::span<const char>)> enough);
+  void HoldReads() noexcept;
   void Wake();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);

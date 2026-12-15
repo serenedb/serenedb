@@ -368,6 +368,7 @@ void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
 bool Always(std::span<const char>) noexcept { return true; }
 
 constexpr size_t kMaxLowWater = Stream::kWarmBytes;
+constexpr size_t kRecordBytes = 16384;
 
 }  // namespace
 
@@ -421,6 +422,8 @@ void Stream::Progressed() noexcept {
                     std::memory_order_relaxed);
   }
 }
+
+void Stream::HoldReads() noexcept { LowWater(kMaxLowWater); }
 
 void Stream::LowWater(size_t bytes) noexcept {
   const auto value = static_cast<int>(std::min(bytes, kMaxLowWater));
@@ -554,7 +557,9 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
 asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
   const bool direct = ReadsInto();
   char* const target = direct ? into.data() : _input.get();
-  LowWater(into.size());
+  LowWater(direct                       ? into.size()
+           : into.size() > kRecordBytes ? into.size() - kRecordBytes
+                                        : 1);
   const auto ec = Await(
     [&](auto&& handler) {
       _socket.async_read_some(asio_ns::buffer(target, 1),

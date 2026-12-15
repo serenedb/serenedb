@@ -364,6 +364,26 @@ TEST(HttpClientTest, VerifiesCertificatesAndStreamsLargeBodies) {
   EXPECT_TRUE(response.body == large);
 }
 
+TEST(HttpClientTest, ReadsATlsBodyWhoseRecordsArriveInParts) {
+  Certificate certificate;
+  std::string body(40000, '\0');
+  for (size_t i = 0; i < body.size(); ++i) {
+    body[i] = static_cast<char>('a' + i % 26);
+  }
+  Server server{[&](const std::string&, const std::string&) {
+                  return Reply{.bytes = Ok(body),
+                               .gap = std::chrono::milliseconds{20},
+                               .cipher_piece = 10000};
+                },
+                &certificate};
+  auto options = Fast();
+  options.retries = 0;
+  options.ca_file = certificate.path;
+  auto response = Fetch({.url = server.Url("/")}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_TRUE(response.body == body);
+}
+
 TEST(HttpClientTest, ReadsOptionsFromSettings) {
   static constexpr std::string_view kSettings[] = {
     "http_timeout = 7",

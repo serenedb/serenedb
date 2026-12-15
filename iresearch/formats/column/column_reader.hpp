@@ -222,7 +222,7 @@ class ColumnReader {
 
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
-  virtual uint64_t CollectBlocks(uint64_t first, uint64_t last, ScanReads reads,
+  virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
                                  std::vector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;
@@ -451,9 +451,9 @@ class ColumnReader {
   uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
                        const ScanState& s) const noexcept;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
-  bool ReadsPrefix(size_t block, ScanReads reads) const noexcept;
+  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
-    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s.reads);
+    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
   }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;

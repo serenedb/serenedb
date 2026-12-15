@@ -3098,19 +3098,6 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       }
       string_pages.push_back(first);
     }
-    for (const auto reads : {ScanReads::Emptiness, ScanReads::OctetLengths}) {
-      if (reads == ScanReads::OctetLengths && !stored) {
-        continue;
-      }
-      std::vector<duckdb::FileRange> ahead;
-      col.CollectBlocks(0, kRows - 1, reads, ahead);
-      ASSERT_GE(ahead.size(), blocks.size());
-      for (size_t i = 0; i < blocks.size(); ++i) {
-        EXPECT_EQ(ahead[i].offset, blocks[i].file_offset);
-        EXPECT_EQ(ahead[i].size,
-                  std::min<uint64_t>(blocks[i].byte_size, kPage));
-      }
-    }
     const auto resident = [&] {
       uint64_t bytes = 0;
       for (size_t i = 1; i < blocks.size(); ++i) {
@@ -8377,8 +8364,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
     std::vector<duckdb::FileRange> ranges;
-    const auto end =
-      col.CollectBlocks(first, last, irs::ScanReads::Values, ranges);
+    const auto end = col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
       const auto begin = col.DataBlockFirstRow(b);

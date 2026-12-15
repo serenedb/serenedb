@@ -22,16 +22,13 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -71,41 +68,13 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
   return {.begin = groups.Begin(rg), .end = groups.End(rg)};
 }
 
-irs::ScanReads AheadReads(const ScanGlobalState& g, irs::field_id field,
-                          const duckdb::TableFilter* filter) {
-  std::optional<irs::ColumnOutput> output;
-  for (const auto& projection : g.cs_projections) {
-    if (static_cast<irs::field_id>(projection.column_id) != field) {
-      continue;
-    }
-    if (projection.IsExtract() ||
-        (output && *output != projection.output.output)) {
-      return irs::ScanReads::Values;
-    }
-    output = projection.output.output;
-  }
-  if (!filter) {
-    return output ? irs::ReadsOf(*output, nullptr) : irs::ScanReads::Values;
-  }
-  const auto cmp =
-    irs::LengthComparisonOf(*filter->Cast<duckdb::ExpressionFilter>().expr);
-  return irs::ReadsOf(output.value_or(irs::ColumnOutput::FilterOnly), &cmp);
-}
-
-bool Ahead(std::span<const ScanGlobalState::AheadField> fields,
-           irs::field_id field) {
-  return absl::c_any_of(
-    fields, [field](const auto& ahead) { return ahead.field == field; });
-}
-
 uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
-                         std::span<const ScanGlobalState::AheadField> fields,
-                         UnitRows group,
+                         std::span<const irs::field_id> fields, UnitRows group,
                          std::vector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
-  for (const auto& ahead : fields) {
-    if (const auto* column = col_reader.Column(ahead.field)) {
-      column->CollectBlocks(group.begin, group.end - 1, ahead.reads, extents);
+  for (const auto field : fields) {
+    if (const auto* column = col_reader.Column(field)) {
+      column->CollectBlocks(group.begin, group.end - 1, extents);
     }
   }
   uint64_t bytes = 0;
@@ -277,23 +246,16 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      const bool plain = filter.extract_path.empty() &&
-                         filter.row_fields.empty() && !filter.type.IsNested();
-      (searched ? g.ahead_projections : g.ahead_fields)
-        .push_back({filter.field, plain
-                                    ? AheadReads(g, filter.field, filter.filter)
-                                    : irs::ScanReads::Values});
+      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
     }
   }
   for (const auto& projection : g.cs_projections) {
     const auto field = static_cast<irs::field_id>(projection.column_id);
-    const ScanGlobalState::AheadField ahead{field,
-                                            AheadReads(g, field, nullptr)};
     if (g.col_filters.empty() && !searched) {
-      g.ahead_fields.push_back(ahead);
-    } else if (!Ahead(g.ahead_fields, field) &&
-               !Ahead(g.ahead_projections, field)) {
-      g.ahead_projections.push_back(ahead);
+      g.ahead_fields.push_back(field);
+    } else if (!absl::c_linear_search(g.ahead_fields, field) &&
+               !absl::c_linear_search(g.ahead_projections, field)) {
+      g.ahead_projections.push_back(field);
     }
   }
   g.ahead_projected =

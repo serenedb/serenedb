@@ -94,7 +94,7 @@ class VariantColumnReader final : public ColumnReader {
     return VariantRgSpan(row).end;
   }
 
-  uint64_t CollectBlocks(uint64_t first, uint64_t last, ScanReads reads,
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
                          std::vector<duckdb::FileRange>& out) const final;
 
   BlockWindow VariantRgSpan(uint64_t row) const {

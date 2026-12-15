@@ -399,8 +399,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
   std::vector<duckdb::FileRange> extents;
-  plain->CollectBlocks(rows.front(), rows.back(), irs::ScanReads::Values,
-                       extents);
+  plain->CollectBlocks(rows.front(), rows.back(), extents);
   std::vector<duckdb::FileRange> expected;
   for (const auto* column : {plain, plain->Validity()}) {
     const auto blocks = column->DataBlocks();
@@ -425,8 +424,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   for (const auto id : {kStruct, kArray}) {
     const auto* column = reader.Column(id);
     ASSERT_NE(nullptr, column);
-    column->CollectBlocks(rows.front(), rows.back(), irs::ScanReads::Values,
-                          extents);
+    column->CollectBlocks(rows.front(), rows.back(), extents);
   }
   auto& cache = duckdb::ExternalFileCache::Get(Db());
   DropCachedBlocks(cache);
@@ -641,8 +639,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
   std::vector<duckdb::FileRange> extents;
-  column->CollectBlocks(rows.front(), rows.back(), irs::ScanReads::Values,
-                        extents);
+  column->CollectBlocks(rows.front(), rows.back(), extents);
   ASSERT_FALSE(extents.empty());
   auto& cache = duckdb::ExternalFileCache::Get(Db());
   DropCachedBlocks(cache);

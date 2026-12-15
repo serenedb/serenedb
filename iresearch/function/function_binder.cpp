@@ -5,6 +5,7 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -244,7 +245,7 @@ static bool IsParameterType(optional_ptr<ClientContext> context, const FunctionS
 	const bool list = !argument.HasAlias();
 	for (auto &parameter : signature.GetParameters()) {
 		auto &type = parameter.GetType();
-		if (type == argument) {
+		if (type == argument || (argument.HasExtensionInfo() && type == argument.WithExtensionInfo(nullptr))) {
 			return true;
 		}
 		if (list && type.HasAlias() && FunctionOverloads::ImplicitCastCost(context, argument, type) >= 0) {

@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -400,6 +401,12 @@ std::unique_ptr<duckdb::AlterInfo> DeserializeAlter(
   return irs::utils::downCast<duckdb::AlterInfo>(std::move(info));
 }
 
+bool LogsDependencies(const duckdb::CatalogEntry& entry) {
+  return entry.type == duckdb::CatalogType::TABLE_ENTRY ||
+         (entry.type == duckdb::CatalogType::TYPE_ENTRY &&
+          entry.Cast<duckdb::TypeCatalogEntry>().IsDomain());
+}
+
 duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
                                        duckdb::CatalogTransaction transaction,
                                        duckdb::idx_t oid) {
@@ -722,10 +729,12 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
                     change.alter.size());
       serializer.OnPropertyEnd();
     }
-    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
+    if (LogsDependencies(subject)) {
       serializer.WriteProperty(
         102, "dependencies",
-        subject.Cast<duckdb::TableCatalogEntry>().dependencies);
+        subject.Cast<duckdb::StandardEntry>().dependencies);
+    }
+    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
       const auto created = CreatedConstraints(change);
       serializer.WriteOptionalList(
         103, "constraints", created.size(),
@@ -809,11 +818,12 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
         return;
       }
       catalog.Alter(context, info);
-      if (!content.dependencies.Set().empty()) {
-        auto& table = LoggedTable(catalog, transaction, oid);
-        catalog.Oids().RemoveDependents(table, table.oid);
-        table.dependencies = std::move(content.dependencies);
-        catalog.Oids().AddDependents(table, table.oid);
+      if (auto entry = catalog.LookupOid(transaction, oid);
+          entry && LogsDependencies(*entry)) {
+        auto& altered = entry->Cast<duckdb::StandardEntry>();
+        catalog.Oids().RemoveDependents(altered, altered.oid);
+        altered.dependencies = std::move(content.dependencies);
+        catalog.Oids().AddDependents(altered, altered.oid);
       }
       if (!content.constraints.empty()) {
         auto& oids = catalog.GetDatabase().GetDatabaseManager();

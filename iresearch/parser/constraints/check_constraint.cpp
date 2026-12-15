@@ -16,6 +16,7 @@ std::unique_ptr<Constraint> CheckConstraint::Copy() const {
 	auto copy = std::make_unique<CheckConstraint>(expression->Copy());
 	copy->constraint_name = constraint_name;
 	copy->oid = oid;
+	copy->validated = validated;
 	return copy;
 }
 

@@ -22,6 +22,7 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 #include <openssl/ssl.h>
 
@@ -104,6 +105,8 @@ class Stream final {
   bool CertificateRequested() const noexcept { return _certificate_requested; }
   bool Alive();
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read);
+  Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read,
+                   absl::FunctionRef<bool(std::span<const char>)> enough);
   void Wake();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
@@ -194,6 +197,11 @@ class Stream final {
     }
   };
 
+  template<typename Enough, typename Handler>
+  struct FillOp;
+  template<typename Handler>
+  struct WriteOp;
+
   template<typename Arm>
   asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
                                  size_t& bytes, bool& expired);
@@ -203,7 +211,11 @@ class Stream final {
   asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
                                     size_t& bytes, bool& expired);
   asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
+  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read);
   asio_ns::error_code AwaitWrite(Buffers& rest);
+  bool ReadFull(std::span<char> into);
+  void Progressed() noexcept;
+  void LowWater(size_t bytes) noexcept;
   bool TakeWoken();
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
@@ -235,6 +247,8 @@ class Stream final {
   bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
+  std::atomic<Clock::rep> _progress = 0;
+  int _low_water = 1;
   int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;

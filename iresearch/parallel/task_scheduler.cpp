@@ -75,7 +75,6 @@ static int64_t MinSliceTicks() {
 }
 
 static constexpr const char *WORKER_THREAD_NAME = "sdb_worker";
-static constexpr const char *BLOCKING_THREAD_NAME = "sdb_blocking";
 
 static void SetThreadName(const char *name) {
 #if !defined(DUCKDB_NO_THREADS) && defined(__linux__)
@@ -88,19 +87,11 @@ static void SetThreadName(const char *name) {
 }
 
 static bool EnterBlocking(SchedulerWorker &worker) {
-	if (worker.blocking_depth++ > 0) {
-		return false;
-	}
-	SetThreadName(BLOCKING_THREAD_NAME);
-	return true;
+	return worker.blocking_depth++ == 0;
 }
 
 static bool LeaveBlocking(SchedulerWorker &worker) {
-	if (--worker.blocking_depth > 0) {
-		return false;
-	}
-	SetThreadName(WORKER_THREAD_NAME);
-	return true;
+	return --worker.blocking_depth == 0;
 }
 
 TaskScheduler::BlockingScope::BlockingScope() : BlockingScope(true) {

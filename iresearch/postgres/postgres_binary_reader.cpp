@@ -4,7 +4,6 @@
 
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/pg/copy_binary.hpp"
 #include "iresearch/pg/input_error.hpp"
 #include "iresearch/pg/types/logical.hpp"
@@ -209,7 +208,7 @@ std::string_view PostgresBinaryReader::SkipHeader(std::string_view piece) {
 	return piece;
 }
 
-bool PostgresBinaryReader::NextBatch() {
+bool PostgresBinaryReader::NextBatch(idx_t rows_left) {
 	auto &conn = con.GetConn();
 	while (!ended && !builder->Ready()) {
 		std::string_view piece;
@@ -218,8 +217,7 @@ bool PostgresBinaryReader::NextBatch() {
 			if (builder->HasRows()) {
 				break;
 			}
-			TaskScheduler::BlockingScope blocking;
-			status = conn.NextCopyPiece(piece, irs::pg::kForever);
+			status = conn.NextCopyPiece(piece, irs::pg::kForever, rows_left);
 		}
 		if (status == irs::pg::CopyStatus::Data) {
 			builder->Feed(SkipHeader(piece), true);
@@ -260,7 +258,7 @@ PostgresReadResult PostgresBinaryReader::Read(DataChunk &output) {
 			batch.reset();
 			chunks.Give(std::move(retained));
 		}
-		if (!NextBatch()) {
+		if (!NextBatch(STANDARD_VECTOR_SIZE - row)) {
 			return PostgresReadResult::FINISHED;
 		}
 		decoder.Start(*batch);

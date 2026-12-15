@@ -525,7 +525,7 @@ Each thread is briefly interrupted while its stack is read. A thread that does n
 | Column        | Description                                                                                                                  | Type        |
 | :------------ | :--------------------------------------------------------------------------------------------------------------------------- | :---------- |
 | `tid`         | The thread's ID in the operating system, as `top -H` and `ps -L` show it.                                                    | `INTEGER`   |
-| `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, or `sdb_blocking` while one runs background work or waits for disk, network or another thread, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
+| `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
 | `frames`      | The call stack as code addresses, innermost first: the address where the thread was interrupted, then one return address per caller. | `BIGINT[]`  |
 | `symbols`     | Always `NULL`.                                                                                                               | `VARCHAR[]` |
 

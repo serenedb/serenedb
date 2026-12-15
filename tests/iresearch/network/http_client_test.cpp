@@ -287,6 +287,20 @@ TEST(HttpClientTest, ReadsALargeBodyThatTricklesInWithGaps) {
   EXPECT_EQ(response.body, body);
 }
 
+TEST(HttpClientTest, KeepsReadingWhileEveryGapIsShorterThanTheTimeout) {
+  const std::string body(65536, 'x');
+  Server server{[&](const std::string&, const std::string&) {
+    return Reply{
+      .bytes = Ok(body), .piece = 8192, .gap = std::chrono::milliseconds{100}};
+  }};
+  auto options = Fast();
+  options.timeout = std::chrono::milliseconds{300};
+  auto response = Fetch({.url = server.Url("/")}, options);
+  EXPECT_EQ(response.status, 200);
+  EXPECT_TRUE(response.error.empty()) << response.error;
+  EXPECT_EQ(response.body, body);
+}
+
 TEST(HttpClientTest, FailsByItsDeadlineWhenTheServerStopsShort) {
   Server server{[](const std::string&, const std::string&) {
     return Reply{

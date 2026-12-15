@@ -40,6 +40,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
+#include <span>
 
 namespace irs::pg {
 namespace {
@@ -49,6 +50,78 @@ constexpr size_t kDirectWrite = 64 * 1024;
 constexpr size_t kFlushBacklog = 256 * 1024;
 constexpr uint32_t kMaxMessage = std::numeric_limits<int32_t>::max();
 constexpr std::string_view kNoConnection = "no connection to the server";
+
+uint64_t CopyPayload(std::string_view front) noexcept {
+  if (front.size() <= kFrameHeader || front.front() != PQ_MSG_COPY_DATA) {
+    return 0;
+  }
+  const auto length = absl::big_endian::Load32(front.data() + kFrameTag);
+  return length > kInt32 && length <= kMaxMessage ? length - kInt32 : 0;
+}
+
+class CopyRows {
+ public:
+  CopyRows(uint64_t rest, size_t rows) noexcept
+    : _skip{rest}, _row{rest != 0}, _rows{rows} {}
+
+  bool operator()(std::span<const char> got) noexcept {
+    const char* const data = got.data();
+    const size_t size = got.size();
+    for (;;) {
+      if (_skip == 0 && std::exchange(_row, false) && --_rows == 0) {
+        return true;
+      }
+      if (_seen == size) {
+        return false;
+      }
+      if (_skip != 0) {
+        const auto take = std::min<uint64_t>(_skip, size - _seen);
+        _skip -= take;
+        _seen += take;
+        continue;
+      }
+      for (; _have == 0 && size - _seen >= kFrameHeader;) {
+        const auto length = absl::big_endian::Load32(data + _seen + kFrameTag);
+        if (data[_seen] != PQ_MSG_COPY_DATA || length < kInt32) {
+          return true;
+        }
+        const auto end = _seen + kFrameTag + uint64_t{length};
+        if (end > size) {
+          _skip = end - size;
+          _row = true;
+          _seen = size;
+          return false;
+        }
+        _seen = end;
+        if (--_rows == 0) {
+          return true;
+        }
+      }
+      if (_seen == size) {
+        return false;
+      }
+      _head[_have++] = data[_seen++];
+      if (_have != kFrameHeader) {
+        continue;
+      }
+      _have = 0;
+      const auto length = absl::big_endian::Load32(_head + kFrameTag);
+      if (_head[0] != PQ_MSG_COPY_DATA || length < kInt32) {
+        return true;
+      }
+      _skip = length - kInt32;
+      _row = true;
+    }
+  }
+
+ private:
+  uint64_t _skip;
+  bool _row;
+  size_t _rows;
+  size_t _seen = 0;
+  size_t _have = 0;
+  char _head[kFrameHeader];
+};
 
 bool IsNumericHost(std::string_view host) {
   asio_ns::error_code ec;
@@ -331,14 +404,22 @@ bool Connection::Fill() {
   return true;
 }
 
-CopyStatus Connection::FillUntil(Deadline until) {
+CopyStatus Connection::FillUntil(Deadline until, size_t rows) {
   if (until == kNoWait) {
     return CopyStatus::Pending;
   }
   const auto space = _in.Reserve(kMinRead);
+  const std::span<char> into{reinterpret_cast<char*>(space.data()),
+                             space.size()};
   size_t read = 0;
-  switch (_stream->ReadUntil(
-    {reinterpret_cast<char*>(space.data()), space.size()}, until, read)) {
+  CopyRows counted{_copy_left, rows};
+  const auto status = rows > 1 && _in.Backlog() == 0
+                        ? _stream->ReadUntil(into, until, read,
+                                             [&](std::span<const char> got) {
+                                               return counted(got);
+                                             })
+                        : _stream->ReadUntil(into, until, read);
+  switch (status) {
     case irs::network::Stream::Status::Done:
       _in.CommitWrite(read);
       return CopyStatus::Data;
@@ -886,7 +967,8 @@ CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {
   }
 }
 
-CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until) {
+CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until,
+                                     size_t rows) {
   for (;;) {
     Release();
     if (_copy_left != 0) {
@@ -897,6 +979,14 @@ CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until) {
         _borrowed = take;
         return CopyStatus::Data;
       }
+    } else if (const auto front = _in.Front();
+               const auto payload = CopyPayload(front)) {
+      const auto take =
+        std::min<uint64_t>(payload, front.size() - kFrameHeader);
+      piece = front.substr(kFrameHeader, take);
+      _copy_left = payload - take;
+      _borrowed = kFrameHeader + take;
+      return CopyStatus::Data;
     } else if (const auto head = _frames.Peek(FrameKind::Typed);
                head && head->type == PQ_MSG_COPY_DATA &&
                head->length >= kInt32 && head->length <= kMaxMessage) {
@@ -917,7 +1007,8 @@ CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until) {
         return CopyStatus::Failed;
       }
     }
-    if (const auto filled = FillUntil(until); filled != CopyStatus::Data) {
+    if (const auto filled = FillUntil(until, rows);
+        filled != CopyStatus::Data) {
       return filled;
     }
   }

@@ -157,7 +157,8 @@ class Connection {
   bool StartCopyOut(std::string_view sql);
   bool StartCopyBoth(std::string_view sql);
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
-  CopyStatus NextCopyPiece(std::string_view& piece, Deadline until);
+  CopyStatus NextCopyPiece(std::string_view& piece, Deadline until,
+                           size_t rows = 1);
   bool InPlace() const noexcept { return _borrowed != 0; }
   void RetainConsumed(duckdb::message::Chain* sink) noexcept {
     _in.RetainConsumed(sink);
@@ -185,7 +186,7 @@ class Connection {
   bool StartCopy(std::string_view sql, char expected);
   bool TakeFrame(char& type, std::string_view& payload);
   bool Fill();
-  CopyStatus FillUntil(Deadline until);
+  CopyStatus FillUntil(Deadline until, size_t rows = 1);
   bool ReadFrame(char& type, std::string_view& payload);
   std::optional<CopyStatus> CopyMessage(char type, std::string_view payload);
   void Release() noexcept {

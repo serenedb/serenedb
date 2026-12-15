@@ -29,6 +29,8 @@
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <type_traits>
+#include <utility>
 
 namespace irs::network {
 
@@ -38,9 +40,12 @@ struct Waited {
   bool timed_out = false;
 };
 
-template<typename Executor, typename Arm, typename Cancel>
+template<typename Executor, typename Arm, typename Cancel, typename Deadline>
+  requires std::is_invocable_r_v<std::chrono::steady_clock::time_point,
+                                 Deadline&>
 Waited AwaitIo(const Executor& executor, Arm&& arm, Cancel&& cancel,
-               std::chrono::steady_clock::time_point deadline) {
+               Deadline&& deadline) {
+  using Clock = std::chrono::steady_clock;
   SDB_ASSERT(!IoThreadPool::OnIoThread());
   struct Completion {
     absl::Notification done;
@@ -52,23 +57,39 @@ Waited AwaitIo(const Executor& executor, Arm&& arm, Cancel&& cancel,
     completion.done.Notify();
   });
   duckdb::TaskScheduler::BlockingScope blocking;
-  if (deadline == std::chrono::steady_clock::time_point::max()) {
-    completion.done.WaitForNotification();
-  } else if (!completion.done.WaitForNotificationWithTimeout(
-               absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
-    absl::Notification cancelled;
-    asio_ns::post(executor, [&] {
-      cancel();
-      cancelled.Notify();
-    });
-    cancelled.WaitForNotification();
-    completion.done.WaitForNotification();
-    if (completion.waited.ec == asio_ns::error::operation_aborted) {
-      completion.waited.timed_out = true;
-      completion.waited.ec = asio_ns::error::timed_out;
+  for (auto until = deadline();;) {
+    if (until == Clock::time_point::max()) {
+      completion.done.WaitForNotification();
+      return completion.waited;
+    }
+    if (completion.done.WaitForNotificationWithTimeout(
+          absl::FromChrono(until - Clock::now()))) {
+      return completion.waited;
+    }
+    until = deadline();
+    if (until <= Clock::now()) {
+      break;
     }
   }
+  absl::Notification cancelled;
+  asio_ns::post(executor, [&] {
+    cancel();
+    cancelled.Notify();
+  });
+  cancelled.WaitForNotification();
+  completion.done.WaitForNotification();
+  if (completion.waited.ec == asio_ns::error::operation_aborted) {
+    completion.waited.timed_out = true;
+    completion.waited.ec = asio_ns::error::timed_out;
+  }
   return completion.waited;
+}
+
+template<typename Executor, typename Arm, typename Cancel>
+Waited AwaitIo(const Executor& executor, Arm&& arm, Cancel&& cancel,
+               std::chrono::steady_clock::time_point deadline) {
+  return AwaitIo(executor, std::forward<Arm>(arm), std::forward<Cancel>(cancel),
+                 [deadline] { return deadline; });
 }
 
 }  // namespace irs::network

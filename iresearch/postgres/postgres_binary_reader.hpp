@@ -26,7 +26,7 @@ public:
 	PostgresReadResult Read(DataChunk &output) override;
 
 private:
-	bool NextBatch();
+	bool NextBatch(idx_t rows_left);
 	std::string_view SkipHeader(std::string_view piece);
 	void Detach();
 

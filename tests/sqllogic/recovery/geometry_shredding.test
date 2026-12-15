@@ -1,0 +1,456 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET geometry_minimum_shredding_size = -1;
+
+
+statement ok
+CREATE TABLE gs_points (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO gs_points SELECT i, printf('POINT (%d %d)', i, -i)::GEOMETRY FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_points;
+
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+
+statement ok
+INSERT INTO gs_points
+SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE printf('POINT (%d %d)', i, -i)::GEOMETRY END
+FROM range(3000, 6000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_points;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_points')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	3000
+[1, 2, 2]	DOUBLE	3000
+[1]	GEOMETRY	3000
+
+
+statement ok
+CREATE VIEW gs_points_expected AS
+SELECT i AS id, CASE WHEN i >= 3000 AND i % 10 = 0 THEN NULL ELSE printf('POINT (%d %d)', i, -i)::GEOMETRY::BLOB END AS wkb
+FROM range(6000) t(i);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE p.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_points p JOIN gs_points_expected e USING (id);
+----
+rows	mismatches
+6000	0
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g && 'POLYGON ((100 -200, 200 -200, 200 -100, 100 -100, 100 -200))'::GEOMETRY;
+----
+rows
+101
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g && 'POLYGON ((4000 -4100, 4100 -4100, 4100 -4000, 4000 -4000, 4000 -4100))'::GEOMETRY;
+----
+rows
+90
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g IS NULL;
+----
+rows
+300
+
+
+query
+SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (0, 2999, 3000, 3001, 5999) ORDER BY id;
+----
+id	g
+0	POINT (0 0)
+2999	POINT (2999 -2999)
+3000	NULL
+3001	POINT (3001 -3001)
+5999	POINT (5999 -5999)
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, count(*) FILTER (WHERE p.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_points p JOIN gs_points_expected e USING (id);
+----
+rows	mismatches
+6000	0
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_points;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_points')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	6000
+[1, 2, 2]	DOUBLE	6000
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE p.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_points p JOIN gs_points_expected e USING (id);
+----
+rows	mismatches
+6000	0
+
+
+statement ok
+UPDATE gs_points SET g = 'POINT (1 1)'::GEOMETRY WHERE id % 1000 = 1;
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g && 'POLYGON ((0 0.5, 2 0.5, 2 2, 0 2, 0 0.5))'::GEOMETRY;
+----
+rows
+6
+
+
+query
+SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (1, 2, 4001, 4010) ORDER BY id;
+----
+id	g
+1	POINT (1 1)
+2	POINT (2 -2)
+4001	POINT (1 1)
+4010	NULL
+
+
+statement ok
+DELETE FROM gs_points WHERE id BETWEEN 2000 AND 2099;
+
+
+query
+SELECT count(*) AS rows, count(g) AS geometries FROM gs_points;
+----
+rows	geometries
+5900	5600
+
+
+statement ok
+CREATE TABLE gs_mixed (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_mixed_expected AS
+SELECT i AS id, (CASE
+  WHEN i < 2048 THEN CASE WHEN i % 2 = 0 THEN printf('POINT (%d 1)', i) ELSE printf('LINESTRING (0 0, %d 1)', i) END
+  WHEN i < 4096 THEN printf('POINT (%d 2)', i)
+  WHEN i < 6144 THEN CASE i % 3 WHEN 0 THEN 'GEOMETRYCOLLECTION (POINT (1 1))' WHEN 1 THEN 'POINT EMPTY' ELSE printf('MULTIPOINT ((%d 3), (4 5))', i) END
+  ELSE printf('POLYGON Z ((0 0 %d, 1 0 %d, 1 1 %d, 0 0 %d))', i, i, i, i)
+END)::GEOMETRY AS g
+FROM range(8192) t(i);
+
+
+statement ok
+INSERT INTO gs_mixed SELECT id, g FROM gs_mixed_expected ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_mixed;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_mixed')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 1]	GEOMETRY	4096
+[1, 2, 1, 1, 1]	DOUBLE	8192
+[1, 2, 1, 1, 2]	DOUBLE	8192
+[1, 2, 1, 1, 3]	DOUBLE	8192
+[1, 2, 1, 2]	UBIGINT	2048
+[1, 2, 1]	DOUBLE	2048
+[1, 2, 1]	STRUCT(x DOUBLE, y DOUBLE, z DOUBLE)[]	2048
+[1, 2, 2]	DOUBLE	2048
+[1, 2, 2]	UBIGINT	2048
+[1, 2]	STRUCT(x DOUBLE, y DOUBLE, z DOUBLE)[][]	2048
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE m.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches
+FROM gs_mixed m JOIN gs_mixed_expected e USING (id);
+----
+rows	mismatches
+8192	0
+
+
+statement ok
+CREATE TABLE gs_odd (id INT PRIMARY KEY, kind VARCHAR, g GEOMETRY) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+CREATE VIEW gs_odd_expected AS
+SELECT i AS id, kind, from_hex(CASE WHEN i % 2 = 0 THEN even ELSE odd END) AS wkb
+FROM range(9 * 2048) t(i)
+JOIN (VALUES
+  (0, 'multipoint with z parts',
+   '01040000000200000001E9030000000000000000F03F0000000000000040000000000000084001E9030000000000000000104000000000000014400000000000001840',
+   '01040000000200000001E9030000000000000000F03F0000000000000040000000000000084001E9030000000000000000104000000000000014400000000000001840'),
+  (1, 'point with a flag bit',
+   '0101000100000000000000F03F0000000000000040',
+   '0101000100000000000000F03F0000000000000040'),
+  (2, 'point of negative zero and nan',
+   '01010000000000000000000080000000000000F87F',
+   '01010000000000000000000080000000000000F87F'),
+  (3, 'line of negative zero, max, nan and zero',
+   '0102000000020000000000000000000080FFFFFFFFFFFFEF7F000000000000F87F0000000000000000',
+   '0102000000020000000000000000000080FFFFFFFFFFFFEF7F000000000000F87F0000000000000000'),
+  (4, 'points of negative and positive zero',
+   '01010000000000000000000080000000000000F03F',
+   '01010000000000000000000000000000000000F03F'),
+  (5, 'points of two nan payloads',
+   '0101000000010000000000F87F000000000000F03F',
+   '0101000000000000000000F87F000000000000F03F'),
+  (6, 'collection',
+   '010700000001000000010100000000000000000000000000000000000000',
+   '010700000001000000010100000000000000000000000000000000000000'),
+  (7, 'empty line',
+   '010200000000000000',
+   '010200000000000000'),
+  (8, 'multipoint with an empty part',
+   '0104000000020000000101000000000000000000F87F000000000000F87F0101000000000000000000F03F0000000000000040',
+   '0104000000020000000101000000000000000000F87F000000000000F87F0101000000000000000000F03F0000000000000040')
+) v(k, kind, even, odd) ON k = i // 2048;
+
+
+statement ok
+INSERT INTO gs_odd SELECT id, kind, wkb::GEOMETRY FROM gs_odd_expected ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_odd;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_odd')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[2, 1]	GEOMETRY	10240
+[2, 2, 1, 1]	DOUBLE	2
+[2, 2, 1, 2]	DOUBLE	2
+[2, 2, 1]	DOUBLE	6144
+[2, 2, 2]	DOUBLE	6144
+[2, 2, 2]	UBIGINT	1
+[2, 2]	STRUCT(x DOUBLE, y DOUBLE)[]	2048
+
+
+query
+SELECT kind, count(*) AS rows, count(*) FILTER (WHERE o.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_odd o JOIN gs_odd_expected e USING (id, kind)
+GROUP BY kind
+ORDER BY kind;
+----
+kind	rows	mismatches
+collection	2048	0
+empty line	2048	0
+line of negative zero, max, nan and zero	2048	0
+multipoint with an empty part	2048	0
+multipoint with z parts	2048	0
+point of negative zero and nan	2048	0
+point with a flag bit	2048	0
+points of negative and positive zero	2048	0
+points of two nan payloads	2048	0
+
+
+statement ok
+CREATE TABLE gs_nested (id INT PRIMARY KEY, s STRUCT(name VARCHAR, g GEOMETRY), l GEOMETRY[]) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_nested
+SELECT i, {'name': 'n' || i, 'g': printf('POINT (%d %d)', i, i)::GEOMETRY},
+       [printf('LINESTRING (0 0, %d 1)', i)::GEOMETRY, printf('LINESTRING (1 1, %d 2, 3 3)', i)::GEOMETRY]
+FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_nested;
+
+
+query
+SELECT column_name, column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_nested')
+WHERE column_name IN ('s', 'l') AND segment_type = 'DOUBLE'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_name	column_path	segment_type	rows
+l	[2, 1, 2, 1, 1]	DOUBLE	15000
+l	[2, 1, 2, 1, 2]	DOUBLE	15000
+s	[1, 2, 2, 1]	DOUBLE	3000
+s	[1, 2, 2, 2]	DOUBLE	3000
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE s.g::BLOB IS DISTINCT FROM printf('POINT (%d %d)', id, id)::GEOMETRY::BLOB) AS struct_mismatches,
+       count(*) FILTER (WHERE l[2]::BLOB IS DISTINCT FROM printf('LINESTRING (1 1, %d 2, 3 3)', id)::GEOMETRY::BLOB) AS list_mismatches
+FROM gs_nested;
+----
+rows	struct_mismatches	list_mismatches
+3000	0	0
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY gs_shape AS encode_geojson()
+
+
+statement ok
+CREATE TABLE gs_geo (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84')) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO gs_geo
+SELECT i, ('POINT (' || (37.6 + (i % 100) * 0.0001) || ' ' || (55.7 + (i // 100) * 0.0001) || ')')::GEOMETRY('OGC:CRS84')
+FROM range(4000) t(i)
+
+
+statement ok
+CREATE INDEX gs_geo_idx ON gs_geo USING inverted (id, geo gs_shape)
+
+
+statement ok
+VACUUM (FLUSH_ALL)
+
+
+query
+SELECT DISTINCT segment_type
+FROM pragma_storage_info('gs_geo_idx')
+WHERE column_name = 'geo' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+ORDER BY ALL;
+----
+segment_type
+DOUBLE
+
+
+query
+SELECT count(*) AS rows FROM gs_geo_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
+----
+rows
+1160
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rows, count(*) FILTER (WHERE m.g::BLOB IS DISTINCT FROM e.g::BLOB) AS mismatches
+FROM gs_mixed m JOIN gs_mixed_expected e USING (id);
+----
+rows	mismatches
+8192	0
+
+
+query
+SELECT id, ST_AsText(g) AS g FROM gs_points WHERE id IN (1, 2, 3000, 4001, 4010, 5999) ORDER BY id;
+----
+id	g
+1	POINT (1 1)
+2	POINT (2 -2)
+3000	NULL
+4001	POINT (1 1)
+4010	NULL
+5999	POINT (5999 -5999)
+
+
+query
+SELECT count(*) AS rows FROM gs_points WHERE g && 'POLYGON ((4000 -4100, 4100 -4100, 4100 -4000, 4000 -4000, 4000 -4100))'::GEOMETRY;
+----
+rows
+89
+
+
+query
+SELECT kind, count(*) AS rows, count(*) FILTER (WHERE o.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_odd o JOIN gs_odd_expected e USING (id, kind)
+GROUP BY kind
+ORDER BY kind;
+----
+kind	rows	mismatches
+collection	2048	0
+empty line	2048	0
+line of negative zero, max, nan and zero	2048	0
+multipoint with an empty part	2048	0
+multipoint with z parts	2048	0
+point of negative zero and nan	2048	0
+point with a flag bit	2048	0
+points of negative and positive zero	2048	0
+points of two nan payloads	2048	0
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE s.g::BLOB IS DISTINCT FROM printf('POINT (%d %d)', id, id)::GEOMETRY::BLOB) AS struct_mismatches,
+       count(*) FILTER (WHERE l[2]::BLOB IS DISTINCT FROM printf('LINESTRING (1 1, %d 2, 3 3)', id)::GEOMETRY::BLOB) AS list_mismatches
+FROM gs_nested;
+----
+rows	struct_mismatches	list_mismatches
+3000	0	0
+
+
+query
+SELECT count(*) AS rows FROM gs_geo_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
+----
+rows
+1160

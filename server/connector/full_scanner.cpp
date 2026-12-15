@@ -210,11 +210,12 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
     for (size_t i = 0; i != multi.readers.size(); ++i) {
       const auto* reader = multi.readers[i];
       auto& window = multi.windows[i];
-      window = reader->Locate(row, window);
+      const auto zone = reader->ZoneAt(row, window);
+      window = zone.window;
       end = std::min<uint64_t>(end, window.end);
-      if (multi.loaded[i] != window.block) {
-        multi.stats[i].Copy(reader->DataBlocks()[window.block].statistics);
-        multi.loaded[i] = window.block;
+      if (multi.loaded[i] != window.begin) {
+        multi.stats[i].Copy(*zone.statistics);
+        multi.loaded[i] = window.begin;
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(

@@ -170,6 +170,7 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    const duckdb::BaseStatistics* checked_stats = nullptr;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Owned by the worker's ColFilterStateCache, reused across segments.

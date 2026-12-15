@@ -319,9 +319,10 @@ duckdb::idx_t ColFilterChain::DenseMask(
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
     if (row >= f.checked.end || row < f.checked.begin) {
-      f.checked = f.reader->Locate(row, f.checked);
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      const auto zone = f.reader->ZoneAt(row, f.checked);
+      f.checked = zone.window;
+      f.checked_stats = zone.statistics;
+      f.verdict = f.expr->CheckStatistics(*f.checked_stats, *f.state);
     }
     const auto z = row + n <= f.checked.end
                      ? f.verdict
@@ -374,9 +375,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     // only tightens -- every dynamic filter is advisory (prune-only), so a
     // one-window-stale verdict merely under-prunes, never drops a live row.
     if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
-      f.checked = f.reader->Locate(anchor, f.checked);
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      const auto zone = f.reader->ZoneAt(anchor, f.checked);
+      f.checked = zone.window;
+      f.checked_stats = zone.statistics;
+      f.verdict = f.expr->CheckStatistics(*f.checked_stats, *f.state);
     }
     // A window crossing the block boundary cannot use the block's verdict.
     const auto z = anchor + span <= f.checked.end
@@ -791,10 +793,11 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     const bool stale = row >= f.checked.end || row < f.checked.begin;
     if (f.is_dynamic || stale) {
       if (stale) {
-        f.checked = f.reader->Locate(row, f.checked);
+        const auto zone = f.reader->ZoneAt(row, f.checked);
+        f.checked = zone.window;
+        f.checked_stats = zone.statistics;
       }
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.verdict = f.expr->CheckStatistics(*f.checked_stats, *f.state);
     }
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);

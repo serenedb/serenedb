@@ -45,9 +45,24 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
                                        bool random_access)
   : _ctx{col_reader, random_access},
     _reader{&col},
-    _stored{!col.InMemory() && !col.Patched()},
+    _stored{!col.InMemory() && !col.Patched() &&
+            col._row_group_columns.empty()},
     _data{col.Patched() ? col.PatchBase() : &col},
-    _validity{col.Validity()} {}
+    _validity{col.Validity()},
+    _segment{&col_reader} {}
+
+ColumnReader::PointReader& ColumnReader::PointReader::Part(
+  size_t i, const ColumnReader& column) {
+  if (_parts.size() <= i) {
+    _parts.resize(i + 1);
+  }
+  auto& part = _parts[i];
+  if (!part) {
+    part =
+      std::make_unique<PointReader>(*_segment, column, _ctx.RandomAccess());
+  }
+  return *part;
+}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   Blocks& blocks, uint64_t row) {

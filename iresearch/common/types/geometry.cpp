@@ -1756,4 +1756,249 @@ static void FromVectorizedFormatInternal(const Vector &source, Vector &target, i
 	}
 }
 
+void Geometry::ToVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
+                                  VertexType vert_type) {
+	switch (vert_type) {
+	case VertexType::XY:
+		ToVectorizedFormatInternal<VertexXY>(source, target, count, geom_type);
+		break;
+	case VertexType::XYZ:
+		ToVectorizedFormatInternal<VertexXYZ>(source, target, count, geom_type);
+		break;
+	case VertexType::XYM:
+		ToVectorizedFormatInternal<VertexXYM>(source, target, count, geom_type);
+		break;
+	case VertexType::XYZM:
+		ToVectorizedFormatInternal<VertexXYZM>(source, target, count, geom_type);
+		break;
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
+	}
+}
+
+void Geometry::FromVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
+                                    VertexType vert_type, idx_t result_offset) {
+	switch (vert_type) {
+	case VertexType::XY:
+		FromVectorizedFormatInternal<VertexXY>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYZ:
+		FromVectorizedFormatInternal<VertexXYZ>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYM:
+		FromVectorizedFormatInternal<VertexXYM>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYZM:
+		FromVectorizedFormatInternal<VertexXYZM>(source, target, count, geom_type, result_offset);
+		break;
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
+	}
+}
+
+static LogicalType GetVectorizedTypeInternal(GeometryType geom_type, LogicalType vertex_type) {
+	switch (geom_type) {
+	case GeometryType::POINT:
+		return vertex_type;
+	case GeometryType::LINESTRING:
+		return LogicalType::LIST(vertex_type);
+	case GeometryType::POLYGON:
+		return LogicalType::LIST(LogicalType::LIST(vertex_type));
+	case GeometryType::MULTIPOINT:
+		return LogicalType::LIST(vertex_type);
+	case GeometryType::MULTILINESTRING:
+		return LogicalType::LIST(LogicalType::LIST(vertex_type));
+	case GeometryType::MULTIPOLYGON:
+		return LogicalType::LIST(LogicalType::LIST(LogicalType::LIST(vertex_type)));
+	case GeometryType::GEOMETRYCOLLECTION:
+		throw NotImplementedException("GEOMETRYCOLLECTION vectorized type not implemented");
+	default:
+		throw InvalidInputException("Unsupported geometry type %d", static_cast<int>(geom_type));
+	}
+}
+
+LogicalType Geometry::GetVectorizedType(GeometryType geom_type, VertexType vert_type) {
+	switch (vert_type) {
+	case VertexType::XY: {
+		auto vert = LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYZ: {
+		auto vert =
+		    LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"z", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYM: {
+		auto vert =
+		    LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"m", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYZM: {
+		auto vert = LogicalType::STRUCT({{"x", LogicalType::DOUBLE},
+		                                 {"y", LogicalType::DOUBLE},
+		                                 {"z", LogicalType::DOUBLE},
+		                                 {"m", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
+	}
+}
+
+GeometryStorageType Geometry::GetStorageType(GeometryType geom_type, VertexType vert_type) {
+	static constexpr uint8_t VERTEX_BASE[] = {16, 32, 64, 96};
+	D_ASSERT(geom_type >= GeometryType::POINT && geom_type <= GeometryType::MULTIPOLYGON);
+	return static_cast<GeometryStorageType>(VERTEX_BASE[static_cast<uint8_t>(vert_type)] +
+	                                        static_cast<uint8_t>(geom_type));
+}
+
+std::pair<GeometryType, VertexType> Geometry::GetSpecializedType(GeometryStorageType type) {
+	switch (type) {
+	case GeometryStorageType::POINT_XY:
+		return {GeometryType::POINT, VertexType::XY};
+	case GeometryStorageType::POINT_XYZ:
+		return {GeometryType::POINT, VertexType::XYZ};
+	case GeometryStorageType::POINT_XYM:
+		return {GeometryType::POINT, VertexType::XYM};
+	case GeometryStorageType::POINT_XYZM:
+		return {GeometryType::POINT, VertexType::XYZM};
+	case GeometryStorageType::LINESTRING_XY:
+		return {GeometryType::LINESTRING, VertexType::XY};
+	case GeometryStorageType::LINESTRING_XYZ:
+		return {GeometryType::LINESTRING, VertexType::XYZ};
+	case GeometryStorageType::LINESTRING_XYM:
+		return {GeometryType::LINESTRING, VertexType::XYM};
+	case GeometryStorageType::LINESTRING_XYZM:
+		return {GeometryType::LINESTRING, VertexType::XYZM};
+	case GeometryStorageType::POLYGON_XY:
+		return {GeometryType::POLYGON, VertexType::XY};
+	case GeometryStorageType::POLYGON_XYZ:
+		return {GeometryType::POLYGON, VertexType::XYZ};
+	case GeometryStorageType::POLYGON_XYM:
+		return {GeometryType::POLYGON, VertexType::XYM};
+	case GeometryStorageType::POLYGON_XYZM:
+		return {GeometryType::POLYGON, VertexType::XYZM};
+	case GeometryStorageType::MULTIPOINT_XY:
+		return {GeometryType::MULTIPOINT, VertexType::XY};
+	case GeometryStorageType::MULTIPOINT_XYZ:
+		return {GeometryType::MULTIPOINT, VertexType::XYZ};
+	case GeometryStorageType::MULTIPOINT_XYM:
+		return {GeometryType::MULTIPOINT, VertexType::XYM};
+	case GeometryStorageType::MULTIPOINT_XYZM:
+		return {GeometryType::MULTIPOINT, VertexType::XYZM};
+	case GeometryStorageType::MULTILINESTRING_XY:
+		return {GeometryType::MULTILINESTRING, VertexType::XY};
+	case GeometryStorageType::MULTILINESTRING_XYZ:
+		return {GeometryType::MULTILINESTRING, VertexType::XYZ};
+	case GeometryStorageType::MULTILINESTRING_XYM:
+		return {GeometryType::MULTILINESTRING, VertexType::XYM};
+	case GeometryStorageType::MULTILINESTRING_XYZM:
+		return {GeometryType::MULTILINESTRING, VertexType::XYZM};
+	case GeometryStorageType::MULTIPOLYGON_XY:
+		return {GeometryType::MULTIPOLYGON, VertexType::XY};
+	case GeometryStorageType::MULTIPOLYGON_XYZ:
+		return {GeometryType::MULTIPOLYGON, VertexType::XYZ};
+	case GeometryStorageType::MULTIPOLYGON_XYM:
+		return {GeometryType::MULTIPOLYGON, VertexType::XYM};
+	case GeometryStorageType::MULTIPOLYGON_XYZM:
+		return {GeometryType::MULTIPOLYGON, VertexType::XYZM};
+	default:
+		throw InvalidInputException("Unsupported GeometryStorageType %d", static_cast<int>(type));
+	}
+}
+
+namespace {
+
+class VectorizedLayoutCheck {
+public:
+	VectorizedLayoutCheck(const string_t &wkb, VertexType vert_type)
+	    : pos(wkb.GetData()), end(wkb.GetData() + wkb.GetSize()),
+	      vertex_size(sizeof(double) * (vert_type == VertexType::XY ? 2 : vert_type == VertexType::XYZM ? 4 : 3)),
+	      type_offset(1000 * static_cast<uint32_t>(vert_type)) {
+	}
+
+	bool Matches(GeometryType type) {
+		if (!Header(type)) {
+			return false;
+		}
+		switch (type) {
+		case GeometryType::POINT:
+			return Skip(vertex_size);
+		case GeometryType::LINESTRING:
+			return Vertices();
+		case GeometryType::POLYGON:
+			return Repeat([&] { return Vertices(); });
+		case GeometryType::MULTIPOINT:
+			return Repeat([&] { return Matches(GeometryType::POINT); });
+		case GeometryType::MULTILINESTRING:
+			return Repeat([&] { return Matches(GeometryType::LINESTRING); });
+		case GeometryType::MULTIPOLYGON:
+			return Repeat([&] { return Matches(GeometryType::POLYGON); });
+		default:
+			return false;
+		}
+	}
+
+	bool AtEnd() const {
+		return pos == end;
+	}
+
+private:
+	bool Header(GeometryType type) {
+		uint8_t byte_order = 0;
+		uint32_t meta = 0;
+		return Read(byte_order) && byte_order == 1 && Read(meta) && meta == static_cast<uint32_t>(type) + type_offset;
+	}
+
+	bool Vertices() {
+		uint32_t count = 0;
+		return Read(count) && Skip(uint64_t {count} * vertex_size);
+	}
+
+	template <class F>
+	bool Repeat(F &&part) {
+		uint32_t count = 0;
+		if (!Read(count)) {
+			return false;
+		}
+		for (uint32_t i = 0; i < count; i++) {
+			if (!part()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	template <class T>
+	bool Read(T &value) {
+		if (static_cast<uint64_t>(end - pos) < sizeof(T)) {
+			return false;
+		}
+		memcpy(&value, pos, sizeof(T));
+		value = BSwapIfBE(value);
+		pos += sizeof(T);
+		return true;
+	}
+
+	bool Skip(uint64_t size) {
+		if (static_cast<uint64_t>(end - pos) < size) {
+			return false;
+		}
+		pos += size;
+		return true;
+	}
+
+	const char *pos;
+	const char *end;
+	uint64_t vertex_size;
+	uint32_t type_offset;
+};
+
+} // namespace
+
+bool Geometry::IsVectorizable(const string_t &wkb, GeometryType geom_type, VertexType vert_type) {
+	VectorizedLayoutCheck check(wkb, vert_type);
+	return check.Matches(geom_type) && check.AtEnd();
+}
+
 } // namespace duckdb

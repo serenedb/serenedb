@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/scan_vector_type.hpp>
+#include <iresearch/common/types/geometry.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -97,6 +98,13 @@ struct VariantRgMeta {
   std::unique_ptr<ColumnMeta> shredded;
 };
 
+struct GeometryRgMeta {
+  uint64_t row_count = 0;
+  duckdb::GeometryStorageType storage = duckdb::GeometryStorageType::WKB;
+  std::unique_ptr<duckdb::BaseStatistics> statistics;
+  std::unique_ptr<ColumnMeta> column;
+};
+
 struct ColumnMeta {
   field_id id = 0;
   duckdb::LogicalType type;
@@ -104,6 +112,7 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
   std::vector<VariantRgMeta> variant_rgs;
+  std::vector<GeometryRgMeta> geometry_rgs;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
@@ -111,7 +120,7 @@ struct ColumnMeta {
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
-struct VariantScanState;
+struct RowGroupScanState;
 struct ListScanState;
 
 class ColumnReader {
@@ -145,7 +154,7 @@ class ColumnReader {
     std::unique_ptr<codecs::SharedScanState> shared_state;
     std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
     std::vector<ScanState> child_states;
-    std::unique_ptr<VariantScanState> variant;
+    std::unique_ptr<RowGroupScanState> row_groups;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
     duckdb::SelectionVector sel;
@@ -233,6 +242,13 @@ class ColumnReader {
   }
 
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
+
+  struct Zone {
+    BlockWindow window;
+    const duckdb::BaseStatistics* statistics = nullptr;
+  };
+
+  virtual Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
                                  std::vector<duckdb::FileRange>& out) const;
@@ -325,6 +341,17 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
+    struct Cursor {
+      std::unique_ptr<ScanState> scan;
+      uint64_t row = 0;
+      std::unique_ptr<VectorScratch> values;
+      std::unique_ptr<VectorScratch> rebuilt;
+    };
+
+    PointReader& Part(size_t i, const ColumnReader& column);
+    Cursor& ScanCursor() noexcept { return _cursor; }
+    ReadContext& Context() noexcept { return _ctx; }
+
    protected:
     struct OpenBlock {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -367,6 +394,9 @@ class ColumnReader {
     std::vector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
+    const SegmentReader* _segment;
+    std::vector<std::unique_ptr<PointReader>> _parts;
+    Cursor _cursor;
   };
 
   class BlobPointReader final : public PointReader {

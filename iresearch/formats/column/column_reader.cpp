@@ -48,6 +48,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/geometry_column_reader.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
@@ -273,6 +274,12 @@ BlockWindow ColumnReader::Locate(uint64_t row,
                              [row](uint64_t offset) { return offset <= row; });
   const auto rg = static_cast<size_t>(it - _offsets.data()) - 1;
   return BlockWindow{rg, _offsets[rg], _offsets[rg + 1]};
+}
+
+ColumnReader::Zone ColumnReader::ZoneAt(uint64_t row,
+                                        BlockWindow hint) const noexcept {
+  const auto window = Locate(row, hint);
+  return {window, &_segments[window.block].statistics};
 }
 
 uint64_t ColumnReader::CollectBlocks(
@@ -1903,6 +1910,14 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
                                                std::move(validity),
                                                std::move(children));
       break;
+    case duckdb::LogicalTypeId::GEOMETRY:
+      if (!meta.geometry_rgs.empty()) {
+        SDB_ASSERT(!validity && children.empty());
+        col = std::make_unique<GeometryColumnReader>(
+          meta.id, meta.type, meta.geometry_rgs, cache_id);
+        break;
+      }
+      [[fallthrough]];
     default:
       col.reset(new ColumnReader{
         meta.id,

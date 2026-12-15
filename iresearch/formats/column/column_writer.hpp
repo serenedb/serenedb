@@ -216,6 +216,13 @@ class ColumnWriter final {
                    bool skip_validity, ColumnMeta& meta,
                    ColumnWriteState& state);
 
+  bool SealGeometry(const duckdb::LogicalType& type, const WriteRows& rows,
+                    bool skip_validity, ColumnMeta& meta,
+                    ColumnWriteState& state);
+
+  void SealPlain(const duckdb::LogicalType& type, const WriteRows& rows,
+                 bool skip_validity, ColumnMeta& meta, ColumnWriteState& state);
+
   void SealColumn(const duckdb::LogicalType& type, const WriteRows& rows,
                   bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
                   std::span<const std::unique_ptr<ListIngest>> ingest = {});
@@ -243,6 +250,7 @@ class ColumnWriter final {
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;
+  int64_t _geometry_min_shred_size = -1;
   duckdb::LogicalType _force_variant_shredding;
   std::vector<std::unique_ptr<ListIngest>> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;

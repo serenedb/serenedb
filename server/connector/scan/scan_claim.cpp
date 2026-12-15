@@ -270,8 +270,9 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
                                      irs::BlockWindow& w) {
   auto best = duckdb::RowGroupOrderKey();
   for (auto row = begin; row < end; row = w.end) {
-    w = column.Locate(row, w);
-    const auto block = OrderKey(g, column.DataBlocks()[w.block].statistics);
+    const auto zone = column.ZoneAt(row, w);
+    w = zone.window;
+    const auto block = OrderKey(g, *zone.statistics);
     if (row == begin || block < best) {
       best = block;
     }
@@ -652,8 +653,9 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
       auto& stats = check.stats[r];
       irs::BlockWindow window;
       for (auto row = begin; row < end; row = window.end) {
-        window = reader->Locate(row, window);
-        const auto& block = reader->DataBlocks()[window.block].statistics;
+        const auto zone = reader->ZoneAt(row, window);
+        window = zone.window;
+        const auto& block = *zone.statistics;
         if (row == begin) {
           stats.Copy(block);
         } else {
@@ -673,10 +675,10 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
 
 bool RowGroupDead(RowGroupCheck& check, uint64_t begin, uint64_t end) {
   for (auto row = begin; row < end; row = check.window.end) {
-    check.window = check.reader->Locate(row, check.window);
-    if (!irs::ZoneDead(check.filter->CheckStatistics(
-          check.reader->DataBlocks()[check.window.block].statistics,
-          *check.state))) {
+    const auto zone = check.reader->ZoneAt(row, check.window);
+    check.window = zone.window;
+    if (!irs::ZoneDead(
+          check.filter->CheckStatistics(*zone.statistics, *check.state))) {
       return false;
     }
   }

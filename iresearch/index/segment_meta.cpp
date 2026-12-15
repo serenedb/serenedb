@@ -109,6 +109,9 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
       CheckColumnRanges(*rg.shredded, data_size);
     }
   }
+  for (const auto& rg : meta.geometry_rgs) {
+    CheckColumnRanges(*rg.column, data_size);
+  }
 }
 
 void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,

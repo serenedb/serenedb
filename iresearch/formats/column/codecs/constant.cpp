@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cstring>
 #include <iresearch/common/types/hugeint.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/uhugeint.hpp>
@@ -291,17 +292,33 @@ bool EveryValueIsEqual(std::span<const WriteChunk> chunks,
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
       return false;
     }
+    [[maybe_unused]] T first{};
+    [[maybe_unused]] bool seen = false;
     for (const auto& chunk : chunks) {
       for (const auto value : chunk.data.Values<T>()) {
         if (!value.IsValid()) {
           stats.SetHasNullFast();
           continue;
         }
+        const T v = value.GetValue();
+        if constexpr (std::is_floating_point_v<T>) {
+          if (seen && std::memcmp(&v, &first, sizeof(T)) != 0) {
+            return false;
+          }
+          first = v;
+          seen = true;
+        }
         stats.SetHasNoNullFast();
-        stats.UpdateNumericStats<T>(value.GetValue());
+        stats.UpdateNumericStats<T>(v);
       }
       if (!duckdb::NumericStats::IsConstant(stats)) {
         return false;
+      }
+    }
+    if constexpr (std::is_floating_point_v<T>) {
+      if (seen) {
+        duckdb::NumericStats::SetMin(stats, first);
+        duckdb::NumericStats::SetMax(stats, first);
       }
     }
     return true;

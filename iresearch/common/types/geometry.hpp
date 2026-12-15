@@ -415,6 +415,15 @@ public:
 	//! Update the bounding box, return number of vertices processed
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
+
+	DUCKDB_API static void ToVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
+	                                          VertexType vert_type);
+	DUCKDB_API static void FromVectorizedFormat(const Vector &source, Vector &target, idx_t count,
+	                                            GeometryType geom_type, VertexType vert_type, idx_t result_offset);
+	DUCKDB_API static LogicalType GetVectorizedType(GeometryType geom_type, VertexType vert_type);
+	DUCKDB_API static GeometryStorageType GetStorageType(GeometryType geom_type, VertexType vert_type);
+	DUCKDB_API static std::pair<GeometryType, VertexType> GetSpecializedType(GeometryStorageType type);
+	DUCKDB_API static bool IsVectorizable(const string_t &wkb, GeometryType geom_type, VertexType vert_type);
 };
 
 } // namespace duckdb

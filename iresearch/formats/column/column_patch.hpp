@@ -194,6 +194,12 @@ class PatchedColumnReader final : public ColumnReader {
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
   }
+  Zone ZoneAt(uint64_t row, BlockWindow hint) const noexcept final {
+    if (_blocks.empty()) {
+      return {{.end = _row_count}, &MergedStatistics()};
+    }
+    return ColumnReader::ZoneAt(row, hint);
+  }
   using ColumnReader::InitScan;
   ScanState InitScan(std::shared_ptr<ReadContext> ctx) const final {
     return _patch_base->InitScan(std::move(ctx));

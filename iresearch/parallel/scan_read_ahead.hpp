@@ -255,7 +255,7 @@ private:
 	};
 
 	//! Try to produce one job into the queue.
-	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule);
+	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule, bool &produced_ready);
 	void AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Check if scan is done, i.e., no more jobs to do
 	bool IsDone() const;
@@ -291,7 +291,6 @@ private:
 
 	mutable absl::Mutex lock;
 	std::deque<std::unique_ptr<ScanReadAheadJob>> ready_queue;
-	std::atomic<idx_t> ready_jobs {0};
 	//! Jobs pushed out of order, held back until all earlier batch indexes are admitted to the queue
 	std::map<idx_t, std::unique_ptr<ScanReadAheadJob>> pending_jobs;
 	//! The batch index the queue admits next

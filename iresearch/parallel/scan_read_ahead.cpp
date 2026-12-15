@@ -151,7 +151,7 @@ std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context, idx
 	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), min_job_bytes, nullptr);
 }
 
-bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) {
+bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule, bool &produced_ready) {
 	ThrowIfError();
 	if (IsDone() || !TryReserveSlot()) {
 		return false;
@@ -170,6 +170,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) 
 			SetDone();
 			return false;
 		}
+		produced_ready = io_tasks.empty();
 		PushJob(std::move(job), std::move(io_tasks));
 		reservation.committed = true;
 	} catch (std::exception &ex) {
@@ -191,9 +192,6 @@ bool ScanReadAhead::HasActiveProducers() const {
 }
 
 std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob(bool &waits_for_memory) {
-	if (ready_jobs.load(std::memory_order_acquire) == 0) {
-		return nullptr;
-	}
 	absl::MutexLock guard(lock);
 	if (ready_queue.empty()) {
 		return nullptr;
@@ -204,7 +202,6 @@ std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob(bool &waits_for_memory
 	}
 	auto job = std::move(ready_queue.front());
 	ready_queue.pop_front();
-	ready_jobs.store(ready_queue.size(), std::memory_order_relaxed);
 	ReleaseSlot();
 	return job;
 }
@@ -222,16 +219,16 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
                                                std::unique_ptr<ScanReadAheadJob> &job) {
 	D_ASSERT(!job);
 	while (true) {
-		// keep the queue full before claiming
-		while (TryProduceJob(claim_and_schedule)) {
+		bool produced_ready = false;
+		while (!produced_ready && TryProduceJob(claim_and_schedule, produced_ready)) {
 		}
 		bool waits_for_memory = false;
 		job = ClaimJob(waits_for_memory);
-		if (!job && !waits_for_memory && IsDone()) {
+		if (!job && !waits_for_memory && IsDone() && !HasActiveProducers()) {
 			// re-check the queue, a job may have been pushed between the claim and the done check
 			job = ClaimJob(waits_for_memory);
 			if (!job && !waits_for_memory) {
-				if (!HasActiveProducers() && HasPendingJobs()) {
+				if (HasPendingJobs()) {
 					// with no producers left the held-back jobs can never be admitted, their rows would be lost
 					throw InternalException("Read-ahead exhausted with jobs still held back, "
 					                        "batch indexes must be gapless from 0");
@@ -320,7 +317,6 @@ void ScanReadAhead::AdmitPendingJobs() {
 		pending_jobs.erase(pending_jobs.begin());
 		next_batch_index++;
 	}
-	ready_jobs.store(ready_queue.size(), std::memory_order_release);
 }
 
 void ScanReadAhead::PushError(ErrorData error) {

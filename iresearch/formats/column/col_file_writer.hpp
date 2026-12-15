@@ -25,6 +25,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -37,7 +38,6 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/object_pool.hpp"
 
 namespace irs {
 
@@ -50,6 +50,7 @@ class ColFileWriter final {
   using Opener = absl::AnyInvocable<Output()>;
 
   explicit ColFileWriter(Opener open) noexcept : _open{std::move(open)} {}
+  ~ColFileWriter() noexcept { delete _spare.load(std::memory_order_relaxed); }
 
   uint64_t Append(std::string_view bytes);
 
@@ -61,20 +62,16 @@ class ColFileWriter final {
 
  private:
   struct Buffer {
-    using ptr = std::unique_ptr<Buffer>;
-
-    static ptr make();
-
     std::array<byte_type, kChunkSize> bytes;
   };
 
-  using Pool = UnboundedObjectPool<Buffer>;
-
   struct Chunk {
-    Pool::ptr data;
+    std::unique_ptr<Buffer> data;
     uint32_t copying = 0;
   };
 
+  std::unique_ptr<Buffer> Acquire();
+  void Recycle(std::unique_ptr<Buffer> buffer) noexcept;
   uint64_t Write(uint64_t alignment, std::span<const std::string_view> parts);
   duckdb::BufferedFileWriter& Out();
   void TakeReady(std::vector<Chunk>& batch)
@@ -87,7 +84,7 @@ class ColFileWriter final {
 
   Opener _open;
   Output _out;
-  Pool _pool{1};
+  std::atomic<Buffer*> _spare = nullptr;
   absl::Mutex _mutex;
   uint64_t _base ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _end ABSL_GUARDED_BY(_mutex) = 0;

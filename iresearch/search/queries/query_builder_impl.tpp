@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/search/count/family.hpp"
 #include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/docs/family.hpp"
@@ -34,20 +35,35 @@ namespace irs {
 
 template<typename Derived, typename Base>
 count::Root::ptr QueryBuilderImpl<Derived, Base>::PlanCount(
-  const count::Context& ctx) const {
+  [[maybe_unused]] const count::Context& ctx) const {
+#ifdef IRESEARCH_MINIMAL
+  throw duckdb::NotImplementedException(
+    "counting is not part of the minimal build");
+#else
   return detail::Plan<count::Family>(Self(), ctx);
+#endif
 }
 
 template<typename Derived, typename Base>
 docs::Root::ptr QueryBuilderImpl<Derived, Base>::PlanDocs(
-  const docs::Context& ctx) const {
+  [[maybe_unused]] const docs::Context& ctx) const {
+#ifdef IRESEARCH_MINIMAL
+  throw duckdb::NotImplementedException(
+    "listing documents is not part of the minimal build");
+#else
   return detail::Plan<docs::Family>(Self(), ctx);
+#endif
 }
 
 template<typename Derived, typename Base>
 hits::Root::ptr QueryBuilderImpl<Derived, Base>::PlanScored(
-  const hits::Context& ctx) const {
+  [[maybe_unused]] const hits::Context& ctx) const {
+#ifdef IRESEARCH_MINIMAL
+  throw duckdb::NotImplementedException(
+    "scoring every match is not part of the minimal build");
+#else
   return detail::Plan<hits::Family>(Self(), ctx);
+#endif
 }
 
 template<typename Derived, typename Base>

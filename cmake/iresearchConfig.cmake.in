@@ -1,0 +1,29 @@
+if(TARGET iresearch::iresearch)
+    return()
+endif()
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+get_filename_component(
+    _iresearch_prefix
+    "${CMAKE_CURRENT_LIST_DIR}/../../.."
+    ABSOLUTE
+)
+set(_iresearch_include
+    "${_iresearch_prefix}/@CMAKE_INSTALL_INCLUDEDIR@/iresearch-library"
+)
+
+add_library(iresearch::iresearch STATIC IMPORTED)
+set_target_properties(
+    iresearch::iresearch
+    PROPERTIES
+        IMPORTED_LOCATION
+            "${_iresearch_prefix}/@CMAKE_INSTALL_LIBDIR@/libiresearch_all.a"
+        INTERFACE_INCLUDE_DIRECTORIES
+            "${_iresearch_include}/c++/v1;${_iresearch_include}"
+        INTERFACE_COMPILE_DEFINITIONS "@definitions@"
+        INTERFACE_COMPILE_OPTIONS "@options@"
+        INTERFACE_LINK_OPTIONS "LINKER:--gc-sections"
+        INTERFACE_LINK_LIBRARIES "@IRESEARCH_SYSTEM_LIBRARIES@"
+)

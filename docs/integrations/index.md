@@ -53,6 +53,10 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 - [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a table once.
 - [ClickHouse](./databases/clickhouse.md): query, join and write ClickHouse tables through a foreign server or `ATTACH`.
 
+## Libraries
+
+[IResearch as a library](./iresearch-library.md) builds the search engine as a full-text library for C++ projects.
+
 <a id="apps"></a>
 <a id="frameworks--integrations"></a>
 

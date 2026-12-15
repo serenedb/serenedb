@@ -368,6 +368,7 @@ void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
 bool Always(std::span<const char>) noexcept { return true; }
 
 constexpr size_t kMaxLowWater = Stream::kWarmBytes;
+constexpr size_t kHoldBytes = 1 << 20;
 constexpr size_t kRecordBytes = 16384;
 
 }  // namespace
@@ -426,7 +427,7 @@ void Stream::Progressed() noexcept {
 void Stream::HoldReads() noexcept { LowWater(kMaxLowWater); }
 
 void Stream::LowWater(size_t bytes) noexcept {
-  const auto value = static_cast<int>(std::min(bytes, kMaxLowWater));
+  const auto value = static_cast<int>(std::min(bytes, kHoldBytes));
   if (value != _low_water &&
       ::setsockopt(_socket.native_handle(), SOL_SOCKET, SO_RCVLOWAT, &value,
                    sizeof(value)) == 0) {
@@ -554,12 +555,12 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   return waited.ec;
 }
 
-asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
+asio_ns::error_code Stream::AwaitFill(std::span<char> into, uint64_t ahead,
+                                      size_t& read) {
   const bool direct = ReadsInto();
   char* const target = direct ? into.data() : _input.get();
-  LowWater(direct                       ? into.size()
-           : into.size() > kRecordBytes ? into.size() - kRecordBytes
-                                        : 1);
+  const auto coming = into.size() + ahead;
+  LowWater(direct ? coming : coming > kRecordBytes ? coming - kRecordBytes : 1);
   const auto ec = Await(
     [&](auto&& handler) {
       _socket.async_read_some(asio_ns::buffer(target, 1),
@@ -1144,7 +1145,7 @@ bool Stream::ReadExactly(std::span<char> into) {
           (reinterpret_cast<uintptr_t>(warmed) | (kLineBytes - 1)) + 1);
       }
     }
-    if (!ReadFull(step)) {
+    if (!ReadFull(step, into.size() - step.size())) {
       return false;
     }
     into = into.subspan(step.size());
@@ -1152,7 +1153,7 @@ bool Stream::ReadExactly(std::span<char> into) {
   return true;
 }
 
-bool Stream::ReadFull(std::span<char> into) {
+bool Stream::ReadFull(std::span<char> into, uint64_t ahead) {
   while (!into.empty()) {
     size_t read = 0;
     const auto status = TryRead(into, read);
@@ -1171,7 +1172,7 @@ bool Stream::ReadFull(std::span<char> into) {
         break;
     }
     const bool direct = ReadsInto();
-    const auto ec = AwaitFill(into, read);
+    const auto ec = AwaitFill(into, ahead, read);
     into = into.subspan(read);
     if (ec == asio_ns::error::eof) {
       if (direct) {

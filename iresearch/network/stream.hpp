@@ -212,9 +212,10 @@ class Stream final {
   asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
                                     size_t& bytes, bool& expired);
   asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
-  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read);
+  asio_ns::error_code AwaitFill(std::span<char> into, uint64_t ahead,
+                                size_t& read);
   asio_ns::error_code AwaitWrite(Buffers& rest);
-  bool ReadFull(std::span<char> into);
+  bool ReadFull(std::span<char> into, uint64_t ahead);
   void Progressed() noexcept;
   void LowWater(size_t bytes) noexcept;
   bool TakeWoken();

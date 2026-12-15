@@ -24,6 +24,7 @@
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
+#include <algorithm>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/logging/log_manager.hpp>
@@ -41,7 +42,7 @@ ABSL_DECLARE_FLAG(std::string, log_level);
 
 ABSL_FLAG(uint64_t, io_threads, 0,
           "IO threads for HTTP and pg-wire connections and for timers (0 = one "
-          "per physical core).");
+          "per eight physical cores).");
 
 namespace irs {
 namespace {
@@ -131,7 +132,8 @@ std::shared_ptr<duckdb::DatabaseInstance> CreateDb(
 uint32_t IoThreads() {
   auto threads = static_cast<uint32_t>(absl::GetFlag(FLAGS_io_threads));
   if (threads == 0) {
-    threads = static_cast<uint32_t>(CountPhysicalCores());
+    threads = static_cast<uint32_t>(
+      std::max<int64_t>(1, (CountPhysicalCores() + 7) / 8));
     absl::SetFlag(&FLAGS_io_threads, threads);
   }
   return threads;

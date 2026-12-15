@@ -32,18 +32,18 @@ struct CreateTriggerInfo : public CreateInfo {
 	TriggerTiming timing;
 	//! The event that fires the trigger (INSERT/DELETE/UPDATE)
 	TriggerEventType event_type;
-	//! Columns for UPDATE OF
-	std::vector<Identifier> columns;
 	//! Whether this fires FOR EACH ROW or FOR EACH STATEMENT
 	TriggerForEach for_each;
+	//! Which replication roles fire the trigger
+	TriggerFiring firing = TriggerFiring::ORIGIN;
+	//! Columns for UPDATE OF
+	std::vector<Identifier> columns;
 	//! Alias for the NEW TABLE transition table (REFERENCING NEW TABLE AS <alias>)
 	Identifier referencing_new_table;
 	//! Alias for the OLD TABLE transition table (REFERENCING OLD TABLE AS <alias>)
 	Identifier referencing_old_table;
 	//! The trigger action (INSERT/UPDATE/DELETE as QueryNode)
 	std::unique_ptr<QueryNode> trigger_action;
-	//! Which replication roles fire the trigger
-	TriggerFiring firing = TriggerFiring::ORIGIN;
 
 public:
 	std::unique_ptr<CreateInfo> Copy() const override;

@@ -90,6 +90,16 @@ dangling
 
 
 query
+SELECT count(*) FILTER (WHERE oid < 17384) AS builtin,
+       count(*) FILTER (WHERE oid >= 17384 AND collprovider NOT IN ('b', 'i')) AS unknown_provider,
+       count(*) FILTER (WHERE oid >= 17384 AND quote_ident(collname)::regcollation::oid <> oid) AS unresolved
+FROM pg_collation
+----
+builtin	unknown_provider	unresolved
+3	0	0
+
+
+query
 SELECT collname, collnamespace::regnamespace::text AS nsp, collprovider, collisdeterministic, collcollate, collctype, colllocale
 FROM pg_collation
 WHERE collname IN ('nocase', 'noaccent', 'nfc', 'de')

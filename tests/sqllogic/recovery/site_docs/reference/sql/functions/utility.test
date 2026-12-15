@@ -684,3 +684,9 @@ FROM (VALUES ('readings')) AS v(name), query_table(v.name);
 statement error Expected a single SELECT statement
 SELECT *
 FROM query('CREATE TABLE never_made (i INTEGER)');
+
+statement ok
+CHECKPOINT;
+
+statement ok
+FORCE CHECKPOINT;

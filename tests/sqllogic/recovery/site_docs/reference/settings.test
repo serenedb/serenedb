@@ -957,6 +957,38 @@ FROM pragma_user_agent();
 matches
 t
 
+query
+SELECT database_name FROM sdb_databases() WHERE NOT internal AND database_name = 'postgres';
+----
+database_name
+postgres
+
+query
+DESCRIBE items;
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	NO	PRI	NULL	NULL
+name	VARCHAR	NO	NULL	NULL	NULL
+price	DECIMAL(10,2)	YES	NULL	0	NULL
+
+statement ok
+CALL enable_logging('QueryLog', storage = 'memory');
+
+query
+SELECT 1 AS settings_log_probe;
+----
+settings_log_probe
+1
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT count(*) AS logged FROM sdb_logs WHERE type = 'QueryLog' AND message LIKE 'SELECT 1 AS settings_log_probe%';
+----
+logged
+1
+
 statement ok
 DROP TABLE items;
 

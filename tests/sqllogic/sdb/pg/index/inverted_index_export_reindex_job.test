@@ -135,6 +135,15 @@ CREATE JOB public.exrj_paused_run AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE
 CREATE JOB public.exrj_refresh AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB exrj_idx;
 
 
+query
+SELECT position('CREATE INDEX exrj_idx ' IN content) BETWEEN 1 AND position('CREATE JOB public.exrj_refresh ' IN content) - 1 AS refresh_after_index,
+       position('CREATE INDEX exrj_paused_idx ' IN content) BETWEEN 1 AND position('CREATE JOB public.exrj_paused_run ' IN content) - 1 AS paused_run_after_index
+FROM read_text('${__TEST_DIR__}/exrj_export/schema.sql');
+----
+refresh_after_index	paused_run_after_index
+t	t
+
+
 statement ok
 CREATE DATABASE exrj_${__DATABASE__};
 

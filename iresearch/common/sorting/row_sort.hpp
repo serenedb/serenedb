@@ -49,7 +49,6 @@ public:
 private:
 	vector<OrderModifiers> modifiers;
 	idx_t sort_width;
-	LogicalType key_type;
 	SortKeyType sort_key_type;
 	idx_t capacity;
 	idx_t count;

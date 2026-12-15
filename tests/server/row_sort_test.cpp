@@ -178,6 +178,29 @@ TEST(RowSortTest, OrdersRowsByEveryKeyLayout) {
   }
 }
 
+TEST(RowSortTest, OneAppendOfSeveralVectorsOrdersEveryRow) {
+  constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 904;
+  std::mt19937_64 rng{44};
+  for (const auto& shape : Shapes()) {
+    SCOPED_TRACE(shape.name);
+    const auto rows = RandomRows(shape, kRows, rng);
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types,
+                     kRows);
+    for (size_t c = 0; c != shape.types.size(); ++c) {
+      for (const auto& row : rows) {
+        chunk.data[c].Append(row[c]);
+      }
+    }
+    chunk.CheckCardinality(kRows);
+    duckdb::RowSort sort{shape.types, shape.modifiers, kRows};
+    sort.Append(chunk);
+    std::vector<duckdb::sel_t> order(kRows);
+    sort.Sort(order);
+    ExpectOrdered(order, rows, shape);
+  }
+}
+
 TEST(RowSortTest, MergedRunsOrderRowsByEveryKeyLayout) {
   constexpr size_t kRunRows[] = {1, 3000, STANDARD_VECTOR_SIZE, 517, 6000};
   constexpr size_t kMergeRows = 777;

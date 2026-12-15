@@ -26,8 +26,6 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
-#include <type_traits>
-
 namespace duckdb {
 
 namespace {
@@ -58,20 +56,38 @@ idx_t RowSortKeySize(SortKeyType sort_key_type) {
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-void RowSortConstruct(const Vector &key, idx_t rows, idx_t first, data_ptr_t keys, ArenaAllocator &heap) {
+void RowSortAppend(DataChunk &chunk, const vector<OrderModifiers> &modifiers, idx_t first, data_ptr_t keys,
+                   ArenaAllocator &heap) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-	using T = std::conditional_t<SORT_KEY_TYPE == SortKeyType::PAYLOAD_FIXED_16, int64_t, string_t>;
-	const auto values = FlatVector::GetData<T>(key);
+	const auto rows = chunk.size();
 	const auto sort_keys = reinterpret_cast<SORT_KEY *>(keys) + first;
-	for (idx_t i = 0; i < rows; i++) {
-		data_ptr_t heap_ptr = nullptr;
-		if constexpr (!SORT_KEY::CONSTANT_SIZE) {
-			if (values[i].GetSize() > SORT_KEY::INLINE_LENGTH) {
-				heap_ptr = heap.Allocate(values[i].GetSize());
-			}
+	const auto finish = [&](auto &&construct) {
+		for (idx_t i = 0; i < rows; i++) {
+			construct(sort_keys[i], i);
+			sort_keys[i].payload.u.pad = first + i;
 		}
-		sort_keys[i].Construct(values[i], heap_ptr);
-		sort_keys[i].payload.u.pad = first + i;
+	};
+	if constexpr (SORT_KEY::CONSTANT_SIZE) {
+		const auto targets = make_unsafe_uniq_array_uninitialized<data_ptr_t>(rows);
+		unsafe_vector<idx_t> offsets;
+		for (idx_t i = 0; i < rows; i++) {
+			sort_keys[i] = SORT_KEY();
+			targets[i] = data_ptr_cast(&sort_keys[i].part0);
+		}
+		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, targets.get(), offsets);
+		finish([&](SORT_KEY &key, idx_t i) {
+			D_ASSERT(offsets[i] <= SORT_KEY::INLINE_LENGTH);
+			key.ByteSwap();
+		});
+	} else {
+		Vector blobs(LogicalType::BLOB, rows);
+		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, blobs);
+		const auto values = FlatVector::GetData<string_t>(blobs);
+		finish([&](SORT_KEY &key, idx_t i) {
+			const auto size = values[i].GetSize();
+			data_ptr_t heap_ptr = size > SORT_KEY::INLINE_LENGTH ? heap.Allocate(size) : nullptr;
+			key.Construct(values[i], heap_ptr);
+		});
 	}
 }
 
@@ -126,21 +142,19 @@ idx_t RowSort::Bytes(idx_t key_width, idx_t rows, idx_t key_bytes) {
 
 RowSort::RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers_p, idx_t capacity_p)
     : modifiers(std::move(modifiers_p)), sort_width(TupleDataLayout::GetSortKeyWidth(types)),
-      key_type(RowSortKeyLogicalType(sort_width)),
-      sort_key_type(TupleDataLayout::GetSortKeyType(sort_width, key_type, true)), capacity(capacity_p), count(0),
+      sort_key_type(RowSortKeyType(sort_width)), capacity(capacity_p), count(0),
       keys(Allocator::DefaultAllocator().Allocate(capacity * RowSortKeySize(sort_key_type))),
       heap(Allocator::DefaultAllocator()) {
 	D_ASSERT(!types.empty() && types.size() == modifiers.size());
+	D_ASSERT(SortKeyUtils::IsConstantSize(sort_key_type) ||
+	         RowSortKeyLogicalType(sort_width).id() == LogicalTypeId::BLOB);
 }
 
 void RowSort::Append(DataChunk &chunk) {
-	const auto rows = chunk.size();
-	D_ASSERT(count + rows <= capacity);
-	Vector key(key_type, rows);
-	CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, key);
+	D_ASSERT(count + chunk.size() <= capacity);
 	RowSortDispatch(sort_key_type,
-	                [&]<SortKeyType TYPE>() { RowSortConstruct<TYPE>(key, rows, count, keys.get(), heap); });
-	count += rows;
+	                [&]<SortKeyType TYPE>() { RowSortAppend<TYPE>(chunk, modifiers, count, keys.get(), heap); });
+	count += chunk.size();
 }
 
 void RowSort::Sort(std::span<sel_t> order) {

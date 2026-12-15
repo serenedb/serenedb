@@ -276,6 +276,11 @@ std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo(CatalogTransaction transac
 	if (domain_info->base_domain_oid) {
 		base = catalog.LookupOwner(transaction, domain_info->base_domain_oid);
 	}
+	const auto base_collation =
+	    base ? StringType::GetCollation(base->Cast<TypeCatalogEntry>().user_type) : std::string_view();
+	if (const auto collation = StringType::GetCollation(user_type); collation != base_collation) {
+		info.collation = std::string(collation);
+	}
 	info.type = base ? LogicalType::UNBOUND(std::make_unique<TypeExpression>(QualifiedName(base->ParentSchemaPath(), base->name),
 	                                                                  std::vector<std::unique_ptr<ParsedExpression>>()))
 	                 : WithoutDomain(user_type);

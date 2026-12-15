@@ -1,5 +1,6 @@
-# A comparison of a domain column with a constant of another width is pushed into the scan as a
-# filter on the column, and the constant keeps the type of the column.
+# A comparison of a domain column with a constant is pushed into the scan as a filter. A widening cast of the column
+# moves onto the constant; any other cast stays on the column, since the constant is never cast to the domain, whose
+# CHECK could raise an error on it.
 
 statement ok
 CREATE DOMAIN d_plan_pos AS int4 CHECK (VALUE > 0);
@@ -68,24 +69,28 @@ query
 EXPLAIN SELECT count(*) FROM t_plan WHERE v = -1;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ EMPTY_RESULT ───────────╮
-╰──────────────────────────╯
+╭─ UNGROUPED_AGGREGATE ──────────────────╮
+│ Aggregates: count_star()               │
+│ ~1 row                                 │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Table: t_plan                          │
+│ Output: row-count only                 │
+│ Column Filter: CAST(v AS INTEGER) = -1 │
+│ ~1 row                                 │
+╰────────────────────────────────────────╯
 
 query
 EXPLAIN SELECT count(*) FROM t_plan WHERE b = 7::int2;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Table: t_plan            │
-│ Output: row-count only   │
-│ Column Filter: b = 7     │
-│ ~1 row                   │
-╰──────────────────────────╯
+╭─ UNGROUPED_AGGREGATE ────────────────╮
+│ Aggregates: count_star()             │
+│ ~1 row                               │
+╰───────────────────┬──────────────────╯
+╭─ IRESEARCH_SCAN ──┴──────────────────╮
+│ Table: t_plan                        │
+│ Output: row-count only               │
+│ Column Filter: CAST(b AS BIGINT) = 7 │
+│ ~1 row                               │
+╰──────────────────────────────────────╯

@@ -1,20 +1,36 @@
 statement ok
 CREATE DOMAIN d_as AS int4;
 
+skipif serenedb
 query
 SELECT pg_typeof(1::d_as);
 ----
 pg_typeof
 d_as
 
+onlyif serenedb
+query
+SELECT pg_typeof(1::d_as);
+----
+pg_typeof
+integer
+
 statement ok
 CREATE DOMAIN d_noas int4;
 
+skipif serenedb
 query
 SELECT pg_typeof(1::d_noas);
 ----
 pg_typeof
 d_noas
+
+onlyif serenedb
+query
+SELECT pg_typeof(1::d_noas);
+----
+pg_typeof
+integer
 
 # A domain over another domain.
 

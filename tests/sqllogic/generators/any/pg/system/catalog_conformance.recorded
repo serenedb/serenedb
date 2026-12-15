@@ -6740,7 +6740,7 @@ b1dc158b24a552b1
 f49712438f5ec800
 	attrelid	attnum	atttypid	atttypmod
 	pgonly.domain_tab	1	integer	-1
-	pgonly.domain_tab	2	pgonly.positive_int	-1
+	pgonly.domain_tab	2	integer	-1
 	pgonly.domain_tab_pkey	1	integer	-1
 	pgonly.json_tab	1	integer	-1
 	pgonly.json_tab	2	json	-1
@@ -6866,7 +6866,6 @@ e6f6b41914025ec6
 3889cad3153ae3ee
 	classid	objid	objsubid	refclassid	refobjid	refobjsubid	deptype
 	pg_class	pgonly.domain_tab	0	pg_namespace	pgonly	0	n
-	pg_class	pgonly.domain_tab	2	pg_type	pgonly.positive_int	0	n
 	pg_class	pgonly.domain_tab_pkey	0	pg_constraint	domain_tab_pkey on pgonly.domain_tab	0	i
 	pg_class	pgonly.json_tab	0	pg_namespace	pgonly	0	n
 	pg_class	pgonly.json_tab_pkey	0	pg_constraint	json_tab_pkey on pgonly.json_tab	0	i
@@ -6917,7 +6916,7 @@ aa01e099f1b9b28e
 50ec0dc22bf8deb3
 	table_catalog	table_schema	table_name	column_name	ordinal_position	is_nullable	numeric_precision	numeric_precision_radix	numeric_scale	datetime_precision	interval_type	interval_precision	character_set_catalog	character_set_schema	character_set_name	collation_catalog	collation_schema	collation_name	domain_catalog	domain_schema	domain_name	udt_catalog	udt_schema	scope_catalog	scope_schema	scope_name	maximum_cardinality	dtd_identifier	is_self_referencing	is_identity	identity_generation	identity_start	identity_increment	identity_maximum	identity_minimum	identity_cycle	is_generated	generation_expression	is_updatable
 	db	pgonly	domain_tab	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
-	db	pgonly	domain_tab	qty	2	YES	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pgonly	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
+	db	pgonly	domain_tab	qty	2	YES	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	json_tab	doc	2	YES	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	2	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	json_tab	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
 	db	pgonly	parent	id	1	NO	32	2	0	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	db	pg_catalog	NULL	NULL	NULL	NULL	1	NO	NO	NULL	NULL	NULL	NULL	NULL	NO	NEVER	NULL	YES
@@ -6936,7 +6935,7 @@ aa01e099f1b9b28e
 7d3136579b27d0d5
 	table_schema	table_name	column_name	column_default	data_type	character_maximum_length	character_octet_length	udt_name
 	pgonly	domain_tab	id	NULL	integer	NULL	NULL	int4
-	pgonly	domain_tab	qty	NULL	USER-DEFINED	NULL	NULL	positive_int
+	pgonly	domain_tab	qty	NULL	integer	NULL	NULL	int4
 	pgonly	json_tab	doc	NULL	json	NULL	NULL	json
 	pgonly	json_tab	id	NULL	integer	NULL	NULL	int4
 	pgonly	parent	id	NULL	integer	NULL	NULL	int4

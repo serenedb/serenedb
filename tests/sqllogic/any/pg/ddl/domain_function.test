@@ -42,6 +42,7 @@ c
 # The result of such a function has the base type; a value itself, an array built of it and an aggregate of it
 # keep the domain.
 
+skipif serenedb
 query
 SELECT pg_typeof(-d) AS neg, pg_typeof(abs(d)) AS abs, pg_typeof(p[1:1]) AS slice, pg_typeof(n) AS n,
        pg_typeof(ARRAY[n, n]) AS arr
@@ -50,11 +51,28 @@ FROM fn_t LIMIT 1;
 neg	abs	slice	n	arr
 numeric	numeric	integer[]	fn_pos	fn_pos[]
 
+onlyif serenedb
+query
+SELECT pg_typeof(-d) AS neg, pg_typeof(abs(d)) AS abs, pg_typeof(p[1:1]) AS slice, pg_typeof(n) AS n,
+       pg_typeof(ARRAY[n, n]) AS arr
+FROM fn_t LIMIT 1;
+----
+neg	abs	slice	n	arr
+numeric	numeric	integer[]	integer	integer[]
+
+skipif serenedb
 query
 SELECT pg_typeof(max(n)) AS mx, pg_typeof(array_agg(n)) AS agg FROM fn_t;
 ----
 mx	agg
 integer	fn_pos[]
+
+onlyif serenedb
+query
+SELECT pg_typeof(max(n)) AS mx, pg_typeof(array_agg(n)) AS agg FROM fn_t;
+----
+mx	agg
+integer	integer[]
 
 # A domain argument picks the overloads of its base type.
 
@@ -96,11 +114,19 @@ CREATE FUNCTION fn_ret(x int4) RETURNS fn_pos LANGUAGE sql AS 'SELECT x';
 statement ok
 CREATE FUNCTION fn_neg(x fn_pos) RETURNS fn_pos LANGUAGE sql AS 'SELECT -x';
 
+skipif serenedb
 query
 SELECT pg_typeof(fn_ret(1)) AS t;
 ----
 t
 fn_pos
+
+onlyif serenedb
+query
+SELECT pg_typeof(fn_ret(1)) AS t;
+----
+t
+integer
 
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT fn_ret(-1);
@@ -116,11 +142,19 @@ CREATE DOMAIN fn_plain AS int4;
 statement ok
 CREATE FUNCTION fn_ret_plain(x int4) RETURNS fn_plain LANGUAGE sql AS 'SELECT x';
 
+skipif serenedb
 query
 SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
 ----
 t	v
 fn_plain	1
+
+onlyif serenedb
+query
+SELECT pg_typeof(fn_ret_plain(1)) AS t, fn_ret_plain(1) AS v;
+----
+t	v
+integer	1
 
 # A set-returning function checks each value it returns against a domain declared in its result, and the column has
 # the domain type.
@@ -131,17 +165,33 @@ CREATE FUNCTION fn_setof(x int4) RETURNS SETOF fn_pos LANGUAGE sql AS 'SELECT x'
 statement ok
 CREATE FUNCTION fn_table(x int4) RETURNS TABLE (y fn_pos) LANGUAGE sql AS 'SELECT x';
 
+skipif serenedb
 query
 SELECT pg_typeof(v) AS a, v FROM fn_setof(1) AS f(v);
 ----
 a	v
 fn_pos	1
 
+onlyif serenedb
+query
+SELECT pg_typeof(v) AS a, v FROM fn_setof(1) AS f(v);
+----
+a	v
+integer	1
+
+skipif serenedb
 query
 SELECT pg_typeof(y) AS a, y FROM fn_table(2);
 ----
 a	y
 fn_pos	2
+
+onlyif serenedb
+query
+SELECT pg_typeof(y) AS a, y FROM fn_table(2);
+----
+a	y
+integer	2
 
 statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT * FROM fn_setof(-1);

@@ -3076,6 +3076,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
     const auto* base = r.File()->Data();
     std::vector<uint64_t> string_pages;
+    uint64_t first_strings = 0;
     uint64_t strings = 0;
     for (const auto& b : blocks) {
       ASSERT_EQ(b.codec->type, codec);
@@ -3091,14 +3092,13 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       EXPECT_EQ(fn.prefix_bytes(at, b.byte_size), h.off_symtab);
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
-      if (!string_pages.empty()) {
-        strings += end > first * kPage ? end - first * kPage : 0;
-      }
+      (string_pages.empty() ? first_strings : strings) +=
+        end > first * kPage ? end - first * kPage : 0;
       string_pages.push_back(first);
     }
-    const auto resident = [&] {
+    const auto resident_in = [&](size_t from, size_t to) {
       uint64_t bytes = 0;
-      for (size_t i = 1; i < blocks.size(); ++i) {
+      for (size_t i = from; i < to; ++i) {
         const auto end = blocks[i].file_offset + blocks[i].byte_size;
         for (auto at = string_pages[i] * kPage; at < end; at += kPage) {
           if (duckdb::PageResidency::IsResident(base + at, 1)) {
@@ -3108,6 +3108,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       }
       return bytes;
     };
+    const auto resident = [&] { return resident_in(1, blocks.size()); };
     const auto scan = [&](const ScanColumn& column) {
       const auto output = column.Output();
       auto state = col.InitScan(r.Ctx());
@@ -3164,6 +3165,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
+    EXPECT_LT(resident_in(0, 1) * 4, first_strings);
     if (!stored) {
       continue;
     }

@@ -131,7 +131,6 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
-    uint64_t prefix_row_bytes = 0;
     const duckdb::TableFilter* split = nullptr;
     duckdb::TableFilterState* split_state = nullptr;
     duckdb::SelectionVector sel;
@@ -520,6 +519,7 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
+  mutable std::atomic<uint64_t> _prefix_row_bytes{0};
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

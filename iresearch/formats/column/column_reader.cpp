@@ -359,7 +359,8 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     return;
   }
   const bool measure =
-    s->prefix_row_bytes == 0 && ReadsPrefix(block, *s) &&
+    _prefix_row_bytes.load(std::memory_order_relaxed) == 0 &&
+    ReadsPrefix(block, *s) &&
     BytesInMemory(
       *file, first.file_offset,
       std::min<uint64_t>(first.byte_size, duckdb::PageResidency::PAGE_SIZE));
@@ -455,8 +456,11 @@ uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
   const auto& m = _segments[block];
   const auto bytes = BytesToRead(file, block, s);
   if (bytes != m.byte_size) {
-    s.prefix_row_bytes =
-      std::max(s.prefix_row_bytes, PrefixRowBytes(bytes, m.tuple_count));
+    const auto measured = PrefixRowBytes(bytes, m.tuple_count);
+    auto known = _prefix_row_bytes.load(std::memory_order_relaxed);
+    while (known < measured && !_prefix_row_bytes.compare_exchange_weak(
+                                 known, measured, std::memory_order_relaxed)) {
+    }
   }
   return bytes;
 }
@@ -496,13 +500,13 @@ bool ColumnReader::ReadsPrefix(size_t block,
 uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, s)) {
+  const auto row_bytes = _prefix_row_bytes.load(std::memory_order_relaxed);
+  if (row_bytes == 0 || !ReadsPrefix(block, s)) {
     return m.byte_size;
   }
   constexpr uint64_t kRoundUp = (uint64_t{1} << kPrefixRowBits) - 1;
   return std::min<uint64_t>(
-    m.byte_size,
-    (m.tuple_count * s.prefix_row_bytes + kRoundUp) >> kPrefixRowBits);
+    m.byte_size, (m.tuple_count * row_bytes + kRoundUp) >> kPrefixRowBits);
 }
 
 void ColumnReader::SetOutput(ScanState& s, ScanColumn output,

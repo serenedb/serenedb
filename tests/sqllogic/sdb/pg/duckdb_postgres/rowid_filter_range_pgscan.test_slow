@@ -60,6 +60,12 @@ SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid <> -1 AND
 n
 3
 
+query
+SELECT count(*) AS n FROM pgrr_${__DATABASE__}.public.docs WHERE rowid <> -1;
+----
+n
+3
+
 statement ok
 DETACH pgrr_${__DATABASE__};
 

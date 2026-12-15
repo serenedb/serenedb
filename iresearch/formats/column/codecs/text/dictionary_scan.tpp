@@ -726,8 +726,12 @@ struct DictionaryScan final : SegmentScanState {
 
   bool InputReady(const ScanColumn& input) {
     return ResolveInput(input, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      return O == ColumnOutput::Emptiness || DerivedOf<O>().entries ||
-             (O == ColumnOutput::OctetLength && (full || Leaf::kStoredSizes));
+      if constexpr (O == ColumnOutput::Emptiness) {
+        return true;
+      } else {
+        return DerivedOf<O>().entries ||
+               (O == ColumnOutput::OctetLength && (full || Leaf::kStoredSizes));
+      }
     });
   }
 
@@ -1101,19 +1105,6 @@ struct DictionaryScan final : SegmentScanState {
     }
   };
 
-  struct FilledOfEntries {
-    using Value = int64_t;
-    DictionaryScan* s;
-
-    IRS_FORCE_INLINE int64_t operator()(uint32_t code) const {
-      int64_t filled = 0;
-      s->entries.Empties(code, code + 1,
-                         [&](uint32_t, bool empty)
-                           IRS_FORCE_INLINE { filled = !empty; });
-      return filled;
-    }
-  };
-
   struct AsStrings {
     static bool Ready(DictionaryScan& s) noexcept { return s.full; }
     static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
@@ -1183,35 +1174,6 @@ struct DictionaryScan final : SegmentScanState {
     }
   };
 
-  struct AsEmptiness {
-    static bool Ready(DictionaryScan& s) noexcept {
-      return static_cast<bool>(
-        s.template DerivedOf<ColumnOutput::Emptiness>().entries);
-    }
-    static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
-      DictionaryScan& s) {
-      return s.template DerivedEntries<ColumnOutput::Emptiness, int64_t>(
-        duckdb::LogicalType::BIGINT, [&](int64_t* out, duckdb::Vector&) {
-          s.entries.Empties(kFirstEntry, s.entries.header.entry_count,
-                            [&](uint32_t e, bool empty)
-                              IRS_FORCE_INLINE { out[e] = !empty; });
-        });
-    }
-    template<typename Entry>
-    static void Prepare(DictionaryScan&, idx_t, idx_t, Entry) {}
-    template<typename F>
-    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, duckdb::Vector&,
-                                      F&& write) {
-      if (const auto& filled =
-            s.template DerivedOf<ColumnOutput::Emptiness>().entries) {
-        write(Array<int64_t>{
-          duckdb::FlatVector::GetData<int64_t>(filled->data)});
-      } else {
-        write(FilledOfEntries{&s});
-      }
-    }
-  };
-
   struct SlicesOfEntries {
     using Value = string_t;
     const string_t* values;
@@ -1257,8 +1219,8 @@ struct DictionaryScan final : SegmentScanState {
     O == ColumnOutput::Values, AsStrings,
     std::conditional_t<
       O == ColumnOutput::Substring, AsSlices,
-      std::conditional_t<O == ColumnOutput::Emptiness, AsEmptiness,
-                         AsLengths<O>>>>;
+      AsLengths<O == ColumnOutput::Emptiness ? ColumnOutput::OctetLength
+                                             : O>>>;
 
   struct Derived {
     duckdb::buffer_ptr<duckdb::DictionaryEntry> entries;
@@ -1269,11 +1231,10 @@ struct DictionaryScan final : SegmentScanState {
 
   template<ColumnOutput O>
   Derived& DerivedOf() noexcept {
-    static_assert(ScanColumn::IsDerived(O));
+    static_assert(ScanColumn::IsLength(O) || O == ColumnOutput::Substring);
     return derived[O == ColumnOutput::OctetLength  ? 0
                    : O == ColumnOutput::Utf8Length ? 1
-                   : O == ColumnOutput::Substring  ? 2
-                                                   : 3];
+                                                   : 2];
   }
 
   template<typename T, bool kSurvivors, typename Entry, typename Row>
@@ -1518,7 +1479,7 @@ struct DictionaryScan final : SegmentScanState {
   bool room;
   bool full = false;
   std::string_view decoded_heap;
-  std::array<Derived, 4> derived;
+  std::array<Derived, 3> derived;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   RowCodes code_frames;

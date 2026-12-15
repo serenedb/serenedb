@@ -67,69 +67,84 @@ EDGE TABLES (
     );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH ANY SHORTEST (a:student)-[k:know]->{0,0}(b:student)
     WHERE a.id = 10
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: syntax error at or near "ANY"
+a_id	b_id
+10	10
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH ANY SHORTEST (a:student)-[k:know]->{1,1}(b:student)
     WHERE a.id = 10
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: syntax error at or near "ANY"
+a_id	b_id
+10	10
+10	30
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know]->{0,0}(b:student)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)<-[k:know]-{0,0}(b:student)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know]-{0,0}(b:student WHERE b.id >= 30)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+30	30
+40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[s:studies]->{0,0}(b:school)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student WHERE a.id = 10)-[k:know]->{0,0}(b:student)-[k2:know]->(c:student)
     COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id	c_id
+10	10	10
+10	10	30
 
 
 statement error
@@ -159,31 +174,43 @@ FROM GRAPH_TABLE (g
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know]->{0}(b:student)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know]->{,0}(b:student)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know WHERE k.src > 25]->{0,0}(b:student)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
 
 
 statement error
@@ -192,7 +219,7 @@ FROM GRAPH_TABLE (g
     COLUMNS (*)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: "*" is not supported here
 
 
 statement error
@@ -201,7 +228,7 @@ SELECT id + id_1 FROM GRAPH_TABLE (g
     COLUMNS (*)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: "*" is not supported here
 
 
 statement error
@@ -249,13 +276,13 @@ FROM GRAPH_TABLE (g
 db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH ANY SHORTEST (a:student)-[s:studies]->{0,0}(b:school)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: syntax error at or near "ANY"
+a_id	b_id
 
 
 statement error
@@ -303,31 +330,40 @@ VERTEX TABLES (person)
 EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id));
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg
     MATCH (a:person)-[k:knows]->{0,0}(b:person)
     COLUMNS (a.id AS a_id, b.id AS b_id)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_id	b_id
+1	1
+2	2
+3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg
     MATCH (a:person)-[k:knows]->{0,0}(b:person)-[k2:knows]->(c:person)
     COLUMNS (k2.src, k2.dst)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+src	dst
+1	2
+2	3
+3	1
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg
     MATCH (a:person)-[k2:knows]->(b:person)-[k:knows]->{0,0}(c:person)
     COLUMNS (k2.src, k2.dst)
     );
 ----
-db error: ERROR: element pattern quantifier is not supported
+src	dst
+1	2
+2	3
+3	1
 
 
 statement error

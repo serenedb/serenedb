@@ -23,9 +23,31 @@ enum class GraphElementPatternKind : uint8_t {
 	NESTED_PATH = 5,
 };
 
+enum class GraphPathSearch : uint8_t {
+	ALL = 0,
+	ANY = 1,
+	ANY_SHORTEST = 2,
+	ALL_SHORTEST = 3,
+	SHORTEST = 4,
+	SHORTEST_GROUP = 5,
+};
+
+enum class GraphPathMode : uint8_t {
+	WALK = 0,
+	TRAIL = 1,
+	ACYCLIC = 2,
+	SIMPLE = 3,
+};
+
+struct GraphPathPrefix {
+	GraphPathSearch search = GraphPathSearch::ALL;
+	idx_t count = 1;
+};
+
 struct GraphPatternQuantifier {
 	optional_idx min_count;
 	optional_idx max_count;
+	bool questioned = false;
 };
 
 struct GraphElementPattern {
@@ -35,11 +57,15 @@ struct GraphElementPattern {
 	std::unique_ptr<ParsedExpression> where_clause;
 	optional_idx min_count;
 	optional_idx max_count;
+	bool questioned = false;
 	std::vector<GraphElementPattern> path;
 
 	bool IsEdge() const {
 		return kind == GraphElementPatternKind::EDGE_LEFT || kind == GraphElementPatternKind::EDGE_RIGHT ||
 		       kind == GraphElementPatternKind::EDGE_ANY;
+	}
+	bool IsQuantified() const {
+		return min_count.IsValid();
 	}
 
 	GraphElementPattern Copy() const;
@@ -49,6 +75,9 @@ struct GraphElementPattern {
 };
 
 struct GraphPathPattern {
+	GraphPathSearch search = GraphPathSearch::ALL;
+	idx_t search_count = 1;
+	GraphPathMode mode = GraphPathMode::WALK;
 	std::vector<GraphElementPattern> elements;
 
 	GraphPathPattern Copy() const;

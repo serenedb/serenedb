@@ -128,7 +128,7 @@ db error: ERROR: Property Graph with name pg does not exist!
 statement error
 FROM GRAPH_TABLE (pg MATCH (o:Organisation)<-[w:intern]-?(p:Person) COLUMNS (o.name, p.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: syntax error at or near "?"
+db error: ERROR: Property Graph with name pg does not exist!
 
 
 statement ok

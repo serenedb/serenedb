@@ -168,7 +168,7 @@ catcode	catdesc	keywords
 C	unreserved (cannot be function or type name)	50
 R	reserved	76
 T	reserved (can be function or type name)	29
-U	unreserved	358
+U	unreserved	362
 
 # DOCS_TEST: reserved_names
 

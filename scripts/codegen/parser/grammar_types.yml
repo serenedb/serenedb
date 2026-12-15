@@ -2467,7 +2467,31 @@ GraphPath:
   type: "GraphPathPattern"
   by_value: true
   rules:
+    - PathPattern
     - PathTerm
+
+GraphPathSelector:
+  type: "GraphPathPrefix"
+  by_value: false
+  rules:
+    - PathSearchPrefix
+    - AllShortestPathSearch
+    - AnyShortestPathSearch
+    - ShortestGroupPathSearch
+    - ShortestPathSearch
+    - AnyCountPathSearch
+    - AnyPathSearch
+    - AllPathSearch
+
+GraphPathModeKind:
+  type: "GraphPathMode"
+  by_value: false
+  rules:
+    - PathModePrefix
+    - WalkPathMode
+    - TrailPathMode
+    - AcyclicPathMode
+    - SimplePathMode
 
 GraphElement:
   type: "GraphElementPattern"
@@ -2479,9 +2503,15 @@ GraphElement:
     - LeftEdgePattern
     - RightEdgePattern
     - AnyEdgePattern
+    - LeftEdgeStarPattern
+    - RightEdgeStarPattern
+    - AnyEdgeStarPattern
     - LeftEdgeAbbreviation
     - RightEdgeAbbreviation
     - AnyEdgeAbbreviation
+    - LeftEdgeStarAbbreviation
+    - RightEdgeStarAbbreviation
+    - AnyEdgeStarAbbreviation
     - ParenthesizedPathPattern
     - ElementPatternFiller
 
@@ -2490,7 +2520,12 @@ GraphQuantifier:
   by_value: true
   rules:
     - GraphPatternQuantifier
+    - GraphBoundedQuantifier
+    - GraphStarQuantifier
+    - GraphPlusQuantifier
+    - GraphQuestionQuantifier
     - GraphQuantifierBounds
     - GraphQuantifierRange
+    - GraphQuantifierLowerBound
     - GraphQuantifierUpperBound
     - GraphQuantifierExactBound

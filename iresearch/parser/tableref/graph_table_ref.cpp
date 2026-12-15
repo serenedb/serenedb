@@ -53,9 +53,18 @@ void ElementToString(std::string &result, const GraphElementPattern &element) {
 		absl::StrAppend(&result, separator, "WHERE ", element.where_clause->ToString());
 	}
 	absl::StrAppend(&result, close);
-	if (element.max_count.IsValid()) {
-		absl::StrAppend(&result, "{", element.min_count.GetIndex(), ",", element.max_count.GetIndex(), "}");
+	if (!element.IsQuantified()) {
+		return;
 	}
+	if (element.questioned) {
+		absl::StrAppend(&result, "?");
+		return;
+	}
+	absl::StrAppend(&result, "{", element.min_count.GetIndex(), ",");
+	if (element.max_count.IsValid()) {
+		absl::StrAppend(&result, element.max_count.GetIndex());
+	}
+	absl::StrAppend(&result, "}");
 }
 
 void PathToString(std::string &result, const std::vector<GraphElementPattern> &path) {
@@ -87,6 +96,7 @@ GraphElementPattern GraphElementPattern::Copy() const {
 	result.where_clause = where_clause ? where_clause->Copy() : nullptr;
 	result.min_count = min_count;
 	result.max_count = max_count;
+	result.questioned = questioned;
 	result.path = CopyPath(path);
 	return result;
 }
@@ -94,15 +104,16 @@ GraphElementPattern GraphElementPattern::Copy() const {
 bool GraphElementPattern::Equals(const GraphElementPattern &other) const {
 	return kind == other.kind && variable == other.variable && labels == other.labels &&
 	       ParsedExpression::Equals(where_clause, other.where_clause) && min_count == other.min_count &&
-	       max_count == other.max_count && PathEquals(path, other.path);
+	       max_count == other.max_count && questioned == other.questioned && PathEquals(path, other.path);
 }
 
 GraphPathPattern GraphPathPattern::Copy() const {
-	return {.elements = CopyPath(elements)};
+	return {.search = search, .search_count = search_count, .mode = mode, .elements = CopyPath(elements)};
 }
 
 bool GraphPathPattern::Equals(const GraphPathPattern &other) const {
-	return PathEquals(elements, other.elements);
+	return search == other.search && search_count == other.search_count && mode == other.mode &&
+	       PathEquals(elements, other.elements);
 }
 
 GraphTableRef::GraphTableRef() : TableRef(TableReferenceType::GRAPH_TABLE) {
@@ -111,6 +122,38 @@ GraphTableRef::GraphTableRef() : TableRef(TableReferenceType::GRAPH_TABLE) {
 std::string GraphTableRef::ToString() const {
 	auto result = absl::StrCat("GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
 	                           absl::StrJoin(path_patterns, ", ", [](std::string *out, const GraphPathPattern &path) {
+		                           switch (path.search) {
+		                           case GraphPathSearch::ALL:
+			                           break;
+		                           case GraphPathSearch::ANY:
+			                           absl::StrAppend(out, "ANY ", path.search_count, " ");
+			                           break;
+		                           case GraphPathSearch::ANY_SHORTEST:
+			                           absl::StrAppend(out, "ANY SHORTEST ");
+			                           break;
+		                           case GraphPathSearch::ALL_SHORTEST:
+			                           absl::StrAppend(out, "ALL SHORTEST ");
+			                           break;
+		                           case GraphPathSearch::SHORTEST:
+			                           absl::StrAppend(out, "SHORTEST ", path.search_count, " ");
+			                           break;
+		                           case GraphPathSearch::SHORTEST_GROUP:
+			                           absl::StrAppend(out, "SHORTEST ", path.search_count, " GROUP ");
+			                           break;
+		                           }
+		                           switch (path.mode) {
+		                           case GraphPathMode::WALK:
+			                           break;
+		                           case GraphPathMode::TRAIL:
+			                           absl::StrAppend(out, "TRAIL ");
+			                           break;
+		                           case GraphPathMode::ACYCLIC:
+			                           absl::StrAppend(out, "ACYCLIC ");
+			                           break;
+		                           case GraphPathMode::SIMPLE:
+			                           absl::StrAppend(out, "SIMPLE ");
+			                           break;
+		                           }
 		                           PathToString(*out, path.elements);
 	                           }));
 	if (where_clause) {

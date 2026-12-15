@@ -3,6 +3,8 @@
 #include "iresearch/storage/magic_bytes.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 string DBPathAndType::ExtensionPrefix(const string &path) {
@@ -30,7 +32,7 @@ void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
 		// Store the raw user prefix normalized to lowercase. The alias is
 		// applied only at lookup/comparison sites — symmetric with how the
 		// `TYPE 'xxx'` option preserves the user-supplied value.
-		db_type = StringUtil::Lower(extension);
+		db_type = absl::AsciiStrToLower(extension);
 	}
 }
 

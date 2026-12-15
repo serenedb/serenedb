@@ -11,6 +11,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 //
@@ -109,7 +111,7 @@ public:
 	// true for all relative paths, /*,  c:/* (not c:foo), file:/*, \\?\C:\*
 	bool IsLocal() const {
 		// note: HasDrive() covers UNC locals too!
-		return (!IsAbsolute() || !HasScheme() || HasDrive() || StringUtil::StartsWith(scheme, "file:"));
+		return (!IsAbsolute() || !HasScheme() || HasDrive() || absl::StartsWith(scheme, "file:"));
 	}
 
 	bool IsRemote() const {

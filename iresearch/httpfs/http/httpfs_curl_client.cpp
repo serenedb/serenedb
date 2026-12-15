@@ -5,6 +5,7 @@
 
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <curl/curl.h>
@@ -743,7 +744,7 @@ private:
 
 	static void SetRequestURL(CURLURLHandle &url, const string &request_url, const string &request_path) {
 		// A leading '//' is a network-path reference to the URL API, so set the complete URL in that case.
-		const auto &url_part = StringUtil::StartsWith(request_path, "//") ? request_url : request_path;
+		const auto &url_part = absl::StartsWith(request_path, "//") ? request_url : request_path;
 		auto result = curl_url_set(url.Get(), CURLUPART_URL, url_part.c_str(), CURLU_PATH_AS_IS);
 		if (result != CURLUE_OK) {
 			throw IOException("Failed to construct curl request URL: %s", curl_url_strerror(result));

@@ -9,6 +9,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -117,10 +118,10 @@ ReplicationRole GetReplicationRole(ClientContext &context) {
 		return ReplicationRole::ORIGIN;
 	}
 	const auto role = value.ToString();
-	if (StringUtil::CIEquals(role, "replica")) {
+	if (absl::EqualsIgnoreCase(role, "replica")) {
 		return ReplicationRole::REPLICA;
 	}
-	if (StringUtil::CIEquals(role, "local")) {
+	if (absl::EqualsIgnoreCase(role, "local")) {
 		return ReplicationRole::LOCAL;
 	}
 	return ReplicationRole::ORIGIN;

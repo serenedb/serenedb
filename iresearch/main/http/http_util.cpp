@@ -14,6 +14,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -365,7 +366,7 @@ URISchemeDetectionResult DetectURIScheme(const string &uri) {
 	}
 
 	string scheme = uri.substr(0, colon_pos);
-	result.lower_scheme = StringUtil::Lower(scheme);
+	result.lower_scheme = absl::AsciiStrToLower(scheme);
 
 	if (result.lower_scheme == "http") {
 		result.scheme_type = URISchemeType::HTTP;

@@ -11,6 +11,8 @@
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 using datetime::Calendar;
@@ -53,7 +55,7 @@ using CalendarPtr = duckdb::unique_ptr<Calendar>;
 struct TZCalendar {
 	TZCalendar(Calendar &calendar_p, const string &cal_setting)
 	    : calendar(calendar_p.Copy()),
-	      is_gregorian(cal_setting.empty() || StringUtil::CIEquals(cal_setting, "gregorian")),
+	      is_gregorian(cal_setting.empty() || absl::EqualsIgnoreCase(cal_setting, "gregorian")),
 	      supports_intervals(calendar->GetMaximum(CAL_MONTH) < 12) { // 0-based
 	}
 

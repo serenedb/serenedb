@@ -1,3 +1,5 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/enums/file_compression_type.hpp"
@@ -112,10 +114,10 @@ CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer
 }
 
 string PEGTransformerFactory::ExtractFormat(const string &file_path) {
-	auto format = StringUtil::Lower(file_path);
-	if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+	auto format = absl::AsciiStrToLower(file_path);
+	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		format = format.substr(0, format.size() - 3);
-	} else if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		format = format.substr(0, format.size() - 4);
 	}
 	size_t dot_pos = format.rfind('.');
@@ -131,7 +133,7 @@ string PEGTransformerFactory::ResolveCopyFormat(const string &format, const stri
 	// routing sees it: an explicit FORMAT wins; else the file extension; else
 	// PG's text default (STDIN/STDOUT and extensionless paths).
 	if (!format.empty()) {
-		return StringUtil::Lower(format);
+		return absl::AsciiStrToLower(format);
 	}
 	auto extracted = ExtractFormat(file_path);
 	return extracted.empty() ? "text" : extracted;

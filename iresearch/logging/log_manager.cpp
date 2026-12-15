@@ -8,6 +8,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/local_file_system.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 shared_ptr<Logger> LogManager::CreateLogger(LoggingContext context, bool thread_safe, bool mutable_settings) {
@@ -170,7 +172,7 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const string &storage_name)
 	// 'SET logging_storage' cannot supply the path that file storage requires, so reject the switch
 	// here (active storage preserved) and point users at enable_logging instead of installing a
 	// path-less storage that throws on every later flush.
-	auto storage_name_to_lower = StringUtil::Lower(storage_name);
+	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME && config.storage != storage_name_to_lower) {
 		throw InvalidConfigurationException(
 		    "Cannot select 'file' log storage via 'SET logging_storage' because it requires a path. "
@@ -181,13 +183,13 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const string &storage_name)
 
 void LogManager::SetLogStorage(DatabaseInstance &db, const string &storage_name, shared_ptr<LogStorage> storage) {
 	unique_lock<mutex> lck(lock);
-	custom_storage_name = StringUtil::Lower(storage_name);
+	custom_storage_name = absl::AsciiStrToLower(storage_name);
 	custom_storage = std::move(storage);
 	SetLogStorageInternal(db, storage_name);
 }
 
 void LogManager::SetLogStorageInternal(DatabaseInstance &db, const string &storage_name) {
-	auto storage_name_to_lower = StringUtil::Lower(storage_name);
+	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 
 	if (config.storage == storage_name_to_lower) {
 		return;

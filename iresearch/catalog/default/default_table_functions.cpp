@@ -7,6 +7,8 @@
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 // clang-format off
@@ -155,7 +157,7 @@ unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(Clien
 vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
 	vector<Identifier> result;
 	for (idx_t index = 0; internal_table_macros[index].name != nullptr; index++) {
-		if (StringUtil::Lower(internal_table_macros[index].name) != internal_table_macros[index].name) {
+		if (absl::AsciiStrToLower(internal_table_macros[index].name) != internal_table_macros[index].name) {
 			throw InternalException("Default macro name %s should be lowercase", internal_table_macros[index].name);
 		}
 		if (ServesDefaults(schema.name, internal_table_macros[index].schema)) {

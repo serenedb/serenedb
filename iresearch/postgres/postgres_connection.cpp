@@ -1,3 +1,4 @@
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/storage/table_storage_info.hpp"
@@ -171,7 +172,7 @@ PostgresVersion PostgresConnection::GetPostgresVersion(ClientContext &context) {
 	if (result->GetInt64(0, 1) > 0) {
 		version.type_v = PostgresInstanceType::AURORA;
 	}
-	if (StringUtil::Contains(pg_version_string, "Redshift")) {
+	if (absl::StrContains(pg_version_string, "Redshift")) {
 		version.type_v = PostgresInstanceType::REDSHIFT;
 	}
 	return version;

@@ -16,6 +16,8 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 DatabaseManager::DatabaseManager(DatabaseInstance &db)

@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -259,8 +261,8 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 }
 
 string FormatTableMetadataType(const string &type) {
-	auto result = StringUtil::Lower(type);
-	if (StringUtil::StartsWith(result, "decimal")) {
+	auto result = absl::AsciiStrToLower(type);
+	if (absl::StartsWith(result, "decimal")) {
 		return "decimal";
 	}
 	return result;

@@ -42,6 +42,7 @@
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -88,7 +89,7 @@ IcebergCopyInput::IcebergCopyInput(ClientContext &context, const IcebergTableMet
 
 static void StripTrailingSeparator(FileSystem &fs, string &path) {
 	auto sep = fs.PathSeparator(path);
-	if (!StringUtil::EndsWith(path, sep)) {
+	if (!absl::EndsWith(path, sep)) {
 		return;
 	}
 	path = path.substr(0, path.size() - sep.size());
@@ -535,20 +536,20 @@ static unique_ptr<Expression> GetTransformExpression(ClientContext &context, con
 }
 
 static OrderType GetDuckDBOrderType(const string &direction) {
-	if (StringUtil::CIEquals(direction, "asc")) {
+	if (absl::EqualsIgnoreCase(direction, "asc")) {
 		return OrderType::ASCENDING;
 	}
-	if (StringUtil::CIEquals(direction, "desc")) {
+	if (absl::EqualsIgnoreCase(direction, "desc")) {
 		return OrderType::DESCENDING;
 	}
 	throw NotImplementedException("Unsupported Iceberg sort direction '%s'", direction);
 }
 
 static OrderByNullType GetDuckDBNullOrder(const string &null_order) {
-	if (StringUtil::CIEquals(null_order, "nulls-first")) {
+	if (absl::EqualsIgnoreCase(null_order, "nulls-first")) {
 		return OrderByNullType::NULLS_FIRST;
 	}
-	if (StringUtil::CIEquals(null_order, "nulls-last")) {
+	if (absl::EqualsIgnoreCase(null_order, "nulls-last")) {
 		return OrderByNullType::NULLS_LAST;
 	}
 	throw NotImplementedException("Unsupported Iceberg null order '%s'", null_order);
@@ -799,11 +800,11 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 		}
 		// DuckDB's parquet copy_to_bind ignores row_group_size(_bytes); the COPY binder resolves them into
 		// batch_size(_bytes) on the copy operator instead. Do the same here, since we bypass that binder.
-		if (StringUtil::CIEquals(mapping.parquet_option, "row_group_size_bytes")) {
+		if (absl::EqualsIgnoreCase(mapping.parquet_option, "row_group_size_bytes")) {
 			batch_size_bytes = IcebergUtils::ParseByteSizeOptionallyFormatted(it->second);
 			continue;
 		}
-		if (StringUtil::CIEquals(mapping.parquet_option, "row_group_size")) {
+		if (absl::EqualsIgnoreCase(mapping.parquet_option, "row_group_size")) {
 			batch_size = StringUtil::ToUnsigned(it->second);
 			continue;
 		}

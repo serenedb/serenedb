@@ -22,6 +22,7 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -1073,7 +1074,7 @@ FileSyncParallelism LocalFileSystem::SyncParallelism(FileHandle &handle) {
 	}
 	const std::string_view fs_name(fs_info.f_fstypename);
 	if (fs_name == "nfs" || fs_name == "smbfs" || fs_name == "afpfs" || fs_name == "webdav" ||
-	    StringUtil::StartsWith(fs_name, "fuse") || fs_name == "macfuse" || fs_name == "osxfuse") {
+	    absl::StartsWith(fs_name, "fuse") || fs_name == "macfuse" || fs_name == "osxfuse") {
 		return FileSyncParallelism::PARALLEL;
 	}
 	return FileSyncParallelism::SERIAL;
@@ -2405,7 +2406,7 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 			if (remainder.empty()) {
 				return current;
 			}
-			if (StringUtil::EndsWith(current, path_sep)) {
+			if (absl::EndsWith(current, path_sep)) {
 				current += remainder;
 				return current;
 			}

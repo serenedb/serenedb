@@ -14,6 +14,8 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/unordered_set.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 struct StringHash {
@@ -36,7 +38,7 @@ struct StringCIHash {
 
 struct StringCIEquality {
 	bool operator()(const string_t &a, const string_t &b) const {
-		return StringUtil::CIEquals(a.GetData(), a.GetSize(), b.GetData(), b.GetSize());
+		return absl::EqualsIgnoreCase(a.AsView(), b.AsView());
 	}
 };
 

@@ -1,6 +1,7 @@
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -24,7 +25,7 @@ static string UnmangleSymbol(string symbol) {
 		}
 	}
 	for (idx_t i = mangle_start; i < symbol.size(); i++) {
-		if (StringUtil::CharacterIsSpace(symbol[i]) || symbol[i] == ')' || symbol[i] == '+') {
+		if (absl::ascii_isspace(symbol[i]) || symbol[i] == ')' || symbol[i] == '+') {
 			mangle_end = i;
 			break;
 		}
@@ -53,7 +54,7 @@ static string CleanupStackTrace(string symbol) {
 	// find the depth
 	idx_t start;
 	for (start = 0; start < symbol.size(); start++) {
-		if (!StringUtil::CharacterIsDigit(symbol[start])) {
+		if (!absl::ascii_isdigit(symbol[start])) {
 			break;
 		}
 	}
@@ -64,7 +65,7 @@ static string CleanupStackTrace(string symbol) {
 		if (symbol[i] == '0' && symbol[i + 1] == 'x') {
 			idx_t k;
 			for (k = i + 2; k < symbol.size(); ++k) {
-				if (!StringUtil::CharacterIsHex(symbol[k])) {
+				if (!absl::ascii_isxdigit(symbol[k])) {
 					break;
 				}
 			}

@@ -16,6 +16,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/function/type_constructor.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
@@ -595,12 +597,12 @@ vector<Identifier> DefaultTypeGenerator::GetDefaultEntries() {
 	}
 	auto &internal_types = GetBuiltinTypes();
 	for (auto &type : internal_types) {
-		result.emplace_back(StringUtil::Lower(type.name));
+		result.emplace_back(absl::AsciiStrToLower(type.name));
 	}
 	idx_t count = 0;
 	const auto *external_types = duckdb_external_types(&count);
 	for (idx_t i = 0; i < count; i++) {
-		result.emplace_back(StringUtil::Lower(external_types[i].name));
+		result.emplace_back(absl::AsciiStrToLower(external_types[i].name));
 	}
 	return result;
 }

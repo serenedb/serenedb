@@ -206,7 +206,7 @@ bool SQLFormatter::ShouldUppercase(std::string_view kw) {
 string SQLFormatter::PeekKeyword(const vector<MatcherToken> &tokens, idx_t i, idx_t offset) {
 	idx_t j = i + offset;
 	if (j < tokens.size() && tokens[j].type == TokenType::KEYWORD) {
-		return StringUtil::Upper(tokens[j].text);
+		return absl::AsciiStrToUpper(tokens[j].text);
 	}
 	return "";
 }
@@ -271,7 +271,7 @@ idx_t SQLFormatter::DetectCompoundClause(const vector<MatcherToken> &tokens, idx
 		return result;
 	}();
 
-	const string kw = StringUtil::Upper(tokens[i].text);
+	const string kw = absl::AsciiStrToUpper(tokens[i].text);
 
 	// Find the longest compound keyword pattern whose first word matches kw.
 	idx_t best_extra = static_cast<idx_t>(-1);
@@ -365,7 +365,7 @@ string SQLFormatter::ApplyCase(const string &upper_kw, std::string_view orig_kw,
 		}
 		return string(orig_kw);
 	case KeywordCase::LOWER:
-		return StringUtil::Lower(upper_kw);
+		return absl::AsciiStrToLower(upper_kw);
 	case KeywordCase::PRESERVE:
 		return string(orig_kw);
 	default:
@@ -684,7 +684,7 @@ string SQLFormatter::FormatMultiline(const string &sql, const vector<MatcherToke
 				}
 			}
 
-			const string upper = StringUtil::Upper(tok.text);
+			const string upper = absl::AsciiStrToUpper(tok.text);
 
 			if (upper == "BETWEEN") {
 				in_between = true;

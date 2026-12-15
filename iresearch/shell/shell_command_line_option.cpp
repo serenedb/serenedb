@@ -2,6 +2,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/linenoise/terminal.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
@@ -356,7 +357,7 @@ MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
 		ShellState::Exit(1);
 		return MetadataResult::EXIT;
 	}
-	if (!StringUtil::CIEquals(type, SERVE_TYPE)) {
+	if (!absl::EqualsIgnoreCase(type, SERVE_TYPE)) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
 		                         SERVE_TYPE, "' is supported by '-serve'\n"));

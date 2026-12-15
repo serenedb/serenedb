@@ -5,6 +5,8 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
@@ -203,7 +205,7 @@ void PEGParser::ParseRules(const char *grammar) {
 			c++;
 			continue;
 		}
-		if (StringUtil::CharacterIsSpace(grammar[c])) {
+		if (absl::ascii_isspace(grammar[c])) {
 			// skip whitespace
 			c++;
 			continue;
@@ -216,7 +218,7 @@ void PEGParser::ParseRules(const char *grammar) {
 				// rules can start with % (%whitespace)
 				c++;
 			}
-			while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+			while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 				c++;
 			}
 			if (c == start_pos) {
@@ -235,7 +237,7 @@ void PEGParser::ParseRules(const char *grammar) {
 				// parameter
 				c++;
 				idx_t parameter_start = c;
-				while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+				while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 					c++;
 				}
 				if (parameter_start == c) {
@@ -286,10 +288,10 @@ void PEGParser::ParseRules(const char *grammar) {
 					throw InternalException("Failed to parse grammar - unexpected \"i\" found in grammar near rule %s",
 					                        rule_name.AsView());
 				}
-			} else if (StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+			} else if (absl::ascii_isalnum(grammar[c])) {
 				// alphanumeric character - this is a rule reference
 				idx_t rule_start = c;
-				while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+				while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 					c++;
 				}
 				PEGToken token;

@@ -15,6 +15,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -147,7 +149,7 @@ const Expression &SequenceNameArgument(const Expression &argument) {
 	while (BoundCastExpression::IsCast(current.get())) {
 		auto &cast = current.get().Cast<BoundFunctionExpression>();
 		auto &child = BoundCastExpression::Child(cast);
-		if (StringUtil::CIEquals(BoundCastExpression::TargetType(cast).GetAlias(), "regclass") &&
+		if (absl::EqualsIgnoreCase(BoundCastExpression::TargetType(cast).GetAlias(), "regclass") &&
 		    child.GetReturnType().id() == LogicalTypeId::VARCHAR) {
 			return child;
 		}

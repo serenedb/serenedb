@@ -9,6 +9,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -473,7 +474,7 @@ static string LowerTypeStringPreservingQuotes(const string &str) {
 		} else if (in_single_quote) {
 			result += c;
 		} else {
-			result += StringUtil::CharacterToLower(c);
+			result += absl::ascii_tolower(c);
 		}
 	}
 	return result;
@@ -481,7 +482,7 @@ static string LowerTypeStringPreservingQuotes(const string &str) {
 
 string BoxRendererImplementation::RenderType(const LogicalType &type) {
 	if (type.HasAlias()) {
-		return StringUtil::Lower(type.ToString());
+		return absl::AsciiStrToLower(type.ToString());
 	}
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
@@ -943,7 +944,7 @@ string BoxRendererImplementation::FormatNumber(std::string_view input) {
 	// first check how many digits there are (preceding any decimal point)
 	idx_t character_count = 0;
 	for (auto c : input) {
-		if (!StringUtil::CharacterIsDigit(c)) {
+		if (!absl::ascii_isdigit(c)) {
 			break;
 		}
 		character_count++;
@@ -1073,10 +1074,10 @@ bool JSONParser::Process(const string &value) {
 		if (state == JSONState::REGULAR) {
 			if (can_parse_value) {
 				// check if this is "null"
-				if (pos + 4 < value.size() && StringUtil::CharacterToLower(c) == 'n' &&
-				    StringUtil::CharacterToLower(value[pos + 1]) == 'u' &&
-				    StringUtil::CharacterToLower(value[pos + 2]) == 'l' &&
-				    StringUtil::CharacterToLower(value[pos + 3]) == 'l') {
+				if (pos + 4 < value.size() && absl::ascii_tolower(c) == 'n' &&
+				    absl::ascii_tolower(value[pos + 1]) == 'u' &&
+				    absl::ascii_tolower(value[pos + 2]) == 'l' &&
+				    absl::ascii_tolower(value[pos + 3]) == 'l') {
 					HandleNull();
 					pos += 3;
 					continue;

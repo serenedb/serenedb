@@ -16,6 +16,7 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -117,14 +118,14 @@ BoundVacuumMaintenance Binder::BindVacuumMaintenance(const VacuumInfo &info) {
 	case VacuumScope::DATABASE:
 		if (path.size() != 1) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("VACUUM (", StringUtil::Upper(option), ") expects a single database name"));
+			                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects a single database name"));
 		}
 		result.catalog = VacuumDatabase(context, entry_retriever, path[0]);
 		break;
 	case VacuumScope::SCHEMA: {
 		if (path.size() > 2) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("VACUUM (", StringUtil::Upper(option), ") expects [<database>.]<schema>"));
+			                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects [<database>.]<schema>"));
 		}
 		const auto database = path.size() == 2 ? path[0] : DatabaseManager::GetDefaultDatabase(context);
 		result.catalog = VacuumDatabase(context, entry_retriever, database);

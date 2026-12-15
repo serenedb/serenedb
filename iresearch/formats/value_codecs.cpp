@@ -6,6 +6,8 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -50,10 +52,10 @@ private:
 } // namespace
 
 ValueRendering ValueRenderingFromString(const string &name, const string &option) {
-	if (StringUtil::CIEquals(name, "duckdb")) {
+	if (absl::EqualsIgnoreCase(name, "duckdb")) {
 		return ValueRendering::NATIVE;
 	}
-	if (StringUtil::CIEquals(name, "postgres")) {
+	if (absl::EqualsIgnoreCase(name, "postgres")) {
 		return ValueRendering::POSTGRES;
 	}
 	throw InvalidInputException("%s must be 'duckdb' or 'postgres', got '%s'", option, name);

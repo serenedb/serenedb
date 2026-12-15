@@ -1,6 +1,8 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTransformer &transformer,
@@ -63,26 +65,26 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 	options.vacuum = true;
 	bool any_standard_option = false;
 	for (auto &option : vacuum_option) {
-		if (StringUtil::CIEquals(option, "disable_page_skipping")) {
+		if (absl::EqualsIgnoreCase(option, "disable_page_skipping")) {
 			throw NotImplementedException("Disable Page Skipping vacuum option");
 		}
-		if (StringUtil::CIEquals(option, "freeze")) {
+		if (absl::EqualsIgnoreCase(option, "freeze")) {
 			throw NotImplementedException("FREEZE is not yet implemented");
 		}
-		if (StringUtil::CIEquals(option, "full")) {
+		if (absl::EqualsIgnoreCase(option, "full")) {
 			throw NotImplementedException("FULL is not yet implemented");
 		}
-		if (StringUtil::CIEquals(option, "verbose")) {
+		if (absl::EqualsIgnoreCase(option, "verbose")) {
 			throw NotImplementedException("VERBOSE is not yet implemented");
 		}
-		if (StringUtil::CIEquals(option, "analyze")) {
+		if (absl::EqualsIgnoreCase(option, "analyze")) {
 			options.analyze = true;
 			any_standard_option = true;
 			continue;
 		}
 		const SerenedbOption *matched = nullptr;
 		for (const auto &candidate : kSerenedbOptions) {
-			if (StringUtil::CIEquals(option, candidate.name)) {
+			if (absl::EqualsIgnoreCase(option, candidate.name)) {
 				matched = &candidate;
 				break;
 			}

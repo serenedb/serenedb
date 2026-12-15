@@ -9,6 +9,8 @@
 #include "re2/re2.h"
 
 #include <absl/base/attributes.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -18,7 +20,7 @@ namespace duckdb {
 namespace {
 
 static IcebergEndpointType EndpointTypeFromString(const string &input) {
-	D_ASSERT(StringUtil::Lower(input) == input);
+	D_ASSERT(absl::AsciiStrToLower(input) == input);
 
 	static const case_insensitive_map_t<IcebergEndpointType> mapping {{"glue", IcebergEndpointType::AWS_GLUE},
 	                                                                  {"s3_tables", IcebergEndpointType::AWS_S3TABLES}};
@@ -170,7 +172,7 @@ static void SetAWSCatalogOptions(IcebergAttachOptions &attach_options, case_inse
 unordered_map<string, Value> NormalizeIcebergAttachOptions(const unordered_map<string, Value> &options) {
 	unordered_map<string, Value> result;
 	for (const auto &entry : options) {
-		auto name = StringUtil::Lower(entry.first);
+		auto name = absl::AsciiStrToLower(entry.first);
 		if (!result.emplace(name, entry.second).second) {
 			throw InvalidConfigurationException("Duplicate Iceberg attach option '%s'", name);
 		}
@@ -201,11 +203,11 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 		}
 
 		if (lower_name == "endpoint_type") {
-			endpoint_type_string = StringUtil::Lower(argument.ToString());
+			endpoint_type_string = absl::AsciiStrToLower(argument.ToString());
 		} else if (lower_name == "authorization_type") {
-			authorization_type_string = StringUtil::Lower(argument.ToString());
+			authorization_type_string = absl::AsciiStrToLower(argument.ToString());
 		} else if (lower_name == "access_delegation_mode") {
-			access_mode_string = StringUtil::Lower(argument.ToString());
+			access_mode_string = absl::AsciiStrToLower(argument.ToString());
 		} else if (lower_name == "uri") {
 			attach_options.catalog_uri = argument.ToString();
 		} else if (lower_name == "stage_create_tables") {
@@ -233,7 +235,7 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 		} else if (lower_name == "use_metadata_location") {
 			attach_options.use_metadata_location = entry.second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		} else if (lower_name == "table_resolution") {
-			auto value = StringUtil::Lower(argument.ToString());
+			auto value = absl::AsciiStrToLower(argument.ToString());
 			if (value == "lazy") {
 				attach_options.table_resolution = IcebergTableResolution::LAZY;
 			} else if (value == "eager") {

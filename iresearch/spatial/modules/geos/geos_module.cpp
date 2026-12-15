@@ -14,6 +14,7 @@
 #include "iresearch/spatial/geometry/geometry_serialization.hpp"
 #include "iresearch/spatial/geometry/sgl.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -527,7 +528,7 @@ struct ST_Buffer {
 	                                const string_t &arg) {
 		D_ASSERT(keys.size() == values.size());
 		for (idx_t i = 0; i < keys.size(); i++) {
-			if (StringUtil::CIEquals(keys[i], arg.AsView())) {
+			if (absl::EqualsIgnoreCase(keys[i], arg.AsView())) {
 				return values[i];
 			}
 		}

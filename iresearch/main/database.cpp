@@ -41,6 +41,7 @@
 #include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <ranges>

@@ -22,6 +22,8 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <limits>
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 #include "iresearch/common/multi_file/multi_file_function.hpp"
@@ -207,15 +209,15 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 
 unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
-	auto lower_name = StringUtil::Lower(table_name);
+	auto lower_name = absl::AsciiStrToLower(table_name);
 	// remove any compression
-	if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+	if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		lower_name = lower_name.substr(0, lower_name.size() - 3);
-	} else if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		lower_name = lower_name.substr(0, lower_name.size() - 4);
 	}
-	if (!StringUtil::EndsWith(lower_name, ".csv") && !StringUtil::Contains(lower_name, ".csv?") &&
-	    !StringUtil::EndsWith(lower_name, ".tsv") && !StringUtil::Contains(lower_name, ".tsv?")) {
+	if (!absl::EndsWith(lower_name, ".csv") && !absl::StrContains(lower_name, ".csv?") &&
+	    !absl::EndsWith(lower_name, ".tsv") && !absl::StrContains(lower_name, ".tsv?")) {
 		return nullptr;
 	}
 	auto table_function = make_uniq<TableFunctionRef>();

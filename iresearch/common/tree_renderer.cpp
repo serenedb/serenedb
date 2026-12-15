@@ -13,6 +13,7 @@
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_config.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -70,7 +71,7 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
 //! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
 static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &name) {
 	for (auto &entry : PRINT_FORMATS) {
-		if (StringUtil::CIEquals(name, entry.name)) {
+		if (absl::EqualsIgnoreCase(name, entry.name)) {
 			return entry;
 		}
 	}

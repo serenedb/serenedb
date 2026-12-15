@@ -1,5 +1,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/file_system.hpp"
@@ -113,9 +115,9 @@ private:
 				argument += '\r';
 			} else if (c == 'f') {
 				argument += '\f';
-			} else if (c == 'x' && position < line.size() && duckdb::StringUtil::CharacterIsHex(line[position])) {
+			} else if (c == 'x' && position < line.size() && absl::ascii_isxdigit(line[position])) {
 				int value = duckdb::StringUtil::GetHexValue(line[position++]);
-				if (position < line.size() && duckdb::StringUtil::CharacterIsHex(line[position])) {
+				if (position < line.size() && absl::ascii_isxdigit(line[position])) {
 					value = value * 16 + duckdb::StringUtil::GetHexValue(line[position++]);
 				}
 				argument += static_cast<char>(value);
@@ -158,7 +160,7 @@ bool IsPrefixOf(const char *value, const char *word, idx_t min_length) {
 		return false;
 	}
 	for (idx_t i = 0; i < length; i++) {
-		if (StringUtil::CharacterToLower(value[i]) != word[i]) {
+		if (absl::ascii_tolower(value[i]) != word[i]) {
 			return false;
 		}
 	}
@@ -321,9 +323,9 @@ bool ParseClientCopy(const string &arguments, ClientCopy &copy, string &error) {
 			position++;
 		}
 		auto word = arguments.substr(start, position - start);
-		if (depth == 0 && seen_token && (StringUtil::CIEquals(word, "from") || StringUtil::CIEquals(word, "to"))) {
+		if (depth == 0 && seen_token && (absl::EqualsIgnoreCase(word, "from") || absl::EqualsIgnoreCase(word, "to"))) {
 			direction_start = start;
-			copy.from = StringUtil::CIEquals(word, "from");
+			copy.from = absl::EqualsIgnoreCase(word, "from");
 			break;
 		}
 		seen_token = true;
@@ -367,11 +369,11 @@ bool ParseClientCopy(const string &arguments, ClientCopy &copy, string &error) {
 			position++;
 		}
 		auto word = arguments.substr(start, position - start);
-		if (StringUtil::CIEquals(word, "stdin") || StringUtil::CIEquals(word, "stdout")) {
+		if (absl::EqualsIgnoreCase(word, "stdin") || absl::EqualsIgnoreCase(word, "stdout")) {
 			copy.target = ClientCopyTarget::SHELL;
-		} else if (StringUtil::CIEquals(word, "pstdin") || StringUtil::CIEquals(word, "pstdout")) {
+		} else if (absl::EqualsIgnoreCase(word, "pstdin") || absl::EqualsIgnoreCase(word, "pstdout")) {
 			copy.target = ClientCopyTarget::PROCESS;
-		} else if (StringUtil::CIEquals(word, "program")) {
+		} else if (absl::EqualsIgnoreCase(word, "program")) {
 			error = "PROGRAM is not supported";
 			return false;
 		} else {
@@ -531,7 +533,7 @@ const char *ShellState::PsqlNullValue() const {
 }
 
 bool ShellState::SetPrintOption(const string &name, const char *value, bool silent, const char *context) {
-	auto option = StringUtil::Lower(name);
+	auto option = absl::AsciiStrToLower(name);
 	auto fail = [&](std::string_view message) {
 		Print(PrintOutput::STDERR, absl::StrCat(context, ": ", message, "\n"));
 		return false;
@@ -547,7 +549,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 	};
 	if (option == "format") {
 		if (value) {
-			auto format = StringUtil::Lower(value);
+			auto format = absl::AsciiStrToLower(value);
 			if (format == "aligned" || format == "wrapped") {
 				mode = RenderMode::PSQL;
 				psql_format = PsqlFormat::ALIGNED;
@@ -572,7 +574,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 		if (mode == RenderMode::PSQL) {
 			auto expanded = psql_expanded == PsqlExpanded::OFF ? PsqlExpanded::ON : PsqlExpanded::OFF;
 			bool on = false;
-			if (value && StringUtil::CIEquals(value, "auto")) {
+			if (value && absl::EqualsIgnoreCase(value, "auto")) {
 				expanded = PsqlExpanded::AUTO;
 			} else if (value && ParsePsqlBoolean(value, on)) {
 				expanded = on ? PsqlExpanded::ON : PsqlExpanded::OFF;
@@ -583,7 +585,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 			psql_expanded = expanded;
 		} else {
 			auto on = mode != RenderMode::LINE;
-			if (value && StringUtil::CIEquals(value, "auto")) {
+			if (value && absl::EqualsIgnoreCase(value, "auto")) {
 				on = false;
 			} else if (value && !ParsePsqlBoolean(value, on)) {
 				return fail(absl::StrCat("unrecognized value \"", value,
@@ -685,7 +687,7 @@ bool ShellState::SetPrintOption(const string &name, const char *value, bool sile
 	if (option == "pager") {
 		auto pager = pager_mode == PagerMode::PAGER_AUTOMATIC ? PagerMode::PAGER_OFF : PagerMode::PAGER_AUTOMATIC;
 		bool on = false;
-		if (value && StringUtil::CIEquals(value, "always")) {
+		if (value && absl::EqualsIgnoreCase(value, "always")) {
 			pager = PagerMode::PAGER_ON;
 		} else if (value && ParsePsqlBoolean(value, on)) {
 			pager = on ? PagerMode::PAGER_AUTOMATIC : PagerMode::PAGER_OFF;

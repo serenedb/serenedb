@@ -1,4 +1,5 @@
 #include "iresearch/common/exception.hpp"
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include "iresearch/common/query_location.hpp"
@@ -371,7 +372,7 @@ OutOfMemoryException::OutOfMemoryException(std::string_view msg)
 }
 
 string OutOfMemoryException::ExtendOutOfMemoryError(std::string_view msg) {
-	if (StringUtil::Contains(msg, "Possible solutions:")) {
+	if (absl::StrContains(msg, "Possible solutions:")) {
 		// already extended
 		return string(msg);
 	}

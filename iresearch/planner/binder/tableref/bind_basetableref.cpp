@@ -21,12 +21,13 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 static bool IsFilePath(const string &name) {
-	return StringUtil::Contains(name, ".") || StringUtil::Contains(name, "/") || StringUtil::Contains(name, "\\");
+	return absl::StrContains(name, ".") || absl::StrContains(name, "/") || absl::StrContains(name, "\\");
 }
 
 BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTableRef &ref) {

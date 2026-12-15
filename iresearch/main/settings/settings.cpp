@@ -8,6 +8,8 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -105,7 +107,7 @@ string Settings::ConfigToSQL(std::string_view entry) {
 		return result;
 	}
 	const auto value = ConfigValue(entry);
-	if (!StringUtil::CIEquals(key, "search_path")) {
+	if (!absl::EqualsIgnoreCase(key, "search_path")) {
 		absl::StrAppend(&result, " TO ", SQLString::ToString(value));
 		return result;
 	}
@@ -132,9 +134,9 @@ bool Settings::IsValidCustomName(std::string_view name) {
 			}
 			separated = true;
 			part_start = true;
-		} else if (StringUtil::CharacterIsAlpha(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
+		} else if (absl::ascii_isalpha(c) || c == '_' || static_cast<unsigned char>(c) >= 0x80) {
 			part_start = false;
-		} else if (part_start || (!StringUtil::CharacterIsDigit(c) && c != '$')) {
+		} else if (part_start || (!absl::ascii_isdigit(c) && c != '$')) {
 			return false;
 		}
 	}

@@ -336,6 +336,9 @@ TEST(words_unicode_test, sz_rule_motifs) {
 
   EXPECT_EQ((std::vector<std::string>{"a", "'", "'", "b"}), Terms("a''b"));
   EXPECT_EQ((std::vector<std::string>{"a", "\"", "b"}), Terms("a\"b"));
+  EXPECT_EQ((std::vector<std::string>{alef + "\"" + alef}),
+            Terms(alef + "\"" + alef));
+  EXPECT_EQ((std::vector<std::string>{alef + "'"}), Terms(alef + "'"));
   EXPECT_EQ((std::vector<std::string>{"1", "\"", "2"}), Terms("1\"2"));
   EXPECT_EQ((std::vector<std::string>{"1", ",", ",", "2"}), Terms("1,,2"));
 }

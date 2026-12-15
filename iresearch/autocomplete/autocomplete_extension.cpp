@@ -31,6 +31,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/main/builtins.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
@@ -220,7 +222,7 @@ static vector<AutoCompleteCandidate> SuggestColumnName(ClientContext &context, c
 static bool KnownExtension(const string &fname) {
 	vector<string> known_extensions {".parquet", ".csv", ".tsv", ".csv.gz", ".tsv.gz", ".tbl"};
 	for (auto &ext : known_extensions) {
-		if (StringUtil::EndsWith(fname, ext)) {
+		if (absl::EndsWith(fname, ext)) {
 			return true;
 		}
 	}
@@ -625,7 +627,7 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 	}
 	for (const auto &pair : MapValue::GetChildren(map_val)) {
 		const auto &kv = StructValue::GetChildren(pair);
-		const auto key = StringUtil::Lower(kv[0].ToString());
+		const auto key = absl::AsciiStrToLower(kv[0].ToString());
 		const auto val_str = kv[1].ToString();
 		const auto parse_size = [&]() {
 			constexpr fast_float::parse_options kStoullSyntax {fast_float::chars_format::allow_leading_plus |
@@ -644,7 +646,7 @@ static FormatterConfig ParseFormatterConfig(const string &function_name, const V
 		} else if (key == "inline_threshold") {
 			config.inline_threshold = parse_size();
 		} else if (key == "keyword_case") {
-			const string kc = StringUtil::Lower(val_str);
+			const string kc = absl::AsciiStrToLower(val_str);
 			if (kc == "upper") {
 				config.keyword_case = KeywordCase::UPPER;
 			} else if (kc == "lower") {

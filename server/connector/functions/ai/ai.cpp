@@ -20,6 +20,7 @@
 
 #include "connector/functions/ai/ai.h"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/string_util.hpp>
@@ -50,7 +51,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateSecret(
   auto scope = input.scope;
   if (scope.empty()) {
     scope.emplace_back(absl::StrCat(
-      duckdb::StringUtil::Lower(input.type.GetIdentifierName()), "://"));
+      absl::AsciiStrToLower(input.type.GetIdentifierName()), "://"));
   }
   auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
     scope, input.type, input.provider, input.name);

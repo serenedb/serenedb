@@ -4,6 +4,7 @@
 #include "iresearch/common/string.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -61,7 +62,7 @@ struct DuckLakeUtils {
 	static LogicalType FromStringBaseType(const string &type_string) {
 		auto &type_map = GetDuckLakeTypeMap();
 
-		if (StringUtil::StartsWith(type_string, "decimal")) {
+		if (absl::StartsWith(type_string, "decimal")) {
 			return IcebergColumnDefinition::ParseDecimalType(type_string);
 		}
 

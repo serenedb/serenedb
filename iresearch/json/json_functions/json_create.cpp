@@ -28,6 +28,7 @@
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <ranges>
@@ -63,7 +64,7 @@ static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
 	if (value.IsNull()) {
 		return JSONGeometryFormat::WKT;
 	}
-	const auto format = StringUtil::Lower(StringValue::Get(value));
+	const auto format = absl::AsciiStrToLower(StringValue::Get(value));
 	if (format == "wkt") {
 		return JSONGeometryFormat::WKT;
 	}

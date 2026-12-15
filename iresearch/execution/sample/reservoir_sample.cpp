@@ -510,8 +510,8 @@ void ReservoirSample::Verify() {
 }
 
 ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed)
-    : BlockingSample(seed), allocator(allocator), sample_percentage(percentage / 100.0), current_count(0),
-      is_finalized(false) {
+    : BlockingSample(seed), is_finalized(false), allocator(allocator), sample_percentage(percentage / 100.0),
+      current_count(0) {
 	reservoir_sample_size = (idx_t)(sample_percentage * RESERVOIR_THRESHOLD);
 	current_sample = std::make_unique<ReservoirSample>(allocator, reservoir_sample_size, base_reservoir_sample->random());
 	type = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;

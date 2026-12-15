@@ -136,6 +136,7 @@ class RemoteHandle : public duckdb::FileHandle {
   RemoteFileSystem& Fs() const noexcept;
 
   std::shared_ptr<Store> store;
+  std::shared_ptr<duckdb::ExtendedOpenFileInfo> extended;
   std::string key;
   ObjectMeta meta;
   ReadPolicy read;

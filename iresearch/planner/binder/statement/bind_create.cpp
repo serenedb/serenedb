@@ -1518,10 +1518,59 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 			result.plan->AddChild(std::move(query));
 		} else {
+			if (create_type_info.domain_info) {
+				if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+					throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+				}
+				QualifyUserFunctions(schema, *create_type_info.domain_info);
+			}
 			SetCatalogLookupCallback(dependency_callback);
 			// Bind the underlying type
 			BindLogicalType(create_type_info.type);
 			RequireStoredTypes(create_type_info, catalog);
+			if (!create_type_info.domain_info && TypeCatalogEntry::IsDomain(create_type_info.type)) {
+				throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
+				                      create_type_info.GetTypeName().GetIdentifierName());
+			}
+			if (create_type_info.domain_info) {
+				if (create_type_info.temporary) {
+					throw NotImplementedException("temporary domains are not supported");
+				}
+				if (create_type_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+					throw ParserException("syntax error at or near \"DOMAIN\"");
+				}
+				auto &domain_info = *create_type_info.domain_info;
+				if (!create_type_info.collation.empty()) {
+					if (create_type_info.type.id() != LogicalTypeId::VARCHAR) {
+						throw BinderException("collations are not supported by type %s",
+						                      create_type_info.type.ToString());
+					}
+					ExpressionBinder::TestCollation(context, create_type_info.collation);
+
+					auto collated = LogicalType::VARCHAR_COLLATION(create_type_info.collation);
+					if (create_type_info.type.HasAlias()) {
+						collated = collated.WithAlias(create_type_info.type.GetAlias());
+					}
+					if (create_type_info.type.HasExtensionInfo()) {
+						collated = collated.WithExtensionInfo(
+						    std::make_unique<ExtensionTypeInfo>(*create_type_info.type.GetExtensionInfo()));
+					}
+					create_type_info.type = collated;
+				}
+				auto base_domain = TypeCatalogEntry::TryGetDomain(context, create_type_info.type);
+				if (base_domain && &base_domain->ParentCatalog() != &catalog) {
+					throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
+					                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
+					                              base_domain->ParentSchema(context).name.GetIdentifierName(),
+					                              base_domain->name.GetIdentifierName());
+				}
+				domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
+				if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+					domain_info.default_value = base_domain->domain_info->default_value->Copy();
+				}
+				BindDomainInfo(schema, create_type_info.GetTypeName(), domain_info,
+				               TypeCatalogEntry::WithoutDomain(create_type_info.type), dependencies);
+			}
 		}
 		break;
 	}

@@ -89,6 +89,16 @@ constexpr BuiltinType kArray =
   *FindByOid(irs::pg::kBuiltinTypes, irs::pg::kInt4Array);
 constexpr BuiltinType kDomain =
   *FindByOid(irs::pg::kBuiltinTypes, irs::pg::kCardinalNumber);
+constexpr BuiltinType kEnum{.len = 4,
+                            .byval = true,
+                            .type = 'e',
+                            .category = 'E',
+                            .input = static_cast<int32_t>(irs::pg::kEnumIn),
+                            .output = static_cast<int32_t>(irs::pg::kEnumOut),
+                            .receive = static_cast<int32_t>(irs::pg::kEnumRecv),
+                            .send = static_cast<int32_t>(irs::pg::kEnumSend),
+                            .align = 'i',
+                            .storage = 'p'};
 
 consteval auto TypeColumns(auto base, auto align) {
   return std::tuple{
@@ -119,10 +129,28 @@ class UserType {
     return *_base;
   }
 
+  uint32_t BaseTypeOid() const {
+    if (!_entry.IsDomain()) {
+      return Base().oid;
+    }
+    if (const auto base = _entry.domain_info->base_domain_oid) {
+      return static_cast<uint32_t>(base);
+    }
+    return irs::pg::CatalogTypeOid(
+      duckdb::TypeCatalogEntry::WithoutDomain(_entry.user_type));
+  }
+
   const BuiltinType& Builtin() const {
     if (!_builtin) {
-      const auto* builtin = FindBuiltinType(Base().oid);
-      _builtin = builtin ? builtin : &kNoBuiltin;
+      const auto id = _entry.user_type.id();
+      if (id == duckdb::LogicalTypeId::ENUM) {
+        _builtin = &kEnum;
+      } else if (duckdb::StructType::IsStruct(id)) {
+        _builtin = &kComposite;
+      } else {
+        const auto* builtin = FindBuiltinType(Base().oid);
+        _builtin = builtin ? builtin : &kNoBuiltin;
+      }
     }
     return *_builtin;
   }
@@ -201,16 +229,9 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
       [](const auto& type) { return NonEmpty(type.default_text); }));
 
   static constexpr auto kEnumType = Shape<kSql, const UserType>(
-    kUserTypeColumns, kTypeTraits, Col<"typlen">([](const auto&) { return 4; }),
-    Col<"typbyval">([](const auto&) { return true; }),
-    Col<"typtype">([](const auto&) { return 'e'; }),
-    Col<"typcategory">([](const auto&) { return 'E'; }),
-    Col<"typinput">([](const auto&) { return irs::pg::kEnumIn; }),
-    Col<"typoutput">([](const auto&) { return irs::pg::kEnumOut; }),
-    Col<"typreceive">([](const auto&) { return irs::pg::kEnumRecv; }),
-    Col<"typsend">([](const auto&) { return irs::pg::kEnumSend; }),
-    Col<"typalign">([](const auto&) { return 'i'; }),
-    Col<"typstorage">([](const auto&) { return 'p'; }),
+    kUserTypeColumns, kTypeTraits,
+    TypeColumns([](const auto&) -> const BuiltinType& { return kEnum; },
+                [](const auto&) { return kEnum.align; }),
     Col<"typtypmod">([](const auto&) { return -1; }));
 
   static constexpr auto kStructType = Shape<kSql, const UserType>(
@@ -233,10 +254,21 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
     Col<"typanalyze">([](const auto& row) { return row.Builtin().analyze; }),
     Col<"typalign">([](const auto& row) { return row.Base().align; }),
     Col<"typstorage">([](const auto& row) { return row.Base().storage; }),
-    Col<"typbasetype">([](const auto& row) { return row.Base().oid; }),
+    Col<"typbasetype">([](const auto& row) { return row.BaseTypeOid(); }),
     Col<"typtypmod">([](const auto& row) { return row.Base().typmod; }),
     Col<"typndims">([](const auto& row) { return row.Base().ndims; }),
-    Col<"typcollation">([](const auto& row) { return row.Base().collation; }));
+    Col<"typcollation">([](const auto& row) { return row.Base().collation; }),
+    Col<"typnotnull">([](const auto& row) {
+      const auto& domain = row.Entry().domain_info;
+      return domain && domain->IsNotNull();
+    }),
+    Col<"typdefault">([](const auto& row) -> std::optional<std::string> {
+      const auto& domain = row.Entry().domain_info;
+      if (!domain || !domain->default_value) {
+        return std::nullopt;
+      }
+      return domain->default_value->ToString();
+    }));
 
   static constexpr auto kRowType = Shape<kSql, const duckdb::CatalogEntry>(
     Col<"oid">([](const auto& relation) { return RowTypeOid(relation); }),
@@ -282,16 +314,17 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
     const UserType type{entry};
     const auto id = entry.user_type.id();
     const auto array = Visible(TypeArrayOid(entry.oid));
-    if (id == duckdb::LogicalTypeId::ENUM) {
+    if (entry.IsDomain() || (id != duckdb::LogicalTypeId::ENUM &&
+                             !duckdb::StructType::IsStruct(id))) {
+      Emit<kDomainType>(type, Visible(entry.oid));
+      Emit<kArrayType>({entry, entry.oid, char{}, &type, _arrays}, array);
+    } else if (id == duckdb::LogicalTypeId::ENUM) {
       Emit<kEnumType>(type, Visible(entry.oid));
       Emit<kArrayType>({entry, entry.oid, 'i', nullptr, _arrays}, array);
-    } else if (duckdb::StructType::IsStruct(id)) {
+    } else {
       Emit<kStructType>(type, Visible(entry.oid));
       Emit<kArrayType>({entry, entry.oid, kComposite.align, nullptr, _arrays},
                        array);
-    } else {
-      Emit<kDomainType>(type, Visible(entry.oid));
-      Emit<kArrayType>({entry, entry.oid, char{}, &type, _arrays}, array);
     }
   }
 

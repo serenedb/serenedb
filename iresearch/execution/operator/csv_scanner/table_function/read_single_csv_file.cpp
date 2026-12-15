@@ -32,7 +32,7 @@ public:
 	ReadSingleCSVFileGlobalState(ClientContext &context_p, const ReadSingleCSVFileData &csv_data_p,
 	                             const TableFunctionInitInput &input)
 	    : context(context_p), csv_data(csv_data_p), scan_op(input.op),
-	      file_count(TableFunctionFileInitInput::Get(input).file_count) {
+	      files(TableFunctionFileInitInput::Get(input).files) {
 	}
 
 public:
@@ -44,7 +44,7 @@ public:
 	ClientContext &context;
 	const ReadSingleCSVFileData &csv_data;
 	optional_ptr<const PhysicalOperator> scan_op;
-	idx_t file_count;
+	optional_ptr<const MultiFileList> files;
 	std::shared_ptr<CSVFileScan> file_scan;
 	std::unique_ptr<CsvScanGlobal> scan;
 	mutable absl::Mutex lock;
@@ -148,9 +148,6 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
 		if (file_input.copy_rules) {
 			ApplyCopyRules(options, file_input.copy_rules);
 		}
-	}
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_csv_file requires a non-NULL file name");
 	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
@@ -352,7 +349,8 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	options.auto_detect = false;
 	MultiFileOptions file_options;
 	CSVSchema no_schema;
-	const bool many_files = result->file_count > 1 && result->file_count > TaskScheduler::QueryThreads(context) * 2;
+	const auto many = MaxValue<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
+	const bool many_files = result->files && result->files->GetFileCount(many + 1).count > many;
 	result->file_scan = std::make_shared<CSVFileScan>(
 	    context, csv_data.file, std::move(options), file_options, csv_data.csv_names, csv_data.csv_types, no_schema,
 	    many_files || !csv_data.options.parallel, csv_data.buffer_manager, false);
@@ -447,8 +445,8 @@ static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &
 	InternalAppender errors_appender(context, errors_table);
 	InternalAppender scans_appender(context, scans_table);
 	const idx_t scan_idx = context.transaction.GetActiveQuery();
-	const idx_t file_idx =
-	    rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), gstate.file_count) + file.GetFileIndex();
+	const idx_t file_count = gstate.files ? gstate.files->GetTotalFileCount() : 1;
+	const idx_t file_idx = rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), file_count) + file.GetFileIndex();
 	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, *rejects, gstate.csv_data.csv_names,
 	                                     options.rejects_limit);
 	if (rejects->count != 0) {

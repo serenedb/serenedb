@@ -9,6 +9,7 @@ import fcntl
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -173,6 +174,25 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
+
+
+def test_a_location_and_its_segments_are_created_private(
+        tmp_path: Path) -> None:
+    created = tmp_path / "created"
+    given = tmp_path / "given"
+    given.mkdir()
+    given.chmod(0o755)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE created LOCATION '{created}'")
+            conn.execute(f"CREATE TABLESPACE given LOCATION '{given}'")
+    finally:
+        server.stop()
+    for path in (created, created / "segments", given / "segments"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o700, path
+    assert stat.S_IMODE(given.stat().st_mode) == 0o755
 
 
 def test_a_missing_location_takes_no_table_until_it_is_back(

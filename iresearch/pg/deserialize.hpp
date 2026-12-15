@@ -71,6 +71,7 @@ struct DeserializeContext {
   InputFailure column_failure;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
+  bool trusted_text = false;
   std::optional<duckdb::JSONTreeParser> json;
   std::vector<std::string_view> text_elements;
   std::deque<std::string> text_scratch;
@@ -263,8 +264,6 @@ DeserializationFunction<Sink> GetDeserialization(
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type);
-
-bool ReceivesText(const duckdb::LogicalType& type);
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the

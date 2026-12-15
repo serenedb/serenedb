@@ -41,6 +41,8 @@ enum class VersionKind : uint8_t {
   GcsGeneration,
 };
 
+inline constexpr std::string_view kGcsGenerationTag = "gcs-generation:";
+
 struct Version {
   VersionKind kind = VersionKind::None;
   std::string value;

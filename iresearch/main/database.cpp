@@ -355,17 +355,18 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	}
 	auto &cache = ExternalFileCache::Get(db);
 	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+	OpenFileInfo file(path);
+	file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+	auto &options = file.extended_info->options;
+	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
 	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
-		OpenFileInfo file(path);
-		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = file.extended_info->options;
 		options.emplace("file_size", Value::UBIGINT(known.validation.file_size.GetIndex()));
 		options.emplace("etag", Value(known.validation.version_tag));
 		options.emplace("last_modified", Value::TIMESTAMP(known.validation.last_modified));
 		return cache.OpenFile(path, known, false, OpenFile(file, flags));
 	}
-	std::shared_ptr<FileHandle> handle = OpenFile(path, flags);
+	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
 	ExternalFileCacheFileInfo info;
 	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
 	info.can_seek = handle->CanSeek();

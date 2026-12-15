@@ -253,6 +253,64 @@ TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
   }
 }
 
+TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
+  Objects store;
+  for (const auto* name : {"/bucket/a.bin", "/bucket/b.bin", "/bucket/c.bin"}) {
+    store.Add(name, std::string(4096, 'x'));
+  }
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_generation (TYPE gcs, KEY_ID "
+                 "'k', SECRET 's', ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  auto& context = *connection->context;
+  const auto reopen = [&](std::string_view object, std::string_view option,
+                          const std::string& value, std::string_view tag) {
+    std::string reported;
+    context.RunFunctionInTransaction([&] {
+      duckdb::OpenFileInfo file{absl::StrCat("gcss://bucket/", object)};
+      file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
+      auto& options = file.extended_info->options;
+      options["file_size"] = duckdb::Value::UBIGINT(4096);
+      options["last_modified"] =
+        duckdb::Value::TIMESTAMP(duckdb::timestamp_t{1704067200000000});
+      options["etag"] = duckdb::Value(std::string{tag});
+      if (!option.empty()) {
+        options[std::string{option}] = duckdb::Value(value);
+      }
+      auto handle = duckdb::FileSystem::GetFileSystem(context).OpenFile(
+        file, duckdb::FileFlags::FILE_FLAGS_READ);
+      std::vector<char> data(16);
+      handle->Read(data.data(), data.size(), 0);
+      reported = handle->Stats().version_tag;
+    });
+    return std::pair{store.Requests().back(), reported};
+  };
+  {
+    const auto [seen, tag] =
+      reopen("a.bin", {}, {}, "gcs-generation:1765756800000001");
+    EXPECT_TRUE(Has(seen, "x-goog-if-generation-match: 1765756800000001"))
+      << seen.head;
+    EXPECT_FALSE(absl::StrContains(seen.head, "\r\nIf-Match: ")) << seen.head;
+    EXPECT_EQ("gcs-generation:1765756800000001", tag);
+  }
+  {
+    const auto [seen, tag] =
+      reopen("b.bin", "gcs_generation", "7", "gcs-generation:9");
+    EXPECT_TRUE(Has(seen, "x-goog-if-generation-match: 7")) << seen.head;
+    EXPECT_EQ("gcs-generation:7", tag);
+  }
+  {
+    const auto [seen, tag] = reopen("c.bin", {}, {}, "\"e1\"");
+    EXPECT_TRUE(Has(seen, "If-Match: \"e1\"")) << seen.head;
+    EXPECT_FALSE(absl::StrContains(seen.head, "x-goog-if-generation-match"))
+      << seen.head;
+    EXPECT_EQ("\"e1\"", tag);
+  }
+  Execute(*connection, "DROP SECRET httpfs_generation");
+}
+
 TEST(HttpfsTest, SendsEncryptionAndPayerHeaders) {
   Certificate certificate;
   Objects store{&certificate};

@@ -125,6 +125,7 @@ public:
 	static bool IsPrivateFile(const std::string &path_p, FileOpener *opener);
 
 	std::vector<OpenFileInfo> FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener, bool absolute_path);
+	std::optional<FileType> DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener);
 
 	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
 

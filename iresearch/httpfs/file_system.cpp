@@ -293,6 +293,7 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
                            std::shared_ptr<Store> store, std::string key)
   : duckdb::FileHandle{fs, file.path, flags},
     store{std::move(store)},
+    extended{file.extended_info},
     key{std::move(key)} {
   if (!file.extended_info) {
     return;
@@ -475,6 +476,7 @@ void RemoteFileSystem::Configure(
     external.GetValue<bool>();
   if (db) {
     duckdb::OpenFileInfo info{handle.path};
+    info.extended_info = handle.extended;
     handle.ignore_freshness =
       handle.ignore_freshness ||
       duckdb::ExternalFileCacheUtil::GetCacheValidationMode(
@@ -1214,7 +1216,7 @@ duckdb::timestamp_t RemoteFileSystem::GetLastModifiedTime(
 std::string RemoteFileSystem::GetVersionTag(duckdb::FileHandle& handle) {
   const auto& meta = handle.Cast<RemoteHandle>().meta;
   if (meta.version.kind == VersionKind::GcsGeneration) {
-    return "gcs-generation:" + meta.version.value;
+    return absl::StrCat(kGcsGenerationTag, meta.version.value);
   }
   return meta.etag;
 }

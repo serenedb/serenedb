@@ -1457,7 +1457,7 @@ def test_docs_backspace_widens_a_narrowed_menu(docs_terminal) -> None:
 
 
 def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="9. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "1. analytics (" in out
     for key, buffer in [("\x1b[B", ".docs 4"), ("\x1b[C", ".docs 5"),
                         ("\x1b[A", ".docs 2"), ("\x1b[D", ".docs 1")]:
@@ -1466,7 +1466,7 @@ def test_docs_arrows_move_through_the_menu_grid(narrow_docs_terminal) -> None:
 
 
 def test_docs_contents_fit_a_narrow_terminal(narrow_docs_terminal) -> None:
-    out = narrow_docs_terminal.send(".docs\r", until="9. search (")
+    out = narrow_docs_terminal.send(".docs\r", until=". search (")
     assert "PAGER_USED" not in out
     lines = out.splitlines()
     start = lines.index("SereneDB documentation")

@@ -140,12 +140,14 @@ read_parquet
 read_single_arrow_file
 read_single_avro_file
 read_single_binary_file
+read_single_blob_file
 read_single_csv_file
 read_single_json_file
 read_single_markdown_blocks_file
 read_single_markdown_file
 read_single_markdown_sections_file
 read_single_parquet_file
+read_single_text_file
 read_text
 register_external_resource
 register_external_resource_type

@@ -51,8 +51,8 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 		                                          aggregate_objects);
 	}
 
-	std::unique_ptr<GroupedAggregateHashTable> ht;
 	std::atomic<bool> limit_reached;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
 	absl::Mutex combine_lock;
 };
 

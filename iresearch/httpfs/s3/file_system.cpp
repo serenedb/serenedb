@@ -163,6 +163,14 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
       handle->meta.version = ParseVersion(kind, entry->second.ToString());
     }
   }
+  if (!handle->meta.version.IsSet() &&
+      store->Settings()->route.kind == Kind::Gcs &&
+      handle->meta.etag.starts_with(kGcsGenerationTag)) {
+    handle->meta.version =
+      ParseVersion(VersionKind::GcsGeneration,
+                   handle->meta.etag.substr(kGcsGenerationTag.size()));
+    handle->meta.etag.clear();
+  }
   if (flags.OpenForWriting()) {
     auto config = UploadConfig::Create(
       store->Policy(),

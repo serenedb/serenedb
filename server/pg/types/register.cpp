@@ -43,6 +43,7 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
 #include "pg/types/aclitem.h"
+#include "pg/types/domain.h"
 #include "pg/types/reg.h"
 
 namespace sdb::pg {
@@ -106,6 +107,7 @@ void RegisterTypes(duckdb::DatabaseInstance& db) {
   irs::pg::RegisterRange(casts, functions);
   irs::pg::RegisterGeometric(casts, functions);
   irs::pg::RegisterTimeZoneAbbreviations();
+  RegisterDomain(casts);
   irs::pg::RegisterFunctions(db, std::move(functions));
 }
 

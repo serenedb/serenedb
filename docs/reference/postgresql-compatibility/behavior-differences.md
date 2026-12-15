@@ -119,6 +119,7 @@ With `preserve_insertion_order` on, these file readers return rows in the order 
 - The [JSON reader](../../data/formats/json.md) (`read_json`)
 - The [Parquet reader](../../data/formats/parquet.md) (`read_parquet`)
 - The [Arrow reader](../../data/formats/arrow.md) (`read_arrow`)
+- [`read_text` and `read_blob`](../../data/index.md#read-many-files), which return one row per file in the order of the file list
 
 Tables don't follow `preserve_insertion_order`, also when it is on. A table returns its rows in the order it stores them. Once a write such as `INSERT ... SELECT` or `COPY` runs on several threads, that is not the order of the inserts. Use `ORDER BY` when the order of a table's rows matters.
 

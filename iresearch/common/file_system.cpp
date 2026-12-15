@@ -619,14 +619,14 @@ bool FileSystem::CreateDirectoryExtended(const std::string &directory, const Cre
 			directories.push_back(parsed.ToString());
 		}
 
-		bool target_created = false;
-		for (auto riter = directories.rbegin(); riter != directories.rend(); ++riter) {
-			auto created = CreateDirectoryExtended(*riter, {CreateDirectoryMode::SINGLE, options.sync}, opener);
-			if (*riter == directories.front()) {
-				target_created = created;
-			}
+		if (directories.empty()) {
+			return false;
 		}
-		return target_created;
+		for (idx_t parent = directories.size() - 1; parent > 0; parent--) {
+			CreateDirectoryExtended(directories[parent], {CreateDirectoryMode::SINGLE, options.sync}, opener);
+		}
+		return CreateDirectoryExtended(directories.front(),
+		                               {CreateDirectoryMode::SINGLE, options.sync, options.owner_only}, opener);
 	}
 	default:
 		throw InternalException("Unknown CreateDirectoryMode");

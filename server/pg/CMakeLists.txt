@@ -83,6 +83,7 @@ target_sources(
         command_tag.cpp
         connection_context.cpp
         types/aclitem.cpp
+        types/domain.cpp
         types/reg.cpp
         types/register.cpp
         progress_registry.cpp

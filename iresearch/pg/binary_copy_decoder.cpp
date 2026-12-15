@@ -81,11 +81,6 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
       _sources[i] = outputs[i];
     }
   }
-  for (size_t column = 0; column < types.size(); ++column) {
-    if (_outputs[column] != kNoColumn && pg::ReceivesText(types[column])) {
-      _texts.push_back(column);
-    }
-  }
   if (_filters) {
     _gathered.resize(STANDARD_VECTOR_SIZE);
   }
@@ -287,20 +282,8 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
     const auto left = _batch->bytes - _segment_base - _pos;
     ReserveFields(std::min<size_t>(
       {STANDARD_VECTOR_SIZE - row, _max_field_rows, left / min_row + 1}));
-    auto rows = Walk(std::min<size_t>(STANDARD_VECTOR_SIZE - row, _field_rows));
-    size_t bad_column = kNoColumn;
-    std::string_view bad_field;
-    for (const auto column : _texts) {
-      const auto fields = Column(column, rows);
-      for (size_t r = 0; r < rows; ++r) {
-        if (fields[r].data() && !duckdb::CopyValidText(fields[r])) {
-          rows = r;
-          bad_column = column;
-          bad_field = fields[r];
-          break;
-        }
-      }
-    }
+    const auto rows =
+      Walk(std::min<size_t>(STANDARD_VECTOR_SIZE - row, _field_rows));
     if (rows != 0) {
       const auto decoded =
         _filters ? DecodeFiltered(output, rows) : Decode(output, row, rows);
@@ -312,10 +295,6 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
       }
       row += decoded;
       _lines += rows;
-    }
-    if (bad_column != kNoColumn) {
-      FailRow(_lines, pg::InvalidUtf8Error(bad_field), bad_column);
-      break;
     }
     if (_walk_error) {
       FailRow(_lines, std::exchange(_walk_error, nullptr), kNoColumn);

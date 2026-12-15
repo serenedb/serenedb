@@ -114,6 +114,16 @@ $EXEC bash -c 'kill -9 $(pgrep serened)'
 sleep 10
 check "service recovered after crash" $EXEC systemctl is-active --quiet serenedb
 
+echo "=== Directory modes ==="
+check "server directory open only to serenedb" [ "$($EXEC stat -c %a:%U /var/lib/serenedb)" = 700:serenedb ]
+check "log directory open only to serenedb" [ "$($EXEC stat -c %a:%U /var/log/serenedb)" = 700:serenedb ]
+$EXEC chmod 750 /var/lib/serenedb /var/log/serenedb
+$EXEC dpkg -i /workspace/"$DEB_PACKAGE"
+sleep 2
+check "reinstall keeps the server directory's mode" [ "$($EXEC stat -c %a /var/lib/serenedb)" = 750 ]
+check "reinstall keeps the log directory's mode" [ "$($EXEC stat -c %a /var/log/serenedb)" = 750 ]
+check "service active after reinstall" $EXEC systemctl is-active --quiet serenedb
+
 echo "=== apt remove ==="
 $EXEC apt-get remove -y serenedb
 check "binary removed" $EXEC test ! -e /usr/bin/serenedb

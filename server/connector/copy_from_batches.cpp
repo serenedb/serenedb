@@ -297,7 +297,7 @@ class BinaryRanges {
     const auto end =
       intake.read_to - (scan.error ? 0 : _builder.Partial().size());
     SDB_ASSERT(!scan.error || end > begin);
-    if (end > begin || intake.read_to >= _ranges->Size()) {
+    if (end > begin) {
       intake.CutViews(end, nullptr);
     } else {
       intake.CarryViews(nullptr);

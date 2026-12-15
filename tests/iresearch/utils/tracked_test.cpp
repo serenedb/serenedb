@@ -879,8 +879,8 @@ TEST(TrackedTest, TrackedHugePageVectorChargesItsCapacity) {
   const auto base = TrackedMemory();
   {
     irs::LocalBudget budget{TestAccount()};
-    irs::TrackedHugePageVector<uint8_t> values(4 * kMiB,
-                                               irs::TrackedAllocator<>{budget});
+    [[maybe_unused]] irs::TrackedHugePageVector<uint8_t> values(
+      4 * kMiB, irs::TrackedAllocator<>{budget});
     EXPECT_EQ(base + 4 * kMiB, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
@@ -1333,8 +1333,8 @@ TEST(TrackedTest, BudgetedAllocationPassesAtTheLimit) {
     EXPECT_THROW(empty.Charge(kMiB), duckdb::OutOfMemoryException);
     EXPECT_THROW(budget.Charge(16 * kMiB), duckdb::OutOfMemoryException);
     EXPECT_EQ(base + 2 * kMiB, TrackedMemory());
-    irs::TrackedVector<uint64_t> array(kMiB / 8,
-                                       irs::TrackedAllocator<uint64_t>{budget});
+    [[maybe_unused]] irs::TrackedVector<uint64_t> array(
+      kMiB / 8, irs::TrackedAllocator<uint64_t>{budget});
     auto allocator = irs::TrackedAllocator<>{budget};
     auto* data = allocator.AllocateData(kMiB / 2);
     allocator.FreeData(data, kMiB / 2);

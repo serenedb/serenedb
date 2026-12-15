@@ -1,0 +1,159 @@
+show-column-names false
+control comparemode duckdb
+
+
+statement ok
+CREATE TABLE lrc_vertex AS SELECT range AS id FROM range(2000);
+
+
+statement ok
+CREATE TABLE lrc_edge AS
+SELECT range AS src, (range * 7 + 1) % 2000 AS dst FROM range(2000)
+UNION ALL
+SELECT range, (range + 1) % 2000 FROM range(2000);
+
+
+statement ok
+CREATE TABLE lrc_params (graph TEXT, source BIGINT);
+
+
+statement ok
+INSERT INTO lrc_params VALUES ('a', 5), ('b', 7);
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+query
+SELECT p.graph, count(*), max(t.len), sum(t.len)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT id, id, 0 FROM lrc_vertex WHERE id = p.source
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t
+GROUP BY p.graph
+ORDER BY p.graph;
+----
+a	2000	14	19332
+b	2000	15	20798
+
+
+query
+EXPLAIN SELECT count(*)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT id, id, 0 FROM lrc_vertex WHERE id = p.source
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t;
+----
+physical_plan	<REGEX>:.*REC_CTE.*Conditions: id = source.*
+
+
+query
+SELECT p.graph, count(*), max(t.len), sum(t.len)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT id, id, 0 FROM lrc_vertex WHERE id = p.source
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t
+WHERE p.graph = 'b'
+GROUP BY p.graph;
+----
+b	2000	15	20798
+
+
+query
+EXPLAIN SELECT count(*)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT id, id, 0 FROM lrc_vertex WHERE id = p.source
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t
+WHERE p.graph = 'b';
+----
+physical_plan	<REGEX>:.*REC_CTE.*Conditions: id = source.*
+
+
+query
+SELECT p.graph, count(*), max(t.len), sum(t.len)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT v.id, v.id, 0
+        FROM lrc_vertex AS v, LATERAL (SELECT v.id * 2 AS d) AS l
+        WHERE v.id = p.source AND l.d >= 0
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t
+GROUP BY p.graph
+ORDER BY p.graph;
+----
+a	2000	14	19332
+b	2000	15	20798
+
+
+query
+EXPLAIN SELECT count(*)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT v.id, v.id, 0
+        FROM lrc_vertex AS v, LATERAL (SELECT v.id * 2 AS d) AS l
+        WHERE v.id = p.source AND l.d >= 0
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t;
+----
+physical_plan	<REGEX>:.*REC_CTE.*Conditions: id = source.*
+
+
+query
+EXPLAIN SELECT count(*)
+FROM lrc_params AS p, LATERAL (
+    WITH RECURSIVE r(a, v, len) USING KEY (a, v) AS (
+        SELECT v.id, v.id, 0
+        FROM lrc_vertex AS v, LATERAL (SELECT v.id * 2 AS d) AS l
+        WHERE v.id = p.source AND l.d >= 0
+        UNION
+        SELECT r.a, e.dst, min(r.len) + 1
+        FROM r JOIN lrc_edge AS e ON e.src = r.v
+        WHERE NOT EXISTS (SELECT 1 FROM recurring.r AS x WHERE x.a = r.a AND x.v = e.dst)
+        GROUP BY r.a, e.dst
+    )
+    SELECT * FROM r
+) AS t;
+----
+physical_plan	<!REGEX>:.*id IS NOT DISTINCT FROM id.*

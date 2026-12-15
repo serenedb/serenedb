@@ -77,41 +77,24 @@ class TermCountsOf : public TermCounts {
       return _set.Contains(doc_limits::min() + term.doc_delta);
     }
     detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    auto doc = doc_limits::min();
-    for (;;) {
-      doc = posting.Probe(doc);
-      if (doc_limits::eof(doc)) {
-        return false;
-      }
-      const auto next = _set.Probe(doc);
-      if (next == doc) {
-        return true;
-      }
-      if (doc_limits::eof(next)) {
-        return false;
-      }
-      doc = next;
-    }
+    return Scan(posting, doc_limits::min(), doc_limits::eof());
   }
 
  private:
-  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t min,
+  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t doc,
                              doc_id_t max) {
-    auto doc = min;
-    for (;;) {
-      doc = posting.Probe(doc);
-      if (doc >= max) {
-        return false;
+    while (doc < max) {
+      if (const auto hint = posting.Probe(doc); hint != doc) {
+        doc = hint;
+        continue;
       }
       const auto next = _set.Probe(doc);
       if (next == doc) {
         return true;
       }
-      if (next >= max) {
-        return false;
-      }
       doc = next;
     }
+    return false;
   }
 
   detail::LazyBitset& _set;

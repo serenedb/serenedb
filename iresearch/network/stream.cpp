@@ -28,10 +28,10 @@
 #include <openssl/evp.h>
 #include <openssl/objects.h>
 #include <openssl/x509v3.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -368,8 +368,6 @@ void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
 bool Always(std::span<const char>) noexcept { return true; }
 
 constexpr size_t kMaxLowWater = 128 * 1024;
-constexpr size_t kHoldBytes = 1 << 20;
-constexpr size_t kRecordBytes = 16384;
 
 }  // namespace
 
@@ -427,7 +425,7 @@ void Stream::Progressed() noexcept {
 void Stream::HoldReads() noexcept { LowWater(kMaxLowWater); }
 
 void Stream::LowWater(size_t bytes) noexcept {
-  const auto value = static_cast<int>(std::min(bytes, kHoldBytes));
+  const auto value = static_cast<int>(bytes);
   if (value != _low_water &&
       ::setsockopt(_socket.native_handle(), SOL_SOCKET, SO_RCVLOWAT, &value,
                    sizeof(value)) == 0) {
@@ -529,19 +527,11 @@ asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   Progressed();
-  int queued = -1;
   const auto waited = AwaitIo(
     _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
-    [this, &queued] {
+    [this] {
       if (_stall == Clock::duration::max()) {
         return _deadline;
-      }
-      if (int now = 0; _low_water > 1 &&
-                       ::ioctl(_socket.native_handle(), FIONREAD, &now) == 0) {
-        if (queued >= 0 && now != queued) {
-          Progressed();
-        }
-        queued = now;
       }
       const Clock::time_point progress{
         Clock::duration{_progress.load(std::memory_order_relaxed)}};
@@ -555,12 +545,10 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   return waited.ec;
 }
 
-asio_ns::error_code Stream::AwaitFill(std::span<char> into, uint64_t ahead,
-                                      size_t& read) {
+asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
   const bool direct = ReadsInto();
   char* const target = direct ? into.data() : _input.get();
-  const auto coming = into.size() + ahead;
-  LowWater(direct ? coming : coming > kRecordBytes ? coming - kRecordBytes : 1);
+  LowWater(1);
   const auto ec = Await(
     [&](auto&& handler) {
       _socket.async_read_some(asio_ns::buffer(target, 1),
@@ -1132,6 +1120,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
 }
 
 bool Stream::ReadExactly(std::span<char> into) {
+  static const auto page = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
   const bool warming =
     _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
   char* warmed = into.data();
@@ -1142,10 +1131,10 @@ bool Stream::ReadExactly(std::span<char> into) {
       for (char* const end = step.data() + step.size(); warmed < end;) {
         *reinterpret_cast<volatile char*>(warmed) = 0;
         warmed = reinterpret_cast<char*>(
-          (reinterpret_cast<uintptr_t>(warmed) | (kLineBytes - 1)) + 1);
+          (reinterpret_cast<uintptr_t>(warmed) | (page - 1)) + 1);
       }
     }
-    if (!ReadFull(step, into.size() - step.size())) {
+    if (!ReadFull(step)) {
       return false;
     }
     into = into.subspan(step.size());
@@ -1153,7 +1142,7 @@ bool Stream::ReadExactly(std::span<char> into) {
   return true;
 }
 
-bool Stream::ReadFull(std::span<char> into, uint64_t ahead) {
+bool Stream::ReadFull(std::span<char> into) {
   while (!into.empty()) {
     size_t read = 0;
     const auto status = TryRead(into, read);
@@ -1172,7 +1161,7 @@ bool Stream::ReadFull(std::span<char> into, uint64_t ahead) {
         break;
     }
     const bool direct = ReadsInto();
-    const auto ec = AwaitFill(into, ahead, read);
+    const auto ec = AwaitFill(into, read);
     into = into.subspan(read);
     if (ec == asio_ns::error::eof) {
       if (direct) {

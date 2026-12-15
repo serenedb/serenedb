@@ -99,9 +99,6 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 		}
 	}
 	result->parsed_options = options;
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_json_file requires a non-NULL file name");
-	}
 	if (scan_bound) {
 		// the schema of the scan was already determined - read this file exactly the way it was determined, so that
 		// every file of the scan produces the same columns from the same JSON keys

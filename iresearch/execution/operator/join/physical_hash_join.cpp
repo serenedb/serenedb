@@ -371,10 +371,10 @@ struct LayoutGate {
 class HashJoinGlobalSinkState : public GlobalSinkState {
 public:
 	HashJoinGlobalSinkState(const PhysicalHashJoin &op_p, ClientContext &context_p)
-	    : context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
+	    : finalized(false), context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
 	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
-	      initial_radix_bits(num_threads < 100 ? 4 : 5), finalized(false), active_local_states(0), total_size(0),
-	      max_partition_size(0), max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
+	      initial_radix_bits(num_threads < 100 ? 4 : 5), active_local_states(0), total_size(0), max_partition_size(0),
+	      max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
 		hash_table = op.InitializeHashTable(context, initial_radix_bits);
 
 		// For perfect hash join
@@ -449,6 +449,17 @@ public:
 	}
 
 public:
+	//! Whether or not the hash table has been finalized
+	bool finalized;
+	//! Whether we are doing an external + some sizes
+	bool external;
+	bool keep_local_hash_tables = false;
+	//! True iff this join may use perfect-hash-join at Finalize. PHJ's FullScanHashTable reads payload at native
+	//! width, so it disables dict-surviving slot narrowing.
+	bool can_use_perfect_hash = false;
+	//! True iff the build subtree funnels multiple producer pipelines into this sink (UNION ALL /
+	//! recursive CTE); disables dict-surviving because the first-chunk layout election is unsound there.
+	bool build_side_multi_source = false;
 	ClientContext &context;
 	const PhysicalHashJoin &op;
 
@@ -462,13 +473,9 @@ public:
 	std::unique_ptr<JoinHashTable> hash_table;
 	//! The perfect hash join executor (if any)
 	std::unique_ptr<PerfectHashJoinExecutor> perfect_join_executor;
-	//! Whether or not the hash table has been finalized
-	bool finalized;
 	//! The number of active local states
 	std::atomic<idx_t> active_local_states;
 
-	//! Whether we are doing an external + some sizes
-	bool external;
 	idx_t total_size;
 	idx_t max_partition_size;
 	idx_t max_partition_count;
@@ -490,16 +497,9 @@ public:
 
 	bool skip_filter_pushdown = false;
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
-	bool keep_local_hash_tables = false;
 
 	//! Coordinates first-chunk publication of the TupleDataLayout across parallel sinks.
 	LayoutGate layout_gate;
-	//! True iff this join may use perfect-hash-join at Finalize. PHJ's FullScanHashTable reads payload at native
-	//! width, so it disables dict-surviving slot narrowing.
-	bool can_use_perfect_hash = false;
-	//! True iff the build subtree funnels multiple producer pipelines into this sink (UNION ALL /
-	//! recursive CTE); disables dict-surviving because the first-chunk layout election is unsound there.
-	bool build_side_multi_source = false;
 };
 
 std::unique_ptr<JoinFilterLocalState> JoinFilterPushdownInfo::GetLocalState(JoinFilterGlobalState &gstate) const {
@@ -540,6 +540,7 @@ public:
 	PartitionedTupleDataAppendState append_state;
 	//! True once InitializeAppendState has been called against the published sink_collection
 	bool append_state_initialised = false;
+	bool keep_hash_table = false;
 
 	ExpressionExecutor join_key_executor;
 	DataChunk join_keys;
@@ -548,7 +549,6 @@ public:
 
 	//! Thread-local HT
 	std::unique_ptr<JoinHashTable> hash_table;
-	bool keep_hash_table = false;
 
 	std::unique_ptr<JoinFilterLocalState> local_filter_state;
 
@@ -2306,6 +2306,7 @@ public:
 	const PhysicalHashJoin &op;
 	//! The stage that this thread was assigned work for
 	HashJoinSourceStage local_stage;
+	bool empty_ht_probe_in_progress = false;
 	//! Vector with pointers here so we don't have to re-initialize
 	Vector addresses;
 
@@ -2326,7 +2327,6 @@ public:
 	//! Scan structure for the external probe
 	JoinHashTable::ScanStructure scan_structure;
 	JoinHashTable::ProbeState probe_state;
-	bool empty_ht_probe_in_progress = false;
 
 	//! Chunks assigned to this thread for a full/outer scan
 	idx_t full_outer_chunk_idx_from = DConstants::INVALID_INDEX;

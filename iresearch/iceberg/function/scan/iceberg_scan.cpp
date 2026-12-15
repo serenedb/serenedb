@@ -69,23 +69,7 @@ BindInfo IcebergBindInfo(const optional_ptr<FunctionData> bind_data) {
 	auto &multi_file_data = bind_data->Cast<MultiFileBindData>();
 	auto &file_list = multi_file_data.file_list->Cast<IcebergMultiFileList>();
 	auto table = file_list.GetTable();
-	BindInfo result = table ? BindInfo(*table) : BindInfo(ScanType::EXTERNAL);
-
-	auto &planner = file_list.GetScanPlanner();
-	if (!planner.HasScanInfo()) {
-		return result;
-	}
-	auto &snapshot_info = planner.GetSnapshot();
-	auto &table_uuid = planner.GetMetadata().table_uuid;
-	if (!table_uuid.empty()) {
-		result.InsertOption("table_uuid", Value(table_uuid));
-	}
-	result.InsertOption("schema_id", Value::INTEGER(snapshot_info.schema_id));
-	// Omitted for empty tables, and when uncommitted transaction-local changes are also scanned
-	if (snapshot_info.snapshot && snapshot_info.snapshot->snapshot_id && !planner.HasTransactionData()) {
-		result.InsertOption("snapshot_id", Value::BIGINT(*snapshot_info.snapshot->snapshot_id));
-	}
-	return result;
+	return table ? BindInfo(*table) : BindInfo(ScanType::EXTERNAL);
 }
 
 static void IcebergSetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> order_options,

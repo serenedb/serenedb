@@ -11,6 +11,8 @@
 #include "iresearch/parser/literal.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 class Value;
@@ -22,6 +24,10 @@ public:
 
 public:
 	DUCKDB_API explicit ConstantExpression(Literal literal);
+	template <typename Make>
+	ConstantExpression(std::in_place_t, Make make)
+	    : ParsedExpression(ExpressionType::VALUE_CONSTANT, ExpressionClass::CONSTANT), literal(make()) {
+	}
 	//! Values are not literals - use ConstantExpression::FromValue
 	explicit ConstantExpression(const Value &value) = delete;
 

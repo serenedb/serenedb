@@ -1,5 +1,6 @@
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
+#include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/parquet/parquet_reader.hpp"
@@ -103,22 +104,14 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
                                                           std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
 	auto result = std::make_unique<ReadSingleParquetFileData>();
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_parquet_file requires a non-NULL file name");
-	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
 	// the named parameters of this function are those of the multi-file parquet reader
-	ParquetMultiFileInfo interface;
-	MultiFileOptions file_options;
-	if (file_input.multi_file_options) {
-		file_options = *file_input.multi_file_options;
-	}
-	ParquetFileReaderOptions options(context);
+	ParquetOptions options(context);
 	for (auto &kv : input.named_parameters) {
-		interface.ParseOption(context, kv.first, kv.second, file_options, options);
+		ParquetScanFunction::ParseOption(context, kv.first, kv.second, options);
 	}
-	result->options = std::move(options.options);
+	result->options = std::move(options);
 
 	// read the metadata of the file to determine its schema - when this file was bound before, to determine the
 	// schema of the scan it is part of, its metadata is taken from that bind instead of being read again
@@ -158,10 +151,6 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 	return std::move(result);
 }
 
-//! The virtual columns the parquet reader can produce for a file
-static virtual_column_map_t ReadSingleParquetFileVirtualColumns(ClientContext &context,
-                                                                optional_ptr<FunctionData> bind_data);
-
 //! The columns of this file, as the parquet reader describes them
 static std::vector<MultiFileColumnDefinition> ReadSingleParquetFileColumns(ClientContext &context,
                                                                       const FunctionData &bind_data) {
@@ -191,7 +180,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 			reader.root_schema->children[column_idx].type = entry.second.return_type;
 		}
 	}
-	auto virtual_column_types = ReadSingleParquetFileVirtualColumns(context, nullptr);
+	auto virtual_column_types = ParquetScanFunction::VirtualColumns(context, nullptr);
 	// perform projection pushdown - the reader emits the columns in the order they are requested
 	std::vector<ColumnIndex> column_indexes;
 	for (auto &column_index : input.column_indexes) {
@@ -428,14 +417,6 @@ static std::unique_ptr<NodeStatistics> ReadSingleParquetFileCardinality(ClientCo
 	return std::make_unique<NodeStatistics>(parquet_data.cardinality.GetIndex());
 }
 
-//! The virtual columns the parquet reader can produce for a file
-static virtual_column_map_t ReadSingleParquetFileVirtualColumns(ClientContext &context,
-                                                                optional_ptr<FunctionData> bind_data) {
-	virtual_column_map_t result;
-	ParquetMultiFileInfo::AddVirtualColumns(result);
-	return result;
-}
-
 //! The statistics of a column of this file, read from its metadata
 static std::unique_ptr<BaseStatistics>
 ReadSingleParquetFileStatistics(ClientContext &context, const FunctionData *bind_data_p, column_t column_index) {
@@ -563,7 +544,7 @@ TableFunction ParquetScanFunction::GetSingleFileFunction() {
 	read_parquet.table_scan_progress = ReadSingleParquetFileProgress;
 	read_parquet.cardinality = ReadSingleParquetFileCardinality;
 	read_parquet.statistics = ReadSingleParquetFileStatistics;
-	read_parquet.get_virtual_columns = ReadSingleParquetFileVirtualColumns;
+	read_parquet.get_virtual_columns = ParquetScanFunction::VirtualColumns;
 	read_parquet.get_partition_stats = ReadSingleParquetFilePartitionStats;
 	read_parquet.get_metrics = ReadSingleParquetFileGetMetrics;
 	read_parquet.projection_pushdown = true;

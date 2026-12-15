@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), options(options), has_table(false) {
+VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), has_table(false), options(options) {
 }
 
 std::unique_ptr<VacuumInfo> VacuumInfo::Copy() {

@@ -92,6 +92,8 @@ add_library(
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/row_lexer_tests.cpp
+    duckdb/s3_provider_tests.cpp
+    duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp

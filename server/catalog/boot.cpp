@@ -608,13 +608,13 @@ void InitCatalog(const CatalogStart& start) {
   }
   RequirePresent(stores);
   std::vector<std::string> directories;
-  std::vector<std::string> locations;
+  irs::containers::FlatHashSet<std::string> locations;
   context.RunFunctionInTransaction([&] {
     for (auto& tablespace :
          cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
       directories.push_back(StoreDirOf(tablespace));
       if (tablespace != layout.directory) {
-        locations.push_back(std::move(tablespace));
+        locations.emplace(std::move(tablespace));
       }
     }
   });
@@ -650,13 +650,15 @@ void InitCatalog(const CatalogStart& start) {
                StoreDirOf(location), "' if the location was recreated empty");
     }
   }
-  const bool sweep = !clean || !Pins::Get().Empty();
+  const bool dropped = AddDroppedStores(locations, directories);
+  const bool sweep = !clean || !Pins::Get().Empty() || dropped;
   std::vector<StoreListing> listings;
   if (sweep) {
     listings = ListStores(std::move(directories));
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
   const bool removed = !sweep || RemoveOrphans(listings, stores);
+  ReleaseDroppedLocations();
   EndStorageWork(removed && recovered);
   std::vector<std::reference_wrapper<ForeignServerCatalogEntry>> servers;
   for (const auto& db : attached) {

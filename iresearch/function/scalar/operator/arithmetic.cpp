@@ -1188,6 +1188,14 @@ namespace {
 	throw InvalidInputException(message);
 }
 
+[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left, int64_t right) {
+	throw OutOfRangeException("Overflow in division of %d / %d", left, right);
+}
+
+[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(hugeint_t left, hugeint_t right) {
+	throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
+}
+
 struct BinaryNumericDivideWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
 	static inline RESULT_TYPE Operation(FUNC fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
@@ -1195,7 +1203,7 @@ struct BinaryNumericDivideWrapper {
 			if constexpr (std::is_same_v<OP, ModuloOperator>) {
 				return 0;
 			} else {
-				throw OutOfRangeException("Overflow in division of %d / %d", left, right);
+				ThrowDivisionOverflow(int64_t(left), int64_t(right));
 			}
 		} else if (right == 0) {
 			ThrowDivisionByZero(fun.get());
@@ -1236,7 +1244,7 @@ struct BinaryNumericDivideHugeintWrapper {
 			if constexpr (std::is_same_v<OP, ModuloOperator>) {
 				return RESULT_TYPE(0);
 			} else {
-				throw OutOfRangeException("Overflow in division of %s / %s", left.ToString(), right.ToString());
+				ThrowDivisionOverflow(left, right);
 			}
 		} else if (right == 0) {
 			ThrowDivisionByZero(fun.get());

@@ -15,11 +15,14 @@ DistributivityRule::DistributivityRule(ExpressionRewriter &rewriter) : Rule(rewr
 	root->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
 }
 
-void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set,
-                                          bool merge_volatile) {
+idx_t DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set,
+                                           bool merge_volatile) {
+	idx_t left_out = 0;
 	const auto add = [&](Expression &term) {
 		if (merge_volatile || !term.IsVolatile()) {
 			set.insert({term, term.Hash()});
+		} else {
+			left_out++;
 		}
 	};
 	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
@@ -29,6 +32,7 @@ void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_se
 	} else {
 		add(expr);
 	}
+	return set.size() + left_out;
 }
 
 std::unique_ptr<Expression> DistributivityRule::ExtractExpression(BoundConjunctionExpression &conj, idx_t idx,
@@ -76,17 +80,16 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 	    (op.type == LogicalOperatorType::LOGICAL_FILTER || op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	     op.type == LogicalOperatorType::LOGICAL_ANY_JOIN);
 	hashed_expression_set_t<Expression> candidate_set;
-	AddExpressionSet(*initial_or.GetChildrenMutable()[0], candidate_set, merge_volatile);
-	idx_t smallest = candidate_set.size();
-	idx_t largest = candidate_set.size();
+	idx_t smallest = AddExpressionSet(*initial_or.GetChildrenMutable()[0], candidate_set, merge_volatile);
+	idx_t largest = smallest;
 	// now for each of the remaining children, we create a set again and intersect them
 	// in our example: the second set would be [X, B]
 	// the intersection would leave [X]
 	for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
 		hashed_expression_set_t<Expression> next_set;
-		AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set, merge_volatile);
-		smallest = MinValue<idx_t>(smallest, next_set.size());
-		largest = MaxValue<idx_t>(largest, next_set.size());
+		const idx_t terms = AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set, merge_volatile);
+		smallest = MinValue<idx_t>(smallest, terms);
+		largest = MaxValue<idx_t>(largest, terms);
 		hashed_expression_set_t<Expression> intersect_result;
 		for (auto &expr : candidate_set) {
 			if (next_set.find(expr) != next_set.end()) {
@@ -101,7 +104,7 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 	}
 	if (largest != candidate_set.size()) {
 		if (smallest == candidate_set.size()) {
-			if (initial_or.IsScored()) {
+			if (initial_or.IsScored() || initial_or.IsVolatile()) {
 				return nullptr;
 			}
 		} else {

@@ -27,6 +27,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
+#include <simdutf.h>
 #include <sys/socket.h>
 
 #include <algorithm>
@@ -2099,9 +2100,8 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     bool decoded = false;
     std::exception_ptr error;
     dctx.failure = {};
-    if ((format == sdb::pg::VarFormat::Text ||
-         (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
-        !duckdb::CopyValidText(field)) {
+    if (format == sdb::pg::VarFormat::Text &&
+        !simdutf::validate_utf8_text(field.data(), field.size())) {
       error = sdb::pg::InvalidUtf8Error(field);
     } else {
       decoded = sdb::pg::TryDecodeInput(

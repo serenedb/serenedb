@@ -70,13 +70,13 @@ public:
 	// Flag if recurring table is referenced, if not we do not copy ht into ColumnDataCollection
 	bool ref_recurring;
 	bool union_all;
+	bool using_key = false;
 	std::shared_ptr<ColumnDataCollection> working_table;
 	std::shared_ptr<MetaPipeline> recursive_meta_pipeline;
 
 	//===--------------------------------------------------------------------===//
 	// Additionally required for using-key recursive CTE to normal CTE.
 	//===--------------------------------------------------------------------===//
-	bool using_key = false;
 	// Contains the result of the key variant
 	std::shared_ptr<ColumnDataCollection> recurring_table;
 	// Contains the types of the payload and key columns.

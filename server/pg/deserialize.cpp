@@ -28,6 +28,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <simdutf.h>
 
 #include <cstdint>
 #include <cstring>
@@ -55,6 +56,7 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/formats/array_tokenizer.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
@@ -178,6 +180,19 @@ struct BoolBin {
     }
     sink.Fixed(data[0] != 0);
     return true;
+  }
+};
+
+template<typename Bin>
+struct ValidTextBin {
+  template<typename Sink>
+  IRS_FORCE_INLINE static bool Decode(DeserializeContext& context,
+                                      std::string_view data, Sink& sink) {
+    if (!simdutf::validate_utf8_text(data.data(), data.size())) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(duckdb::CopyInvalidUtf8(data)));
+    }
+    return Bin::Decode(context, data, sink);
   }
 };
 
@@ -1302,6 +1317,7 @@ duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
         ctx.column_failure = ctx.failure;
       }
       ctx.failure = {};
+      duckdb::FlatVector::SetNull(vec, offset + row, true);
       failed[row / 64] |= uint64_t{1} << (row % 64);
       ++failures;
     }
@@ -2453,12 +2469,12 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<CharBin, CharText, Sink>(binary);
       }
       if (IsXml(type)) {
-        return SelectDecoder<XmlIn, XmlIn, Sink>(binary);
+        return SelectDecoder<ValidTextBin<XmlIn>, XmlIn, Sink>(binary);
       }
       if (type.IsJSONType()) {
-        return SelectDecoder<JsonBin, JsonText, Sink>(binary);
+        return SelectDecoder<ValidTextBin<JsonBin>, JsonText, Sink>(binary);
       }
-      return SelectDecoder<VarcharBin, VarcharText, Sink>(binary);
+      return SelectDecoder<ValidTextBin<VarcharBin>, VarcharText, Sink>(binary);
     case BLOB:
       return SelectDecoder<BlobBin, BlobText, Sink>(binary);
     case DATE:
@@ -2525,7 +2541,8 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
       if (connector::IsTSQueryStructType(type)) {
-        return DecoderFor<TsqueryCore, Sink>();
+        return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
+          binary);
       }
       if (IsRange(type)) {
         return SelectDecoder<Nested<DeserializeBinaryRange>,
@@ -2739,10 +2756,6 @@ duckdb::LogicalType ShapeType(const NumericShape& shape,
 }
 
 }  // namespace
-
-bool ReceivesText(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::VARCHAR && !IsChar(type);
-}
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type) {

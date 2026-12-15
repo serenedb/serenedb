@@ -606,8 +606,11 @@ std::string Upload::EnsureStarted() {
 void Upload::Send(Part& part) {
   const auto upload = EnsureStarted();
   ThrowIfFailed();
-  std::span<const char> whole{reinterpret_cast<const char*>(part.data),
-                              static_cast<size_t>(part.size)};
+  std::span<const char> whole;
+  if (!part.buffered) {
+    whole = {reinterpret_cast<const char*>(part.data),
+             static_cast<size_t>(part.size)};
+  }
   const Body body =
     part.buffered ? part.buffered->Pieces(whole) : Body{&whole, 1};
   auto sent = _store->Upload(_key, upload, part.number, part.offset, body,

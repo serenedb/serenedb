@@ -147,6 +147,15 @@ inline bool IsUtcTimeZoneName(std::string_view name) noexcept {
   return name == "UTC" || name == "GMT" || name == "Etc/UTC";
 }
 
+struct OutputSettings {
+  std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
+  int8_t extra_float_digits = 0;
+  ByteaOutput bytea_output{};
+};
+
+OutputSettings ReadOutputSettings(duckdb::ClientContext& client);
+void FillContext(duckdb::ClientContext& client, SerializationContext& context,
+                 const OutputSettings& settings);
 void FillContext(duckdb::ClientContext& client, SerializationContext& context);
 
 SerializationFunction GetSerialization(const duckdb::LogicalType& type,

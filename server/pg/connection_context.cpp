@@ -158,6 +158,8 @@ void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname) {
 namespace sdb {
 namespace {
 
+std::atomic<uint64_t> gGlobalSettingsEpoch{0};
+
 std::string RoleName(const duckdb::SecuritySnapshot& roles, duckdb::idx_t role,
                      std::string_view fallback) {
   auto name = roles.NameOf(role);
@@ -568,10 +570,15 @@ bool ConnectionContext::EmitWarning(const char* message,
   return true;
 }
 
+uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {
+  return gGlobalSettingsEpoch.load(std::memory_order_acquire);
+}
+
 void ConnectionContext::OnSettingChange(const std::string& name,
                                         duckdb::SetScope scope,
                                         const duckdb::Value& previous) {
   if (scope == duckdb::SetScope::GLOBAL) {
+    gGlobalSettingsEpoch.fetch_add(1, std::memory_order_acq_rel);
     return;
   }
   MarkSettingsChanged();

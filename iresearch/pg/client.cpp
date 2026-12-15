@@ -331,6 +331,26 @@ bool Connection::Fill() {
   return true;
 }
 
+CopyStatus Connection::FillUntil(Deadline until) {
+  if (until == kNoWait) {
+    return CopyStatus::Pending;
+  }
+  const auto space = _in.Reserve(kMinRead);
+  size_t read = 0;
+  switch (_stream->ReadUntil(
+    {reinterpret_cast<char*>(space.data()), space.size()}, until, read)) {
+    case irs::network::Stream::Status::Done:
+      _in.CommitWrite(read);
+      return CopyStatus::Data;
+    case irs::network::Stream::Status::Again:
+      return CopyStatus::Pending;
+    default:
+      Lost(false);
+      _copy = 0;
+      return CopyStatus::Failed;
+  }
+}
+
 bool Connection::ReadFrame(char& type, std::string_view& payload) {
   while (!TakeFrame(type, payload)) {
     if (_broken || !Fill()) {
@@ -851,12 +871,8 @@ CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {
         _copy = 0;
         return CopyStatus::Failed;
       }
-      if (until == kNoWait || !_stream->WaitReadable(until)) {
-        return CopyStatus::Pending;
-      }
-      if (!Fill()) {
-        _copy = 0;
-        return CopyStatus::Failed;
+      if (const auto filled = FillUntil(until); filled != CopyStatus::Data) {
+        return filled;
       }
       continue;
     }
@@ -901,12 +917,8 @@ CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until) {
         return CopyStatus::Failed;
       }
     }
-    if (until == kNoWait || !_stream->WaitReadable(until)) {
-      return CopyStatus::Pending;
-    }
-    if (!Fill()) {
-      _copy = 0;
-      return CopyStatus::Failed;
+    if (const auto filled = FillUntil(until); filled != CopyStatus::Data) {
+      return filled;
     }
   }
 }

@@ -72,19 +72,26 @@ class StreamWaitTest : public ::testing::Test {
 };
 
 TEST_F(StreamWaitTest, DeadlineExpiresWithoutInput) {
+  char byte = 0;
+  size_t read = 0;
   const auto start = Clock::now();
-  EXPECT_FALSE(_stream.WaitReadable(start + 50ms));
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, start + 50ms, read),
+            Stream::Status::Again);
   EXPECT_GE(Clock::now() - start, 50ms);
 }
 
-TEST_F(StreamWaitTest, PassedDeadlineOnlyChecks) {
-  EXPECT_FALSE(_stream.WaitReadable(Clock::now()));
-  Send();
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
-  EXPECT_TRUE(_stream.WaitReadable(Clock::now()));
+TEST_F(StreamWaitTest, PassedDeadlineOnlyReadsWhatArrived) {
   char byte = 0;
-  EXPECT_EQ(_stream.ReadSome({&byte, 1}), 1);
-  EXPECT_FALSE(_stream.WaitReadable(Clock::now()));
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::now(), read),
+            Stream::Status::Again);
+  Send();
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Done);
+  EXPECT_EQ(read, 1);
+  EXPECT_EQ(byte, 'x');
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::now(), read),
+            Stream::Status::Again);
 }
 
 TEST_F(StreamWaitTest, InputEndsTheWait) {
@@ -92,15 +99,33 @@ TEST_F(StreamWaitTest, InputEndsTheWait) {
     std::this_thread::sleep_for(20ms);
     Send();
   }};
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
+  char byte = 0;
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Done);
+  EXPECT_EQ(read, 1);
+  EXPECT_EQ(byte, 'x');
   sender.join();
 }
 
 TEST_F(StreamWaitTest, ClosedPeerEndsTheWait) {
   ::shutdown(_peer, SHUT_WR);
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
   char byte = 0;
-  EXPECT_EQ(_stream.ReadSome({&byte, 1}), 0);
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::End);
+}
+
+TEST_F(StreamWaitTest, ClosedPeerEndsAnArmedWait) {
+  std::thread closer{[&] {
+    std::this_thread::sleep_for(20ms);
+    ::shutdown(_peer, SHUT_WR);
+  }};
+  char byte = 0;
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::End);
+  closer.join();
 }
 
 TEST_F(StreamWaitTest, WakeEndsTheWait) {
@@ -108,28 +133,39 @@ TEST_F(StreamWaitTest, WakeEndsTheWait) {
     std::this_thread::sleep_for(20ms);
     _stream.Wake();
   }};
-  EXPECT_FALSE(_stream.WaitReadable(Clock::time_point::max()));
+  char byte = 0;
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Again);
   waker.join();
   Send();
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Done);
+  EXPECT_EQ(read, 1);
 }
 
 TEST_F(StreamWaitTest, WakeBeforeTheWaitIsKept) {
   _stream.Wake();
-  EXPECT_FALSE(_stream.WaitReadable(Clock::time_point::max()));
+  char byte = 0;
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Again);
   const auto start = Clock::now();
-  EXPECT_FALSE(_stream.WaitReadable(start + 20ms));
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, start + 20ms, read),
+            Stream::Status::Again);
   EXPECT_GE(Clock::now() - start, 20ms);
 }
 
 TEST_F(StreamWaitTest, WakeAfterInputIsKeptForTheNextWait) {
   Send();
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
   _stream.Wake();
-  EXPECT_TRUE(_stream.WaitReadable(Clock::time_point::max()));
   char byte = 0;
-  EXPECT_EQ(_stream.ReadSome({&byte, 1}), 1);
-  EXPECT_FALSE(_stream.WaitReadable(Clock::time_point::max()));
+  size_t read = 0;
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Done);
+  EXPECT_EQ(read, 1);
+  EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
+            Stream::Status::Again);
 }
 
 }  // namespace

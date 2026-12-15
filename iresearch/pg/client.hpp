@@ -185,6 +185,7 @@ class Connection {
   bool StartCopy(std::string_view sql, char expected);
   bool TakeFrame(char& type, std::string_view& payload);
   bool Fill();
+  CopyStatus FillUntil(Deadline until);
   bool ReadFrame(char& type, std::string_view& payload);
   std::optional<CopyStatus> CopyMessage(char type, std::string_view payload);
   void Release() noexcept {

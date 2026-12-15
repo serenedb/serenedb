@@ -65,6 +65,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <source_location>
@@ -231,6 +232,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   void DrainNotices();
   void ReportChangedParameters();
   void ReportParameter(std::string_view name, std::string_view value);
+  const irs::pg::OutputSettings& CurrentOutputSettings();
   // At a sync point (client Sync, or the self-sync after a simple query):
   // commit our implicit block if we own it, then emit ReadyForQuery + kick the
   // writer. Shared so the two sync points cannot drift apart.
@@ -396,6 +398,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // Connection settings version last reflected into _reported_params; gates the
   // per-command ParameterStatus poll in ReportChangedParameters.
   uint64_t _reported_settings_version = 0;
+  irs::pg::OutputSettings _output_settings;
+  uint64_t _output_version = std::numeric_limits<uint64_t>::max();
+  uint64_t _output_epoch = 0;
   std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   sdb::pg::ProgressRegistration _progress;

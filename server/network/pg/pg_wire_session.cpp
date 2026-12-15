@@ -640,7 +640,7 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
   // Arm the collector hook for this execution. Snapshot must be set before
   // sinks can run (workers may pick tasks up during Submit), so fill the
   // serialization template here, after CatalogSnapshot.
-  FillContext(*_connection_ctx, wire->proto);
+  FillContext(*_connection_ctx, wire->proto, CurrentOutputSettings());
   _connection_ctx->wire_sink = std::move(wire);
   auto pending = prepared.Submit(values, DrivenQuery());
   _connection_ctx->wire_sink.reset();
@@ -651,7 +651,7 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
   std::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
-  FillContext(*_connection_ctx, wire->proto);
+  FillContext(*_connection_ctx, wire->proto, CurrentOutputSettings());
   _connection_ctx->wire_sink = wire;
   auto pending = _conn->Submit(std::move(statement), DrivenQuery());
   _connection_ctx->wire_sink.reset();
@@ -808,6 +808,17 @@ void PgWireSession::ReportChangedParameters() {
     }
     ReportParameter(name, *value);
   }
+}
+
+const irs::pg::OutputSettings& PgWireSession::CurrentOutputSettings() {
+  const auto version = _connection_ctx->SettingsVersion();
+  const auto epoch = ConnectionContext::GlobalSettingsEpoch();
+  if (version != _output_version || epoch != _output_epoch) {
+    _output_settings = irs::pg::ReadOutputSettings(*_connection_ctx);
+    _output_version = version;
+    _output_epoch = epoch;
+  }
+  return _output_settings;
 }
 
 void PgWireSession::ReportParameter(std::string_view name,
@@ -2869,6 +2880,7 @@ yaclib::Task<> PgWireSession::Serve() {
         _cancel_token->ctx = _conn->context.get();
       }
       SendStartupBurst();
+      this->ReadAhead();
       this->KickSend();
       co_await RunCommandLoop();
     }

@@ -180,6 +180,7 @@ auto HttpSession::DecodeRequestBody(HttpRequest& request) -> BodyDecoding {
 }
 
 yaclib::Task<> HttpSession::Serve() {
+  ReadAhead();
   try {
     for (;;) {
       const auto event = co_await ReadHead();

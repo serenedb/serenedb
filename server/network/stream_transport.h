@@ -58,6 +58,8 @@ namespace sdb::network {
 // syscall count for bulk recv, not buffering memory.
 inline constexpr size_t kReadBlock = 16 * 1024;
 
+inline constexpr size_t kReadAheadBytes = 16 << 20;
+
 // Send-side write-behind: committed bytes auto-start a socket write once this
 // many accumulate since the last write, so encoding the next rows overlaps the
 // write of the earlier ones. 64K measured best across narrow / wide / nested
@@ -265,8 +267,12 @@ class StreamTransport : public TransportBase {
   }
 
   void SetReadSize(size_t block, size_t chunk) noexcept {
-    _read_block = block;
-    _read_chunk = chunk;
+    _read_block.store(block, std::memory_order_relaxed);
+    _read_chunk.store(chunk, std::memory_order_relaxed);
+  }
+
+  void ReadAhead() noexcept {
+    _read_ahead.store(true, std::memory_order_release);
   }
 
   void SetReader(CpuResumer* reader) noexcept {
@@ -529,8 +535,13 @@ class StreamTransport : public TransportBase {
     }
   }
 
+  std::span<uint8_t> ReserveRead() {
+    return _recv.Reserve(_read_block.load(std::memory_order_relaxed),
+                         _read_chunk.load(std::memory_order_relaxed));
+  }
+
   bool TryReadNow() {
-    auto into = _recv.Reserve(_read_block, _read_chunk);
+    auto into = ReserveRead();
     size_t read = 0;
     const auto status = _stream.TryRead(
       {reinterpret_cast<char*>(into.data()), into.size()}, read);
@@ -548,11 +559,11 @@ class StreamTransport : public TransportBase {
   }
 
   void ArmRead() {
-    auto into = _recv.Reserve(_read_block, _read_chunk);
+    auto into = ReserveRead();
     _stream.ArmRead(
       {reinterpret_cast<char*>(into.data()), into.size()},
       [this, direct = _stream.ReadsInto()](const asio_ns::error_code& ec,
-                                           size_t read) {
+                                           size_t read) -> std::span<char> {
         SDB_PARK_ONCE_ON_FAILURE("pause_recv_completed");
         if (direct && !ec && read != 0) {
           _recv.CommitWrite(read);
@@ -562,7 +573,14 @@ class StreamTransport : public TransportBase {
         if (failed || ec == asio_ns::error::eof) {
           _read_failed.store(true, std::memory_order_release);
           Stop();
+          return {};
         }
+        if (!direct || !_read_ahead.load(std::memory_order_acquire) ||
+            SendBroken() || _recv.Backlog() >= kReadAheadBytes) {
+          return {};
+        }
+        auto next = ReserveRead();
+        return {reinterpret_cast<char*>(next.data()), next.size()};
       },
       [this, self = Self().shared_from_this()](const asio_ns::error_code&,
                                                size_t) {
@@ -684,8 +702,9 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _read_failed{false};
   std::atomic<bool> _closed{false};
   std::atomic<CpuResumer*> _reader{nullptr};
-  size_t _read_block = kReadBlock;
-  size_t _read_chunk = 0;
+  std::atomic<size_t> _read_block{kReadBlock};
+  std::atomic<size_t> _read_chunk{0};
+  std::atomic<bool> _read_ahead{false};
   std::atomic<bool> _resume{false};
   message::SequenceView _resume_view;
   irs::network::Stream::Buffers _rest;

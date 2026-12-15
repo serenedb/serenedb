@@ -35,6 +35,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace irs::network {
@@ -102,7 +103,7 @@ class Stream final {
                 const TlsOptions& options);
   bool CertificateRequested() const noexcept { return _certificate_requested; }
   bool Alive();
-  bool WaitReadable(Clock::time_point until);
+  Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read);
   void Wake();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
@@ -121,35 +122,18 @@ class Stream final {
     return _write_armed.load(std::memory_order_acquire);
   }
 
-  template<typename Handler>
-  void ArmRead(std::span<char> into, Handler&& handler) {
-    ArmRead(
-      into, [](const asio_ns::error_code&, size_t) {},
-      std::forward<Handler>(handler));
-  }
-
   template<typename Deliver, typename Handler>
   void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
     _read_armed.store(true, std::memory_order_relaxed);
-    auto target = asio_ns::buffer(into.data(), into.size());
-    if (_ssl != nullptr || _injected) {
+    if (!ReadsInto()) {
       _input_begin = 0;
       _input_end = 0;
-      target = asio_ns::buffer(_input.get(), kInputSize);
+      into = {_input.get(), kInputSize};
     }
     _socket.async_read_some(
-      target, [this, deliver = std::forward<Deliver>(deliver),
-               handler = std::forward<Handler>(handler)](
-                const asio_ns::error_code& ec, size_t read) mutable {
-        _received += read;
-        if (_ssl != nullptr || _injected) {
-          _input_end = read;
-          _input_eof = ec == asio_ns::error::eof;
-        }
-        deliver(ec, read);
-        _read_armed.store(false, std::memory_order_release);
-        handler(ec, read);
-      });
+      asio_ns::buffer(into.data(), into.size()),
+      ReadOp<std::decay_t<Deliver>, std::decay_t<Handler>>{
+        this, std::forward<Deliver>(deliver), std::forward<Handler>(handler)});
   }
 
   template<typename Handler>
@@ -185,12 +169,42 @@ class Stream final {
  private:
   friend struct TlsGlue;
 
+  template<typename Deliver, typename Handler>
+  struct ReadOp {
+    Stream* stream;
+    Deliver deliver;
+    Handler handler;
+
+    void operator()(const asio_ns::error_code& ec, size_t read) {
+      stream->_received += read;
+      if (!stream->ReadsInto()) {
+        stream->_input_end = read;
+        stream->_input_eof = ec == asio_ns::error::eof;
+      }
+      const std::span<char> next = deliver(ec, read);
+      if (next.empty()) {
+        stream->_read_armed.store(false, std::memory_order_release);
+        handler(ec, read);
+        return;
+      }
+      handler(ec, read);
+      auto& socket = stream->_socket;
+      socket.async_read_some(asio_ns::buffer(next.data(), next.size()),
+                             std::move(*this));
+    }
+  };
+
   template<typename Arm>
   asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
                                  size_t& bytes, bool& expired);
   template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
-  asio_ns::error_code AwaitReady(asio_ns::socket_base::wait_type wait);
+  template<typename Arm>
+  asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
+                                    size_t& bytes, bool& expired);
+  asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
+  asio_ns::error_code AwaitWrite(Buffers& rest);
+  bool TakeWoken();
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
     const asio_ns::generic::stream_protocol::endpoint& endpoint,

@@ -225,6 +225,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   uint64_t SettingsVersion() const noexcept { return _settings_version; }
   void MarkSettingsChanged() noexcept { ++_settings_version; }
+  static uint64_t GlobalSettingsEpoch() noexcept;
 
   std::shared_ptr<catalog::SessionTransaction> AcquireTransaction();
   catalog::SessionTransaction* CurrentTransaction() const noexcept {

@@ -471,15 +471,49 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   return ec;
 }
 
-asio_ns::error_code Stream::AwaitReady(asio_ns::socket_base::wait_type wait) {
-  size_t unused = 0;
-  return Await(
+asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {
+  const bool direct = ReadsInto();
+  if (!direct) {
+    into = {_input.get(), kInputSize};
+  }
+  const auto ec = Await(
     [&](auto&& handler) {
-      _socket.async_wait(
-        wait, [handler = std::forward<decltype(handler)>(handler)](
-                const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+      _socket.async_read_some(asio_ns::buffer(into.data(), into.size()),
+                              std::forward<decltype(handler)>(handler));
     },
-    unused);
+    read);
+  _received += read;
+  if (!direct) {
+    _input_begin = 0;
+    _input_end = read;
+    _input_eof = ec == asio_ns::error::eof;
+    read = 0;
+  }
+  return ec;
+}
+
+asio_ns::error_code Stream::AwaitWrite(Buffers& rest) {
+  size_t written = 0;
+  if (_ssl == nullptr) {
+    const auto ec = Await(
+      [&](auto&& handler) {
+        _socket.async_write_some(rest,
+                                 std::forward<decltype(handler)>(handler));
+      },
+      written);
+    _sent += written;
+    Consume(rest, written);
+    return ec;
+  }
+  const auto ec = Await(
+    [&](auto&& handler) {
+      _socket.async_write_some(asio_ns::buffer(_output),
+                               std::forward<decltype(handler)>(handler));
+    },
+    written);
+  _sent += written;
+  _output.erase(0, written);
+  return ec;
 }
 
 bool Stream::Connect(std::string_view host, uint16_t port) {
@@ -609,10 +643,9 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
       return status == Status::End &&
              Fail("SSL connection closed during the handshake");
     }
-    const bool write = SSL_want_write(_ssl) != 0;
-    if (const auto ec = AwaitReady(write ? asio_ns::socket_base::wait_write
-                                         : asio_ns::socket_base::wait_read)) {
-      return Fail(write ? "Send failure" : "Recv failure", ec);
+    size_t read = 0;
+    if (const auto ec = AwaitRead({}, read); ec && ec != asio_ns::error::eof) {
+      return Fail("Recv failure", ec);
     }
   }
 }
@@ -834,56 +867,89 @@ bool Stream::Settle() {
     if (status == Status::Failed) {
       return false;
     }
-    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_write)) {
+    if (const auto ec = AwaitWrite(none)) {
       return Fail("Send failure", ec);
     }
   }
   return true;
 }
 
-bool Stream::WaitReadable(Clock::time_point until) {
-  if (_input_begin != _input_end ||
-      (_ssl != nullptr && SSL_has_pending(_ssl) == 1)) {
-    return true;
-  }
-  asio_ns::error_code ec;
-  if (_socket.available(ec) != 0 || ec) {
-    return true;
-  }
-  if (until <= Clock::now()) {
-    return false;
-  }
-  {
-    absl::MutexLock lock{&_wake_mutex};
-    if (std::exchange(_woken, false)) {
-      return false;
+Stream::Status Stream::ReadUntil(std::span<char> into, Clock::time_point until,
+                                 size_t& read) {
+  for (;;) {
+    const auto status = TryRead(into, read);
+    if (_ssl != nullptr && !Settle()) {
+      return Status::Failed;
+    }
+    if (status != Status::Again) {
+      return status;
+    }
+    if (until <= Clock::now() || TakeWoken()) {
+      return Status::Again;
+    }
+    const bool direct = ReadsInto();
+    const std::span<char> target =
+      direct ? into : std::span<char>{_input.get(), kInputSize};
+    size_t got = 0;
+    bool expired = false;
+    const auto ec = AwaitWakeable(
+      [&](auto&& handler) {
+        _socket.async_read_some(asio_ns::buffer(target.data(), target.size()),
+                                std::forward<decltype(handler)>(handler));
+      },
+      until, got, expired);
+    _received += got;
+    if (!direct) {
+      _input_begin = 0;
+      _input_end = got;
+      _input_eof = ec == asio_ns::error::eof;
+    } else if (got != 0) {
+      read = got;
+      return Status::Done;
+    }
+    if (expired || ec == asio_ns::error::operation_aborted) {
+      return Status::Again;
+    }
+    if (ec == asio_ns::error::eof) {
+      if (direct) {
+        return Status::End;
+      }
+      continue;
+    }
+    if (ec) {
+      Fail("Recv failure", ec);
+      return Status::Failed;
     }
   }
-  size_t ignored = 0;
-  bool expired = false;
-  ec = AwaitUntil(
+}
+
+bool Stream::TakeWoken() {
+  absl::MutexLock lock{&_wake_mutex};
+  return std::exchange(_woken, false);
+}
+
+template<typename Arm>
+asio_ns::error_code Stream::AwaitWakeable(Arm&& arm, Clock::time_point until,
+                                          size_t& bytes, bool& expired) {
+  const auto ec = AwaitUntil(
     [&](auto&& handler) {
-      _socket.async_wait(
-        asio_ns::socket_base::wait_read,
-        [handler = std::forward<decltype(handler)>(handler)](
-          const asio_ns::error_code& code) mutable { handler(code, 0); });
+      arm(std::forward<decltype(handler)>(handler));
       absl::MutexLock lock{&_wake_mutex};
       _waiting = true;
       if (_woken) {
         PostWakeCancel();
       }
     },
-    until, ignored, expired);
+    until, bytes, expired);
   duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&_wake_mutex};
   _waiting = false;
   _wake_mutex.Await(absl::Condition(
     +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
-  if (!expired && ec != asio_ns::error::operation_aborted) {
-    return true;
+  if (expired || ec == asio_ns::error::operation_aborted) {
+    _woken = false;
   }
-  _woken = false;
-  return false;
+  return ec;
 }
 
 void Stream::Wake() {
@@ -906,21 +972,10 @@ void Stream::PostWakeCancel() {
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {
-  const bool warming =
-    _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
-  char* warmed = into.data();
   size_t total = 0;
   while (true) {
     size_t read = 0;
-    auto rest = into.subspan(total);
-    if (warming) {
-      rest = rest.first(std::min(rest.size(), kWarmBytes));
-      for (char* const end = rest.data() + rest.size(); warmed < end;) {
-        *reinterpret_cast<volatile char*>(warmed) = 0;
-        warmed = reinterpret_cast<char*>(
-          (reinterpret_cast<uintptr_t>(warmed) | (kLineBytes - 1)) + 1);
-      }
-    }
+    const auto rest = into.subspan(total);
     const auto status = TryRead(rest, read);
     if (_ssl != nullptr && !Settle()) {
       return total != 0 ? static_cast<ptrdiff_t>(total) : -1;
@@ -942,16 +997,39 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
     if (total != 0) {
       return static_cast<ptrdiff_t>(total);
     }
-    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_read)) {
+    const auto ec = AwaitRead(rest, read);
+    if (ec == asio_ns::error::eof) {
+      if (_ssl == nullptr) {
+        return 0;
+      }
+      continue;
+    }
+    if (ec) {
       Fail("Recv failure", ec);
       return -1;
+    }
+    total += read;
+    if (total == into.size()) {
+      return static_cast<ptrdiff_t>(total);
     }
   }
 }
 
 bool Stream::ReadExactly(std::span<char> into) {
+  const bool warming =
+    _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
+  char* warmed = into.data();
   while (!into.empty()) {
-    const auto read = ReadSome(into);
+    auto step = into;
+    if (warming) {
+      step = into.first(std::min(into.size(), kWarmBytes));
+      for (char* const end = step.data() + step.size(); warmed < end;) {
+        *reinterpret_cast<volatile char*>(warmed) = 0;
+        warmed = reinterpret_cast<char*>(
+          (reinterpret_cast<uintptr_t>(warmed) | (kLineBytes - 1)) + 1);
+      }
+    }
+    const auto read = ReadSome(step);
     if (read <= 0) {
       return read == 0 && Fail("Connection closed before the end of the data");
     }
@@ -973,7 +1051,7 @@ bool Stream::Write(std::span<const asio_ns::const_buffer> pieces) {
       case Status::Again:
         break;
     }
-    if (const auto ec = AwaitReady(asio_ns::socket_base::wait_write)) {
+    if (const auto ec = AwaitWrite(rest)) {
       return Fail("Send failure", ec);
     }
   }

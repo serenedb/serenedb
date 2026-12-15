@@ -2263,14 +2263,26 @@ char* ByteaOutEscape(char* out, std::string_view value) {
   });
 }
 
-void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
-  context.extra_float_digits =
-    static_cast<int8_t>(irs::GetSignedIntSetting(client, "extra_float_digits"));
-  context.bytea_output =
-    irs::GetEnumSetting<ByteaOutput>(client, "bytea_output");
-  context.tz_zone = duckdb::TimestampTzZone::ForContext(client);
+OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {
+  return {
+    .tz_zone = duckdb::TimestampTzZone::ForContext(client),
+    .extra_float_digits = static_cast<int8_t>(
+      irs::GetSignedIntSetting(client, "extra_float_digits")),
+    .bytea_output = irs::GetEnumSetting<ByteaOutput>(client, "bytea_output"),
+  };
+}
+
+void FillContext(duckdb::ClientContext& client, SerializationContext& context,
+                 const OutputSettings& settings) {
+  context.extra_float_digits = settings.extra_float_digits;
+  context.bytea_output = settings.bytea_output;
+  context.tz_zone = settings.tz_zone;
   context.client = &client;
   context.caches.reset();
+}
+
+void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
+  FillContext(client, context, ReadOutputSettings(client));
 }
 
 void SetCopyText(SerializationContext& context, char delim,

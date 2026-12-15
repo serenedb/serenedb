@@ -114,14 +114,14 @@ private:
 	duckdb::CompressionType compression_type = duckdb::CompressionType::COMPRESSION_AUTO;
 	//! Level of the compression codec, 0 leaves it to the codec or the table
 	uint8_t compression_level = 0;
+	//! The category of the column
+	TableColumnType category = TableColumnType::STANDARD;
 	//! The index of the column in the storage of the table
 	storage_t storage_oid = DConstants::INVALID_INDEX;
 	//! The index of the column in the table
 	idx_t oid = DConstants::INVALID_INDEX;
 	//! The stable column id
 	idx_t catalog_oid = 0;
-	//! The category of the column
-	TableColumnType category = TableColumnType::STANDARD;
 	//! The default value of the column (for non-generated columns)
 	//! The generated column expression (for generated columns)
 	std::unique_ptr<ParsedExpression> expression;

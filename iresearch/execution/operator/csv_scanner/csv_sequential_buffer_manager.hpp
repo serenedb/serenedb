@@ -46,9 +46,9 @@ private:
 	idx_t global_csv_pos = 0;
 	//! If this buffer manager is done (i.e., no more buffers to read beyond the ones that were cached
 	bool done = false;
+	bool is_pipe;
 	optional_idx known_end;
 	irs::containers::NodeHashSet<idx_t> reset_when_possible;
-	bool is_pipe;
 };
 
 } // namespace duckdb

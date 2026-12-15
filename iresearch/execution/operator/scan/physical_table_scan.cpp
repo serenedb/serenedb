@@ -60,12 +60,12 @@ public:
 	const PhysicalTableScan &op;
 	const OperatorPartitionInfo partition_info;
 	idx_t max_threads = 0;
-	PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
 	//! Combined dynamic table filters - before global_state, which references them during teardown
 	std::unique_ptr<TableFilterSet> table_filters;
 	std::unique_ptr<TableFunctionInitInput> local_input;
 	std::unique_ptr<GlobalTableFunctionState> global_state;
 	idx_t function_state_id = 0;
+	PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
 	bool in_out_final = false;
 	DataChunk input_chunk;
 

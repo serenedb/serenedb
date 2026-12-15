@@ -68,15 +68,15 @@ enum class MatchRecognizeClauseKind : uint8_t { PARTITION, ORDER_BY, MEASURES, R
 
 struct MatchRecognizeClause {
 	MatchRecognizeClauseKind kind = MatchRecognizeClauseKind::PATTERN;
+	MatchRecognizeRows rows = MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_DEFAULT;
+	//! DEFINE AUTO: take each variable's condition from the column of the same name
+	bool define_auto = false;
 	//! PARTITION, MEASURES and DEFINE
 	std::vector<std::unique_ptr<ParsedExpression>> expressions;
 	std::vector<OrderByNode> order_by;
 	std::vector<MatchRecognizeSubset> subsets;
-	MatchRecognizeRows rows = MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_DEFAULT;
 	MatchRecognizeAfterMatchClause skip;
 	std::unique_ptr<ParsedExpression> pattern;
-	//! DEFINE AUTO: take each variable's condition from the column of the same name
-	bool define_auto = false;
 };
 
 struct MatchRecognizeConfig {
@@ -86,12 +86,12 @@ struct MatchRecognizeConfig {
 	std::vector<std::unique_ptr<ParsedExpression>> defines_expression_list;
 	MatchRecognizeRows rows_per_match = MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_DEFAULT;
 	MatchRecognizeAfterMatch after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
+	//! DEFINE AUTO: take each variable's condition from the column of the same name
+	bool define_auto = false;
 	//! The target pattern variable for the SKIP TO FIRST/LAST forms, empty for the other forms
 	std::string after_match_variable;
 	std::unique_ptr<ParsedExpression> pattern;
 	std::vector<MatchRecognizeSubset> subsets;
-	//! DEFINE AUTO: take each variable's condition from the column of the same name
-	bool define_auto = false;
 
 	std::unique_ptr<MatchRecognizeConfig> Copy() const;
 	bool Equals(const MatchRecognizeConfig &other) const;

@@ -30,8 +30,8 @@ CSVBuffer::CSVBuffer(CSVFileHandle &file_handle, ClientContext &context, idx_t b
 
 CSVBuffer::CSVBuffer(ClientContext &context, idx_t requested_size_p, idx_t actual_size, idx_t global_csv_start_p,
                      idx_t buffer_idx_p, bool last_buffer_p)
-    : last_buffer(last_buffer_p), context(context), actual_buffer_size(actual_size), requested_size(requested_size_p),
-      global_csv_start(global_csv_start_p), random_access(true), buffer_idx(buffer_idx_p) {
+    : last_buffer(last_buffer_p), random_access(true), context(context), actual_buffer_size(actual_size),
+      requested_size(requested_size_p), global_csv_start(global_csv_start_p), buffer_idx(buffer_idx_p) {
 }
 
 void CSVBuffer::Load(CSVFileHandle &file_handle, std::shared_ptr<CSVBuffer> recycled) {

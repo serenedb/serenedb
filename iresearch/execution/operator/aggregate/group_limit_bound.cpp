@@ -201,8 +201,8 @@ static std::vector<OrderModifiers> BoundOrder(idx_t column_count, const GroupLim
 
 GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, const GroupLimit &group_limit)
     : columns(BoundColumns(group_types.size(), group_limit)), order(BoundOrder(columns.size(), group_limit)),
-      limit(group_limit.limit.GetIndex()), ordered(!group_limit.columns.empty()),
-      boundary(group_types[columns[0]], order[0], group_limit.filter) {
+      limit(group_limit.limit.GetIndex()), boundary(group_types[columns[0]], order[0], group_limit.filter),
+      ordered(!group_limit.columns.empty()) {
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}

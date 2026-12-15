@@ -117,11 +117,15 @@ public:
 private:
 	//! If all our candidates failed due to lines being bigger than the max line size.
 	bool all_fail_max_line_size = true;
+	bool best_candidate_is_strict = false;
+	//! If when finding a SQLNULL type in type detection we default it to varchar
+	const bool default_null_to_varchar;
+	//! If the file only has a header
+	bool single_row_file = false;
 	CSVError line_error;
 	//! Highest number of columns found
 	idx_t max_columns_found = 0;
 	idx_t max_columns_found_error = 0;
-	bool best_candidate_is_strict = false;
 	//! Current Candidates being considered
 	std::vector<std::unique_ptr<CsvColumnCounter>> candidates;
 	//! Reference to original CSV Options, it will be modified as a result of the sniffer.
@@ -203,8 +207,6 @@ private:
 	void RefineTypes();
 	bool TryCastVector(Vector &parse_chunk_col, idx_t size, const LogicalType &sql_type) const;
 	std::vector<LogicalType> detected_types;
-	//! If when finding a SQLNULL type in type detection we default it to varchar
-	const bool default_null_to_varchar;
 	//! ------------------------------------------------------//
 	//! ------------------ Header Detection ----------------- //
 	//! ------------------------------------------------------//
@@ -218,8 +220,6 @@ private:
 	                     CSVReaderOptions &options, const MultiFileOptions &file_options,
 	                     CSVErrorHandler &error_handler);
 	std::vector<Identifier> names;
-	//! If the file only has a header
-	bool single_row_file = false;
 
 	//! ------------------------------------------------------//
 	//! ------------------ Type Replacement ----------------- //

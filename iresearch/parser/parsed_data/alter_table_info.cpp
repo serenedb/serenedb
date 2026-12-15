@@ -593,8 +593,8 @@ AddColumnInfo::AddColumnInfo(ColumnDefinition new_column_p)
 
 AddColumnInfo::AddColumnInfo(const AlterEntryData &data, ColumnDefinition new_column_p, bool if_column_not_exists_p,
                              AddColumnConstraints add_column_constraints_p)
-    : AlterTableInfo(AlterTableType::ADD_COLUMN, data), new_column(std::move(new_column_p)),
-      if_column_not_exists(if_column_not_exists_p), add_column_constraints(add_column_constraints_p) {
+    : AlterTableInfo(AlterTableType::ADD_COLUMN, data), if_column_not_exists(if_column_not_exists_p),
+      add_column_constraints(add_column_constraints_p), new_column(std::move(new_column_p)) {
 }
 
 AddColumnInfo::~AddColumnInfo() {
@@ -631,8 +631,8 @@ AddFieldInfo::AddFieldInfo(ColumnDefinition new_field_p)
 
 AddFieldInfo::AddFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path_p, ColumnDefinition new_field_p,
                            bool if_field_not_exists)
-    : AlterTableInfo(AlterTableType::ADD_FIELD, data), column_path(std::move(column_path_p)),
-      new_field(std::move(new_field_p)), if_field_not_exists(if_field_not_exists) {
+    : AlterTableInfo(AlterTableType::ADD_FIELD, data), if_field_not_exists(if_field_not_exists),
+      column_path(std::move(column_path_p)), new_field(std::move(new_field_p)) {
 }
 
 AddFieldInfo::~AddFieldInfo() {
@@ -660,8 +660,8 @@ RemoveColumnInfo::RemoveColumnInfo() : AlterTableInfo(AlterTableType::REMOVE_COL
 
 RemoveColumnInfo::RemoveColumnInfo(const AlterEntryData &data, std::string removed_column, bool if_column_exists,
                                    bool cascade)
-    : AlterTableInfo(AlterTableType::REMOVE_COLUMN, data), removed_column(std::move(removed_column)),
-      if_column_exists(if_column_exists), cascade(cascade) {
+    : AlterTableInfo(AlterTableType::REMOVE_COLUMN, data), if_column_exists(if_column_exists), cascade(cascade),
+      removed_column(std::move(removed_column)) {
 }
 RemoveColumnInfo::~RemoveColumnInfo() {
 }
@@ -686,8 +686,8 @@ RemoveFieldInfo::RemoveFieldInfo() : AlterTableInfo(AlterTableType::REMOVE_FIELD
 
 RemoveFieldInfo::RemoveFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path_p, bool if_column_exists,
                                  bool cascade)
-    : AlterTableInfo(AlterTableType::REMOVE_FIELD, data), column_path(std::move(column_path_p)),
-      if_column_exists(if_column_exists), cascade(cascade) {
+    : AlterTableInfo(AlterTableType::REMOVE_FIELD, data), if_column_exists(if_column_exists), cascade(cascade),
+      column_path(std::move(column_path_p)) {
 }
 RemoveFieldInfo::~RemoveFieldInfo() {
 }
@@ -772,8 +772,8 @@ SetColumnCompressionInfo::SetColumnCompressionInfo()
 
 SetColumnCompressionInfo::SetColumnCompressionInfo(const AlterEntryData &data, Identifier column_name_p,
                                                    CompressionType compression_type_p, uint8_t compression_level_p)
-    : AlterTableInfo(AlterTableType::SET_COLUMN_COMPRESSION, data), column_name(std::move(column_name_p)),
-      compression_type(compression_type_p), compression_level(compression_level_p) {
+    : AlterTableInfo(AlterTableType::SET_COLUMN_COMPRESSION, data), compression_type(compression_type_p),
+      compression_level(compression_level_p), column_name(std::move(column_name_p)) {
 }
 
 SetColumnCompressionInfo::~SetColumnCompressionInfo() {
@@ -848,9 +848,9 @@ AlterForeignKeyInfo::AlterForeignKeyInfo() : AlterTableInfo(AlterTableType::FORE
 AlterForeignKeyInfo::AlterForeignKeyInfo(const AlterEntryData &data, Identifier fk_table, std::vector<Identifier> pk_columns,
                                          std::vector<Identifier> fk_columns, std::vector<PhysicalIndex> pk_keys,
                                          std::vector<PhysicalIndex> fk_keys, AlterForeignKeyType type_p)
-    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), fk_table(std::move(fk_table)),
+    : AlterTableInfo(AlterTableType::FOREIGN_KEY_CONSTRAINT, data), type(type_p), fk_table(std::move(fk_table)),
       pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)), pk_keys(std::move(pk_keys)),
-      fk_keys(std::move(fk_keys)), type(type_p) {
+      fk_keys(std::move(fk_keys)) {
 }
 AlterForeignKeyInfo::~AlterForeignKeyInfo() {
 }
@@ -995,8 +995,9 @@ DropConstraintInfo::DropConstraintInfo() : AlterTableInfo(AlterTableType::DROP_C
 
 DropConstraintInfo::DropConstraintInfo(AlterEntryData data, std::string constraint_name_p, bool if_constraint_not_found_p,
                                        bool cascade_p)
-    : AlterTableInfo(AlterTableType::DROP_CONSTRAINT, std::move(data)), constraint_name(std::move(constraint_name_p)),
-      if_constraint_not_found(if_constraint_not_found_p), cascade(cascade_p) {
+    : AlterTableInfo(AlterTableType::DROP_CONSTRAINT, std::move(data)),
+      if_constraint_not_found(if_constraint_not_found_p), cascade(cascade_p),
+      constraint_name(std::move(constraint_name_p)) {
 }
 
 DropConstraintInfo::~DropConstraintInfo() {
@@ -1046,8 +1047,8 @@ SetTriggerFiringInfo::SetTriggerFiringInfo()
 
 SetTriggerFiringInfo::SetTriggerFiringInfo(const AlterEntryData &data, Identifier trigger_name_p,
                                            TriggerFiring firing_p)
-    : AlterTableInfo(AlterTableType::SET_TRIGGER_FIRING, data), trigger_name(std::move(trigger_name_p)),
-      firing(firing_p) {
+    : AlterTableInfo(AlterTableType::SET_TRIGGER_FIRING, data), firing(firing_p),
+      trigger_name(std::move(trigger_name_p)) {
 }
 
 SetTriggerFiringInfo::~SetTriggerFiringInfo() {

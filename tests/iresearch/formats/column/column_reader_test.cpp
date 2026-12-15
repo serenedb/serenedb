@@ -2964,9 +2964,12 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
       std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{""}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, nonempty);
+  const auto split = irs::ScanFilter::Of(*nonempty.expr);
+  auto split_state =
+    duckdb::TableFilterState::Initialize(*con.context, *split.filter);
   auto sizes = col.InitScan(r.Ctx());
-  irs::SetScanOutput(sizes, {.output = irs::ColumnOutput::FilterOnly},
-                     &nonempty);
+  col.SetOutput(sizes, irs::ScanColumn::FilterOnly(), split.input,
+                split.filter.get(), split_state.get());
   uint64_t kept = 0;
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -2984,43 +2987,9 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   }
 }
 
-TEST(ScanReadsTest, LengthsAndEmptinessNeedNoValues) {
-  using irs::ColumnOutput;
-  using irs::ScanReads;
-  const irs::LengthComparison values;
-  const irs::LengthComparison empty{
-    .output = ColumnOutput::OctetLength,
-    .comparison = duckdb::ExpressionType::COMPARE_EQUAL,
-    .emptiness = true};
-  const irs::LengthComparison longer{
-    .output = ColumnOutput::Utf8Length,
-    .comparison = duckdb::ExpressionType::COMPARE_GREATERTHAN,
-    .constant = 5};
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Values, nullptr), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Substring, nullptr), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, nullptr), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::OctetLength, nullptr),
-            ScanReads::OctetLengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, nullptr),
-            ScanReads::Utf8Lengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &values), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &empty),
-            ScanReads::Emptiness);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::FilterOnly, &longer),
-            ScanReads::Utf8Lengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, &empty),
-            ScanReads::Utf8Lengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Utf8Length, &longer),
-            ScanReads::Utf8Lengths);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::OctetLength, &longer),
-            ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Values, &empty), ScanReads::Values);
-  EXPECT_EQ(irs::ReadsOf(ColumnOutput::Substring, &empty), ScanReads::Values);
-}
-
 TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
   using irs::ColumnOutput;
-  using irs::ScanReads;
+  using irs::ScanColumn;
   constexpr uint32_t kRgSize = 4 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 8 * kRgSize;
   constexpr irs::field_id kS = 1;
@@ -3075,6 +3044,33 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     ASSERT_NE(fs.mapped, nullptr);
     auto& mapping = *fs.mapped;
     const auto& col = *r.Column(kS);
+    const auto produced = [&](ScanColumn output, ScanColumn filtered) {
+      auto state = col.InitScan(r.Ctx());
+      col.SetOutput(state, std::move(output), std::move(filtered));
+      return state.st.column.Output();
+    };
+    const ScanColumn octets{ColumnOutput::OctetLength,
+                            duckdb::LogicalType::BIGINT};
+    const ScanColumn chars{ColumnOutput::Utf8Length,
+                           duckdb::LogicalType::BIGINT};
+    const ScanColumn empties{ColumnOutput::Emptiness,
+                             duckdb::LogicalType::BIGINT};
+    const ScanColumn slices{
+      ColumnOutput::Substring, col.Type(), {.skip = 0, .take = 3}};
+    const auto values = ScanColumn::Values(col.Type());
+    EXPECT_EQ(produced(values, {}), ColumnOutput::Values);
+    EXPECT_EQ(produced(slices, {}), ColumnOutput::Substring);
+    EXPECT_EQ(produced(octets, {}), ColumnOutput::OctetLength);
+    EXPECT_EQ(produced(ScanColumn::FilterOnly(), values), ColumnOutput::Values);
+    EXPECT_EQ(produced(ScanColumn::FilterOnly(), empties),
+              ColumnOutput::Emptiness);
+    EXPECT_EQ(produced(ScanColumn::FilterOnly(), chars),
+              ColumnOutput::Utf8Length);
+    EXPECT_EQ(produced(chars, empties), ColumnOutput::Utf8Length);
+    EXPECT_EQ(produced(chars, chars), ColumnOutput::Utf8Length);
+    EXPECT_EQ(produced(octets, chars), ColumnOutput::Values);
+    EXPECT_EQ(produced(values, empties), ColumnOutput::Values);
+    EXPECT_EQ(produced(slices, empties), ColumnOutput::Values);
     const auto blocks = col.DataBlocks();
     ASSERT_GT(blocks.size(), 4);
     constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
@@ -3086,10 +3082,12 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       const auto& fn = b.codec->decompression;
       const auto* at = base + b.file_offset;
       const auto h = duckdb::Load<irs::codecs::Header>(at);
-      EXPECT_FALSE(fn.reads_prefix(b.statistics, ScanReads::Values));
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::OctetLengths), stored);
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ScanReads::Utf8Lengths), stored);
-      EXPECT_TRUE(fn.reads_prefix(b.statistics, ScanReads::Emptiness));
+      EXPECT_FALSE(fn.reads_prefix(b.statistics, ColumnOutput::Values));
+      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::OctetLength),
+                stored);
+      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::Utf8Length),
+                stored);
+      EXPECT_TRUE(fn.reads_prefix(b.statistics, ColumnOutput::Emptiness));
       EXPECT_EQ(fn.prefix_bytes(at, b.byte_size), h.off_symtab);
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
@@ -3110,12 +3108,12 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       }
       return bytes;
     };
-    const auto scan = [&](ColumnOutput output) {
+    const auto scan = [&](const ScanColumn& column) {
+      const auto output = column.Output();
       auto state = col.InitScan(r.Ctx());
-      irs::SetScanOutput(state, {.output = output});
+      col.SetOutput(state, column);
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
-        duckdb::Vector result{irs::OutputType(output, col.Type()),
-                              STANDARD_VECTOR_SIZE};
+        duckdb::Vector result{column.Type(), STANDARD_VECTOR_SIZE};
         col.Scan(state, result, STANDARD_VECTOR_SIZE);
         result.Flatten();
         if (output != ColumnOutput::OctetLength) {
@@ -3139,8 +3137,12 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
             duckdb::Value{""}))};
       auto filter_state =
         duckdb::TableFilterState::Initialize(*con.context, filter);
+      const auto split = irs::ScanFilter::Of(*filter.expr);
+      auto split_state =
+        duckdb::TableFilterState::Initialize(*con.context, *split.filter);
       auto state = col.InitScan(r.Ctx());
-      irs::SetScanOutput(state, {.output = ColumnOutput::FilterOnly}, &filter);
+      col.SetOutput(state, ScanColumn::FilterOnly(), split.input,
+                    split.filter.get(), split_state.get());
       uint64_t kept = 0;
       for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -3166,10 +3168,10 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       continue;
     }
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
-    ASSERT_NO_FATAL_FAILURE(scan(ColumnOutput::OctetLength));
+    ASSERT_NO_FATAL_FAILURE(scan(octets));
     EXPECT_LT(resident() * 4, strings);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
-    ASSERT_NO_FATAL_FAILURE(scan(ColumnOutput::Values));
+    ASSERT_NO_FATAL_FAILURE(scan(values));
     EXPECT_GE(resident() * 4, strings * 3);
   }
 }

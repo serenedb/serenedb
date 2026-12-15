@@ -174,9 +174,9 @@ bool IResearchPushdownProjectionExpression(
   if (bind.ts_dict.Active() || bind.IsViewBacked()) {
     return false;
   }
-  const auto output = irs::OutputOf(input.expr);
+  auto output = irs::ScanColumn::Of(input.expr);
   const auto& column = input.get.GetColumnIds()[input.column_index];
-  if (output.output == irs::ColumnOutput::Invalid || column.HasChildren()) {
+  if (output.Output() == irs::ColumnOutput::Invalid || column.HasChildren()) {
     return false;
   }
   const auto bind_column = column.GetPrimaryIndex();

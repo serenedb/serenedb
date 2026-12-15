@@ -288,6 +288,9 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
         }
       }
       cf.not_null = MakeNotNullReplacement(entry.Filter(), cf.type);
+      if (cf.extract_path.empty()) {
+        cf.split = irs::ScanFilter::Of(expr);
+      }
     }
   }
 }
@@ -295,13 +298,14 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
 void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
                           const duckdb::TableFilter& filter,
                           duckdb::LogicalType type) {
+  const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
+                        filter, "BindExpressionFilter")
+                        .expr;
   cf.filter = &filter;
   cf.type = std::move(type);
-  cf.null_check =
-    DetectNullCheck(*duckdb::ExpressionFilter::GetExpressionFilter(
-                       filter, "BindExpressionFilter")
-                       .expr);
+  cf.null_check = DetectNullCheck(expr);
   cf.not_null = MakeNotNullReplacement(filter, cf.type);
+  cf.split = irs::ScanFilter::Of(expr);
 }
 
 void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
@@ -583,8 +587,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
         if (col_index.IsPushdownExtract() && col_index.HasChildren()) {
           state.projected_types.push_back(col_index.GetScanType());
         } else {
-          state.projected_types.push_back(irs::OutputType(
-            bind_data.Output(col_id).output, bind_data.columns.types[col_id]));
+          state.projected_types.push_back(bind_data.Output(col_id).Type());
         }
       }
     } else {

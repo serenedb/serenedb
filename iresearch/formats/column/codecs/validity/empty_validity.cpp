@@ -32,7 +32,7 @@ namespace {
 using duckdb::idx_t;
 
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment&,
-                                           const OutputSpec&) {
+                                           const ColumnScanState&) {
   return nullptr;
 }
 

@@ -16,11 +16,6 @@ namespace duckdb {
 
 namespace {
 
-bool KeepsNull(const Expression &fn) {
-	return ExpressionFilter::GetByteLengthInput(fn) || ExpressionFilter::GetCharacterLengthInput(fn) ||
-	       ExpressionFilter::IsStringSlice(fn);
-}
-
 optional_ptr<const BoundColumnRefExpression> ComputedColumn(const BoundFunctionExpression &expr) {
 	auto &children = expr.GetChildren();
 	if (children.empty() || children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -85,9 +80,12 @@ void RestoreUnpushedEmptiness(LogicalOperator &op, std::vector<EmptinessFilter> 
 			continue;
 		}
 		auto &expression = ExpressionFilter::GetExpressionFilter(*filter, "RestoreUnpushedEmptiness");
-		if (BoundComparisonExpression::IsComparison(*expression.expr) &&
-		    ExpressionFilter::GetByteLengthInput(
-		        BoundComparisonExpression::Left(expression.expr->Cast<BoundFunctionExpression>()))) {
+		if (!BoundComparisonExpression::IsComparison(*expression.expr)) {
+			continue;
+		}
+		const auto function = ExpressionFilter::GetColumnFunction(
+		    BoundComparisonExpression::Left(expression.expr->Cast<BoundFunctionExpression>()));
+		if (function && function->kind == ExpressionFilter::ColumnFunction::Kind::OCTET_LENGTH) {
 			expression.expr = std::move(entry.original);
 		}
 	}
@@ -149,7 +147,8 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpressio
 		const auto checked = null_checked.find(&binding->analysis);
 		const bool null_checked_column =
 		    checked != null_checked.end() && checked->second.count(binding->column_index) != 0;
-		col_to_expr.emplace(binding->column_index, null_checked_column && !KeepsNull(expr) ? nullptr : &expr);
+		col_to_expr.emplace(binding->column_index,
+		                    null_checked_column && !ExpressionFilter::GetColumnFunction(expr) ? nullptr : &expr);
 	} else if (it->second == nullptr || !it->second->Equals(expr)) {
 		// Either column is used with different function in "expr" or
 		// there already is a conflict.
@@ -175,7 +174,7 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundOperatorExpressio
 	auto &col_to_expr = binding->analysis.col_to_expr;
 	if (auto it = col_to_expr.find(binding->column_index); it == col_to_expr.end()) {
 		null_checked[&binding->analysis].insert(binding->column_index);
-	} else if (it->second && !KeepsNull(*it->second)) {
+	} else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)) {
 		it->second = nullptr;
 	}
 	return std::move(*ptr);

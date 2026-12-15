@@ -442,7 +442,7 @@ size_t HotColumnReader::ChunkOf(uint64_t row) const noexcept {
 void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
                                duckdb::Vector& out, duckdb::idx_t out_offset,
                                bool share_strings,
-                               const OutputSpec& output) const {
+                               const ScanColumn& column) const {
   while (count != 0) {
     if (row >= _row_count) {
       for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -455,11 +455,10 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
     const auto take =
       std::min<duckdb::idx_t>(count, _chunks[chunk].count - in_chunk);
     const auto& source = _chunks[chunk].data;
-    if (IsDerived(output.output)) {
-      WriteDerived(
+    if (column.Derived()) {
+      column.Apply(
         source, take, [in_chunk](duckdb::idx_t i) { return in_chunk + i; },
-        [out_offset](duckdb::idx_t i) { return out_offset + i; }, out, output,
-        false);
+        [out_offset](duckdb::idx_t i) { return out_offset + i; }, out, false);
     } else if (share_strings &&
                source.GetType().InternalType() ==
                  duckdb::PhysicalType::VARCHAR &&
@@ -492,7 +491,7 @@ bool HotColumnReader::FetchPoint(PointReader& reader, uint64_t row,
     duckdb::FlatVector::SetNull(out, out_offset, true);
     return false;
   }
-  CopyRows(row, 1, out, out_offset, true, reader.Output());
+  CopyRows(row, 1, out, out_offset, true, reader.Column());
   return duckdb::FlatVector::Validity(out).RowIsValid(out_offset);
 }
 
@@ -525,7 +524,7 @@ duckdb::idx_t HotColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                          duckdb::idx_t count,
                                          duckdb::idx_t result_offset) const {
   CopyRows(s.st.offset_in_column, count, result, result_offset, true,
-           s.st.spec);
+           s.st.column);
   s.st.offset_in_column += count;
   return count;
 }
@@ -538,24 +537,25 @@ duckdb::idx_t HotColumnReader::GatherFilter(
   SDB_ASSERT(anchor >= s.st.offset_in_column);
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   s.st.offset_in_column = anchor + span;
-  auto& values = codecs::ValuesFor(s.st, _type, scratch);
-  if (anchor < _row_count) {
+  auto& column = Produced(s, scratch);
+  auto& state = codecs::ReadsFiltered(s.st) ? *s.split_state : filter_state;
+  if (!s.st.column.Derived() && anchor < _row_count) {
     const auto chunk = ChunkOf(anchor);
     const auto in_chunk = static_cast<duckdb::idx_t>(anchor - _starts[chunk]);
     const auto& source = _chunks[chunk].data;
     if (in_chunk + span <= _chunks[chunk].count &&
         source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
-        source.GetType() == values.GetType()) {
-      values.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
-      return codecs::FilterValues(values, sel, sel_count, filter_state, span,
-                                  scratch, s.st.spec, false);
+        source.GetType() == column.GetType()) {
+      column.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
+      return codecs::FilterColumn(s.st, column, sel, sel_count, state, span,
+                                  scratch, false);
     }
   }
-  values.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  duckdb::FlatVector::ValidityMutable(values).SetAllValid(span);
-  CopyRows(anchor, span, values, 0, false, kValuesOutput);
-  return codecs::FilterValues(values, sel, sel_count, filter_state, span,
-                              scratch, s.st.spec, false);
+  column.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  duckdb::FlatVector::ValidityMutable(column).SetAllValid(span);
+  CopyRows(anchor, span, column, 0, false, s.st.column);
+  return codecs::FilterColumn(s.st, column, sel, sel_count, state, span,
+                              scratch, false);
 }
 
 }  // namespace irs

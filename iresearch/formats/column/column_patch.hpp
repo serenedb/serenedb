@@ -233,7 +233,7 @@ class PatchedColumnReader final : public ColumnReader {
                       std::vector<ColumnBlockMeta> blocks,
                       std::shared_ptr<const ColumnPatch> patch);
 
-  void ApplySelected(const OutputSpec& output, uint64_t anchor,
+  void ApplySelected(const ScanColumn& column, uint64_t anchor,
                      const duckdb::SelectionVector& sel, duckdb::idx_t hits,
                      duckdb::Vector& out, duckdb::idx_t at) const;
 

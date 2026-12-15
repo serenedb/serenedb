@@ -409,3 +409,64 @@ SELECT (SELECT min(left(p, 3)) FROM ssp_tail WHERE p <> '') AS plain,
 ----
 plain	patched	patched_substring
 v00	v00	000
+
+
+query
+SELECT (SELECT sum(octet_length(p)) FROM ssp_tail WHERE p LIKE 'v%') AS plain,
+       (SELECT sum(octet_length(d)) FROM ssp_tail WHERE d LIKE 'v%') AS patched,
+       (SELECT max(left(p, 3)) FROM ssp_tail WHERE p LIKE 'v%') AS plain_left,
+       (SELECT max(left(p, 3)) FROM ssp_tail WHERE p <> '') AS plain_nonempty,
+       (SELECT max(left(d, 3)) FROM ssp_tail WHERE d <> '') AS patched_nonempty;
+----
+plain	patched	plain_left	plain_nonempty	patched_nonempty
+4189984	4189984	v02	v02	v02
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE ssp_deferred (
+  i INT,
+  p TEXT USING COMPRESSION fsst,
+  d TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ssp_deferred
+SELECT i, v, v
+FROM (
+  SELECT i,
+         CASE WHEN i < 1000 AND i % 7 = 0 THEN ''
+              ELSE 'v' || lpad(i::TEXT, 7, '0') || repeat(md5(i::TEXT), 6) END AS v
+  FROM range(20000) r(i)
+) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ssp_deferred;
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT (SELECT max(left(p, 3)) FROM ssp_deferred WHERE p <> 'abc') AS plain_left,
+       (SELECT max(left(d, 3)) FROM ssp_deferred WHERE d <> 'abc') AS dict_left,
+       (SELECT max(left(p, 3)) FROM ssp_deferred WHERE p <> '') AS plain_nonempty,
+       (SELECT max(left(p, 3)) FROM ssp_deferred WHERE octet_length(p) > 5) AS plain_by_length;
+----
+plain_left	dict_left	plain_nonempty	plain_by_length
+v00	v00	v00	v00
+
+
+query
+SELECT (SELECT sum(octet_length(p)) FROM ssp_deferred WHERE p <> 'abc') AS plain_bytes,
+       (SELECT sum(length(d)) FROM ssp_deferred WHERE d <> 'abc') AS dict_chars,
+       (SELECT sum(length(p)) FROM ssp_deferred WHERE octet_length(p) > 5) AS plain_chars_by_bytes;
+----
+plain_bytes	dict_chars	plain_chars_by_bytes
+3971400	3971400	3971400

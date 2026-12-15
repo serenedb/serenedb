@@ -531,10 +531,11 @@ static std::vector<PartitionStatistics> ReadSingleParquetFilePartitionStats(Clie
 
 bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
                                                        const TableFunctionProjectionExpressionInput &input) {
-	const auto length_input = ExpressionFilter::GetByteLengthInput(input.expr);
-	if (!length_input) {
+	const auto function = ExpressionFilter::GetColumnFunction(input.expr);
+	if (!function || function->kind != ExpressionFilter::ColumnFunction::Kind::OCTET_LENGTH) {
 		return false;
 	}
+	const auto &length_input = function->input;
 	auto &bind_data = input.get.bind_data->CastNoConst<MultiFileBindData>();
 	// Don't do pushdown on custom schema users like Ducklake, or when the schemas of several files are unified
 	if (!bind_data.reader_bind.schema.empty() || !bind_data.union_readers.empty()) {

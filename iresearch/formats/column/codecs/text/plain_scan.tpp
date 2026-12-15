@@ -82,10 +82,10 @@ struct PlainScan final : SegmentScanState {
   static constexpr uint64_t kWalkedPerRow = 4;
 
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
-            const OutputSpec& output)
+            const ColumnScanState& state)
     : entries{segment, std::move(handle)},
       ascii{!duckdb::StringStats::CanContainUnicode(segment.stats)},
-      args{output.args} {}
+      args{state.output.Args()} {}
 
   void EnsureDictionary() {
     entries.Open();
@@ -121,6 +121,14 @@ struct PlainScan final : SegmentScanState {
                     static_cast<uint32_t>(start + count),
                     [out, start](uint32_t e, bool empty)
                       IRS_FORCE_INLINE { out[e - start] = !empty; });
+  }
+
+  void SelectEmpties(int64_t* out, idx_t start,
+                     const duckdb::SelectionVector& rows, idx_t count) {
+    ForEachRun(rows, 0, count, Contiguous,
+               [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
+                 Empties(start + first, end - first, out + i);
+               });
   }
 
   template<ColumnOutput O>
@@ -206,7 +214,7 @@ struct PlainScan final : SegmentScanState {
     auto* out =
       duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
     for (idx_t i = 0; i < count; ++i) {
-      out[i] = SliceOf(out[i], args, ascii);
+      out[i] = irs::Slices::Of(out[i], args, ascii);
     }
   }
 
@@ -215,8 +223,12 @@ struct PlainScan final : SegmentScanState {
                 idx_t count) {
     if constexpr (O == ColumnOutput::Values) {
       Decode(result, result_offset, start, count);
-    } else if constexpr (IsLength(O)) {
+    } else if constexpr (ScanColumn::IsLength(O)) {
       Lengths<O>(
+        start, count,
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset);
+    } else if constexpr (O == ColumnOutput::Emptiness) {
+      Empties(
         start, count,
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset);
     } else if constexpr (O == ColumnOutput::Substring &&
@@ -283,8 +295,12 @@ struct PlainScan final : SegmentScanState {
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
         count, SelectedEntries(start, rows), static_cast<uint32_t>(start),
         static_cast<uint32_t>(start + span));
-    } else if constexpr (IsLength(O)) {
+    } else if constexpr (ScanColumn::IsLength(O)) {
       SelectLengths<O>(
+        duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
+        start, rows, count);
+    } else if constexpr (O == ColumnOutput::Emptiness) {
+      SelectEmpties(
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset,
         start, rows, count);
     } else if constexpr (O == ColumnOutput::Substring) {

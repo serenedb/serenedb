@@ -20,77 +20,70 @@
 
 #include "iresearch/formats/column/column_output.hpp"
 
-#include <iresearch/core_functions/scalar/string_functions.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <limits>
 
 namespace irs {
 
-OutputSpec OutputOf(const duckdb::Expression& expr) {
-  if (duckdb::ExpressionFilter::GetByteLengthInput(expr)) {
-    return {.output = ColumnOutput::OctetLength};
-  }
-  if (duckdb::ExpressionFilter::GetCharacterLengthInput(expr)) {
-    return {.output = ColumnOutput::Utf8Length};
-  }
-  if (expr.GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR ||
-      !duckdb::ExpressionFilter::IsStringSlice(expr)) {
+ScanColumn ScanColumn::Of(const duckdb::Expression& expr) {
+  using Kind = duckdb::ExpressionFilter::ColumnFunction::Kind;
+  const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
+  if (!function) {
     return {};
   }
-  const auto& fn = expr.Cast<duckdb::BoundFunctionExpression>();
-  const auto& children = fn.GetChildren();
-  const bool left = fn.Function().GetName() == duckdb::LeftFun::Name;
-  if (children.size() != (left ? 2 : 3)) {
-    return {};
+  const auto& type = expr.GetReturnType();
+  switch (function->kind) {
+    case Kind::OCTET_LENGTH:
+      return {ColumnOutput::OctetLength, type};
+    case Kind::CHARACTER_LENGTH:
+      return {ColumnOutput::Utf8Length, type};
+    case Kind::SLICE:
+      break;
   }
-  const auto argument = [&](size_t i) {
-    return children[i]
-      ->Cast<duckdb::BoundConstantExpression>()
-      .GetValue()
-      .GetValue<int64_t>();
-  };
-  const int64_t first = left ? 1 : argument(1);
-  const int64_t count = argument(children.size() - 1);
   constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
-  if (first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
+  const auto first = function->first;
+  const auto count = function->count;
+  if (type.id() != duckdb::LogicalTypeId::VARCHAR || first < 1 ||
+      first > kMax || count < 0 || first - 1 > kMax - count) {
     return {};
   }
-  return {.output = ColumnOutput::Substring,
-          .args = {.skip = static_cast<uint32_t>(first - 1),
-                   .take = static_cast<uint32_t>(count)}};
+  return {ColumnOutput::Substring,
+          type,
+          {.skip = static_cast<uint32_t>(first - 1),
+           .take = static_cast<uint32_t>(count)}};
 }
 
-LengthComparison LengthComparisonOf(const duckdb::Expression& expr) {
+ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
   const auto* filter = &expr;
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
     filter = child.get();
   }
+  const auto split = [](ColumnOutput input, duckdb::ExpressionType comparison,
+                        int64_t constant) {
+    return ScanFilter{
+      .input = {input, duckdb::LogicalType::BIGINT},
+      .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
+        comparison, duckdb::Value::BIGINT(constant)),
+    };
+  };
   if (const auto emptiness = duckdb::ExpressionFilter::GetEmptiness(*filter)) {
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*emptiness->input)) {
       return {};
     }
-    return {
-      .output = ColumnOutput::OctetLength,
-      .comparison = emptiness->empty
-                      ? duckdb::ExpressionType::COMPARE_EQUAL
-                      : duckdb::ExpressionType::COMPARE_GREATERTHAN,
-      .emptiness = true,
-    };
+    return split(ColumnOutput::Emptiness,
+                 emptiness->empty ? duckdb::ExpressionType::COMPARE_EQUAL
+                                  : duckdb::ExpressionType::COMPARE_GREATERTHAN,
+                 0);
   }
   const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);
   if (!length ||
       !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*length->input)) {
     return {};
   }
-  return {
-    .output =
-      length->characters ? ColumnOutput::Utf8Length : ColumnOutput::OctetLength,
-    .comparison = length->comparison,
-    .constant = length->constant,
-  };
+  return split(
+    length->characters ? ColumnOutput::Utf8Length : ColumnOutput::OctetLength,
+    length->comparison, length->constant);
 }
 
 }  // namespace irs

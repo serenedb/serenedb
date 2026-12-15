@@ -546,7 +546,7 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
     std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
   const auto scan = [&](const irs::codecs::ColumnSegment& segment) {
     irs::codecs::ColumnScanState state;
-    state.scan_state = segment.function.init_scan(segment, state.spec);
+    state.scan_state = segment.function.init_scan(segment, state);
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     segment.function.scan(segment, state, rows, out, 0,
                           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
@@ -3265,6 +3265,32 @@ std::vector<Value> OutputValues() {
   };
 }
 
+struct BoundFilter {
+  irs::ScanFilter split;
+  std::unique_ptr<duckdb::TableFilterState> state;
+  std::unique_ptr<duckdb::TableFilterState> split_state;
+};
+
+BoundFilter BindFilter(duckdb::ClientContext& context,
+                       const irs::ColumnReader& col,
+                       irs::ColumnReader::ScanState& scan,
+                       irs::ScanColumn output,
+                       const duckdb::TableFilter& filter) {
+  BoundFilter bound{
+    .split = irs::ScanFilter::Of(*filter.Cast<duckdb::ExpressionFilter>().expr),
+    .state = duckdb::TableFilterState::Initialize(context, filter),
+  };
+  if (bound.split.filter) {
+    bound.split_state =
+      duckdb::TableFilterState::Initialize(context, *bound.split.filter);
+  }
+  col.SetOutput(scan, std::move(output),
+                bound.split.filter ? bound.split.input
+                                   : irs::ScanColumn::Values(col.Type()),
+                bound.split.filter.get(), bound.split_state.get());
+  return bound;
+}
+
 TEST_F(ColCodecsTest, OutputsMatchTheValues) {
   constexpr uint64_t kRows = kOutputRows;
   constexpr uint64_t kRowGroup = kOutputRowGroup;
@@ -3347,8 +3373,8 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
       ASSERT_NE(col, nullptr);
       duckdb::Connection con{_db};
       for (const auto& fn : {length_fn, octet_fn}) {
-        const auto length = irs::OutputOf(*call(fn)).output;
-        ASSERT_TRUE(irs::IsLength(length));
+        const auto length = irs::ScanColumn::Of(*call(fn)).Output();
+        ASSERT_TRUE(irs::ScanColumn::IsLength(length));
         SCOPED_TRACE(static_cast<int>(length));
         for (const auto [stride, on] : {std::pair<duckdb::idx_t, bool>{1, true},
                                         {3, true},
@@ -3357,7 +3383,8 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
                                         {97, true}}) {
           SCOPED_TRACE(absl::StrCat("stride ", stride, on ? " on" : " off"));
           auto state = col->InitScan(r.Ctx());
-          irs::SetScanOutput(state, {.output = length});
+          col->SetOutput(state,
+                         irs::ScanColumn{length, duckdb::LogicalType::BIGINT});
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3382,7 +3409,8 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
         }
         {
           irs::ColumnReader::PointReader point{
-            r, *col, false, {.output = length}};
+            r, *col, false,
+            irs::ScanColumn{length, duckdb::LogicalType::BIGINT}};
           duckdb::Vector one{duckdb::LogicalType::BIGINT, 1};
           for (uint64_t g = 0; g < kRows; g += 101) {
             duckdb::FlatVector::ValidityMutable(one).Reset();
@@ -3395,28 +3423,31 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
                                       auto&& expected, irs::ColumnOutput output,
                                       duckdb::idx_t stride) {
           SCOPED_TRACE(static_cast<int>(output));
-          auto filter_state =
-            duckdb::TableFilterState::Initialize(*con.context, filter);
+          const bool lengths = irs::ScanColumn::IsLength(output);
+          const auto type = lengths ? duckdb::LogicalType::BIGINT
+                                    : duckdb::LogicalType::VARCHAR;
           auto state = col->InitScan(r.Ctx());
-          irs::SetScanOutput(state, {.output = output}, &filter);
+          const auto bound = BindFilter(*con.context, *col, state,
+                                        output == irs::ColumnOutput::FilterOnly
+                                          ? irs::ScanColumn::FilterOnly()
+                                          : irs::ScanColumn{output, type},
+                                        filter);
           for (uint64_t anchor = 0; anchor < kRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
               std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
             duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
             const auto offered = selected(sel, span, stride);
-            duckdb::Vector out{
-              irs::OutputType(output, duckdb::LogicalType::VARCHAR),
-              STANDARD_VECTOR_SIZE};
+            duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
             const auto kept =
               col->GatherFilter(state, anchor, span, sel, offered, filter,
-                                *filter_state, irs::NullCheckKind::None, out);
+                                *bound.state, irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; i += stride) {
               const auto v = value(anchor + i);
               const bool got = next < kept && sel.get_index(next) == i;
               ASSERT_EQ(got, expected(v)) << "row " << anchor + i;
-              if (got && irs::IsLength(output)) {
+              if (got && lengths) {
                 expect_row(out, span, i, output, v, anchor + i);
               }
               next += got ? 1 : 0;
@@ -3526,8 +3557,8 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
       duckdb::Connection con{_db};
       for (const auto args : slices) {
         SCOPED_TRACE(absl::StrCat("skip ", args.skip, " take ", args.take));
-        const irs::OutputSpec spec{.output = irs::ColumnOutput::Substring,
-                                   .args = args};
+        const irs::ScanColumn spec{irs::ColumnOutput::Substring,
+                                   duckdb::LogicalType::VARCHAR, args};
         for (const auto [stride, on] : {std::pair<duckdb::idx_t, bool>{1, true},
                                         {3, true},
                                         {7, true},
@@ -3535,7 +3566,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
                                         {97, true}}) {
           SCOPED_TRACE(absl::StrCat("stride ", stride, on ? " on" : " off"));
           auto state = col->InitScan(r.Ctx());
-          state.st.spec = spec;
+          col->SetOutput(state, spec);
           for (uint64_t anchor = 0; anchor < kOutputRows;
                anchor += STANDARD_VECTOR_SIZE) {
             const auto span =
@@ -3588,10 +3619,9 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
         };
         for (size_t f = 0; f < std::size(filters); ++f) {
           for (const duckdb::idx_t stride : {1, 8}) {
-            auto filter_state =
-              duckdb::TableFilterState::Initialize(*con.context, filters[f]);
             auto state = col->InitScan(r.Ctx());
-            state.st.spec = spec;
+            const auto bound =
+              BindFilter(*con.context, *col, state, spec, filters[f]);
             for (uint64_t anchor = 0; anchor < kOutputRows;
                  anchor += STANDARD_VECTOR_SIZE) {
               const auto span =
@@ -3602,7 +3632,7 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
                                  STANDARD_VECTOR_SIZE};
               const auto kept =
                 col->GatherFilter(state, anchor, span, sel, offered, filters[f],
-                                  *filter_state, irs::NullCheckKind::None, out);
+                                  *bound.state, irs::NullCheckKind::None, out);
               duckdb::idx_t next = 0;
               for (duckdb::idx_t i = 0; i < span; i += stride) {
                 const auto v = value(anchor + i);
@@ -6661,14 +6691,13 @@ void ExpectFilterKeeps(irs::SegmentReader& r, const irs::ColumnReader& col,
                        const duckdb::TableFilter& filter, uint64_t rows,
                        const Offered& offered, const Value& value,
                        const Passes& passes) {
-  auto filter_state = duckdb::TableFilterState::Initialize(context, filter);
   auto state = col.InitScan(r.Ctx());
-  irs::SetScanOutput(state, irs::kValuesOutput,
-                     &filter.Cast<duckdb::ExpressionFilter>());
+  const auto bound = BindFilter(context, col, state,
+                                irs::ScanColumn::Values(col.Type()), filter);
   for (uint64_t anchor = 0; anchor < rows; anchor += STANDARD_VECTOR_SIZE) {
     ExpectFilteredSpan(col, state, anchor,
                        std::min<uint64_t>(rows - anchor, STANDARD_VECTOR_SIZE),
-                       filter, *filter_state, offered, value, passes);
+                       filter, *bound.state, offered, value, passes);
     if (::testing::Test::HasFatalFailure()) {
       return;
     }
@@ -6704,7 +6733,7 @@ TEST_F(ColCodecsTest, ARoaringScanStateMovedBackReloadsItsContainer) {
   irs::ReadContext ctx{r};
   const auto segment = col->OpenSegment(0, ctx);
   irs::codecs::ColumnScanState state;
-  state.scan_state = segment->function.init_scan(*segment, state.spec);
+  state.scan_state = segment->function.init_scan(*segment, state);
   const auto scan = [&](uint64_t row, duckdb::idx_t count) {
     state.offset_in_column = row;
     duckdb::Vector out{duckdb::LogicalType::BOOLEAN, STANDARD_VECTOR_SIZE};

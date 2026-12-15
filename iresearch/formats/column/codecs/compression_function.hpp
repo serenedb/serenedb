@@ -140,26 +140,10 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
-  OutputSpec spec = kValuesOutput;
+  ScanColumn column = ScanColumn::Values();
+  ScanColumn output = ScanColumn::Values();
+  ScanColumn filtered = ScanColumn::Values();
   std::unique_ptr<VectorScratch> values;
-};
-
-class [[nodiscard]] ScopedOutput final {
- public:
-  ScopedOutput(ColumnScanState& state, ColumnOutput output,
-               bool emptiness) noexcept
-    : _state{state}, _saved{state.spec} {
-    SDB_ASSERT(!emptiness || output == ColumnOutput::OctetLength);
-    state.spec.output = output;
-    state.spec.emptiness = emptiness;
-  }
-  ScopedOutput(const ScopedOutput&) = delete;
-  ScopedOutput& operator=(const ScopedOutput&) = delete;
-  ~ScopedOutput() { _state.spec = _saved; }
-
- private:
-  ColumnScanState& _state;
-  OutputSpec _saved;
 };
 
 struct ColumnFetchState {
@@ -175,7 +159,7 @@ struct ColumnFetchState {
 
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
-  OutputSpec spec = kValuesOutput;
+  ScanColumn column = ScanColumn::Values();
   std::unique_ptr<VectorScratch> values;
 };
 
@@ -320,7 +304,7 @@ class CompressedSegment {
 
 struct DecompressionFunction {
   std::unique_ptr<SegmentScanState> (*init_scan)(
-    const ColumnSegment& segment, const OutputSpec& output) = nullptr;
+    const ColumnSegment& segment, const ColumnScanState& state) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -345,7 +329,7 @@ struct DecompressionFunction {
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   bool (*reads_prefix)(const duckdb::BaseStatistics& stats,
-                       ScanReads reads) noexcept = nullptr;
+                       ColumnOutput reads) noexcept = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
@@ -408,26 +392,23 @@ IRS_FORCE_INLINE inline bool Contiguous(duckdb::idx_t last,
   return next == last + 1;
 }
 
-inline duckdb::Vector& ValuesFor(ColumnScanState& state,
-                                 const duckdb::LogicalType& type,
-                                 duckdb::Vector& result) {
-  return IsDerived(state.spec.output) ? Scratch(state.values, type) : result;
+inline bool ReadsFiltered(const ColumnScanState& state) noexcept {
+  return state.filtered.Derived() &&
+         ScanColumn::Provides(state.column.Output(), state.filtered.Output());
 }
 
-inline duckdb::idx_t FilterValues(duckdb::Vector& values,
-                                  duckdb::SelectionVector& sel,
-                                  duckdb::idx_t sel_count,
-                                  duckdb::TableFilterState& filter_state,
-                                  duckdb::idx_t span, duckdb::Vector& result,
-                                  const OutputSpec& output, bool ascii) {
-  const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
-  if (IsDerived(output.output)) {
+inline duckdb::idx_t FilterColumn(
+  ColumnScanState& state, duckdb::Vector& column, duckdb::SelectionVector& sel,
+  duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
+  duckdb::idx_t span, duckdb::Vector& result, bool ascii) {
+  const auto kept = FilterRows(sel, column, filter_state, span, sel_count);
+  if (state.output.Derived() && state.output != state.column) {
     const duckdb::SelectionVector every_row;
     const auto& listed = kept == span ? every_row : sel;
     const auto survivor = [&listed](duckdb::idx_t i) {
       return listed.get_index(i);
     };
-    WriteDerived(values, kept, survivor, survivor, result, output, ascii);
+    state.output.Apply(column, kept, survivor, survivor, result, ascii);
   }
   return kept;
 }

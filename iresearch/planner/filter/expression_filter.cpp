@@ -115,20 +115,42 @@ static ComparisonSides ConstantOnTheRight(const BoundFunctionExpression &compari
 	return sides;
 }
 
-optional_ptr<const Expression> ExpressionFilter::GetCharacterLengthInput(const Expression &expr) {
+std::optional<ExpressionFilter::ColumnFunction> ExpressionFilter::GetColumnFunction(const Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		return nullptr;
+		return std::nullopt;
 	}
 	auto &function = expr.Cast<BoundFunctionExpression>();
-	if (!IsCharacterLength(function.Function().GetName()) || function.GetChildren().size() != 1 ||
-	    function.GetReturnType().id() != LogicalTypeId::BIGINT) {
-		return nullptr;
+	auto &children = function.GetChildren();
+	if (children.empty()) {
+		return std::nullopt;
 	}
-	auto &input = *function.GetChildren()[0];
-	if (input.GetReturnType().id() != LogicalTypeId::VARCHAR) {
-		return nullptr;
+	auto &input = *children[0];
+	const auto input_type = input.GetReturnType().id();
+	const auto &name = function.Function().GetName();
+	if (children.size() == 1) {
+		if (name == OctetLengthFun::Name && (input_type == LogicalTypeId::VARCHAR || input_type == LogicalTypeId::BLOB)) {
+			return ColumnFunction {ColumnFunction::Kind::OCTET_LENGTH, &input};
+		}
+		if (IsCharacterLength(name) && input_type == LogicalTypeId::VARCHAR &&
+		    function.GetReturnType().id() == LogicalTypeId::BIGINT) {
+			return ColumnFunction {ColumnFunction::Kind::CHARACTER_LENGTH, &input};
+		}
+		return std::nullopt;
 	}
-	return &input;
+	const bool left = name == "left";
+	if (input_type != LogicalTypeId::VARCHAR || children.size() != (left ? 2 : 3) ||
+	    (!left && name != SubstringFun::Name && name != SubstrFun::Name)) {
+		return std::nullopt;
+	}
+	int64_t arguments[2] = {};
+	for (idx_t i = 1; i < children.size(); i++) {
+		const auto value = GetBigintConstant(*children[i]);
+		if (!value) {
+			return std::nullopt;
+		}
+		arguments[i - 1] = value->GetValue<int64_t>();
+	}
+	return ColumnFunction {ColumnFunction::Kind::SLICE, &input, left ? 1 : arguments[0], arguments[left ? 0 : 1]};
 }
 
 bool ExpressionFilter::IsEmptinessType(const LogicalType &type) {
@@ -155,13 +177,12 @@ std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthCom
 	if (!value) {
 		return std::nullopt;
 	}
-	if (const auto input = GetByteLengthInput(*sides.input)) {
-		return LengthComparison {input, sides.comparison, value->GetValue<int64_t>(), false};
+	const auto function = GetColumnFunction(*sides.input);
+	if (!function || function->kind == ColumnFunction::Kind::SLICE) {
+		return std::nullopt;
 	}
-	if (const auto input = GetCharacterLengthInput(*sides.input)) {
-		return LengthComparison {input, sides.comparison, value->GetValue<int64_t>(), true};
-	}
-	return std::nullopt;
+	return LengthComparison {function->input, sides.comparison, value->GetValue<int64_t>(),
+	                         function->kind == ColumnFunction::Kind::CHARACTER_LENGTH};
 }
 
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {
@@ -172,43 +193,6 @@ bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {
 bool ExpressionFilter::IsCharacterLength(const Identifier &name) {
 	return name == LengthFun::Name || name == LenFun::Name || name == CharLengthFun::Name ||
 	       name == CharacterLengthFun::Name;
-}
-
-bool ExpressionFilter::IsStringSlice(const Expression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		return false;
-	}
-	auto &fn = expr.Cast<BoundFunctionExpression>();
-	const auto &name = fn.Function().GetName();
-	if (name != "left" && name != SubstringFun::Name && name != SubstrFun::Name) {
-		return false;
-	}
-	auto &children = fn.GetChildren();
-	if (children.size() < 2 || children[0]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-		return false;
-	}
-	for (idx_t i = 1; i < children.size(); i++) {
-		if (!GetBigintConstant(*children[i])) {
-			return false;
-		}
-	}
-	return true;
-}
-
-optional_ptr<const Expression> ExpressionFilter::GetByteLengthInput(const Expression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		return nullptr;
-	}
-	auto &function = expr.Cast<BoundFunctionExpression>();
-	if (function.Function().GetName() != OctetLengthFun::Name || function.GetChildren().size() != 1) {
-		return nullptr;
-	}
-	auto &input = *function.GetChildren()[0];
-	const auto type = input.GetReturnType().id();
-	if (type != LogicalTypeId::VARCHAR && type != LogicalTypeId::BLOB) {
-		return nullptr;
-	}
-	return &input;
 }
 
 std::optional<ExpressionFilter::Emptiness> ExpressionFilter::GetEmptiness(const Expression &expr) {

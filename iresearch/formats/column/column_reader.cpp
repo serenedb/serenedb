@@ -488,8 +488,9 @@ bool ColumnReader::ReadsPrefix(size_t block,
                                const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
-  return s.reads != ScanReads::Values && fn.reads_prefix &&
-         fn.reads_prefix(m.statistics, s.reads);
+  const auto reads = s.st.column.Output();
+  return s.st.column.Derived() && fn.reads_prefix &&
+         fn.reads_prefix(m.statistics, reads);
 }
 
 uint64_t ColumnReader::AheadBytes(size_t block,
@@ -504,12 +505,25 @@ uint64_t ColumnReader::AheadBytes(size_t block,
     (m.tuple_count * s.prefix_row_bytes + kRoundUp) >> kPrefixRowBits);
 }
 
-void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
-                   const duckdb::ExpressionFilter* filter) {
-  s.st.spec = output;
-  s.length_filter =
-    filter ? LengthComparisonOf(*filter->expr) : LengthComparison{};
-  s.reads = ReadsOf(output.output, filter ? &s.length_filter : nullptr);
+void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
+                             ScanColumn filtered,
+                             const duckdb::TableFilter* split,
+                             duckdb::TableFilterState* split_state) const {
+  const auto produced = filtered.Output();
+  if (produced == ColumnOutput::Invalid) {
+    s.st.column = output;
+  } else if (output.Output() == ColumnOutput::FilterOnly) {
+    s.st.column = filtered;
+  } else if (ScanColumn::Provides(output.Output(), produced)) {
+    s.st.column = output;
+  } else {
+    s.st.column = ScanColumn::Values(_type);
+  }
+  s.st.output = std::move(output);
+  s.st.filtered = std::move(filtered);
+  const bool derived = s.st.filtered.Derived();
+  s.split = derived ? split : nullptr;
+  s.split_state = derived ? split_state : nullptr;
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(
@@ -573,7 +587,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   auto& segment = *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
   ShareState(s, segment);
   s.opened_block = s.window.block;
-  s.st.scan_state = segment.function.init_scan(segment, s.st.spec);
+  s.st.scan_state = segment.function.init_scan(segment, s.st);
   s.st.internal_index = 0;
   PrefetchPrefix(s.window.block, s);
 }
@@ -677,7 +691,9 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (BorrowsBlockStrings(segment) && !IsLength(s.st.spec.output))
+      if (const auto produced = s.st.column.Output();
+          BorrowsBlockStrings(segment) && (produced == ColumnOutput::Values ||
+                                           produced == ColumnOutput::Substring))
         [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
@@ -766,7 +782,7 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
       }
       s.fetch_window = Locate(rows[i], s.window);
       s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
-      s.fetch.state.spec = s.st.spec;
+      s.fetch.state.column = s.st.column;
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
@@ -1100,7 +1116,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
           duckdb::idx_t end) IRS_FORCE_INLINE {
         if (null_check == NullCheckKind::None &&
-            s.st.spec.output != ColumnOutput::FilterOnly) {
+            s.st.output.Output() != ColumnOutput::FilterOnly) {
           duckdb::ImmutableStrings::Copy(part, result, end, first,
                                          base + first);
         }
@@ -1126,16 +1142,16 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool within_segment = RowsLeft(s) >= span;
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
-  const bool codec_filter =
-    within_segment && function.filter && !filter_state.can_throw &&
-    (self_valid || (null_check == NullCheckKind::None &&
-                    ValiditySpanAllValid(s, anchor, span)));
-  if (codec_filter) {
+  const auto& codec_filter = s.split ? *s.split : filter;
+  auto& codec_state = s.split ? *s.split_state : filter_state;
+  if (within_segment && function.filter && !codec_state.can_throw &&
+      (self_valid || (null_check == NullCheckKind::None &&
+                      ValiditySpanAllValid(s, anchor, span)))) {
     if (!self_valid) {
       ResetAllValid(result, span);
     }
-    function.filter(seg, s.st, span, result, sel, approved, filter,
-                    filter_state);
+    function.filter(seg, s.st, span, result, sel, approved, codec_filter,
+                    codec_state);
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&
@@ -1162,7 +1178,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
     ResetAllValid(result, span);
     approved =
       FilterScanned(s, span, sel, approved, filter_state, result,
-                    within_segment && IsDerived(s.st.spec.output) &&
+                    within_segment && s.st.output.Derived() &&
                       !duckdb::StringStats::CanContainUnicode(seg.stats));
   }
   return approved;
@@ -1172,25 +1188,12 @@ duckdb::idx_t ColumnReader::FilterScanned(
   ScanState& s, duckdb::idx_t span, duckdb::SelectionVector& sel,
   duckdb::idx_t sel_count, duckdb::TableFilterState& filter_state,
   duckdb::Vector& result, bool ascii) const {
-  const auto& cmp = s.length_filter;
-  if (ReadsLengths(cmp, s.st.spec.output)) {
-    auto& lengths = IsLength(s.st.spec.output)
-                      ? result
-                      : codecs::Scratch(s.lengths, duckdb::LogicalType::BIGINT);
-    {
-      const auto read = LengthsRead(cmp, s.st.spec.output);
-      const codecs::ScopedOutput as{s.st, read.output, read.emptiness};
-      ColumnReader::ScanCount(s, lengths, span, 0);
-    }
-    return KeepLengths(cmp, sel, sel_count, span, lengths);
-  }
-  auto& values = codecs::ValuesFor(s.st, _type, result);
-  {
-    const codecs::ScopedOutput as{s.st, ColumnOutput::Values, false};
-    ColumnReader::ScanCount(s, values, span, 0);
-  }
-  return codecs::FilterValues(values, sel, sel_count, filter_state, span,
-                              result, s.st.spec, ascii);
+  auto& column = Produced(s, result);
+  ColumnReader::ScanCount(s, column, span, 0);
+  return codecs::FilterColumn(
+    s.st, column, sel, sel_count,
+    codecs::ReadsFiltered(s.st) ? *s.split_state : filter_state, span, result,
+    ascii);
 }
 
 bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,

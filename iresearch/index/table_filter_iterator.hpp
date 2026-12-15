@@ -98,6 +98,8 @@ struct ColFilterSpec {
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
+  irs::ScanColumn input;
+  const duckdb::TableFilter* split = nullptr;
 };
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
@@ -147,7 +149,10 @@ class ColFilterChain {
     const duckdb::TableFilter* filter = nullptr;
     const duckdb::ExpressionFilter* expr = nullptr;
     std::vector<duckdb::idx_t> output_slots;
-    irs::OutputSpec output = irs::kValuesOutput;
+    irs::ScanColumn output;
+    irs::ScanColumn input;
+    const duckdb::TableFilter* split = nullptr;
+    duckdb::TableFilterState* split_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
@@ -207,7 +212,7 @@ class ColFilterChain {
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                        const irs::OutputSpec& output);
+                        const irs::ScanColumn& output);
   void FinishBind();
 
   // The filter chain over one block window [anchor, anchor+span): narrows

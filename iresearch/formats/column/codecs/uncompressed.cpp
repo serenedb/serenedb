@@ -112,7 +112,7 @@ struct PinnedScan final : SegmentScanState {
 };
 
 std::unique_ptr<SegmentScanState> InitPinnedScan(const ColumnSegment& segment,
-                                                 const OutputSpec&) {
+                                                 const ColumnScanState&) {
   return std::make_unique<PinnedScan>(segment.Pin());
 }
 
@@ -629,10 +629,10 @@ template<typename State, typename Emit>
 void EmitAs(const duckdb::BaseStatistics& stats, State& state,
             duckdb::Vector& result, Emit&& emit) {
   const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
-  Resolve(
-    ForSegment(state.spec.output, ascii),
+  Resolve<ScannedAxis>(
+    ScanColumn::ForSegment(state.column.Output(), ascii),
     [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      if constexpr (IsLength(O)) {
+      if constexpr (ScanColumn::IsLength(O) || O == ColumnOutput::Emptiness) {
         auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
         auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
         emit(heap, [out](idx_t at, duckdb::string_t value)
@@ -640,9 +640,9 @@ void EmitAs(const duckdb::BaseStatistics& stats, State& state,
       } else if constexpr (O == ColumnOutput::Substring) {
         auto* out =
           duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-        emit(result, [out, args = state.spec.args, ascii](
+        emit(result, [out, args = state.column.Args(), ascii](
                        idx_t at, duckdb::string_t value) IRS_FORCE_INLINE {
-          out[at] = SliceOf(value, args, ascii);
+          out[at] = Slices::Of(value, args, ascii);
         });
       } else {
         auto* out =

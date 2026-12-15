@@ -82,13 +82,12 @@ std::unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op,
 	if (constant.IsNull() || !constant.type().IsIntegral()) {
 		return nullptr;
 	}
-	auto input = ExpressionFilter::GetByteLengthInput(side);
-	if (!input) {
-		input = ExpressionFilter::GetCharacterLengthInput(side);
-	}
-	if (!input || !ExpressionFilter::IsEmptinessType(input->GetReturnType())) {
+	const auto function = ExpressionFilter::GetColumnFunction(side);
+	if (!function || function->kind == ExpressionFilter::ColumnFunction::Kind::SLICE ||
+	    !ExpressionFilter::IsEmptinessType(function->input->GetReturnType())) {
 		return nullptr;
 	}
+	const auto &input = function->input;
 	auto comparison_type = comparison.GetExpressionType();
 	if (&BoundComparisonExpression::Left(comparison) != &side) {
 		comparison_type = FlipComparisonExpression(comparison_type);

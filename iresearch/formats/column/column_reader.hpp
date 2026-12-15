@@ -28,7 +28,6 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <limits>
@@ -132,15 +131,15 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
-    ScanReads reads = ScanReads::Values;
     uint64_t prefix_row_bytes = 0;
+    const duckdb::TableFilter* split = nullptr;
+    duckdb::TableFilterState* split_state = nullptr;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
     std::unique_ptr<codecs::VectorScratch> scanned;
-    std::unique_ptr<codecs::VectorScratch> lengths;
-    LengthComparison length_filter;
+    std::unique_ptr<codecs::VectorScratch> produced;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -244,6 +243,10 @@ class ColumnReader {
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
 
+  void SetOutput(ScanState& s, ScanColumn output, ScanColumn filtered = {},
+                 const duckdb::TableFilter* split = nullptr,
+                 duckdb::TableFilterState* split_state = nullptr) const;
+
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
   }
@@ -285,7 +288,7 @@ class ColumnReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
                 bool random_access = false,
-                const OutputSpec& output = kValuesOutput);
+                ScanColumn column = ScanColumn::Values());
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -314,7 +317,7 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
-    const OutputSpec& Output() const noexcept { return _data.output; }
+    const ScanColumn& Column() const noexcept { return _data.column; }
 
    protected:
     struct OpenBlock {
@@ -326,15 +329,15 @@ class ColumnReader {
 
     struct Blocks {
       explicit Blocks(const ColumnReader* reader,
-                      const OutputSpec& output = kValuesOutput)
+                      ScanColumn column = ScanColumn::Values())
         : reader{reader},
           open(reader ? reader->DataBlocks().size() : 0),
-          output{output} {}
+          column{std::move(column)} {}
 
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
-      OutputSpec output;
+      ScanColumn column;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);
@@ -413,6 +416,12 @@ class ColumnReader {
                std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
+
+  static duckdb::Vector& Produced(ScanState& s, duckdb::Vector& result) {
+    return s.st.column == s.st.output
+             ? result
+             : codecs::Scratch(s.produced, s.st.column.Type());
+  }
 
   void FinishStats(duckdb::BaseStatistics stats);
 
@@ -516,8 +525,5 @@ class ColumnReader {
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };
-
-void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
-                   const duckdb::ExpressionFilter* filter = nullptr);
 
 }  // namespace irs

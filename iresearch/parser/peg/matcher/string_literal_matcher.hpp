@@ -54,7 +54,7 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "STRING_LITERAL";
 	}
 
@@ -89,7 +89,7 @@ private:
 			return false;
 		}
 		auto delimiter_end = token.text.find('$', 1);
-		if (delimiter_end == string::npos) {
+		if (delimiter_end == std::string::npos) {
 			return false;
 		}
 		delimiter_length = delimiter_end + 1;

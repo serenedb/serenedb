@@ -8,20 +8,20 @@
 
 namespace duckdb {
 
-unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
-	auto result = make_uniq<PragmaInfo>();
+std::unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
+	auto result = std::make_unique<PragmaInfo>();
 	result->name = name;
 	for (auto &param : parameters) {
 		result->parameters.push_back(param->Copy());
 	}
 	for (auto &entry : named_parameters) {
-		result->named_parameters.insert(make_pair(entry.first, entry.second->Copy()));
+		result->named_parameters.insert(std::make_pair(entry.first, entry.second->Copy()));
 	}
 	return result;
 }
 
-string PragmaInfo::ToString() const {
-	vector<string> named;
+std::string PragmaInfo::ToString() const {
+	std::vector<std::string> named;
 	named.reserve(named_parameters.size());
 	for (auto &entry : named_parameters) {
 		named.push_back(absl::StrCat(SQLIdentifier::ToString(entry.first), " = ", entry.second->ToString()));

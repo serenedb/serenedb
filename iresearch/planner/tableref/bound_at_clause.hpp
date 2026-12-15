@@ -30,7 +30,7 @@ public:
 	}
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<BoundAtClause> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<BoundAtClause> Deserialize(Deserializer &deserializer);
 
 private:
 	//! The unit (e.g. TIMESTAMP or VERSION)

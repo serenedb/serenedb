@@ -10,12 +10,12 @@ NotNullConstraint::NotNullConstraint(LogicalIndex index) : Constraint(Constraint
 NotNullConstraint::~NotNullConstraint() {
 }
 
-string NotNullConstraint::ToString() const {
+std::string NotNullConstraint::ToString() const {
 	return "NOT NULL";
 }
 
-unique_ptr<Constraint> NotNullConstraint::Copy() const {
-	auto result = make_uniq<NotNullConstraint>(index);
+std::unique_ptr<Constraint> NotNullConstraint::Copy() const {
+	auto result = std::make_unique<NotNullConstraint>(index);
 	result->constraint_name = constraint_name;
 	result->oid = oid;
 	return std::move(result);

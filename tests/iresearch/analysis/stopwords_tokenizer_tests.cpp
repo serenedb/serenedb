@@ -38,10 +38,10 @@ TEST(token_stopwords_stream_tests, consts) {
 
 namespace {
 
-duckdb::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
+std::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
   std::vector<std::string> mask) {
   return irs::analysis::StopwordSet::GetOrBuild(
-    tests::Cache(), duckdb::unique_ptr<irs::analysis::StopwordSet>{
+    tests::Cache(), std::unique_ptr<irs::analysis::StopwordSet>{
                       new (TestAccount()) irs::analysis::StopwordSet{
                         TestAccount(), tests::StringsOf(mask)}});
 }

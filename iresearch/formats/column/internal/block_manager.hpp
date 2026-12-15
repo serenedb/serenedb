@@ -51,13 +51,13 @@ class BlockManager : public duckdb::BlockManager {
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
-  duckdb::unique_ptr<duckdb::Block> CreateBlock(
+  std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
-      return duckdb::unique_ptr<duckdb::Block>{new (_alloc) TrackedBlock(
+      return std::unique_ptr<duckdb::Block>{new (_alloc) TrackedBlock(
         *source_buffer, block_id, GetBlockHeaderSize())};
     }
-    return duckdb::unique_ptr<duckdb::Block>{
+    return std::unique_ptr<duckdb::Block>{
       new (_alloc) TrackedBlock(*_allocator, block_id, *this)};
   }
 

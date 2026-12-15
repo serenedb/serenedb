@@ -44,7 +44,7 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::WINDOW;
 
 public:
-	WindowExpression(const string &catalog_name, const string &schema, const string &function_name);
+	WindowExpression(const std::string &catalog_name, const std::string &schema, const std::string &function_name);
 
 public:
 	bool IsWindow() const override {
@@ -52,20 +52,20 @@ public:
 	}
 
 	//! Convert the Expression to a String
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
-	static string ExpressionTypeToWindow(ExpressionType expression_type);
-	void SetFunctionName(const string &function_name);
+	static std::string ExpressionTypeToWindow(ExpressionType expression_type);
+	void SetFunctionName(const std::string &function_name);
 
-	static ExpressionType WindowToExpressionType(const string &fun_name);
+	static ExpressionType WindowToExpressionType(const std::string &fun_name);
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -83,22 +83,22 @@ public:
 	const Identifier &FunctionName() const {
 		return qualified_name.Name();
 	}
-	const vector<unique_ptr<ParsedExpression>> &Partitions() const {
+	const std::vector<std::unique_ptr<ParsedExpression>> &Partitions() const {
 		return partitions;
 	}
-	vector<unique_ptr<ParsedExpression>> &PartitionsMutable() {
+	std::vector<std::unique_ptr<ParsedExpression>> &PartitionsMutable() {
 		return partitions;
 	}
-	const vector<OrderByNode> &OrderBy() const {
+	const std::vector<OrderByNode> &OrderBy() const {
 		return orders;
 	}
-	vector<OrderByNode> &OrderByMutable() {
+	std::vector<OrderByNode> &OrderByMutable() {
 		return orders;
 	}
-	const unique_ptr<ParsedExpression> &Filter() const {
+	const std::unique_ptr<ParsedExpression> &Filter() const {
 		return filter_expr;
 	}
-	unique_ptr<ParsedExpression> &FilterMutable() {
+	std::unique_ptr<ParsedExpression> &FilterMutable() {
 		return filter_expr;
 	}
 	bool HasIgnoreNulls() const {
@@ -137,30 +137,30 @@ public:
 	WindowExcludeMode &WindowExcludeMutable() {
 		return exclude_clause;
 	}
-	const unique_ptr<ParsedExpression> &StartExpr() const {
+	const std::unique_ptr<ParsedExpression> &StartExpr() const {
 		return start_expr;
 	}
-	unique_ptr<ParsedExpression> &StartExprMutable() {
+	std::unique_ptr<ParsedExpression> &StartExprMutable() {
 		return start_expr;
 	}
-	const unique_ptr<ParsedExpression> &EndExpr() const {
+	const std::unique_ptr<ParsedExpression> &EndExpr() const {
 		return end_expr;
 	}
-	unique_ptr<ParsedExpression> &EndExprMutable() {
+	std::unique_ptr<ParsedExpression> &EndExprMutable() {
 		return end_expr;
 	}
-	const vector<OrderByNode> &ArgOrders() const {
+	const std::vector<OrderByNode> &ArgOrders() const {
 		return arg_orders;
 	}
-	vector<OrderByNode> &ArgOrdersMutable() {
+	std::vector<OrderByNode> &ArgOrdersMutable() {
 		return arg_orders;
 	}
 
-	const vector<FunctionArgument> &GetArguments() const {
+	const std::vector<FunctionArgument> &GetArguments() const {
 		return arguments;
 	}
 
-	vector<FunctionArgument> &GetArgumentsMutable() {
+	std::vector<FunctionArgument> &GetArgumentsMutable() {
 		return arguments;
 	}
 
@@ -176,7 +176,7 @@ public:
 	}
 
 	template <typename T>
-	static string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
+	static std::string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
 		const auto &arguments = [&]() -> const auto & {
 			if constexpr (std::is_same_v<T, WindowExpression>) {
 				return entry.GetArguments();
@@ -190,7 +190,7 @@ public:
 
 		// Rows/Range
 		std::string_view units = "ROWS";
-		string from;
+		std::string from;
 		auto window_start = entry.WindowStart();
 		auto window_end = entry.WindowEnd();
 		auto &start_expr = entry.StartExpr();
@@ -227,7 +227,7 @@ public:
 			throw InternalException("Unrecognized FROM in WindowExpression");
 		}
 
-		string to;
+		std::string to;
 		switch (window_end) {
 		case WindowBoundary::CURRENT_ROW_RANGE:
 			if (window_start != WindowBoundary::UNBOUNDED_PRECEDING) {
@@ -296,15 +296,15 @@ public:
 		return absl::StrCat(qualification, function_name, "(",
 		                    entry.Distinct() && !arguments.empty() ? "DISTINCT " : "",
 		                    absl::StrJoin(arguments, ", ", ToStringFormatter()), arg_orders.empty() ? "" : " ORDER BY ",
-		                    arg_orders.empty() ? string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
+		                    arg_orders.empty() ? std::string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
 		                    entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",
-		                    entry.Filter() ? entry.Filter()->ToString() : string(), ") OVER (",
+		                    entry.Filter() ? entry.Filter()->ToString() : std::string(), ") OVER (",
 		                    partitions.empty() ? "" : "PARTITION BY ",
-		                    partitions.empty() ? string() : absl::StrJoin(partitions, ", ", ToStringFormatter()),
+		                    partitions.empty() ? std::string() : absl::StrJoin(partitions, ", ", ToStringFormatter()),
 		                    orders.empty()       ? ""
 		                    : partitions.empty() ? "ORDER BY "
 		                                         : " ORDER BY ",
-		                    orders.empty() ? string() : absl::StrJoin(orders, ", ", ToStringFormatter()),
+		                    orders.empty() ? std::string() : absl::StrJoin(orders, ", ", ToStringFormatter()),
 		                    has_frame && (!partitions.empty() || !orders.empty()) ? " " : "", has_frame ? units : "",
 		                    has_range   ? " BETWEEN "
 		                    : has_frame ? " "
@@ -317,13 +317,13 @@ private:
 	//! Qualified name of the aggregate function (catalog.schema.name)
 	QualifiedName qualified_name;
 	//! The child expression of the main window function
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	//! The set of expressions to partition by
-	vector<unique_ptr<ParsedExpression>> partitions;
+	std::vector<std::unique_ptr<ParsedExpression>> partitions;
 	//! The set of ordering clauses
-	vector<OrderByNode> orders;
+	std::vector<OrderByNode> orders;
 	//! Expression representing a filter, only used for aggregates
-	unique_ptr<ParsedExpression> filter_expr;
+	std::unique_ptr<ParsedExpression> filter_expr;
 	//! True if we parsed IGNORE/RESPECT NULLS
 	bool has_ignore_nulls = false;
 	//! True to ignore NULL values
@@ -336,13 +336,13 @@ private:
 	//! The EXCLUDE clause
 	WindowExcludeMode exclude_clause = WindowExcludeMode::NO_OTHER;
 
-	unique_ptr<ParsedExpression> start_expr;
-	unique_ptr<ParsedExpression> end_expr;
+	std::unique_ptr<ParsedExpression> start_expr;
+	std::unique_ptr<ParsedExpression> end_expr;
 
 	//! The set of argument ordering clauses
 	//! These are distinct from the frame ordering clauses e.g., the "x" in
 	//! FIRST_VALUE(a ORDER BY x) OVER (PARTITION BY p ORDER BY s)
-	vector<OrderByNode> arg_orders;
+	std::vector<OrderByNode> arg_orders;
 
 private:
 	WindowExpression();

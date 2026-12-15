@@ -4,16 +4,16 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> BaseFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
+std::unique_ptr<BaseStatistics> BaseFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
 	return nullptr;
 }
 
-unique_ptr<BaseStatistics> BaseFileReader::GetVirtualColumnStatistics(ClientContext &context,
+std::unique_ptr<BaseStatistics> BaseFileReader::GetVirtualColumnStatistics(ClientContext &context,
                                                                       column_t virtual_column_id) {
 	return nullptr;
 }
 
-shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
+std::shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
 	throw NotImplementedException("Union by name not supported for reader of type %s", GetReaderType());
 }
 
@@ -46,15 +46,15 @@ InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
 	return {};
 }
 
-bool BaseFileReader::ListPartitions(ClientContext &context, vector<PartitionStatistics> &result) {
+bool BaseFileReader::ListPartitions(ClientContext &context, std::vector<PartitionStatistics> &result) {
 	return false;
 }
 
-void BaseFileReader::SetPartitionsToScan(vector<idx_t> partitions, optional<ScanSamplingInfo> sampling) {
+void BaseFileReader::SetPartitionsToScan(std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling) {
 	throw InternalException("Reader %s does not support SetPartitionsToScan", GetReaderType());
 }
 
-unique_ptr<BaseStatistics> BaseUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
+std::unique_ptr<BaseStatistics> BaseUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
 	return nullptr;
 }
 

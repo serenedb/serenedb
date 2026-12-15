@@ -83,8 +83,8 @@ catalog::Tokenizer::TokenizerWrapper AcquireForRows(
 struct TsLexizeBindData final : public duckdb::FunctionData {
   duckdb::idx_t db_id;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TsLexizeBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TsLexizeBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
     return db_id == other.Cast<TsLexizeBindData>().db_id;
@@ -211,7 +211,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
 using ScalarFnPtr = void (*)(duckdb::DataChunk&, duckdb::ExpressionState&,
                              duckdb::Vector&);
 
-duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
+std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
@@ -234,12 +234,12 @@ duckdb::unique_ptr<duckdb::FunctionData> TsLexizeBind(
     fn.SetFallible();
   }
   fn.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
-  auto bind = duckdb::make_uniq<TsLexizeBindData>();
+  auto bind = std::make_unique<TsLexizeBindData>();
   bind->db_id = ConnectionContext::Get(context).GetDatabaseId();
   return bind;
 }
 
-duckdb::ScalarFunction MakeFn(duckdb::vector<duckdb::LogicalType> args,
+duckdb::ScalarFunction MakeFn(std::vector<duckdb::LogicalType> args,
                               const duckdb::LogicalType& token,
                               ScalarFnPtr dynamic_fn,
                               duckdb::bind_scalar_function_t bind) {

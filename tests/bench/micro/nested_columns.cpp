@@ -145,7 +145,7 @@ std::string EmptySql(Shape shape) {
 
 struct Data {
   duckdb::LogicalType type;
-  std::vector<duckdb::unique_ptr<duckdb::DataChunk>> chunks;
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
 };
 
 const Data& GetData(Shape shape) {

@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <iresearch/common/shared_ptr.hpp>
+#include <memory>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <string>
@@ -43,7 +43,7 @@ namespace irs {
 
 struct Workers {
   duckdb::TaskScheduler& scheduler;
-  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  std::shared_ptr<duckdb::SchedulerAccount> account;
   duckdb::TaskSchedulerType queue = duckdb::TaskSchedulerType::REGULAR;
   size_t width = 1;
   TrackedAllocator<> alloc = GlobalAccount();
@@ -91,7 +91,7 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   duckdb::TaskExecutor executor{workers.scheduler, workers.account,
                                 workers.queue};
   for (size_t task = 0; task != tasks; ++task) {
-    executor.ScheduleTask(duckdb::unique_ptr<duckdb::BaseExecutorTask>{
+    executor.ScheduleTask(std::unique_ptr<duckdb::BaseExecutorTask>{
       new (workers.alloc) Task(executor, next, count, body)});
   }
   executor.WorkOnTasks();

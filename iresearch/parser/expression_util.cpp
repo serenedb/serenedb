@@ -6,7 +6,7 @@
 namespace duckdb {
 
 template <class T>
-bool ExpressionUtil::ExpressionListEquals(const vector<unique_ptr<T>> &a, const vector<unique_ptr<T>> &b) {
+bool ExpressionUtil::ExpressionListEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b) {
 	if (a.size() != b.size()) {
 		return false;
 	}
@@ -19,7 +19,7 @@ bool ExpressionUtil::ExpressionListEquals(const vector<unique_ptr<T>> &a, const 
 }
 
 template <class T>
-bool ExpressionUtil::ExpressionSetEquals(const vector<unique_ptr<T>> &a, const vector<unique_ptr<T>> &b) {
+bool ExpressionUtil::ExpressionSetEquals(const std::vector<std::unique_ptr<T>> &a, const std::vector<std::unique_ptr<T>> &b) {
 	if (a.size() != b.size()) {
 		return false;
 	}
@@ -51,16 +51,16 @@ bool ExpressionUtil::ExpressionSetEquals(const vector<unique_ptr<T>> &a, const v
 	return true;
 }
 
-bool ExpressionUtil::ListEquals(const vector<unique_ptr<ParsedExpression>> &a,
-                                const vector<unique_ptr<ParsedExpression>> &b) {
+bool ExpressionUtil::ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &a,
+                                const std::vector<std::unique_ptr<ParsedExpression>> &b) {
 	return ExpressionListEquals<ParsedExpression>(a, b);
 }
 
-bool ExpressionUtil::ListEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b) {
+bool ExpressionUtil::ListEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b) {
 	return ExpressionListEquals<Expression>(a, b);
 }
 
-bool ExpressionUtil::SetEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b) {
+bool ExpressionUtil::SetEquals(const std::vector<std::unique_ptr<Expression>> &a, const std::vector<std::unique_ptr<Expression>> &b) {
 	return ExpressionSetEquals<Expression>(a, b);
 }
 

@@ -18,8 +18,8 @@ struct BoundCTEData {
 	Identifier ctename;
 	CTEMaterialize materialized;
 	TableIndex setop_index;
-	shared_ptr<Binder> child_binder;
-	shared_ptr<CTEBindState> cte_bind_state;
+	std::shared_ptr<Binder> child_binder;
+	std::shared_ptr<CTEBindState> cte_bind_state;
 };
 
 static bool IsDMLQueryNode(QueryNodeType t) {
@@ -33,8 +33,8 @@ static bool IsSideEffectingQueryNode(QueryNodeType type) {
 
 BoundStatement Binder::BindNode(QueryNode &node) {
 	StackDepth::Check();
-	reference<Binder> current_binder(*this);
-	vector<BoundCTEData> bound_ctes;
+	std::reference_wrapper<Binder> current_binder(*this);
+	std::vector<BoundCTEData> bound_ctes;
 	idx_t dml_cte_count = 0;
 	for (auto &cte : node.cte_map.map) {
 		auto cte_type = cte.second->query_node->type;
@@ -102,7 +102,7 @@ BoundStatement Binder::BindNode(QueryNode &node) {
 	return result;
 }
 
-CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const vector<Identifier> &aliases_p,
+CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const std::vector<Identifier> &aliases_p,
                            optional_ptr<const TriggerCatalogEntry> trigger_p)
     : parent_binder(parent_binder_p), cte_def(cte_def_p), aliases(aliases_p), trigger(trigger_p),
       active_binder_count(parent_binder.GetEnclosingScopes().size()) {
@@ -129,8 +129,8 @@ void CTEBindState::Bind(CTEBinding &binding) {
 
 	// add this CTE to the query binder on the RHS with "CANNOT_BE_REFERENCED" to detect recursive references to
 	// ourselves
-	query_binder->bind_context.AddCTEBinding(binding.GetIndex(), binding.GetBindingAlias(), vector<Identifier>(),
-	                                         vector<LogicalType>(), CTEType::CANNOT_BE_REFERENCED);
+	query_binder->bind_context.AddCTEBinding(binding.GetIndex(), binding.GetBindingAlias(), std::vector<Identifier>(),
+	                                         std::vector<LogicalType>(), CTEType::CANNOT_BE_REFERENCED);
 
 	// bind the actual CTE
 	auto &properties = parent_binder.GetStatementProperties();
@@ -164,14 +164,14 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 	// instead of eagerly binding the CTE here we add the CTE bind state to the list of CTE bindings
 	// the CTE is bound lazily - when referenced for the first time we perform the binding
 	result.cte_bind_state =
-	    make_shared_ptr<CTEBindState>(*this, *statement.query_node, statement.aliases, statement.trigger);
+	    std::make_shared<CTEBindState>(*this, *statement.query_node, statement.aliases, statement.trigger);
 
 	result.child_binder = Binder::CreateBinder(context, this);
 
 	// Add bindings of left side to temporary CTE bindings context
 	// as we are binding a CTE currently, we take precedence over the existing binding.
 	// This implements the CTE shadowing behavior.
-	auto cte_binding = make_uniq<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index);
+	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index);
 	cte_binding->trigger_generated = statement.is_trigger_generated;
 	auto &binding = *cte_binding;
 	auto &child = *result.child_binder;
@@ -181,7 +181,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 		child.cte_chain = cte_chain;
 		child.cte_chain_position = cte_chain_position + 1;
 	} else {
-		child.cte_chain = make_shared_ptr<CTEChain>(child);
+		child.cte_chain = std::make_shared<CTEChain>(child);
 	}
 	child.cte_chain->bindings[binding.GetBindingAlias().GetAlias()].emplace_back(child.cte_chain_position, binding);
 	return result;
@@ -194,7 +194,7 @@ BoundStatement Binder::FinishCTE(BoundCTEData &bound_cte, BoundStatement child) 
 		if (has_side_effects) {
 			// Side-effecting CTEs always execute even if not referenced - force bind now
 			auto dummy_binding =
-			    make_uniq<CTEBinding>(BindingAlias(bound_cte.ctename), bound_cte.cte_bind_state, bound_cte.setop_index);
+			    std::make_unique<CTEBinding>(BindingAlias(bound_cte.ctename), bound_cte.cte_bind_state, bound_cte.setop_index);
 			bound_cte.cte_bind_state->Bind(*dummy_binding);
 		} else {
 			// CTE without side effects was not referenced - just ignore it
@@ -218,7 +218,7 @@ BoundStatement Binder::FinishCTE(BoundCTEData &bound_cte, BoundStatement child) 
 	auto cte_query = std::move(bind_state.query.plan);
 	auto cte_child = std::move(child.plan);
 
-	auto root = make_uniq<LogicalMaterializedCTE>(bound_cte.ctename, bound_cte.setop_index, result.types.size(),
+	auto root = std::make_unique<LogicalMaterializedCTE>(bound_cte.ctename, bound_cte.setop_index, result.types.size(),
 	                                              std::move(cte_query), std::move(cte_child), bound_cte.materialized);
 
 	result.plan = std::move(root);

@@ -61,11 +61,11 @@ public:
 	}
 
 	//! Sets the projection pushdown for this reader, by top level column index
-	void SetColumnProjection(const vector<idx_t> &column_indexes);
+	void SetColumnProjection(const std::vector<idx_t> &column_indexes);
 	//! Gets the base schema with no projection pushdown
 	const ArrowSchema *GetBaseSchema();
 
-	ArrowIpcMessageType ReadNextMessage(vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok = true);
+	ArrowIpcMessageType ReadNextMessage(std::vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok = true);
 	virtual ArrowIpcMessageType ReadNextMessage() {
 		throw InternalException("IPCStreamReader::ReadNextMessage not implemented");
 	}
@@ -100,12 +100,12 @@ protected:
 	static const char *MessageTypeString(ArrowIpcMessageType message_type);
 
 	ArrowIpcValidation validation = ArrowIpcValidation::FULL;
-	unique_ptr<ArrowIpcDecoder> decoder;
+	std::unique_ptr<ArrowIpcDecoder> decoder;
 	//! The header of the current message, which points into the bytes the reader keeps for it
 	ArrowIpcMessage message;
 	//! The size of the current message's header, its prefix included
 	idx_t header_size_bytes = 0;
-	vector<idx_t> projected_columns;
+	std::vector<idx_t> projected_columns;
 	ArrowSchemaWrapper projected_schema;
 	//! Schema without projection applied to it
 	ArrowSchemaWrapper base_schema;

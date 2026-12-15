@@ -126,7 +126,7 @@ public:
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		switch (suggestion_type) {
 		case SuggestionState::SUGGEST_KEYWORD:
 			return "KEYWORD";

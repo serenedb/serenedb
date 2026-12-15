@@ -1492,7 +1492,7 @@ class RecordNode final : public TextNode {
   std::string _separator;
   std::string _close;
   std::string _null_text;
-  duckdb::vector<TextColumn> _columns;
+  std::vector<TextColumn> _columns;
   duckdb::TextNestedColumn _column;
 };
 

@@ -16,14 +16,14 @@ class Optimizer;
 
 class PartitionedExecution {
 public:
-	PartitionedExecution(Optimizer &optimizer, unique_ptr<LogicalOperator> &root);
+	PartitionedExecution(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &root);
 
 public:
-	void Optimize(unique_ptr<LogicalOperator> &op);
+	void Optimize(std::unique_ptr<LogicalOperator> &op);
 
 private:
 	Optimizer &optimizer;
-	unique_ptr<LogicalOperator> &root;
+	std::unique_ptr<LogicalOperator> &root;
 	const idx_t num_threads;
 };
 

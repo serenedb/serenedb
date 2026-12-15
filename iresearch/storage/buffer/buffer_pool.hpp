@@ -8,11 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_buffer.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -74,7 +73,7 @@ public:
 
 	TemporaryMemoryManager &GetTemporaryMemoryManager();
 
-	vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
+	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
 	//! Take per-database ObjectCache under buffer pool's memory management.
 	//! Notice, object cache should be registered for at most once, otherwise InvalidInput exception is thrown.
@@ -97,10 +96,10 @@ protected:
 		TempBufferPoolReservation reservation;
 	};
 	virtual EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
-	                                   unique_ptr<FileBuffer> *buffer = nullptr);
+	                                   std::unique_ptr<FileBuffer> *buffer = nullptr);
 	virtual EvictionResult EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
 	                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
-	                                           unique_ptr<FileBuffer> *buffer);
+	                                           std::unique_ptr<FileBuffer> *buffer);
 
 	//! Evict object cache entries if needed.
 	EvictionResult EvictObjectCacheEntries(MemoryTag tag, idx_t extra_memory, idx_t memory_limit);
@@ -131,7 +130,7 @@ protected:
 	static constexpr idx_t MANAGED_BUFFER_QUEUE_SIZE = 6;
 	static constexpr idx_t TINY_BUFFER_QUEUE_SIZE = 1;
 	//! Mapping and priority order for the eviction queues
-	const array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
+	const std::array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
 
 protected:
 	class Account final : public irs::SharedBudget {
@@ -149,26 +148,26 @@ protected:
 	};
 
 	//! The lock for changing the memory limit
-	mutex limit_lock;
+	absl::Mutex limit_lock;
 	//! The memory the pool holds, limited to the maximum amount of memory that the buffer manager can keep
 	Account account;
 	//! The memory the pool holds per tag, charged to the account
 	std::array<TagAccount, MEMORY_TAG_COUNT> tag_accounts;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
-	atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
+	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit
 	static constexpr idx_t BULK_DEALLOCATION_FLUSH_DIVISOR = 16;
-	atomic<idx_t> external_file_cache_min_memory;
+	std::atomic<idx_t> external_file_cache_min_memory;
 	static constexpr idx_t EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR = 20;
 	//! Eviction queues
-	vector<unique_ptr<EvictionQueue>> queues;
+	std::vector<std::unique_ptr<EvictionQueue>> queues;
 	//! Memory manager for concurrently used temporary memory, e.g., for physical operators
-	unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
+	std::unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
 	//! The block allocator
 	BlockAllocator &block_allocator;
 	//! Per-database singleton object cache managed by buffer pool.
 	optional_ptr<ObjectCache> object_cache = nullptr;
-	array<atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
 };
 
 } // namespace duckdb

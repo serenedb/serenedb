@@ -245,7 +245,7 @@ std::unique_ptr<duckdb::BufferedFileWriter> IndexDir::Create(
   return irs::format_utils::OpenOutput(Fs(), Root(), name, TestAccount());
 }
 
-duckdb::shared_ptr<duckdb::InputFile> IndexDir::Open(
+std::shared_ptr<duckdb::InputFile> IndexDir::Open(
   std::string_view name, duckdb::MappedFileAccess access) const {
   return Fs().OpenInputFile(Fs().JoinPath(Root(), name), access);
 }
@@ -268,7 +268,7 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 }
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
   for (const auto name : names) {
     paths.push_back(Fs().JoinPath(Root(), name));
   }

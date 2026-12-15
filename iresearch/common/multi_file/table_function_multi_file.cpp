@@ -26,7 +26,7 @@ public:
 	//! "scanned" is handed over and cleared on every report - the profiler sums what each thread reports, so a
 	//! scanned row group must be handed over exactly once. "total" is the size of the scan, which every thread
 	//! reports identically and the profiler does not sum, so it is never cleared
-	mutex metrics_lock;
+	absl::Mutex metrics_lock;
 	idx_t collected_scanned = 0;
 	idx_t collected_total = 0;
 };
@@ -40,9 +40,9 @@ public:
 	ThreadContext thread_context;
 	//! The reader the local state below belongs to - kept alive so its resources can still be released after the
 	//! multi file reader has moved on to the next file
-	shared_ptr<BaseFileReader> reader;
+	std::shared_ptr<BaseFileReader> reader;
 	//! The local state of the wrapped function
-	unique_ptr<LocalTableFunctionState> local_state;
+	std::unique_ptr<LocalTableFunctionState> local_state;
 	MultiFileAdaptiveFilterCache filter_order;
 	optional_ptr<AdaptiveFilter> scan_filter_order;
 };
@@ -70,7 +70,7 @@ TableFunctionFileReader::TableFunctionFileReader(TableFunction function_p, OpenF
 
 TableFunctionFileReader::~TableFunctionFileReader() = default;
 
-string TableFunctionFileReader::GetReaderType() const {
+std::string TableFunctionFileReader::GetReaderType() const {
 	return settings.reader_type;
 }
 
@@ -87,12 +87,12 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 		throw InternalException("Table function %s cannot be wrapped in a multi file function - it has no bind",
 		                        function.name);
 	}
-	vector<Value> inputs;
+	std::vector<Value> inputs;
 	inputs.emplace_back(file.path);
 	auto parameters = named_parameters;
 	function.GetSignature().FillNamedDefaults(context, parameters);
-	vector<LogicalType> input_table_types;
-	vector<Identifier> input_table_names;
+	std::vector<LogicalType> input_table_types;
+	std::vector<Identifier> input_table_names;
 	TableFunctionRef empty_ref;
 	BoundTableFunction bound_function(function);
 	TableFunctionBindInput bind_input(inputs, parameters, input_table_types, input_table_names,
@@ -140,7 +140,7 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 	}
 }
 
-unique_ptr<BaseStatistics> TableFunctionUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
+std::unique_ptr<BaseStatistics> TableFunctionUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
 	if (!statistics || !bind_data) {
 		return nullptr;
 	}
@@ -151,8 +151,8 @@ unique_ptr<BaseStatistics> TableFunctionUnionData::GetStatistics(ClientContext &
 	return statistics(context, bind_data.get(), col_idx.GetIndex());
 }
 
-shared_ptr<BaseUnionData> TableFunctionFileReader::GetUnionData(idx_t file_idx) {
-	auto result = make_shared_ptr<TableFunctionUnionData>(file);
+std::shared_ptr<BaseUnionData> TableFunctionFileReader::GetUnionData(idx_t file_idx) {
+	auto result = std::make_shared<TableFunctionUnionData>(file);
 	result->names = IdentifiersToStrings(names);
 	result->types = types;
 	result->cardinality = cardinality;
@@ -165,7 +165,7 @@ shared_ptr<BaseUnionData> TableFunctionFileReader::GetUnionData(idx_t file_idx) 
 	return std::move(result);
 }
 
-unique_ptr<BaseStatistics> TableFunctionFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
+std::unique_ptr<BaseStatistics> TableFunctionFileReader::GetStatistics(ClientContext &context, const Identifier &name) {
 	if (!function.statistics || !bind_data) {
 		return nullptr;
 	}
@@ -176,7 +176,7 @@ unique_ptr<BaseStatistics> TableFunctionFileReader::GetStatistics(ClientContext 
 	return function.statistics(context, bind_data.get(), col_idx.GetIndex());
 }
 
-unique_ptr<BaseStatistics> TableFunctionFileReader::GetVirtualColumnStatistics(ClientContext &context,
+std::unique_ptr<BaseStatistics> TableFunctionFileReader::GetVirtualColumnStatistics(ClientContext &context,
                                                                                column_t virtual_column_id) {
 	if (!function.statistics || !bind_data) {
 		return nullptr;
@@ -201,7 +201,7 @@ void TableFunctionFileReader::CollectMetrics(ClientContext &context, GlobalTable
 	auto &gstate = gstate_p.Cast<TableFunctionMultiFileGlobalState>();
 	// several threads can collect the metrics of a file at once - they are asked for under the lock, so that the
 	// growth of the file is added only once
-	lock_guard<mutex> guard(gstate.metrics_lock);
+	absl::MutexLock guard(gstate.metrics_lock);
 	OperatorMetrics file_metrics;
 	TableFunctionGetMetricsInput input(context, bind_data.get(), nullptr, global_state.get(), file_metrics);
 	function.get_metrics(input);
@@ -222,7 +222,7 @@ void TableFunctionFileReader::PrepareInitInput() {
 	}
 	// the multi file reader does the projection/filter pruning itself - the wrapped function only needs to emit the
 	// (local) columns it is asked for, in order
-	init_input = make_uniq<TableFunctionInitInput>(bind_data.get(), column_indexes, vector<idx_t>(), filters.get());
+	init_input = std::make_unique<TableFunctionInitInput>(bind_data.get(), column_indexes, std::vector<idx_t>(), filters.get());
 	auto &input = *init_input;
 	input.op = scan_op;
 	input.sample_options = sample_options;
@@ -264,7 +264,7 @@ optional_idx TableFunctionFileReader::MaxThreads(ClientContext &context, GlobalT
 
 void TableFunctionFileReader::SetScanState(GlobalTableFunctionState &gstate) {
 	auto &scan_state = gstate.Cast<TableFunctionMultiFileGlobalState>();
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (scan_op != scan_state.op) {
 		scan_op = scan_state.op;
 	}
@@ -274,7 +274,7 @@ void TableFunctionFileReader::SetScanState(GlobalTableFunctionState &gstate) {
 }
 
 void TableFunctionFileReader::InitializeFunctionState(ClientContext &context) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	PrepareInitInput();
 	if (global_state || !function.init_global) {
 		return;
@@ -307,7 +307,7 @@ bool TableFunctionFileReader::NeedsLocalState(const LocalTableFunctionState &lst
 
 void TableFunctionFileReader::InitLocalState(ClientContext &context, TableFunctionMultiFileLocalState &lstate) {
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		PrepareInitInput();
 	}
 	ExecutionContext execution_context(context, lstate.thread_context, nullptr);
@@ -443,7 +443,7 @@ InsertionOrderPreservingMap<Value> TableFunctionFileReader::GetMetadata() const 
 	return metadata;
 }
 
-bool TableFunctionFileReader::ListPartitions(ClientContext &context, vector<PartitionStatistics> &result) {
+bool TableFunctionFileReader::ListPartitions(ClientContext &context, std::vector<PartitionStatistics> &result) {
 	if (!settings.scans_partitions || !function.get_partition_stats || !bind_data) {
 		return false;
 	}
@@ -464,9 +464,9 @@ bool TableFunctionFileReader::ListPartitions(ClientContext &context, vector<Part
 	return true;
 }
 
-void TableFunctionFileReader::SetPartitionsToScan(vector<idx_t> partitions_p, optional<ScanSamplingInfo> sampling_p) {
+void TableFunctionFileReader::SetPartitionsToScan(std::vector<idx_t> partitions_p, std::optional<ScanSamplingInfo> sampling_p) {
 	D_ASSERT(settings.scans_partitions && !global_state);
-	partitions = make_uniq<vector<idx_t>>(std::move(partitions_p));
+	partitions = std::make_unique<std::vector<idx_t>>(std::move(partitions_p));
 	sampling = std::move(sampling_p);
 }
 
@@ -478,12 +478,12 @@ TableFunctionMultiFileWrapper::TableFunctionMultiFileWrapper(TableFunction funct
     : function(std::move(function_p)), settings(std::move(settings_p)) {
 }
 
-unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::CreateInterface(ClientContext &context) {
+std::unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::CreateInterface(ClientContext &context) {
 	throw InternalException("TableFunctionMultiFileWrapper is constructed from the function info instead");
 }
 
-unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::Copy() {
-	auto result = make_uniq<TableFunctionMultiFileWrapper>(function, settings);
+std::unique_ptr<MultiFileReaderInterface> TableFunctionMultiFileWrapper::Copy() {
+	auto result = std::make_unique<TableFunctionMultiFileWrapper>(function, settings);
 	result->copy_rules = copy_rules;
 	return std::move(result);
 }
@@ -497,12 +497,12 @@ void TableFunctionMultiFileWrapper::InitializeFileOptions(MultiFileOptions &file
 	file_options.sampled_schema_is_union = settings.sampled_schema_is_union;
 }
 
-unique_ptr<BaseFileReaderOptions> TableFunctionMultiFileWrapper::InitializeOptions(ClientContext &context,
+std::unique_ptr<BaseFileReaderOptions> TableFunctionMultiFileWrapper::InitializeOptions(ClientContext &context,
                                                                                    optional_ptr<TableFunctionInfo>) {
-	return make_uniq<TableFunctionFileReaderOptions>();
+	return std::make_unique<TableFunctionFileReaderOptions>();
 }
 
-optional<pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction &function,
+std::optional<std::pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction &function,
                                                                                          const Identifier &key) {
 	auto &signature = function.GetSignature();
 	auto index = signature.GetParameterIndexByName(key);
@@ -511,14 +511,14 @@ optional<pair<Identifier, LogicalType>> TableFunctionMultiFileWrapper::GetDeclar
 		if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
 			return {};
 		}
-		return make_pair(param.GetName(), param.GetType());
+		return std::make_pair(param.GetName(), param.GetType());
 	}
 	auto option_schema = signature.GetTypedKwargs();
 	auto option = option_schema ? option_schema->Find(key) : nullptr;
 	if (!option) {
 		return {};
 	}
-	return make_pair(option->name, option->type);
+	return std::make_pair(option->name, option->type);
 }
 
 bool TableFunctionMultiFileWrapper::ParseNamedParameter(const Identifier &key, const Value &val,
@@ -546,8 +546,8 @@ bool TableFunctionMultiFileWrapper::ParseOption(ClientContext &context, const Id
 }
 
 bool TableFunctionMultiFileWrapper::ParseCopyOption(ClientContext &context, const Identifier &key,
-                                                    const vector<Value> &values, BaseFileReaderOptions &options_p,
-                                                    vector<Identifier> &, vector<LogicalType> &) {
+                                                    const std::vector<Value> &values, BaseFileReaderOptions &options_p,
+                                                    std::vector<Identifier> &, std::vector<LogicalType> &) {
 	auto declared_option = GetDeclaredOption(function, key);
 	if (!declared_option) {
 		return false;
@@ -557,7 +557,7 @@ bool TableFunctionMultiFileWrapper::ParseCopyOption(ClientContext &context, cons
 }
 
 Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, const LogicalType &type,
-                                                     const vector<Value> &values) {
+                                                     const std::vector<Value> &values) {
 	if (type.id() == LogicalTypeId::LIST || (type.id() == LogicalTypeId::ANY && values.size() != 1)) {
 		// COPY passes the elements of a list-valued option as separate values - an option that takes any value is
 		// given the list as-is, so that it can report what it expected itself
@@ -580,8 +580,8 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, cons
 }
 
 void TableFunctionMultiFileWrapper::FinalizeCopyBind(ClientContext &context, BaseFileReaderOptions &options_p,
-                                                     const vector<Identifier> &expected_names,
-                                                     const vector<LogicalType> &expected_types) {
+                                                     const std::vector<Identifier> &expected_names,
+                                                     const std::vector<LogicalType> &expected_types) {
 	// COPY takes its columns from the target table - read every file using those columns
 	auto &options = options_p.Cast<TableFunctionFileReaderOptions>();
 	options.expected_names = expected_names;
@@ -589,10 +589,10 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(ClientContext &context, Bas
 	options.copy_rules = copy_rules;
 }
 
-unique_ptr<TableFunctionData>
+std::unique_ptr<TableFunctionData>
 TableFunctionMultiFileWrapper::InitializeBindData(MultiFileBindData &multi_file_data,
-                                                  unique_ptr<BaseFileReaderOptions> options_p) {
-	auto result = make_uniq<TableFunctionMultiFileData>();
+                                                  std::unique_ptr<BaseFileReaderOptions> options_p) {
+	auto result = std::make_unique<TableFunctionMultiFileData>();
 	// the options carry the expected schema when it is known upfront (COPY takes it from the target table)
 	result->options = std::move(options_p->Cast<TableFunctionFileReaderOptions>());
 	return std::move(result);
@@ -615,14 +615,14 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(ClientContext &context, c
 }
 
 void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,
-                                                   const vector<shared_ptr<BaseUnionData>> &union_data,
-                                                   bool union_by_name, vector<LogicalType> &return_types,
-                                                   vector<Identifier> &names) {
+                                                   const std::vector<std::shared_ptr<BaseUnionData>> &union_data,
+                                                   bool union_by_name, std::vector<LogicalType> &return_types,
+                                                   std::vector<Identifier> &names) {
 	schema_combined = true;
 	// combine the types of the files by name - the function can replace or adjust the result
 	MultiFileReaderInterface::CombineSchemas(context, union_data, union_by_name, return_types, names);
 	if (settings.combine_schema) {
-		vector<reference<const FunctionData>> bind_data;
+		std::vector<std::reference_wrapper<const FunctionData>> bind_data;
 		bool have_all_bind_data = true;
 		for (auto &data : union_data) {
 			auto &function_data = data->Cast<TableFunctionUnionData>().bind_data;
@@ -687,14 +687,14 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(MultiFileBindData &multi_fi
 
 //! Drop the per-file bind data of a scan whose schema the function combined itself - every file is re-bound against
 //! that combined schema, so what the files bound to on their own is of no use anymore
-void TableFunctionMultiFileWrapper::ReleaseBindData(const vector<shared_ptr<BaseUnionData>> &union_data) {
+void TableFunctionMultiFileWrapper::ReleaseBindData(const std::vector<std::shared_ptr<BaseUnionData>> &union_data) {
 	for (auto &data : union_data) {
 		data->Cast<TableFunctionUnionData>().bind_data.reset();
 	}
 }
 
-void TableFunctionMultiFileWrapper::BindReader(ClientContext &context, vector<LogicalType> &return_types,
-                                               vector<Identifier> &names, MultiFileBindData &bind_data) {
+void TableFunctionMultiFileWrapper::BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
+                                               std::vector<Identifier> &names, MultiFileBindData &bind_data) {
 	auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
 	// whether the scan reads several files. The file list is only asked here, where it has been created and is
 	// about to be read anyway - a list that is built lazily is not ready to be expanded any earlier
@@ -714,18 +714,18 @@ void TableFunctionMultiFileWrapper::BindReader(ClientContext &context, vector<Lo
 	}
 }
 
-unique_ptr<GlobalTableFunctionState>
+std::unique_ptr<GlobalTableFunctionState>
 TableFunctionMultiFileWrapper::InitializeGlobalState(ClientContext &, MultiFileBindData &,
                                                      MultiFileGlobalState &global_state) {
-	auto result = make_uniq<TableFunctionMultiFileGlobalState>();
+	auto result = std::make_unique<TableFunctionMultiFileGlobalState>();
 	result->op = global_state.op;
 	result->file_count = global_state.file_list.GetTotalFileCount();
 	return std::move(result);
 }
 
-unique_ptr<LocalTableFunctionState> TableFunctionMultiFileWrapper::InitializeLocalState(ClientContext &context,
+std::unique_ptr<LocalTableFunctionState> TableFunctionMultiFileWrapper::InitializeLocalState(ClientContext &context,
                                                                                         GlobalTableFunctionState &) {
-	return make_uniq<TableFunctionMultiFileLocalState>(context);
+	return std::make_unique<TableFunctionMultiFileLocalState>(context);
 }
 
 bool TableFunctionMultiFileWrapper::SupportsReadAhead(const MultiFileBindData &bind_data) const {
@@ -768,40 +768,40 @@ void TableFunctionMultiFileWrapper::FinishReading(ClientContext &context, Global
 	lstate.reader->Cast<TableFunctionFileReader>().FinishBatch(context, *lstate.local_state);
 }
 
-shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context, const OpenFileInfo &file,
+std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context, const OpenFileInfo &file,
                                                                        BaseFileReaderOptions &options_p,
                                                                        const MultiFileOptions &file_options) {
 	auto &options = options_p.Cast<TableFunctionFileReaderOptions>();
-	auto result = make_shared_ptr<TableFunctionFileReader>(function, file, options.named_parameters, settings);
+	auto result = std::make_shared<TableFunctionFileReader>(function, file, options.named_parameters, settings);
 	// this overload binds a file only to determine the schema of the scan - the file is read by a reader of its own
 	result->BindFunction(context, options, file_options, true);
 	return std::move(result);
 }
 
-shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context,
+std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context,
                                                                        GlobalTableFunctionState &,
                                                                        const OpenFileInfo &file, idx_t,
                                                                        const MultiFileBindData &bind_data) {
 	auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
-	auto result = make_shared_ptr<TableFunctionFileReader>(function, file, data.options.named_parameters, settings);
+	auto result = std::make_shared<TableFunctionFileReader>(function, file, data.options.named_parameters, settings);
 	result->BindFunction(context, data.options, bind_data.file_options);
 	return std::move(result);
 }
 
-shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context,
+std::shared_ptr<BaseFileReader> TableFunctionMultiFileWrapper::CreateReader(ClientContext &context,
                                                                        GlobalTableFunctionState &,
                                                                        BaseUnionData &union_data,
                                                                        const MultiFileBindData &bind_data) {
 	auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
 	auto &union_entry = union_data.Cast<TableFunctionUnionData>();
 	auto result =
-	    make_shared_ptr<TableFunctionFileReader>(function, union_data.file, data.options.named_parameters, settings);
+	    std::make_shared<TableFunctionFileReader>(function, union_data.file, data.options.named_parameters, settings);
 	// this file was already bound to combine the schemas - the bind can reuse what that read from the file
 	result->BindFunction(context, data.options, bind_data.file_options, false, union_entry.bind_data.get());
 	return std::move(result);
 }
 
-unique_ptr<NodeStatistics> TableFunctionMultiFileWrapper::GetCardinality(ClientContext &context,
+std::unique_ptr<NodeStatistics> TableFunctionMultiFileWrapper::GetCardinality(ClientContext &context,
                                                                          const MultiFileBindData &bind_data,
                                                                          idx_t file_count) {
 	auto &data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
@@ -812,7 +812,7 @@ unique_ptr<NodeStatistics> TableFunctionMultiFileWrapper::GetCardinality(ClientC
 	if (!cardinality.IsValid()) {
 		return nullptr;
 	}
-	return make_uniq<NodeStatistics>(cardinality.GetIndex() * file_count);
+	return std::make_unique<NodeStatistics>(cardinality.GetIndex() * file_count);
 }
 
 //===--------------------------------------------------------------------===//
@@ -820,26 +820,26 @@ unique_ptr<NodeStatistics> TableFunctionMultiFileWrapper::GetCardinality(ClientC
 //===--------------------------------------------------------------------===//
 using TableFunctionMultiFileFunction = MultiFileFunction<TableFunctionMultiFileWrapper>;
 
-unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
-    ClientContext &context, TableFunctionBindInput &input, vector<LogicalType> &return_types, vector<Identifier> &names,
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
+    ClientContext &context, TableFunctionBindInput &input, std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
     TableFunction single_file_function, TableFunctionMultiFileSettings settings) {
 	return TableFunctionMultiFileFunction::MultiFileBindInterface(
 	    context, input, return_types, names,
-	    make_uniq<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)));
+	    std::make_unique<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)));
 }
 
-unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
-    ClientContext &context, TableFunctionBindInput &input, vector<LogicalType> &return_types, vector<Identifier> &names,
-    TableFunction single_file_function, TableFunctionMultiFileSettings settings, vector<OpenFileInfo> expanded) {
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
+    ClientContext &context, TableFunctionBindInput &input, std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
+    TableFunction single_file_function, TableFunctionMultiFileSettings settings, std::vector<OpenFileInfo> expanded) {
 	return TableFunctionMultiFileFunction::MultiFileBindInterface(
 	    context, input, return_types, names,
-	    make_uniq<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)),
-	    make_shared_ptr<SimpleMultiFileList>(std::move(expanded)));
+	    std::make_unique<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)),
+	    std::make_shared<SimpleMultiFileList>(std::move(expanded)));
 }
 
-static unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &context, TableFunctionBindInput &input,
-                                                           vector<LogicalType> &return_types,
-                                                           vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &context, TableFunctionBindInput &input,
+                                                           std::vector<LogicalType> &return_types,
+                                                           std::vector<Identifier> &names) {
 	if (!input.table_function.function_info) {
 		// the wrapped function is reached through the function info, which a caller binding the function itself has
 		// to pass along
@@ -851,29 +851,29 @@ static unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &contex
 	                                                        info.settings);
 }
 
-unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(ClientContext &context,
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(ClientContext &context,
                                                                           CopyFromFunctionBindInput &input,
-                                                                          vector<Identifier> &expected_names,
-                                                                          vector<LogicalType> &expected_types) {
+                                                                          std::vector<Identifier> &expected_names,
+                                                                          std::vector<LogicalType> &expected_types) {
 	auto &info = input.tf.function_info->Cast<TableFunctionMultiFileInfo>();
 	return MultiFileBindCopyWith(context, input, expected_names, expected_types, info.function, info.settings);
 }
 
-unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    ClientContext &context, CopyFromFunctionBindInput &input, vector<Identifier> &expected_names,
-    vector<LogicalType> &expected_types, TableFunction single_file_function, TableFunctionMultiFileSettings settings) {
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
+    ClientContext &context, CopyFromFunctionBindInput &input, std::vector<Identifier> &expected_names,
+    std::vector<LogicalType> &expected_types, TableFunction single_file_function, TableFunctionMultiFileSettings settings) {
 	return TableFunctionMultiFileFunction::MultiFileBindCopyInterface(
 	    context, input, expected_names, expected_types,
-	    make_uniq<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)));
+	    std::make_unique<TableFunctionMultiFileWrapper>(std::move(single_file_function), std::move(settings)));
 }
 
-unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopyRules(ClientContext &context,
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopyRules(ClientContext &context,
                                                                                CopyFromFunctionBindInput &input,
-                                                                               vector<Identifier> &expected_names,
-                                                                               vector<LogicalType> &expected_types,
-                                                                               shared_ptr<const CopyFromRules> rules) {
+                                                                               std::vector<Identifier> &expected_names,
+                                                                               std::vector<LogicalType> &expected_types,
+                                                                               std::shared_ptr<const CopyFromRules> rules) {
 	auto &info = input.tf.function_info->Cast<TableFunctionMultiFileInfo>();
-	auto interface = make_uniq<TableFunctionMultiFileWrapper>(info.function, info.settings);
+	auto interface = std::make_unique<TableFunctionMultiFileWrapper>(info.function, info.settings);
 	interface->copy_rules = std::move(rules);
 	auto parsed = input.info.Copy();
 	parsed->options.clear();
@@ -896,7 +896,7 @@ static void TableFunctionMultiFileGetMetrics(TableFunctionGetMetricsInput &input
 	auto &scan_state = gstate.global_state->Cast<TableFunctionMultiFileGlobalState>();
 	{
 		// collect what the files that are still open have counted so far
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		for (auto &reader_data : gstate.readers) {
 			// a file that is still being opened has its reader assigned under its own lock - skip it until it is open
 			if (!reader_data) {
@@ -909,7 +909,7 @@ static void TableFunctionMultiFileGetMetrics(TableFunctionGetMetricsInput &input
 			}
 		}
 	}
-	lock_guard<mutex> metrics_guard(scan_state.metrics_lock);
+	absl::MutexLock metrics_guard(scan_state.metrics_lock);
 	// the row groups scanned are handed over once - the profiler sums what every thread reports
 	input.operator_metrics.row_groups_scanned += scan_state.collected_scanned;
 	scan_state.collected_scanned = 0;
@@ -919,7 +919,7 @@ static void TableFunctionMultiFileGetMetrics(TableFunctionGetMetricsInput &input
 
 class ScannedFilePartition final : public PartitionRowGroup {
 public:
-	ScannedFilePartition(const MultiFileBindData &bind_data_p, shared_ptr<PartitionRowGroup> file_p)
+	ScannedFilePartition(const MultiFileBindData &bind_data_p, std::shared_ptr<PartitionRowGroup> file_p)
 	    : bind_data(bind_data_p), file(std::move(file_p)) {
 	}
 
@@ -941,12 +941,12 @@ public:
 
 private:
 	const MultiFileBindData &bind_data;
-	const shared_ptr<PartitionRowGroup> file;
+	const std::shared_ptr<PartitionRowGroup> file;
 };
 
-vector<PartitionStatistics> TableFunctionMultiFileWrapper::GetPartitionStats(ClientContext &context,
+std::vector<PartitionStatistics> TableFunctionMultiFileWrapper::GetPartitionStats(ClientContext &context,
                                                                              GetPartitionStatsInput &input) {
-	vector<PartitionStatistics> result;
+	std::vector<PartitionStatistics> result;
 	auto &bind_data = input.bind_data->Cast<MultiFileBindData>();
 	if (bind_data.file_list->GetExpandResult() != FileExpandResult::SINGLE_FILE || !bind_data.initial_reader) {
 		return result;
@@ -965,25 +965,25 @@ vector<PartitionStatistics> TableFunctionMultiFileWrapper::GetPartitionStats(Cli
 	for (auto &partition : result) {
 		if (partition.partition_row_group) {
 			partition.partition_row_group =
-			    make_shared_ptr<ScannedFilePartition>(bind_data, std::move(partition.partition_row_group));
+			    std::make_shared<ScannedFilePartition>(bind_data, std::move(partition.partition_row_group));
 		}
 	}
 	return result;
 }
 
-static vector<column_t> TableFunctionMultiFileGetRowIdColumns(ClientContext &, optional_ptr<FunctionData>) {
+static std::vector<column_t> TableFunctionMultiFileGetRowIdColumns(ClientContext &, optional_ptr<FunctionData>) {
 	return {MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX, MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER};
 }
 
-static void TableFunctionMultiFileSetScanOrder(ClientContext &, unique_ptr<RowGroupOrderOptions> order_options,
+static void TableFunctionMultiFileSetScanOrder(ClientContext &, std::unique_ptr<RowGroupOrderOptions> order_options,
                                                optional_ptr<FunctionData> bind_data) {
-	bind_data->Cast<MultiFileBindData>().scan_order = shared_ptr<RowGroupOrderOptions>(std::move(order_options));
+	bind_data->Cast<MultiFileBindData>().scan_order = std::shared_ptr<RowGroupOrderOptions>(std::move(order_options));
 }
 
-static void TableFunctionMultiFileSetPartitionsToScan(vector<idx_t> partition_indices,
+static void TableFunctionMultiFileSetPartitionsToScan(std::vector<idx_t> partition_indices,
                                                       optional_ptr<FunctionData> bind_data) {
 	bind_data->Cast<MultiFileBindData>().partitions_to_scan =
-	    make_shared_ptr<vector<idx_t>>(std::move(partition_indices));
+	    std::make_shared<std::vector<idx_t>>(std::move(partition_indices));
 }
 
 TableFunction TableFunctionMultiFileWrapper::CreateFunction(TableFunction single_file_function, Identifier name,
@@ -1040,7 +1040,7 @@ TableFunction TableFunctionMultiFileWrapper::CreateFunction(TableFunction single
 		// the bind below reads the wrapped function from here - a function that brought its own bind does not need
 		// this, and leaves the slot to whoever binds it
 		result.function_info =
-		    make_shared_ptr<TableFunctionMultiFileInfo>(std::move(single_file_function), std::move(settings));
+		    std::make_shared<TableFunctionMultiFileInfo>(std::move(single_file_function), std::move(settings));
 	}
 	return std::move(result);
 }

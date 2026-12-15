@@ -69,7 +69,7 @@ SegmentReader::SegmentReader(TrackedAllocator<> alloc,
 
 SegmentReader::SegmentReader(TrackedAllocator<> alloc,
                              duckdb::DatabaseInstance& db,
-                             duckdb::shared_ptr<duckdb::InputFile>&& file,
+                             std::shared_ptr<duckdb::InputFile>&& file,
                              SegmentMeta&& meta)
   : _budget{alloc},
     _db{&db},
@@ -140,7 +140,7 @@ void SegmentReader::OpenIndex(IndexInputs inputs, HnswBases& hnsw) {
         std::move(inputs.norms), hnsw, {});
 }
 
-void SegmentReader::Adopt(duckdb::shared_ptr<duckdb::InputFile> file,
+void SegmentReader::Adopt(std::shared_ptr<duckdb::InputFile> file,
                           SegmentMeta& meta, PostingsInputs postings,
                           WrittenNorms norms, HnswBases& hnsw,
                           std::string_view name) {

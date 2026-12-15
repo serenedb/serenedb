@@ -21,7 +21,7 @@ bool ClientConfig::GetUserVariable(const Identifier &name, Value &result) {
 	return true;
 }
 
-bool ClientConfig::GetUserVariable(const string &name, Value &result) {
+bool ClientConfig::GetUserVariable(const std::string &name, Value &result) {
 	return GetUserVariable(Identifier(name), result);
 }
 

@@ -22,7 +22,7 @@ struct ArenaChunk {
 	AllocatedData data;
 	idx_t current_position;
 	idx_t maximum_size;
-	unsafe_unique_ptr<ArenaChunk> next;
+	std::unique_ptr<ArenaChunk> next;
 	ArenaChunk *prev;
 };
 
@@ -97,8 +97,8 @@ public:
 	}
 
 	template <class T, class... ARGS>
-	unsafe_arena_ptr<T> MakeUnsafePtr(ARGS &&... args) {
-		return unsafe_arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
+	arena_ptr<T> MakeUnsafePtr(ARGS &&... args) {
+		return arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
 	}
 
 	String MakeString(const char *data, const size_t len) {
@@ -127,7 +127,7 @@ private:
 	//! Internal allocator that is used by the arena allocator
 	irs::TrackedAllocator<> allocator;
 	idx_t initial_capacity;
-	unsafe_unique_ptr<ArenaChunk> head;
+	std::unique_ptr<ArenaChunk> head;
 	ArenaChunk *tail;
 	//! The total allocated size
 	idx_t allocated_size = 0;

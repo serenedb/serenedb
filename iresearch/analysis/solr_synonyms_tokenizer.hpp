@@ -77,17 +77,17 @@ class SolrSynonymsTokenizer final
     return "expand_solr_synonyms";
   }
 
-  static duckdb::unique_ptr<State> MakeState(TrackedAllocator<> account,
+  static std::unique_ptr<State> MakeState(TrackedAllocator<> account,
                                              std::string_view text);
 
   SolrSynonymsTokenizer(TrackedAllocator<> alloc,
-                        duckdb::shared_ptr<const State> state) noexcept;
+                        std::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
  private:
-  duckdb::shared_ptr<const State> _state;
+  std::shared_ptr<const State> _state;
 };
 
 extern template class TypedTokenizer<SolrSynonymsTokenizer>;

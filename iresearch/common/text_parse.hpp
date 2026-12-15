@@ -447,7 +447,7 @@ struct TextParse {
 			dtime_tz_t time;
 			bool has_offset = false;
 			string_t zone;
-			optional<timestamp_t> local;
+			std::optional<timestamp_t> local;
 			if (!duckdb::Time::TryConvertTimeTZ(value, size, pos, time, has_offset, zone, local, true,
 			                                    NANOS ? &nanos : nullptr)) {
 				return Failed(TextFailure::SYNTAX, pos);
@@ -1240,7 +1240,7 @@ private:
 			if (STRICT || !memchr(ptr, '_', static_cast<size_t>(end - ptr))) {
 				return Failed(TextFailure::SYNTAX, stop - value);
 			}
-			string digits;
+			std::string digits;
 			digits.reserve(static_cast<size_t>(end - ptr));
 			for (auto it = ptr; it != end; it++) {
 				if (*it != '_') {
@@ -1321,7 +1321,7 @@ private:
 			return Parsed(size);
 		}
 		if (timestamp_result == TimestampCastResult::ERROR_RANGE) {
-			string placeholder = "2000-01-01";
+			std::string placeholder = "2000-01-01";
 			placeholder.append(value + date_end, size - date_end);
 			timestamp_result = duckdb::Timestamp::TryConvertTimestamp(placeholder.c_str(), placeholder.size(),
 			                                                          timestamp, false, nullptr, false);

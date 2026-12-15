@@ -37,6 +37,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "connector/term_dict.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 
@@ -287,12 +288,12 @@ void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
 
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
 irs::TrackedUniquePtr<irs::BooleanFilter> MakeConjunctFilter(
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 

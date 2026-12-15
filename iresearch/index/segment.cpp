@@ -45,7 +45,7 @@ namespace {
 
 struct SyncFiles {
   duckdb::FileSystem* fs;
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
 };
 
 void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
@@ -58,7 +58,7 @@ void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
     if (synced) {
       continue;
     }
-    duckdb::vector<std::string> paths;
+    std::vector<std::string> paths;
     for (auto files = first; files != batch.end(); ++files) {
       if ((*files)->fs == fs) {
         paths.append_range((*files)->paths);
@@ -75,7 +75,7 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
   for (const auto& file : SegmentFileNames(name, kinds, GlobalAccount())) {
     paths.push_back(fs.JoinPath(root, file.AsView()));
   }

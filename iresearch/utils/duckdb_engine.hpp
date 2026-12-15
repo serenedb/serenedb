@@ -50,7 +50,7 @@ class DuckDBEngine {
   void Shutdown();
 
   duckdb::DatabaseInstance& instance();
-  duckdb::unique_ptr<duckdb::Connection> CreateConnection();
+  std::unique_ptr<duckdb::Connection> CreateConnection();
 
   static TrackedAllocator<> TrackingAllocator() noexcept {
     return *gBufferAllocator;
@@ -59,7 +59,7 @@ class DuckDBEngine {
  private:
   DuckDBEngine() = default;
 
-  duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
+  std::shared_ptr<duckdb::DatabaseInstance> _instance;
   inline static constinit std::optional<TrackedAllocator<>> gBufferAllocator;
 };
 

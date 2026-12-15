@@ -1801,7 +1801,7 @@ INSTANTIATE_TEST_SUITE_P(IndexColumnTest, IndexColumnTestCase,
 TEST(ColFilterStateCacheTest, RowChunksAreChargedToTheCacheAccount) {
   const auto filter = [] {
     return duckdb::ExpressionFilter{
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::BOOLEAN(true))};
   };
   const auto kept = filter();
@@ -1829,7 +1829,7 @@ TEST(ColFilterStateCacheTest, ARowChunkThatRanOutOfMemoryIsBuiltAgain) {
   irs::LocalBudget session{TestAccount()};
   irs::ColFilterStateCache cache{session};
   const duckdb::ExpressionFilter filter{
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    std::make_unique<duckdb::BoundConstantExpression>(
       duckdb::Value::BOOLEAN(true))};
   const std::array<duckdb::LogicalType, 2> types{duckdb::LogicalType::BIGINT,
                                                  duckdb::LogicalType::VARCHAR};

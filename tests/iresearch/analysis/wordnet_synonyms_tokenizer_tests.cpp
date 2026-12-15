@@ -42,7 +42,7 @@ using SynonymsGroups = std::vector<std::string_view>;
 using SynonymsEntries =
   std::initializer_list<std::pair<std::string_view, SynonymsGroups>>;
 
-duckdb::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
+std::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
   std::string text;
   for (const auto& [word, groups] : entries) {
@@ -51,7 +51,7 @@ duckdb::shared_ptr<const WordnetSynonymsTokenizer::State> StateFromMap(
       absl::StrAppend(&text, "s(", id, ",1,'", escaped, "',v,1,0).\n");
     }
   }
-  return duckdb::shared_ptr<const WordnetSynonymsTokenizer::State>{
+  return std::shared_ptr<const WordnetSynonymsTokenizer::State>{
     WordnetSynonymsTokenizer::MakeState(TestAccount(), text)};
 }
 
@@ -388,7 +388,7 @@ TEST(wordnet_synonyms_tests, make_state_owning_storage) {
 
 TEST(wordnet_synonyms_tests, state_bytes_are_counted_through_root) {
   const auto before = TrackedMemory();
-  auto state = duckdb::shared_ptr<const WordnetSynonymsTokenizer::State>{
+  auto state = std::shared_ptr<const WordnetSynonymsTokenizer::State>{
     WordnetSynonymsTokenizer::MakeState(
       TestAccount(),
       "s(100000002,1,'come',v,1,0).\ns(100000002,2,'advance',v,1,0).")};

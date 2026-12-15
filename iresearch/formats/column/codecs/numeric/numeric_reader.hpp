@@ -311,11 +311,11 @@ class FrameReader {
 
   const uint8_t* Inflated(const NumericFrameMeta& m, uint8_t* dst,
                           uint32_t frame,
-                          duckdb::shared_ptr<DecodedFrame>& held) {
+                          std::shared_ptr<DecodedFrame>& held) {
     if (m.frame.comp_len == m.frame.raw_len) {
       return Data(m);
     }
-    duckdb::shared_ptr<DecodedFrame> admitted;
+    std::shared_ptr<DecodedFrame> admitted;
     if (_cache && Admitted()) {
       if (_segment_key.empty()) {
         _segment_key =
@@ -330,7 +330,7 @@ class FrameReader {
       const auto room = _scan ? _cache->GetMaxMemoryRacy() / kScanCacheDivisor
                               : _cache->GetMaxMemoryRacy();
       if (_cache->GetCurrentMemoryRacy() + m.frame.raw_len <= room) {
-        admitted = duckdb::shared_ptr<DecodedFrame>{
+        admitted = std::shared_ptr<DecodedFrame>{
           MakeTrackedShared<DecodedFrame>(GlobalAccount(), m.frame.raw_len)};
         dst = admitted->Data();
       }
@@ -857,8 +857,8 @@ class FrameReader {
   uint64_t _next = 0;
   bool _scan = false;
   const uint8_t* _view = nullptr;
-  duckdb::shared_ptr<DecodedFrame> _held;
-  duckdb::shared_ptr<DecodedFrame> _view_held;
+  std::shared_ptr<DecodedFrame> _held;
+  std::shared_ptr<DecodedFrame> _view_held;
   uint32_t _source_frame = kNoFrame;
   size_t _source_len = 0;
   const uint8_t* _source = nullptr;
@@ -946,7 +946,7 @@ class FrameReader {
   std::string _segment_key;
   std::string _key;
   int8_t _admit = -1;
-  duckdb::shared_ptr<DecodedFrame> _source_held;
+  std::shared_ptr<DecodedFrame> _source_held;
   TrackedScratchVector<U> _rows;
   TrackedScratchVector<uint8_t> _raw;
   TrackedScratchVector<uint8_t> _shuffled;

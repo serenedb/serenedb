@@ -45,7 +45,7 @@ struct PartitionStatistics {
 	//! Whether or not the count is exact or approximate
 	CountType count_type;
 	//! Optional accessor for row group statistics
-	shared_ptr<PartitionRowGroup> partition_row_group;
+	std::shared_ptr<PartitionRowGroup> partition_row_group;
 };
 
 } // namespace duckdb

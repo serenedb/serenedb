@@ -56,7 +56,7 @@ class DistinctMerger {
 
   void Begin(DistinctStats mode) {
     _mode = mode;
-    _distinct = duckdb::shared_ptr<duckdb::DistinctStatistics>{
+    _distinct = std::shared_ptr<duckdb::DistinctStatistics>{
       MakeTrackedShared<duckdb::DistinctStatistics>(_alloc)};
   }
 
@@ -72,7 +72,7 @@ class DistinctMerger {
     UpdateDistinct(*_distinct, _mode, values, count, _hashes, _buffers);
   }
 
-  duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
+  std::shared_ptr<duckdb::DistinctStatistics> Take() {
     SDB_ASSERT(_distinct);
     return std::move(_distinct);
   }
@@ -81,7 +81,7 @@ class DistinctMerger {
   TrackedAllocator<> _alloc;
   TrackedAllocator<> _buffers;
   DistinctStats _mode = DistinctStats::None;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
+  std::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 

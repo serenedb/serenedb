@@ -116,7 +116,7 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
 }
 
 SegmentNorms::SegmentNorms(TrackedAllocator<> alloc,
-                           duckdb::shared_ptr<duckdb::InputFile> file,
+                           std::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
   if (specs.empty()) {

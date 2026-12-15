@@ -17,8 +17,8 @@ class ExtensionLoader;
 
 class IcebergFunctions {
 public:
-	static vector<TableFunctionSet> GetTableFunctions(ExtensionLoader &loader);
-	static vector<ScalarFunctionSet> GetScalarFunctions();
+	static std::vector<TableFunctionSet> GetTableFunctions(ExtensionLoader &loader);
+	static std::vector<ScalarFunctionSet> GetScalarFunctions();
 	static TableFunctionSet GetIcebergDeletesScanFunction(ClientContext &context);
 
 private:

@@ -21,7 +21,7 @@ static void StructConcatFunction(DataChunk &args, ExpressionState &state, Vector
 	D_ASSERT(offset == result_cols.size());
 }
 
-static unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	// collect names and deconflict, construct return type
@@ -79,7 +79,7 @@ static unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &input)
 	return nullptr;
 }
 
-static unique_ptr<BaseStatistics> StructConcatStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> StructConcatStats(ClientContext &context, FunctionStatisticsInput &input) {
 	const auto &expr = input.expr;
 
 	auto &arg_stats = input.child_stats;

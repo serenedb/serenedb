@@ -20,7 +20,7 @@ constexpr idx_t kRemoteMinClaimBodyBytes = 16 * 1024 * 1024;
 
 //! Names children as DuckDB names columns, which the multi file reader maps by name
 void DeduplicateChildNames(ArrowSchema &schema) {
-	vector<string> names;
+	std::vector<std::string> names;
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		const auto name = schema.children[i]->name;
 		names.push_back(name && name[0] ? name : absl::StrCat("v", i));
@@ -45,9 +45,9 @@ std::pair<idx_t, idx_t> PartRows(idx_t length, idx_t part, idx_t parts) {
 }
 
 struct BatchSlice {
-	shared_ptr<ArrowArrayWrapper> batch;
-	vector<ArrowArray> children;
-	vector<ArrowArray *> child_pointers;
+	std::shared_ptr<ArrowArrayWrapper> batch;
+	std::vector<ArrowArray> children;
+	std::vector<ArrowArray *> child_pointers;
 };
 
 void ReleaseSliceChild(ArrowArray *array) {
@@ -59,9 +59,9 @@ void ReleaseSlice(ArrowArray *array) {
 	array->release = nullptr;
 }
 
-void SliceBatch(shared_ptr<ArrowArrayWrapper> batch, idx_t begin, idx_t end, ArrowArray &out) {
+void SliceBatch(std::shared_ptr<ArrowArrayWrapper> batch, idx_t begin, idx_t end, ArrowArray &out) {
 	const auto &source = batch->arrow_array;
-	auto slice = make_uniq<BatchSlice>();
+	auto slice = std::make_unique<BatchSlice>();
 	slice->children.resize(static_cast<idx_t>(source.n_children));
 	for (idx_t i = 0; i < slice->children.size(); i++) {
 		auto &child = slice->children[i];
@@ -86,7 +86,7 @@ void SliceBatch(shared_ptr<ArrowArrayWrapper> batch, idx_t begin, idx_t end, Arr
 } // namespace
 
 ArrowFile::ArrowFile(ClientContext &context, const OpenFileInfo &file) : path(file.path) {
-	factory = make_shared_ptr<FileIPCStreamFactory>(context, file);
+	factory = std::make_shared<FileIPCStreamFactory>(context, file);
 
 	factory->InitReader();
 	auto &reader = static_cast<IPCFileStreamReader &>(*factory->reader);
@@ -165,7 +165,7 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 		return;
 	}
 	const auto parts_per_claim = threads / claims.size();
-	vector<BlockRange> split;
+	std::vector<BlockRange> split;
 	for (auto &claim : claims) {
 		const auto parts =
 		    MinValue<idx_t>(parts_per_claim, static_cast<idx_t>(blocks[claim.begin].body_length) / min_claim_bytes);
@@ -173,7 +173,7 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 			split.push_back(std::move(claim));
 			continue;
 		}
-		auto shared = make_shared_ptr<SharedBatch>();
+		auto shared = std::make_shared<SharedBatch>();
 		for (idx_t part = 0; part < parts; part++) {
 			split.push_back(BlockRange {claim.begin, claim.end, part, parts, shared});
 		}
@@ -184,11 +184,11 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 void ArrowFile::ReadBatchPart(ArrowFileLocalState &lstate, ArrowArray &out) {
 	const auto &claim = claims[lstate.claim_index];
 	auto &shared = *claim.shared;
-	shared_ptr<ArrowArrayWrapper> batch;
+	std::shared_ptr<ArrowArrayWrapper> batch;
 	{
-		lock_guard<mutex> guard(shared.lock);
+		absl::MutexLock guard(shared.lock);
 		if (!shared.batch) {
-			auto decoded = make_shared_ptr<ArrowArrayWrapper>();
+			auto decoded = std::make_shared<ArrowArrayWrapper>();
 			if (!lstate.block_reader->GetNextBatch(&decoded->arrow_array)) {
 				throw IOException("Arrow IPC file \"%s\" ended before a record batch its footer names", GetFileName());
 			}
@@ -234,7 +234,7 @@ void ArrowFile::InitializeScan(const TableFunctionInitInput &input) {
 bool ArrowFile::Claim(ArrowFileLocalState &lstate) {
 	lstate.prepared = false;
 	if (StreamClaims()) {
-		lock_guard<mutex> guard(claim_lock);
+		absl::MutexLock guard(claim_lock);
 		auto &reader = static_cast<IPCFileStreamReader &>(*factory->reader);
 		if (stream_done) {
 			return false;
@@ -275,13 +275,13 @@ public:
 		ArrowSchemaCopy(*(&scan.schema_root.arrow_schema), *(&schema));
 	}
 
-	unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &) override {
+	std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &) override {
 		// PrepareScan already gave the reader the projection these parameters carry
-		auto out = make_uniq<ArrowArrayStreamWrapper>();
+		auto out = std::make_unique<ArrowArrayStreamWrapper>();
 		if (!scan.claims.empty() && scan.claims[lstate.claim_index].shared) {
 			auto &scan_ref = scan;
 			auto &state = lstate;
-			auto done = make_shared_ptr<bool>(false);
+			auto done = std::make_shared<bool>(false);
 			IpcArrayStream(*lstate.block_reader, [&scan_ref, &state, done](ArrowArray *array) {
 				array->release = nullptr;
 				if (!*done) {
@@ -300,8 +300,8 @@ private:
 	ArrowFileLocalState &lstate;
 };
 
-void ArrowFile::InitializeScanData(ArrowFileLocalState &lstate, shared_ptr<ArrowScanFactory> producer) {
-	lstate.local_arrow_function_data = make_uniq<ArrowScanFunctionData>(std::move(producer));
+void ArrowFile::InitializeScanData(ArrowFileLocalState &lstate, std::shared_ptr<ArrowScanFactory> producer) {
+	lstate.local_arrow_function_data = std::make_unique<ArrowScanFunctionData>(std::move(producer));
 	// A memberwise copy shares the release pointer, so a second scan would free it twice
 	ArrowSchemaCopy(*(&schema_root.arrow_schema), *(&lstate.local_arrow_function_data->schema_root.arrow_schema));
 	lstate.local_arrow_function_data->arrow_table = arrow_table;
@@ -320,15 +320,15 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState &lstate, shared_ptr<Arrow
 		// Only virtual or constant columns are read, so any file column yields the rows
 		local_column_indexes.emplace_back(0);
 	}
-	const vector<idx_t> no_projection_ids;
-	lstate.init_input = make_uniq<TableFunctionInitInput>(*lstate.local_arrow_function_data,
+	const std::vector<idx_t> no_projection_ids;
+	lstate.init_input = std::make_unique<TableFunctionInitInput>(*lstate.local_arrow_function_data,
 	                                                      std::move(local_column_indexes), no_projection_ids, filters);
 	lstate.file_input.expression_map = expression_map;
 	lstate.init_input->multi_file_input = lstate.file_input;
 }
 
 void ArrowFile::ProjectColumns(const ArrowFileLocalState &lstate, IPCFileStreamReader &reader) {
-	vector<idx_t> projection;
+	std::vector<idx_t> projection;
 	for (const auto column_id : lstate.init_input->column_ids) {
 		if (!IsVirtualColumn(column_id)) {
 			projection.push_back(column_id);
@@ -346,11 +346,11 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	lstate.block_reader_open = false;
 	lstate.block_reader = factory->OpenReader();
 	LoadIndex(*lstate.block_reader);
-	InitializeScanData(lstate, make_shared_ptr<BlockScanFactory>(*this, lstate));
+	InitializeScanData(lstate, std::make_shared<BlockScanFactory>(*this, lstate));
 	if (read_columns) {
 		ProjectColumns(lstate, *lstate.block_reader);
 		if (lstate.block_reader->NeedsDictionaries()) {
-			lock_guard<mutex> guard(dictionary_lock);
+			absl::MutexLock guard(dictionary_lock);
 			if (dictionaries) {
 				lstate.block_reader->ShareDictionaries(dictionaries);
 			} else {
@@ -379,7 +379,7 @@ void ArrowFile::StartScan(ClientContext &context, ArrowFileLocalState &lstate) {
 		lstate.local_arrow_local_state->Cast<ArrowScanLocalState>().utf8_validation = utf8_validation;
 	}
 	lstate.table_function_input =
-	    make_uniq<TableFunctionInput>(lstate.local_arrow_function_data.get(), lstate.local_arrow_local_state.get(),
+	    std::make_unique<TableFunctionInput>(lstate.local_arrow_function_data.get(), lstate.local_arrow_local_state.get(),
 	                                  lstate.local_arrow_global_state.get());
 }
 
@@ -435,8 +435,8 @@ AsyncResult ArrowFile::ScheduleIO(ArrowFileLocalState &lstate) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
 	auto &reader = *lstate.block_reader;
-	vector<unique_ptr<AsyncTask>> io_tasks;
-	io_tasks.push_back(make_uniq<CallbackAsyncTask>([&reader] { reader.FetchBlocks(); }, reader.BlockBytes()));
+	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
+	io_tasks.push_back(std::make_unique<CallbackAsyncTask>([&reader] { reader.FetchBlocks(); }, reader.BlockBytes()));
 	return AsyncResult::FromTasks(std::move(io_tasks), TaskSchedulerType::ASYNC);
 }
 
@@ -480,14 +480,14 @@ void ArrowFile::FinishClaim(ArrowFileLocalState &lstate) {
 	lstate.count_owned_reader.reset();
 }
 
-const vector<idx_t> &ArrowFile::BatchStarts() {
-	lock_guard<mutex> guard(batch_starts_lock);
+const std::vector<idx_t> &ArrowFile::BatchStarts() {
+	absl::MutexLock guard(batch_starts_lock);
 	if (!batch_starts.empty()) {
 		return batch_starts;
 	}
 	auto reader = factory->OpenReader();
 	LoadIndex(*reader);
-	vector<idx_t> starts {0};
+	std::vector<idx_t> starts {0};
 	if (count_without_bodies) {
 		reader->SetBlocks(blocks.data(), blocks.data() + blocks.size(),
 		                  block_lengths.empty() ? nullptr : block_lengths.data());
@@ -534,7 +534,7 @@ void ArrowFile::PrepareLookup(ClientContext &context, ArrowFileLocalState &lstat
 	lstate.lookup_chunk.Initialize(context, chunk.GetTypes());
 }
 
-idx_t ArrowFile::LookupBatch(ArrowFileLocalState &lstate, shared_ptr<ArrowArrayWrapper> batch, idx_t batch_start,
+idx_t ArrowFile::LookupBatch(ArrowFileLocalState &lstate, std::shared_ptr<ArrowArrayWrapper> batch, idx_t batch_start,
                              std::span<const int64_t> rows, idx_t begin, idx_t end, std::span<idx_t> survivors,
                              DataChunk &chunk, idx_t found) {
 	auto &scan_state = lstate.local_arrow_local_state->Cast<ArrowScanLocalState>();
@@ -589,7 +589,7 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 		}
 		while (i < rows.size()) {
 			if (static_cast<idx_t>(rows[i]) >= lstate.lookup_batch_end) {
-				auto batch = make_shared_ptr<ArrowArrayWrapper>();
+				auto batch = std::make_shared<ArrowArrayWrapper>();
 				if (!lstate.lookup_reader->GetNextBatch(&batch->arrow_array)) {
 					break;
 				}
@@ -632,7 +632,7 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 		for (idx_t b = 0; b < lstate.lookup_blocks.size(); b++) {
 			const auto row = static_cast<idx_t>(rows[i]);
 			const auto batch_start = *(absl::c_upper_bound(starts, row) - 1);
-			auto batch = make_shared_ptr<ArrowArrayWrapper>();
+			auto batch = std::make_shared<ArrowArrayWrapper>();
 			if (!lstate.block_reader->GetNextBatch(&batch->arrow_array)) {
 				throw IOException("Arrow IPC file \"%s\" ended before a record batch its footer names", GetFileName());
 			}

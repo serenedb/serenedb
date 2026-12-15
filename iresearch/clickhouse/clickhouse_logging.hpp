@@ -12,7 +12,7 @@ public:
 
 	ClickHouseQueryLogType() : LogType(NAME, LEVEL, GetLogType()) {};
 
-	static string ConstructLogMessage(const string &query, int64_t duration);
+	static std::string ConstructLogMessage(const std::string &query, int64_t duration);
 	static LogicalType GetLogType();
 };
 

@@ -73,7 +73,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
   }
 
  private:
-  duckdb::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
+  std::vector<duckdb::LogicalType> _types{duckdb::LogicalType::BIGINT};
   std::vector<sdb::connector::ColumnId> _columns{0};
   int64_t _next_row = 0;
 };

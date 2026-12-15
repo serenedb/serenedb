@@ -151,8 +151,8 @@ void Release(Held& held, const duckdb::BaseStatistics& other,
 }
 
 void MergeColumn(const irs::ColumnReader& column,
-                 duckdb::unique_ptr<duckdb::BaseStatistics>& merged,
-                 duckdb::unique_ptr<duckdb::DistinctStatistics>& distinct) {
+                 std::unique_ptr<duckdb::BaseStatistics>& merged,
+                 std::unique_ptr<duckdb::DistinctStatistics>& distinct) {
   if (!merged) {
     merged = column.MergedStatistics().ToUnique();
   } else {
@@ -336,8 +336,8 @@ void StoreVersion::RecomputeLost(
     irs::field_id field;
     ColumnStatsEntry* stats;
     Held held;
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
     uint64_t count = 0;
   };
   std::vector<Lost> lost;

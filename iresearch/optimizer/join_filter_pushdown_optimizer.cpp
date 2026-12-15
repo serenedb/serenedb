@@ -44,7 +44,7 @@ static bool IsJoinFilterPushdownVariantIntegralCast(const LogicalType &src, cons
 struct JoinFilterExpressionPath {
 	ColumnBinding binding;
 	JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
-	vector<RuntimeFilterCastStep> casts;
+	std::vector<RuntimeFilterCastStep> casts;
 };
 
 static bool PushdownJoinFilterExpressionInternal(const Expression &expr, JoinFilterExpressionPath &path) {
@@ -158,8 +158,8 @@ static bool FilterTargetPreservesLeftInput(JoinType type) {
 	}
 }
 
-static void PushdownProjectionColumns(LogicalProjection &proj, const vector<JoinFilterPushdownColumn> &columns,
-                                      vector<JoinFilterPushdownColumn> &projected_columns) {
+static void PushdownProjectionColumns(LogicalProjection &proj, const std::vector<JoinFilterPushdownColumn> &columns,
+                                      std::vector<JoinFilterPushdownColumn> &projected_columns) {
 	for (auto &filter : columns) {
 		if (filter.probe_column_index.table_index != proj.table_index) {
 			continue;
@@ -174,8 +174,8 @@ static void PushdownProjectionColumns(LogicalProjection &proj, const vector<Join
 }
 
 void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
-                                                           vector<JoinFilterPushdownColumn> columns,
-                                                           vector<PushdownFilterTarget> &targets, bool for_scan_order) {
+                                                           std::vector<JoinFilterPushdownColumn> columns,
+                                                           std::vector<PushdownFilterTarget> &targets, bool for_scan_order) {
 	auto &probe_child = op;
 	switch (probe_child.type) {
 	case LogicalOperatorType::LOGICAL_LIMIT:
@@ -216,7 +216,7 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 		auto &setop = probe_child.Cast<LogicalSetOperation>();
 		for (auto &child : probe_child.children) {
 			// rewrite the filters for each of the children of the union
-			vector<JoinFilterPushdownColumn> child_columns;
+			std::vector<JoinFilterPushdownColumn> child_columns;
 			auto child_bindings = child->GetColumnBindings();
 			child_columns.reserve(columns.size());
 			for (auto &child_column : columns) {
@@ -279,7 +279,7 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 	}
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &proj = probe_child.Cast<LogicalProjection>();
-		vector<JoinFilterPushdownColumn> projected_columns;
+		std::vector<JoinFilterPushdownColumn> projected_columns;
 		projected_columns.reserve(columns.size());
 		PushdownProjectionColumns(proj, columns, projected_columns);
 		if (projected_columns.empty()) {
@@ -345,9 +345,9 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 	}
 	// re-order conditions here - otherwise this will happen later on and invalidate the indexes we generate
 	PhysicalComparisonJoin::ReorderConditions(join.conditions);
-	auto pushdown_info = make_uniq<JoinFilterPushdownInfo>();
+	auto pushdown_info = std::make_unique<JoinFilterPushdownInfo>();
 
-	vector<JoinFilterPushdownColumn> pushdown_columns;
+	std::vector<JoinFilterPushdownColumn> pushdown_columns;
 	for (idx_t cond_idx = 0; cond_idx < join.conditions.size(); cond_idx++) {
 		auto &cond = join.conditions[cond_idx];
 		if (!cond.IsComparison()) {
@@ -381,13 +381,13 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 		return;
 	}
 	// recurse the query tree to find the LogicalGets in which we can push the filter info
-	vector<PushdownFilterTarget> pushdown_filter_targets;
+	std::vector<PushdownFilterTarget> pushdown_filter_targets;
 	GetPushdownFilterTargets(*join.children[0], pushdown_columns, pushdown_filter_targets);
 	for (auto &target : pushdown_filter_targets) {
 		auto &get = target.get;
 		// pushdown info can be applied to this LogicalGet - push the dynamic table filter set
 		if (!get.dynamic_filters) {
-			get.dynamic_filters = make_shared_ptr<DynamicTableFilterSet>();
+			get.dynamic_filters = std::make_shared<DynamicTableFilterSet>();
 		}
 
 		JoinFilterPushdownFilter get_filter;
@@ -413,7 +413,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 	for (auto &join_condition : pushdown_info->join_condition) {
 		for (const auto &aggr_name : {MinFun::Name, MaxFun::Name}) {
 			FunctionBinder function_binder(context);
-			vector<unique_ptr<Expression>> aggr_children;
+			std::vector<std::unique_ptr<Expression>> aggr_children;
 			aggr_children.push_back(join.conditions[join_condition].GetRHS().Copy());
 			// the one-argument overload of the min/max set is the plain aggregate, min(x, n) takes two
 			auto aggr = GetBuiltinAggregateFunction(context, aggr_name, {aggr_children[0]->GetReturnType()});

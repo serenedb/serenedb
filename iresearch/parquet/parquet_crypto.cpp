@@ -19,9 +19,8 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/function/function.hpp"
-#include "iresearch/original/std/memory.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
 
 namespace duckdb {
@@ -37,24 +36,24 @@ ParquetKeys &ParquetKeys::Get(ClientContext &context) {
 	return *cache.GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
 }
 
-void ParquetKeys::AddKey(const string &key_name, const string &key) {
+void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
 	keys[key_name] = key;
 }
 
-bool ParquetKeys::HasKey(const string &key_name) const {
+bool ParquetKeys::HasKey(const std::string &key_name) const {
 	return keys.find(key_name) != keys.end();
 }
 
-const string &ParquetKeys::GetKey(const string &key_name) const {
+const std::string &ParquetKeys::GetKey(const std::string &key_name) const {
 	D_ASSERT(HasKey(key_name));
 	return keys.at(key_name);
 }
 
-string ParquetKeys::ObjectType() {
+std::string ParquetKeys::ObjectType() {
 	return "parquet_keys";
 }
 
-string ParquetKeys::GetObjectType() {
+std::string ParquetKeys::GetObjectType() {
 	return ObjectType();
 }
 
@@ -132,7 +131,7 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(const CryptoMetaData &crypt
 ParquetEncryptionConfig::ParquetEncryptionConfig() {
 }
 
-ParquetEncryptionConfig::ParquetEncryptionConfig(string footer_key_p) : footer_key(std::move(footer_key_p)) {
+ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p) : footer_key(std::move(footer_key_p)) {
 }
 
 ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const Value &arg) {
@@ -164,21 +163,21 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 	}
 }
 
-shared_ptr<ParquetEncryptionConfig> ParquetEncryptionConfig::Create(ClientContext &context, const Value &arg) {
-	return shared_ptr<ParquetEncryptionConfig>(new ParquetEncryptionConfig(context, arg));
+std::shared_ptr<ParquetEncryptionConfig> ParquetEncryptionConfig::Create(ClientContext &context, const Value &arg) {
+	return std::shared_ptr<ParquetEncryptionConfig>(new ParquetEncryptionConfig(context, arg));
 }
 
-const string &ParquetEncryptionConfig::GetFooterKey() const {
+const std::string &ParquetEncryptionConfig::GetFooterKey() const {
 	return footer_key;
 }
 
 //! Decrypts one module read from a transport: its length, its nonce, its ciphertext and its tag
 class DecryptionTransport {
 public:
-	DecryptionTransport(ThriftFileTransport &trans_p, const string &key, const EncryptionUtil &encryption_util_p,
+	DecryptionTransport(ThriftFileTransport &trans_p, const std::string &key, const EncryptionUtil &encryption_util_p,
 	                    const CryptoMetaData &crypto_meta_data)
 	    : trans(trans_p), read_buffer_size(0), read_buffer_offset(0) {
-		auto metadata = make_uniq<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(),
+		auto metadata = std::make_unique<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(),
 		                                                   EncryptionTypes::EncryptionVersion::NONE);
 		aes = encryption_util_p.CreateEncryptionState(std::move(metadata));
 		Initialize(key, crypto_meta_data);
@@ -227,7 +226,7 @@ public:
 	}
 
 private:
-	void Initialize(const string &key, const CryptoMetaData &crypto_meta_data) {
+	void Initialize(const std::string &key, const CryptoMetaData &crypto_meta_data) {
 		data_t length_buf[ParquetCrypto::LENGTH_BYTES];
 		trans.read(length_buf, ParquetCrypto::LENGTH_BYTES);
 		total_bytes = Load<uint32_t>(length_buf);
@@ -260,7 +259,7 @@ private:
 private:
 	ThriftFileTransport &trans;
 
-	shared_ptr<EncryptionState> aes;
+	std::shared_ptr<EncryptionState> aes;
 
 	data_t read_buffer[ParquetCrypto::CRYPTO_BLOCK_SIZE + ParquetCrypto::BLOCK_SIZE];
 	uint32_t read_buffer_size;
@@ -271,7 +270,7 @@ private:
 	EncryptionNonce nonce;
 };
 
-AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport &transport, const string &key,
+AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport &transport, const std::string &key,
                                        const EncryptionUtil &encryption_util_p,
                                        const CryptoMetaData &crypto_meta_data) {
 	DecryptionTransport decryption(transport, key, encryption_util_p, crypto_meta_data);
@@ -279,7 +278,7 @@ AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport &transport, const str
 }
 
 uint32_t ParquetCrypto::ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-                                 const string &key, const EncryptionUtil &encryption_util_p,
+                                 const std::string &key, const EncryptionUtil &encryption_util_p,
                                  const CryptoMetaData &crypto_meta_data) {
 	DecryptionTransport decryption(transport, key, encryption_util_p, crypto_meta_data);
 	decryption.Read(buffer, buffer_size);
@@ -287,9 +286,9 @@ uint32_t ParquetCrypto::ReadData(ThriftFileTransport &transport, const data_ptr_
 }
 
 uint32_t ParquetCrypto::WriteData(WriteStream &out, const const_data_ptr_t buffer, const uint32_t buffer_size,
-                                  const string &key, const EncryptionUtil &encryption_util_p) {
+                                  const std::string &key, const EncryptionUtil &encryption_util_p) {
 	auto metadata =
-	    make_uniq<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(), EncryptionTypes::EncryptionVersion::NONE);
+	    std::make_unique<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(), EncryptionTypes::EncryptionVersion::NONE);
 	auto aes = encryption_util_p.CreateEncryptionState(std::move(metadata));
 	EncryptionNonce nonce;
 	aes->GenerateRandomData(nonce.data(), nonce.size());
@@ -402,7 +401,7 @@ bool ParquetCrypto::ValidKey(const std::string &key) {
 	}
 }
 
-static string Base64Decode(const string &key) {
+static std::string Base64Decode(const std::string &key) {
 	return Blob::FromBase64(key);
 }
 
@@ -417,7 +416,7 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 	if (ValidKey(key)) {
 		keys.AddKey(key_name, key);
 	} else {
-		string decoded_key;
+		std::string decoded_key;
 		try {
 			decoded_key = Base64Decode(key);
 		} catch (const ConversionException &e) {
@@ -432,7 +431,7 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 }
 
 CryptoMetaData::CryptoMetaData(irs::TrackedAllocator<> allocator) {
-	additional_authenticated_data = make_uniq<ParquetAdditionalAuthenticatedData>(allocator);
+	additional_authenticated_data = std::make_unique<ParquetAdditionalAuthenticatedData>(allocator);
 }
 
 void CryptoMetaData::Initialize(std::string_view unique_file_identifier_p, int16_t row_group_ordinal_p,

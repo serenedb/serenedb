@@ -124,9 +124,9 @@ double MakeNumberNice(double input, const double step, NiceRounding rounding) {
 struct EquiWidthBinsInteger {
 	static constexpr LogicalTypeId LOGICAL_TYPE = LogicalTypeId::BIGINT;
 
-	static vector<PrimitiveType<int64_t>> Operation(const Expression &expr, int64_t input_min, int64_t input_max,
+	static std::vector<PrimitiveType<int64_t>> Operation(const Expression &expr, int64_t input_min, int64_t input_max,
 	                                                idx_t bin_count, bool nice_rounding) {
-		vector<PrimitiveType<int64_t>> result;
+		std::vector<PrimitiveType<int64_t>> result;
 		// to prevent integer truncation from affecting the bin boundaries we calculate them with numbers multiplied by
 		// 1000 we then divide to get the actual boundaries
 		const auto FACTOR = hugeint_t(1000);
@@ -172,13 +172,13 @@ struct EquiWidthBinsInteger {
 struct EquiWidthBinsDouble {
 	static constexpr LogicalTypeId LOGICAL_TYPE = LogicalTypeId::DOUBLE;
 
-	static vector<PrimitiveType<double>> Operation(const Expression &expr, double min, double input_max,
+	static std::vector<PrimitiveType<double>> Operation(const Expression &expr, double min, double input_max,
 	                                               idx_t bin_count, bool nice_rounding) {
 		double max = input_max;
 		if (!Value::IsFinite(min) || !Value::IsFinite(max)) {
 			throw InvalidInputException("equi_width_bucket does not support infinite or nan as min/max value");
 		}
-		vector<PrimitiveType<double>> result;
+		std::vector<PrimitiveType<double>> result;
 		const double span = max - min;
 		double step;
 		if (!Value::IsFinite(span)) {
@@ -347,7 +347,7 @@ void GetTimestampComponents(timestamp_t input, int32_t &year, int32_t &month, in
 struct EquiWidthBinsTimestamp {
 	static constexpr LogicalTypeId LOGICAL_TYPE = LogicalTypeId::TIMESTAMP;
 
-	static vector<PrimitiveType<timestamp_t>> Operation(const Expression &expr, timestamp_t input_min,
+	static std::vector<PrimitiveType<timestamp_t>> Operation(const Expression &expr, timestamp_t input_min,
 	                                                    timestamp_t input_max, idx_t bin_count, bool nice_rounding) {
 		if (!Value::IsFinite(input_min) || !Value::IsFinite(input_max)) {
 			throw InvalidInputException(expr, "equi_width_bucket does not support infinite or nan as min/max value");
@@ -358,7 +358,7 @@ struct EquiWidthBinsTimestamp {
 			auto interpolated_values =
 			    EquiWidthBinsInteger::Operation(expr, input_min.value, input_max.value, bin_count, false);
 
-			vector<PrimitiveType<timestamp_t>> result;
+			std::vector<PrimitiveType<timestamp_t>> result;
 			for (auto &val : interpolated_values) {
 				result.push_back(timestamp_t(val.val));
 			}
@@ -407,7 +407,7 @@ struct EquiWidthBinsTimestamp {
 			step.micros = 1;
 		}
 
-		vector<PrimitiveType<timestamp_t>> result;
+		std::vector<PrimitiveType<timestamp_t>> result;
 		while (timestamp_val.value >= input_min.value && result.size() < bin_count) {
 			result.push_back(timestamp_val);
 			timestamp_val = SubtractOperator::Operation<timestamp_t, interval_t, timestamp_t>(timestamp_val, step);
@@ -416,7 +416,7 @@ struct EquiWidthBinsTimestamp {
 	}
 };
 
-unique_ptr<FunctionData> BindEquiWidthFunction(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindEquiWidthFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	// while internally the bins are computed over a unified type
@@ -489,7 +489,7 @@ void EquiWidthBinSerialize(Serializer &, const optional_ptr<FunctionData>, const
 	return;
 }
 
-unique_ptr<FunctionData> EquiWidthBinDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+std::unique_ptr<FunctionData> EquiWidthBinDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	function.SetReturnType(deserializer.Get<const LogicalType &>());
 	return nullptr;
 }

@@ -142,10 +142,13 @@ OsqTerms OsqQuantize(const float* v, uint32_t d, uint32_t bits,
     mean += delta / static_cast<double>(i + 1);
     m2 += delta * (x - mean);
   }
+  if (lo > hi) {
+    lo = hi = 0.0;
+  }
   const double sd = d != 0 ? std::sqrt(m2 / d) : 0.0;
   const double grid = kOsqGrid[bits - 1];
-  double a = d != 0 ? std::clamp(mean - grid * sd, lo, hi) : 0.0;
-  double b = d != 0 ? std::clamp(mean + grid * sd, lo, hi) : 0.0;
+  double a = std::clamp(mean - grid * sd, lo, hi);
+  double b = std::clamp(mean + grid * sd, lo, hi);
   const double points = static_cast<double>(1U << bits);
   if (b > a && norm2 > 0.0) {
     double loss = OsqLoss(v, d, a, b, points, norm2);

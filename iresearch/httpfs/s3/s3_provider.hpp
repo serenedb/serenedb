@@ -1,10 +1,10 @@
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/httpfs/http/http_object_version.hpp"
 
 namespace duckdb {
@@ -45,7 +45,7 @@ struct S3MultipartUploadPolicy {
 
 struct S3ProviderMatch {
 	S3ProviderType type;
-	string prefix;
+	std::string prefix;
 	S3UrlSchemeOrigin origin = S3UrlSchemeOrigin::BUILTIN;
 
 	bool IsAlias() const {
@@ -54,15 +54,15 @@ struct S3ProviderMatch {
 };
 
 struct S3UrlScheme {
-	static optional<S3ProviderMatch> TryMatch(const string &url);
-	static optional<S3ProviderMatch> TryMatch(const string &url, const vector<string> &scheme_alias_prefixes);
-	static S3ProviderMatch Match(const string &url);
-	static S3ProviderMatch MatchRoutedUrl(const string &url);
+	static std::optional<S3ProviderMatch> TryMatch(const std::string &url);
+	static std::optional<S3ProviderMatch> TryMatch(const std::string &url, const std::vector<std::string> &scheme_alias_prefixes);
+	static S3ProviderMatch Match(const std::string &url);
+	static S3ProviderMatch MatchRoutedUrl(const std::string &url);
 
 	//! Validate and normalize bare URL scheme aliases
 	static Value NormalizeAliases(const Value &aliases);
 	//! The configured aliases as '<scheme>://' prefixes
-	static vector<string> GetAliasPrefixes(const DBConfig &config);
+	static std::vector<std::string> GetAliasPrefixes(const DBConfig &config);
 };
 
 struct S3SecretConfig {
@@ -71,13 +71,13 @@ struct S3SecretConfig {
 	static constexpr const char *GCS_SECRET_TYPE = "gcs";
 	static constexpr const char *AWS_SECRET_TYPE = "aws";
 
-	static const array<const char *, 4> &SecretTypes();
-	static const array<const char *, 14> &CredentialMaterialKeys();
+	static const std::array<const char *, 4> &SecretTypes();
+	static const std::array<const char *, 14> &CredentialMaterialKeys();
 
-	static vector<string> DefaultSecretScope(const string &secret_type);
-	static void SetSecretNamedParameters(const string &secret_type, CreateSecretFunction &function);
+	static std::vector<std::string> DefaultSecretScope(const std::string &secret_type);
+	static void SetSecretNamedParameters(const std::string &secret_type, CreateSecretFunction &function);
 	static void ApplySecretDefaults(const CreateSecretInput &input, KeyValueSecret &secret);
-	static bool TryApplySecretOption(const CreateSecretInput &input, const string &name, const Value &value,
+	static bool TryApplySecretOption(const CreateSecretInput &input, const std::string &name, const Value &value,
 	                                 KeyValueSecret &secret);
 };
 
@@ -101,17 +101,17 @@ public:
 	idx_t GetBulkDeleteMaxBatchSize() const;
 	bool SupportsSSECustomerKey() const;
 	bool SupportsFullObjectChecksum() const;
-	string GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region = {}) const;
-	string GetAuthError(const S3AuthParams &auth_params) const;
+	std::string GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region = {}) const;
+	std::string GetAuthError(const S3AuthParams &auth_params) const;
 
 	//! Object version selection and response metadata
-	static HTTPObjectVersion ParseObjectVersion(S3ProviderType provider, unordered_map<string, string> &query_params);
+	static HTTPObjectVersion ParseObjectVersion(S3ProviderType provider, irs::containers::NodeHashMap<std::string, std::string> &query_params);
 	static const char *GetVersionParameterName(HTTPObjectVersionType type);
 	const char *GetVersionQueryParameter(const HTTPObjectVersion &version) const;
 	HTTPObjectVersion ReadObjectVersion(const HTTPHeaders &headers) const;
 	HTTPObjectVersion ReadObjectVersion(const ExtendedOpenFileInfo &info) const;
 	void ApplyReadCondition(const HTTPReadCondition &condition, HTTPHeaders &headers) const;
-	string GetVersionTag(const HTTPObjectVersion &version, const string &etag) const;
+	std::string GetVersionTag(const HTTPObjectVersion &version, const std::string &etag) const;
 
 	bool operator==(const S3Provider &other) const;
 
@@ -121,7 +121,7 @@ private:
 	S3Provider(S3ProviderMatch route_p, S3CompatibilityProfile profile_p);
 
 private:
-	static HTTPObjectVersion ParseVersionValue(HTTPObjectVersionType type, const string &value);
+	static HTTPObjectVersion ParseVersionValue(HTTPObjectVersionType type, const std::string &value);
 
 private:
 	//! Finalized route and compatibility policy

@@ -1,5 +1,5 @@
 #include "iresearch/common/sorting/natural_sort.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
 namespace duckdb {
@@ -11,10 +11,10 @@ class NaturalSortGroup {
 public:
 	explicit NaturalSortGroup(ClientContext &client);
 
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 
-	unique_ptr<ColumnDataCollection> columns;
-	atomic<idx_t> get_columns;
+	std::unique_ptr<ColumnDataCollection> columns;
+	std::atomic<idx_t> get_columns;
 };
 
 NaturalSortGroup::NaturalSortGroup(ClientContext &client) : count(0), get_columns(0) {
@@ -25,7 +25,7 @@ NaturalSortGroup::NaturalSortGroup(ClientContext &client) : count(0), get_column
 //===--------------------------------------------------------------------===//
 class NaturalSortGlobalSinkState : public GlobalSinkState {
 public:
-	using HashGroupPtr = unique_ptr<NaturalSortGroup>;
+	using HashGroupPtr = std::unique_ptr<NaturalSortGroup>;
 
 	NaturalSortGlobalSinkState(ClientContext &client, const NaturalSort &natural_sort);
 
@@ -35,11 +35,11 @@ public:
 	const NaturalSort &natural_sort;
 
 	//! Combined rows
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 	HashGroupPtr hash_group;
 
 	// Threading
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 };
 
 NaturalSortGlobalSinkState::NaturalSortGlobalSinkState(ClientContext &client, const NaturalSort &natural_sort)
@@ -78,13 +78,13 @@ public:
 	void Combine(ExecutionContext &context);
 
 	// OVER() (no sorting)
-	unique_ptr<ColumnDataCollection> unsorted;
+	std::unique_ptr<ColumnDataCollection> unsorted;
 	ColumnDataAppendState unsorted_append;
 };
 
 NaturalSortLocalSinkState::NaturalSortLocalSinkState(ExecutionContext &context, const NaturalSort &natural_sort)
     : natural_sort(natural_sort) {
-	unsorted = make_uniq<ColumnDataCollection>(context.client, natural_sort.payload_types);
+	unsorted = std::make_unique<ColumnDataCollection>(context.client, natural_sort.payload_types);
 	unsorted->InitializeAppend(unsorted_append);
 }
 
@@ -102,7 +102,7 @@ SinkCombineResultType NaturalSort::Combine(ExecutionContext &context, OperatorSi
 	auto &lstate = combine.local_state.Cast<NaturalSortLocalSinkState>();
 
 	// Only one partition, so need a global lock.
-	annotated_lock_guard<annotated_mutex> glock(gstate.lock);
+	absl::MutexLock glock(gstate.lock);
 	auto &hash_group = gstate.hash_group;
 	if (hash_group) {
 		auto &unsorted = *hash_group->columns;
@@ -112,7 +112,7 @@ SinkCombineResultType NaturalSort::Combine(ExecutionContext &context, OperatorSi
 			lstate.unsorted.reset();
 		}
 	} else {
-		hash_group = make_uniq<NaturalSortGroup>(context.client);
+		hash_group = std::make_unique<NaturalSortGroup>(context.client);
 		hash_group->columns = std::move(lstate.unsorted);
 		hash_group->count += hash_group->columns->Count();
 	}
@@ -157,21 +157,21 @@ NaturalSortGlobalSourceState::NaturalSortGlobalSourceState(ClientContext &client
 NaturalSort::NaturalSort(const Types &input_types) : SortStrategy(input_types) {
 }
 
-unique_ptr<GlobalSinkState> NaturalSort::GetGlobalSinkState(ClientContext &client) const {
-	return make_uniq<NaturalSortGlobalSinkState>(client, *this);
+std::unique_ptr<GlobalSinkState> NaturalSort::GetGlobalSinkState(ClientContext &client) const {
+	return std::make_unique<NaturalSortGlobalSinkState>(client, *this);
 }
 
-unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<NaturalSortLocalSinkState>(context, *this);
+std::unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<NaturalSortLocalSinkState>(context, *this);
 }
 
-unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
-	return make_uniq<NaturalSortGlobalSourceState>(client, sink.Cast<NaturalSortGlobalSinkState>());
+std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
+	return std::make_unique<NaturalSortGlobalSourceState>(client, sink.Cast<NaturalSortGlobalSinkState>());
 }
 
-unique_ptr<LocalSourceState> NaturalSort::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> NaturalSort::GetLocalSourceState(ExecutionContext &context,
                                                               GlobalSourceState &gstate) const {
-	return make_uniq<LocalSourceState>();
+	return std::make_unique<LocalSourceState>();
 }
 
 const NaturalSort::ChunkRows &NaturalSort::GetHashGroups(GlobalSourceState &gstate) const {

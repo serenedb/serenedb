@@ -25,7 +25,6 @@
 #include <array>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/identifier.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -81,7 +80,7 @@ struct SerializationCaches {
 };
 
 struct SerializationSettings {
-  duckdb::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
+  std::shared_ptr<const duckdb::TimestampTzZone> tz_zone;
   int8_t extra_float_digits = 0;
   ByteaOutput bytea_output;
   // The session a regclass / regnamespace rendering resolves through.
@@ -214,7 +213,7 @@ class ChunkSerializer {
   std::vector<bool> _framed;
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
-  duckdb::vector<duckdb::TextColumn> _text;
+  std::vector<duckdb::TextColumn> _text;
   std::vector<std::vector<ScratchField>> _fields;
   duckdb::TextRows _rows;
   message::Buffer _scratch{1 << 10, 1 << 20};

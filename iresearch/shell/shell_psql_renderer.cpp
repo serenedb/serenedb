@@ -80,7 +80,7 @@ private:
 		line.width = width;
 	}
 
-	string buffer;
+	std::string buffer;
 	const char *data = nullptr;
 	idx_t size = 0;
 	idx_t position = 0;
@@ -94,13 +94,13 @@ public:
 	      footer(state.psql_footer) {
 	}
 
-	unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
+	std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
 		auto render_text = state.engine.render_text;
 		if (!render_text) {
 			return ShellRenderer::ConvertChunk(chunk);
 		}
-		auto text = make_uniq<duckdb::DataChunk>();
-		vector<duckdb::LogicalType> types(chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
+		auto text = std::make_unique<duckdb::DataChunk>();
+		std::vector<duckdb::LogicalType> types(chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
 		text->Initialize(irs::GlobalAccount(), types);
 		render_text(*state.conn->context, chunk, *text);
 		text->SetChildCardinality(chunk.size());
@@ -120,7 +120,7 @@ protected:
 	const char *null_value;
 	idx_t null_size;
 	bool footer;
-	string buffer;
+	std::string buffer;
 };
 
 class PsqlAlignedRenderer : public PsqlRenderer {
@@ -541,17 +541,17 @@ private:
 	bool expanded = false;
 	idx_t column_count = 0;
 	idx_t row_count = 0;
-	vector<idx_t> column_widths;
-	vector<bool> right_align;
+	std::vector<idx_t> column_widths;
+	std::vector<bool> right_align;
 	idx_t header_width = 0;
 	idx_t data_width = 0;
 	bool header_multiline = false;
 	bool data_multiline = false;
 	PsqlCellLines cell;
 	PsqlCellLines header_cell;
-	vector<PsqlCellLines> cells;
-	vector<PsqlLine> cell_lines;
-	vector<bool> has_line;
+	std::vector<PsqlCellLines> cells;
+	std::vector<PsqlLine> cell_lines;
+	std::vector<bool> has_line;
 };
 
 class PsqlUnalignedRenderer : public PsqlRenderer {
@@ -681,15 +681,15 @@ private:
 
 } // namespace
 
-unique_ptr<ShellRenderer> CreatePsqlRenderer(ShellState &state) {
+std::unique_ptr<ShellRenderer> CreatePsqlRenderer(ShellState &state) {
 	auto expanded = state.psql_expanded == PsqlExpanded::ON;
 	switch (state.psql_format) {
 	case PsqlFormat::UNALIGNED:
-		return make_uniq<PsqlUnalignedRenderer>(state, expanded);
+		return std::make_unique<PsqlUnalignedRenderer>(state, expanded);
 	case PsqlFormat::CSV:
-		return make_uniq<PsqlCsvRenderer>(state, expanded);
+		return std::make_unique<PsqlCsvRenderer>(state, expanded);
 	default:
-		return make_uniq<PsqlAlignedRenderer>(state);
+		return std::make_unique<PsqlAlignedRenderer>(state);
 	}
 }
 

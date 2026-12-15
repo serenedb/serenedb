@@ -150,7 +150,7 @@ class ColFilterStateCache {
       : filter{&filter} {}
 
     const duckdb::TableFilter* filter;
-    duckdb::unique_ptr<duckdb::TableFilterState> state;
+    std::unique_ptr<duckdb::TableFilterState> state;
     std::optional<irs::ColumnReader::VectorScratch> scratch;
     std::optional<duckdb::DataChunk> chunk;
     std::optional<bool> admits_null;

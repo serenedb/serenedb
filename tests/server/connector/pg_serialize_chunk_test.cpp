@@ -245,7 +245,7 @@ duckdb::Value RandomValue(const duckdb::LogicalType& type,
                                      Mod<int32_t>(bits >> 16, 100),
                                      Mod<int64_t>(bits >> 8, 100'000'000'000));
     case LIST: {
-      duckdb::vector<duckdb::Value> items;
+      std::vector<duckdb::Value> items;
       for (auto i = bits % 4; i > 0; --i) {
         items.push_back(
           rng() % 4 == 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
@@ -555,7 +555,7 @@ std::vector<Case> Cases(const duckdb::LogicalType& type) {
         Same(Value::LIST(integer, {Value::INTEGER(1), Value{integer},
                                    Value::INTEGER(-3)}),
              "{1,NULL,-3}"),
-        Same(Value::LIST(integer, duckdb::vector<Value>{}), "{}"),
+        Same(Value::LIST(integer, std::vector<Value>{}), "{}"),
         Same(Value::LIST(integer, {Value::INTEGER(2147483647)}),
              "{2147483647}"),
         Same(Value::LIST(integer, {Value{integer}}), "{NULL}"),
@@ -592,7 +592,7 @@ void FillCases(Table& table, uint64_t seed) {
   table.types = Types();
   table.chunk.Initialize(
     irs::GlobalAccount(),
-    duckdb::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
+    std::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
     kRows);
   for (const auto& type : table.types) {
     auto& cases = table.cases.emplace_back(Cases(type));
@@ -902,7 +902,7 @@ void FillRandom(duckdb::DataChunk& chunk,
   std::mt19937_64 rng{seed};
   chunk.Initialize(
     irs::GlobalAccount(),
-    duckdb::vector<duckdb::LogicalType>{types.begin(), types.end()}, kRows);
+    std::vector<duckdb::LogicalType>{types.begin(), types.end()}, kRows);
   for (size_t column = 0; column < types.size(); ++column) {
     for (duckdb::idx_t row = 0; row < kRows; ++row) {
       chunk.data[column].SetValue(row, RandomValue(types[column], rng));

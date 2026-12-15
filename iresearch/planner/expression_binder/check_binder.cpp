@@ -12,7 +12,7 @@ CheckBinder::CheckBinder(Binder &binder, ClientContext &context, Identifier tabl
 	target_type = LogicalType::INTEGER;
 }
 
-BindResult CheckBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult CheckBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
@@ -29,7 +29,7 @@ BindResult CheckBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string CheckBinder::UnsupportedAggregateMessage() {
+std::string CheckBinder::UnsupportedAggregateMessage() {
 	return "aggregate functions are not allowed in check constraints";
 }
 
@@ -38,7 +38,7 @@ BindResult ExpressionBinder::BindQualifiedColumnName(ColumnRefExpression &colref
 	if (colref.ColumnNames()[0] == table_name) {
 		struct_start++;
 	}
-	auto result = make_uniq_base<ParsedExpression, ColumnRefExpression>(colref.ColumnNames().back());
+	std::unique_ptr<ParsedExpression> result = std::make_unique<ColumnRefExpression>(colref.ColumnNames().back());
 	for (idx_t i = struct_start; i + 1 < colref.ColumnNames().size(); i++) {
 		result = CreateStructExtract(std::move(result), colref.ColumnNames()[i]);
 	}

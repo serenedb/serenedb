@@ -112,7 +112,7 @@ public:
 	}
 
 private:
-	optional<string> HasDuplicateKeys(const Vector &keys) {
+	std::optional<std::string> HasDuplicateKeys(const Vector &keys) {
 		PrimitiveDictionary<string_t> seen_keys(allocator, MaxValue(keys.size(), idx_t(1)), 1);
 		auto key_iterator = keys.Values<string_t>();
 
@@ -127,7 +127,7 @@ private:
 			}
 		}
 
-		return nullopt;
+		return std::nullopt;
 	}
 
 private:

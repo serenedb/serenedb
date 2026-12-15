@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
@@ -41,10 +41,10 @@ public:
 	//! Update each operator of the plan after moving an UNNEST into a projection
 	void VisitOperator(LogicalOperator &op) override;
 	//! Visit an expression and update its column bindings after moving and UNNEST into a projection
-	void VisitExpression(unique_ptr<Expression> *expression) override;
+	void VisitExpression(std::unique_ptr<Expression> *expression) override;
 
 	//! Contains all bindings that need to be updated
-	vector<ReplaceBinding> replace_bindings;
+	std::vector<ReplaceBinding> replace_bindings;
 	//! Stores the table index of the former child of the LOGICAL_UNNEST
 	TableIndex overwritten_tbl_idx;
 };
@@ -57,28 +57,28 @@ public:
 	UnnestRewriter() {
 	}
 	//! Rewrite duplicate eliminated joins with UNNESTs
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	//! Find delim joins that contain an UNNEST
-	void FindCandidates(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &op,
-	                    vector<reference<unique_ptr<LogicalOperator>>> &candidates);
+	void FindCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
+	                    std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> &candidates);
 	//! Rewrite materialized CTEs that encode duplicate eliminated UNNEST joins
-	bool RewriteCTECandidates(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &op,
+	bool RewriteCTECandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
 	                          UnnestRewriterPlanUpdater &updater);
 	//! Rewrite a materialized CTE that encodes one duplicate eliminated UNNEST join
-	bool RewriteCTECandidate(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &candidate,
+	bool RewriteCTECandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
 	                         UnnestRewriterPlanUpdater &updater);
 	//! Rewrite a materialized CTE where the deduplicated input has already been inlined
-	bool RewriteInlineCTEDedupCandidate(unique_ptr<LogicalOperator> &root, unique_ptr<LogicalOperator> &candidate,
+	bool RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
 	                                    UnnestRewriterPlanUpdater &updater);
 	//! Rewrite a delim join that contains an UNNEST
-	bool RewriteCandidate(unique_ptr<LogicalOperator> &candidate);
+	bool RewriteCandidate(std::unique_ptr<LogicalOperator> &candidate);
 	//! Update the bindings of the RHS sequence of LOGICAL_PROJECTION(s)
-	void UpdateRHSBindings(unique_ptr<LogicalOperator> &plan, unique_ptr<LogicalOperator> &candidate,
+	void UpdateRHSBindings(std::unique_ptr<LogicalOperator> &plan, std::unique_ptr<LogicalOperator> &candidate,
 	                       UnnestRewriterPlanUpdater &updater);
 	//! Update the bindings of the BOUND_UNNEST expression of the LOGICAL_UNNEST
-	void UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater &updater, unique_ptr<LogicalOperator> &candidate);
+	void UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater &updater, std::unique_ptr<LogicalOperator> &candidate);
 
 	//! Store all delim columns of the delim join
 	void GetDelimColumns(LogicalOperator &op);
@@ -86,9 +86,9 @@ private:
 	void GetLHSExpressions(LogicalOperator &op);
 
 	//! Keep track of the delim columns to find the correct UNNEST column
-	vector<ColumnBinding> delim_columns;
+	std::vector<ColumnBinding> delim_columns;
 	//! Store the column bindings of the LHS child of the LOGICAL_DELIM_JOIN
-	vector<LHSBinding> lhs_bindings;
+	std::vector<LHSBinding> lhs_bindings;
 	//! Stores the table index of the former child of the LOGICAL_UNNEST
 	TableIndex overwritten_tbl_idx;
 	//! The number of distinct columns to unnest

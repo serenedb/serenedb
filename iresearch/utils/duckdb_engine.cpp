@@ -165,9 +165,9 @@ duckdb::DatabaseInstance& DuckDBEngine::instance() {
   return *_instance;
 }
 
-duckdb::unique_ptr<duckdb::Connection> DuckDBEngine::CreateConnection() {
+std::unique_ptr<duckdb::Connection> DuckDBEngine::CreateConnection() {
   SDB_ASSERT(_instance);
-  return duckdb::make_uniq<duckdb::Connection>(*_instance);
+  return std::make_unique<duckdb::Connection>(*_instance);
 }
 
 }  // namespace irs

@@ -54,8 +54,8 @@ struct Dataset {
 using Fill = void (*)(std::mt19937_64& rng, duckdb::DataChunk& chunk,
                       size_t count);
 
-void Build(Dataset& data, const duckdb::vector<duckdb::LogicalType>& types,
-           const duckdb::vector<duckdb::OrderModifiers>& modifiers, Fill fill) {
+void Build(Dataset& data, const std::vector<duckdb::LogicalType>& types,
+           const std::vector<duckdb::OrderModifiers>& modifiers, Fill fill) {
   std::mt19937_64 rng{42};
   auto allocator = irs::GlobalAccount();
   duckdb::DataChunk chunk;

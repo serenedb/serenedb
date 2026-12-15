@@ -55,7 +55,7 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	while (capacity < min_size) {
 		capacity *= 2;
 	}
-	auto new_chunk = make_unsafe_uniq<ArenaChunk>(allocator, capacity);
+	auto new_chunk = std::make_unique<ArenaChunk>(allocator, capacity);
 	if (head) {
 		head->prev = new_chunk.get();
 		new_chunk->next = std::move(head);

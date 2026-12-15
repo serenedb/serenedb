@@ -38,8 +38,8 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 }
 
 void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-                                     const string &schema_name, const string &table_name,
-                                     const vector<string> &column_names) {
+                                     const std::string &schema_name, const std::string &table_name,
+                                     const std::vector<std::string> &column_names) {
 	state.Initialize(context);
 	state.format = format;
 	const auto format_options = [&]() -> std::string_view {
@@ -53,10 +53,10 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		}
 	}();
 	const auto query = absl::StrCat(
-	    "COPY ", schema_name.empty() ? string() : PostgresUtils::WriteIdentifier(schema_name),
+	    "COPY ", schema_name.empty() ? std::string() : PostgresUtils::WriteIdentifier(schema_name),
 	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
 	    absl::StrJoin(column_names, ", ",
-	                  [](string *out, const string &column_name) {
+	                  [](std::string *out, const std::string &column_name) {
 		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
 	                  }),
 	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
@@ -151,7 +151,7 @@ bool NeedsQuotes(std::string_view to_quote) {
 	return false;
 }
 
-void EscapeQuotes(std::string_view to_escape, string &result) {
+void EscapeQuotes(std::string_view to_escape, std::string &result) {
 	// Escape quotes and backslashes so that the string can be quoted
 	for (const auto c : to_escape) {
 		switch (c) {
@@ -163,7 +163,7 @@ void EscapeQuotes(std::string_view to_escape, string &result) {
 	}
 }
 
-void QuoteAndEscapeIfNeeded(std::string_view to_quote, string &result) {
+void QuoteAndEscapeIfNeeded(std::string_view to_quote, std::string &result) {
 	// Quote the string iff it contains list or struct specific characters
 	if (!NeedsQuotes(to_quote)) {
 		result += to_quote;
@@ -188,7 +188,7 @@ void CastListToPostgresArray(ClientContext &context, Vector &input, Vector &varc
 	auto child_entries = FlatVector::GetDataMutable<string_t>(child_varchar);
 	auto list_entries = FlatVector::GetDataMutable<list_entry_t>(input);
 	auto result_entries = FlatVector::GetDataMutable<string_t>(varchar_vector);
-	string result;
+	std::string result;
 	for (idx_t r = 0; r < size; r++) {
 		if (FlatVector::IsNull(input, r)) {
 			FlatVector::SetNull(varchar_vector, r, true);
@@ -220,7 +220,7 @@ void CastListToPostgresArray(ClientContext &context, Vector &input, Vector &varc
 void CastStructToPostgres(ClientContext &context, Vector &input, Vector &varchar_vector, idx_t size) {
 	auto &child_vectors = StructVector::GetEntries(input);
 	// cast child data of structs
-	vector<Vector> child_varchar_vectors;
+	std::vector<Vector> child_varchar_vectors;
 	for (idx_t c = 0; c < child_vectors.size(); c++) {
 		Vector child_varchar(LogicalType::VARCHAR, size);
 		CastToPostgresVarchar(context, child_vectors[c], child_varchar, size);
@@ -229,7 +229,7 @@ void CastStructToPostgres(ClientContext &context, Vector &input, Vector &varchar
 
 	// construct the struct entries
 	auto result_entries = FlatVector::GetDataMutable<string_t>(varchar_vector);
-	string result;
+	std::string result;
 	for (idx_t r = 0; r < size; r++) {
 		if (FlatVector::IsNull(input, r)) {
 			FlatVector::SetNull(varchar_vector, r, true);
@@ -320,7 +320,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		// cast columns to varchar
 		if (varchar_chunk.ColumnCount() == 0) {
 			// not initialized yet
-			vector<LogicalType> varchar_types;
+			std::vector<LogicalType> varchar_types;
 			for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 				varchar_types.push_back(LogicalType::VARCHAR);
 			}

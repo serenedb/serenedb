@@ -10,11 +10,10 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
 
 namespace duckdb {
 
@@ -69,7 +68,7 @@ private:
 	//! Identifier
 	const hugeint_t uuid;
 	//! Memory freed since the last flush
-	mutable atomic<idx_t> deallocated_since_flush {0};
+	mutable std::atomic<idx_t> deallocated_since_flush {0};
 
 	//! Block size (power of two)
 	const idx_t block_size;
@@ -79,20 +78,20 @@ private:
 	//! Size of the virtual memory
 	const idx_t virtual_memory_size;
 	//! Pointer to the start of the virtual memory
-	atomic<data_ptr_t> virtual_memory_space;
+	std::atomic<data_ptr_t> virtual_memory_space;
 
 	//! Mutex for modifying physical memory size
-	mutex physical_memory_lock;
+	absl::Mutex physical_memory_lock;
 	//! Size of the physical memory
-	atomic<idx_t> physical_memory_size;
+	std::atomic<idx_t> physical_memory_size;
 
 	//! Untouched block IDs
-	unsafe_unique_ptr<BlockQueue> untouched;
+	std::unique_ptr<BlockQueue> untouched;
 	//! Touched by block IDs
-	unsafe_unique_ptr<BlockQueue> touched;
+	std::unique_ptr<BlockQueue> touched;
 
 	//! Token used to indicate whether current BlockAllocator is alive.
-	shared_ptr<atomic<bool>> alive_token;
+	std::shared_ptr<std::atomic<bool>> alive_token;
 };
 
 } // namespace duckdb

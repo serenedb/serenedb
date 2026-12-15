@@ -28,8 +28,8 @@ struct FlattenedQuantileValues : FunctionLocalState {
 	FlattenedQuantileValues() : capacity(0) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &, optional_ptr<FunctionData>) {
-		return make_uniq<FlattenedQuantileValues>();
+	static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &, optional_ptr<FunctionData>) {
+		return std::make_unique<FlattenedQuantileValues>();
 	}
 
 	//! Flatten the values of the given linked list into the chunk cached in the finalize local state
@@ -100,7 +100,7 @@ struct QuantileOperation {
 		//	Build the tree
 		auto &state = *reinterpret_cast<STATE *>(g_state);
 		auto &window_state = state.GetOrCreateWindowState();
-		window_state.qst = make_uniq<QuantileSortTree>(aggr_input_data, partition);
+		window_state.qst = std::make_unique<QuantileSortTree>(aggr_input_data, partition);
 	}
 
 	template <class INPUT_TYPE>
@@ -152,14 +152,14 @@ struct SkipLess {
 template <typename INPUT_TYPE>
 struct WindowQuantileState {
 	// Windowed Quantile merge sort trees
-	unique_ptr<QuantileSortTree> qst;
+	std::unique_ptr<QuantileSortTree> qst;
 
 	// Windowed Quantile skip lists
-	using SkipType = pair<idx_t, INPUT_TYPE>;
+	using SkipType = std::pair<idx_t, INPUT_TYPE>;
 	using SkipListType = duckdb_skiplistlib::skip_list::HeadNode<SkipType, SkipLess<SkipType>>;
 	SubFrames prevs;
-	unique_ptr<SkipListType> s;
-	mutable vector<SkipType> skips;
+	std::unique_ptr<SkipListType> s;
+	mutable std::vector<SkipType> skips;
 
 	using IncludedType = QuantileIncluded<INPUT_TYPE>;
 	using CursorType = QuantileCursor<INPUT_TYPE>;
@@ -167,7 +167,7 @@ struct WindowQuantileState {
 	inline SkipListType &GetSkipList(bool reset = false) {
 		if (reset || !s) {
 			s.reset();
-			s = make_uniq<SkipListType>();
+			s = std::make_unique<SkipListType>();
 		}
 		return *s;
 	}
@@ -246,7 +246,7 @@ struct WindowQuantileState {
 			try {
 				QuantileInterpolator<DISCRETE> interp(q, s->size(), false);
 				s->at(interp.FRN, interp.CRN - interp.FRN + 1, skips);
-				array<INPUT_TYPE, 2> dest;
+				std::array<INPUT_TYPE, 2> dest;
 				dest[0] = skips[0].second;
 				if (skips.size() > 1) {
 					dest[1] = skips[1].second;
@@ -293,15 +293,15 @@ struct QuantileState : ListAggState {
 	using CursorType = QuantileCursor<INPUT_TYPE>;
 
 	// Window Quantile State (only used for window execution)
-	unique_ptr<WindowQuantileState<INPUT_TYPE>> window_state;
-	unique_ptr<CursorType> window_cursor;
+	std::unique_ptr<WindowQuantileState<INPUT_TYPE>> window_state;
+	std::unique_ptr<CursorType> window_cursor;
 
 	bool HasTree() const {
 		return window_state && window_state->HasTree();
 	}
 	WindowQuantileState<INPUT_TYPE> &GetOrCreateWindowState() {
 		if (!window_state) {
-			window_state = make_uniq<WindowQuantileState<INPUT_TYPE>>();
+			window_state = std::make_unique<WindowQuantileState<INPUT_TYPE>>();
 		}
 		return *window_state;
 	}
@@ -314,7 +314,7 @@ struct QuantileState : ListAggState {
 
 	CursorType &GetOrCreateWindowCursor(const WindowPartitionInput &partition) {
 		if (!window_cursor) {
-			window_cursor = make_uniq<CursorType>(partition);
+			window_cursor = std::make_unique<CursorType>(partition);
 		}
 		return *window_cursor;
 	}
@@ -364,7 +364,7 @@ inline Value QuantileNeg(const Value &v) {
 //! Reconstructs the quantile parameter (e.g. 0.5 or [0.25, 0.75]) from the bind data, so that it can be recorded
 //! in the AGGREGATE_STATE type - param_type is the declared type of the (erased) parameter argument
 inline Value QuantileParameterValue(const QuantileBindData &bind_data, const LogicalType &param_type) {
-	vector<Value> quantiles;
+	std::vector<Value> quantiles;
 	for (auto &q : bind_data.quantiles) {
 		// the bind data holds the normalized (absolute) quantiles - restore the sign of descending quantiles
 		quantiles.push_back(bind_data.desc ? QuantileNeg(q.val) : q.val);

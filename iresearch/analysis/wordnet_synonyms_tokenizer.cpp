@@ -148,12 +148,12 @@ struct Entry {
 }  // namespace
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
-  TrackedAllocator<> alloc, duckdb::shared_ptr<const State> state) noexcept
+  TrackedAllocator<> alloc, std::shared_ptr<const State> state) noexcept
   : TypedTokenizer{alloc, kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
-duckdb::unique_ptr<WordnetSynonymsTokenizer::State>
+std::unique_ptr<WordnetSynonymsTokenizer::State>
 WordnetSynonymsTokenizer::MakeState(TrackedAllocator<> account,
                                     std::string_view text) {
   if (text.size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
@@ -162,7 +162,7 @@ WordnetSynonymsTokenizer::MakeState(TrackedAllocator<> account,
                             "exceeds the limit of ",
                             std::numeric_limits<uint32_t>::max(), " bytes"));
   }
-  duckdb::unique_ptr<State> state{new (account) State{account}};
+  std::unique_ptr<State> state{new (account) State{account}};
   if (text.empty()) {
     return state;
   }

@@ -216,7 +216,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_MSG("'", what, "' must be a single scorer expression, got ",
               exprs.size(), " in '", input, "'"));
   }
-  unique_ptr<ParsedExpression> fn_expr = std::move(exprs[0]);
+  std::unique_ptr<ParsedExpression> fn_expr = std::move(exprs[0]);
   if (fn_expr->GetExpressionType() != ExpressionType::FUNCTION) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -269,7 +269,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
     if (child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT &&
         child->IsFoldable()) {
       auto val = ExpressionExecutor::EvaluateScalar(*context, *child);
-      child = make_uniq<BoundConstantExpression>(std::move(val));
+      child = std::make_unique<BoundConstantExpression>(std::move(val));
     }
   }
 

@@ -516,7 +516,7 @@ void CertifyStrings(const ColumnReader::ScanState& s,
   SDB_ASSERT(segment.block);
   SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
   duckdb::StringVector::AddAuxiliaryData(
-    result, duckdb::unique_ptr<ScannedStrings>{
+    result, std::unique_ptr<ScannedStrings>{
               new (s.ctx->Allocator()) ScannedStrings(s.ctx, segment.Pin())});
 }
 
@@ -1295,7 +1295,7 @@ class ListColumnReader final : public ColumnReader {
   duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto buffers = DuckDBEngine::TrackingAllocator();
-    auto elements = duckdb::make_uniq<duckdb::Vector>(duckdb::VectorCache{
+    auto elements = std::make_unique<duckdb::Vector>(duckdb::VectorCache{
       buffers, duckdb::ListType::GetChildType(_type), STANDARD_VECTOR_SIZE});
     auto dictionary =
       duckdb::make_buffer<duckdb::DictionaryEntry>(duckdb::Vector{

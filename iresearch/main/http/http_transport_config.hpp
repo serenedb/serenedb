@@ -27,10 +27,10 @@ public:
 	DUCKDB_API hash_t Hash() const;
 
 private:
-	string proxy_host;
+	std::string proxy_host;
 	idx_t proxy_port = 0;
-	string proxy_username;
-	string proxy_password;
+	std::string proxy_username;
+	std::string proxy_password;
 	bool override_verify_ssl = false;
 	bool verify_ssl = true;
 };

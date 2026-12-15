@@ -173,7 +173,7 @@ void ScanProfile::FinishInit() {
 void ScanProfile::Report(duckdb::OperatorMetrics& metrics) {
   const auto version = _version.fetch_add(1, std::memory_order_acq_rel) + 1;
   metrics.time += Seconds(_init_ticks.exchange(0, std::memory_order_relaxed));
-  metrics.final_extra_info = duckdb::make_shared_ptr<const Info>(Render());
+  metrics.final_extra_info = std::make_shared<const Info>(Render());
   metrics.final_extra_info_version = version;
 }
 

@@ -35,14 +35,14 @@ void ReadFileAt(FileHandle &handle, const FileRead &read, QueryContext context) 
 	}
 }
 
-void ScheduleFileReads(TaskExecutor &executor, FileHandle &handle, const vector<FileRead> &reads,
+void ScheduleFileReads(TaskExecutor &executor, FileHandle &handle, const std::vector<FileRead> &reads,
                        QueryContext context) {
 	for (const auto &read : reads) {
-		executor.ScheduleTask(make_uniq<FileReadTask>(executor, handle, read, context));
+		executor.ScheduleTask(std::make_unique<FileReadTask>(executor, handle, read, context));
 	}
 }
 
-void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const vector<FileRead> &reads,
+void ReadConcurrently(TaskScheduler &scheduler, FileHandle &handle, const std::vector<FileRead> &reads,
                       QueryContext context) {
 	TaskExecutor executor(scheduler, TaskSchedulerType::ASYNC);
 	ScheduleFileReads(executor, handle, reads, context);
@@ -66,8 +66,8 @@ idx_t RemoteRowSource::Read(char *data, idx_t count, idx_t offset) const {
 	return available;
 }
 
-unique_ptr<RowSourceCursor> RemoteRowSource::Cursor() {
-	return make_uniq<RemoteRowCursor>(*this);
+std::unique_ptr<RowSourceCursor> RemoteRowSource::Cursor() {
+	return std::make_unique<RemoteRowCursor>(*this);
 }
 
 RemoteRowCursor::RemoteRowCursor(const RemoteRowSource &source_p) : source(source_p), stop(source_p.size) {
@@ -93,12 +93,12 @@ void RemoteRowCursor::Launch(Batch &batch, idx_t begin, idx_t wanted_end) {
 		return;
 	}
 	batch.data = AllocatedData(source.allocator, batch.end - batch.begin);
-	vector<FileRead> chunks;
+	std::vector<FileRead> chunks;
 	for (idx_t chunk = batch.begin; chunk < batch.end; chunk += RemoteRowSource::CHUNK_BYTES) {
 		const auto size = MinValue<idx_t>(RemoteRowSource::CHUNK_BYTES, batch.end - chunk);
 		chunks.push_back(FileRead {batch.data.get() + (chunk - batch.begin), size, chunk});
 	}
-	batch.executor = make_uniq<TaskExecutor>(source.scheduler, TaskSchedulerType::ASYNC);
+	batch.executor = std::make_unique<TaskExecutor>(source.scheduler, TaskSchedulerType::ASYNC);
 	ScheduleFileReads(*batch.executor, source.handle, chunks, source.context);
 	launched_batches++;
 }

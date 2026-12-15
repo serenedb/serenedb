@@ -10,8 +10,8 @@ BlockManager::BlockManager(BufferManager &buffer_manager, const optional_idx blo
     : buffer_manager(buffer_manager), block_alloc_size(block_alloc_size_p), block_header_size(block_header_size_p) {
 }
 
-shared_ptr<BlockHandle> BlockManager::TryGetBlock(block_id_t block_id) {
-	lock_guard<mutex> lock(blocks_lock);
+std::shared_ptr<BlockHandle> BlockManager::TryGetBlock(block_id_t block_id) {
+	absl::MutexLock lock(blocks_lock);
 	auto entry = blocks.find(block_id);
 	if (entry == blocks.end()) {
 		return nullptr;
@@ -19,8 +19,8 @@ shared_ptr<BlockHandle> BlockManager::TryGetBlock(block_id_t block_id) {
 	return entry->second.lock();
 }
 
-shared_ptr<BlockHandle> BlockManager::RegisterBlock(block_id_t block_id, idx_t block_alloc_size) {
-	lock_guard<mutex> lock(blocks_lock);
+std::shared_ptr<BlockHandle> BlockManager::RegisterBlock(block_id_t block_id, idx_t block_alloc_size) {
+	absl::MutexLock lock(blocks_lock);
 	// check if the block already exists
 	auto entry = blocks.find(block_id);
 	if (entry != blocks.end()) {
@@ -32,10 +32,10 @@ shared_ptr<BlockHandle> BlockManager::RegisterBlock(block_id_t block_id, idx_t b
 		}
 	}
 	// create a new block pointer for this block
-	auto result = make_shared_ptr<BlockHandle>(*this, block_id, MemoryTag::BASE_TABLE, block_alloc_size);
+	auto result = std::make_shared<BlockHandle>(*this, block_id, MemoryTag::BASE_TABLE, block_alloc_size);
 	result->GetMemory().SetOwner(result);
 	// register the block pointer in the set of blocks as a weak pointer
-	blocks[block_id] = weak_ptr<BlockHandle>(result);
+	blocks[block_id] = std::weak_ptr<BlockHandle>(result);
 	return result;
 }
 
@@ -45,7 +45,7 @@ void BlockManager::UnregisterPersistentBlock(BlockHandle &block) {
 	}
 	auto id = block.BlockId();
 	D_ASSERT(id < MAXIMUM_BLOCK);
-	lock_guard<mutex> lock(blocks_lock);
+	absl::MutexLock lock(blocks_lock);
 	// on-disk block: erase from list of blocks in manager
 	blocks.erase(id);
 }

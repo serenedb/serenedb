@@ -39,7 +39,7 @@ namespace irs::analysis {
 class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
  public:
   struct Deleter {
-    duckdb::shared_ptr<TokenizerPool> pool;
+    std::shared_ptr<TokenizerPool> pool;
     TrackedDelete tracked;
 
     void operator()(Tokenizer* tokenizer) const noexcept;
@@ -59,11 +59,11 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
   template<typename Bind>
-  static duckdb::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
+  static std::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
                                                std::string_view key,
                                                Bind&& bind) {
     return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return duckdb::unique_ptr<TokenizerPool>{
+      return std::unique_ptr<TokenizerPool>{
         new (GlobalAccount())
           TokenizerPool(GlobalAccount(), db, std::forward<Bind>(bind)())};
     });
@@ -78,7 +78,7 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
   const BoundTokenizerOptions& Config() const noexcept { return _config; }
 
   [[nodiscard]] static Lease Acquire(
-    const duckdb::shared_ptr<TokenizerPool>& pool,
+    const std::shared_ptr<TokenizerPool>& pool,
     duckdb::optional_ptr<duckdb::ClientContext> context);
 
   size_t IdleCount();
@@ -95,13 +95,13 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry, public Tracked {
 
   static size_t MaxIdle() noexcept;
 
-  static void Release(const duckdb::shared_ptr<TokenizerPool>& pool,
+  static void Release(const std::shared_ptr<TokenizerPool>& pool,
                       Tokenizer::ptr tokenizer) noexcept;
 
   Idle Drain() noexcept;
 
   TrackedAllocator<> _alloc;
-  duckdb::weak_ptr<duckdb::DatabaseInstance> _db;
+  std::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;
   std::string _handle_key;
   size_t _max_idle;

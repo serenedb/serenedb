@@ -41,8 +41,10 @@
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/ts_query_codec.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "search.h"
 #include "ts_common.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 
@@ -731,7 +733,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     TSQueryOp leaf_op = TSQueryOp::Term;
     const duckdb::BoundFunctionExpression* f = nullptr;
     std::string bare_text;
-    duckdb::unique_ptr<duckdb::Expression> structured;
+    std::unique_ptr<duckdb::Expression> structured;
     const duckdb::Expression* part = &part_expr_ref;
     if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
       const auto& val =
@@ -836,7 +838,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         // TermSetOptions slot (a single position holds at most one
         // token, so min_match > 1 is unsatisfiable).
         std::vector<const duckdb::Expression*> sub_args;
-        std::vector<duckdb::unique_ptr<duckdb::Expression>> sub_synth;
+        std::vector<std::unique_ptr<duckdb::Expression>> sub_synth;
         uint32_t sub_min_match = 0;
         ExtractAnyAllOfArgs(*f, true, sub_args, sub_synth, sub_min_match);
         if (sub_min_match > 1) {

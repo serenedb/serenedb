@@ -26,7 +26,7 @@ public:
 	}
 
 	void VisitOperator(LogicalOperator &op) override;
-	void VisitExpression(unique_ptr<Expression> *expression) override;
+	void VisitExpression(std::unique_ptr<Expression> *expression) override;
 
 private:
 	void VisitLogicalGet(LogicalGet &get);
@@ -37,10 +37,10 @@ private:
 
 	void VisitWindowExpression(BoundWindowExpression &wexpr) const;
 
-	void VisitPartitioning(vector<unique_ptr<Expression>> &partitions) const;
-	void VisitOrderBys(vector<BoundOrderByNode> &orders) const;
+	void VisitPartitioning(std::vector<std::unique_ptr<Expression>> &partitions) const;
+	void VisitOrderBys(std::vector<BoundOrderByNode> &orders) const;
 
-	vector<column_binding_set_t> result;
+	std::vector<column_binding_set_t> result;
 };
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
@@ -51,7 +51,7 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
 		return;
 	}
-	unordered_map<idx_t, ColumnBinding> column_bindings;
+	irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
 	for (auto &binding : get.GetColumnBindings()) {
 		auto &column_index = get.GetColumnIndex(binding);
 		if (!column_index.HasPrimaryIndex() || column_index.HasChildren() || column_index.IsVirtualColumn()) {
@@ -61,7 +61,7 @@ void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	}
 	auto &columns = table->GetColumns();
 	auto &constraints = table->GetConstraints();
-	unordered_set<idx_t> not_null_columns;
+	irs::containers::NodeHashSet<idx_t> not_null_columns;
 	for (auto &constraint : constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
 			not_null_columns.insert(constraint->Cast<NotNullConstraint>().index.index);
@@ -147,7 +147,7 @@ void ApplyFunctionalDependencies::VisitLogicalDistinct(LogicalDistinct &distinct
 void ApplyFunctionalDependencies::VisitLogicalProjection(LogicalProjection &projection) {
 	VisitOperatorChildren(projection);
 
-	vector<column_binding_set_t> child_sets;
+	std::vector<column_binding_set_t> child_sets;
 	child_sets.swap(result);
 	if (child_sets.empty()) {
 		return;
@@ -183,7 +183,7 @@ void ApplyFunctionalDependencies::VisitLogicalOrder(LogicalOrder &order) {
 	VisitOrderBys(order.orders);
 }
 
-void ApplyFunctionalDependencies::VisitOrderBys(vector<BoundOrderByNode> &orders) const {
+void ApplyFunctionalDependencies::VisitOrderBys(std::vector<BoundOrderByNode> &orders) const {
 	if (orders.size() < 2) {
 		return;
 	}
@@ -233,7 +233,7 @@ void ApplyFunctionalDependencies::VisitOrderBys(vector<BoundOrderByNode> &orders
 	}
 }
 
-void ApplyFunctionalDependencies::VisitPartitioning(vector<unique_ptr<Expression>> &partitions) const {
+void ApplyFunctionalDependencies::VisitPartitioning(std::vector<std::unique_ptr<Expression>> &partitions) const {
 	//	Remove partitioning keys that are FD on the others
 	FunctionalDependencies others;
 	for (auto &partition : partitions) {
@@ -283,7 +283,7 @@ void ApplyFunctionalDependencies::VisitPartitioning(vector<unique_ptr<Expression
 	if (smallest.IsValid()) {
 		//	Replace the partitioning with the unique bindings
 		auto &unique_set = result.at(smallest.GetIndex());
-		vector<unique_ptr<Expression>> reduced;
+		std::vector<std::unique_ptr<Expression>> reduced;
 		for (auto &expr : partitions) {
 			if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 				continue;
@@ -311,7 +311,7 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	auto &partition_bys = wexpr.Partitions();
 	auto &order_bys = wexpr.OrderByMutable();
 	if (!partition_bys.empty() && order_bys.size() == 1) {
-		vector<reference<Expression>> refs;
+		std::vector<std::reference_wrapper<Expression>> refs;
 		for (auto &arg : partition_bys) {
 			refs.emplace_back(*arg);
 		}
@@ -321,7 +321,7 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	}
 }
 
-void ApplyFunctionalDependencies::VisitExpression(unique_ptr<Expression> *expression) {
+void ApplyFunctionalDependencies::VisitExpression(std::unique_ptr<Expression> *expression) {
 	switch ((*expression)->GetExpressionClass()) {
 	case ExpressionClass::BOUND_WINDOW:
 		VisitWindowExpression((*expression)->Cast<BoundWindowExpression>());

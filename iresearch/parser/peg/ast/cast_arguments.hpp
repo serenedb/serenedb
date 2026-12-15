@@ -7,7 +7,7 @@
 namespace duckdb {
 
 struct CastArguments {
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 	LogicalType type;
 };
 

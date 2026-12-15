@@ -42,7 +42,7 @@ public:
 	T EstimateCardinalityWithSet(JoinRelationSet &new_set);
 
 	//! used for debugging.
-	void AddRelationNamesToRelationStats(vector<RelationStats> &stats);
+	void AddRelationNamesToRelationStats(std::vector<RelationStats> &stats);
 
 private:
 	double GetNumerator(JoinRelationSet &set);
@@ -54,7 +54,7 @@ private:
 	void ExtendDenominatorSubgraph(idx_t subgraph_index, FilterInfoWithTotalDomains &edge,
 	                               JoinRelationSet &edge_left_set, JoinRelationSet &edge_right_set,
 	                               bool can_increment_existing_join, DenominatorState &state);
-	void MergeDenominatorSubgraphs(const vector<idx_t> &subgraph_connections, FilterInfoWithTotalDomains &edge,
+	void MergeDenominatorSubgraphs(const std::vector<idx_t> &subgraph_connections, FilterInfoWithTotalDomains &edge,
 	                               DenominatorState &state);
 	void MergeDisconnectedDenominatorSubgraphs(DenominatorState &state);
 	void AddCrossProductRelations(JoinRelationSet &set, DenominatorState &state);
@@ -93,7 +93,7 @@ private:
 	bool EmptyFilter(const FilterInfo &filter_info);
 
 private:
-	unique_ptr<CardinalityEstimatorState> state;
+	std::unique_ptr<CardinalityEstimatorState> state;
 	JoinRelationSetManager &set_manager;
 	const JoinPredicateModel &predicate_model;
 };

@@ -86,7 +86,7 @@ struct StringVector {
 	//! Add a string to the string heap of the vector (auxiliary data)
 	DUCKDB_API static string_t AddString(Vector &vector, string_t data);
 	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const string &data);
+	DUCKDB_API static string_t AddString(Vector &vector, const std::string &data);
 	//! Add a string or a blob to the string heap of the vector (auxiliary data)
 	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
 	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, string_t data);
@@ -102,7 +102,7 @@ struct StringVector {
 	//! Add a reference from this vector to the string heap of the provided vector
 	DUCKDB_API static void AddHeapReference(Vector &vector, const Vector &other);
 	//! Add a reference from this vector to the auxiliary data
-	DUCKDB_API static void AddAuxiliaryData(Vector &vector, unique_ptr<AuxiliaryDataHolder> data);
+	DUCKDB_API static void AddAuxiliaryData(Vector &vector, std::unique_ptr<AuxiliaryDataHolder> data);
 
 	//! Allocate a buffer to store up to "len" bytes for a string
 	//! This can be turned into a proper string by using FinalizeBuffer afterwards

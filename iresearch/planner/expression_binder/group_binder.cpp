@@ -16,7 +16,7 @@ GroupBinder::GroupBinder(Binder &binder, ClientContext &context, BoundSelectNode
     : ExpressionBinder(binder, context), node(node), bind_state(bind_state) {
 }
 
-BindResult GroupBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult GroupBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
@@ -28,7 +28,7 @@ BindResult GroupBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string GroupBinder::UnsupportedAggregateMessage() {
+std::string GroupBinder::UnsupportedAggregateMessage() {
 	return "GROUP BY clause cannot contain aggregates!";
 }
 
@@ -43,7 +43,7 @@ void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
 }
 
 void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex group_index,
-                                   unique_ptr<ParsedExpression> &expr_ptr) {
+                                   std::unique_ptr<ParsedExpression> &expr_ptr) {
 	auto &expr = *expr_ptr;
 	idx_t select_list_idx;
 	switch (expr.GetExpressionClass()) {
@@ -102,11 +102,11 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 	// now replace the original expression in the select list with a reference to this group
 	Identifier alias(absl::StrCat(select_list_idx));
 	bind_state.group_alias_map[alias] = group_index;
-	node.select_list[select_list_idx] = make_uniq<ColumnRefExpression>(std::move(alias));
+	node.select_list[select_list_idx] = std::make_unique<ColumnRefExpression>(std::move(alias));
 }
 
 bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
-                                           BindResult &result, unique_ptr<ParsedExpression> &expr_ptr) {
+                                           BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// try to resolve alias references in GROUP
 	// failed to bind the column and the node is the root expression with depth = 0
 	// check if refers to an alias in the select clause

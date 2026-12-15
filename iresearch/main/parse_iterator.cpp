@@ -35,7 +35,7 @@ bool ParseIterator::Peek() {
 		return false;
 	}
 	if (!parser) {
-		parser = make_uniq<Parser>(client_context.GetParserOptions());
+		parser = std::make_unique<Parser>(client_context.GetParserOptions());
 	}
 	EnsureTokenized();
 	// Walk the token cursor through the cached `tokens`, calling Parser::ParseTopLevelStatement
@@ -84,7 +84,7 @@ void ParseIterator::EnsureTokenized() {
 		// we never re-tokenize. Tokenization is grammar-free.
 		ParserTokenizerBehavior behavior(sql, tokens);
 		CompiledGrammar::Get(context).GetTokenizer().TokenizeInput(behavior);
-		token_iterator = make_uniq<TokenIterator>(TokenIterator::FromTokenizer(tokens));
+		token_iterator = std::make_unique<TokenIterator>(TokenIterator::FromTokenizer(tokens));
 	}
 }
 
@@ -101,7 +101,7 @@ bool ParseIterator::HasMore() {
 	return lookahead.HasMoreStatements();
 }
 
-unique_ptr<SQLStatement> ParseIterator::GetStatement() {
+std::unique_ptr<SQLStatement> ParseIterator::GetStatement() {
 	if (!current_statement) {
 		return nullptr;
 	}

@@ -21,6 +21,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,17 +30,17 @@ struct PreparedStatementVerification {
 	}
 
 	void ConvertConstants(QueryNode &node);
-	void ConvertConstants(unique_ptr<ParsedExpression> &child);
+	void ConvertConstants(std::unique_ptr<ParsedExpression> &child);
 
-	identifier_map_t<unique_ptr<ParsedExpression>> values;
+	identifier_map_t<std::unique_ptr<ParsedExpression>> values;
 };
 
 void PreparedStatementVerification::ConvertConstants(QueryNode &node) {
 	ParsedExpressionIterator::EnumerateQueryNodeChildren(
-	    node, [&](unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+	    node, [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
 }
 
-void PreparedStatementVerification::ConvertConstants(unique_ptr<ParsedExpression> &expr) {
+void PreparedStatementVerification::ConvertConstants(std::unique_ptr<ParsedExpression> &expr) {
 	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		// constant: extract the constant value
 		auto alias = expr->GetAlias();
@@ -47,7 +48,7 @@ void PreparedStatementVerification::ConvertConstants(unique_ptr<ParsedExpression
 		// check if the value already exists
 		idx_t index = values.size();
 		auto identifier = Identifier(absl::StrCat(index + 1));
-		const auto predicate = [&](const std::pair<const Identifier, unique_ptr<ParsedExpression>> &pair) {
+		const auto predicate = [&](const std::pair<const Identifier, std::unique_ptr<ParsedExpression>> &pair) {
 			return pair.second->Equals(*expr.get());
 		};
 		auto result = absl::c_find_if(values, predicate);
@@ -59,24 +60,24 @@ void PreparedStatementVerification::ConvertConstants(unique_ptr<ParsedExpression
 		}
 
 		// replace it with an expression
-		auto parameter = make_uniq<ParameterExpression>();
+		auto parameter = std::make_unique<ParameterExpression>();
 		parameter->IdentifierMutable() = identifier;
 		parameter->SetAlias(alias);
 		expr = std::move(parameter);
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(*expr,
-	                                            [&](unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+	                                            [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
 }
 
 //! Swap in a statement produced by verification, carrying over the source text of the statement the user
 //! issued - the rewrite is an internal detail, so errors and logging must keep reporting the original query
-static void ReplaceStatement(unique_ptr<SQLStatement> &statement, unique_ptr<SQLStatement> replacement) {
+static void ReplaceStatement(std::unique_ptr<SQLStatement> &statement, std::unique_ptr<SQLStatement> replacement) {
 	replacement->query = statement->query;
 	statement = std::move(replacement);
 }
 
-void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQLStatement> &statement,
+void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_ptr<SQLStatement> &statement,
                                           QueryParameters query_parameters) {
 	auto verification = Settings::Get<DebugVerifyStatementSetting>(*this);
 	if (verification == DebugStatementVerification::COPY_STATEMENT) {
@@ -139,8 +140,8 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 			throw InternalException("Unsupported type for serialization verification");
 		}
 		// do the round-trip
-		unique_ptr<SelectStatement> deserialized_stmt;
-		unique_ptr<QueryNode> deserialized_node;
+		std::unique_ptr<SelectStatement> deserialized_stmt;
+		std::unique_ptr<QueryNode> deserialized_node;
 		if (to_serialize_stmt) {
 			BinarySerializer::Serialize(*to_serialize_stmt, stream, options);
 			stream.Rewind();
@@ -156,20 +157,20 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 			ReplaceStatement(statement, std::move(deserialized_stmt));
 			break;
 		case StatementType::INSERT_STATEMENT: {
-			auto result = make_uniq<InsertStatement>();
-			result->node = unique_ptr_cast<QueryNode, InsertQueryNode>(std::move(deserialized_node));
+			auto result = std::make_unique<InsertStatement>();
+			result->node = irs::utils::downCast<InsertQueryNode>(std::move(deserialized_node));
 			ReplaceStatement(statement, std::move(result));
 			break;
 		}
 		case StatementType::DELETE_STATEMENT: {
-			auto result = make_uniq<DeleteStatement>();
-			result->node = unique_ptr_cast<QueryNode, DeleteQueryNode>(std::move(deserialized_node));
+			auto result = std::make_unique<DeleteStatement>();
+			result->node = irs::utils::downCast<DeleteQueryNode>(std::move(deserialized_node));
 			ReplaceStatement(statement, std::move(result));
 			break;
 		}
 		case StatementType::UPDATE_STATEMENT: {
-			auto result = make_uniq<UpdateStatement>();
-			result->node = unique_ptr_cast<QueryNode, UpdateQueryNode>(std::move(deserialized_node));
+			auto result = std::make_unique<UpdateStatement>();
+			result->node = irs::utils::downCast<UpdateQueryNode>(std::move(deserialized_node));
 			ReplaceStatement(statement, std::move(result));
 			break;
 		}
@@ -199,7 +200,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 
 		// create the prepared select
 		// i.e. PREPARE p AS SELECT ?, ?
-		auto prepare_base = make_uniq<SelectStatement>();
+		auto prepare_base = std::make_unique<SelectStatement>();
 		prepare_base->node = std::move(node);
 		for (auto &kv : prep_verifier.values) {
 			prepare_base->named_param_map[kv.first] = 0;
@@ -207,7 +208,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 
 		// create the PREPARE and EXECUTE statements
 		auto name = absl::StrCat("__duckdb_verification_prepared_statement_", UUID::ToString(UUID::GenerateRandomUUID()));
-		auto prepare = make_uniq<PrepareStatement>();
+		auto prepare = std::make_unique<PrepareStatement>();
 		prepare->name = Identifier(name);
 		prepare->statement = std::move(prepare_base);
 
@@ -231,7 +232,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 
 		// create and return the EXECUTE statement
 		// i.e. EXECUTE p('hello', 42)
-		auto execute = make_uniq<ExecuteStatement>();
+		auto execute = std::make_unique<ExecuteStatement>();
 		execute->name = Identifier(std::move(name));
 		execute->named_values = std::move(prep_verifier.values);
 
@@ -258,7 +259,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 		auto explain_and_replace = [&]() {
 			// deliberately left without source text: the EXPLAIN runs as a nested statement, and giving it a
 			// query would let it consume the error location that belongs to the statement we are verifying
-			auto explain_stmt = make_uniq<ExplainStatement>(
+			auto explain_stmt = std::make_unique<ExplainStatement>(
 			    statement->Copy(), export_sql ? ExplainType::EXPLAIN_SQL : ExplainType::EXPLAIN_STANDARD);
 			explain_stmt->allow_unsupported_sql = verification == DebugStatementVerification::EXPLAIN_SQL;
 			// Disable the profiler during the verification EXPLAIN to prevent it from consuming the profiler context
@@ -280,7 +281,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, unique_ptr<SQ
 				return;
 			}
 			D_ASSERT(chunk && chunk->size() == 1 && chunk->ColumnCount() == 2);
-			auto sql = chunk->GetValue(1, 0).GetValue<string>();
+			auto sql = chunk->GetValue(1, 0).GetValue<std::string>();
 			auto parser_options = GetParserOptions();
 			parser_options.identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
 			Parser parser(parser_options);

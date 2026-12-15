@@ -37,9 +37,9 @@ namespace {
 using SynonymsEntries = std::initializer_list<
   std::pair<std::string_view, std::span<const std::string_view>>>;
 
-duckdb::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
+std::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
-  auto state = duckdb::shared_ptr<SolrSynonymsTokenizer::State>{
+  auto state = std::shared_ptr<SolrSynonymsTokenizer::State>{
     new (TestAccount()) SolrSynonymsTokenizer::State(TestAccount())};
   for (const auto& [word, terms] : entries) {
     state->synonyms[word] = irs::analysis::dict::TermList{terms};
@@ -217,7 +217,7 @@ TEST(solr_synonyms_tests, make_state_owning_storage) {
 
 TEST(solr_synonyms_tests, state_bytes_are_counted_through_root) {
   const auto before = TrackedMemory();
-  auto state = duckdb::shared_ptr<const SolrSynonymsTokenizer::State>{
+  auto state = std::shared_ptr<const SolrSynonymsTokenizer::State>{
     SolrSynonymsTokenizer::MakeState(TestAccount(),
                                      "ipod, i-pod, i pod\nfoo => bar")};
   EXPECT_GT(TrackedMemory(), before);

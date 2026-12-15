@@ -11,7 +11,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/utils/tracked.hpp"
 

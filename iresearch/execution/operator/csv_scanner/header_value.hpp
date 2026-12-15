@@ -21,6 +21,6 @@ struct HeaderValue {
 		return is_null;
 	}
 	bool is_null = false;
-	string value;
+	std::string value;
 };
 } // namespace duckdb

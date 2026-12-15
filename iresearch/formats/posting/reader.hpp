@@ -67,9 +67,9 @@ class PostingsReader final {
                                      IndexFeatures required_features,
                                      Factory&& factory);
 
-  duckdb::shared_ptr<duckdb::InputFile> _doc_file;
-  duckdb::shared_ptr<duckdb::InputFile> _pos_file;
-  duckdb::shared_ptr<duckdb::InputFile> _pay_file;
+  std::shared_ptr<duckdb::InputFile> _doc_file;
+  std::shared_ptr<duckdb::InputFile> _pos_file;
+  std::shared_ptr<duckdb::InputFile> _pay_file;
 };
 
 inline size_t PostingsReader::decode(const byte_type* in,

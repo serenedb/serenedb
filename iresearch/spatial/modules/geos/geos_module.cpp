@@ -27,9 +27,9 @@ namespace {
 
 class LocalState final : public FunctionLocalState {
 public:
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<LocalState>(state.GetContext());
+		return std::make_unique<LocalState>(state.GetContext());
 	}
 
 	static LocalState &ResetAndGet(ExpressionState &state) {
@@ -221,8 +221,8 @@ struct ST_AsMVTGeom {
 		int32_t buffer = 256;
 		bool clip = true;
 
-		unique_ptr<FunctionData> Copy() const override {
-			auto result = make_uniq<BindData>();
+		std::unique_ptr<FunctionData> Copy() const override {
+			auto result = std::make_unique<BindData>();
 			result->extent = extent;
 			result->buffer = buffer;
 			result->clip = clip;
@@ -234,11 +234,11 @@ struct ST_AsMVTGeom {
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 		auto &context = input.GetClientContext();
 
-		auto result = make_uniq<BindData>();
+		auto result = std::make_unique<BindData>();
 
 		// Extract parameters
 
@@ -468,10 +468,10 @@ struct ST_Boundary {
 		auto &lstate = LocalState::ResetAndGet(state);
 
 		UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(),
-		                                           [&](const string_t &geom_blob) -> optional<string_t> {
+		                                           [&](const string_t &geom_blob) -> std::optional<string_t> {
 			                                           const auto geom = lstate.Deserialize(geom_blob);
 			                                           if (geom.type() == GEOS_GEOMETRYCOLLECTION) {
-				                                           return nullopt;
+				                                           return std::nullopt;
 			                                           }
 			                                           const auto boundary = geom.get_boundary();
 
@@ -524,7 +524,7 @@ struct ST_Buffer {
 	}
 
 	template <class T>
-	static T TryParseStringArgument(const char *name, const vector<string> &keys, const vector<T> &values,
+	static T TryParseStringArgument(const char *name, const std::vector<std::string> &keys, const std::vector<T> &values,
 	                                const string_t &arg) {
 		D_ASSERT(keys.size() == values.size());
 		for (idx_t i = 0; i < keys.size(); i++) {
@@ -860,20 +860,20 @@ struct ST_ConvexHull {
 
 struct ST_CoverageClean {
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 		auto &bound_function = input.GetBoundFunction();
 		// set default values for coverage_clean parameters
 		// also extend the declared argument types so they match the padded argument expressions
 		const size_t num_args = arguments.size();
 		if (num_args == 2) { // gap max width
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::DOUBLE(-1)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(-1)));
 			bound_function.GetArguments().push_back(LogicalType::DOUBLE);
 		}
 
 		if (num_args == 1) { // snapping distance, gap max width
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::DOUBLE(-1)));
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::DOUBLE(-1)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(-1)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(-1)));
 			bound_function.GetArguments().push_back(LogicalType::DOUBLE);
 			bound_function.GetArguments().push_back(LogicalType::DOUBLE);
 		}
@@ -968,13 +968,13 @@ struct ST_CoverageClean {
 
 struct ST_CoverageInvalidEdges {
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 
 		auto &arguments = input.GetArguments();
 
 		// Set the default value for the tolerance parameter
 		if (arguments.size() == 1) {
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::DOUBLE(0)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(0)));
 		}
 		return nullptr;
 	}
@@ -993,7 +993,7 @@ struct ST_CoverageInvalidEdges {
 
 		BinaryExecutor::Execute<list_entry_t, double, string_t>(
 		    list_vec, args.data[1], result, args.size(),
-		    [&](const list_entry_t &list, double tolerance) -> optional<string_t> {
+		    [&](const list_entry_t &list, double tolerance) -> std::optional<string_t> {
 			    // Reset the collection
 			    collection.clear();
 			    collection.reserve(list.length);
@@ -1020,7 +1020,7 @@ struct ST_CoverageInvalidEdges {
 			    const auto invalid = geometry_col.get_coverage_invalid_edges(tolerance);
 
 			    if (invalid.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    return lstate.Serialize(result, invalid);
@@ -1063,12 +1063,12 @@ struct ST_CoverageInvalidEdges {
 
 struct ST_CoverageSimplify {
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 
 		// Set the default value for the simplify_boundary parameter
 		if (arguments.size() == 2) {
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::BOOLEAN(true)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
 		}
 		return nullptr;
 	}
@@ -2269,12 +2269,12 @@ struct ST_ClosestPoint {
 		auto &lstate = LocalState::ResetAndGet(state);
 		BinaryExecutor::Execute<string_t, string_t, string_t>(
 		    args.data[0], args.data[1], result, args.size(),
-		    [&](const string_t &lhs_blob, const string_t &rhs_blob) -> optional<string_t> {
+		    [&](const string_t &lhs_blob, const string_t &rhs_blob) -> std::optional<string_t> {
 			    const auto lhs = lstate.Deserialize(lhs_blob);
 			    const auto rhs = lstate.Deserialize(rhs_blob);
 			    const auto line = lhs.get_shortest_line(rhs);
 			    if (line.is_empty()) {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 			    const auto point = line.get_point_n(0);
 			    return lstate.Serialize(result, point);
@@ -2679,7 +2679,7 @@ struct ST_Union_Agg {
 
 	struct State {
 		GEOSContextHandle_t context = nullptr;
-		vector<GEOSGeometry *> geoms;
+		std::vector<GEOSGeometry *> geoms;
 
 		~State() {
 			if (context) {
@@ -2885,7 +2885,7 @@ struct GEOSCoverageAggFunction {
 		// Unfortunately, there are issues when using custom destructors in combination with both window and aggregate
 		// functions. So we use a vector instead.
 		// We cant use a deque because we need to pass a contiguos array to GEOS.
-		vector<GEOSGeometry *> geoms;
+		std::vector<GEOSGeometry *> geoms;
 
 		double tolerance = 0;
 		bool parameters_set = false;
@@ -3057,12 +3057,12 @@ struct GEOSCoverageAggFunction {
 
 struct ST_CoverageSimplify_Agg : GEOSCoverageAggFunction {
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 		auto &function = input.GetBoundFunction();
 
 		if (arguments.size() == 2) {
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::BOOLEAN(true)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
 			function.GetArguments().push_back(LogicalType::BOOLEAN);
 		}
 		return nullptr;
@@ -3228,12 +3228,12 @@ struct ST_CoverageUnion_Agg : GEOSCoverageAggFunction {
 
 struct ST_CoverageInvalidEdges_Agg : GEOSCoverageAggFunction {
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &arguments = input.GetArguments();
 		auto &function = input.GetBoundFunction();
 
 		if (arguments.size() == 1) {
-			arguments.push_back(make_uniq_base<Expression, BoundConstantExpression>(Value::DOUBLE(0.0)));
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(0.0)));
 			function.GetArguments().push_back(LogicalType::DOUBLE);
 		}
 		return nullptr;

@@ -75,7 +75,7 @@ class SegmentReader final {
                 duckdb::FileSystem& fs, std::string_view root,
                 const SegmentFiles& files, SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
-                duckdb::shared_ptr<duckdb::InputFile>&& file,
+                std::shared_ptr<duckdb::InputFile>&& file,
                 SegmentMeta&& meta);
   SegmentReader(TrackedAllocator<> alloc, duckdb::DatabaseInstance& db,
                 Build build);
@@ -142,7 +142,7 @@ class SegmentReader final {
 
   void MakeReaders();
   void AddColumns(Readers readers);
-  void Adopt(duckdb::shared_ptr<duckdb::InputFile> file, SegmentMeta& meta,
+  void Adopt(std::shared_ptr<duckdb::InputFile> file, SegmentMeta& meta,
              PostingsInputs postings, WrittenNorms norms, HnswBases& hnsw,
              std::string_view name);
   void AddDict(field_id field, ArenaUniquePtr<const TermReader> dict);
@@ -150,7 +150,7 @@ class SegmentReader final {
   LocalBudget _budget;
   ArenaAllocator _arena{_budget};
   duckdb::DatabaseInstance* _db;
-  duckdb::shared_ptr<duckdb::InputFile> _file;
+  std::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
   SegmentMeta _meta;
   std::optional<SegmentMeta> _index_meta;
@@ -158,7 +158,7 @@ class SegmentReader final {
   std::span<const ColumnReader* const> _columns;
   containers::TrackedFlatHashMap<field_id, const ColumnReader*> _by_id{
     Allocator()};
-  duckdb::shared_ptr<duckdb::InputFile> _index_file;
+  std::shared_ptr<duckdb::InputFile> _index_file;
   term_dict::BlockStore _store{Allocator()};
   TrackedVector<ArenaUniquePtr<const TermReader>> _readers{Allocator()};
   PostingsReader _postings;

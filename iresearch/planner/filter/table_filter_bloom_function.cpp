@@ -117,7 +117,7 @@ inline void BloomFilter::InsertOne(const hash_t hash) const {
 	D_ASSERT(initialized);
 	const uint64_t bf_offset = hash & bitmask;
 	const uint64_t mask = GetMask(hash);
-	atomic<uint64_t> &slot = *reinterpret_cast<atomic<uint64_t> *>(&bf[bf_offset]);
+	std::atomic<uint64_t> &slot = *reinterpret_cast<std::atomic<uint64_t> *>(&bf[bf_offset]);
 
 	slot.fetch_or(mask, std::memory_order_relaxed);
 }
@@ -126,21 +126,21 @@ bool BloomFilter::LookupOne(const uint64_t hash) const {
 	D_ASSERT(initialized);
 	const uint64_t bf_offset = hash & bitmask;
 	const uint64_t mask = GetMask(hash);
-	atomic<uint64_t> &slot = *reinterpret_cast<atomic<uint64_t> *>(&bf[bf_offset]);
+	std::atomic<uint64_t> &slot = *reinterpret_cast<std::atomic<uint64_t> *>(&bf[bf_offset]);
 	auto bf_entry = slot.load(std::memory_order_relaxed);
 
 	return (bf_entry & mask) == mask;
 }
 
 BloomFilterFunctionData::BloomFilterFunctionData(optional_ptr<BloomFilter> filter_p, bool filters_null_values_p,
-                                                 const string &key_column_name_p, const LogicalType &key_type_p,
+                                                 const std::string &key_column_name_p, const LogicalType &key_type_p,
                                                  float selectivity_threshold_p, idx_t n_vectors_to_check_p)
     : filter(filter_p), filters_null_values(filters_null_values_p), key_column_name(key_column_name_p),
       key_type(key_type_p), selectivity_threshold(selectivity_threshold_p), n_vectors_to_check(n_vectors_to_check_p) {
 }
 
-unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
-	return make_uniq<BloomFilterFunctionData>(filter, filters_null_values, key_column_name, key_type,
+std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
+	return std::make_unique<BloomFilterFunctionData>(filter, filters_null_values, key_column_name, key_type,
 	                                          selectivity_threshold, n_vectors_to_check);
 }
 
@@ -184,7 +184,7 @@ static idx_t SelectBloomFilter(Vector &input, const BloomFilterFunctionData &fun
 	return result_count;
 }
 
-static unique_ptr<FunctionLocalState>
+static std::unique_ptr<FunctionLocalState>
 BloomFilterInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
 	auto &data = bind_data->Cast<BloomFilterFunctionData>();
 	if (!data.filter) {
@@ -266,7 +266,7 @@ ScalarFunction BloomFilterScalarFun::GetFunction(const LogicalType &input_type) 
 	return func;
 }
 
-string BloomFilterScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
+std::string BloomFilterScalarFun::ToString(std::string_view column_name, std::string_view key_column_name) {
 	return absl::StrCat(column_name, " IN BF(", key_column_name, ")");
 }
 

@@ -59,7 +59,7 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
 void UnpackMeta(MetaName what, std::string_view meta, TrackedAllocator<> alloc,
                 MetaReader read);
 
-duckdb::shared_ptr<duckdb::InputFile> OpenInput(
+std::shared_ptr<duckdb::InputFile> OpenInput(
   duckdb::FileSystem& fs, std::string_view root, std::string_view name,
   uint64_t size, duckdb::MappedFileAccess access);
 
@@ -80,10 +80,10 @@ std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(
 std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(
   FileTracker& tracker, uint8_t kind, TrackedAllocator<> alloc);
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
+std::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
 
-duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
+std::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
 class LazyOutput {
@@ -106,7 +106,7 @@ class LazyOutput {
     return *_out;
   }
 
-  duckdb::shared_ptr<duckdb::InputFile> Close();
+  std::shared_ptr<duckdb::InputFile> Close();
   void Reset() noexcept { _out.reset(); }
 
  private:

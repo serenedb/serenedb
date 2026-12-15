@@ -42,7 +42,7 @@ inline constexpr std::string_view kInputColumn = "input";
 class BoundSqlExpression final : private util::Noncopyable {
  public:
   BoundSqlExpression(TrackedAllocator<> alloc, std::string_view bytes,
-                     duckdb::unique_ptr<duckdb::Expression> expr = nullptr);
+                     std::unique_ptr<duckdb::Expression> expr = nullptr);
   ~BoundSqlExpression();
 
   std::string_view Bytes() const noexcept { return _bytes; }
@@ -53,7 +53,7 @@ class BoundSqlExpression final : private util::Noncopyable {
  private:
   TrackedString _bytes;
   absl::Mutex _mutex;
-  duckdb::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
+  std::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
 };
 
 template<typename Context>
@@ -74,8 +74,8 @@ struct BoundSql {
 
 BoundSql BindSql(BindContext& ctx, std::string_view owner,
                  std::string_view text, const duckdb::LogicalType& input,
-                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
-                   duckdb::unique_ptr<duckdb::Expression>)>
+                 absl::FunctionRef<std::unique_ptr<duckdb::Expression>(
+                   std::unique_ptr<duckdb::Expression>)>
                    shape);
 
 class SqlTokenizer final : public Tokenizer, private util::Noncopyable {

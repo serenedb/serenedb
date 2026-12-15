@@ -66,15 +66,15 @@ class Model final : public fasttext::ImmutableFastText,
 };
 
 template<typename T>
-duckdb::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
+std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
                                             const std::string& location) {
   try {
     const auto key = absl::StrCat(Model::ObjectType(), ":", location);
     auto model = cache.GetOrBuild<Model>(key, [&] {
-      return duckdb::unique_ptr<Model>{new (GlobalAccount()) Model(location)};
+      return std::unique_ptr<Model>{new (GlobalAccount()) Model(location)};
     });
     const T* raw = model.get();
-    return duckdb::shared_ptr<const T>{std::move(model), raw};
+    return std::shared_ptr<const T>{std::move(model), raw};
   } catch (const std::exception& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,

@@ -14,11 +14,11 @@ namespace duckdb {
 
 class UnnestOperatorState : public OperatorState {
 public:
-	UnnestOperatorState(ClientContext &context, const vector<unique_ptr<Expression>> &select_list)
+	UnnestOperatorState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &select_list)
 	    : current_row(0), list_position(0), first_fetch(true), input_sel(STANDARD_VECTOR_SIZE), executor(context) {
 		// for each UNNEST in the select_list, we add the child expression to the expression executor
 		// and set the return type in the list_data chunk, which will contain the evaluated expression results
-		vector<LogicalType> list_data_types;
+		std::vector<LogicalType> list_data_types;
 		for (auto &exp : select_list) {
 			D_ASSERT(exp->GetExpressionType() == ExpressionType::BOUND_UNNEST);
 			auto &bue = exp->Cast<BoundUnnestExpression>();
@@ -39,23 +39,23 @@ public:
 
 	idx_t current_row;
 	idx_t list_position;
-	unsafe_vector<idx_t> unnest_lengths;
+	std::vector<idx_t> unnest_lengths;
 	bool first_fetch;
 	SelectionVector input_sel;
-	vector<SelectionVector> unnest_sels;
-	vector<SelectionVector> null_sels;
-	vector<idx_t> null_counts;
+	std::vector<SelectionVector> unnest_sels;
+	std::vector<SelectionVector> null_sels;
+	std::vector<idx_t> null_counts;
 
 	ExpressionExecutor executor;
 	DataChunk list_data;
-	vector<UnifiedVectorFormat> list_vector_data;
-	vector<UnifiedVectorFormat> list_child_data;
+	std::vector<UnifiedVectorFormat> list_vector_data;
+	std::vector<UnifiedVectorFormat> list_child_data;
 
 public:
 	//! Reset the fields of the unnest operator state
 	void ResetState();
 	//! Prepare the input for the next unnest
-	void PrepareInput(DataChunk &input, const vector<unique_ptr<Expression>> &select_list);
+	void PrepareInput(DataChunk &input, const std::vector<std::unique_ptr<Expression>> &select_list);
 
 	bool SupportsReuse() const override {
 		return true;
@@ -72,15 +72,15 @@ void UnnestOperatorState::ResetState() {
 	first_fetch = true;
 }
 
-PhysicalUnnest::PhysicalUnnest(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                               vector<unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
+PhysicalUnnest::PhysicalUnnest(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                               std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality,
                                PhysicalOperatorType type)
     : PhysicalOperator(physical_plan, type, std::move(types), estimated_cardinality),
       select_list(std::move(select_list)) {
 	D_ASSERT(!this->select_list.empty());
 }
 
-void UnnestOperatorState::PrepareInput(DataChunk &input, const vector<unique_ptr<Expression>> &select_list) {
+void UnnestOperatorState::PrepareInput(DataChunk &input, const std::vector<std::unique_ptr<Expression>> &select_list) {
 	list_data.Reset();
 	// execute the expressions inside each UNNEST in the select_list to get the list data
 	// execution results (lists) are kept in list_data chunk
@@ -135,18 +135,18 @@ void UnnestOperatorState::PrepareInput(DataChunk &input, const vector<unique_ptr
 	first_fetch = false;
 }
 
-unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(ExecutionContext &context) const {
 	return PhysicalUnnest::GetState(context, select_list);
 }
 
-unique_ptr<OperatorState> PhysicalUnnest::GetState(ExecutionContext &context,
-                                                   const vector<unique_ptr<Expression>> &select_list) {
-	return make_uniq<UnnestOperatorState>(context.client, select_list);
+std::unique_ptr<OperatorState> PhysicalUnnest::GetState(ExecutionContext &context,
+                                                   const std::vector<std::unique_ptr<Expression>> &select_list) {
+	return std::make_unique<UnnestOperatorState>(context.client, select_list);
 }
 
 OperatorResultType PhysicalUnnest::ExecuteInternal(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
                                                    OperatorState &state_p,
-                                                   const vector<unique_ptr<Expression>> &select_list,
+                                                   const std::vector<std::unique_ptr<Expression>> &select_list,
                                                    bool include_input) {
 	auto &state = state_p.Cast<UnnestOperatorState>();
 

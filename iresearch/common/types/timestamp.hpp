@@ -50,7 +50,7 @@ public:
 
 public:
 	//! Convert a string in the format "YYYY-MM-DD hh:mm:ss[.f][-+TH[:tm]]" to a timestamp object
-	DUCKDB_API static timestamp_t FromString(const string &str, bool use_offset);
+	DUCKDB_API static timestamp_t FromString(const std::string &str, bool use_offset);
 	//! Convert a string where the offset can also be a time zone string: / [A_Za-z0-9/_]+/
 	//! If has_offset is true, then the result is an instant that was offset from UTC
 	//! If the tz is not empty, the result is still an instant, but the parts can be extracted and applied to the TZ
@@ -70,7 +70,7 @@ public:
 	DUCKDB_API static timestamp_t FromCString(const char *str, idx_t len, bool use_offset = false,
 	                                          optional_ptr<int32_t> nanos = nullptr);
 	//! Convert a date object to a string in the format "YYYY-MM-DD hh:mm:ss"
-	DUCKDB_API static string ToString(timestamp_t timestamp);
+	DUCKDB_API static std::string ToString(timestamp_t timestamp);
 
 	DUCKDB_API static date_t GetDate(timestamp_t timestamp);
 	DUCKDB_API static date_t GetDateNS(timestamp_ns_t timestamp);
@@ -163,12 +163,12 @@ public:
 	DUCKDB_API static bool TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
 	                                         bool strict = true);
 
-	DUCKDB_API static string FormatError(std::string_view str);
-	DUCKDB_API static string FormatError(string_t str);
-	DUCKDB_API static string UnsupportedTimezoneError(std::string_view str);
-	DUCKDB_API static string UnsupportedTimezoneError(string_t str);
-	DUCKDB_API static string RangeError(std::string_view str);
-	DUCKDB_API static string RangeError(string_t str);
+	DUCKDB_API static std::string FormatError(std::string_view str);
+	DUCKDB_API static std::string FormatError(string_t str);
+	DUCKDB_API static std::string UnsupportedTimezoneError(std::string_view str);
+	DUCKDB_API static std::string UnsupportedTimezoneError(string_t str);
+	DUCKDB_API static std::string RangeError(std::string_view str);
+	DUCKDB_API static std::string RangeError(string_t str);
 };
 
 } // namespace duckdb

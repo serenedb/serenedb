@@ -138,7 +138,7 @@ struct BinaryStart {
 
 struct BinaryRangeScan {
   std::unique_ptr<duckdb::RowWindow> window;
-  duckdb::vector<duckdb::RowView> views;
+  std::vector<duckdb::RowView> views;
   pg::CopyBatch batch;
   duckdb::idx_t range = 0;
   std::exception_ptr error;
@@ -318,9 +318,9 @@ class BinaryRanges {
     return true;
   }
 
-  duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
+  std::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
                                              std::string_view partial) const {
-    auto carry = duckdb::make_shared_ptr<duckdb::RowBytes>();
+    auto carry = std::make_shared<duckdb::RowBytes>();
     carry->owned = duckdb::AllocatedData(
       _allocator, partial.size() + duckdb::RowWindow::PADDING);
     auto* data = reinterpret_cast<char*>(carry->owned.get());
@@ -531,11 +531,11 @@ double CopyFromProgress(const duckdb::GlobalTableFunctionState& state) {
   return 100.0 * state.Cast<CopyFromGlobalState>().ranges->Progress();
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input,
   std::unique_ptr<duckdb::ScanFile> file, pg::CopyInTarget target) {
   auto ranges = BinaryRanges::Open(context, std::move(file), target.types);
-  auto result = duckdb::make_uniq<CopyFromGlobalState>(
+  auto result = std::make_unique<CopyFromGlobalState>(
     context, std::move(ranges), std::move(target));
   result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
   const auto& file_input = duckdb::TableFunctionFileInitInput::Get(input);
@@ -548,10 +548,10 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
   return result;
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  auto result = duckdb::make_uniq<CopyFromLocalState>();
+  auto result = std::make_unique<CopyFromLocalState>();
   result->filters.Initialize(context.client, input.filters.get());
   return result;
 }

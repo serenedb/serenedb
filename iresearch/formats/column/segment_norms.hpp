@@ -45,7 +45,7 @@ class SegmentNorms final {
  public:
   SegmentNorms() = default;
   SegmentNorms(TrackedAllocator<> alloc,
-               duckdb::shared_ptr<duckdb::InputFile> file,
+               std::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
@@ -81,12 +81,12 @@ class SegmentNorms final {
     ArenaNodeHashMap<field_id, LazyColumn> by_id{arena};
   };
 
-  duckdb::shared_ptr<duckdb::InputFile> _file;
+  std::shared_ptr<duckdb::InputFile> _file;
   TrackedUniquePtr<Columns> _columns;
 };
 
 struct WrittenNorms {
-  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::shared_ptr<duckdb::InputFile> file;
   std::span<const NormColumnSpec> specs;
   std::optional<SegmentNorms> readable;
 };

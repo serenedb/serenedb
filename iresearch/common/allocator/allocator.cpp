@@ -1,6 +1,6 @@
 #include "iresearch/common/allocator.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
@@ -111,7 +111,7 @@ AllocatedData AllocatedData::TryAllocateHuge(irs::TrackedAllocator<> allocator, 
 void Allocator::MallocTrim(idx_t pad) {
 #if defined(__GLIBC__) && !defined(DUCKDB_ENABLE_JEMALLOC)
 	static constexpr int64_t TRIM_INTERVAL_MS = 100;
-	static atomic<int64_t> LAST_TRIM_TICK_MS {-TRIM_INTERVAL_MS};
+	static std::atomic<int64_t> LAST_TRIM_TICK_MS {-TRIM_INTERVAL_MS};
 
 	int64_t last_trim_tick_ms = LAST_TRIM_TICK_MS.load();
 	auto current_tick_ms = TimePoint::GetTickMs();

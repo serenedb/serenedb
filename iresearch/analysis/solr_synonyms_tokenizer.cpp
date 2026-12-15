@@ -109,15 +109,15 @@ class SynonymsLines {
 }  // namespace
 
 SolrSynonymsTokenizer::SolrSynonymsTokenizer(
-  TrackedAllocator<> alloc, duckdb::shared_ptr<const State> state) noexcept
+  TrackedAllocator<> alloc, std::shared_ptr<const State> state) noexcept
   : TypedTokenizer{alloc, kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
-duckdb::unique_ptr<SolrSynonymsTokenizer::State>
+std::unique_ptr<SolrSynonymsTokenizer::State>
 SolrSynonymsTokenizer::MakeState(TrackedAllocator<> account,
                                  std::string_view text) {
-  duckdb::unique_ptr<State> state{new (account) State{account}};
+  std::unique_ptr<State> state{new (account) State{account}};
   const TrackedAllocator<> alloc{state->budget};
 
   std::string_view input;

@@ -194,7 +194,7 @@ private:
 		return nullptr;
 	}
 
-	static bool TryGetBatch(vector<uint32_t> &local, BlockQueue &global) {
+	static bool TryGetBatch(std::vector<uint32_t> &local, BlockQueue &global) {
 		D_ASSERT(local.empty());
 		local.resize(BATCH_SIZE);
 		const auto size = global.q.try_dequeue_bulk(local.begin(), BATCH_SIZE);
@@ -207,13 +207,13 @@ private:
 	hugeint_t cached_uuid;
 	optional_ptr<const BlockAllocator> block_allocator;
 	// Whether the BlockAllocator is still alive.
-	shared_ptr<atomic<bool>> alive_token;
+	std::shared_ptr<std::atomic<bool>> alive_token;
 
 	static constexpr idx_t BATCH_SIZE = 128;
 	static constexpr idx_t FREE_THRESHOLD = BATCH_SIZE * 2;
 
-	vector<uint32_t> untouched;
-	vector<uint32_t> touched;
+	std::vector<uint32_t> untouched;
+	std::vector<uint32_t> touched;
 };
 
 BlockAllocatorThreadLocalState &GetBlockAllocatorThreadLocalState(const BlockAllocator &block_allocator) {
@@ -238,8 +238,8 @@ BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_mem
     : uuid(UUID::GenerateRandomUUID()), block_size(block_size_p),
       block_size_div_shift(CountZeros<idx_t>::Trailing(block_size)),
       virtual_memory_size(AlignValue(virtual_memory_size_p, block_size)), virtual_memory_space(nullptr),
-      physical_memory_size(0), untouched(make_unsafe_uniq<BlockQueue>()), touched(make_unsafe_uniq<BlockQueue>()),
-      alive_token(make_shared_ptr<atomic<bool>>(true)) {
+      physical_memory_size(0), untouched(std::make_unique<BlockQueue>()), touched(std::make_unique<BlockQueue>()),
+      alive_token(std::make_shared<std::atomic<bool>>(true)) {
 	D_ASSERT(IsPowerOfTwo(block_size));
 	Resize(physical_memory_size_p);
 }
@@ -264,7 +264,7 @@ BlockAllocator &BlockAllocator::Get(DatabaseInstance &db) {
 }
 
 void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
-	lock_guard<mutex> guard(physical_memory_lock);
+	absl::MutexLock guard(physical_memory_lock);
 
 	if (new_physical_memory_size != 0 && !IsActive()) {
 		virtual_memory_space = AllocateVirtualMemory(virtual_memory_size);
@@ -416,7 +416,7 @@ void BlockAllocator::AddDeallocated(const idx_t size) const {
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
 	auto count = DivBlockSize(extra_memory);
-	unsafe_vector<uint32_t> to_free_buffer;
+	std::vector<uint32_t> to_free_buffer;
 	to_free_buffer.resize(count);
 	count = touched->q.try_dequeue_bulk(to_free_buffer.begin(), count);
 	if (count == 0) {

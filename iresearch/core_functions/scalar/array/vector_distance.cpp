@@ -48,14 +48,14 @@ static void ListBinaryFold(DataChunk &args, ExpressionState &state, Vector &resu
 	auto rhs_data = FlatVector::GetData<TYPE>(rhs_child);
 
 	BinaryExecutor::Execute<list_entry_t, list_entry_t, TYPE>(
-	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> optional<TYPE> {
+	    lhs_vec, rhs_vec, result, [&](const list_entry_t &left, const list_entry_t &right) -> std::optional<TYPE> {
 		    if (left.length != right.length) {
 			    throw InvalidInputException(
 			        "%s: list dimensions must be equal, got left length '%d' and right length '%d'",
 			        SQLIdentifier::ToString(func_name), left.length, right.length);
 		    }
 		    if (!OP::ALLOW_EMPTY && left.length == 0) {
-			    return nullopt;
+			    return std::nullopt;
 		    }
 		    return OP::Operation(lhs_data + left.offset, rhs_data + right.offset, left.length);
 	    });
@@ -66,7 +66,7 @@ static bool TakesOtherArgumentType(const Expression &argument) {
 	return type.IsUnknown() || type.id() == LogicalTypeId::STRING_LITERAL;
 }
 
-static unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ArrayBinaryBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -169,7 +169,7 @@ static void ArrayBinaryFold(DataChunk &args, ExpressionState &state, Vector &res
 	}
 }
 
-static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput &input) -> unique_ptr<BaseStatistics> {
+static auto ArrayBinaryFoldStats(ClientContext &context, FunctionStatisticsInput &input) -> std::unique_ptr<BaseStatistics> {
 	const auto &lhs_stats = input.child_stats[0];
 	const auto &rhs_stats = input.child_stats[1];
 	auto new_stats = NumericStats::CreateUnknown(input.expr.GetReturnType());
@@ -336,7 +336,7 @@ static void ArrayNormalize(DataChunk &args, ExpressionState &state, Vector &resu
 	}
 }
 
-static unique_ptr<FunctionData> ArrayNormalizeBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ArrayNormalizeBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	bound_function.SetReturnType(input.GetArguments()[0]->GetReturnType());
 	return nullptr;

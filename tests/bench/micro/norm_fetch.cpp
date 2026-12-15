@@ -257,7 +257,7 @@ struct MainColumn {
 struct PackedColumn {
   duckdb::MemoryStream file;
   irs::bstring data;
-  duckdb::shared_ptr<duckdb::InputFile> in;
+  std::shared_ptr<duckdb::InputFile> in;
   irs::ArenaAllocator arena{TestAlloc().Budget()};
   std::unique_ptr<irs::NormColumnReader> column;
   irs::PlanMemory memory{TestAlloc().Budget()};

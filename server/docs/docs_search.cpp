@@ -276,7 +276,7 @@ irs::analysis::Tokenizer::ptr DocsTokenizer() {
      .alloc = irs::GlobalAccount()});
 }
 
-duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
+std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }

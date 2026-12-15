@@ -11,22 +11,22 @@
 #pragma once
 
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 #include <absl/strings/match.h>
 
 namespace duckdb {
 
-typedef unordered_map<string, Value> profiler_metrics_t;
+typedef irs::containers::NodeHashMap<std::string, Value> profiler_metrics_t;
 
 class MetricsUtils {
 public:
 	template<class T>
-	static bool IsMetric(const string &metric_name) {
+	static bool IsMetric(const std::string &metric_name) {
 		return StringUtil::Equals(metric_name, T::Name);
 	}
 
-	static bool MetricInGroup(const string &metric_name, const string &group_name) {
+	static bool MetricInGroup(const std::string &metric_name, const std::string &group_name) {
 		if (metric_name.size() < group_name.size() + 1) {
 			return false;
 		}

@@ -22,7 +22,7 @@ struct IPCBuffer {
 //! Buffer Stream
 class IPCBufferStreamReader final : public IPCStreamReader {
 public:
-	IPCBufferStreamReader(vector<ArrowIPCBuffer> buffers, irs::TrackedAllocator<> allocator);
+	IPCBufferStreamReader(std::vector<ArrowIPCBuffer> buffers, irs::TrackedAllocator<> allocator);
 
 	ArrowIpcMessageType ReadNextMessage() override;
 
@@ -31,7 +31,7 @@ private:
 	bool DecodeHeader(idx_t message_header_size) override;
 	void DecodeBody() override;
 	ArrowIpcBody GetBody() override;
-	vector<ArrowIPCBuffer> buffers;
+	std::vector<ArrowIPCBuffer> buffers;
 	idx_t cur_idx = 0;
 	IPCBuffer header;
 	IPCBuffer body;

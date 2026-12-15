@@ -21,7 +21,7 @@ KeywordCategory DuckDBKeywordHelper::GetKeywordCategory(std::string_view text) c
 	return DefaultKeywordMaps::GetKeywordCategory(LookupKeyword(text));
 }
 
-vector<ParserKeyword> DuckDBKeywordHelper::KeywordList() const {
+std::vector<ParserKeyword> DuckDBKeywordHelper::KeywordList() const {
 	return keyword_maps.ToList();
 }
 

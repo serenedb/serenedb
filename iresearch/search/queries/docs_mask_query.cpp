@@ -29,7 +29,9 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {

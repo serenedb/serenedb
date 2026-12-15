@@ -60,20 +60,6 @@ namespace irs {
 struct PreparedStateVisitor;
 class QueryProfile;
 
-struct ClauseGroups {
-  static constexpr uint8_t kNone = std::numeric_limits<uint8_t>::max();
-  static constexpr uint32_t kMax = 64;
-
-  uint8_t count = 0;
-  uint64_t checkable = 0;
-};
-
-struct ColumnChoice {
-  const ClauseGroups* groups = nullptr;
-  uint64_t skipped = 0;
-  uint64_t* checked = nullptr;
-};
-
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   IResourceManager& memory = IResourceManager::gNoop;
@@ -83,7 +69,6 @@ struct PrepareContext {
   bool needs_terms = false;
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
-  const ColumnChoice* columns = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 
@@ -246,6 +231,10 @@ class Filter {
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
+  virtual irs::field_id FieldId() const noexcept {
+    return irs::field_limits::invalid();
+  }
+
   using ChildVisitor = absl::FunctionRef<void(Filter::ptr&, bool negated)>;
 
   virtual void VisitChildren(ChildVisitor) {}
@@ -328,6 +317,7 @@ class FilterWithField : public FilterWithOptions<Options> {
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
 
+  irs::field_id FieldId() const noexcept final { return _field_id; }
   irs::field_id field_id() const noexcept { return _field_id; }
   irs::field_id* mutable_field_id() noexcept { return &_field_id; }
   DictRef dict() const noexcept { return _dict; }

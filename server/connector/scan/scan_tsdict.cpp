@@ -389,6 +389,11 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
   if (_live) {
     _live->SkipTo(_range.begin);
   }
+  if (irs::doc_limits::eof(Live().Probe(_range.begin, _range.end))) {
+    SDB_ASSERT(!_cursor && !_null_pending);
+    _next_field = nullptr;
+    return;
+  }
   while (NextField()) {
     auto* slot = CountsFor(g);
     if (!slot || !_cursor) {

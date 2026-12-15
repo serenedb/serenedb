@@ -55,12 +55,36 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output) {
   while (NextLiveUnit(g, l)) {
     const auto& unit = l.unit;
+    auto& segment = g.segments[unit.seg];
     const auto& sub = g.reader[unit.seg];
     if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&
         !g.vector_scorer) {
       l.local_count += sub.LiveDocs();
     } else {
       const auto range = g.RangeOf(unit);
+      if (!unit.whole && !segment.skips && l.seg_cls.active.empty()) {
+        segment.whole_check.Call([&] {
+          const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
+          auto plan = irs::count::MakeRoot(
+            seg_query, {.span = g.UnitSpan(unit), .partial = true});
+          EnsurePlanned(plan != nullptr);
+          if (plan->Whole()) {
+            l.local_count +=
+              plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+            l.local_count += plan->Finish();
+            segment.whole_counted = true;
+            return;
+          }
+          FinishRoot(l);
+          l.root = std::move(plan);
+          l.root_seg = unit.seg;
+          l.root_end = range.begin;
+        });
+        if (segment.whole_counted) {
+          FinishUnit(g, l);
+          continue;
+        }
+      }
       if (l.root_seg != unit.seg || range.begin < l.root_end) {
         FinishRoot(l);
         const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);

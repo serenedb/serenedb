@@ -432,6 +432,34 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
   }
 }
 
+TEST_P(CountSingleValuedTest,
+       whole_plan_reports_whole_only_for_segment_wide_counts) {
+  auto writer = open_writer(tests::kOmCreate);
+  Build(writer);
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  const auto& segment = reader[0];
+
+  const auto whole_of = [&](const irs::Filter& filter,
+                            const irs::count::Context& ctx = {}) {
+    auto query = irs::PrepareMasked(filter, segment, {});
+    EXPECT_NE(nullptr, query);
+    auto plan = irs::count::MakeRoot(*query, ctx);
+    EXPECT_NE(nullptr, plan);
+    return plan->Whole();
+  };
+
+  irs::BooleanFilter single_term;
+  single_term.Add(Term(kSingle, 5), irs::Occur::Must);
+
+  EXPECT_TRUE(whole_of(irs::All{}));
+  EXPECT_TRUE(whole_of(single_term));
+  EXPECT_TRUE(whole_of(*Range(kSingle, 100, 4100)));
+  EXPECT_TRUE(whole_of(*Range(kSingle, 100, 4100), {.partial = true}));
+  EXPECT_TRUE(whole_of(*Range(kSingle, 3000, kValues - 1)));
+  EXPECT_FALSE(whole_of(*Range(kMulti, 100, 2000)));
+}
+
 INSTANTIATE_TEST_SUITE_P(
   count_single_valued_test, CountSingleValuedTest,
   ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),

@@ -44,8 +44,8 @@ inline uint64_t ElapsedTicks(int64_t start) noexcept {
 struct ScanChecks {
   std::vector<duckdb::ExplainNode> nodes;
   std::vector<duckdb::ExplainNode> duals;
-  std::vector<uint8_t> dual_groups;
   bool duals_on_rows = false;
+  bool per_segment_duals = false;
 };
 
 class ScanProfile {
@@ -67,9 +67,9 @@ class ScanProfile {
     _stats_ticks.fetch_add(ticks, std::memory_order_relaxed);
   }
 
-  void AddCheckedGroups(uint64_t groups) noexcept {
-    irs::ForEachSetBit(groups, [&](uint32_t g) {
-      _group_segments[g].fetch_add(1, std::memory_order_relaxed);
+  void AddCheckedDuals(uint64_t duals) noexcept {
+    irs::ForEachSetBit(duals, [&](uint32_t d) {
+      _dual_segments[d].fetch_add(1, std::memory_order_relaxed);
     });
   }
 
@@ -99,7 +99,7 @@ class ScanProfile {
   uint64_t _segments_kept = 0;
   uint64_t _segments_total = 0;
   std::atomic_uint64_t _stats_ticks = 0;
-  std::array<std::atomic_uint64_t, irs::ClauseGroups::kMax> _group_segments{};
+  std::array<std::atomic_uint64_t, 64> _dual_segments{};
   std::atomic_uint64_t _lookup_ticks = 0;
   std::atomic_uint64_t _lookup_rows = 0;
   std::atomic_uint64_t _lookup_dropped = 0;

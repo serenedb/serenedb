@@ -348,13 +348,46 @@ enum class FetchedCopy : uint8_t {
   Copy,
 };
 
+struct ColumnCheckPlan {
+  static constexpr uint8_t kKeep = std::numeric_limits<uint8_t>::max();
+  static constexpr size_t kMaxDuals = 64;
+
+  struct Component {
+    uint64_t dual_mask = 0;
+    bool has_must = false;
+    bool has_deferred = false;
+    bool checkable = false;
+  };
+
+  struct Deferred {
+    uint64_t dual_mask = 0;
+    uint32_t col_filter = 0;
+  };
+
+  std::vector<uint8_t> must_terms;
+  std::vector<uint8_t> must_filters;
+  std::vector<uint8_t> must_not_terms;
+  std::vector<uint8_t> must_not_filters;
+  std::vector<Component> components;
+  std::vector<Deferred> deferred;
+
+  bool Active() const noexcept { return !components.empty(); }
+
+  bool IsDeferred(size_t col_filter) const noexcept {
+    return absl::c_any_of(
+      deferred, [&](const Deferred& d) { return d.col_filter == col_filter; });
+  }
+};
+
 struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
-  uint64_t checked = 0;
+  irs::BlockingOnce whole_check;
+  uint64_t checked_duals = 0;
   bool skips = false;
   bool split = false;
+  bool whole_counted = false;
 };
 
 class ScanBarrier {
@@ -462,7 +495,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
-    uint8_t group = irs::ClauseGroups::kNone;
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
@@ -479,7 +511,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   irs::Filter::ptr owned_filter;
   std::shared_ptr<const irs::Filter> owned_where;
   std::shared_ptr<const irs::Filter> owned_index_only;
-  std::shared_ptr<const irs::ClauseGroups> owned_groups;
+  ColumnCheckPlan column_checks;
   std::vector<std::shared_ptr<irs::Scorer>> owned_where_scorers;
   std::unique_ptr<irs::Scorer> scorer_obj;
   bool needs_terms = false;
@@ -582,13 +614,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   const ScanBindData& Bind() const noexcept { return *scan; }
   std::shared_ptr<const irs::Filter> ClaimedWhere() const {
     return scan->plan_cache.deferred ? owned_where : scan->search.filter;
-  }
-  const irs::ClauseGroups* ClaimedGroups() const noexcept {
-    return (scan->plan_cache.deferred ? owned_groups : scan->search.groups)
-      .get();
-  }
-  bool GroupsClaims() const noexcept {
-    return vector_scorer == nullptr && !collector && ClaimedGroups();
   }
   std::shared_ptr<const irs::Filter> ClaimedIndexOnly() const {
     return scan->plan_cache.deferred ? owned_index_only
@@ -754,6 +779,7 @@ struct AnnLocalState final : public RankedLocalState {
 
 struct TsDictLocalState;
 
+void InitColumnChecks(ScanGlobalState& g);
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);

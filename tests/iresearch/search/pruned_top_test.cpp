@@ -1009,6 +1009,55 @@ TEST(PrunedExcludeCosts,
   EXPECT_NE(costs().Probed(), irs::detail::ExcludeForm::Bitset);
 }
 
+TEST(PrunedExcludeCosts, window_probe_activates_for_dense_split_disjunctions) {
+  constexpr irs::doc_id_t kSegmentDocs = 20000000;
+  EXPECT_TRUE(
+    irs::detail::WindowProbeIsFaster(100000, 60, 1000000, kSegmentDocs));
+  EXPECT_TRUE(
+    irs::detail::WindowProbeIsFaster(50000, 2000, 200000, kSegmentDocs));
+  EXPECT_FALSE(
+    irs::detail::WindowProbeIsFaster(500, 2000, 200000, kSegmentDocs));
+  EXPECT_FALSE(
+    irs::detail::WindowProbeIsFaster(100000, 2, 5000000, kSegmentDocs));
+}
+
+TEST_P(PrunedTopTest,
+       unscored_disjunction_probe_uses_window_when_fold_does_not_reach) {
+  Build();
+  const auto& segment = _reader[0];
+
+  irs::ByPrefix filter;
+  *filter.mutable_field_id() = kBodyId;
+  filter.mutable_options()->term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"pfx"});
+  auto query = irs::PrepareMasked(filter, segment, {});
+  ASSERT_NE(nullptr, query);
+
+  auto full = query->PlanProbe({}, kDocs);
+  ASSERT_NE(nullptr, full);
+
+  const irs::detail::FoldReachScope split{irs::detail::kWindowDocs};
+  auto windowed = query->PlanProbe({}, kDocs);
+  ASSERT_NE(nullptr, windowed);
+  const auto& full_node = *full;
+  const auto& windowed_node = *windowed;
+  EXPECT_NE(typeid(full_node), typeid(windowed_node));
+
+  size_t hits = 0;
+  for (doc_id_t doc = irs::doc_limits::min(); doc <= kDocs; doc += 17) {
+    const auto a = full->Probe(doc);
+    const auto b = windowed->Probe(doc);
+    ASSERT_EQ(a == doc, b == doc) << doc;
+    if (a == doc) {
+      ++hits;
+    } else {
+      ASSERT_GT(a, doc) << doc;
+      ASSERT_GT(b, doc) << doc;
+    }
+  }
+  ASSERT_GT(hits, 0u);
+}
+
 TEST(PrunedPhraseGate, bound_checks_pay_when_checked_docs_reach_the_bound) {
   EXPECT_GT(
     irs::detail::BoundCheckSaving(7.28, irs::detail::kLeafReadCost,

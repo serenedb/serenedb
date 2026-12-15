@@ -452,7 +452,7 @@ void ScanBindData::AppendSummary(
                          }),
                          "\n");
   };
-  if (!search.duals.empty() && (KeepsColumnForms() || search.groups)) {
+  if (!search.duals.empty() && KeepsColumnForms()) {
     out.insert("Index or Column Filter", rows_text(search.duals));
   }
   if (!search.row_filters.empty()) {
@@ -677,10 +677,8 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
   }
   for (const auto& cf : g.dual_filters) {
     checks.duals.push_back(check_of(cf));
-    if (g.GroupsClaims()) {
-      checks.dual_groups.push_back(cf.group);
-    }
   }
+  checks.per_segment_duals = g.column_checks.Active();
   checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
                          absl::c_any_of(g.reader, RowsOnlySegment);
   if (!g.pushed_filters) {

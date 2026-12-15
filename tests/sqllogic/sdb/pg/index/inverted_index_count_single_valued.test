@@ -101,8 +101,8 @@ narrow	dense	full_range	in_list	in_null	negated	range_term	two_ranges	keywords
 
 
 # A pattern or a range on a keyword column, one value per row, counts from term
-# statistics: each segment stays one unit, so a matched term is counted once
-# per segment, not once per unit. NOT is counted from postings.
+# statistics: a whole-segment count plan runs once per segment instead of once
+# per split unit. NOT counts from subtraction over term statistics when live.
 query
 SELECT
   (SELECT count(*) FROM csv_t WHERE s LIKE 'k1%') AS prefix,
@@ -149,7 +149,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
           Automaton {Field: s(string); Pattern: %5%; Posting Lists: 38; Estimated Matches: 5,700; Postings: 5,700; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 5,700
-          count::WholeCount {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 5,700}
+          count::WholeCount {Plans: 2; Calls: 4; Plan: 0µs; Time: 0µs; Rows: 5,700}
 
 
 # A column filter keeps the count off term statistics: each unit counts the
@@ -348,7 +348,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Granular Range {Field: v(numeric); Range: >=10, <=4000; Posting Lists: 132; Estimated Matches: 21,546; Postings: 8,454; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 17,955
           count::BooleanWindow {Plans: 1; Calls: 21; Plan: 0µs; Time: 0µs; Rows: 10,773}
-          count::Subtract {Plans: 1; Calls: 11; Plan: 0µs; Time: 0µs; Rows: 7,182}
+          count::Subtract {Plans: 1; Calls: 2; Plan: 0µs; Time: 0µs; Rows: 7,182}
 
 
 # A prepared count runs its physical plan again.

@@ -169,6 +169,19 @@ class QueryProfile {
   QueryBuilder::ptr Prepare(const Filter& filter, const SegmentView& segment,
                             const PrepareContext& ctx);
 
+  template<typename Fn>
+  QueryBuilder::ptr Record(const Filter& filter, Fn&& fn) {
+    const auto id = _ids.find(&filter);
+    if (id == _ids.end()) {
+      return fn();
+    }
+    const auto start = duckdb::TimePoint::Now();
+    auto query = fn();
+    RecordNode(id->second, *query,
+               static_cast<uint64_t>(duckdb::TimePoint::Now() - start));
+    return query;
+  }
+
   const Prepared& Node(uint32_t node) const noexcept { return _nodes[node]; }
 
   Executed& Plan(uint32_t node, const std::type_info& type);
@@ -221,6 +234,9 @@ class QueryProfile {
                            OwnedChecks checks);
 
  private:
+  void RecordNode(uint32_t id, const QueryBuilder& query,
+                  uint64_t ticks) noexcept;
+
   std::unique_ptr<detail::TableFilter> WrapChecks(detail::TableFilter*& checks,
                                                   CheckCounts& counts);
 

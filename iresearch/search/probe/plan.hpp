@@ -95,29 +95,34 @@ Node::ptr MakeSparseDisjunction(
     });
 }
 
-template<typename Term>
+template<typename Term, typename Scoring>
 Node::ptr MakeWindowDisjunction(std::span<const Term> terms,
                                 std::span<const QueryBuilder::ptr> filters,
-                                const TermReader* field,
-                                const detail::TermScoring& scoring,
+                                const TermReader* field, const Scoring& scoring,
                                 const detail::ScoredCtx& ctx,
                                 score_t absorbed) {
   const duckdb::InputFile* doc = nullptr;
   std::vector<detail::FillNode::ptr> rest;
   if (!detail::CollectDense(terms, filters, field, doc, rest,
                             [&](const QueryBuilder& child) {
-                              return child.PlanFill(ctx, scoring.merge);
+                              if constexpr (detail::kScores<Scoring>) {
+                                return child.PlanFill(ctx, scoring.merge);
+                              } else {
+                                return child.PlanFill({}, ScoreMergeType::Noop);
+                              }
                             })) {
     return {};
   }
   return detail::BuildWindowSet<Node::ptr>(
     terms, field, doc, rest, scoring,
     [&]<typename Set>(auto&&... args) -> Node::ptr {
-      using Node = BooleanWindow<detail::OrGroup<Set>, detail::Scored>;
+      using Score = std::conditional_t<detail::kScores<Scoring>, detail::Scored,
+                                       utils::Empty>;
+      using Node = BooleanWindow<detail::OrGroup<Set>, Score>;
       return memory::make_managed<Impl<Node>>(
         std::piecewise_construct,
         std::forward_as_tuple(std::forward<decltype(args)>(args)...),
-        detail::Scored{scoring.merge, absorbed});
+        detail::ScoreOf(scoring, absorbed));
     });
 }
 
@@ -143,8 +148,9 @@ bool TakeTermSetsWindow(std::span<const Term> terms,
     docs += child->Postings();
   }
   return detail::TakeFold(
-    detail::FoldProbeIsFaster(interrogations, leaves, docs, docs_count), leaves,
-    doc, docs_count);
+           detail::FoldProbeIsFaster(interrogations, leaves, docs, docs_count),
+           leaves, doc, docs_count) ||
+         detail::WindowProbeIsFaster(interrogations, leaves, docs, docs_count);
 }
 
 template<typename Term, typename Scoring>
@@ -154,21 +160,17 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
                           uint64_t interrogations, const Scoring& scoring,
                           const detail::ScoredCtx& ctx, score_t absorbed = 0) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
-  if constexpr (detail::kScores<Scoring>) {
-    if (!filters.empty() &&
-        TakeTermSetsWindow(terms, filters, field,
-                           static_cast<doc_id_t>(segment.Docs()),
-                           interrogations)) {
-      if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
-                                                ctx, absorbed)) {
-        return windowed;
-      }
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  if (!filters.empty() &&
+      TakeTermSetsWindow(terms, filters, field, docs_count, interrogations)) {
+    if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
+                                              ctx, absorbed)) {
+      return windowed;
     }
   }
   if (filters.empty() && !terms.empty()) {
     const auto* const doc =
       detail::DocOf(detail::FieldOf(terms.front(), field));
-    const auto docs_count = static_cast<doc_id_t>(segment.Docs());
     if (detail::TakeProbeBitset(terms, doc, docs_count, interrogations)) {
       if constexpr (detail::kScores<Scoring>) {
         if (auto windowed = MakeWindowDisjunction(terms, filters, field,
@@ -178,6 +180,13 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
       } else {
         return detail::MakeBitsetNode<Node::ptr>(
           detail::DisjunctionBuckets(terms, field), doc, docs_count, nullptr);
+      }
+    } else if (detail::WindowProbeIsFaster(interrogations, terms.size(),
+                                           detail::SumDocs(terms),
+                                           docs_count)) {
+      if (auto windowed = MakeWindowDisjunction(terms, filters, field, scoring,
+                                                ctx, absorbed)) {
+        return windowed;
       }
     }
   }

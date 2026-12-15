@@ -29,6 +29,7 @@
 #include <netinet/tcp.h>
 #include <pwd.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -654,6 +655,12 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
       ClientError(ERRCODE_CONNECTION_FAILURE,
                   absl::StrCat("could not translate host name \"", host.host,
                                "\" to address: ", ec.message()));
+    } else if (ec == asio_ns::error::name_too_long) {
+      _error = {};
+      ClientError(ERRCODE_CONNECTION_FAILURE,
+                  absl::StrCat("Unix-domain socket path \"", SocketPath(host),
+                               "\" is too long (maximum ",
+                               sizeof(sockaddr_un::sun_path) - 1, " bytes)"));
     } else {
       ConnectFailed(
         ServerIdentity(host, {}),

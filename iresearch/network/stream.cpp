@@ -31,6 +31,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -671,7 +672,9 @@ bool Stream::Connect(const asio_ns::ip::tcp::endpoint& remote,
 
 bool Stream::ConnectUnix(std::string_view path) {
   Close();
-  const auto ec = Open(asio_ns::local::stream_protocol::endpoint{path});
+  const auto ec = path.size() < sizeof(sockaddr_un::sun_path)
+                    ? Open(asio_ns::local::stream_protocol::endpoint{path})
+                    : asio_ns::error_code{asio_ns::error::name_too_long};
   return !ec || Fail(absl::StrCat("Failed to connect to ", path), ec);
 }
 

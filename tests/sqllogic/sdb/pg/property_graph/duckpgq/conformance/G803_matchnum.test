@@ -103,7 +103,8 @@ Did you mean "match_recognize"?
 statement error
 SELECT count(*), count(DISTINCT m) FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{1,3}(b:Person) COLUMNS (matchnum() AS m, a.name, b.name));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: Scalar Function with name matchnum does not exist!
+Did you mean "match_recognize"?
 
 
 statement error

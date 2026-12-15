@@ -2050,6 +2050,12 @@
         "id": 106,
         "name": "path",
         "type": "std::vector<GraphElementPattern>"
+      },
+      {
+        "id": 107,
+        "name": "questioned",
+        "type": "bool",
+        "default": "false"
       }
     ],
     "pointer_type": "none"
@@ -2064,6 +2070,24 @@
         "id": 100,
         "name": "elements",
         "type": "std::vector<GraphElementPattern>"
+      },
+      {
+        "id": 101,
+        "name": "search",
+        "type": "GraphPathSearch",
+        "default": "GraphPathSearch::ALL"
+      },
+      {
+        "id": 102,
+        "name": "search_count",
+        "type": "idx_t",
+        "default": "1"
+      },
+      {
+        "id": 103,
+        "name": "mode",
+        "type": "GraphPathMode",
+        "default": "GraphPathMode::WALK"
       }
     ],
     "pointer_type": "none"

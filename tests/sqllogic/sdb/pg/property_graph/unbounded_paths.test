@@ -1,0 +1,955 @@
+statement ok
+CREATE TABLE up_v (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE up_e (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+INSERT INTO up_v VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e');
+
+
+statement ok
+INSERT INTO up_e VALUES (10, 1, 2, 1), (11, 2, 3, 2), (12, 3, 4, 4), (13, 1, 3, 8), (14, 4, 4, 16);
+
+
+statement ok
+CREATE PROPERTY GRAPH up_g
+    VERTEX TABLES (up_v LABEL node PROPERTIES (id, name))
+    EDGE TABLES (
+        up_e SOURCE KEY (src) REFERENCES up_v (id) DESTINATION KEY (dst) REFERENCES up_v (id)
+            LABEL link PROPERTIES (id AS eid, w)
+    );
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id;
+----
+id	hops	total
+1	0	NULL
+2	1	1
+3	1	8
+4	2	12
+
+
+query
+SELECT id, hops, total, hi, lo, ws
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b WHERE b.id = 4)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total, max(e.w) AS hi, min(e.w) AS lo,
+        string_agg(e.w::text, ',') AS ws));
+----
+id	hops	total	hi	lo	ws
+4	2	12	8	4	8,4
+
+
+query
+SELECT id, ws
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a)-[e]->*(b WHERE b.id = 4) COLUMNS (a.id, string_agg(e.w::text, ',') AS ws))
+ORDER BY id;
+----
+id	ws
+1	8,4
+2	2,4
+3	4
+4	NULL
+
+
+query
+SELECT id, ws
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (b WHERE b.id = 4)<-[e]-*(a) COLUMNS (a.id, string_agg(e.w::text, ',') AS ws))
+ORDER BY id;
+----
+id	ws
+1	4,8
+2	4,2
+3	4
+4	NULL
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->+(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id;
+----
+id	hops	total
+2	1	1
+3	1	8
+4	2	12
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->{2,}(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id;
+----
+id	hops	total
+3	2	3
+4	2	12
+
+
+query
+SELECT id, n
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b WHERE b.id = 4)
+    COLUMNS (b.id, count(DISTINCT e.w) AS n));
+----
+id	n
+4	2
+
+
+query
+SELECT id
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) WHERE sum(e.w) < 8 COLUMNS (b.id));
+----
+id
+2
+
+
+query
+SELECT id, hops, total, last
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(m)-[f WHERE f.w = 16]->(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total, f.w AS last));
+----
+id	hops	total	last
+4	2	12	16
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH ALL SHORTEST (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id, hops, total;
+----
+id	hops	total
+1	0	NULL
+2	1	1
+3	1	8
+4	2	12
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH SHORTEST 2 GROUP (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id, hops, total;
+----
+id	hops	total
+1	0	NULL
+2	1	1
+3	1	8
+3	2	3
+4	2	12
+4	3	7
+4	3	28
+
+
+query
+SELECT id, count(*) AS paths, min(hops) AS shortest, max(hops) AS longest
+FROM GRAPH_TABLE (up_g MATCH SHORTEST 2 (a WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, count(e.*) AS hops))
+GROUP BY id
+ORDER BY id;
+----
+id	paths	shortest	longest
+1	1	0	0
+2	1	1	1
+3	2	1	2
+4	2	2	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_g MATCH SHORTEST 3 (a WHERE a.id = 4)-[e]->*(b) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY hops;
+----
+id	hops
+4	0
+4	1
+4	2
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (up_g MATCH SHORTEST 3 GROUP (a WHERE a.id = 4)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY hops;
+----
+id	hops	total
+4	0	NULL
+4	1	16
+4	2	32
+
+
+query
+SELECT id, count(*) AS paths
+FROM GRAPH_TABLE (up_g MATCH ANY 2 (a WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id))
+GROUP BY id
+ORDER BY id;
+----
+id	paths
+1	1
+2	1
+3	2
+4	2
+
+
+query
+SELECT s, d, hops
+FROM GRAPH_TABLE (up_g MATCH ALL SHORTEST (a)-[e]->+(b) COLUMNS (a.id AS s, b.id AS d, count(e.*) AS hops))
+ORDER BY s, d;
+----
+s	d	hops
+1	2	1
+1	3	1
+1	4	2
+2	3	1
+2	4	2
+3	4	1
+4	4	1
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_g MATCH ALL SHORTEST (a WHERE a.id = 1)-[e]->*(b) WHERE count(e.*) = 2 COLUMNS (b.id, count(e.*) AS hops));
+----
+id	hops
+4	2
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) COLUMNS (sum(e.w + a.id) AS total));
+----
+db error: ERROR: an aggregate function over the element variables of a quantified pattern cannot refer to element variables outside it
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (up_g MATCH (a WHERE a.id = 1)-[e]->{1,2}(b) COLUMNS (sum(e.w + a.id) AS total));
+----
+db error: ERROR: an aggregate function over the element variables of a quantified pattern cannot refer to element variables outside it
+
+
+statement ok
+CREATE VIEW up_costs AS
+SELECT *
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, sum(e.w) AS total));
+
+
+query
+SELECT id, total FROM up_costs ORDER BY id;
+----
+id	total
+1	NULL
+2	1
+3	8
+4	12
+
+
+statement error
+ALTER PROPERTY GRAPH up_g ALTER EDGE TABLE up_e ALTER LABEL link DROP PROPERTIES (w);
+----
+db error: ERROR: cannot drop property w of property graph up_g because other objects depend on it
+DETAIL: view up_costs depends on property w of property graph up_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE TABLE up_person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE up_post (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE up_comment (id int PRIMARY KEY, body text);
+
+
+statement ok
+CREATE TABLE up_knows (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE up_reply_c (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE up_reply_p (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE up_wrote (id int PRIMARY KEY, person int, comment int);
+
+
+statement ok
+INSERT INTO up_person VALUES (1, 'p1'), (2, 'p2'), (3, 'p3');
+
+
+statement ok
+INSERT INTO up_post VALUES (100, 't100'), (101, 't101');
+
+
+statement ok
+INSERT INTO up_comment VALUES (10, 'c10'), (11, 'c11'), (12, 'c12'), (13, 'c13');
+
+
+statement ok
+INSERT INTO up_knows VALUES (1, 1, 2), (2, 2, 3);
+
+
+statement ok
+INSERT INTO up_reply_c VALUES (1, 11, 10), (2, 12, 11);
+
+
+statement ok
+INSERT INTO up_reply_p VALUES (1, 10, 100), (2, 13, 101);
+
+
+statement ok
+INSERT INTO up_wrote VALUES (1, 1, 12), (2, 2, 13);
+
+
+statement ok
+CREATE PROPERTY GRAPH up_h
+    VERTEX TABLES (up_person PROPERTIES (id, name), up_post PROPERTIES (id, title), up_comment PROPERTIES (id, body))
+    EDGE TABLES (
+        up_knows SOURCE KEY (src) REFERENCES up_person (id) DESTINATION KEY (dst) REFERENCES up_person (id)
+            LABEL knows NO PROPERTIES,
+        up_reply_c SOURCE KEY (src) REFERENCES up_comment (id) DESTINATION KEY (dst) REFERENCES up_comment (id)
+            LABEL reply NO PROPERTIES,
+        up_reply_p SOURCE KEY (src) REFERENCES up_comment (id) DESTINATION KEY (dst) REFERENCES up_post (id)
+            LABEL reply NO PROPERTIES,
+        up_wrote SOURCE KEY (person) REFERENCES up_person (id) DESTINATION KEY (comment) REFERENCES up_comment (id)
+            LABEL wrote NO PROPERTIES
+    );
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (c IS up_comment WHERE c.id = 12)-[r IS reply]->*(p IS up_post)
+    COLUMNS (p.id, count(r.*) AS hops));
+----
+id	hops
+100	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (c WHERE c.id = 12)-[r IS reply]->*(x) COLUMNS (x.id, count(r.*) AS hops))
+ORDER BY id;
+----
+id	hops
+10	2
+11	1
+12	0
+100	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (a IS up_person WHERE a.id = 1)-[e]->*(x) COLUMNS (x.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	0
+2	1
+3	2
+10	3
+11	2
+12	1
+13	2
+100	4
+101	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (a)-[e]->*(p IS up_post WHERE p.id = 100) COLUMNS (a.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	4
+10	1
+11	2
+12	3
+100	0
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (p IS up_post WHERE p.id = 100)-[e]-*(x IS up_person)
+    COLUMNS (x.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	4
+2	5
+3	6
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (p IS up_post WHERE p.id = 100)<-[e IS reply]-+(x)
+    COLUMNS (x.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+10	1
+11	2
+12	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (c IS up_comment WHERE c.id = 12)-[r IS reply]->{2,}(p IS up_post)
+    COLUMNS (p.id, count(r.*) AS hops));
+----
+id	hops
+100	3
+
+
+query
+SELECT a, p, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (a IS up_person)-[e]->*(p IS up_post)
+    COLUMNS (a.id AS a, p.id AS p, count(e.*) AS hops))
+ORDER BY a, p;
+----
+a	p	hops
+1	100	4
+1	101	3
+2	101	2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ALL SHORTEST (c IS up_comment WHERE c.id = 12)-[r IS reply]->*(p IS up_post)
+    COLUMNS (p.id, count(r.*) AS hops));
+----
+id	hops
+100	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH SHORTEST 2 (p IS up_post WHERE p.id = 100)-[e]-*(x IS up_person)
+    COLUMNS (x.id, count(e.*) AS hops))
+ORDER BY id, hops;
+----
+id	hops
+1	4
+1	6
+2	5
+2	7
+3	6
+3	8
+
+
+statement ok
+CREATE TABLE up_small (id tinyint PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE up_wide (src int, dst int);
+
+
+statement ok
+INSERT INTO up_small VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+statement ok
+INSERT INTO up_wide VALUES (1, 2), (1, 1000), (2, 3), (1000, 3);
+
+
+statement ok
+CREATE PROPERTY GRAPH up_m
+    VERTEX TABLES (up_small PROPERTIES (id, name))
+    EDGE TABLES (
+        up_wide KEY (src, dst) SOURCE KEY (src) REFERENCES up_small (id) DESTINATION KEY (dst) REFERENCES up_small (id)
+    );
+
+
+query
+SELECT id, typeof(id) AS type, hops
+FROM GRAPH_TABLE (up_m MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	type	hops
+1	TINYINT	0
+2	TINYINT	1
+3	TINYINT	2
+
+
+statement ok
+CREATE TABLE up_num (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE up_txt (id text PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE up_nt (id int PRIMARY KEY, a int, b text);
+
+
+statement ok
+CREATE TABLE up_tn (id int PRIMARY KEY, b text, a int);
+
+
+statement ok
+INSERT INTO up_num VALUES (1), (2);
+
+
+statement ok
+INSERT INTO up_txt VALUES ('x');
+
+
+statement ok
+INSERT INTO up_nt VALUES (1, 1, 'x');
+
+
+statement ok
+INSERT INTO up_tn VALUES (1, 'x', 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH up_d
+    VERTEX TABLES (up_num PROPERTIES (id), up_txt PROPERTIES (id AS name))
+    EDGE TABLES (
+        up_nt SOURCE KEY (a) REFERENCES up_num (id) DESTINATION KEY (b) REFERENCES up_txt (id) NO PROPERTIES,
+        up_tn SOURCE KEY (b) REFERENCES up_txt (id) DESTINATION KEY (a) REFERENCES up_num (id) NO PROPERTIES
+    );
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (up_d MATCH ANY SHORTEST (a IS up_num)-[e]->*(b IS up_num)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	0
+1	2	2
+2	2	0
+
+
+query
+SELECT id, name, hops
+FROM GRAPH_TABLE (up_d MATCH ANY SHORTEST (a IS up_num WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, b.name, count(e.*) AS hops))
+ORDER BY hops;
+----
+id	name	hops
+1	NULL	0
+NULL	x	1
+2	NULL	2
+
+
+statement ok
+INSERT INTO up_nt VALUES (2, 2, 'x');
+
+
+query
+SELECT id, name, hops
+FROM GRAPH_TABLE (up_d MATCH ACYCLIC (a IS up_num WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, b.name, count(e.*) AS hops))
+ORDER BY hops;
+----
+id	name	hops
+1	NULL	0
+NULL	x	1
+2	NULL	2
+
+
+query
+SELECT id, name, hops
+FROM GRAPH_TABLE (up_d MATCH TRAIL (a IS up_num WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, b.name, count(e.*) AS hops))
+ORDER BY hops;
+----
+id	name	hops
+1	NULL	0
+NULL	x	1
+2	NULL	2
+NULL	x	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_d MATCH ALL SHORTEST (a IS up_num WHERE a.id = 1)-[e]->*(b IS up_num) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	0
+2	2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_d MATCH SHORTEST 2 (a IS up_num WHERE a.id = 1)-[e]->*(b IS up_num) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id, hops;
+----
+id	hops
+1	0
+2	2
+2	4
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_d MATCH ANY SHORTEST (a IS up_num)-[e]->*(b IS up_num WHERE b.id = 2) COLUMNS (a.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	2
+2	0
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (up_d MATCH (a IS up_num)-[e]->{1,2}(b IS up_num) COLUMNS (a.id AS a, b.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	2	2
+2	2	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (up_d MATCH (a IS up_num)-[e]->{1,12}(b IS up_num) WHERE count(e.*) <= 4
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+1	2	2
+1	2	4
+2	2	2
+2	2	4
+
+
+query
+SELECT id FROM GRAPH_TABLE (up_g MATCH ALL (a WHERE a.id = 1)-[e]->{1,2}(b) COLUMNS (b.id))
+ORDER BY id;
+----
+id
+2
+3
+3
+4
+
+
+query
+SELECT id FROM GRAPH_TABLE (up_g MATCH WALK (a WHERE a.id = 1)-[e]->{1,2}(b) COLUMNS (b.id))
+ORDER BY id;
+----
+id
+2
+3
+3
+4
+
+
+query
+SELECT id FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 2)->*(b) COLUMNS (b.id))
+ORDER BY id;
+----
+id
+2
+3
+4
+
+
+query
+SELECT id FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 3)<-*(b) COLUMNS (b.id))
+ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 2)-*(b) COLUMNS (b.id))
+ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+
+statement ok
+CREATE TABLE uh_person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE uh_post (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE uh_knows (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+CREATE TABLE uh_wrote (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+INSERT INTO uh_person VALUES (1, 'p1'), (2, 'p2'), (3, 'p3');
+
+
+statement ok
+INSERT INTO uh_post VALUES (100, 't100'), (101, 't101');
+
+
+statement ok
+INSERT INTO uh_knows VALUES (1, 1, 2, 1), (2, 2, 3, 2), (3, 3, 1, 4);
+
+
+statement ok
+INSERT INTO uh_wrote VALUES (4, 1, 100, 8), (5, 3, 101, 16);
+
+
+statement ok
+CREATE PROPERTY GRAPH uh_g
+    VERTEX TABLES (uh_person PROPERTIES (id, name), uh_post PROPERTIES (id, title))
+    EDGE TABLES (
+        uh_knows SOURCE KEY (src) REFERENCES uh_person (id) DESTINATION KEY (dst) REFERENCES uh_person (id)
+            PROPERTIES (w),
+        uh_wrote SOURCE KEY (src) REFERENCES uh_person (id) DESTINATION KEY (dst) REFERENCES uh_post (id)
+            PROPERTIES (w)
+    );
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (uh_g MATCH ANY SHORTEST (a IS uh_post WHERE a.id = 100)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total));
+----
+id	hops	total
+100	0	NULL
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (uh_g MATCH ANY SHORTEST (a)-[e]->*(b WHERE b.title = 't101') COLUMNS (a.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+1	3
+2	2
+3	1
+101	0
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (uh_g MATCH SIMPLE (a IS uh_person WHERE a.id = 1)-[e]->+(b) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id, hops;
+----
+id	hops
+1	3
+2	1
+3	2
+100	1
+101	3
+
+
+query
+SELECT hops FROM GRAPH_TABLE (uh_g MATCH ANY SHORTEST (a IS uh_person WHERE a.id = 1)-[e]->+(a) COLUMNS (count(e.*) AS hops));
+----
+hops
+3
+
+
+query
+SELECT id, hops, total
+FROM GRAPH_TABLE (uh_g MATCH SHORTEST 2 (a IS uh_person WHERE a.id = 1)-[e IS uh_knows]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, sum(e.w) AS total))
+ORDER BY id, hops;
+----
+id	hops	total
+1	0	NULL
+1	3	7
+2	1	1
+2	4	8
+3	2	3
+3	5	10
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (uh_g MATCH ACYCLIC (a IS uh_person WHERE a.id = 1)-[e]->*(b IS uh_person) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id, hops;
+----
+id	hops
+1	0
+2	1
+3	2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (uh_g MATCH ACYCLIC (a IS uh_post WHERE a.id = 100)-[e]->*(b) COLUMNS (b.id, count(e.*) AS hops));
+----
+id	hops
+100	0
+
+
+statement ok
+CREATE VIEW uh_weights AS
+SELECT * FROM GRAPH_TABLE (uh_g MATCH ANY SHORTEST (a IS uh_person WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id, sum(e.w) AS total));
+
+
+query
+SELECT id, total FROM uh_weights ORDER BY id;
+----
+id	total
+1	NULL
+2	1
+3	3
+100	8
+101	19
+
+
+statement ok
+ALTER PROPERTY GRAPH uh_g ALTER EDGE TABLE uh_knows ALTER LABEL uh_knows DROP PROPERTIES (w);
+
+
+query
+SELECT id, total FROM uh_weights ORDER BY id;
+----
+id	total
+1	NULL
+2	NULL
+3	NULL
+100	8
+101	16
+
+
+statement error
+ALTER PROPERTY GRAPH uh_g ALTER EDGE TABLE uh_wrote ALTER LABEL uh_wrote DROP PROPERTIES (w);
+----
+db error: ERROR: cannot drop property w of property graph uh_g because other objects depend on it
+DETAIL: view uh_weights depends on property w of property graph uh_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT id, hops FROM GRAPH_TABLE (uh_g MATCH ANY SHORTEST (a)-[e]->+(a) COLUMNS (a.id, count(e.*) AS hops)) ORDER BY id;
+----
+id	hops
+1	3
+2	3
+3	3
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (a IS up_person WHERE a.id = 1)-[e]->{1,2}(x) COLUMNS (x.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+2	1
+3	2
+11	2
+12	1
+13	2
+
+
+query
+SELECT id, hops FROM GRAPH_TABLE (up_h MATCH ANY SHORTEST (a IS up_post)-[e]->*(a) COLUMNS (a.id, count(e.*) AS hops)) ORDER BY id;
+----
+id	hops
+100	0
+101	0
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH TRAIL (p IS up_person WHERE p.id = 1)-[k]->+(q IS up_person) COLUMNS (q.id, count(k.*) AS hops))
+ORDER BY id;
+----
+id	hops
+2	1
+3	2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_h MATCH ACYCLIC (p IS up_person WHERE p.id = 1)-[w IS wrote]->(c)-[r IS reply]->*(d)
+    COLUMNS (d.id, count(r.*) AS hops))
+ORDER BY hops;
+----
+id	hops
+12	0
+11	1
+10	2
+100	3
+
+
+query
+SELECT qid, did
+FROM GRAPH_TABLE (up_h MATCH ACYCLIC (p IS up_person WHERE p.id = 1)-[k IS knows]->*(q)-[r IS reply]->*(d)
+    COLUMNS (q.id AS qid, d.id AS did))
+ORDER BY qid, did;
+----
+qid	did
+1	1
+2	2
+3	3
+
+
+query
+SELECT qid, cid, did
+FROM GRAPH_TABLE (up_h MATCH ACYCLIC (p IS up_person WHERE p.id = 1)-[k IS knows]->*(q)-[w IS wrote]->(c)-[r IS reply]->*(d)
+    COLUMNS (q.id AS qid, c.id AS cid, d.id AS did))
+ORDER BY qid, cid, did;
+----
+qid	cid	did
+1	12	10
+1	12	11
+1	12	12
+1	12	100
+2	13	13
+2	13	101
+
+
+query
+SELECT hops FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->+() COLUMNS (count(e.*) AS hops)) ORDER BY hops;
+----
+hops
+1
+1
+2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a WHERE a.id = 1)((x)-[e]->(y) WHERE e.w < 8)+(b) COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY id;
+----
+id	hops
+2	1
+3	2
+4	3
+
+
+query
+SELECT id, name, hops
+FROM GRAPH_TABLE (up_d MATCH ANY SHORTEST (s IS up_txt WHERE s.name = 'x')-[e]->+(t) COLUMNS (t.id, t.name, count(e.*) AS hops))
+ORDER BY hops;
+----
+id	name	hops
+2	NULL	1
+NULL	x	2
+
+
+query
+SELECT id, hops
+FROM GRAPH_TABLE (up_d MATCH ACYCLIC (s IS up_num WHERE s.id = 1)((p)-[e]->(m)-[f]->(q))+(t) COLUMNS (t.id, count(e.*) AS hops));
+----
+id	hops
+2	1

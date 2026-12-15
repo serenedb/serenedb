@@ -123,7 +123,8 @@ Did you mean "element_at"?
 statement error
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->?(b:Person) COLUMNS (a.name, element_id(k) AS ek, element_id(b) AS eb)) ORDER BY 1;
 ----
-db error: ERROR: syntax error at or near "?"
+db error: ERROR: Scalar Function with name element_id does not exist!
+Did you mean "element_at"?
 
 
 statement error
@@ -136,19 +137,21 @@ Did you mean "element_at"?
 statement error
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows WHERE element_id(k).rowid = 1]->{1,3}(b:Person) COLUMNS (a.name, b.name));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: Scalar Function with name element_id does not exist!
+Did you mean "element_at"?
 
 
 statement error
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{1,3}(b:Person) COLUMNS (element_id(k)));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: complex graph table column must specify an explicit column name
 
 
 statement error
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{1,3}(b:Person) WHERE element_id(k) IS NOT NULL COLUMNS (a.name));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: Scalar Function with name element_id does not exist!
+Did you mean "element_at"?
 
 
 statement error

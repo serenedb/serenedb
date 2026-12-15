@@ -91,7 +91,7 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: complex graph table column must specify an explicit column name
 
 
 statement error

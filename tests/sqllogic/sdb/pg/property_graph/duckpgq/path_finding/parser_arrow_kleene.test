@@ -32,142 +32,142 @@ CREATE PROPERTY GRAPH testgraph
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]->*(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]-> *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]- > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E] - > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E] -> *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]< -> *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "<"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E] /-> *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "/->"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-> *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[]-> *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[]- > *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e2:E] > *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ">"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]*(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "*"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]- > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: "*" is not supported here
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]<- *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "<"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<-> *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "<->"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)< - > *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ">"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<- *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)< - *(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)< -*(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "-*"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)< -?(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<-[e1:E]-?(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<-[e1:E] - ?(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<-[e1:E] -> ?(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near "->"
 
 
 statement error
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)<-[e1:E] - >?(n2:N));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ">"

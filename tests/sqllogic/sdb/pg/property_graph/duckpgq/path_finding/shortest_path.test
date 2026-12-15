@@ -74,7 +74,7 @@ EDGE TABLES (
     );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg
     MATCH
     ANY SHORTEST (a:Person)-[s:StudyAt]->(b:School)
@@ -82,7 +82,8 @@ FROM GRAPH_TABLE (pg
     COLUMNS (a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "ANY"
+name	school
+Daniel	VU
 
 
 statement error

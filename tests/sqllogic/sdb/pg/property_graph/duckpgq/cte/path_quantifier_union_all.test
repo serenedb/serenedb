@@ -24,7 +24,7 @@ EDGE TABLES (
 );
 
 
-statement error
+query rowsort
 WITH ancestors AS (
     SELECT * FROM (
         FROM GRAPH_TABLE(g
@@ -37,10 +37,14 @@ SELECT child, ancestor FROM ancestors
 UNION ALL
 SELECT 'x' AS child, 'y' AS ancestor
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
+x	y
 
 
-statement error
+query rowsort
 SELECT child, ancestor FROM GRAPH_TABLE(g
     MATCH (a:V)-[k:E]->{1,2}(b:V)
     COLUMNS(a.id AS child, b.id AS ancestor)
@@ -48,10 +52,14 @@ SELECT child, ancestor FROM GRAPH_TABLE(g
 UNION ALL
 SELECT 'x' AS child, 'y' AS ancestor
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
+x	y
 
 
-statement error
+query rowsort
 SELECT 'x' AS child, 'y' AS ancestor
 UNION ALL
 FROM GRAPH_TABLE(g
@@ -59,10 +67,14 @@ FROM GRAPH_TABLE(g
     COLUMNS(a.id AS child, b.id AS ancestor)
 )
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
+x	y
 
 
-statement error
+query rowsort
 WITH ancestors AS MATERIALIZED (
     FROM GRAPH_TABLE(g
         MATCH (a:V)-[k:E]->{1,2}(b:V)
@@ -73,10 +85,14 @@ SELECT child, ancestor FROM ancestors
 UNION ALL
 SELECT 'x' AS child, 'y' AS ancestor
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
+x	y
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
     MATCH (a:V)-[k:E]->{1,2}(b:V)
     COLUMNS(a.id AS child, b.id AS ancestor)
@@ -87,10 +103,13 @@ FROM GRAPH_TABLE(g
     COLUMNS(a.id AS child, b.id AS ancestor)
 )
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
     MATCH (a:V)-[k:E]->{1,1}(b:V)
     COLUMNS(a.id AS child, b.id AS ancestor)
@@ -101,10 +120,13 @@ FROM GRAPH_TABLE(g
     COLUMNS(a.id AS child, b.id AS ancestor)
 )
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	a
+c	a
+c	b
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
     MATCH ANY SHORTEST (a:V)-[k:E]->+(b:V)
     COLUMNS(a.id AS child, b.id AS ancestor)
@@ -115,7 +137,13 @@ FROM GRAPH_TABLE(g
     COLUMNS(a.id AS child, b.id AS ancestor)
 )
 ----
-db error: ERROR: syntax error at or near "ANY"
+child	ancestor
+b	a
+c	a
+c	a
+c	b
+c	b
+c	c
 
 
 statement error
@@ -129,7 +157,7 @@ SELECT 'x', 'y', 0
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query rowsort
 WITH ancestors AS (
     FROM GRAPH_TABLE(g
         MATCH (a:V)-[k:E]->{1,2}(b:V)
@@ -140,19 +168,26 @@ SELECT child, ancestor FROM ancestors
 UNION ALL
 SELECT ancestor, child FROM ancestors
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+a	b
+a	c
+b	a
+b	c
+c	a
+c	b
 
 
-statement error
+query rowsort
 SELECT x.child, y.ancestor
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
   ON x.ancestor = y.child
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+c	a
 
 
-statement error
+query rowsort
 WITH everything AS (
     FROM GRAPH_TABLE(g
         MATCH (a:V)-[k:E]->{1,2}(b:V)
@@ -163,10 +198,11 @@ WITH everything AS (
 )
 SELECT count(*) FROM everything
 ----
-db error: ERROR: element pattern quantifier is not supported
+count
+4
 
 
-statement error
+query rowsort
 SELECT x.child, y.child, z.ancestor
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
@@ -174,10 +210,11 @@ JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS 
 JOIN GRAPH_TABLE(g MATCH ANY SHORTEST (a:V)-[k:E]->*(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) z
   ON y.ancestor = z.child
 ----
-db error: ERROR: syntax error at or near "ANY"
+child	child	ancestor
+c	b	a
 
 
-statement error
+query rowsort
 SELECT v.name, x.ancestor, y.ancestor
 FROM vertices v
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
@@ -185,10 +222,13 @@ JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS 
 LEFT JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
   ON x.ancestor = y.child
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	ancestor	ancestor
+B	a	NULL
+C	a	NULL
+C	b	a
 
 
-statement error
+query rowsort
 SELECT x.s, x.m, y.ancestor
 FROM GRAPH_TABLE(g
     MATCH (s:V)-[k1:E]->{1,1}(m:V)-[k2:E]->{1,1}(t:V)
@@ -196,10 +236,11 @@ FROM GRAPH_TABLE(g
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
   ON x.m = y.child
 ----
-db error: ERROR: element pattern quantifier is not supported
+s	m	ancestor
+c	b	a
 
 
-statement error
+query rowsort
 SELECT x.child, y.ancestor
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
@@ -210,53 +251,54 @@ FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS 
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) y
   ON x.ancestor = y.ancestor AND x.child <> y.child
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+b	c
+c	a
+c	b
 
 
-statement error
+statement ok
 CREATE TABLE stored AS
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
 UNION ALL
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
-----
-db error: ERROR: element pattern quantifier is not supported
 
 
-statement error
+query rowsort
 SELECT child, ancestor FROM stored
 ----
-db error: ERROR: Table with name stored does not exist!
-Did you mean "sdb_progress"?
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
 
 
-statement error
+statement ok
 INSERT INTO stored
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{2,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
 UNION ALL
 SELECT 'x', 'y'
-----
-db error: ERROR: Table with name stored does not exist!
-Did you mean "sdb_progress"?
 
 
-statement error
+query rowsort
 SELECT s.child, x.ancestor
 FROM stored s
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
   ON s.ancestor = x.child
 ----
-db error: ERROR: Table with name stored does not exist!
-Did you mean "sdb_progress"?
+child	ancestor
+c	a
+c	a
 
 
-statement error
+statement ok
 CREATE VIEW ancestors_view AS
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
-----
-db error: ERROR: element pattern quantifier is not supported
 
 
-statement error
+query rowsort
 SELECT v.child, x.ancestor
 FROM ancestors_view v
 JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor)) x
@@ -264,44 +306,62 @@ JOIN GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS 
 UNION ALL
 SELECT child, ancestor FROM ancestors_view
 ----
-db error: ERROR: Table with name ancestors_view does not exist!
-Did you mean "pg_wait_events"?
+child	ancestor
+b	a
+c	a
+c	a
+c	b
 
 
-statement error
+statement ok
 PREPARE two_paths AS
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
 UNION ALL
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
-----
-db error: ERROR: element pattern quantifier is not supported
 
 
-statement error
+query rowsort
 EXECUTE two_paths
 ----
-db error: ERROR: prepared statement "two_paths" does not exist
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
 
 
-statement error
+query rowsort
 SELECT count(*) FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,2}(b:V) COLUMNS(a.id AS child))
 ----
-db error: ERROR: element pattern quantifier is not supported
+count
+3
 
 
-statement error
+query rowsort
 EXECUTE two_paths
 ----
-db error: ERROR: prepared statement "two_paths" does not exist
+child	ancestor
+b	a
+b	a
+c	a
+c	b
+c	b
 
 
 statement ok
 INSERT INTO edges VALUES ('a', 'c')
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{1,1}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
 UNION ALL
 FROM GRAPH_TABLE(g MATCH (a:V)-[k:E]->{2,2}(b:V) COLUMNS(a.id AS child, b.id AS ancestor))
 ----
-db error: ERROR: element pattern quantifier is not supported
+child	ancestor
+a	b
+a	c
+b	a
+b	c
+c	a
+c	b

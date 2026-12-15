@@ -62,10 +62,10 @@ FROM GRAPH_TABLE (pg
     COLUMNS (a.name as a_name, b.name as b_name)
     ) study
 ----
-db error: ERROR: syntax error at or near "*"
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST
 
 
-statement error
+query rowsort
 SELECT study.a_name, study.b_name
 FROM GRAPH_TABLE (pg
     MATCH
@@ -74,7 +74,11 @@ FROM GRAPH_TABLE (pg
     COLUMNS (a.name as a_name, b.name as b_name)
     ) study
 ----
-db error: ERROR: element pattern quantifier is not supported
+a_name	b_name
+Peter	Daniel
+Peter	Gabor
+Peter	Peter
+Peter	Tavneet
 
 
 statement error
@@ -86,4 +90,4 @@ FROM GRAPH_TABLE (pg
     COLUMNS (a.name as a_name, b.name as b_name)
     ) study
 ----
-db error: ERROR: syntax error at or near "+"
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST

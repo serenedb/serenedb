@@ -502,3 +502,23 @@ a_id
 1
 1
 2
+
+
+statement ok
+CREATE TABLE sf_v (id int PRIMARY KEY, s STRUCT(f int));
+
+
+statement ok
+INSERT INTO sf_v VALUES (1, {'f': 10}), (2, {'f': 20});
+
+
+statement ok
+CREATE PROPERTY GRAPH sf_g VERTEX TABLES (sf_v PROPERTIES (id, s.f AS f));
+
+
+query
+SELECT id, f FROM GRAPH_TABLE (sf_g MATCH (a) COLUMNS (a.id, a.f)) ORDER BY id;
+----
+id	f
+1	10
+2	20

@@ -77,6 +77,7 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
  private:
   const catalog::SearchTableEntry& _table;
   std::vector<duckdb::PhysicalIndex> _columns;
+  std::vector<duckdb::PhysicalIndex> _assigned;
   std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
   std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
   std::vector<duckdb::idx_t> _old_row_columns;

@@ -1,4 +1,5 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -169,6 +170,9 @@ static bool NestedCastIsInvertible(const LogicalType &source_type, const Logical
 
 bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
 	D_ASSERT(source_type.IsValid() && target_type.IsValid());
+	if (TypeCatalogEntry::IsDomain(source_type) || TypeCatalogEntry::IsDomain(target_type)) {
+		return false;
+	}
 	if (source_type.id() == LogicalTypeId::BOOLEAN || target_type.id() == LogicalTypeId::BOOLEAN) {
 		return false;
 	}
@@ -359,6 +363,9 @@ bool BoundCastExpression::CastCanThrow(const LogicalType &source_type, const Log
 	// Casts involving custom types are implemented by extensions, so we cannot reason about them - they can throw
 	// even for a try_cast, e.g. casting JSON into a MAP throws when a key fails to cast, since map keys cannot be NULL
 	if (source_type.HasAlias() || target_type.HasAlias()) {
+		return true;
+	}
+	if (TypeCatalogEntry::IsDomain(target_type)) {
 		return true;
 	}
 	if (try_cast) {

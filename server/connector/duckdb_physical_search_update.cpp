@@ -105,6 +105,7 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(
                              std::move(types), estimated_cardinality),
     _table(table),
     _columns(std::move(columns)),
+    _assigned(_columns.begin(), _columns.begin() + update_column_count),
     _expressions(std::move(expressions)),
     _constraints(std::move(constraints)),
     _old_row_columns(std::move(old_row_columns)),
@@ -290,8 +291,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   duckdb::DataChunk new_row;
   new_row.InitializeEmpty(gstate.table.types);
   new_row.ReferenceColumns(chunk, gstate.new_row_src);
-  duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, _table,
-                                                  _constraints, new_row);
+  duckdb::TableCatalogEntry::VerifyRowConstraints(
+    context.client, _table, _constraints, new_row, &_assigned);
   lstate.rows.Append(context.client, gstate.table, new_row);
 
   if (lstate.returned) {

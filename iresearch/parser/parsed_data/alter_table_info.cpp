@@ -154,12 +154,16 @@ CatalogType SetSchemaInfo::GetCatalogType() const {
 std::unique_ptr<AlterInfo> SetSchemaInfo::Copy() const {
 	auto result = std::make_unique<SetSchemaInfo>(entry_catalog_type, GetAlterEntryData(), new_schema);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetSchemaInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures), " ",
+	return absl::StrCat("ALTER ",
+	                    is_domain ? std::string_view {"DOMAIN"}
+	                              : TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+	                    " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
@@ -213,6 +217,7 @@ std::unique_ptr<AlterInfo> AlterPermissionsInfo::Copy() const {
 	result->target_roles = target_roles;
 	result->default_schemas = default_schemas;
 	result->default_scopes = default_scopes;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 

@@ -1174,11 +1174,11 @@ public:
 
 	static MultiFileClaimResult ClaimFromRun(ClientContext &context, const MultiFileBindData &bind_data,
 	                                         MultiFileGlobalState &gstate,
-	                                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
+	                                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job, bool takes_runs) {
 		if (job.own_data) {
 			job.reader->FinishFile(context, *gstate.global_state);
 		}
-		while (job.run_position < job.run.size() || TakeRun(gstate, job)) {
+		while (job.run_position < job.run.size() || (takes_runs && TakeRun(gstate, job))) {
 			const auto file_index = job.run_begin + job.run_position;
 			if (OpenOwnFile(context, bind_data, gstate, job, std::move(job.run[job.run_position++]), file_index)) {
 				job.batch_index = file_index;
@@ -1246,9 +1246,10 @@ public:
 
 	static MultiFileClaimResult ClaimNextJobInternal(ClientContext &context, const MultiFileBindData &bind_data,
 	                                                 MultiFileGlobalState &gstate,
-	                                                 ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
+	                                                 ScanReadAheadJobWrapper<MultiFileScanJobState> &job,
+	                                                 bool takes_runs) {
 		if (gstate.one_row_files) {
-			return ClaimFromRun(context, bind_data, gstate, job);
+			return ClaimFromRun(context, bind_data, gstate, job, takes_runs);
 		}
 		const auto previous = std::move(job.reader);
 		const auto previous_file = job.file_index;
@@ -1333,8 +1334,8 @@ public:
 	}
 
 	static bool ClaimNextJob(ClientContext &context, const MultiFileBindData &bind_data, MultiFileGlobalState &gstate,
-	                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job) {
-		const auto result = ClaimNextJobInternal(context, bind_data, gstate, job);
+	                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job, bool takes_runs = true) {
+		const auto result = ClaimNextJobInternal(context, bind_data, gstate, job, takes_runs);
 		job.retired.clear();
 		return result == MultiFileClaimResult::CLAIMED;
 	}
@@ -1818,9 +1819,9 @@ public:
 
 	static ScanReadAheadAcquire AcquireNextPerThread(ClientContext &context, TableFunctionInput &input,
 	                                                 MultiFileLocalState &lstate, MultiFileGlobalState &gstate,
-	                                                 MultiFileBindData &bind_data) {
+	                                                 MultiFileBindData &bind_data, bool takes_runs) {
 		if (lstate.job_state == MultiFileJobState::NONE) {
-			if (!lstate.job || !ClaimNextJob(context, bind_data, gstate, *lstate.job)) {
+			if (!lstate.job || !ClaimNextJob(context, bind_data, gstate, *lstate.job, takes_runs)) {
 				if (gstate.held_memory) {
 					lstate.job.reset();
 				}
@@ -1899,9 +1900,10 @@ public:
 			if (data.job_state != MultiFileJobState::DECODE) {
 				const bool enough_rows = data.job_state == MultiFileJobState::NONE && data_p.enough_rows &&
 				                         data_p.enough_rows->load(std::memory_order_relaxed);
-				auto acquired = enough_rows         ? ScanReadAheadAcquire::EXHAUSTED
-				                : gstate.read_ahead ? AcquireNextReadAhead(context, data_p, data, gstate, bind_data)
-				                                    : AcquireNextPerThread(context, data_p, data, gstate, bind_data);
+				auto acquired = enough_rows && !gstate.one_row_files ? ScanReadAheadAcquire::EXHAUSTED
+				                : gstate.read_ahead
+				                    ? AcquireNextReadAhead(context, data_p, data, gstate, bind_data)
+				                    : AcquireNextPerThread(context, data_p, data, gstate, bind_data, !enough_rows);
 				switch (acquired) {
 				case ScanReadAheadAcquire::PARKED:
 					return;

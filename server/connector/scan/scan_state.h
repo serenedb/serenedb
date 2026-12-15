@@ -498,8 +498,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
-  std::vector<irs::field_id> ahead_fields;
-  std::vector<irs::field_id> ahead_projections;
+  struct AheadField {
+    irs::field_id field;
+    irs::ScanReads reads;
+  };
+  std::vector<AheadField> ahead_fields;
+  std::vector<AheadField> ahead_projections;
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;

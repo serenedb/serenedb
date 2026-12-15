@@ -2,7 +2,6 @@
 
 #include <optional>
 
-#include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
@@ -22,9 +21,9 @@ std::unique_ptr<Expression> OctetLength(ClientContext &context, std::unique_ptr<
 	return BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments));
 }
 
-std::optional<bool> EmptinessOf(ExpressionType comparison_type, const hugeint_t &value) {
-	const bool zero = value == hugeint_t(0);
-	const bool one = value == hugeint_t(1);
+std::optional<bool> EmptinessOf(ExpressionType comparison_type, int64_t value) {
+	const bool zero = value == 0;
+	const bool one = value == 1;
 	if ((comparison_type == ExpressionType::COMPARE_EQUAL && zero) ||
 	    (comparison_type == ExpressionType::COMPARE_LESSTHANOREQUALTO && zero) ||
 	    (comparison_type == ExpressionType::COMPARE_LESSTHAN && one)) {
@@ -57,8 +56,7 @@ std::unique_ptr<Expression> OctetLengthRule::Apply(LogicalOperator &op,
 		return nullptr;
 	}
 	if (length.Function().GetName() != StrlenFun::Name &&
-	    !(ExpressionFilter::IsCharacterLength(length.Function().GetName()) &&
-	      length.GetChildren()[0]->GetReturnType() == LogicalType::BLOB)) {
+	    length.GetChildren()[0]->GetReturnType() != LogicalType::BLOB) {
 		return nullptr;
 	}
 	changes_made = true;
@@ -76,31 +74,19 @@ EmptinessRule::EmptinessRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 std::unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op,
                                                  std::vector<std::reference_wrapper<Expression>> &bindings,
                                                  bool &changes_made, bool is_root) {
-	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
-	auto &side = bindings[1].get();
-	auto &constant = bindings[2].get().Cast<BoundConstantExpression>().GetValue();
-	if (constant.IsNull() || !constant.type().IsIntegral()) {
+	const auto length = ExpressionFilter::GetLengthComparison(bindings[0].get());
+	if (!length || !ExpressionFilter::IsEmptinessType(length->input->GetReturnType())) {
 		return nullptr;
 	}
-	const auto function = ExpressionFilter::GetColumnFunction(side);
-	if (!function || function->kind == ExpressionFilter::ColumnFunction::Kind::SLICE ||
-	    !ExpressionFilter::IsEmptinessType(function->input->GetReturnType())) {
-		return nullptr;
-	}
-	const auto &input = function->input;
-	auto comparison_type = comparison.GetExpressionType();
-	if (&BoundComparisonExpression::Left(comparison) != &side) {
-		comparison_type = FlipComparisonExpression(comparison_type);
-	}
-	const auto empty = EmptinessOf(comparison_type, constant.GetValue<hugeint_t>());
+	const auto empty = EmptinessOf(length->comparison, length->constant);
 	if (!empty) {
 		return nullptr;
 	}
 	changes_made = true;
 	auto empty_value =
-	    input->GetReturnType() == LogicalType::BLOB ? Value::BLOB_RAW(std::string()) : Value(std::string());
+	    length->input->GetReturnType() == LogicalType::BLOB ? Value::BLOB_RAW(std::string()) : Value(std::string());
 	return BoundComparisonExpression::Create(*empty ? ExpressionType::COMPARE_EQUAL : ExpressionType::COMPARE_NOTEQUAL,
-	                                         std::move(side.Cast<BoundFunctionExpression>().GetChildrenMutable()[0]),
+	                                         length->input->Copy(),
 	                                         std::make_unique<BoundConstantExpression>(std::move(empty_value)));
 }
 

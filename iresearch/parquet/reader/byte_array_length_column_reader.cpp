@@ -38,7 +38,7 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const d
 	} else {
 		auto byte_arrays =
 		    ParquetStatisticsUtils::TransformParquetStatistics(LogicalType::BLOB, Schema(), statistics, false, column);
-		if (const auto lengths = byte_arrays ? StringStats::TryGetLengthRange(*byte_arrays) : std::nullopt) {
+		if (const auto lengths = StringStats::TryGetLengthRange(*byte_arrays)) {
 			min_length = lengths->min;
 			max_length = lengths->max;
 		}

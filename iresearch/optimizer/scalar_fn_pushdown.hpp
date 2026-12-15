@@ -12,7 +12,6 @@
 namespace duckdb {
 
 struct ScalarFnCollect final : LogicalOperatorVisitor {
-	static constexpr bool COMPUTING_PROJECTIONS = true;
 	static constexpr bool CASTS = false;
 
 	Analyses &analyses;

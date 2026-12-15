@@ -29,76 +29,10 @@ optional_ptr<const BoundColumnRefExpression> ComputedColumn(const BoundFunctionE
 	return &children[0]->Cast<BoundColumnRefExpression>();
 }
 
-struct EmptinessFilter {
-	TableIndex table_index;
-	ProjectionIndex column;
-	std::unique_ptr<Expression> original;
-};
-
-void EmptinessAsLength(ClientContext &context, LogicalOperator &op, std::vector<EmptinessFilter> &rewritten) {
-	for (auto &child : op.children) {
-		EmptinessAsLength(context, *child, rewritten);
-	}
-	if (op.type != LogicalOperatorType::LOGICAL_GET) {
-		return;
-	}
-	auto &get = op.Cast<LogicalGet>();
-	if (!get.function.projection_expression_pushdown || get.function.projection_pushdown_keeps_filters) {
-		return;
-	}
-	for (auto &entry : get.table_filters) {
-		auto &filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "EmptinessAsLength");
-		const auto emptiness = ExpressionFilter::GetEmptiness(*filter.expr);
-		if (!emptiness || emptiness->input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
-			continue;
-		}
-		std::vector<std::unique_ptr<Expression>> arguments;
-		arguments.push_back(emptiness->input->Copy());
-		auto length = BoundComparisonExpression::Create(
-		    emptiness->empty ? ExpressionType::COMPARE_EQUAL : ExpressionType::COMPARE_GREATERTHAN,
-		    BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
-		    std::make_unique<BoundConstantExpression>(Value::BIGINT(0)));
-		rewritten.push_back({get.table_index, entry.GetIndex(), std::move(filter.expr)});
-		filter.expr = std::move(length);
-	}
-}
-
-void RestoreUnpushedEmptiness(LogicalOperator &op, std::vector<EmptinessFilter> &rewritten) {
-	for (auto &child : op.children) {
-		RestoreUnpushedEmptiness(*child, rewritten);
-	}
-	if (op.type != LogicalOperatorType::LOGICAL_GET) {
-		return;
-	}
-	auto &get = op.Cast<LogicalGet>();
-	for (auto &entry : rewritten) {
-		if (entry.table_index != get.table_index || !entry.original) {
-			continue;
-		}
-		auto filter = get.table_filters.TryGetFilterByColumnIndexMutable(entry.column);
-		if (!filter) {
-			continue;
-		}
-		auto &expression = ExpressionFilter::GetExpressionFilter(*filter, "RestoreUnpushedEmptiness");
-		if (!BoundComparisonExpression::IsComparison(*expression.expr)) {
-			continue;
-		}
-		const auto function = ExpressionFilter::GetColumnFunction(
-		    BoundComparisonExpression::Left(expression.expr->Cast<BoundFunctionExpression>()));
-		if (function && function->kind == ExpressionFilter::ColumnFunction::Kind::OCTET_LENGTH) {
-			expression.expr = std::move(entry.original);
-		}
-	}
-}
-
 } // namespace
 
 std::unique_ptr<LogicalOperator> ScalarFnPushdown::Optimize(std::unique_ptr<LogicalOperator> op) {
-	std::vector<EmptinessFilter> rewritten;
-	EmptinessAsLength(context, *op, rewritten);
-	op = PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context, std::move(op));
-	RestoreUnpushedEmptiness(*op, rewritten);
-	return op;
+	return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context, std::move(op));
 }
 
 void ScalarFnCollect::VisitOperator(LogicalOperator &op) {

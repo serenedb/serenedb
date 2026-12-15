@@ -6,8 +6,12 @@
 #include "iresearch/common/types.hpp"
 #include <memory>
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -47,17 +51,12 @@ static bool IsPassthrough(const LogicalProjection &projection) {
 	return true;
 }
 
-static bool ReadsThroughExpressions(const LogicalOperator &op) {
-	return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
-	       op.type == LogicalOperatorType::LOGICAL_PROJECTION;
-}
-
 static bool TakesPushdown(const LogicalGet &get, bool casts) {
 	return casts ? get.function.TakesPushedCasts() : get.function.projection_expression_pushdown != nullptr;
 }
 
-static void FindGetsAndProjections(LogicalOperator &op, optional_ptr<const LogicalOperator> parent, Analyses &analyses,
-                                   Projections &projections, bool computing, bool casts) {
+void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &projections, bool casts,
+                            optional_ptr<const LogicalOperator> parent) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_CREATE_INDEX:
 		return;
@@ -71,7 +70,9 @@ static void FindGetsAndProjections(LogicalOperator &op, optional_ptr<const Logic
 		LogicalProjection &projection = op.Cast<LogicalProjection>();
 		D_ASSERT(projection.children.size() == 1);
 		auto &child = *projection.children[0];
-		const bool computes = computing && parent && ReadsThroughExpressions(*parent);
+		const bool computes = !casts && parent &&
+		                      (parent->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+		                       parent->type == LogicalOperatorType::LOGICAL_PROJECTION);
 		if (!computes && !IsPassthrough(projection)) {
 			break;
 		}
@@ -99,13 +100,8 @@ static void FindGetsAndProjections(LogicalOperator &op, optional_ptr<const Logic
 	}
 
 	for (auto &child : op.children) {
-		FindGetsAndProjections(*child, &op, analyses, projections, computing, casts);
+		FindGetsAndProjections(*child, analyses, projections, casts, &op);
 	}
-}
-
-void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &projections, bool computing,
-                            bool casts) {
-	FindGetsAndProjections(op, nullptr, analyses, projections, computing, casts);
 }
 
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections) {
@@ -313,31 +309,62 @@ static void ColumnsToReferences(std::unique_ptr<Expression> &expr, const std::ve
 	    *expr, [&](std::unique_ptr<Expression> &child) { ColumnsToReferences(child, columns, table_index); });
 }
 
-static GetFilter MakeGetFilter(ExpressionFilter &filter, std::vector<ProjectionIndex> columns, TableIndex table_index) {
+static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
+	const auto emptiness = ExpressionFilter::GetEmptiness(*expr);
+	if (!emptiness || emptiness->input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+		return;
+	}
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.push_back(emptiness->input->Copy());
+	expr = BoundComparisonExpression::Create(
+	    emptiness->empty ? ExpressionType::COMPARE_EQUAL : ExpressionType::COMPARE_GREATERTHAN,
+	    BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
+	    std::make_unique<BoundConstantExpression>(Value::BIGINT(0)));
+}
+
+static GetFilter MakeGetFilter(ClientContext &context, bool lengths, ExpressionFilter &filter,
+                               std::vector<ProjectionIndex> columns, TableIndex table_index) {
 	auto expr = filter.expr->Copy();
+	if (lengths) {
+		EmptinessAsLength(context, expr);
+	}
 	ReferencesToColumns(expr, columns, table_index);
 	return GetFilter {filter, std::move(columns), std::move(expr)};
 }
 
-void BuildGetFilters(GetAnalysis &analysis) {
+static void BuildGetFilters(GetAnalysis &analysis, ClientContext &context, bool lengths) {
 	auto &get = analysis.get;
 	for (auto &entry : get.table_filters) {
 		auto &filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "BuildGetFilters");
-		analysis.filters.push_back(MakeGetFilter(filter, {entry.GetIndex()}, get.table_index));
+		analysis.filters.push_back(MakeGetFilter(context, lengths, filter, {entry.GetIndex()}, get.table_index));
 	}
 	for (auto &multi_column_filter : get.table_filters.GetMultiColumnFilters()) {
 		auto &filter = ExpressionFilter::GetExpressionFilter(*multi_column_filter, "BuildGetFilters");
-		analysis.filters.push_back(MakeGetFilter(filter, filter.column_indexes, get.table_index));
+		analysis.filters.push_back(MakeGetFilter(context, lengths, filter, filter.column_indexes, get.table_index));
 	}
 }
 
-bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index) {
+static bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index) {
 	auto &projection_ids = get.projection_ids;
 	return !projection_ids.empty() &&
 	       std::find(projection_ids.begin(), projection_ids.end(), column_index) == projection_ids.end();
 }
 
-bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter) {
+void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts) {
+	BuildGetFilters(analysis, context, !casts);
+	for (auto &filter : analysis.filters) {
+		for (auto column : filter.columns) {
+			if (!OnlyFiltersRead(analysis.get, column)) {
+				analysis.col_to_expr.try_emplace(column, nullptr);
+			}
+		}
+	}
+	for (auto &filter : analysis.filters) {
+		collect.VisitExpression(&filter.expr);
+	}
+}
+
+static bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter) {
 	for (auto &column : filter.columns) {
 		if (CanPushdownColumn(analysis, column)) {
 			return true;
@@ -346,9 +373,14 @@ bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter) {
 	return false;
 }
 
-void WriteBackGetFilter(GetFilter &filter, const LogicalGet &get) {
-	ColumnsToReferences(filter.expr, filter.columns, get.table_index);
-	filter.filter.expr = std::move(filter.expr);
+void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis) {
+	for (auto &filter : analysis.filters) {
+		if (ReadsPushedColumn(analysis, filter)) {
+			replace.VisitExpression(&filter.expr);
+			ColumnsToReferences(filter.expr, filter.columns, analysis.get.table_index);
+			filter.filter.expr = std::move(filter.expr);
+		}
+	}
 }
 
 idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {

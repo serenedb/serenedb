@@ -67,7 +67,6 @@ using Projections = irs::containers::NodeHashMap<TableIndex, LogicalProjection *
  * record in "analyses.conflicts"
  */
 struct CastCollect final : LogicalOperatorVisitor {
-	static constexpr bool COMPUTING_PROJECTIONS = false;
 	static constexpr bool CASTS = true;
 
 	Analyses &analyses;
@@ -97,7 +96,8 @@ struct CastReplace final : LogicalOperatorVisitor {
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };
 
-void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &aliases, bool computing, bool casts);
+void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &projections, bool casts,
+                            optional_ptr<const LogicalOperator> parent = nullptr);
 
 struct GetBinding {
 	GetAnalysis &analysis;
@@ -117,43 +117,14 @@ struct GetBinding {
  */
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections);
 
-void BuildGetFilters(GetAnalysis &analysis);
-bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index);
-bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter);
-void WriteBackGetFilter(GetFilter &filter, const LogicalGet &get);
-
-template <class Collect>
-void CollectGetFilters(Collect &collect, GetAnalysis &analysis) {
-	BuildGetFilters(analysis);
-	irs::containers::NodeHashSet<ProjectionIndex> plan_columns;
-	for (auto &[column_index, _] : analysis.col_to_expr) {
-		plan_columns.insert(column_index);
-	}
-	for (auto &filter : analysis.filters) {
-		collect.VisitExpression(&filter.expr);
-	}
-	for (auto &[column_index, expr] : analysis.col_to_expr) {
-		if (!plan_columns.count(column_index) && !OnlyFiltersRead(analysis.get, column_index)) {
-			expr = nullptr;
-		}
-	}
-}
-
-template <class Replace>
-void ReplaceGetFilters(Replace &replace, GetAnalysis &analysis) {
-	for (auto &filter : analysis.filters) {
-		if (ReadsPushedColumn(analysis, filter)) {
-			replace.VisitExpression(&filter.expr);
-			WriteBackGetFilter(filter, analysis.get);
-		}
-	}
-}
+void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts);
+void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis);
 
 template <class Collect, class Replace>
 std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::unique_ptr<LogicalOperator> op) {
 	Analyses analyses;
 	Projections projections;
-	FindGetsAndProjections(*op, analyses, projections, Collect::COMPUTING_PROJECTIONS, Collect::CASTS);
+	FindGetsAndProjections(*op, analyses, projections, Collect::CASTS);
 	if (analyses.empty()) {
 		return op;
 	}
@@ -161,7 +132,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::u
 	collect.VisitOperator(*op);
 	for (auto &[_, analysis] : analyses) {
 		if (!analysis.get.function.projection_pushdown_keeps_filters) {
-			CollectGetFilters(collect, analysis);
+			CollectGetFilters(collect, analysis, context, Collect::CASTS);
 		}
 	}
 

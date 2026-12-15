@@ -106,6 +106,12 @@ SELECT to_json(union_value(b := 'abc')::UNION(a INTEGER, b VARCHAR, c FLOAT))
 ----
 {"b":"abc"}
 
+query
+SELECT to_json({'a': s}) FROM (VALUES (1, 'x' || chr(10)), (2, 'y')) t(i, s) ORDER BY i
+----
+{"a":"x\\n"}
+{"a":"y"}
+
 query rowsort
 select to_json(i::UNION(a varchar, b bool)) from (VALUES (null), ('test')) tbl(i);
 ----

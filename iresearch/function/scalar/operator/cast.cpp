@@ -1,5 +1,6 @@
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/exception.hpp"
@@ -9,6 +10,8 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -25,12 +28,13 @@ static BoundCastInfo BindDefaultCastScalarFunction(const LogicalType &source, co
 	return cast_functions.GetCastFunction(source, target, input);
 }
 
-//! Casts to UNION types must run even for constant NULL inputs (the union member tag is set even for NULL values),
-//! so we disable the executor's constant-NULL short-circuit for those. For all other targets casts propagate NULLs
-//! normally, and using default NULL handling keeps Expression::PropagatesNullValues() accurate for the optimizer.
+//! Casts to UNION types must run even for constant NULL inputs (the union member tag is set even for NULL values), and
+//! so must casts to a domain, which may reject NULL, so we disable the executor's constant-NULL short-circuit for those.
+//! For all other targets casts propagate NULLs normally, and using default NULL handling keeps
+//! Expression::PropagatesNullValues() accurate for the optimizer.
 template <class FUNC>
 static void SetCastNullHandling(FUNC &function, const LogicalType &target_type) {
-	if (target_type.id() == LogicalTypeId::UNION) {
+	if (target_type.id() == LogicalTypeId::UNION || TypeCatalogEntry::IsDomain(target_type)) {
 		function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	}
 }
@@ -63,8 +67,8 @@ struct CastFunctionData : public FunctionData {
 	bool is_default_cast;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CastFunctionData>(source_type, target_type, bound_cast.Copy(), try_cast, is_default_cast);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CastFunctionData>(source_type, target_type, bound_cast.Copy(), try_cast, is_default_cast);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -84,7 +88,7 @@ void CastFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 	// Constant inputs are handled by the generic function executor (cardinality is reduced to 1). NULL handling is
 	// marked SPECIAL_HANDLING so that constant NULL inputs still reach the cast (required for e.g. UNION targets).
-	string error_message;
+	std::string error_message;
 	auto error_ref = cast_data.try_cast ? &error_message : nullptr;
 	CastParameters parameters(cast_data.bound_cast.GetCastData(), false, error_ref, lstate);
 	parameters.query_location = cast_expr.GetQueryLocation();
@@ -96,7 +100,7 @@ void CastFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	cast_data.bound_cast.Cast(source, result, count, parameters);
 }
 
-static unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+static std::unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                          FunctionData *bind_data) {
 	auto &cast_data = bind_data->Cast<CastFunctionData>();
 	if (!cast_data.bound_cast.HasInitLocalState()) {
@@ -109,19 +113,19 @@ static unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &state,
 	return cast_data.bound_cast.InitLocalState(parameters);
 }
 
-static unique_ptr<FunctionData> BindCastFun(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindCastFun(BindScalarFunctionInput &input) {
 	throw InvalidInputException("Cast function cannot be called directly");
 }
 
-static unique_ptr<BaseStatistics> CastPropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> CastPropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
 	D_ASSERT(input.child_stats.size() == 1);
 	return BoundCastExpression::PropagateStatistics(input.expr, input.child_stats[0], context);
 }
 
-static string CastToString(FunctionToStringInput &input) {
+static std::string CastToString(FunctionToStringInput &input) {
 	auto &cast_data = input.bind_data->Cast<CastFunctionData>();
-	string prefix = cast_data.try_cast ? "TRY_CAST(" : "CAST(";
-	return prefix + input.GetChild(0).GetName() + " AS " + cast_data.target_type.ToString() + ")";
+	return absl::StrCat(cast_data.try_cast ? "TRY_CAST(" : "CAST(", input.GetChild(0).GetName().GetIdentifierName(),
+	                    " AS ", cast_data.target_type.ToString(), ")");
 }
 
 static ExpressionType CastGetExpressionType(FunctionToStringInput &input) {
@@ -135,7 +139,7 @@ static void CastFunctionSerialize(Serializer &serializer, const optional_ptr<Fun
 	serializer.WriteProperty(101, "is_default_cast", bind_data.is_default_cast);
 }
 
-static unique_ptr<FunctionData> CastFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+static std::unique_ptr<FunctionData> CastFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	auto try_cast = deserializer.ReadProperty<bool>(100, "try_cast");
 	auto is_default_cast = deserializer.ReadPropertyWithDefault<bool>(101, "is_default_cast");
 	auto &context = deserializer.Get<ClientContext &>();
@@ -148,7 +152,7 @@ static unique_ptr<FunctionData> CastFunctionDeserialize(Deserializer &deserializ
 		function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
 	}
 	SetCastNullHandling(function, target_type);
-	return make_uniq<CastFunctionData>(source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
+	return std::make_unique<CastFunctionData>(source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 }
 
 ScalarFunction CastFun::GetFunction() {
@@ -166,17 +170,17 @@ ScalarFunction CastFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 // BoundCastExpression
 //===--------------------------------------------------------------------===//
-static unique_ptr<Expression> CreateCastExpression(unique_ptr<Expression> child, const LogicalType &target_type,
+static std::unique_ptr<Expression> CreateCastExpression(std::unique_ptr<Expression> child, const LogicalType &target_type,
                                                    BoundCastInfo bound_cast, bool try_cast, bool is_default_cast) {
 	auto source_type = child->GetReturnType();
 	auto query_location = child->GetQueryLocation();
 
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(child));
 
 	auto can_throw = BoundCastCanThrow(bound_cast, source_type, target_type, try_cast);
 	auto function_data =
-	    make_uniq<CastFunctionData>(source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
+	    std::make_unique<CastFunctionData>(source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 
 	auto scalar_function = CastFun::GetFunction();
 	scalar_function.SetReturnType(target_type);
@@ -188,32 +192,36 @@ static unique_ptr<Expression> CreateCastExpression(unique_ptr<Expression> child,
 	BoundScalarFunction bound_function(scalar_function);
 	bound_function.GetArguments() = {source_type};
 
-	auto result = make_uniq<BoundFunctionExpression>(std::move(bound_function), std::move(children),
+	auto result = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(children),
 	                                                 std::move(function_data), true);
 	result->SetQueryLocation(query_location);
 	return std::move(result);
 }
 
-unique_ptr<Expression> BoundCastExpression::Create(unique_ptr<Expression> child, const LogicalType &target_type,
+std::unique_ptr<Expression> BoundCastExpression::Create(std::unique_ptr<Expression> child, const LogicalType &target_type,
                                                    BoundCastInfo bound_cast, bool try_cast) {
 	return CreateCastExpression(std::move(child), target_type, std::move(bound_cast), try_cast, false);
 }
 
-unique_ptr<Expression> BoundCastExpression::CreateDefault(unique_ptr<Expression> child, const LogicalType &target_type,
+std::unique_ptr<Expression> BoundCastExpression::CreateDefault(std::unique_ptr<Expression> child, const LogicalType &target_type,
                                                           BoundCastInfo bound_cast, bool try_cast) {
 	return CreateCastExpression(std::move(child), target_type, std::move(bound_cast), try_cast, true);
 }
 
 bool BoundCastExpression::IsCast(const Expression &expr) {
-	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	       expr.GetExpressionType() == ExpressionType::OPERATOR_CAST;
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+	    expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
+		return false;
+	}
+	auto &cast = expr.Cast<BoundFunctionExpression>();
+	return !TypeCatalogEntry::IsDomain(cast.GetReturnType()) || !cast.BindInfo() || IsDefaultCast(cast);
 }
 
 const Expression &BoundCastExpression::Child(const BoundFunctionExpression &cast_expr) {
 	return *cast_expr.GetChildren()[0];
 }
 
-unique_ptr<Expression> &BoundCastExpression::ChildMutable(BoundFunctionExpression &cast_expr) {
+std::unique_ptr<Expression> &BoundCastExpression::ChildMutable(BoundFunctionExpression &cast_expr) {
 	return cast_expr.GetChildrenMutable()[0];
 }
 
@@ -250,7 +258,7 @@ BoundCastInfo &BoundCastExpression::GetBoundCastMutable(BoundFunctionExpression 
 	return cast_expr.BindInfoMutable()->Cast<CastFunctionData>().bound_cast;
 }
 
-unique_ptr<BaseStatistics> BoundCastExpression::PropagateStatistics(BoundFunctionExpression &cast_expr,
+std::unique_ptr<BaseStatistics> BoundCastExpression::PropagateStatistics(BoundFunctionExpression &cast_expr,
                                                                     const BaseStatistics &child_stats,
                                                                     optional_ptr<ClientContext> context) {
 	if (!child_stats.CanHaveNoNull() &&

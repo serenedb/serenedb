@@ -1,5 +1,8 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/string_util.hpp"
 
 #include "iresearch/main/database_manager.hpp"
@@ -16,18 +19,18 @@
 
 namespace duckdb {
 
-void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &connection, const string &describe_sql,
-                               vector<LogicalType> &return_types, vector<string> &names, bool binary_as_blob,
-                               vector<bool> &stringified, vector<string> &clickhouse_types);
+void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &connection, const std::string &describe_sql,
+                               std::vector<LogicalType> &return_types, std::vector<std::string> &names, bool binary_as_blob,
+                               std::vector<bool> &stringified, std::vector<std::string> &clickhouse_types);
 
-static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names, bool lookup) {
-	vector<string> column_names;
-	auto bind_data = make_uniq<ClickHouseBindData>();
+static std::unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names, bool lookup) {
+	std::vector<std::string> column_names;
+	auto bind_data = std::make_unique<ClickHouseBindData>();
 	bind_data->lookup = lookup;
 
-	auto connection_string = input.inputs[0].GetValue<string>();
+	auto connection_string = input.inputs[0].GetValue<std::string>();
 	// Accept an attached-database alias (like postgres_query) or a raw
 	// key=value connection string.
 	auto db = DatabaseManager::Get(context).GetDatabase(context, Identifier(connection_string));
@@ -38,23 +41,21 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 	} else {
 		bind_data->params = ClickHouseConnectionParams::FromConnectionString(connection_string);
 	}
-	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+	auto sql = input.inputs[1].GetValue<std::string>();
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
-		StringUtil::RTrim(sql);
+		sql.pop_back();
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 
 	// schema_query: an optional cheaper query with the SAME result schema, used
 	// only for DESCRIBE. A caller re-issuing a large-literal query per batch
 	// (e.g. the external-lookup index source) passes a tiny constant variant so
 	// ClickHouse does not parse the full statement twice.
-	auto schema_sql = sql;
 	auto schema_it = input.named_parameters.find("schema_query");
-	if (schema_it != input.named_parameters.end() && !schema_it->second.IsNull()) {
-		schema_sql = schema_it->second.GetValue<string>();
-	}
-	auto describe_sql = StringUtil::Format("DESCRIBE (%s)", schema_sql);
+	const bool has_schema_query = schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
+	const auto describe_sql =
+	    absl::StrCat("DESCRIBE (", has_schema_query ? StringValue::Get(schema_it->second) : sql, ")");
 
 	Value binary_setting;
 	bool binary_as_blob =
@@ -72,7 +73,7 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 			// thread-local caches and stalls the shared pool.
 			auto &transaction = ClickHouseTransaction::Get(context, db->GetCatalog());
 			auto &connection = transaction.GetConnection();
-			const auto cache_key = StringUtil::Format("%d:%s", binary_as_blob ? 1 : 0, describe_sql);
+			const auto cache_key = absl::StrCat(binary_as_blob ? "1:" : "0:", describe_sql);
 			ClickHouseCatalog::DescribeCacheEntry cached;
 			if (ch_catalog.TryGetDescribe(cache_key, cached)) {
 				column_names = cached.names;
@@ -105,13 +106,13 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 	return std::move(bind_data);
 }
 
-static unique_ptr<FunctionData> ClickHouseQueryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ClickHouseQueryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return ClickHouseQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
 }
 
-static unique_ptr<FunctionData> ClickHouseLookupBind(ClientContext &context, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ClickHouseLookupBind(ClientContext &context, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return ClickHouseQueryBindInternal(context, input, return_types, names, /*lookup=*/true);
 }
 
@@ -148,18 +149,18 @@ ClickHouseLookupFunction::ClickHouseLookupFunction()
 //===--------------------------------------------------------------------===//
 struct ClickHouseExecuteBindData : public TableFunctionData {
 	ClickHouseConnectionParams params;
-	string sql;
+	std::string sql;
 };
 
-static unique_ptr<FunctionData> ClickHouseExecuteBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto bind_data = make_uniq<ClickHouseExecuteBindData>();
-	bind_data->params = ClickHouseConnectionParams::FromConnectionString(input.inputs[0].GetValue<string>());
-	auto sql = input.inputs[1].GetValue<string>();
-	StringUtil::RTrim(sql);
+static std::unique_ptr<FunctionData> ClickHouseExecuteBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto bind_data = std::make_unique<ClickHouseExecuteBindData>();
+	bind_data->params = ClickHouseConnectionParams::FromConnectionString(input.inputs[0].GetValue<std::string>());
+	auto sql = input.inputs[1].GetValue<std::string>();
+	absl::StripTrailingAsciiWhitespace(&sql);
 	while (!sql.empty() && sql.back() == ';') {
-		sql = sql.substr(0, sql.size() - 1);
-		StringUtil::RTrim(sql);
+		sql.pop_back();
+		absl::StripTrailingAsciiWhitespace(&sql);
 	}
 	bind_data->sql = std::move(sql);
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -174,15 +175,15 @@ struct ClickHouseExecuteGlobalState : public GlobalTableFunctionState {
 	}
 };
 
-static unique_ptr<GlobalTableFunctionState> ClickHouseExecuteInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ClickHouseExecuteInit(ClientContext &context,
                                                                   TableFunctionInitInput &input) {
-	return make_uniq<ClickHouseExecuteGlobalState>();
+	return std::make_unique<ClickHouseExecuteGlobalState>();
 }
 
 static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
 	auto &gstate = data.global_state->Cast<ClickHouseExecuteGlobalState>();
 	if (gstate.done) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	auto &bind_data = data.bind_data->Cast<ClickHouseExecuteBindData>();
@@ -192,8 +193,8 @@ static void ClickHouseExecuteFunc(ClientContext &context, TableFunctionInput &da
 	} catch (const clickhouse::Error &e) {
 		ClickHouseConnection::ThrowError("executing statement", bind_data.sql, e);
 	}
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	gstate.done = true;
 }
 
@@ -210,11 +211,11 @@ struct ClickHouseClearCacheData : public TableFunctionData {
 	bool finished = false;
 };
 
-static unique_ptr<FunctionData> ClickHouseClearCacheBind(ClientContext &context, TableFunctionBindInput &input,
-                                                         vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ClickHouseClearCacheBind(ClientContext &context, TableFunctionBindInput &input,
+                                                         std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.push_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
-	return make_uniq<ClickHouseClearCacheData>();
+	return std::make_unique<ClickHouseClearCacheData>();
 }
 
 void ClickHouseClearCacheFunction::ClearClickHouseCaches(ClientContext &context) {
@@ -236,12 +237,12 @@ void ClickHouseClearCacheFunction::ClearCacheOnSetting(ClientContext &context, S
 static void ClickHouseClearCacheFunc(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.bind_data->CastNoConst<ClickHouseClearCacheData>();
 	if (data.finished) {
-		output.SetCardinality(0);
+		output.SetCardinalityUnsafe(0);
 		return;
 	}
 	ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
-	output.SetValue(0, 0, Value::BOOLEAN(true));
-	output.SetCardinality(1);
+	output.data[0].SetValue(0, Value::BOOLEAN(true));
+	output.SetCardinalityUnsafe(1);
 	data.finished = true;
 }
 

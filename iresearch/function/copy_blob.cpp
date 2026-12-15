@@ -30,30 +30,31 @@ public:
 
 struct WriteBlobBindData final : public CopyRowsBindData {
 	FileCompressionType compression_type = FileCompressionType::AUTO_DETECT;
-	optional<int64_t> compression_level;
+	std::optional<int64_t> compression_level;
 
-	unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &) const final {
-		return make_uniq<BlobCopyEncoder>();
+	std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &) const final {
+		return std::make_unique<BlobCopyEncoder>();
 	}
 	FileCompressionType Compression() const final {
 		return compression_type;
 	}
-	optional<int64_t> CompressionLevel() const final {
+	std::optional<int64_t> CompressionLevel() const final {
 		return compression_level;
 	}
 };
 
-unique_ptr<FunctionData> WriteBlobBind(ClientContext &context, CopyFunctionBindInput &input,
-                                       const vector<Identifier> &names, const vector<LogicalType> &sql_types) {
+std::unique_ptr<FunctionData> WriteBlobBind(ClientContext &context, CopyFunctionBindInput &input,
+                                       const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
 	if (sql_types.size() != 1 || sql_types.back().id() != LogicalTypeId::BLOB) {
 		throw BinderException("\"COPY (FORMAT BLOB)\" only supports a single BLOB column");
 	}
 
-	auto result = make_uniq<WriteBlobBindData>();
+	auto result = std::make_unique<WriteBlobBindData>();
 
 	for (auto &[option_name, option_values] : input.info.options) {
 		if (option_name != "compression" && option_name != "compression_level") {
-			throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s", SQLIdentifier(option_name));
+			throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",
+			                      SQLIdentifier::ToString(option_name));
 		}
 	}
 	auto compression = ParseCompressionOptions(input.info.options);

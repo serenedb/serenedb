@@ -59,8 +59,8 @@ struct AverageDecimalBindData : public FunctionData {
 	double scale;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<AverageDecimalBindData>(scale);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<AverageDecimalBindData>(scale);
 	};
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -107,7 +107,8 @@ struct IntegerAverageOperation : public BaseSumOperation<AverageSetOperation, Re
 	}
 };
 
-struct IntegerAverageOperationHugeint : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
+struct IntegerAverageOperationHugeint : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
+                                        public SmallHugeintInputs<AverageSetOperation> {
 	template <class STATE, class OP>
 	static void RepeatedCombine(const STATE &source, STATE &target, AggregateInputData &input, idx_t count) {
 		RepeatedAverageState::Combine(source, target, input, count);
@@ -124,7 +125,8 @@ struct IntegerAverageOperationHugeint : public BaseSumOperation<AverageSetOperat
 	}
 };
 
-struct DiscreteAverageOperation : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
+struct DiscreteAverageOperation : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
+                                  public SmallHugeintInputs<AverageSetOperation> {
 	template <class STATE, class OP>
 	static void RepeatedCombine(const STATE &source, STATE &target, AggregateInputData &input, idx_t count) {
 		RepeatedAverageState::Combine(source, target, input, count);
@@ -235,7 +237,7 @@ struct TimeTZAverageOperation : public BaseSumOperation<AverageSetOperation, Add
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &aggr_unary) {
 		const auto micros = Time::NormalizeTimeTZ(input).value;
 		AverageSetOperation::template AddValues<STATE>(state, 1);
-		AddToHugeint::template AddNumber<STATE, int64_t>(state, micros);
+		AddSmallToHugeint::template AddNumber<STATE, int64_t>(state, micros);
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>
@@ -301,7 +303,7 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
 	}
 }
 
-unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();
@@ -309,7 +311,7 @@ unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
 	function.SetName("avg");
 	function.GetArguments()[0] = decimal_type;
 	function.SetReturnType(LogicalType::DOUBLE);
-	return make_uniq<AverageDecimalBindData>(
+	return std::make_unique<AverageDecimalBindData>(
 	    Hugeint::Cast<double>(Hugeint::POWERS_OF_TEN[DecimalType::GetScale(decimal_type)]));
 }
 

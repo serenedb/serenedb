@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -61,7 +61,7 @@ struct CountZeros<uhugeint_t> {
 };
 
 static constexpr auto SET_BIT_POSITIONS = [] {
-	array<array<uint8_t, 8>, 256> positions {};
+	std::array<std::array<uint8_t, 8>, 256> positions {};
 	for (idx_t byte = 0; byte < 256; byte++) {
 		idx_t count = 0;
 		for (uint8_t bit = 0; bit < 8; bit++) {

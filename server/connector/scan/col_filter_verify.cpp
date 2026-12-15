@@ -116,7 +116,7 @@ void AddSegmentColFilters(const irs::SegmentView& seg, ScanGlobalState& g,
                           std::span<const ScanGlobalState::ColFilter> filters,
                           irs::ColFilterStateCache& states,
                           irs::ColFilterClassification& out,
-                          bool prepare_leaves, uint64_t skip_groups) {
+                          uint64_t skip_groups) {
   for (const auto& cf : filters) {
     if (InGroups(cf, skip_groups)) {
       continue;
@@ -134,10 +134,8 @@ void AddSegmentColFilters(const irs::SegmentView& seg, ScanGlobalState& g,
       .extract_type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
+      .row_leaves = cf.row_leaves,
     };
-    if (prepare_leaves && !cf.row_leaves.empty()) {
-      spec.row_leaves = states.Leaves(*cf.filter, seg, cf.row_leaves);
-    }
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
       continue;
@@ -203,11 +201,10 @@ void AddSegmentColFilters(const irs::SegmentView& seg, ScanGlobalState& g,
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves) {
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out) {
   out.segment_dead = false;
   out.active.clear();
-  AddSegmentColFilters(seg, g, filters, states, out, prepare_leaves, 0);
+  AddSegmentColFilters(seg, g, filters, states, out, 0);
 }
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
@@ -221,26 +218,25 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   }
   const auto& segment = g.reader[seg];
   const bool grouped = g.GroupsClaims();
-  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
-                            !grouped);
+  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
   if (seg_cls.segment_dead) {
     return;
   }
   if (!grouped) {
     if (UsesColumnForms(g, segment)) {
       AddSegmentColFilters(segment, g, g.dual_filters, filter_states, seg_cls,
-                           true, 0);
+                           0);
     }
     return;
   }
   EnsureSegmentQuery(g, this, seg);
   const auto checked = g.segments[seg].checked;
   seg_cls.active.clear();
-  AddSegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls, true,
+  AddSegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
                        checked);
   if (!seg_cls.segment_dead) {
     AddSegmentColFilters(segment, g, g.dual_filters, filter_states, seg_cls,
-                         true, ~checked);
+                         ~checked);
   }
 }
 
@@ -257,8 +253,8 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   if (g.dual_filters.empty()) {
     return nullptr;
   }
-  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states, l.dual_cls,
-                            true);
+  ClassifySegmentColFilters(seg, g, g.dual_filters, l.filter_states,
+                            l.dual_cls);
   if (l.dual_cls.segment_dead) {
     return nullptr;
   }

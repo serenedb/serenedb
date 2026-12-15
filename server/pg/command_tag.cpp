@@ -164,6 +164,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return info.Cast<duckdb::AlterOwnedInfo>().new_owner.empty()
                ? "DROP OWNED"
                : "REASSIGN OWNED";
+    case ALTER_DOMAIN:
+      return "ALTER DOMAIN";
     case ALTER_ROLE: {
       const auto& role = info.Cast<duckdb::AlterRoleInfo>();
       if ((role.grant_role.empty() && role.granted_roles.empty()) ||
@@ -206,20 +208,7 @@ CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
   if (it == client_data.prepared_statements.end() || !it->second) {
     return {"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
   }
-  using duckdb::StatementType;
-  const auto inner = it->second->plan->statement_type;
-  switch (inner) {
-    case StatementType::SELECT_STATEMENT:
-      return {"SELECT", inner, true};
-    case StatementType::INSERT_STATEMENT:
-      return {"INSERT", inner, true};
-    case StatementType::UPDATE_STATEMENT:
-      return {"UPDATE", inner, true};
-    case StatementType::DELETE_STATEMENT:
-      return {"DELETE", inner, true};
-    default:
-      return {duckdb::StatementTypeToString(inner), inner};
-  }
+  return BuildCommandTag(*it->second->plan->unbound_statement, context);
 }
 
 }  // namespace
@@ -357,7 +346,7 @@ const duckdb::SQLStatement* UnboundStatement(
 
 CommandTag ExpandedCommandTag(
   const CommandTag& written,
-  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
   duckdb::ClientContext& context) {
   return expansion.size() == 1 &&
              expansion.front()->type == duckdb::StatementType::SELECT_STATEMENT

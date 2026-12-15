@@ -2,11 +2,12 @@
 
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+
+#include <absl/strings/str_split.h>
 
 namespace duckdb {
 
@@ -24,7 +25,7 @@ void YAMLTreeRenderer::RenderRecursive(RenderTree &node, BaseTreeRenderer &ss, i
 	D_ASSERT(node_p);
 	auto &current_node = *node_p;
 
-	ss << string(indent, ' ') << "- name: " << JSONStringWriter::EscapedString(current_node.name) << '\n';
+	ss << std::string(indent, ' ') << "- name: " << JSONStringWriter::EscapedString(current_node.name) << '\n';
 
 	indent += 2; // rest attributes should align with leading "- "
 
@@ -32,12 +33,12 @@ void YAMLTreeRenderer::RenderRecursive(RenderTree &node, BaseTreeRenderer &ss, i
 		for (const auto &info : current_node.extra_text) {
 			auto &key = info.first;
 			auto value = info.second.ToString();
-			auto splits = StringUtil::Split(value, "\n");
-			ss << string(indent, ' ') << JSONStringWriter::EscapedString(key) << ":";
+			std::vector<std::string_view> splits = absl::StrSplit(value, '\n', absl::SkipEmpty());
+			ss << std::string(indent, ' ') << JSONStringWriter::EscapedString(key) << ":";
 			if (splits.size() > 1) { // list
 				ss << '\n';
 				for (const auto &split : splits) {
-					ss << string(indent + 2, ' ') << "- " << JSONStringWriter::EscapedString(split) << '\n';
+					ss << std::string(indent + 2, ' ') << "- " << JSONStringWriter::EscapedString(split) << '\n';
 				}
 			} else {
 				ss << ' ' << JSONStringWriter::EscapedString(value) << '\n';
@@ -47,7 +48,7 @@ void YAMLTreeRenderer::RenderRecursive(RenderTree &node, BaseTreeRenderer &ss, i
 
 	// Render children
 	if (!current_node.child_positions.empty()) {
-		ss << string(indent, ' ') << "children: \n";
+		ss << std::string(indent, ' ') << "children: \n";
 		for (const auto &child_pos : current_node.child_positions) {
 			RenderRecursive(node, ss, indent + 2, child_pos.x, child_pos.y);
 		}

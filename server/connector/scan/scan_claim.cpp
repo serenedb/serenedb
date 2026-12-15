@@ -283,7 +283,7 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
   return best;
 }
 
-duckdb::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
+std::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
   const ScanGlobalState& g) {
   const auto& order = *g.Bind().scan_order;
   const bool descending = order.order_type == duckdb::OrderType::DESCENDING;
@@ -320,7 +320,7 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
   if (version != bound.version) {
     duckdb::Value constant;
     {
-      duckdb::lock_guard<duckdb::mutex> lock{dyn->lock};
+      absl::MutexLock lock{dyn->lock};
       constant = dyn->constant;
     }
     if (constant.type() != g.order_type) {
@@ -589,7 +589,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         ConstantCount(*where, sub));
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
-      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls, false);
+      ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);
       if (cls.segment_dead) {
         continue;
       }

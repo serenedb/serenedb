@@ -11,6 +11,8 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/optional_idx.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 // Invalid is 255 because previously stored databases have SampleMethods according to the current ENUMS and we need to
@@ -28,16 +30,34 @@ public:
 	Value sample_size;
 	bool is_percentage;
 	SampleMethod method;
-	optional_idx seed = optional_idx::Invalid();
 	bool repeatable;
+	optional_idx seed = optional_idx::Invalid();
 	double sample_rate = -1.0;
 
-	unique_ptr<SampleOptions> Copy();
+	std::unique_ptr<SampleOptions> Copy();
 	void SetSeed(idx_t new_seed);
 	static bool Equals(SampleOptions *a, SampleOptions *b);
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<SampleOptions> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<SampleOptions> Deserialize(Deserializer &deserializer);
 	int64_t GetSeed() const;
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::SampleMethod>(duckdb::SampleMethod value) noexcept {
+	switch (value) {
+	case duckdb::SampleMethod::SYSTEM_SAMPLE:
+		return "System";
+	case duckdb::SampleMethod::BERNOULLI_SAMPLE:
+		return "Bernoulli";
+	case duckdb::SampleMethod::RESERVOIR_SAMPLE:
+		return "Reservoir";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

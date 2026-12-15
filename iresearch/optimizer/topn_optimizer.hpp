@@ -27,10 +27,10 @@ public:
 	explicit TopN(ClientContext &context);
 
 	//! Optimize ORDER BY + LIMIT to TopN
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	//! Whether we can perform the optimization on this operator
 	static bool CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context = nullptr);
-	static shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
+	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
 	                                                                ColumnBinding binding, const LogicalType &type,
 	                                                                bool nulls_first, ExpressionType comparison_type);
 

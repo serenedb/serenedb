@@ -6,44 +6,44 @@ namespace duckdb {
 
 struct IsDistinctFromTail {
 	ExpressionType comparison_type;
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 };
 
 struct ComparisonExpressionTail {
 	ExpressionType comparison_type;
-	vector<bool> not_keywords;
-	unique_ptr<ParsedExpression> expression;
+	std::vector<bool> not_keywords;
+	std::unique_ptr<ParsedExpression> expression;
 };
 
 struct BetweenInLikeOperator {
 	bool has_not = false;
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 };
 
 struct ParsedOperator {
-	string name;
+	std::string name;
 	bool is_any_all = false;
 	bool is_any = true;
 };
 
 struct OtherOperatorTail {
 	ParsedOperator op;
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 };
 
 enum class ExpressionTailType : uint8_t { IS_TEST, DISTINCT, COMPARISON, OTHER_OPERATOR };
 
 struct IsExpressionTail {
 	ExpressionTailType type = ExpressionTailType::IS_TEST;
-	unique_ptr<ParsedExpression> test;
+	std::unique_ptr<ParsedExpression> test;
 	IsDistinctFromTail distinct;
 	ComparisonExpressionTail comparison;
 	OtherOperatorTail other;
 };
 
 struct BinaryExpressionTail {
-	string op;
-	unique_ptr<ParsedExpression> expression;
+	std::string op;
+	std::unique_ptr<ParsedExpression> expression;
 	optional_idx query_location;
 };
 

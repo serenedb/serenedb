@@ -11,7 +11,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/exception.hpp"
 
 namespace duckdb {
@@ -43,9 +43,9 @@ struct ForeignKeyInfo {
 	//! key table
 	Identifier table;
 	//! The set of main key table's column's index
-	vector<PhysicalIndex> pk_keys;
+	std::vector<PhysicalIndex> pk_keys;
 	//! The set of foreign key table's column's index
-	vector<PhysicalIndex> fk_keys;
+	std::vector<PhysicalIndex> fk_keys;
 
 	bool IsDeleteConstraint() const {
 		return type == ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE ||
@@ -64,18 +64,19 @@ public:
 	DUCKDB_API virtual ~Constraint();
 
 	ConstraintType type;
+	bool validated = true;
 	//! User-specified constraint name (from CONSTRAINT name ...), or empty.
-	string constraint_name;
+	std::string constraint_name;
 	idx_t oid = 0;
 
 public:
-	DUCKDB_API virtual string ToString() const = 0;
+	DUCKDB_API virtual std::string ToString() const = 0;
 
-	DUCKDB_API virtual unique_ptr<Constraint> Copy() const = 0;
+	DUCKDB_API virtual std::unique_ptr<Constraint> Copy() const = 0;
 	DUCKDB_API virtual bool Equals(const Constraint &other) const;
 
 	DUCKDB_API virtual void Serialize(Serializer &serializer) const;
-	DUCKDB_API static unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
 
 public:
 	template <class TARGET>

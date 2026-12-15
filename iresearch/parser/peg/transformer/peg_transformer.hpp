@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/deque.hpp"
+#include <deque>
 #include "iresearch/parser/peg/ast/unpivot_name_values.hpp"
 #include "iresearch/parser/qualified_name_set.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
@@ -39,7 +39,7 @@
 #include "iresearch/parser/peg/ast/trigger_table_referencing_info.hpp"
 #include "iresearch/parser/peg/ast/window_frame.hpp"
 #include "iresearch/function/macro_function.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
@@ -65,6 +65,8 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "iresearch/parser/tableref/showref.hpp"
+#include "iresearch/common/enums/date_part_specifier.hpp"
 
 #include <span>
 
@@ -82,9 +84,9 @@ enum class GroupByExpressionInfoType : uint8_t { EXPRESSION, EMPTY, CUBE, ROLLUP
 
 struct GroupByExpressionInfo {
 	GroupByExpressionInfoType type = GroupByExpressionInfoType::EMPTY;
-	unique_ptr<ParsedExpression> expression;
-	vector<unique_ptr<ParsedExpression>> expressions;
-	vector<GroupByExpressionInfo> children;
+	std::unique_ptr<ParsedExpression> expression;
+	std::vector<std::unique_ptr<ParsedExpression>> expressions;
+	std::vector<GroupByExpressionInfo> children;
 };
 
 #include "iresearch/parser/peg/transformer/peg_transformer_result_types.gen.inc"
@@ -106,7 +108,7 @@ struct TransformFrameOps {
 };
 
 template <typename T>
-unique_ptr<TypedTransformResult<T>> TryBridgeTransformResultValue(TransformResultValue &base_result);
+std::unique_ptr<TypedTransformResult<T>> TryBridgeTransformResultValue(TransformResultValue &base_result);
 
 //! Input to start a transformer execution. The rule can be supplied explicitly for transparent parse nodes.
 struct TransformInput {
@@ -135,16 +137,16 @@ public:
 	static TransformStep Child(TransformInput input);
 	static TransformStep Complete(arena_ptr<TransformResultValue> result);
 
-	optional<TransformInput> GetChild();
+	std::optional<TransformInput> GetChild();
 	arena_ptr<TransformResultValue> TakeResult();
 
 private:
-	TransformStep(optional<TransformInput> child_p, arena_ptr<TransformResultValue> result_p)
+	TransformStep(std::optional<TransformInput> child_p, arena_ptr<TransformResultValue> result_p)
 	    : child(std::move(child_p)), result(std::move(result_p)) {
 	}
 
 private:
-	optional<TransformInput> child;
+	std::optional<TransformInput> child;
 	arena_ptr<TransformResultValue> result;
 };
 
@@ -238,7 +240,7 @@ private:
 	struct PendingChild {
 		optional_ptr<const CompiledGrammarRule> rule;
 		idx_t slot;
-		reference<ParseResult> parse_result;
+		std::reference_wrapper<ParseResult> parse_result;
 	};
 
 	TransformStep NextStep();
@@ -303,12 +305,12 @@ private:
 private:
 	PEGTransformer &transformer;
 	std::span<const std::pair<std::string_view, const TransformFrameOps *>> generated_ops;
-	vector<TransformStackFrame> frames;
+	std::vector<TransformStackFrame> frames;
 	idx_t height = 0;
 };
 
 struct NamedWindow {
-	unique_ptr<WindowExpression> window;
+	std::unique_ptr<WindowExpression> window;
 	idx_t height;
 };
 
@@ -342,7 +344,7 @@ public:
 	//! Bridge between string-typed and Identifier-typed rule results (and their vector forms).
 	//! The generic form performs no bridging; the specializations below convert transparently.
 	template <typename T>
-	static unique_ptr<TypedTransformResult<T>> TryBridgeTransformResult(TransformResultValue &base_result) {
+	static std::unique_ptr<TypedTransformResult<T>> TryBridgeTransformResult(TransformResultValue &base_result) {
 		return TryBridgeTransformResultValue<T>(base_result);
 	}
 
@@ -383,13 +385,13 @@ public:
 	bool GetParam(const Identifier &name, idx_t &index, PreparedParamType type);
 	void SetParamCount(idx_t new_count);
 	idx_t ParamCount() const;
-	unique_ptr<SQLStatement> CreatePivotStatement(unique_ptr<SQLStatement> statement);
-	unique_ptr<SQLStatement> GenerateCreateEnumStmt(unique_ptr<CreatePivotEntry> entry);
-	void PivotEntryCheck(const string &type);
+	std::unique_ptr<SQLStatement> CreatePivotStatement(std::unique_ptr<SQLStatement> statement);
+	std::unique_ptr<SQLStatement> GenerateCreateEnumStmt(std::unique_ptr<CreatePivotEntry> entry);
+	void PivotEntryCheck(const std::string &type);
 	void ExtractCTEsRecursive(CommonTableExpressionMap &cte_map);
 	bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
 	void RegisterWindowClause(const Identifier &window_name, const WindowExpression &window);
-	unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
+	std::unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
 	void SetQueryLocation(ParsedExpression &expr, QueryLocation query_location);
 	void SetQueryLocation(TableRef &ref, QueryLocation query_location);
 
@@ -400,7 +402,7 @@ private:
 	template <typename T>
 	void SetResultLocation(T &, QueryLocation) {
 	}
-	void SetResultLocation(unique_ptr<ParsedExpression> &expr, QueryLocation location) {
+	void SetResultLocation(std::unique_ptr<ParsedExpression> &expr, QueryLocation location) {
 		if (!expr) {
 			return;
 		}
@@ -408,7 +410,7 @@ private:
 			SetQueryLocation(*expr, location);
 		}
 	}
-	void SetResultLocation(unique_ptr<TableRef> &ref, QueryLocation location) {
+	void SetResultLocation(std::unique_ptr<TableRef> &ref, QueryLocation location) {
 		if (!ref) {
 			return;
 		}
@@ -422,20 +424,20 @@ public:
 	TokenIterator &token_iterator;
 	identifier_map_t<idx_t> named_parameter_map;
 	idx_t prepared_statement_parameter_index = 0;
-	PreparedParamType last_param_type = PreparedParamType::INVALID;
 
-	deque<identifier_map_t<NamedWindow>> window_clauses;
+	std::deque<identifier_map_t<NamedWindow>> window_clauses;
 
-	vector<unique_ptr<CreatePivotEntry>> pivot_entries;
-	vector<reference<CommonTableExpressionMap>> stored_cte_map;
+	std::vector<std::unique_ptr<CreatePivotEntry>> pivot_entries;
+	std::vector<std::reference_wrapper<CommonTableExpressionMap>> stored_cte_map;
 
 	//! When parsing a top-level SELECT ... INTO target, captures the target table.
 	//! Consumed and cleared at the statement boundary. select_depth counts the
 	//! SelectStatementInternal frames currently on the stack; INTO is rejected
 	//! whenever more than one frame is active (i.e. a nested SELECT).
-	unique_ptr<BaseTableRef> select_into_target;
+	std::unique_ptr<BaseTableRef> select_into_target;
 	idx_t select_depth = 0;
 
+	PreparedParamType last_param_type = PreparedParamType::INVALID;
 	bool in_window_definition = false;
 	bool has_anonymous_parameters = false;
 
@@ -481,43 +483,43 @@ inline void GeneratedTransformProcess::ReserveChildSlots(idx_t count) {
 }
 
 template <typename T>
-inline unique_ptr<TypedTransformResult<T>> TryBridgeTransformResultValue(TransformResultValue &base_result) {
+inline std::unique_ptr<TypedTransformResult<T>> TryBridgeTransformResultValue(TransformResultValue &base_result) {
 	return nullptr;
 }
 
 //! Transparent bridging between string-typed and Identifier-typed transform results.
 template <>
-inline unique_ptr<TypedTransformResult<string>>
-TryBridgeTransformResultValue<string>(TransformResultValue &base_result) {
+inline std::unique_ptr<TypedTransformResult<std::string>>
+TryBridgeTransformResultValue<std::string>(TransformResultValue &base_result) {
 	if (auto *ident = TryGetTransformResult<Identifier>(base_result)) {
-		return make_uniq<TypedTransformResult<string>>(ident->GetIdentifierName());
+		return std::make_unique<TypedTransformResult<std::string>>(ident->GetIdentifierName());
 	}
 	return nullptr;
 }
 
 template <>
-inline unique_ptr<TypedTransformResult<Identifier>>
+inline std::unique_ptr<TypedTransformResult<Identifier>>
 TryBridgeTransformResultValue<Identifier>(TransformResultValue &base_result) {
-	if (auto *str = TryGetTransformResult<string>(base_result)) {
-		return make_uniq<TypedTransformResult<Identifier>>(Identifier(*str));
+	if (auto *str = TryGetTransformResult<std::string>(base_result)) {
+		return std::make_unique<TypedTransformResult<Identifier>>(Identifier(*str));
 	}
 	return nullptr;
 }
 
 template <>
-inline unique_ptr<TypedTransformResult<vector<string>>>
-TryBridgeTransformResultValue<vector<string>>(TransformResultValue &base_result) {
-	if (auto *idents = TryGetTransformResult<vector<Identifier>>(base_result)) {
-		return make_uniq<TypedTransformResult<vector<string>>>(IdentifiersToStrings(*idents));
+inline std::unique_ptr<TypedTransformResult<std::vector<std::string>>>
+TryBridgeTransformResultValue<std::vector<std::string>>(TransformResultValue &base_result) {
+	if (auto *idents = TryGetTransformResult<std::vector<Identifier>>(base_result)) {
+		return std::make_unique<TypedTransformResult<std::vector<std::string>>>(IdentifiersToStrings(*idents));
 	}
 	return nullptr;
 }
 
 template <>
-inline unique_ptr<TypedTransformResult<vector<Identifier>>>
-TryBridgeTransformResultValue<vector<Identifier>>(TransformResultValue &base_result) {
-	if (auto *strs = TryGetTransformResult<vector<string>>(base_result)) {
-		return make_uniq<TypedTransformResult<vector<Identifier>>>(StringsToIdentifiers(*strs));
+inline std::unique_ptr<TypedTransformResult<std::vector<Identifier>>>
+TryBridgeTransformResultValue<std::vector<Identifier>>(TransformResultValue &base_result) {
+	if (auto *strs = TryGetTransformResult<std::vector<std::string>>(base_result)) {
+		return std::make_unique<TypedTransformResult<std::vector<Identifier>>>(StringsToIdentifiers(*strs));
 	}
 	return nullptr;
 }
@@ -530,59 +532,59 @@ public:
 	//! into a SQLStatement. Returns nullptr if the matched TLS was separator-only (no statement).
 	//! Throws on syntax error. `token_cursor` is in/out: it's the token index where matching
 	//! starts, and on return holds the token index immediately past the last consumed token.
-	static unique_ptr<SQLStatement> TransformTopLevelStatement(TokenIterator &token_iterator, ParserOptions &options,
+	static std::unique_ptr<SQLStatement> TransformTopLevelStatement(TokenIterator &token_iterator, ParserOptions &options,
 	                                                           const CompiledGrammar &grammar,
 	                                                           ParseResultAllocator &parse_result_allocator,
 	                                                           idx_t &height);
 	static ParseResult &ExtractResultFromParens(ParseResult &parse_result);
-	static vector<reference<ParseResult>> ExtractParseResultsFromList(ParseResult &parse_result);
+	static std::vector<std::reference_wrapper<ParseResult>> ExtractParseResultsFromList(ParseResult &parse_result);
 	static bool ExpressionIsEmptyStar(const ParsedExpression &expr);
-	static QualifiedName StringToQualifiedName(std::span<const string> input);
-	static QualifiedColumnName StringToQualifiedColumnName(const vector<string> &input);
+	static QualifiedName StringToQualifiedName(std::span<const std::string> input);
+	static QualifiedColumnName StringToQualifiedColumnName(const std::vector<std::string> &input);
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
-	static LogicalType ApplyColumnCollation(const optional<LogicalType> &type, unique_ptr<ParsedExpression> collation);
-	static void AddGroupByExpression(unique_ptr<ParsedExpression> expression, GroupingExpressionMap &map,
-	                                 GroupByNode &result, vector<ProjectionIndex> &result_set);
-	static vector<GroupingSet> GroupByExpressionUnfolding(GroupByExpressionInfo &group_by_expr,
+	static LogicalType ApplyColumnCollation(const std::optional<LogicalType> &type, std::unique_ptr<ParsedExpression> collation);
+	static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression, GroupingExpressionMap &map,
+	                                 GroupByNode &result, std::vector<ProjectionIndex> &result_set);
+	static std::vector<GroupingSet> GroupByExpressionUnfolding(GroupByExpressionInfo &group_by_expr,
 	                                                      GroupingExpressionMap &map, GroupByNode &result);
-	static unique_ptr<ResultModifier> VerifyLimitOffset(LimitPercentResult &limit, LimitPercentResult &offset);
-	static unique_ptr<QueryNode> ToRecursiveCTE(unique_ptr<QueryNode> node, const Identifier &name,
-	                                            vector<Identifier> &aliases,
-	                                            vector<unique_ptr<ParsedExpression>> &key_targets);
-	static void WrapRecursiveView(unique_ptr<CreateViewInfo> &info, unique_ptr<QueryNode> inner_node);
-	static void ConvertToRecursiveView(unique_ptr<CreateViewInfo> &info, unique_ptr<QueryNode> &node);
+	static std::unique_ptr<ResultModifier> VerifyLimitOffset(LimitPercentResult &limit, LimitPercentResult &offset);
+	static std::unique_ptr<QueryNode> ToRecursiveCTE(std::unique_ptr<QueryNode> node, const Identifier &name,
+	                                            std::vector<Identifier> &aliases,
+	                                            std::vector<std::unique_ptr<ParsedExpression>> &key_targets);
+	static void WrapRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> inner_node);
+	static void ConvertToRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> &node);
 	static void VerifyColumnRefs(const ParsedExpression &expr);
-	static void RemoveOrderQualificationRecursive(unique_ptr<ParsedExpression> &root_expr);
-	static bool TransformPivotInList(unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
-	static void AddPivotEntry(PEGTransformer &transformer, string enum_name, unique_ptr<SelectNode> base,
-	                          unique_ptr<ParsedExpression> column, unique_ptr<QueryNode> subquery, bool has_parameters);
-	static Value GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr);
-	static void SplitGenericOptions(const vector<GenericCopyOption> &options_in,
-	                                case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
-	                                unordered_map<string, Value> &options, const char *statement_name);
+	static void RemoveOrderQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr);
+	static bool TransformPivotInList(std::unique_ptr<ParsedExpression> &expr, PivotColumnEntry &entry);
+	static void AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
+	                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery, bool has_parameters);
+	static Value GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr);
+	static void SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
+	                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
+	                                irs::containers::NodeHashMap<std::string, Value> &options, const char *statement_name);
 	//! Fold `(k v, ...)` into unbound expressions, for statements that resolve every option at bind time
 	//! instead of splitting literals out at parse time. Validates like SplitGenericOptions.
-	static void CollectGenericOptions(const vector<GenericCopyOption> &options_in,
-	                                  case_insensitive_map_t<unique_ptr<ParsedExpression>> &options,
+	static void CollectGenericOptions(const std::vector<GenericCopyOption> &options_in,
+	                                  case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &options,
 	                                  const char *statement_name);
-	static void AddToMultiStatement(const unique_ptr<MultiStatement> &multi_statement,
-	                                unique_ptr<AlterInfo> alter_info);
-	static unique_ptr<DropStatement> MakeDropStatement(unique_ptr<DropInfo> info, vector<QualifiedName> names);
+	static void AddToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement,
+	                                std::unique_ptr<AlterInfo> alter_info);
+	static std::unique_ptr<DropStatement> MakeDropStatement(std::unique_ptr<DropInfo> info, std::vector<QualifiedName> names);
 	static bool TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
-	                                           vector<LogicalType> &types);
+	                                           std::vector<LogicalType> &types);
 	static void TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures);
-	static void AddUpdateToMultiStatement(const unique_ptr<MultiStatement> &multi_statement, const string &column_name,
+	static void AddUpdateToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement, const std::string &column_name,
 	                                      const AlterEntryData &table_data,
-	                                      const unique_ptr<ParsedExpression> &original_expression);
-	static unique_ptr<MultiStatement> TransformAndMaterializeAlter(AlterEntryData &data,
-	                                                               unique_ptr<AlterInfo> info_with_null_placeholder,
-	                                                               const string &column_name,
-	                                                               unique_ptr<ParsedExpression> expression,
-	                                                               unique_ptr<SQLStatement> before_update);
+	                                      const std::unique_ptr<ParsedExpression> &original_expression);
+	static std::unique_ptr<MultiStatement> TransformAndMaterializeAlter(AlterEntryData &data,
+	                                                               std::unique_ptr<AlterInfo> info_with_null_placeholder,
+	                                                               const std::string &column_name,
+	                                                               std::unique_ptr<ParsedExpression> expression,
+	                                                               std::unique_ptr<SQLStatement> before_update);
 	static bool TransformSerialType(LogicalType &type);
 	static RoleSpec TransformOwnerRoleSpec(PEGTransformer &transformer, ParseResult &owner_role_spec);
-	static void CollectConfigClause(PEGTransformer &transformer, ParseResult &config, vector<string> &set_config,
-	                                vector<string> &reset_config, bool &reset_all_config);
+	static void CollectConfigClause(PEGTransformer &transformer, ParseResult &config, std::vector<std::string> &set_config,
+	                                std::vector<std::string> &reset_config, bool &reset_all_config);
 
 	static void InitializePivotStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizePivotStatementTrampoline(PEGTransformer &transformer,
@@ -622,10 +624,10 @@ public:
 
 	static std::span<const std::pair<std::string_view, const TransformFrameOps *>> GeneratedTransformFrameOps();
 
-	static string ExtractFormat(const string &file_path);
-	static string ResolveCopyFormat(const string &format, const string &file_path);
+	static std::string ExtractFormat(const std::string &file_path);
+	static std::string ResolveCopyFormat(const std::string &format, const std::string &file_path);
 
-	static string TransformIdentifierOrKeyword(PEGTransformer &transformer, ParseResult &parse_result);
+	static std::string TransformIdentifierOrKeyword(PEGTransformer &transformer, ParseResult &parse_result);
 
 private:
 	explicit PEGTransformerFactory(ParsedGrammar &grammar_p);

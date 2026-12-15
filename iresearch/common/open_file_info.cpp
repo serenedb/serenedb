@@ -5,13 +5,13 @@
 namespace duckdb {
 
 template <>
-bool ExtendedOpenFileInfo::TryGetOption(const string &name, bool &result) const {
+bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, bool &result) const {
 	auto entry = options.find(name);
 	if (entry == options.end()) {
 		return false;
 	}
 	auto &value = entry->second;
-	string error_message;
+	std::string error_message;
 	auto bool_value = value.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);
 	if (!bool_value || bool_value->IsNull()) {
 		throw InvalidInputException(
@@ -23,7 +23,7 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, bool &result) const 
 }
 
 template <>
-bool ExtendedOpenFileInfo::TryGetOption(const string &name, string &result) const {
+bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, std::string &result) const {
 	auto entry = options.find(name);
 	if (entry == options.end()) {
 		return false;
@@ -44,13 +44,28 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, string &result) cons
 }
 
 template <>
-bool ExtendedOpenFileInfo::TryGetOption(const string &name, idx_t &result) const {
+bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, idx_t &result) const {
 	auto entry = options.find(name);
 	if (entry == options.end()) {
 		return false;
 	}
 	auto &value = entry->second;
-	string error_message;
+	if (!value.IsNull()) {
+		switch (value.type().id()) {
+		case LogicalTypeId::UBIGINT:
+			result = UBigIntValue::Get(value);
+			return true;
+		case LogicalTypeId::BIGINT:
+			if (BigIntValue::Get(value) >= 0) {
+				result = UnsafeNumericCast<idx_t>(BigIntValue::Get(value));
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	std::string error_message;
 	auto ubigint_value = value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
 	if (!ubigint_value || ubigint_value->IsNull()) {
 		throw InvalidInputException(
@@ -62,13 +77,17 @@ bool ExtendedOpenFileInfo::TryGetOption(const string &name, idx_t &result) const
 }
 
 template <>
-bool ExtendedOpenFileInfo::TryGetOption(const string &name, timestamp_t &result) const {
+bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, timestamp_t &result) const {
 	auto entry = options.find(name);
 	if (entry == options.end()) {
 		return false;
 	}
 	auto &value = entry->second;
-	string error_message;
+	if (!value.IsNull() && value.type().id() == LogicalTypeId::TIMESTAMP) {
+		result = TimestampValue::Get(value);
+		return true;
+	}
+	std::string error_message;
 	auto timestamp_value = value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
 	if (!timestamp_value || timestamp_value->IsNull()) {
 		throw InvalidInputException(

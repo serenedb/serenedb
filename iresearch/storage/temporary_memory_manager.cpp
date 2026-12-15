@@ -1,12 +1,14 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/set.hpp"
+#include <map>
+#include <set>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+
+#include <absl/algorithm/container.h>
 
 #include <cmath>
 
@@ -23,19 +25,19 @@ TemporaryMemoryState::~TemporaryMemoryState() {
 }
 
 void TemporaryMemoryState::SetRemainingSize(idx_t new_remaining_size) {
-	const annotated_lock_guard<annotated_mutex> guard(temporary_memory_manager.lock);
+	const absl::MutexLock guard(temporary_memory_manager.lock);
 	temporary_memory_manager.SetRemainingSize(*this, new_remaining_size);
 }
 
 void TemporaryMemoryState::SetRemainingSizeAndUpdateReservation(ClientContext &context, idx_t new_remaining_size) {
 	D_ASSERT(new_remaining_size != 0); // Use SetZero instead
-	const annotated_lock_guard<annotated_mutex> guard(temporary_memory_manager.lock);
+	const absl::MutexLock guard(temporary_memory_manager.lock);
 	temporary_memory_manager.SetRemainingSize(*this, new_remaining_size);
 	temporary_memory_manager.UpdateState(context, *this);
 }
 
 void TemporaryMemoryState::SetZero() {
-	const annotated_lock_guard<annotated_mutex> guard(temporary_memory_manager.lock);
+	const absl::MutexLock guard(temporary_memory_manager.lock);
 	temporary_memory_manager.SetRemainingSize(*this, 0);
 	temporary_memory_manager.SetReservation(*this, 0);
 }
@@ -53,7 +55,7 @@ idx_t TemporaryMemoryState::GetMinimumReservation() const {
 }
 
 void TemporaryMemoryState::UpdateReservation(ClientContext &context) {
-	const annotated_lock_guard<annotated_mutex> guard(temporary_memory_manager.lock);
+	const absl::MutexLock guard(temporary_memory_manager.lock);
 	temporary_memory_manager.UpdateState(context, *this);
 }
 
@@ -62,7 +64,7 @@ idx_t TemporaryMemoryState::GetReservation() const {
 }
 
 void TemporaryMemoryState::SetMaterializationPenalty(idx_t new_materialization_penalty) {
-	const annotated_lock_guard<annotated_mutex> guard(temporary_memory_manager.lock);
+	const absl::MutexLock guard(temporary_memory_manager.lock);
 	materialization_penalty = new_materialization_penalty;
 }
 
@@ -87,7 +89,7 @@ idx_t TemporaryMemoryManager::MinimumReservation(const TemporaryMemoryState &tem
 }
 
 void TemporaryMemoryManager::Unregister(TemporaryMemoryState &temporary_memory_state) {
-	const annotated_lock_guard<annotated_mutex> guard(lock);
+	const absl::MutexLock guard(lock);
 
 	SetReservation(temporary_memory_state, 0);
 	SetRemainingSize(temporary_memory_state, 0);
@@ -111,11 +113,11 @@ TemporaryMemoryManager &TemporaryMemoryManager::Get(ClientContext &context) {
 	return BufferManager::GetBufferManager(context).GetTemporaryMemoryManager();
 }
 
-unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientContext &context) {
-	const annotated_lock_guard<annotated_mutex> guard(lock);
+std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientContext &context) {
+	const absl::MutexLock guard(lock);
 	UpdateConfiguration(context);
 
-	auto result = unique_ptr<TemporaryMemoryState>(new TemporaryMemoryState(*this, DefaultMinimumReservation()));
+	auto result = std::unique_ptr<TemporaryMemoryState>(new TemporaryMemoryState(*this, DefaultMinimumReservation()));
 	SetRemainingSize(*result, MinimumReservation(*result));
 	SetReservation(*result, MinimumReservation(*result));
 	active_states.insert(*result);
@@ -192,8 +194,8 @@ idx_t TemporaryMemoryManager::ComputeInitialReservation(const TemporaryMemorySta
 	return MaxValue<idx_t>(result, MinValue<idx_t>(memory_limit, 1));
 }
 
-static void ComputeDerivatives(const vector<reference<const TemporaryMemoryState>> &states, const vector<idx_t> &res,
-                               vector<double> &der, const idx_t n) {
+static void ComputeDerivatives(const std::vector<std::reference_wrapper<const TemporaryMemoryState>> &states, const std::vector<idx_t> &res,
+                               std::vector<double> &der, const idx_t n) {
 	// Cost function takes "throughput" (reservation / size) of each operator as its principal input
 	double log_throughput_prod = 0;
 	double mat_cost = 0;
@@ -230,16 +232,16 @@ namespace {
 
 class ReservationCandidates {
 public:
-	ReservationCandidates(const vector<reference<const TemporaryMemoryState>> &states_p, vector<idx_t> &res_p)
+	ReservationCandidates(const std::vector<std::reference_wrapper<const TemporaryMemoryState>> &states_p, std::vector<idx_t> &res_p)
 	    : states(states_p), res(res_p), state_group(states_p.size()), count(static_cast<double>(states_p.size())) {
-		map<pair<idx_t, idx_t>, idx_t> group_index;
+		std::map<std::pair<idx_t, idx_t>, idx_t> group_index;
 		for (idx_t i = 0; i < states.size(); i++) {
 			AddToSums(i, 1);
 			auto &state = states[i].get();
 			if (res[i] >= state.GetRemainingSize()) {
 				continue;
 			}
-			auto entry = group_index.emplace(make_pair(state.GetRemainingSize(), state.GetMaterializationPenalty()),
+			auto entry = group_index.emplace(std::make_pair(state.GetRemainingSize(), state.GetMaterializationPenalty()),
 			                                 groups.size());
 			if (entry.second) {
 				groups.push_back({Size(i), Penalty(i), {}, {}});
@@ -276,7 +278,7 @@ public:
 
 	void Grow(idx_t i, idx_t delta) {
 		auto &group = groups[state_group[i]];
-		group.by_reservation.erase(make_pair(res[i], i));
+		group.by_reservation.erase(std::make_pair(res[i], i));
 		AddToSums(i, -1);
 		res[i] += delta;
 		AddToSums(i, 1);
@@ -294,8 +296,8 @@ private:
 	struct Group {
 		double size;
 		double penalty;
-		set<pair<idx_t, idx_t>> by_reservation;
-		set<idx_t> by_index;
+		std::set<std::pair<idx_t, idx_t>> by_reservation;
+		std::set<idx_t> by_index;
 	};
 
 	double Size(idx_t i) const {
@@ -312,10 +314,10 @@ private:
 		materialization_cost += sign * Penalty(i) * (1 - throughput);
 	}
 
-	const vector<reference<const TemporaryMemoryState>> &states;
-	vector<idx_t> &res;
-	vector<idx_t> state_group;
-	vector<Group> groups;
+	const std::vector<std::reference_wrapper<const TemporaryMemoryState>> &states;
+	std::vector<idx_t> &res;
+	std::vector<idx_t> state_group;
+	std::vector<Group> groups;
 	const double count;
 	double log_throughput_sum = 0;
 	double materialization_cost = 0;
@@ -329,9 +331,9 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 
 	// Use vectors for ease
 	optional_idx state_index;
-	vector<reference<const TemporaryMemoryState>> states;
-	vector<idx_t> res;
-	vector<double> der;
+	std::vector<std::reference_wrapper<const TemporaryMemoryState>> states;
+	std::vector<idx_t> res;
+	std::vector<double> der;
 	idx_t sum_of_initial_res = 0;
 
 	idx_t i = 0;
@@ -394,14 +396,14 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 	// So, we order the states by derivative (as if they got the max reservation),
 	// and assign the states with the lowest derivate first.
 	// This way, order does not matter _as much_, and the "best" states will _likely_ get more memory
-	vector<idx_t> idxs(n, 0);
-	vector<idx_t> max_res(n, 0);
+	std::vector<idx_t> idxs(n, 0);
+	std::vector<idx_t> max_res(n, 0);
 	for (i = 0; i < n; i++) {
 		idxs[i] = i;
 		max_res[i] = states[i].get().GetRemainingSize() - 1;
 	}
 	ComputeDerivatives(states, max_res, der, n);
-	std::sort(idxs.begin(), idxs.end(), [&](const idx_t &lhs, const idx_t &rhs) { return der[lhs] < der[rhs]; });
+	absl::c_sort(idxs, [&](const idx_t &lhs, const idx_t &rhs) { return der[lhs] < der[rhs]; });
 
 	// Loop through sorted indices until we encounter the state index
 	remaining_memory = free_memory;

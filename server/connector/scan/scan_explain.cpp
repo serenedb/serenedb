@@ -238,7 +238,7 @@ struct ProjectionEntry {
 
 std::string ProjectionDisplayName(const ScanBindData& bind,
                                   const duckdb::ColumnIndex& column_index,
-                                  const duckdb::vector<std::string>& names) {
+                                  const std::vector<std::string>& names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&

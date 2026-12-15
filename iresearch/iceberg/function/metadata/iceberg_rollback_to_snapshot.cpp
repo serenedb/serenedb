@@ -24,8 +24,8 @@ struct IcebergRollbackToSnapshotBindData : public TableFunctionData {
 };
 
 struct IcebergRollbackToSnapshotGlobalState : public GlobalTableFunctionState {
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &, TableFunctionInitInput &) {
-		return make_uniq<IcebergRollbackToSnapshotGlobalState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &, TableFunctionInitInput &) {
+		return std::make_unique<IcebergRollbackToSnapshotGlobalState>();
 	}
 
 	bool finished = false;
@@ -43,7 +43,7 @@ static bool CheckTableIsIcebergTable(optional_ptr<CatalogEntry> entry) {
 	return true;
 }
 
-static void VerifyInputIsNotAFile(ClientContext &context, string &input_string) {
+static void VerifyInputIsNotAFile(ClientContext &context, std::string &input_string) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	if (qualified_name.size() == 1) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -53,10 +53,10 @@ static void VerifyInputIsNotAFile(ClientContext &context, string &input_string) 
 	}
 }
 
-static unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext &context, TableFunctionBindInput &input,
-                                                              vector<LogicalType> &return_types,
-                                                              vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergRollbackToSnapshotBindData>();
+static std::unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext &context, TableFunctionBindInput &input,
+                                                              std::vector<LogicalType> &return_types,
+                                                              std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergRollbackToSnapshotBindData>();
 
 	if (input.inputs[1].IsNull()) {
 		throw InvalidInputException("iceberg_rollback_to_snapshot: snapshot_id cannot be NULL");

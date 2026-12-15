@@ -17,7 +17,7 @@ struct LogicalPlanSQLExportedChild {
 };
 
 struct LogicalPlanSQLExportSource {
-	reference<LogicalOperator> op;
+	std::reference_wrapper<LogicalOperator> op;
 	Identifier name;
 	LogicalPlanSQLExportRelation relation;
 };
@@ -37,26 +37,26 @@ public:
 	                                                                       const LogicalPlanVerificationPath &path);
 	LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>
 	ExportChild(LogicalOperator &child, const LogicalPlanVerificationPath &path,
-	            const vector<LogicalPlanSQLExportSource> &sources);
-	LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
-	ExportExpression(const LogicalOperator &op, const vector<reference<const Expression>> &expressions,
+	            const std::vector<LogicalPlanSQLExportSource> &sources);
+	LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
+	ExportExpression(const LogicalOperator &op, const std::vector<std::reference_wrapper<const Expression>> &expressions,
 	                 idx_t expression_ordinal, const BoundExpressionSQLExportContext &expression_context,
 	                 const LogicalPlanVerificationPath &path,
 	                 optional_ptr<BoundExpressionSQLExportState> composition = nullptr);
-	unique_ptr<SelectNode> CreateNamedSource(const Identifier &name, const vector<LogicalPlanSQLExportField> &fields,
+	std::unique_ptr<SelectNode> CreateNamedSource(const Identifier &name, const std::vector<LogicalPlanSQLExportField> &fields,
 	                                         bool recurring = false);
 
 	LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>
 	ExportNamedProducer(LogicalOperator &op, const LogicalPlanVerificationPath &path, const Identifier &name);
 
-	LogicalPlanSQLExportResult ExportRow(unique_ptr<SelectNode> select, unique_ptr<ParsedExpression> value,
-	                                     vector<LogicalPlanSQLExportField> fields);
-	unique_ptr<SelectNode> ForwardFields(const LogicalPlanSQLExportedChild &child,
-	                                     const vector<LogicalPlanSQLExportField> &fields,
+	LogicalPlanSQLExportResult ExportRow(std::unique_ptr<SelectNode> select, std::unique_ptr<ParsedExpression> value,
+	                                     std::vector<LogicalPlanSQLExportField> fields);
+	std::unique_ptr<SelectNode> ForwardFields(const LogicalPlanSQLExportedChild &child,
+	                                     const std::vector<LogicalPlanSQLExportField> &fields,
 	                                     optional_ptr<const SelectNode> plain = nullptr);
 
 	//! Operators from the root down to the operator currently being exported
-	const vector<reference<LogicalOperator>> &Ancestors() const {
+	const std::vector<std::reference_wrapper<LogicalOperator>> &Ancestors() const {
 		return ancestors;
 	}
 	//! Make a CTE relation referenceable while its consumers are exported
@@ -64,7 +64,7 @@ public:
 	//! Remove the innermost named relation and return how often it was referenced
 	idx_t PopNamedRelation();
 	//! Reference the innermost named relation with this index; empty when it is out of scope
-	optional<Identifier> ReferenceNamedRelation(TableIndex index, bool is_recurring);
+	std::optional<Identifier> ReferenceNamedRelation(TableIndex index, bool is_recurring);
 
 private:
 	struct SourceScope;
@@ -78,8 +78,8 @@ private:
 	ClientContext &context;
 	idx_t next_relation_ordinal = 0;
 	identifier_set_t relation_aliases;
-	vector<reference<LogicalOperator>> ancestors;
-	vector<NamedRelation> named_relations;
+	std::vector<std::reference_wrapper<LogicalOperator>> ancestors;
+	std::vector<NamedRelation> named_relations;
 };
 
 } // namespace duckdb

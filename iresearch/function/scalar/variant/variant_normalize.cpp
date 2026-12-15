@@ -153,7 +153,7 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData &variant, idx
 	state.keys_size += nested_data.child_count;
 
 	//! First iterate through all fields to populate the map of key -> field
-	map<string, idx_t> sorted_fields;
+	std::map<std::string, idx_t> sorted_fields;
 	for (idx_t i = 0; i < nested_data.child_count; i++) {
 		auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
 		auto &key = variant.GetKey(row, keys_index);
@@ -181,7 +181,7 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData &variant, idx
 }
 
 void VariantNormalizer::VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantNormalizerState &state) {
-	throw InternalException("VariantLogicalType(%s) not handled", EnumUtil::ToString(type_id));
+	throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
 }
 
 void VariantNormalizer::Normalize(const Vector &variant_vec, Vector &result) {
@@ -260,7 +260,7 @@ static void VariantNormalizeFunction(DataChunk &input, ExpressionState &state, V
 	VariantNormalizer::Normalize(variant_vec, result);
 }
 
-static unique_ptr<BaseStatistics> VariantNormalizeStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> VariantNormalizeStats(ClientContext &context, FunctionStatisticsInput &input) {
 	// variant_normalize re-encodes the VARIANT in a canonical binary form, but does not change any values
 	return input.child_stats[0].ToUnique();
 }

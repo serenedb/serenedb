@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
@@ -88,7 +89,7 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 		state = SinkFinalizeType::READY;
 	}
@@ -154,7 +155,8 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		enough_rows = false;
+		absl::MutexLock guard(lock);
 		ResetBlocking();
 	}
 
@@ -168,6 +170,8 @@ public:
 		DynamicCastCheck<TARGET>(this);
 		return reinterpret_cast<const TARGET &>(*this);
 	}
+
+	std::atomic<bool> enough_rows {false};
 };
 
 class LocalSourceState {

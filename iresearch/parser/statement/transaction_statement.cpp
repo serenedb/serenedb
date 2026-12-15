@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-TransactionStatement::TransactionStatement(unique_ptr<TransactionInfo> info)
+TransactionStatement::TransactionStatement(std::unique_ptr<TransactionInfo> info)
     : SQLStatement(StatementType::TRANSACTION_STATEMENT), info(std::move(info)) {
 }
 
@@ -10,11 +10,11 @@ TransactionStatement::TransactionStatement(const TransactionStatement &other)
     : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> TransactionStatement::Copy() const {
-	return unique_ptr<TransactionStatement>(new TransactionStatement(*this));
+std::unique_ptr<SQLStatement> TransactionStatement::Copy() const {
+	return std::unique_ptr<TransactionStatement>(new TransactionStatement(*this));
 }
 
-string TransactionStatement::ToString() const {
+std::string TransactionStatement::ToString() const {
 	return info->ToString();
 }
 

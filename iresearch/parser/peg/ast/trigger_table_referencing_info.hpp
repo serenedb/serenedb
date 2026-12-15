@@ -1,5 +1,5 @@
 #pragma once
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {

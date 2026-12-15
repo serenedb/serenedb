@@ -20,8 +20,9 @@
 namespace duckdb {
 
 struct RewriteFrame {
-	reference<unique_ptr<Expression>> expr;
+	std::reference_wrapper<std::unique_ptr<Expression>> expr;
 	bool is_root;
+	bool in_root_conjunction;
 	bool children_visited;
 	optional_ptr<Expression> parent;
 	optional_idx parent_frame;
@@ -29,9 +30,9 @@ struct RewriteFrame {
 	bool child_not_foldable = false;
 };
 
-static bool ApplyRule(LogicalOperator &op, const vector<reference<Rule>> &rules, unique_ptr<Expression> &expr,
+static bool ApplyRule(LogicalOperator &op, const std::vector<std::reference_wrapper<Rule>> &rules, std::unique_ptr<Expression> &expr,
                       bool is_root) {
-	vector<reference<Expression>> bindings;
+	std::vector<std::reference_wrapper<Expression>> bindings;
 	for (auto &rule : rules) {
 		bindings.clear();
 		if (rule.get().root->Match(*expr, bindings)) {
@@ -65,15 +66,15 @@ static bool ApplyRule(LogicalOperator &op, const vector<reference<Rule>> &rules,
 	return false;
 }
 
-static void CollectChildren(Expression &expr, vector<reference<unique_ptr<Expression>>> &children) {
+static void CollectChildren(Expression &expr, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> &children) {
 	children.clear();
-	ExpressionIterator::EnumerateChildren(expr, [&](unique_ptr<Expression> &child) { children.push_back(child); });
+	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &child) { children.push_back(child); });
 }
 
-vector<reference<Rule>> ExpressionRewriter::SelectRules(ExpressionClass expression_class,
+std::vector<std::reference_wrapper<Rule>> ExpressionRewriter::SelectRules(ExpressionClass expression_class,
                                                         ExpressionType expression_type,
                                                         optional_ptr<const Identifier> function_name) const {
-	vector<reference<Rule>> result;
+	std::vector<std::reference_wrapper<Rule>> result;
 	for (auto &rule : rules) {
 		if (rule->root->CanMatch(expression_class, expression_type, function_name)) {
 			result.push_back(*rule);
@@ -82,7 +83,7 @@ vector<reference<Rule>> ExpressionRewriter::SelectRules(ExpressionClass expressi
 	return result;
 }
 
-const vector<reference<Rule>> &ExpressionRewriter::RulesFor(const Expression &expr) {
+const std::vector<std::reference_wrapper<Rule>> &ExpressionRewriter::RulesFor(const Expression &expr) {
 	const auto expression_class = expr.GetExpressionClass();
 	const auto expression_type = expr.GetExpressionType();
 	auto [rule_set, inserted] = rule_sets.try_emplace(
@@ -101,11 +102,11 @@ const vector<reference<Rule>> &ExpressionRewriter::RulesFor(const Expression &ex
 	return function_rules->second;
 }
 
-unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, unique_ptr<Expression> expr,
+std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, std::unique_ptr<Expression> expr,
                                                       bool &changes_made, bool is_root) {
-	vector<RewriteFrame> stack;
-	vector<reference<unique_ptr<Expression>>> children;
-	stack.push_back({expr, is_root, false});
+	std::vector<RewriteFrame> stack;
+	std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> children;
+	stack.push_back({expr, is_root, is_root, false});
 
 	while (!stack.empty()) {
 		SDB_IF_FAILURE("slow_expression_rewrite") {
@@ -123,8 +124,10 @@ unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, uniqu
 			CollectChildren(*current_expr, children);
 			const auto parent = current_expr.get();
 			const optional_idx parent_frame(stack.size() - 1);
+			const bool in_root_conjunction =
+			    frame.in_root_conjunction && parent->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION;
 			for (idx_t i = children.size(); i > 0; i--) {
-				stack.push_back({children[i - 1], false, false, parent, parent_frame});
+				stack.push_back({children[i - 1], false, in_root_conjunction, false, parent, parent_frame});
 			}
 			continue;
 		}
@@ -132,6 +135,7 @@ unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, uniqu
 			changes_made = true;
 		}
 		current_parent = frame.parent;
+		in_root_conjunction = frame.in_root_conjunction;
 		child_throws = frame.child_throws;
 		child_not_foldable = frame.child_not_foldable;
 		throws = false;
@@ -160,13 +164,13 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator &op, Expression &expr
 		return false;
 	}
 	auto &children = function.GetChildrenMutable();
-	auto child = absl::c_find_if(children, [](const unique_ptr<Expression> &child) {
+	auto child = absl::c_find_if(children, [](const std::unique_ptr<Expression> &child) {
 		return child->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA;
 	});
 	D_ASSERT(child != children.end());
 	auto &lambda = (*child)->Cast<BoundLambdaExpression>();
 	bool changed = false;
-	shared_ptr<Expression> body = ApplyRules(op, lambda.LambdaExpr()->Copy(), changed);
+	std::shared_ptr<Expression> body = ApplyRules(op, lambda.LambdaExpr()->Copy(), changed);
 	if (!changed) {
 		return false;
 	}
@@ -175,16 +179,16 @@ bool ExpressionRewriter::RewriteLambdaBody(LogicalOperator &op, Expression &expr
 	return true;
 }
 
-unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(ClientContext &context, unique_ptr<Expression> child,
+std::unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(ClientContext &context, std::unique_ptr<Expression> child,
                                                           Value value) {
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(child));
 	return ConstantOrNull(context, std::move(children), std::move(value));
 }
 
-unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(ClientContext &context,
-                                                          vector<unique_ptr<Expression>> children, Value value) {
-	children.insert(children.begin(), make_uniq<BoundConstantExpression>(std::move(value)));
+std::unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(ClientContext &context,
+                                                          std::vector<std::unique_ptr<Expression>> children, Value value) {
+	children.insert(children.begin(), std::make_unique<BoundConstantExpression>(std::move(value)));
 	// the bind of constant_or_null derives the return type and the bind data from the leading constant
 	return BindBuiltinScalarFunction(context, ConstantOrNullFun::Name, std::move(children));
 }
@@ -225,7 +229,7 @@ void ExpressionRewriter::VisitOperatorWithoutDerivation(LogicalOperator &op) {
 	VisitOperator(op);
 }
 
-void ExpressionRewriter::VisitExpression(unique_ptr<Expression> *expression) {
+void ExpressionRewriter::VisitExpression(std::unique_ptr<Expression> *expression) {
 	bool changes_made = false;
 	*expression = ApplyRules(*op, std::move(*expression), changes_made, true);
 	current_parent = nullptr;

@@ -101,7 +101,7 @@ void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
                  size_t scope) {
   duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
-    [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+    [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
       CollectExpression(*child, scopes, scope);
     },
     [&](duckdb::TableRef& ref) {
@@ -317,7 +317,25 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     Namespace(type);
     Depend(kPgTypeTable, TypeArrayOid(type.oid), 0, kPgTypeTable, type.oid, 0,
            'i');
-    if (duckdb::StructType::IsStruct(type.user_type)) {
+    if (type.IsDomain()) {
+      const auto& domain = *type.domain_info;
+      if (Allows<"deptype">('a')) {
+        for (const auto& constraint : domain.constraints) {
+          if (IsPgConstraint(constraint)) {
+            Depend(kPgConstraintTable, constraint->oid, 0, kPgTypeTable,
+                   type.oid, 0, 'a');
+          }
+        }
+      }
+      const auto base =
+        domain.base_domain_oid
+          ? static_cast<uint32_t>(domain.base_domain_oid)
+          : CatalogTypeOid(
+              duckdb::TypeCatalogEntry::WithoutDomain(type.user_type));
+      if (Allows<"deptype">('n') && base >= kMaxSystem) {
+        Depend(kPgTypeTable, type.oid, 0, kPgTypeTable, base, 0, 'n');
+      }
+    } else if (duckdb::StructType::IsStruct(type.user_type)) {
       Depend(kPgClassTable, type.oid, 0, kPgTypeTable, type.oid, 0, 'i');
     }
   }

@@ -23,11 +23,13 @@ FIXTURE = [
     "DROP TABLE IF EXISTS stc_parent",
     "DROP TABLE IF EXISTS stc_audit",
     "DROP TYPE IF EXISTS stc_mood",
+    "DROP DOMAIN IF EXISTS stc_dom",
     "DROP SEQUENCE IF EXISTS stc_seq",
     "DROP ROLE IF EXISTS stc_member",
     "DROP ROLE IF EXISTS stc_role",
     "CREATE SCHEMA stc_s",
     "CREATE TYPE stc_mood AS ENUM ('ok', 'bad')",
+    "CREATE DOMAIN stc_dom AS INT CHECK (VALUE > 0)",
     "CREATE TABLE stc_parent (id INT PRIMARY KEY, name TEXT NOT NULL UNIQUE)",
     "CREATE TABLE stc_child (\n  id INT PRIMARY KEY,\n  pid INT REFERENCES stc_parent(id),\n"
     "  amt NUMERIC CHECK (amt >= 0),\n  note TEXT DEFAULT 'x',\n  mood stc_mood)",
@@ -65,6 +67,7 @@ TEARDOWN = [
     "DROP TABLE IF EXISTS stc_parent",
     "DROP TABLE IF EXISTS stc_audit",
     "DROP TYPE IF EXISTS stc_mood",
+    "DROP DOMAIN IF EXISTS stc_dom",
     "DROP SEQUENCE IF EXISTS stc_seq",
     "DROP ROLE IF EXISTS stc_member",
     "DROP ROLE IF EXISTS stc_role",
@@ -72,7 +75,7 @@ TEARDOWN = [
 
 
 def main():
-    t = Test("Claims made by docs/compatibility/system-table-compatibility.md. A relation "
+    t = Test("Claims made by docs/reference/system-catalogs/pg-catalog.md. A relation "
              "documented as supported returns rows against the fixture below; one documented "
              "as a compatibility stub only has to be queryable, since another file's DDL may "
              "legitimately put rows in a stub.")

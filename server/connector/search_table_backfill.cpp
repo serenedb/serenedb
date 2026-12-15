@@ -87,7 +87,7 @@ struct RowSource {
                                irs::doc_limits::kDocsSlack};
   std::vector<ColumnId> write_ids;
   std::vector<irs::field_id> copied;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   std::optional<duckdb::ExpressionExecutor> executor;
   duckdb::DataChunk input;
   duckdb::Vector visible{duckdb::LogicalType::BOOLEAN};
@@ -185,7 +185,7 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
 void InitRowSource(duckdb::ClientContext& context,
                    const SearchBackfillTarget& target, RowSource& source,
                    const ColumnPlan* plan = nullptr) {
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::idx_t> slots(target.column_ids.size(),
                                    duckdb::DConstants::INVALID_INDEX);
   for (size_t i = 0; i < target.column_ids.size(); ++i) {
@@ -218,7 +218,7 @@ void InitRowSource(duckdb::ClientContext& context,
   input_types.push_back(duckdb::LogicalType::BOOLEAN);
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
-  duckdb::vector<duckdb::LogicalType> added_types;
+  std::vector<duckdb::LogicalType> added_types;
   for (const auto& added : target.added) {
     auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
@@ -230,11 +230,11 @@ void InitRowSource(duckdb::ClientContext& context,
       });
     const auto type = expression->GetReturnType();
     auto& guarded = source.expressions.emplace_back(
-      duckdb::make_uniq<duckdb::BoundCaseExpression>(
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      std::make_unique<duckdb::BoundCaseExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::BOOLEAN, visible),
         std::move(expression),
-        duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        std::make_unique<duckdb::BoundConstantExpression>(
           duckdb::Value{type})));
     source.executor->AddExpression(*guarded);
     added_types.push_back(type);
@@ -270,7 +270,7 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
     source.input.data[i].Reference(chunk.data[i]);
   }
   source.input.data[read].Reference(source.visible);
-  source.input.SetCardinality(chunk.size());
+  source.input.SetCardinalityUnsafe(chunk.size());
   source.added.Reset();
   source.executor->Execute(source.input, source.added);
   for (duckdb::idx_t i = 0; i < read; ++i) {
@@ -279,7 +279,7 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
   for (duckdb::idx_t i = 0; i < source.added.ColumnCount(); ++i) {
     source.written.data[read + i].Reference(source.added.data[i]);
   }
-  source.written.SetCardinality(chunk.size());
+  source.written.SetCardinalityUnsafe(chunk.size());
   return source.written;
 }
 
@@ -751,10 +751,14 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   for (const auto& member : group) {
     rows += member.segment->Docs();
   }
+  const bool parallel_unsafe = absl::c_any_of(
+    target.added, [](const auto& added) { return added->IsParallelUnsafe(); });
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
-  const auto slice_count = static_cast<size_t>(
-    std::clamp<uint64_t>((rows + slice_rows - 1) / slice_rows, 1,
-                         duckdb::TaskScheduler::QueryThreads(context)));
+  const auto slice_count = parallel_unsafe
+                             ? size_t{1}
+                             : static_cast<size_t>(std::clamp<uint64_t>(
+                                 (rows + slice_rows - 1) / slice_rows, 1,
+                                 duckdb::TaskScheduler::QueryThreads(context)));
 
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
@@ -815,13 +819,16 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   absl::Cleanup abort_slices = abort_all;
 
   {
-    duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context),
-                                  context.GetSchedulerAccount()};
+    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    duckdb::TaskExecutor executor{
+      scheduler, parallel_unsafe
+                   ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
+                   : context.GetSchedulerAccount()};
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
       }
-      executor.ScheduleTask(duckdb::make_uniq<FeedSliceTask>(
+      executor.ScheduleTask(std::make_unique<FeedSliceTask>(
         executor, context, target, *slice, keep.part, progress));
     }
     executor.WorkOnTasks();

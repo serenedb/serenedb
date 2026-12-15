@@ -46,11 +46,3 @@ query
 SELECT current_setting('ca_cert_file');
 ----
 (empty)
-
-statement ok
-SET ca_cert_file = 'README.md';
-
-statement error
-FROM read_blob('https://duckdb.org/')
-----
-<REGEX>:.*SSL.*

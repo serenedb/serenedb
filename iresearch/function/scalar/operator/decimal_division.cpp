@@ -23,8 +23,8 @@ struct DecimalDivBindData : public FunctionData {
 	explicit DecimalDivBindData(int32_t scale_exp_p) : scale_exp(scale_exp_p) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<DecimalDivBindData>(scale_exp);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<DecimalDivBindData>(scale_exp);
 	}
 
 	bool Equals(const FunctionData &other) const override {
@@ -164,7 +164,7 @@ static scalar_function_t GetDecimalDivExecuteFunction(PhysicalType result_physic
 //   result_scale = max(6, s1 + p2 + 1)
 //   result_width = p1 - s1 + s2 + result_scale
 // Both are capped at Decimal::MAX_WIDTH_DECIMAL (38).
-static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -283,7 +283,7 @@ static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &inp
 		break;
 	}
 
-	return make_uniq<DecimalDivBindData>(scale_exp);
+	return std::make_unique<DecimalDivBindData>(scale_exp);
 }
 
 //===--------------------------------------------------------------------===//

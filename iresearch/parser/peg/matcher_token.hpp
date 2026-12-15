@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/parser/peg/token_type.hpp"
 #include "iresearch/parser/peg/grammar_literal_table.hpp"
 

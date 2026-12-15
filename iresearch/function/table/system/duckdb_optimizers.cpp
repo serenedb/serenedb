@@ -2,7 +2,6 @@
 
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 
 namespace duckdb {
@@ -11,20 +10,20 @@ struct DuckDBOptimizersData : public GlobalTableFunctionState {
 	DuckDBOptimizersData() : offset(0) {
 	}
 
-	vector<string> optimizers;
+	std::vector<std::string> optimizers;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBOptimizersBind(ClientContext &context, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBOptimizersBind(ClientContext &context, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBOptimizersInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBOptimizersData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBOptimizersInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBOptimizersData>();
 	result->optimizers = ListAllOptimizers();
 	return std::move(result);
 }

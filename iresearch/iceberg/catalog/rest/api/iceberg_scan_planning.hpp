@@ -2,7 +2,7 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/plan_table_scan_request.hpp"
@@ -15,12 +15,12 @@ class IcebergCatalog;
 struct IcebergTable;
 
 struct IcebergServerSideScanPlan {
-	vector<IcebergManifestListEntry> data_manifests;
-	vector<IcebergManifestListEntry> delete_manifests;
+	std::vector<IcebergManifestListEntry> data_manifests;
+	std::vector<IcebergManifestListEntry> delete_manifests;
 	//! data-file path -> file identities explicitly referenced by its FileScanTask.
-	unordered_map<string, unordered_set<IcebergFileIdentity, IcebergFileIdentityHash>> delete_files_by_data_file;
-	vector<rest_api_objects::StorageCredential> storage_credentials;
-	optional<string> plan_id;
+	irs::containers::NodeHashMap<std::string, irs::containers::NodeHashSet<IcebergFileIdentity, IcebergFileIdentityHash>> delete_files_by_data_file;
+	std::vector<rest_api_objects::StorageCredential> storage_credentials;
+	std::optional<std::string> plan_id;
 };
 
 class IcebergServerSideScanPlanning {

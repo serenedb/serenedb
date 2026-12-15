@@ -66,8 +66,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
@@ -127,7 +125,7 @@
       {
         "id": 400,
         "name": "column_path",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 401,
@@ -204,7 +202,7 @@
       {
         "id": 402,
         "name": "column_path",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ],
     "constructor": [
@@ -241,7 +239,7 @@
       {
         "id": 400,
         "name": "column_path",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 401,
@@ -285,9 +283,9 @@
       {
         "id": 403,
         "name": "column_path",
-        "type": "vector<Identifier>",
-        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
-        "default": "vector<Identifier>()"
+        "type": "std::vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : std::vector<Identifier>()",
+        "default": "std::vector<Identifier>()"
       },
       {
         "id": 16788,
@@ -322,9 +320,9 @@
       {
         "id": 402,
         "name": "column_path",
-        "type": "vector<Identifier>",
-        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
-        "default": "vector<Identifier>()"
+        "type": "std::vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : std::vector<Identifier>()",
+        "default": "std::vector<Identifier>()"
       }
     ]
   },
@@ -363,22 +361,22 @@
       {
         "id": 401,
         "name": "pk_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 402,
         "name": "fk_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 403,
         "name": "pk_keys",
-        "type": "vector<PhysicalIndex>"
+        "type": "std::vector<PhysicalIndex>"
       },
       {
         "id": 404,
         "name": "fk_keys",
-        "type": "vector<PhysicalIndex>"
+        "type": "std::vector<PhysicalIndex>"
       },
       {
         "id": 405,
@@ -408,9 +406,9 @@
       {
         "id": 401,
         "name": "column_path",
-        "type": "vector<Identifier>",
-        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
-        "default": "vector<Identifier>()"
+        "type": "std::vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : std::vector<Identifier>()",
+        "default": "std::vector<Identifier>()"
       }
     ]
   },
@@ -434,9 +432,9 @@
       {
         "id": 401,
         "name": "column_path",
-        "type": "vector<Identifier>",
-        "serialize_property": "column_path.size() > 1 ? column_path : vector<Identifier>()",
-        "default": "vector<Identifier>()"
+        "type": "std::vector<Identifier>",
+        "serialize_property": "column_path.size() > 1 ? column_path : std::vector<Identifier>()",
+        "default": "std::vector<Identifier>()"
       }
     ]
   },
@@ -555,7 +553,7 @@
       {
         "id": 306,
         "name": "column_privileges",
-        "type": "vector<ColumnPrivilege>"
+        "type": "std::vector<ColumnPrivilege>"
       },
       {
         "id": 307,
@@ -575,7 +573,7 @@
       {
         "id": 310,
         "name": "grantors",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 311,
@@ -601,18 +599,6 @@
         "id": 315,
         "name": "default_objtype",
         "type": "CatalogType"
-      },
-      {
-        "id": 316,
-        "name": "for_role",
-        "type": "string",
-        "status": "deleted"
-      },
-      {
-        "id": 317,
-        "name": "default_schema",
-        "type": "string",
-        "status": "deleted"
       },
       {
         "id": 318,
@@ -664,47 +650,47 @@
       {
         "id": 333,
         "name": "inheriting_roles",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 334,
         "name": "inherited_roles",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 341,
         "name": "objects",
-        "type": "vector<ObjectReference>"
+        "type": "std::vector<ObjectReference>"
       },
       {
         "id": 342,
         "name": "grantees",
-        "type": "vector<RoleSpec>"
+        "type": "std::vector<RoleSpec>"
       },
       {
         "id": 343,
         "name": "grantee_ids",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 344,
         "name": "for_roles",
-        "type": "vector<RoleSpec>"
+        "type": "std::vector<RoleSpec>"
       },
       {
         "id": 345,
         "name": "target_roles",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 346,
         "name": "default_schemas",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 347,
         "name": "default_scopes",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       }
     ]
   },
@@ -731,12 +717,12 @@
       {
         "id": 303,
         "name": "reset_config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 304,
         "name": "set_config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 305,
@@ -775,7 +761,7 @@
       {
         "id": 300,
         "name": "roles",
-        "type": "vector<RoleSpec>"
+        "type": "std::vector<RoleSpec>"
       },
       {
         "id": 301,
@@ -790,7 +776,7 @@
       {
         "id": 303,
         "name": "role_ids",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 304,
@@ -800,12 +786,12 @@
       {
         "id": 305,
         "name": "grantors",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 306,
         "name": "objects",
-        "type": "vector<ObjectReference>"
+        "type": "std::vector<ObjectReference>"
       }
     ]
   },
@@ -837,7 +823,7 @@
       {
         "id": 304,
         "name": "password",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 305,
@@ -872,12 +858,12 @@
       {
         "id": 311,
         "name": "reset_config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 312,
         "name": "set_config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 313,
@@ -922,17 +908,17 @@
       {
         "id": 322,
         "name": "granted_roles",
-        "type": "vector<RoleSpec>"
+        "type": "std::vector<RoleSpec>"
       },
       {
         "id": 323,
         "name": "grantor_ids",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 324,
         "name": "members",
-        "type": "vector<RoleSpec>"
+        "type": "std::vector<RoleSpec>"
       },
       {
         "id": 325,
@@ -965,7 +951,7 @@
       {
         "id": 16584,
         "name": "owner_path",
-        "type": "vector<Identifier>",
+        "type": "std::vector<Identifier>",
         "version": "sdb_v1"
       }
     ]
@@ -1070,7 +1056,7 @@
       {
         "id": 400,
         "name": "func_parameters",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 401,
@@ -1115,7 +1101,7 @@
       {
         "id": 409,
         "name": "config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       }
     ]
   },
@@ -1289,7 +1275,7 @@
       {
         "id": 400,
         "name": "restart_with",
-        "type": "optional<int64_t>"
+        "type": "std::optional<int64_t>"
       },
       {
         "id": 401,
@@ -1314,12 +1300,12 @@
       {
         "id": 201,
         "name": "path",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 202,
         "name": "options",
-        "type": "unordered_map<string, Value>"
+        "type": "irs::containers::NodeHashMap<std::string, Value>"
       },
       {
         "id": 203,
@@ -1330,7 +1316,7 @@
       {
         "id": 204,
         "name": "external_resource",
-        "type": "unique_ptr<ExternalResourceOptions>"
+        "type": "std::unique_ptr<ExternalResourceOptions>"
       }
     ]
   },
@@ -1350,7 +1336,7 @@
       {
         "id": 201,
         "name": "entries",
-        "type": "vector<CreateInfo*>"
+        "type": "std::vector<CreateInfo*>"
       }
     ]
   },
@@ -1383,7 +1369,7 @@
       {
         "id": 203,
         "name": "select_list",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 204,
@@ -1393,17 +1379,17 @@
       {
         "id": 205,
         "name": "format",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 206,
         "name": "file_path",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 207,
         "name": "options",
-        "type": "identifier_map_t<vector<Value>>"
+        "type": "identifier_map_t<std::vector<Value>>"
       },
       {
         "id": 208,
@@ -1431,8 +1417,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       }
@@ -1496,12 +1480,12 @@
       {
         "id": 203,
         "name": "options",
-        "type": "unordered_map<string, Value>"
+        "type": "irs::containers::NodeHashMap<std::string, Value>"
       },
       {
         "id": 204,
         "name": "external_resource",
-        "type": "unique_ptr<ExternalResourceOptions>"
+        "type": "std::unique_ptr<ExternalResourceOptions>"
       }
     ]
   },
@@ -1568,7 +1552,7 @@
       {
         "id": 207,
         "name": "extra_drop_info",
-        "type": "unique_ptr<ExtraDropInfo>"
+        "type": "std::unique_ptr<ExtraDropInfo>"
       },
       {
         "id": 208,
@@ -1576,15 +1560,13 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
       {
         "id": 16593,
         "name": "objects",
-        "type": "vector<ObjectReference>",
+        "type": "std::vector<ObjectReference>",
         "version": "sdb_v1"
       }
     ],
@@ -1612,7 +1594,7 @@
       {
         "id": 201,
         "name": "parameters",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 202,
@@ -1673,12 +1655,12 @@
       {
         "id": 202,
         "name": "ref",
-        "type": "unique_ptr<TableRef>"
+        "type": "std::unique_ptr<TableRef>"
       },
       {
         "id": 203,
         "name": "columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ],
     "constructor": [
@@ -1696,7 +1678,7 @@
       {
         "id": 200,
         "name": "data",
-        "type": "vector<ExportedTableInfo>"
+        "type": "std::vector<ExportedTableInfo>"
       }
     ]
   },
@@ -1708,7 +1690,7 @@
       {
         "id": 400,
         "name": "constraint",
-        "type": "unique_ptr<Constraint>"
+        "type": "std::unique_ptr<Constraint>"
       }
     ]
   },
@@ -1720,7 +1702,7 @@
       {
         "id": 400,
         "name": "constraint_name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 401,
@@ -1742,12 +1724,12 @@
       {
         "id": 400,
         "name": "old_name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 401,
         "name": "new_name",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   },
@@ -1776,7 +1758,7 @@
       {
         "id": 400,
         "name": "partition_keys",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },
@@ -1788,7 +1770,7 @@
       {
         "id": 400,
         "name": "orders",
-        "type": "vector<OrderByNode>"
+        "type": "std::vector<OrderByNode>"
       }
     ]
   },
@@ -1812,8 +1794,7 @@
       {
         "id": 400,
         "name": "table_options",
-        "type": "identifier_set_t",
-        "required_until": "v2.0.0"
+        "type": "identifier_set_t"
       },
       {
         "id": 16785,
@@ -1880,12 +1861,12 @@
       {
         "id": 301,
         "name": "connection",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 302,
         "name": "publications",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 303,
@@ -1894,6 +1875,57 @@
       },
       {
         "id": 304,
+        "name": "new_name",
+        "type": "Identifier",
+        "default": "Identifier()"
+      }
+    ]
+  },
+  {
+    "class": "AlterDomainInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_DOMAIN",
+    "includes": [
+      "iresearch/parser/parsed_data/alter_domain_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_domain_type",
+        "type": "AlterDomainType"
+      },
+      {
+        "id": 301,
+        "name": "default_value",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "default": "nullptr"
+      },
+      {
+        "id": 302,
+        "name": "constraint",
+        "type": "std::unique_ptr<Constraint>",
+        "default": "nullptr"
+      },
+      {
+        "id": 303,
+        "name": "constraint_name",
+        "type": "std::string",
+        "default": "std::string()"
+      },
+      {
+        "id": 304,
+        "name": "new_constraint_name",
+        "type": "std::string",
+        "default": "std::string()"
+      },
+      {
+        "id": 305,
+        "name": "constraint_if_exists",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 306,
         "name": "new_name",
         "type": "Identifier",
         "default": "Identifier()"

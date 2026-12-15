@@ -15,6 +15,11 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 int64_t IcebergUtils::AddFileSizeChecked(int64_t total, int64_t file_size_in_bytes) {
@@ -35,20 +40,22 @@ timestamp_ms_t IcebergUtils::GetTransactionStartTimeMS(ClientContext &context) {
 	return timestamp_ms_t(Timestamp::GetEpochMs(transaction_start));
 }
 
-idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const string &input) {
+idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const std::string &input) {
 	idx_t result;
 	auto error = StringUtil::TryParseFormattedBytes(input, result);
 	if (error.empty()) {
 		return result;
 	}
 
-	try {
-		auto parsed = std::stoll(input);
-		return parsed;
-	} catch (...) {
+	int64_t parsed = 0;
+	if (fast_float::from_chars_advanced(input.data(), input.data() + input.size(), parsed,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
 		throw InvalidConfigurationException("Invalid format for 'write.target-file-size-bytes' (%s), error: %s", input,
 		                                    error);
 	}
+	return parsed;
 }
 
 CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, const Identifier &name) {
@@ -60,17 +67,17 @@ CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, 
 	return *entry;
 }
 
-idx_t IcebergUtils::CountOccurrences(const string &input, const string &to_find) {
+idx_t IcebergUtils::CountOccurrences(const std::string &input, const std::string &to_find) {
 	size_t pos = input.find(to_find);
 	idx_t count = 0;
-	while (pos != string::npos) {
+	while (pos != std::string::npos) {
 		pos = input.find(to_find, pos + to_find.length()); // move past current match
 		count++;
 	}
 	return count;
 }
 
-string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
+std::string IcebergUtils::FileToString(const std::string &path, FileSystem &fs) {
 	// This function is used to read table metadata files (e.g., metadata.json).
 	//
 	// We intentionally avoid calling GetFileSize() to pre-allocate the result buffer because
@@ -84,7 +91,7 @@ string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
 	// We read directly into the result string's buffer to avoid an intermediate copy,
 	// growing the buffer 2x when space runs out (amortized O(1) per byte).
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ);
-	string result;
+	std::string result;
 	idx_t capacity = 32768;
 	idx_t size = 0;
 	result.resize(capacity);
@@ -104,21 +111,21 @@ string IcebergUtils::FileToString(const string &path, FileSystem &fs) {
 	return result;
 }
 
-static string ExtractIcebergScanPath(const string &sql) {
-	auto lower_sql = StringUtil::Lower(sql);
+static std::string ExtractIcebergScanPath(const std::string &sql) {
+	auto lower_sql = absl::AsciiStrToLower(sql);
 	auto start = lower_sql.find("iceberg_scan('");
-	if (start == string::npos) {
+	if (start == std::string::npos) {
 		throw InvalidInputException("Could not find ICEBERG_SCAN in referenced view");
 	}
 	start += 14;
 	auto end = sql.find("\'", start);
-	if (end == string::npos) {
+	if (end == std::string::npos) {
 		throw InvalidInputException("Could not find end of the ICEBERG_SCAN in referenced view");
 	}
 	return sql.substr(start, end - start);
 }
 
-optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &retriever, string &input_string,
+optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                        AclMode use) {
 	auto &context = retriever.GetContext();
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
@@ -153,7 +160,7 @@ optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &re
 	}
 }
 
-optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetriever &retriever, string &input_string,
+optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                               AclMode use) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	auto default_db = DatabaseManager::GetDefaultDatabase(retriever.GetContext());
@@ -171,8 +178,8 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 	default: {
 		// input: catalog.schema (schema may contain dots for nested namespaces)
 		auto catalog_name = qualified_name[0];
-		vector<string> schema_parts(qualified_name.begin() + 1, qualified_name.end());
-		auto schema_name = StringUtil::Join(schema_parts, ".");
+		auto schema_name =
+		    absl::StrJoin(qualified_name.begin() + 1, qualified_name.end(), ".", IdentifierNameFormatter());
 		auto lookup_info = EntryLookupInfo(CatalogType::SCHEMA_ENTRY,
 		                                   QualifiedName(catalog_name, Identifier(), Identifier(schema_name)));
 		return retriever.GetSchema(use, lookup_info, OnEntryNotFound::THROW_EXCEPTION);
@@ -180,10 +187,10 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 	}
 }
 
-string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, const string &input) {
+std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, const std::string &input) {
 	auto &context = retriever.GetContext();
 	auto qualified_name = QualifiedName::ParseComponents(input);
-	string storage_location = input;
+	std::string storage_location = input;
 
 	do {
 		if (qualified_name.size() != 3) {
@@ -219,7 +226,7 @@ string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, const 
 	return storage_location;
 }
 
-IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever &retriever, const string &input,
+IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever &retriever, const std::string &input,
                                                            const IcebergOptions &options) {
 	auto &context = retriever.GetContext();
 	auto qualified_name = QualifiedName::ParseComponents(input);
@@ -243,32 +250,32 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever
 
 	auto table_location = GetStorageLocation(retriever, input);
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto caching_fs = make_shared_ptr<CachingFileSystemWrapper>(fs, *context.db);
+	auto caching_fs = std::make_shared<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
 	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
 	return IcebergResolvedMetadata(std::move(table_location), IcebergTableMetadata::FromTableMetadata(table_metadata));
 }
 
 // Function to decompress a gz file content string
-string IcebergUtils::GzFileToString(const string &path, FileSystem &fs) {
+std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs) {
 	// Initialize zlib variables
-	string gzipped_string = FileToString(path, fs);
+	std::string gzipped_string = FileToString(path, fs);
 	return GZipFileSystem::UncompressGZIPString(gzipped_string);
 }
 
-string IcebergUtils::GetFullPath(const string &iceberg_path, const string &relative_file_path, FileSystem &fs) {
-	auto lpath = StringUtil::Lower(relative_file_path);
+std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &relative_file_path, FileSystem &fs) {
+	auto lpath = absl::AsciiStrToLower(relative_file_path);
 	auto found = lpath.rfind("/metadata/");
-	if (found != string::npos) {
+	if (found != std::string::npos) {
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
 	}
 
 	found = lpath.rfind("/data/");
-	if (found != string::npos) {
+	if (found != std::string::npos) {
 		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
 	}
 
-	if (StringUtil::StartsWith(lpath, "data/") || StringUtil::StartsWith(lpath, "metadata/")) {
+	if (absl::StartsWith(lpath, "data/") || absl::StartsWith(lpath, "metadata/")) {
 		return fs.JoinPath(iceberg_path, relative_file_path);
 	}
 

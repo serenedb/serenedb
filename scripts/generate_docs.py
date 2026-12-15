@@ -7,6 +7,7 @@ import re
 import string
 import struct
 import sys
+from urllib.parse import urlsplit
 
 import sqllogic_snippets
 
@@ -16,8 +17,11 @@ EXTENSIONS = {".md", ".mdx"}
 # server/docs/docs_shell_backend.cpp. The site's static files (images and
 # downloads) are served under it too: that is what useBaseUrl() resolves to.
 DOCS_SITE = "https://serenedb.com/docs"
+DOCS_PATH = urlsplit(DOCS_SITE).path + "/"
 
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+FRONTMATTER_ITEM_RE = re.compile(r"^\s*-\s+(.*?)\s*$")
+FRONTMATTER_LIST_RE = re.compile(r"^\[(.*)\]$")
 MDX_ESM_RE = re.compile(
     r"^(import\s.+\sfrom\s+['\"]|import\s+['\"]|export\s+(const|default|function|let|var)\b)")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -69,15 +73,28 @@ DESTINATION_ESCAPES = set(string.punctuation) - set("#-_.,/:")
 BLANK_RUN_RE = re.compile(r"\n{3,}")
 
 
-def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
+def unquote(value: str) -> str:
+    return value.strip().strip('"').strip("'")
+
+
+def split_frontmatter(text: str) -> tuple[dict[str, "str | list[str]"], str]:
     match = FRONTMATTER_RE.match(text)
     if not match:
         return {}, text
     meta = {}
+    key = None
     for line in match.group(1).splitlines():
-        key, sep, value = line.partition(":")
+        if item := FRONTMATTER_ITEM_RE.match(line):
+            if isinstance(meta.get(key), list):
+                meta[key].append(unquote(item.group(1)))
+            continue
+        name, sep, value = line.partition(":")
         if sep:
-            meta[key.strip()] = value.strip().strip('"').strip("'")
+            key = name.strip()
+            if items := FRONTMATTER_LIST_RE.match(value.strip()):
+                meta[key] = [unquote(v) for v in items.group(1).split(",") if unquote(v)]
+            else:
+                meta[key] = unquote(value) or []
     return meta, text[match.end():]
 
 
@@ -449,6 +466,40 @@ def collect(docs_dir: pathlib.Path, snippets: dict, report) -> list[Unit]:
     return units
 
 
+def page_route(rel: str) -> str:
+    route = rel.rsplit(".", 1)[0]
+    return "" if route == "index" else route.removesuffix("/index")
+
+
+def collect_redirects(docs_dir: pathlib.Path) -> dict[str, str]:
+    routes = {}
+    claims = []
+    errors = []
+    for path in sorted(docs_dir.rglob("*")):
+        if not path.is_file() or path.suffix not in EXTENSIONS:
+            continue
+        rel = path.relative_to(docs_dir).as_posix()
+        meta, _ = split_frontmatter(path.read_text(encoding="utf-8"))
+        if meta.get("draft") == "true":
+            continue
+        routes[page_route(rel)] = rel
+        olds = meta.get("redirect_from") or []
+        if isinstance(olds, str):
+            errors.append(f"{rel}: redirect_from must be a list of URL paths")
+            continue
+        claims += [(old, rel) for old in olds if old.startswith(DOCS_PATH)]
+    redirects = {}
+    for old, rel in claims:
+        route = old.removeprefix(DOCS_PATH).strip("/")
+        if route in routes:
+            errors.append(f"{rel}: redirect_from {old} is the URL of {routes[route]}")
+        elif redirects.setdefault(route, rel) != rel:
+            errors.append(f"{rel}: redirect_from {old} is in {redirects[route]} too")
+    if errors:
+        sys.exit("\n".join(errors))
+    return redirects
+
+
 def raw(text: str) -> str:
     return f'R"{DELIMITER}({text}){DELIMITER}"'
 
@@ -472,6 +523,24 @@ def render(units: list[Unit]) -> str:
         out.append("std::span<const Doc> GetDocs() { return kDocs; }")
     else:
         out += ["", "std::span<const Doc> GetDocs() { return {}; }"]
+    out += [
+        "",
+        "}  // namespace sdb::docs",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def render_redirects(redirects: dict[str, str]) -> str:
+    out = ['#include "docs/docs_index_data.h"', "", "namespace sdb::docs {"]
+    if redirects:
+        out += ["namespace {", "", "constexpr Redirect kRedirects[] = {"]
+        for route, page in sorted(redirects.items()):
+            out.append(f"  {{{raw(route)}, {raw(page)}}},")
+        out += ["};", "", "}  // namespace", ""]
+        out.append("std::span<const Redirect> GetRedirects() { return kRedirects; }")
+    else:
+        out += ["", "std::span<const Redirect> GetRedirects() { return {}; }"]
     out += [
         "",
         "}  // namespace sdb::docs",
@@ -508,6 +577,7 @@ def main() -> None:
     parser.add_argument("output", type=pathlib.Path)
     parser.add_argument("--tests-dir", type=pathlib.Path, default=None)
     parser.add_argument("--corpus", type=pathlib.Path, default=None)
+    parser.add_argument("--redirects", type=pathlib.Path, default=None)
     args = parser.parse_args()
     if not args.docs_dir.is_dir():
         sys.exit(f"{args.docs_dir}: not a directory")
@@ -519,11 +589,15 @@ def main() -> None:
         sys.exit(f"{tests_dir}: no DOCS_TEST markers found")
     report = sqllogic_snippets.Report()
     units = collect(args.docs_dir, snippets, report)
+    redirects = collect_redirects(args.docs_dir)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render(units), encoding="utf-8")
     if args.corpus:
         args.corpus.parent.mkdir(parents=True, exist_ok=True)
         args.corpus.write_bytes(pack_corpus(units))
+    if args.redirects:
+        args.redirects.parent.mkdir(parents=True, exist_ok=True)
+        args.redirects.write_text(render_redirects(redirects), encoding="utf-8")
     pages = len({u.path.split("#", 1)[0] for u in units})
     size = sum(len(field.encode("utf-8")) for u in units for field in u.fields())
     report_snippets(report)

@@ -27,10 +27,10 @@ struct ExpressionState {
 
 	const Expression &expr;
 	ExpressionExecutorState &root;
-	vector<unique_ptr<ExpressionState>> child_states;
-	vector<LogicalType> types;
+	std::vector<std::unique_ptr<ExpressionState>> child_states;
+	std::vector<LogicalType> types;
 	DataChunk intermediate_chunk;
-	vector<bool> initialize;
+	std::vector<bool> initialize;
 
 public:
 	void AddChild(const Expression &child_expr);
@@ -75,7 +75,7 @@ public:
 	void ResetDictionaryStates() override;
 
 public:
-	unique_ptr<FunctionLocalState> local_state;
+	std::unique_ptr<FunctionLocalState> local_state;
 	const SelectionVector *input_sel = nullptr;
 
 private:
@@ -90,14 +90,14 @@ private:
 	//! Vector holding the expression executed on the entire dictionary
 	buffer_ptr<DictionaryEntry> output_dictionary;
 	//! ID of the input dictionary Vector
-	string current_input_dictionary_id;
-	string failed_input_dictionary_id;
+	std::string current_input_dictionary_id;
+	std::string failed_input_dictionary_id;
 };
 
 struct ExpressionExecutorState {
 	ExpressionExecutorState();
 
-	unique_ptr<ExpressionState> root_state;
+	std::unique_ptr<ExpressionState> root_state;
 	ExpressionExecutor *executor = nullptr;
 
 	void Verify();

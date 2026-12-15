@@ -52,8 +52,8 @@ struct EmbeddingBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<EmbeddingBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<EmbeddingBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -183,7 +183,7 @@ class EmbeddingWork : public BatchWork {
     duckdb::ListVector::SetListSize(result, 0);
     duckdb::ListVector::Reserve(result, total);
     auto* data = duckdb::FlatVector::GetDataMutable<float>(
-      duckdb::ListVector::GetEntry(result));
+      duckdb::ListVector::GetChildMutable(result));
     auto* entries =
       duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
@@ -308,7 +308,7 @@ std::unique_ptr<ScalarWork> EmbeddingBindData::Start(
     *this, exec, duckdb::Vector::Ref(args.data[0]), args.size());
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
+std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   const auto fn = input.GetBoundFunction().GetName().GetIdentifierName();
@@ -320,7 +320,7 @@ duckdb::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   }
   const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
 
-  auto bind = duckdb::make_uniq<EmbeddingBindData>();
+  auto bind = std::make_unique<EmbeddingBindData>();
   bind->endpoint = {
     .fn = fn,
     .api = &kEmbeddingApi,

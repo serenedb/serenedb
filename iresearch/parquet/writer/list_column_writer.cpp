@@ -15,8 +15,8 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
@@ -29,8 +29,8 @@ using namespace duckdb_parquet; // NOLINT
 using duckdb_parquet::ConvertedType;
 using duckdb_parquet::FieldRepetitionType;
 
-unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
-	auto result = make_uniq<ListColumnWriterState>(row_group, row_group.columns.size());
+std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
+	auto result = std::make_unique<ListColumnWriterState>(row_group, row_group.columns.size());
 	result->child_state = GetChildWriter().InitializeWriteState(row_group);
 	return std::move(result);
 }
@@ -178,7 +178,7 @@ ColumnWriter &ListColumnWriter::GetChildWriter() {
 	return *child_writers[0];
 }
 
-idx_t ListColumnWriter::FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) {
+idx_t ListColumnWriter::FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) {
 	idx_t schema_idx = schemas.size();
 
 	auto &schema = column_schema;

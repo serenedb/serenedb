@@ -20,17 +20,17 @@ class MacroCatalogEntry : public FunctionEntry {
 public:
 	MacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info);
 
-	static unique_ptr<MacroCatalogEntry> Create(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info);
+	static std::unique_ptr<MacroCatalogEntry> Create(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info);
 
 	//! The macro function
-	vector<unique_ptr<MacroFunction>> macros;
+	std::vector<std::unique_ptr<MacroFunction>> macros;
 	//! Whether this is a procedure (CALL only, not usable in SELECT/FROM)
 	bool is_procedure = false;
 
 public:
-	unique_ptr<CreateInfo> GetInfo() const override;
-	unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
-	vector<idx_t> GetSubObjectOids() const override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
+	std::vector<idx_t> GetSubObjectOids() const override;
 
 	idx_t OverloadOid(const MacroFunction &overload) const;
 	const Permissions &OverloadPermissions(const MacroFunction &overload) const;
@@ -38,7 +38,7 @@ public:
 	const Value &OverloadComment(const MacroFunction &overload) const;
 	optional_ptr<MacroFunction> FindOverload(idx_t overload_oid) const;
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 };
 
 } // namespace duckdb

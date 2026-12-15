@@ -11,16 +11,16 @@ struct PragmaUserAgentData : public GlobalTableFunctionState {
 	bool finished;
 };
 
-static unique_ptr<FunctionData> PragmaUserAgentBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> PragmaUserAgentBind(ClientContext &context, TableFunctionBindInput &input,
+                                                    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("user_agent");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> PragmaUserAgentInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<PragmaUserAgentData>();
+std::unique_ptr<GlobalTableFunctionState> PragmaUserAgentInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<PragmaUserAgentData>();
 	auto &config = DBConfig::GetConfig(context);
 	result->user_agent = config.UserAgent();
 

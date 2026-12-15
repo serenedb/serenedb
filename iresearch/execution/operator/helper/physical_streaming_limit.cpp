@@ -1,9 +1,14 @@
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
+#include "iresearch/parallel/pipeline.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 namespace duckdb {
 
-PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                BoundLimitNode limit_val_p, BoundLimitNode offset_val_p,
                                                idx_t estimated_cardinality, bool parallel)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_LIMIT, std::move(types), estimated_cardinality),
@@ -36,18 +41,29 @@ public:
 
 class StreamingLimitGlobalState : public GlobalOperatorState {
 public:
-	StreamingLimitGlobalState() : current_offset(0) {
+	explicit StreamingLimitGlobalState(ClientContext &context, const PhysicalStreamingLimit &op) : current_offset(0) {
+		PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
+		if (!offset.IsValid() && op.offset_val.GetValueExpression().IsScalar()) {
+			auto val = ExpressionExecutor::EvaluateScalar(context, op.offset_val.GetValueExpression(), true);
+			offset = PhysicalLimit::GetLimitValue(val, 0);
+		}
+		if (!limit.IsValid() && op.limit_val.GetValueExpression().IsScalar()) {
+			auto val = ExpressionExecutor::EvaluateScalar(context, op.limit_val.GetValueExpression(), true);
+			limit = PhysicalLimit::GetLimitValue(val, PhysicalLimit::MAX_LIMIT_VALUE);
+		}
 	}
 
 	std::atomic<idx_t> current_offset;
+	optional_idx limit;
+	optional_idx offset;
 };
 
-unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<StreamingLimitOperatorState>(*this);
+std::unique_ptr<OperatorState> PhysicalStreamingLimit::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<StreamingLimitOperatorState>(*this);
 }
 
-unique_ptr<GlobalOperatorState> PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext &context) const {
-	return make_uniq<StreamingLimitGlobalState>();
+std::unique_ptr<GlobalOperatorState> PhysicalStreamingLimit::GetGlobalOperatorState(ClientContext &context) const {
+	return std::make_unique<StreamingLimitGlobalState>(context, *this);
 }
 
 OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -56,6 +72,10 @@ OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, Da
 	auto &state = state_p.Cast<StreamingLimitOperatorState>();
 	auto &limit = state.limit;
 	auto &offset = state.offset;
+	if (!limit.IsValid() || !offset.IsValid()) {
+		limit = gstate.limit;
+		offset = gstate.offset;
+	}
 	idx_t current_offset = gstate.current_offset.fetch_add(input.size());
 	idx_t max_element;
 	if (!PhysicalLimit::ComputeOffset(context, input, limit, offset, current_offset, max_element, limit_val,
@@ -66,6 +86,7 @@ OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, Da
 		chunk.Reference(input);
 	}
 	if (current_offset >= limit.GetIndex() + offset.GetIndex()) {
+		context.pipeline->StopClaiming();
 		return chunk.size() == 0 ? OperatorResultType::FINISHED : OperatorResultType::HAVE_MORE_OUTPUT;
 	}
 	return OperatorResultType::NEED_MORE_INPUT;
@@ -79,17 +100,17 @@ bool PhysicalStreamingLimit::ParallelOperator() const {
 	return parallel;
 }
 
-InsertionOrderPreservingMap<string> PhysicalStreamingLimit::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalStreamingLimit::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-		result["Limit"] = to_string(limit_val.GetConstantValue());
+		result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
 	} else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-		result["Limit"] = to_string(limit_val.GetConstantPercentage()) + "%";
+		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

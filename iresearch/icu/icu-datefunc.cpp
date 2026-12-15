@@ -9,6 +9,8 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ICUDateFunc::BindData::BindData(const BindData &other)
@@ -16,7 +18,7 @@ ICUDateFunc::BindData::BindData(const BindData &other)
       zone(other.zone) {
 }
 
-ICUDateFunc::BindData::BindData(const string &tz_setting_p, const string &cal_setting_p)
+ICUDateFunc::BindData::BindData(const std::string &tz_setting_p, const std::string &cal_setting_p)
     : tz_setting(tz_setting_p), cal_setting(cal_setting_p) {
 	InitCalendar();
 }
@@ -47,12 +49,12 @@ bool ICUDateFunc::BindData::Equals(const FunctionData &other_p) const {
 	return calendar->Equals(*other.calendar);
 }
 
-unique_ptr<FunctionData> ICUDateFunc::BindData::Copy() const {
-	return make_uniq<BindData>(*this);
+std::unique_ptr<FunctionData> ICUDateFunc::BindData::Copy() const {
+	return std::make_unique<BindData>(*this);
 }
 
-unique_ptr<FunctionData> ICUDateFunc::Bind(BindScalarFunctionInput &input) {
-	return make_uniq<BindData>(input.GetClientContext());
+std::unique_ptr<FunctionData> ICUDateFunc::Bind(BindScalarFunctionInput &input) {
+	return std::make_unique<BindData>(input.GetClientContext());
 }
 
 const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheState::GetEntry(const string_t &tz_id) {
@@ -60,9 +62,9 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 	    memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
 		return last->second;
 	}
-	auto tz_str = tz_id.GetString();
-	auto entry = cache.find(tz_str);
+	auto entry = cache.find(tz_id.AsView());
 	if (entry == cache.end()) {
+		auto tz_str = tz_id.GetString();
 		CacheEntry new_entry;
 		//	GetTimeZone may normalize the name - keep the original as the cache key
 		auto resolved = tz_str;
@@ -85,7 +87,7 @@ Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 	return entry.calendar.get();
 }
 
-void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const string_t &tz_id, string *error_message) {
+void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message) {
 	auto &entry = GetEntry(tz_id);
 	if (!entry.tz) {
 		if (error_message) {
@@ -106,16 +108,16 @@ bool ICUDateFunc::CalendarCacheState::TrySetTimeZone(Calendar *calendar, const s
 	return true;
 }
 
-unique_ptr<FunctionLocalState>
+std::unique_ptr<FunctionLocalState>
 ICUDateFunc::InitCalendarCache(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
 	auto &info = bind_data->Cast<BindData>();
-	return make_uniq<CalendarCacheState>(*info.calendar);
+	return std::make_unique<CalendarCacheState>(*info.calendar);
 }
 
-unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<CastData>();
 	auto &info = cast_data.info->Cast<BindData>();
-	return make_uniq<CalendarCacheState>(*info.calendar);
+	return std::make_unique<CalendarCacheState>(*info.calendar);
 }
 
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar *calendar, uint64_t micros) {
@@ -256,10 +258,10 @@ int32_t ICUDateFunc::GetTimeTZOffset(Calendar *calendar) {
 	return offset;
 }
 
-string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
+std::string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
 	interval_t interval {0, 0, offset * Interval::MICROS_PER_SEC};
-	return StringUtil::Format("Time zone offset %s is out of range, expected a value between -15:59:59 and +15:59:59",
-	                          Interval::ToString(interval));
+	return absl::StrCat("Time zone offset ", Interval::ToString(interval),
+	                    " is out of range, expected a value between -15:59:59 and +15:59:59");
 }
 
 int32_t ICUDateFunc::SubtractField(Calendar *calendar, CalendarField field, timestamp_tz_t end_date) {

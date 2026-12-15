@@ -39,12 +39,12 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
   // left them rather than their count, and `types` is the whole row.
   SereneDBSearchUpdate(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    duckdb::vector<duckdb::PhysicalIndex> columns,
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions,
-    duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints,
-    duckdb::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk,
-    bool capture_old_rows, duckdb::vector<duckdb::idx_t> old_row_columns,
+    std::vector<duckdb::PhysicalIndex> columns,
+    std::vector<std::unique_ptr<duckdb::Expression>> expressions,
+    std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk, bool capture_old_rows,
+    std::vector<duckdb::idx_t> old_row_columns,
     duckdb::RowIdHandling row_id_handling, bool patch,
     duckdb::idx_t update_column_count);
 
@@ -53,9 +53,9 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
 
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const final;
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -68,7 +68,7 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
   bool IsSource() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
+  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final;
   duckdb::SourceResultType GetDataInternal(
     duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
@@ -76,10 +76,11 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
 
  private:
   const catalog::SearchTableEntry& _table;
-  duckdb::vector<duckdb::PhysicalIndex> _columns;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> _expressions;
-  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> _constraints;
-  duckdb::vector<duckdb::idx_t> _old_row_columns;
+  std::vector<duckdb::PhysicalIndex> _columns;
+  std::vector<duckdb::PhysicalIndex> _assigned;
+  std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
+  std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
+  std::vector<duckdb::idx_t> _old_row_columns;
   bool _return_chunk = false;
   bool _capture_old_rows = false;
   bool _patch = false;

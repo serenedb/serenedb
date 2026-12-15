@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 
 #include <string_view>
 
@@ -20,7 +20,7 @@ struct FaultPoints {
 	static bool Arm(std::string_view name);
 	static bool Disarm(std::string_view name);
 	static void Clear() noexcept;
-	static vector<string> List();
+	static std::vector<std::string> List();
 	static void WaitWhileArmed(std::string_view name);
 	static void ParkOnce(std::string_view name);
 };

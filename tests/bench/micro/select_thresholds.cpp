@@ -33,8 +33,8 @@
 // Validity tracks are benched as segments of their own; a null column's arm
 // cost composes as data-segment cost + validity-segment cost.
 //
-// Build in build_perf: ninja serenedb-bench-micro
-// Run: ./bin/serenedb-bench-micro select_thresholds [--benchmark_filter=...]
+// Build in build_perf with SDB_BENCH_MICRO: ninja serenedb
+// Run: ./bin/serenedb bench-micro select_thresholds [--benchmark_filter=...]
 
 #include <benchmark/benchmark.h>
 
@@ -129,7 +129,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
       if (take == 0) {
         break;
       }
-      chunk->data[0].Flatten(take);
+      chunk->data[0].Flatten();
       cw.Append(pos, chunk->data[0], take);
       pos += take;
     }

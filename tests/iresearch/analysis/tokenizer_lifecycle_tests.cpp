@@ -40,9 +40,8 @@ using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
 std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key,
-                                          const Spec& spec,
-                                          duckdb::ClientContext& ctx) {
+                                       std::string_view key, const Spec& spec,
+                                       duckdb::ClientContext& ctx) {
   return TokenizerPool::Get(db, key, [&] {
     return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });

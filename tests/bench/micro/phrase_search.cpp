@@ -53,9 +53,9 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "mock_tokenizer.hpp"
 #include "test_resources.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace {
 

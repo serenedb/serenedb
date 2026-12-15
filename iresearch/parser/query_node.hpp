@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"

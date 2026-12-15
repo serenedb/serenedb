@@ -893,7 +893,8 @@ private:
 	                const std::vector<BindingAlias> &source_aliases, const std::vector<Identifier> &source_names,
 	                const RelationChecks &target, bool inserts_checked);
 
-	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table);
+	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
+	                                                 std::unique_ptr<TableRef> source);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);

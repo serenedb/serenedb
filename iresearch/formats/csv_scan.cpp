@@ -31,6 +31,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <simdutf.h>
 
 namespace duckdb {
 
@@ -247,7 +248,7 @@ void LeanRawPredicates(const LeanSource &source, idx_t count, const std::vector<
 }
 
 bool LeanUnescapeText(const LeanSource &source, const char *value, idx_t size, Vector &vector, string_t &out) {
-	if (value + size > source.valid_end && !Utf8TextValid(value, size)) {
+	if (value + size > source.valid_end && !simdutf::validate_utf8_text(value, size)) {
 		return false;
 	}
 	auto target = StringVector::EmptyString(vector, size);
@@ -258,7 +259,7 @@ bool LeanUnescapeText(const LeanSource &source, const char *value, idx_t size, V
 	} catch (const Exception &) {
 		return false;
 	}
-	if (escaped_high_or_nul && !CopyValidText(text)) {
+	if (escaped_high_or_nul && !simdutf::validate_utf8_text(text.data(), text.size())) {
 		return false;
 	}
 	out = string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
@@ -309,7 +310,7 @@ void LeanStrings(const LeanSource &source, idx_t count, const CsvScanColumn &col
 			continue;
 		}
 		if (validate && value + size > source.valid_end &&
-		    !(source.reject_nul ? Utf8TextValid(value, size)
+		    !(source.reject_nul ? simdutf::validate_utf8_text(value, size)
 		                        : Utf8Proc::IsValid(value, UnsafeNumericCast<uint32_t>(size)))) {
 			retry.push_back(i);
 			out[i] = string_t();
@@ -1062,7 +1063,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn &column, idx_t row, Vector &ve
                               CsvRowError &error) {
 	const auto raw = RawField(column.file_column, row);
 	const idx_t position = static_cast<idx_t>(raw.data() - bytes->data) + bytes->offset;
-	if (position + raw.size() > valid_to && !Utf8TextValid(raw.data(), raw.size())) {
+	if (position + raw.size() > valid_to && !simdutf::validate_utf8_text(raw.data(), raw.size())) {
 		error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
 		return false;
 	}

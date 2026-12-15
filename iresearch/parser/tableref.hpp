@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"

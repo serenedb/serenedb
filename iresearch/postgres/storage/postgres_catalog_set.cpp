@@ -9,6 +9,7 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <mutex>
 
 namespace duckdb {
 

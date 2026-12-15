@@ -141,11 +141,10 @@ void FileTracker::Remove() noexcept {
 }
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                                 const std::string& path) {
+                                              const std::string& path) {
   duckdb::OpenFileInfo file{path};
   if (duckdb::DatabaseFileSystem::IsRemote(path)) {
-    file.extended_info =
-      std::make_shared<duckdb::ExtendedOpenFileInfo>();
+    file.extended_info = std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("force_full_download",
                                         duckdb::Value::BOOLEAN(true));
   }

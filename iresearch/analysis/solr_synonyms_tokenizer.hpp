@@ -105,8 +105,7 @@ class SolrSynonymsTokenizer final
   static SynonymsMap Parse(const SynonymsLines& lines);
   static std::unique_ptr<State> MakeState(std::string text);
 
-  explicit SolrSynonymsTokenizer(
-    std::shared_ptr<const State> state) noexcept;
+  explicit SolrSynonymsTokenizer(std::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

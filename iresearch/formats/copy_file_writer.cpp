@@ -5,6 +5,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <cstring>
+#include <mutex>
 
 namespace duckdb {
 

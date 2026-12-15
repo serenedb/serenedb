@@ -33,6 +33,7 @@
 
 #include <ranges>
 #include "iresearch/utils/down_cast.hpp"
+#include <mutex>
 
 namespace duckdb {
 

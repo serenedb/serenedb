@@ -115,8 +115,7 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 		if (function_children.size() != 1) {
 			throw ParserException("Wrong number of arguments provided to DATE function");
 		}
-		return std::move(
-		    std::make_unique<CastExpression>(LogicalType::DATE, std::move(function_children[0].GetExpressionMutable())));
+		return std::make_unique<CastExpression>(LogicalType::DATE, std::move(function_children[0].GetExpressionMutable()));
 	}
 	return nullptr;
 }

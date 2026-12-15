@@ -41,9 +41,9 @@
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/ts_query_codec.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "search.h"
 #include "ts_common.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 

@@ -1,7 +1,7 @@
 # Views, macros and column defaults that releases before integer literals were
-# stored in decimal wrote with the spelling of their integer literals bind to
-# the same types and values as the decimal text, and a spelled position in
-# GROUP BY or ORDER BY names the same column.
+# stored in decimal wrote with the spelling of their integer literals load as
+# the decimal values: they print in decimal, bind to the same types and values,
+# and a spelled position in GROUP BY or ORDER BY names the same column.
 
 control substitution on
 
@@ -30,6 +30,20 @@ statement ok
 RESET sdb_faults;
 
 
+query
+SELECT strpos(sql, '1_000 AS a') > 0 AND strpos(sql, '016 AS c, 0x10 AS d') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_v';
+----
+spelled
+t
+
+
+query
+SELECT strpos(sql, 'GROUP BY 0_1') > 0 AND strpos(sql, 'ORDER BY 0_1') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_positions_v';
+----
+spelled
+t
+
+
 statement ok
 SET sdb_faults = 'crash_on_packet';
 
@@ -40,9 +54,9 @@ SELECT 1;
 
 connection after_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT strpos(sql, '1_000 AS a') > 0 AND strpos(sql, '016 AS c, 0x10 AS d') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_v';
+SELECT strpos(sql, '1000 AS a, -1000 AS b, 16 AS c, 16 AS d') > 0 AS in_decimal FROM sdb_views() WHERE view_name = 'spelled_v';
 ----
-spelled
+in_decimal
 t
 
 
@@ -64,9 +78,9 @@ INTEGER	INTEGER	INTEGER	INTEGER	BIGINT	HUGEINT	BIGNUM
 
 connection after_crash
 query
-SELECT strpos(sql, 'GROUP BY 0_1') > 0 AND strpos(sql, 'ORDER BY 0_1') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_positions_v';
+SELECT strpos(sql, 'GROUP BY 1') > 0 AND strpos(sql, 'ORDER BY 1') > 0 AS in_decimal FROM sdb_views() WHERE view_name = 'spelled_positions_v';
 ----
-spelled
+in_decimal
 t
 
 

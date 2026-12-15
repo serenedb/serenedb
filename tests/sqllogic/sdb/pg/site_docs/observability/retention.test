@@ -1,0 +1,162 @@
+control substitution on
+
+system ok
+rm -rf $__TEST_DIR__/otel_logs
+
+include ../../otel/schema.inc
+
+statement ok
+INSERT INTO otel_logs ("timestamp", body) VALUES
+    (TIMESTAMP_NS '2026-09-08 12:00:10', 'upstream reset: downstream_remote_disconnect'),
+    (now()::TIMESTAMP_NS, 'just now');
+
+statement ok
+INSERT INTO otel_traces ("timestamp", trace_id, span_id, span_name) VALUES
+    (TIMESTAMP_NS '2026-09-08 12:00:08', '0af7651916cd43dd8448eb211c80319c', 'b7ad6b7169203331', 'POST /checkout'),
+    (now()::TIMESTAMP_NS, '1bc2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', 'c1ad6b7169203332', 'GET /cart');
+
+statement ok
+INSERT INTO otel_metrics_sum ("timestamp", metric_name, value) VALUES
+    (TIMESTAMP_NS '2026-09-08 12:01:00', 'http.server.request.count', 42),
+    (now()::TIMESTAMP_NS - INTERVAL '40 days', 'http.server.request.count', 57);
+
+# DOCS_TEST: opentelemetry_tables
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE JOB otel_logs_retention EVERY 1 HOUR AS
+    DELETE FROM otel_logs
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '30 days');
+
+statement ok
+CREATE JOB otel_traces_retention EVERY 1 HOUR AS
+    DELETE FROM otel_traces
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '30 days');
+
+statement ok
+CREATE JOB otel_metrics_sum_retention EVERY 1 HOUR AS
+    DELETE FROM otel_metrics_sum
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '90 days');
+
+# DOCS_TEST_END
+
+statement ok
+EXECUTE JOB otel_logs_retention;
+
+statement ok
+EXECUTE JOB otel_traces_retention;
+
+statement ok
+EXECUTE JOB otel_metrics_sum_retention;
+
+query
+SELECT body
+FROM otel_logs
+ORDER BY body;
+----
+body
+just now
+
+query
+SELECT span_name
+FROM otel_traces
+ORDER BY span_name;
+----
+span_name
+GET /cart
+
+query
+SELECT value
+FROM otel_metrics_sum
+ORDER BY value;
+----
+value
+57
+
+statement ok
+CREATE TABLE otel_logs_cold AS
+SELECT *
+FROM otel_logs
+WITH NO DATA;
+
+statement ok
+CREATE INDEX otel_logs_cold_idx ON otel_logs_cold USING inverted (
+    "timestamp",
+    body            otel_body_dict,
+    severity_text,
+    severity_number,
+    service_name,
+    event_name,
+    trace_id
+);
+
+statement ok
+INSERT INTO otel_logs_cold ("timestamp", body) VALUES
+    (TIMESTAMP_NS '2026-09-01 10:00:00', 'payment gateway timed out'),
+    (now()::TIMESTAMP_NS - INTERVAL '30 days', 'inventory lookup timed out');
+
+# DOCS_TEST: cold_table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE JOB otel_logs_cold_retention EVERY 1 DAY OFFSET 2 HOURS AS
+    DELETE FROM otel_logs_cold
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '90 days');
+
+# DOCS_TEST_END
+
+statement ok
+EXECUTE JOB otel_logs_cold_retention;
+
+query
+SELECT body
+FROM otel_logs_cold
+ORDER BY body;
+----
+body
+inventory lookup timed out
+
+query
+SELECT job_name, schedule
+FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'otel_logs_cold_retention';
+----
+job_name	schedule
+otel_logs_cold_retention	EVERY INTERVAL '1 day' OFFSET INTERVAL '02:00:00'
+
+statement ok
+COPY (
+    SELECT *, CAST("timestamp" AS DATE) AS day
+    FROM otel_logs_cold
+) TO '${__TEST_DIR__}/otel_logs' (FORMAT parquet, PARTITION_BY (day), APPEND true);
+
+statement ok
+CREATE VIEW otel_logs_archive AS
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true);
+
+statement error
+DELETE FROM otel_logs_archive;
+----
+db error: ERROR: Can only delete from base table
+
+
+statement ok
+DROP VIEW otel_logs_archive;
+
+statement ok
+DROP JOB otel_logs_cold_retention;
+
+statement ok
+DROP JOB otel_metrics_sum_retention;
+
+statement ok
+DROP JOB otel_traces_retention;
+
+statement ok
+DROP JOB otel_logs_retention;
+
+statement ok
+DROP TABLE otel_logs_cold;

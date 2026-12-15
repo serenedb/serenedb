@@ -2039,8 +2039,7 @@ TEST_F(ColumnReaderTest, GatherFilterReleasesPassedBlocks) {
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
       std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   auto state = col->InitScan(r.Ctx());
@@ -7839,8 +7838,7 @@ TEST_F(ColumnReaderTest, FilterGathersSkipBlocksWithoutOfferedRows) {
       duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO,
       std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value{bound}))};
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{bound}))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);
   for (const bool first_block : {true, false}) {
@@ -7906,8 +7904,8 @@ TEST_F(ColumnReaderTest, DictionaryConjunctionsIntersectTheirRanges) {
         duckdb::Value{std::string{key}}));
   };
   const auto either = [&] {
-    auto any = std::make_unique<duckdb::BoundConjunctionExpression>(
-      Cmp::CONJUNCTION_OR);
+    auto any =
+      std::make_unique<duckdb::BoundConjunctionExpression>(Cmp::CONJUNCTION_OR);
     any->GetChildrenMutable().push_back(
       compare(Cmp::COMPARE_EQUAL, "tenant-1"));
     any->GetChildrenMutable().push_back(

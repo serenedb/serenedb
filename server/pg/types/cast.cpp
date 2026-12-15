@@ -106,7 +106,7 @@ void RegisterInputs(duckdb::CastFunctionSet& casts,
     casts.RegisterCastFunction(source, type, cast(), text_cost(source));
   }
   for (const auto string : kStringAliases) {
-    casts.RegisterCastFunction(std::string(), type, cast(), -1);
+    casts.RegisterCastFunction(string(), type, cast(), -1);
   }
 }
 
@@ -264,7 +264,7 @@ duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
           std::make_unique<StorageCastData>(std::move(storage),
-                                             std::move(convert), check),
+                                            std::move(convert), check),
           InitStorageCast};
 }
 

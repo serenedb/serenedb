@@ -27,6 +27,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
+#include <simdutf.h>
 #include <sys/socket.h>
 
 #include <algorithm>
@@ -627,8 +628,7 @@ void PgWireSession<Kind>::SendStartupBurst() {
 }
 
 template<SocketKind Kind>
-std::unique_ptr<duckdb::QueryResult>
-PgWireSession<Kind>::PendingQueryEnsured(
+std::unique_ptr<duckdb::QueryResult> PgWireSession<Kind>::PendingQueryEnsured(
   duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
   if (prepared.GetStatementType() == duckdb::StatementType::COPY_STATEMENT ||
@@ -2100,9 +2100,8 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     bool decoded = false;
     std::exception_ptr error;
     dctx.failure = {};
-    if ((format == sdb::pg::VarFormat::Text ||
-         (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
-        !duckdb::CopyValidText(field)) {
+    if (format == sdb::pg::VarFormat::Text &&
+        !simdutf::validate_utf8_text(field.data(), field.size())) {
       error = sdb::pg::InvalidUtf8Error(field);
     } else {
       decoded = sdb::pg::TryDecodeInput(
@@ -2436,14 +2435,12 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
 }
 
 template<SocketKind Kind>
-std::unique_ptr<duckdb::PreparedStatement>
-PgWireSession<Kind>::PrepareInternal(
+std::unique_ptr<duckdb::PreparedStatement> PgWireSession<Kind>::PrepareInternal(
   std::unique_ptr<duckdb::SQLStatement> statement,
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
     hints,
-  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry,
-  bool custom) {
+  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom) {
   const auto internal = _connection_ctx->InternalStatements();
   if (!entry) {
     return _conn->Prepare(std::move(statement), hints);

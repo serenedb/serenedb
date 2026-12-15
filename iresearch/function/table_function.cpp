@@ -28,7 +28,7 @@ BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_
     : bind(bind), bind_replace(nullptr), bind_operator(nullptr), init_global(init_global), init_local(init_local),
       function(function_), in_out_function(nullptr), in_out_function_final(nullptr), statistics(nullptr),
       statistics_extended(nullptr), dependency(nullptr), cardinality(nullptr), get_metrics(nullptr),
-      pushdown_complex_filter(nullptr), pushdown_expression(nullptr), std::to_string(nullptr), table_scan_progress(nullptr),
+      pushdown_complex_filter(nullptr), pushdown_expression(nullptr), to_string(nullptr), table_scan_progress(nullptr),
       get_partition_data(nullptr), get_bind_info(nullptr), projection_expression_pushdown(nullptr),
       get_multi_file_reader(nullptr), supports_pushdown_type(nullptr), supports_pushdown_extract(nullptr),
       is_repeatable(nullptr), get_partition_info(nullptr), get_partition_stats(nullptr), get_virtual_columns(nullptr),
@@ -99,6 +99,7 @@ BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> func
 	get_metrics = function.get_metrics;
 	pushdown_complex_filter = function.pushdown_complex_filter;
 	pushdown_expression = function.pushdown_expression;
+	pushdown_remaining_filter = function.pushdown_remaining_filter;
 	to_string = function.to_string;
 	to_string_value = function.to_string_value;
 	to_sql = function.to_sql;
@@ -212,6 +213,7 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	       in_out_function == rhs.in_out_function && in_out_function_final == rhs.in_out_function_final &&
 	       statistics == rhs.statistics && dependency == rhs.dependency && cardinality == rhs.cardinality &&
 	       pushdown_complex_filter == rhs.pushdown_complex_filter && pushdown_expression == rhs.pushdown_expression &&
+	       pushdown_remaining_filter == rhs.pushdown_remaining_filter &&
 	       to_string == rhs.to_string && to_sql == rhs.to_sql && table_scan_progress == rhs.table_scan_progress &&
 	       get_partition_data == rhs.get_partition_data && get_bind_info == rhs.get_bind_info &&
 	       projection_expression_pushdown == rhs.projection_expression_pushdown &&

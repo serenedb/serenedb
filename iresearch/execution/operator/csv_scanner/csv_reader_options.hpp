@@ -52,6 +52,13 @@ struct CSVReaderOptions {
 	CSVOption<bool> ignore_errors = false;
 	//! Whether we store CSV Errors in the rejects table or not
 	CSVOption<bool> store_rejects = false;
+	ValueRendering rendering = ValueRendering::NATIVE;
+	//! Option to convert quoted values to NULL values
+	bool allow_quoted_nulls = true;
+	char comment = '\0';
+
+	//! Thousands separator option (to be able to accept "100,000.220" as a double or decimal.
+	char thousands_separator = '\0';
 	//! Rejects table name (Name of the table the store rejects errors)
 	CSVOption<std::string> rejects_table_name = {"reject_errors"};
 	//! Rejects Scan name  (Name of the table the store rejects scans)
@@ -60,7 +67,6 @@ struct CSVReaderOptions {
 	idx_t rejects_limit = 0;
 	//! Rejects line size limit (0 = no limit)
 	idx_t rejects_line_size_limit = 10000;
-	ValueRendering rendering = ValueRendering::NATIVE;
 	std::shared_ptr<const CopyFromRules> copy_rules;
 	//! Number of samples to buffer
 	idx_t buffer_sample_size = static_cast<idx_t>(STANDARD_VECTOR_SIZE * 50);
@@ -70,12 +76,6 @@ struct CSVReaderOptions {
 	//! AUTO_DETECT (default; infer from file extension)
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 	std::optional<int64_t> compression_level;
-	//! Option to convert quoted values to NULL values
-	bool allow_quoted_nulls = true;
-	char comment = '\0';
-
-	//! Thousands separator option (to be able to accept "100,000.220" as a double or decimal.
-	char thousands_separator = '\0';
 
 	//===--------------------------------------------------------------------===//
 	// CSVAutoOptions
@@ -104,15 +104,12 @@ struct CSVReaderOptions {
 	//! note that this is the guaranteed line length that will succeed, longer lines may be accepted if slightly above
 	static constexpr idx_t max_line_size_default = 2000000;
 	CSVOption<idx_t> maximum_line_size = max_line_size_default;
-	//! Whether header names shall be normalized
-	bool normalize_names = false;
 	//! True, if column with that index must skip null check
 	CopyColumns force_not_null_columns;
 	//! True, if column with that index must skip null check
 	std::vector<bool> force_not_null;
 	CopyColumns force_null_columns;
 	std::vector<bool> force_null;
-	bool escape_sequences = false;
 	//! Result size of sniffing phases
 	static constexpr idx_t sniff_size = 2048;
 
@@ -122,24 +119,29 @@ struct CSVReaderOptions {
 
 	//! Number of sample chunks used in auto-detection
 	idx_t sample_size_chunks = 20480 / sniff_size;
-	//! Consider all columns to be of type varchar
-	bool all_varchar = false;
-	//! Whether to automatically detect dialect and datatypes
-	bool auto_detect = true;
 	//! The file path of the CSV file to read
 	std::string file_path;
 	//! Buffer Size (Parallel Scan)
 	CSVOption<idx_t> buffer_size_option = CSVBuffer::ROWS_PER_BUFFER * max_line_size_default;
 	//! Decimal separator when reading as numeric
 	std::string decimal_separator = ".";
+	//! Whether header names shall be normalized
+	bool normalize_names = false;
+	bool escape_sequences = false;
+	//! Consider all columns to be of type varchar
+	bool all_varchar = false;
+	//! Whether to automatically detect dialect and datatypes
+	bool auto_detect = true;
 	//! Whether  to pad rows that do not have enough columns with NULL values
 	bool null_padding = false;
 	//! If we should attempt to run parallel scanning over one file
 	bool parallel = true;
+	//! If this reader is a multifile reader
+	bool multi_file_reader = false;
+	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
 	//! By default, our encoding is always UTF-8
 	std::string encoding = "utf-8";
-	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 	//! User defined parameters
 	identifier_tree_t<std::string> user_defined_parameters;
 
@@ -160,8 +162,6 @@ struct CSVReaderOptions {
 	std::map<LogicalTypeId, Value> write_date_format = {{LogicalTypeId::DATE, Value()}, {LogicalTypeId::TIMESTAMP, Value()}};
 	//! Whether  a type format is specified
 	std::map<LogicalTypeId, bool> has_format = {{LogicalTypeId::DATE, false}, {LogicalTypeId::TIMESTAMP, false}};
-	//! If this reader is a multifile reader
-	bool multi_file_reader = false;
 
 	void SetHeader(bool has_header);
 

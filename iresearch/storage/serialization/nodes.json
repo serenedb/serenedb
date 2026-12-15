@@ -302,8 +302,7 @@
   {
     "class": "BaseReservoirSampling",
     "includes": [
-      "iresearch/execution/reservoir_sample.hpp",
-      "iresearch/common/queue.hpp"
+      "iresearch/execution/reservoir_sample.hpp"
     ],
     "members": [
       {
@@ -1600,7 +1599,8 @@
         "type": "std::string"
       }
     ],
-    "pointer_type": "none"
+    "pointer_type": "none",
+    "custom_implementation": true
   },
   {
     "class": "interval_t",

@@ -360,14 +360,14 @@ void Executor::CancelTasks() {
 		std::shared_ptr<Task> task_from_producer;
 		while (true) {
 			{
-				std::unique_lock<absl::Mutex> lk(producer->producer_lock);
+				absl::MutexLock lk(producer->producer_lock);
 				if (executor_tasks == 0) {
 					break;
 				}
 				if (!scheduler.GetTaskFromProducerLocked(*producer, task_from_producer)) {
 					// Nothing to execute on this thread: wait until a task completes or is enqueued
 					TaskScheduler::BlockingScope blocking;
-					producer->producer_cv.Wait(lk.mutex());
+					producer->producer_cv.Wait(&producer->producer_lock);
 					continue;
 				}
 			}
@@ -475,9 +475,9 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 	const auto wait_begin = TimePoint::Tick();
 	{
 		TaskScheduler::BlockingScope blocking;
-		std::unique_lock<absl::Mutex> producer_guard(producer->producer_lock);
+		absl::MutexLock producer_guard(producer->producer_lock);
 		if (producer->epoch == epoch) {
-			producer->producer_cv.WaitWithTimeout(producer_guard.mutex(), absl::FromChrono(WAIT_TIME_MS));
+			producer->producer_cv.WaitWithTimeout(&producer->producer_lock, absl::FromChrono(WAIT_TIME_MS));
 		}
 	}
 	blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));

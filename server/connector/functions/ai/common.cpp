@@ -498,15 +498,13 @@ struct FetchState {
 
 class FetchTask final : public duckdb::Task {
  public:
-  FetchTask(std::shared_ptr<FetchState> state,
-            std::unique_ptr<Sender> sender)
+  FetchTask(std::shared_ptr<FetchState> state, std::unique_ptr<Sender> sender)
     : _state{std::move(state)}, _sender{std::move(sender)} {}
 
   static void Schedule(const std::shared_ptr<FetchState>& state,
                        std::unique_ptr<Sender> sender) {
     state->scheduler.ScheduleTask(
-      *state->token,
-      std::make_shared<FetchTask>(state, std::move(sender)),
+      *state->token, std::make_shared<FetchTask>(state, std::move(sender)),
       duckdb::TaskSchedulerType::ASYNC);
   }
 

@@ -72,9 +72,9 @@ public:
 	OnEntryNotFound if_not_found = OnEntryNotFound::THROW_EXCEPTION;
 	//! Allow altering internal entries
 	bool allow_internal = false;
-	idx_t oid = 0;
 	//! Determine whether to skip Bind
 	AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER;
+	idx_t oid = 0;
 	//! New dependencies for the altered entry (set during binding)
 	std::unique_ptr<LogicalDependencyList> new_dependencies;
 

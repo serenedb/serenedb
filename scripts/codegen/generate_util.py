@@ -17,6 +17,7 @@ HEADER = '''//===---------------------------------------------------------------
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
@@ -366,6 +367,16 @@ def generate_subclass_copy(entry):
         return [
             'std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
             '\tthrow InternalException("lambda reference expressions are transient, Copy should never be called");',
+            '}',
+        ]
+
+    if class_name == 'ConstantExpression':
+        return [
+            'std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
+            '\tStackDepth::Check();',
+            '\tauto copy = std::make_unique<ConstantExpression>(std::in_place, [&] { return literal; });',
+            '\tcopy->CopyBase(*this);',
+            '\treturn std::move(copy);',
             '}',
         ]
 

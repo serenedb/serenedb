@@ -37,7 +37,7 @@ CollationType ExpressionBinder::ComparisonCollationType(ExpressionType compariso
 }
 
 void ExpressionBinder::TestCollation(ClientContext &context, const std::string &collation) {
-	auto expr = std::make_unique<BoundConstantExpression>(Value(""));
+	std::unique_ptr<Expression> expr = std::make_unique<BoundConstantExpression>(Value(""));
 	PushCollation(context, expr, LogicalType::VARCHAR_COLLATION(collation));
 }
 

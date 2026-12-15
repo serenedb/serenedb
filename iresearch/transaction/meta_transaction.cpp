@@ -8,6 +8,7 @@
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"
+#include <mutex>
 
 namespace duckdb {
 

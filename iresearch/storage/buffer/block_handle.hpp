@@ -13,6 +13,7 @@
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/file_buffer.hpp"
 #include <absl/synchronization/mutex.h>
+#include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"

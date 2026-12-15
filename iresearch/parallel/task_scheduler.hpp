@@ -149,7 +149,7 @@ private:
 	void Unblock();
 	void Wake(idx_t count, optional_ptr<SchedulerAccount> account);
 	void ReleaseHandoff(SchedulerWorker &worker);
-	bool LockToDispatch() DUCKDB_TRY_ACQUIRE(true, queue.lock);
+	bool LockToDispatch() ABSL_EXCLUSIVE_TRYLOCK_FUNCTION(true, queue.lock);
 	std::shared_ptr<SchedulerAccount> Dispatch();
 	SchedulerWorker *HandOffListed(idx_t reserved) ABSL_EXCLUSIVE_LOCKS_REQUIRED(queue.lock);
 	void RestoreIdle(idx_t index);

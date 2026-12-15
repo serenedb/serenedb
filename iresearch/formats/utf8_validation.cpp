@@ -24,22 +24,6 @@ Utf8Validation ParseUtf8Validation(const std::string &value) {
 	                      value);
 }
 
-bool Utf8TextValid(const char *data, idx_t size) {
-	idx_t non_ascii = size;
-	for (idx_t at = 0; at < size; at += CSV_BLOCK_BYTES) {
-		const idx_t available = MinValue<idx_t>(size - at, CSV_BLOCK_BYTES);
-		const uint64_t valid = BlockMask(available);
-		const auto block = LoadBlock(data + at, available);
-		if (block.Equal('\0') & valid) {
-			return false;
-		}
-		if (non_ascii == size && (block.NonAscii() & valid)) {
-			non_ascii = at;
-		}
-	}
-	return non_ascii == size || Utf8Proc::IsValid(data + non_ascii, size - non_ascii);
-}
-
 const ByteSet &NonAsciiBytes() {
 	static const ByteSet bytes = [] {
 		ByteSet set;

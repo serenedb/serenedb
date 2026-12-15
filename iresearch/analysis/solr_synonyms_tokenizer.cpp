@@ -121,8 +121,8 @@ SolrSynonymsTokenizer::SolrSynonymsTokenizer(
   SDB_ASSERT(_state);
 }
 
-std::unique_ptr<SolrSynonymsTokenizer::State>
-SolrSynonymsTokenizer::MakeState(std::string text) {
+std::unique_ptr<SolrSynonymsTokenizer::State> SolrSynonymsTokenizer::MakeState(
+  std::string text) {
   auto state = std::make_unique<State>();
 
   state->text = std::move(text);

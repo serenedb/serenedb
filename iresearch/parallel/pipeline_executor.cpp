@@ -20,7 +20,7 @@ bool PipelineExecutor::TryDebugBlock(int &debug_counter, const InterruptState &i
 		return false;
 	}
 	debug_counter++;
-	std::thread rewake_thread([interrupt_state_p] {
+	thread rewake_thread([interrupt_state_p] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		interrupt_state_p.Callback();
 	});
@@ -30,7 +30,7 @@ bool PipelineExecutor::TryDebugBlock(int &debug_counter, const InterruptState &i
 #endif
 
 PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_p, optional_idx reserved_batch_index)
-    : pipeline(pipeline_p), std::thread(context_p), context(context_p, std::thread, &pipeline_p) {
+    : pipeline(pipeline_p), thread(context_p), context(context_p, thread, &pipeline_p) {
 	if (pipeline.sink) {
 		local_sink_state = pipeline.sink->GetLocalSinkState(context);
 		required_partition_info = pipeline.sink->RequiredPartitionInfo();
@@ -735,7 +735,7 @@ PipelineExecuteResult PipelineExecutor::PushFinalize() {
 	for (idx_t i = 0; i < intermediate_states.size(); i++) {
 		intermediate_states[i]->Finalize(pipeline.operators[i].get(), context);
 	}
-	pipeline.executor.Flush(std::thread);
+	pipeline.executor.Flush(thread);
 
 	return PipelineExecuteResult::FINISHED;
 }

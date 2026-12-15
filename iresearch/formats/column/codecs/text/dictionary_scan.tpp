@@ -463,8 +463,8 @@ struct DictionaryScan final : SegmentScanState {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view, std::make_unique<duckdb::VectorBufferHolder>(
-              owner->data.GetBufferRef()));
+      view,
+      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
       view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
@@ -622,9 +622,8 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveIn(
-    std::span<const std::unique_ptr<duckdb::Expression>> children,
-    EntryRanges& out) {
+  bool ResolveIn(std::span<const std::unique_ptr<duckdb::Expression>> children,
+                 EntryRanges& out) {
     const uint64_t n = entries.header.entry_count;
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*children[0]) ||
         (children.size() - 1) * kInListProbeCost * std::bit_width(n) > n) {

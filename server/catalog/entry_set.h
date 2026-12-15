@@ -225,8 +225,7 @@ class EntrySet {
 
   bool Rename(duckdb::CatalogTransaction transaction,
               const duckdb::Identifier& name,
-              std::unique_ptr<duckdb::CatalogEntry> entry,
-              std::string alter);
+              std::unique_ptr<duckdb::CatalogEntry> entry, std::string alter);
   bool Move(duckdb::CatalogTransaction transaction,
             const duckdb::Identifier& name, EntrySet& target,
             std::unique_ptr<duckdb::CatalogEntry> entry,

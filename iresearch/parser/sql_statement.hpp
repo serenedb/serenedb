@@ -30,12 +30,12 @@ public:
 
 	//! The statement type
 	StatementType type;
+	//! Whether the statement contains any anonymous (? or $N) parameters
+	bool has_anonymous_parameters = false;
 	//! The source location of the statement within the query string
 	QueryLocation stmt_location = QueryLocation(0, 0);
 	//! The map of named parameter to param index
 	identifier_map_t<idx_t> named_param_map;
-	//! Whether the statement contains any anonymous (? or $N) parameters
-	bool has_anonymous_parameters = false;
 	//! The query text that corresponds to this SQL statement
 	std::string query;
 

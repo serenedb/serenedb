@@ -12,7 +12,7 @@ std::string VacuumMaintenanceOption(VacuumMaintenance maintenance, VacuumScope s
 	return absl::AsciiStrToLower(absl::StrCat(magic_enum::enum_name(maintenance), "_", magic_enum::enum_name(scope)));
 }
 
-VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), options(options), has_table(false) {
+VacuumInfo::VacuumInfo(VacuumOptions options) : ParseInfo(TYPE), has_table(false), options(options) {
 }
 
 std::unique_ptr<VacuumInfo> VacuumInfo::Copy() {

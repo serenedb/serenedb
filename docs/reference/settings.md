@@ -30,7 +30,7 @@ The scope of a change decides where it applies:
 - `LOCAL`: the current transaction, until it ends.
 - `GLOBAL`: the whole server, in every session that has not set a value of its own, until the server stops. Only a superuser can make such a change.
 
-After a restart, `GLOBAL` settings have their defaults again. `hba` and `sdb_ident` are exceptions: the server keeps them in files. A few [flags of `serened`](./cli/serened.mdx), such as `--cpu_threads` and `--temp_directory`, set a value at startup.
+After a restart, `GLOBAL` settings have their defaults again. `hba` and `sdb_ident` are exceptions: the server keeps them in files. A few [flags of `serened`](./cli/serened.mdx), such as `--cpu_threads` and `--temp_directory`, set a value at startup. [Configure the server](../operate/configure.md) shows how flags, settings and the defaults of roles and databases work together.
 
 A plain `SET` changes a setting at its own scope, which the Scope column of [All settings](#configuration-reference) gives. `SET SESSION`, `SET LOCAL` and `SET GLOBAL` name the scope, for the settings that take it:
 

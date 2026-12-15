@@ -367,8 +367,7 @@ duckdb::LogicalType Expected(const schema::Column& column) {
 template<typename Source>
 std::unique_ptr<SourceBindData> BindSource(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
-  std::string_view schema_name,
-  std::vector<duckdb::LogicalType>& return_types,
+  std::string_view schema_name, std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   constexpr const auto& table = schema::TableOf(typename Source::Column{});
   TargetColumns target;
@@ -1037,7 +1036,7 @@ void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
-                                              duckdb::LogicalType::VARCHAR}}) {
+                                           duckdb::LogicalType::VARCHAR}}) {
       loader.AddFunction(duckdb::TableFunction{
         name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
         SourceState<Source>::Init, SourceLocalState<Source>::Init});

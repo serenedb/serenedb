@@ -50,11 +50,11 @@
 #include "connector/file_manifest.h"
 #include "connector/inverted_index_bind.h"
 #include "connector/view_fast_path.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -62,8 +62,7 @@ namespace {
 std::unique_ptr<SereneDBCreateIndexInfo> TakeInfo(
   duckdb::CreateStatement& stmt) {
   auto info =
-    irs::utils::downCast<duckdb::CreateIndexInfo>(
-      std::move(stmt.info));
+    irs::utils::downCast<duckdb::CreateIndexInfo>(std::move(stmt.info));
   if (dynamic_cast<SereneDBCreateIndexInfo*>(info.get())) {
     return irs::utils::downCast<SereneDBCreateIndexInfo>(std::move(info));
   }
@@ -246,9 +245,8 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     const auto position = column.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
     info->scan_types.emplace_back(view_base.types[position]);
-    select_list.emplace_back(
-      std::make_unique<duckdb::BoundColumnRefExpression>(
-        view_base.types[position], top[position]));
+    select_list.emplace_back(std::make_unique<duckdb::BoundColumnRefExpression>(
+      view_base.types[position], top[position]));
   }
   for (auto& ref : pk_refs) {
     select_list.emplace_back(std::move(ref));
@@ -370,6 +368,12 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
 
   auto& get = plan->Cast<duckdb::LogicalGet>();
   for (const auto& column_id : get.GetColumnIds()) {
+    if (column_id.IsVirtualColumn()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot create an index on the virtual column \"",
+                get.GetColumnName(column_id).GetIdentifierName(), "\""));
+    }
     const auto position = column_id.GetPrimaryIndex();
     info->column_ids.emplace_back(position);
     info->scan_types.emplace_back(get.returned_types[position]);

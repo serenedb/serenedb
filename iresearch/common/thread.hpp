@@ -13,9 +13,6 @@
 #include <string>
 
 namespace duckdb {
-using std::thread;
-using thread_id = std::thread::id;
-
 } // namespace duckdb
 
 

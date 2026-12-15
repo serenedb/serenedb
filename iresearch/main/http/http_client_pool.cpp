@@ -63,7 +63,7 @@ bool HTTPClientPool::HasAdmissionResource() const {
 	return reserved_clients < capacity || (reserved_clients == capacity && !non_empty_buckets.empty());
 }
 
-void HTTPClientPool::WaitForAdmission(std::unique_lock<absl::Mutex> &guard, bool owns_capacity) {
+void HTTPClientPool::WaitForAdmission(absl::Mutex &lock, bool owns_capacity) {
 	if (closed) {
 		throw InvalidInputException("HTTP transport manager is closed");
 	}
@@ -78,7 +78,7 @@ void HTTPClientPool::WaitForAdmission(std::unique_lock<absl::Mutex> &guard, bool
 	auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return closed || (admission_waiters.front().get() == &waiter && HasAdmissionResource());
 	};
-	guard.mutex()->Await(absl::Condition(&admitted));
+	lock.Await(absl::Condition(&admitted));
 	if (closed) {
 		RemoveAdmissionWaiter(waiter);
 		throw InvalidInputException("HTTP transport manager is closed");

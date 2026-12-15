@@ -22,8 +22,9 @@ IndexBinder::IndexBinder(Binder &binder, ClientContext &context) : ExpressionBin
 void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info) {
 	auto &column_ids = get.GetColumnIds();
 	for (auto &column_id : column_ids) {
-		if (column_id.IsRowIdColumn()) {
-			throw BinderException("cannot create an index on the rowid");
+		if (column_id.IsVirtualColumn()) {
+			throw BinderException("cannot create an index on the virtual column \"%s\"",
+			                      get.GetColumnName(column_id).GetIdentifierName());
 		}
 		auto col_id = column_id.GetPrimaryIndex();
 		info.column_ids.push_back(col_id);

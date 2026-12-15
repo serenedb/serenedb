@@ -42,7 +42,7 @@ std::unique_ptr<LogicalOperator> LimitPushdown::Optimize(std::unique_ptr<Logical
 		op->children[0] = std::move(projection->children[0]);
 		projection->SetEstimatedCardinality(op->estimated_cardinality);
 		projection->children[0] = std::move(op);
-		swap(projection, op);
+		std::swap(projection, op);
 	}
 	for (auto &child : op->children) {
 		child = Optimize(std::move(child));

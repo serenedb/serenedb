@@ -43,7 +43,7 @@
         "id": 16486,
         "name": "source",
         "type": "std::string",
-        "default": "string()",
+        "default": "std::string()",
         "version": "sdb_v1"
       },
       {

@@ -176,7 +176,7 @@ struct TimeToStringCast {
 	static int32_t FormatMicros(int32_t microseconds, char micro_buffer[], int32_t nanos = 0) {
 		idx_t buf_len = 6;
 		if (nanos) {
-			std::chrono::microseconds *= 1000;
+			microseconds *= 1000;
 			microseconds += nanos;
 			buf_len += 3;
 		}

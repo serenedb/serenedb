@@ -393,8 +393,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   stats.count = reader.LiveDocs();
   stats.count_type = duckdb::CountType::COUNT_EXACT;
   if (reader.Docs() == reader.LiveDocs() && reader.PatchedDocs() == 0) {
-    stats.partition_row_group =
-      std::make_shared<ScanPartition>(bind, reader);
+    stats.partition_row_group = std::make_shared<ScanPartition>(bind, reader);
   }
   return result;
 }
@@ -442,8 +441,7 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   const auto row_groups = RowGroupCount(bind, reader);
   std::vector<Partition> partitions;
   std::vector<duckdb::BaseStatistics> merged;
-  std::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics>
-    statistics;
+  std::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics> statistics;
   partitions.reserve(row_groups);
   merged.reserve(row_groups);
   statistics.reserve(row_groups);

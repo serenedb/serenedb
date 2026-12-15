@@ -44,8 +44,7 @@ struct SharedResourcesTest : ::testing::Test {
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
 
-  std::shared_ptr<const StopwordSet> Stopwords(
-    std::vector<std::string> words) {
+  std::shared_ptr<const StopwordSet> Stopwords(std::vector<std::string> words) {
     return StopwordSet::GetOrBuild(
       cache, std::make_unique<StopwordSet>(std::move(words)));
   }
@@ -95,7 +94,7 @@ irs::analysis::BoundTokenizerOptions KeywordConfig() {
 }
 
 std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key) {
+                                       std::string_view key) {
   return TokenizerPool::Get(db, key, KeywordConfig);
 }
 

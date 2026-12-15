@@ -11,6 +11,7 @@
 
 #include <cstring>
 #include <exception>
+#include <mutex>
 
 namespace duckdb {
 

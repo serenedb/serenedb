@@ -130,7 +130,7 @@ static std::unique_ptr<QueryNode> CreateSelectStatement(CopyStatement &stmt, chi
 
 	std::vector<std::unique_ptr<ParsedExpression>> expressions;
 	for (auto &col : select_list) {
-		auto expression = std::make_unique<ColumnRefExpression>(col.first);
+		std::unique_ptr<ParsedExpression> expression = std::make_unique<ColumnRefExpression>(col.first);
 		expressions.push_back(std::move(expression));
 	}
 

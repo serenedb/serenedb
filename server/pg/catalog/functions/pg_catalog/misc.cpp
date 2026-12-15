@@ -114,8 +114,7 @@ void IsVisibleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, bool>(
-    args.data[0], result, args.size(),
-    [&](int64_t oid) -> std::optional<bool> {
+    args.data[0], result, args.size(), [&](int64_t oid) -> std::optional<bool> {
       if (oid <= 0) {
         return std::nullopt;
       }
@@ -139,7 +138,7 @@ void PgGetUserByIdFunction(duckdb::DataChunk& args,
 }
 
 std::optional<duckdb::string_t> Comment(duckdb::Vector& result,
-                                           const duckdb::Value& comment) {
+                                        const duckdb::Value& comment) {
   if (comment.IsNull()) {
     return std::nullopt;
   }
@@ -1073,8 +1072,7 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
 
 std::unique_ptr<duckdb::FunctionData> TablespaceDatabasesBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   names.emplace_back("pg_tablespace_databases");
   types.emplace_back(OID());
   return std::make_unique<duckdb::TableFunctionData>();
@@ -1545,8 +1543,7 @@ constexpr std::string_view kDatabaseKind = "database";
 
 std::unique_ptr<duckdb::FunctionData> ExtensionUpdatePathsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   for (const auto name : {"source", "target", "path"}) {
     names.emplace_back(name);
     types.emplace_back(duckdb::LogicalType::VARCHAR);

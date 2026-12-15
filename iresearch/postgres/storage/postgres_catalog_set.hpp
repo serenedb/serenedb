@@ -13,6 +13,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include <absl/synchronization/mutex.h>
+#include <mutex>
 #include <memory>
 #include "iresearch/common/thread.hpp"
 

@@ -67,8 +67,8 @@ std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
   return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context),
-                                            info->Cast<duckdb::CreateJobInfo>(),
-                                            _state);
+                                           info->Cast<duckdb::CreateJobInfo>(),
+                                           _state);
 }
 
 std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
@@ -104,8 +104,8 @@ std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
     case duckdb::AlterJobType::RENAME:
       return duckdb::StandardEntry::AlterEntry(context, info);
   }
-  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context),
-                                            next, _state);
+  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context), next,
+                                           _state);
 }
 
 void JobCatalogEntry::ScheduleAtCommit(duckdb::ClientContext& context) const {

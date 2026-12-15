@@ -216,8 +216,7 @@ void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
     auto function = SystemScanFunction(duckdb::Identifier{table->Sql().name},
                                        table->Functions());
     function.bind = SystemFunctionBind;
-    function.function_info =
-      std::make_shared<SystemFunctionInfo>(*table);
+    function.function_info = std::make_shared<SystemFunctionInfo>(*table);
     if (table->SuperuserOnly()) {
       function.required_capability = duckdb::RoleCapability::Superuser;
     }

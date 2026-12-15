@@ -57,7 +57,7 @@ class Model final : public fasttext::ImmutableFastText,
 
 template<typename T>
 std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
-                                            const std::string& location) {
+                                         const std::string& location) {
   try {
     const auto key = absl::StrCat(Model::ObjectType(), ":", location);
     auto model = cache.GetOrBuild<Model>(

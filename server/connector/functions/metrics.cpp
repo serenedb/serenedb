@@ -1620,7 +1620,7 @@ duckdb::AggregateFunctionSet PredictFunctions() {
 template<Shape Kind>
 duckdb::AggregateFunctionSet HistogramFunctions() {
   std::vector<duckdb::LogicalType> arguments(Arity(Kind),
-                                                duckdb::LogicalType::DOUBLE);
+                                             duckdb::LogicalType::DOUBLE);
   auto explicit_arguments = arguments;
   explicit_arguments.push_back(Buckets());
   explicit_arguments.push_back(Buckets());

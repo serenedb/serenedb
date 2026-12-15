@@ -168,7 +168,7 @@ static bool CreateJoinCondition(Expression &expr, const irs::containers::NodeHas
 		auto right = std::move(BoundComparisonExpression::RightMutable(comparison));
 		if (!normal) {
 			// left = right, right = left, flip the comparison symbol and reverse sides
-			swap(left, right);
+			std::swap(left, right);
 			comp_type = FlipComparisonExpression(comp_type);
 		}
 		conditions.push_back(JoinCondition(std::move(left), std::move(right), comp_type));

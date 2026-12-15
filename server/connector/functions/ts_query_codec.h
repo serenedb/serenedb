@@ -24,9 +24,9 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <memory>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>

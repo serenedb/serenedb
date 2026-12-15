@@ -76,7 +76,7 @@ inline std::unique_ptr<duckdb::FunctionLocalState> InitSession(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
   return std::make_unique<SessionState>(&state.GetContext(), expr.BoundRole(),
-                                         expr.BoundSearchPath().get());
+                                        expr.BoundSearchPath().get());
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {

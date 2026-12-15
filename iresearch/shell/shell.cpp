@@ -4228,7 +4228,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	}
 
 	if (data.agent_mode_active && data.startup_text != StartupText::NONE) {
-		// before anything runs (after the init file, so that .startup_text none in ~/.duckdbrc applies)
 		data.PrintAgentHelp(PrintOutput::STDERR, true);
 	}
 

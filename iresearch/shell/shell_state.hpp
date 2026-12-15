@@ -23,28 +23,20 @@
 #include "iresearch/shell/duckdb_shell.hpp"
 
 namespace duckdb_shell {
-using duckdb::make_uniq;
 using duckdb::QueryResult;
-using std::string;
 using duckdb::StringUtil;
-using duckdb::unique_ptr;
-using duckdb::vector;
 struct ColumnarResult;
 struct RowResult;
 class ShellRenderer;
-using duckdb::atomic;
 using duckdb::ErrorData;
 using duckdb::KeywordHelper;
 using duckdb::optional_idx;
 using duckdb::optional_ptr;
 using duckdb::SQLIdentifier;
 using duckdb::SQLString;
-using duckdb::unordered_map;
-using duckdb::unordered_set;
 struct ShellState;
 using duckdb::InternalException;
 using duckdb::InvalidInputException;
-using duckdb::to_string;
 struct Prompt;
 struct ShellProgressBar;
 struct PagerState;

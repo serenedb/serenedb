@@ -25,9 +25,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <memory>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <memory>
 #include <string>
 #include <type_traits>
 

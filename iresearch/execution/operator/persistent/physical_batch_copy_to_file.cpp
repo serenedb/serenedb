@@ -89,19 +89,19 @@ struct FixedPreparedBatchData {
 class FixedBatchCopyGlobalState : public GlobalSinkState {
 public:
 	explicit FixedBatchCopyGlobalState(ClientContext &context_p, idx_t minimum_memory_per_thread)
-	    : output_lifecycle(context_p), memory_manager(context_p, minimum_memory_per_thread), initialized(false),
+	    : initialized(false), output_lifecycle(context_p), memory_manager(context_p, minimum_memory_per_thread),
 	      rows_copied(0), scheduled_batch_index(0), flushed_batch_index(0), any_flushing(false), any_finished(false),
 	      minimum_memory_per_thread(minimum_memory_per_thread) {
 	}
 
+	//! Whether or not the copy has been initialized
+	std::atomic<bool> initialized;
 	//! Destroy after global_state so its handle closes before cleanup.
 	CopyOutputLifecycle output_lifecycle;
 	BatchMemoryManager memory_manager;
 	BatchTaskManager<BatchCopyTask> task_manager;
 	absl::Mutex lock;
 	absl::Mutex flush_lock;
-	//! Whether or not the copy has been initialized
-	std::atomic<bool> initialized;
 	//! The total number of rows copied to the file
 	std::atomic<idx_t> rows_copied;
 	//! Global copy state

@@ -99,7 +99,7 @@ Returns whether a value of the type of `source_value` would be cast to the type 
 <a id="checkpointdatabase"></a>
 <a id="force_checkpointdatabase"></a>
 
-The `CHECKPOINT` statement writes a snapshot of every database of the server at once, as [Durability](../../../search/visibility-and-maintenance.md#durability) describes.
+The [`CHECKPOINT`](../statements/checkpoint.md) statement writes a snapshot of every database of the server at once.
 
 #### `coalesce(expr, ...)`
 

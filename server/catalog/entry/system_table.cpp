@@ -84,10 +84,10 @@ std::unique_ptr<duckdb::CatalogEntry> MakeMacro(
   macro_info.oid = function->oid;
   if (kind == duckdb::MacroType::SCALAR_MACRO) {
     return std::make_unique<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
-                                                              macro_info);
+                                                             macro_info);
   }
   return std::make_unique<duckdb::TableMacroCatalogEntry>(catalog, schema,
-                                                           macro_info);
+                                                          macro_info);
 }
 
 duckdb::MacroType MacroKindOf(duckdb::CatalogType set) noexcept {
@@ -194,9 +194,8 @@ SystemViewEntry::SystemViewEntry(duckdb::Catalog& catalog,
                                  const pg::StaticView& view)
   : duckdb::ViewCatalogEntry{catalog, schema, info}, _view{view} {}
 
-std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
-  const {
-  return _view.columns.atomic_load();
+std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo() const {
+  return std::atomic_load(&_view.columns);
 }
 
 void SystemViewEntry::BindView(duckdb::ClientContext& context) {
@@ -204,7 +203,7 @@ void SystemViewEntry::BindView(duckdb::ClientContext& context) {
     return;
   }
   duckdb::ViewCatalogEntry::BindView(context);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  std::atomic_store(&_view.columns, duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void SystemViewEntry::UpdateBinding(
@@ -215,7 +214,7 @@ void SystemViewEntry::UpdateBinding(
     return;
   }
   duckdb::ViewCatalogEntry::UpdateBinding(types, names);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  std::atomic_store(&_view.columns, duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void MountSystemSchemas(SereneDBCatalog& catalog) {

@@ -653,7 +653,7 @@ Definition BuiltinResult(const Session& session,
 }
 
 std::optional<duckdb::string_t> Emit(duckdb::Vector& result,
-                                        const Definition& definition) {
+                                     const Definition& definition) {
   if (!definition) {
     return std::nullopt;
   }

@@ -430,8 +430,8 @@ void SereneDBCatalog::DropForeignServer(duckdb::CatalogTransaction transaction,
            info);
 }
 
-void SereneDBCatalog::ReplayCreate(
-  duckdb::ClientContext& context, std::unique_ptr<duckdb::CreateInfo> info) {
+void SereneDBCatalog::ReplayCreate(duckdb::ClientContext& context,
+                                   std::unique_ptr<duckdb::CreateInfo> info) {
   switch (info->type) {
     case duckdb::CatalogType::FOREIGN_SERVER_ENTRY:
       AddTo(_servers, GetCatalogTransaction(context),
@@ -781,8 +781,7 @@ std::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
     table = &relation.Cast<duckdb::TableCatalogEntry>();
   }
   Place(transaction, info, relation);
-  auto entry =
-    std::make_unique<InvertedIndexEntry>(*this, schema, info, table);
+  auto entry = std::make_unique<InvertedIndexEntry>(*this, schema, info, table);
   if (info.oid == 0) {
     return entry;
   }
@@ -1007,8 +1006,7 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateIndex(
     binder, stmt, table.Cast<SearchTableEntry>(), std::move(plan), plain);
 }
 
-std::unique_ptr<duckdb::LogicalOperator>
-SereneDBCatalog::BindCreateViewIndex(
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateViewIndex(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
   std::unique_ptr<duckdb::LogicalOperator> plan) {

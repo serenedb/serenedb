@@ -65,6 +65,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "network/asio_awaitable.h"
 #include "network/pg/wire_frames.h"
 #include "pg/connection_context.h"
@@ -75,7 +76,6 @@
 #include "replication/repl_source.h"
 #include "replication/settings.h"
 #include "runtime/runtime.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -435,8 +435,8 @@ yaclib::Task<bool> PgReplicationClient::SyncParallel(size_t workers) {
   results.reserve(workers);
   for (size_t i = 0; i < workers; ++i) {
     auto& exec = pool->Next();
-    auto worker = std::make_shared<TableSyncWorker>(
-      exec, target, EncryptionAttempt(), plan);
+    auto worker = std::make_shared<TableSyncWorker>(exec, target,
+                                                    EncryptionAttempt(), plan);
     auto [future, promise] = yaclib::MakeContract<bool>();
     asio_ns::post(exec.Context(),
                   [worker, promise = std::move(promise)]() mutable {
@@ -977,8 +977,7 @@ void PgReplicationClient::UpdateDefinition(
   absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit) {
   const auto& current = RequireSubscription();
   auto definition =
-    irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
+    irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
   edit(*definition);
   duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
   alter.SetQualifiedName(duckdb::QualifiedName(current.name));

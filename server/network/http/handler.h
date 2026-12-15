@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <memory>
 #include <iresearch/main/query_result.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <yaclib/async/future.hpp>

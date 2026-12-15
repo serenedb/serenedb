@@ -21,12 +21,12 @@
 #pragma once
 
 #include <iresearch/common/identifier.hpp>
-#include <memory>
 #include <iresearch/common/types.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/storage/storage_extension.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 

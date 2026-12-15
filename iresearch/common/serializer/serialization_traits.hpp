@@ -55,12 +55,6 @@ struct has_deserialize<
 // Accept `static shared_ptr<T> Deserialize(Deserializer& deserializer)`
 template <typename T>
 struct has_deserialize<
-    T, typename std::enable_if<std::is_same<decltype(T::Deserialize), std::shared_ptr<T>(Deserializer &)>::value, T>::type>
-    : std::true_type {};
-
-// Accept `static shared_ptr<T> Deserialize(Deserializer& deserializer)`
-template <typename T>
-struct has_deserialize<
     T,
     typename std::enable_if<std::is_same<decltype(T::Deserialize), std::shared_ptr<T>(Deserializer &)>::value, T>::type>
     : std::true_type {};
@@ -76,13 +70,6 @@ template <typename T>
 struct is_vector : std::false_type {};
 template <typename T>
 struct is_vector<typename std::vector<T>> : std::true_type {
-	typedef T ELEMENT_TYPE;
-};
-
-template <typename T>
-struct is_unsafe_vector : std::false_type {};
-template <typename T>
-struct is_unsafe_vector<typename std::vector<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
 };
 
@@ -131,10 +118,6 @@ struct is_unique_ptr<std::unique_ptr<T>> : std::true_type {
 
 template <typename T>
 struct is_shared_ptr : std::false_type {};
-template <typename T>
-struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {
-	typedef T ELEMENT_TYPE;
-};
 template <typename T>
 struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {
 	typedef T ELEMENT_TYPE;
@@ -278,16 +261,6 @@ struct SerializationDefaultValue {
 
 	template <typename T = void>
 	static inline bool IsDefault(const typename std::enable_if<is_queue<T>::value, T>::type &value) {
-		return value.empty();
-	}
-
-	template <typename T = void>
-	static inline typename std::enable_if<is_unsafe_vector<T>::value, T>::type GetDefault() {
-		return T();
-	}
-
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<is_unsafe_vector<T>::value, T>::type &value) {
 		return value.empty();
 	}
 

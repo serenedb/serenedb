@@ -61,8 +61,7 @@ class SegmentReader final {
                 std::string_view root, const SegmentFiles& files,
                 SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(duckdb::DatabaseInstance& db,
-                std::shared_ptr<duckdb::InputFile>&& file,
-                SegmentMeta&& meta);
+                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
   SegmentReader(duckdb::DatabaseInstance& db,
                 std::vector<std::unique_ptr<ColumnReader>> columns);
   SegmentReader(const SegmentReader&) = delete;

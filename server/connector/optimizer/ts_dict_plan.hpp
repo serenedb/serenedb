@@ -41,10 +41,8 @@ void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan);
 
-void PushTsDictColumnFilters(std::unique_ptr<duckdb::LogicalOperator>& op);
-
 void ClaimTsDictFilter(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-  PlannedScan& scan, duckdb::ClientContext& context);
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context);
 
 }  // namespace sdb::optimizer

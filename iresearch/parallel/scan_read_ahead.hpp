@@ -182,7 +182,7 @@ private:
 	std::vector<std::unique_ptr<STATE>> states ABSL_GUARDED_BY(lock);
 };
 
-enum class ScanReadAheadProduce : uint8_t { DONE, SKIPPED, BUSY };
+enum class ScanReadAheadProduce : uint8_t { DONE, SKIPPED };
 
 //! Outcome of ScanReadAhead::AcquireJob
 enum class ScanReadAheadAcquire : uint8_t {
@@ -236,7 +236,6 @@ public:
 	//! Cancel the tasks that have not started yet and wait for the ones that are running. The scheduled closures
 	//! reference the scan they were scheduled for, so they must not outlive it
 	void CancelAndDrain();
-	void WakeParkedClaims();
 	void SkipBatch(idx_t batch_index);
 
 private:
@@ -248,9 +247,7 @@ private:
 			if (!committed) {
 				read_ahead.ReleaseSlot();
 			}
-			if (--read_ahead.active_producers == 0 && read_ahead.IsDone()) {
-				read_ahead.WakeParkedClaims();
-			}
+			--read_ahead.active_producers;
 		}
 
 		ScanReadAhead &read_ahead;
@@ -259,9 +256,7 @@ private:
 
 	//! Try to produce one job into the queue.
 	bool TryProduceJob(const ProduceJobCallback &claim_and_schedule);
-	bool TryParkClaim(TableFunctionInput &data_p);
-	std::vector<InterruptState> TakeParkedClaims(idx_t count) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-	std::vector<InterruptState> AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void AdmitPendingJobs() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Check if scan is done, i.e., no more jobs to do
 	bool IsDone() const;
 	//! Whether any thread holds a reserved slot it has not pushed a job for yet
@@ -308,9 +303,6 @@ private:
 	std::atomic<bool> done {false};
 	//! Threads that reserved a slot but have not pushed their job yet
 	std::atomic<idx_t> active_producers {0};
-	std::atomic<bool> claim_contended {false};
-	optional_ptr<StateWithBlockableTasks> parked_on ABSL_GUARDED_BY(lock);
-	idx_t parked_claims ABSL_GUARDED_BY(lock) = 0;
 	//! Async I/O executor (async pool)
 	std::shared_ptr<TaskExecutor> executor;
 };

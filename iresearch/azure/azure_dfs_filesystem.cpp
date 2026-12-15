@@ -77,6 +77,7 @@ static void Walk(const Azure::Storage::Files::DataLake::DataLakeFileSystemClient
 					OpenFileInfo info(elt.Name);
 					info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 					auto &extended_info = *info.extended_info;
+					extended_info.directory = false;
 					extended_info.file_size = NumericCast<idx_t>(elt.FileSize);
 					extended_info.last_modified = AzureStorageFileSystem::ToTimestamp(elt.LastModified);
 					auto etag = AzureStorageFileSystem::StripETagQuotes(elt.ETag);

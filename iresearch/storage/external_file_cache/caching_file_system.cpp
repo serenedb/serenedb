@@ -14,7 +14,6 @@ namespace duckdb {
 
 namespace {
 
-
 FileBufferHandleGroup OnePin(FilePin pin) {
 	std::vector<FilePin> pins;
 	pins.push_back(std::move(pin));

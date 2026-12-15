@@ -348,7 +348,7 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 	const auto &options = bind.options;
 	const auto &file_path = bind.file;
 	try {
-		state.content = MarkdownReader::ReadMarkdownFile(context, file_path, options);
+		state.content = MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
 		const auto content = state.content.text;
 		switch (KIND) {
 		case MarkdownReadKind::DOCUMENTS:

@@ -162,10 +162,6 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) 
 		auto outcome = ScanReadAheadProduce::DONE;
 		auto job = claim_and_schedule(io_tasks, outcome);
 		if (!job) {
-			if (outcome == ScanReadAheadProduce::BUSY) {
-				claim_contended.store(true, std::memory_order_relaxed);
-				return false;
-			}
 			if (outcome == ScanReadAheadProduce::SKIPPED) {
 				return true;
 			}
@@ -184,52 +180,6 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) 
 		throw;
 	} // LCOV_EXCL_STOP
 	return true;
-}
-
-bool ScanReadAhead::TryParkClaim(TableFunctionInput &data_p) {
-	if (data_p.results_execution_mode != AsyncResultsExecutionMode::TASK_EXECUTOR || !data_p.interrupt_state ||
-	    !data_p.blockable) {
-		return false;
-	}
-	absl::MutexLock guard(lock);
-	if (!ready_queue.empty() || !HasActiveProducers()) {
-		return false;
-	}
-	{
-		const absl::MutexLock blocked_guard(data_p.blockable->lock);
-		if (!data_p.blockable->BlockTask(*data_p.interrupt_state)) {
-			return false;
-		}
-	}
-	parked_on = data_p.blockable;
-	parked_claims++;
-	data_p.async_result = AsyncResultType::BLOCKED;
-	return true;
-}
-
-std::vector<InterruptState> ScanReadAhead::TakeParkedClaims(idx_t count) {
-	count = MinValue(count, parked_claims);
-	if (count == 0) {
-		return {};
-	}
-	std::vector<InterruptState> woken;
-	{
-		const absl::MutexLock blocked_guard(parked_on->lock);
-		woken = parked_on->TakeBlockedTasks(count);
-	}
-	parked_claims = woken.size() < count ? 0 : parked_claims - count;
-	return woken;
-}
-
-void ScanReadAhead::WakeParkedClaims() {
-	std::vector<InterruptState> woken;
-	{
-		absl::MutexLock guard(lock);
-		woken = TakeParkedClaims(NumericLimits<idx_t>::Maximum());
-	}
-	for (auto &state : woken) {
-		state.Callback();
-	}
 }
 
 bool ScanReadAhead::IsDone() const {
@@ -277,11 +227,11 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
 		}
 		bool waits_for_memory = false;
 		job = ClaimJob(waits_for_memory);
-		if (!job && !waits_for_memory && IsDone() && !HasActiveProducers()) {
+		if (!job && !waits_for_memory && IsDone()) {
 			// re-check the queue, a job may have been pushed between the claim and the done check
 			job = ClaimJob(waits_for_memory);
 			if (!job && !waits_for_memory) {
-				if (HasPendingJobs()) {
+				if (!HasActiveProducers() && HasPendingJobs()) {
 					// with no producers left the held-back jobs can never be admitted, their rows would be lost
 					throw InternalException("Read-ahead exhausted with jobs still held back, "
 					                        "batch indexes must be gapless from 0");
@@ -293,9 +243,6 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
 			return ScanReadAheadAcquire::EXHAUSTED;
 		}
 		if (!job) {
-			if (TryParkClaim(data_p)) {
-				return ScanReadAheadAcquire::PARKED;
-			}
 			// another thread is between claiming an assignment and pushing its job, wait for it
 			ScanReadAheadYield(context);
 			continue;
@@ -345,43 +292,27 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 	for (auto &task : read_tasks) {
 		executor->ScheduleTask(std::move(task));
 	}
-	std::vector<InterruptState> woken;
-	{
-		absl::MutexLock guard(lock);
-		if (memory_governor) {
-			memory_governor->UpdateReservation(pending_io_bytes.load());
-			backlog_budget = memory_governor->BackpressureBudget();
-		}
-		// producers push concurrently, so admit jobs to the queue in batch-index order
-		if (job->batch_index < next_batch_index || !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
-			throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
-		}
-		woken = AdmitPendingJobs();
+	absl::MutexLock guard(lock);
+	if (memory_governor) {
+		memory_governor->UpdateReservation(pending_io_bytes.load());
+		backlog_budget = memory_governor->BackpressureBudget();
 	}
-	for (auto &state : woken) {
-		state.Callback();
+	// producers push concurrently, so admit jobs to the queue in batch-index order
+	if (job->batch_index < next_batch_index || !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
+		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
 	}
+	AdmitPendingJobs();
 }
 
 void ScanReadAhead::SkipBatch(idx_t batch_index) {
-	std::vector<InterruptState> woken;
-	{
-		absl::MutexLock guard(lock);
-		if (batch_index < next_batch_index || !pending_jobs.emplace(batch_index, nullptr).second) {
-			throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
-		}
-		woken = AdmitPendingJobs();
-		if (woken.empty() && !claim_contended.exchange(false, std::memory_order_relaxed)) {
-			woken = TakeParkedClaims(1);
-		}
+	absl::MutexLock guard(lock);
+	if (batch_index < next_batch_index || !pending_jobs.emplace(batch_index, nullptr).second) {
+		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
 	}
-	for (auto &state : woken) {
-		state.Callback();
-	}
+	AdmitPendingJobs();
 }
 
-std::vector<InterruptState> ScanReadAhead::AdmitPendingJobs() {
-	const auto queued = ready_queue.size();
+void ScanReadAhead::AdmitPendingJobs() {
 	while (!pending_jobs.empty() && pending_jobs.begin()->first == next_batch_index) {
 		if (pending_jobs.begin()->second) {
 			ready_queue.push_back(std::move(pending_jobs.begin()->second));
@@ -390,12 +321,10 @@ std::vector<InterruptState> ScanReadAhead::AdmitPendingJobs() {
 		next_batch_index++;
 	}
 	ready_jobs.store(ready_queue.size(), std::memory_order_release);
-	return TakeParkedClaims(ready_queue.size() - queued);
 }
 
 void ScanReadAhead::PushError(ErrorData error) {
 	executor->PushError(std::move(error));
-	WakeParkedClaims();
 }
 
 void ScanReadAhead::ScheduleFileOpen(std::function<void()> open_fn, std::function<void()> cancel_fn) {

@@ -5,6 +5,7 @@
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
@@ -348,7 +349,7 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	{
 		absl::MutexLock guard(reader_lock);
 		if (!StreamClaims() && factory->reader) {
-			adopted.reset(static_cast<IPCFileStreamReader *>(factory->reader.release()));
+			adopted = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
 		}
 	}
 	lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
@@ -415,7 +416,7 @@ void ArrowFile::PrepareScan(ClientContext &context, ArrowFileLocalState &lstate)
 			if (!factory->reader) {
 				throw InternalException("ArrowFile counted a file whose reader was moved");
 			}
-			lstate.count_owned_reader.reset(static_cast<IPCFileStreamReader *>(factory->reader.release()));
+			lstate.count_owned_reader = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
 			lstate.count_reader = lstate.count_owned_reader.get();
 			return;
 		}

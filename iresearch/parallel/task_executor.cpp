@@ -1,5 +1,4 @@
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/parallel/task_notifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -23,7 +22,6 @@ public:
 		}
 		TaskExecutionResult result;
 		try {
-			TaskNotifier task_notifier {executor.context};
 			do {
 				result = task->ExecuteTaskStep();
 			} while (result == TaskExecutionResult::TASK_NOT_FINISHED && !TaskScheduler::ShouldYield(mode));

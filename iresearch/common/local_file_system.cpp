@@ -279,9 +279,7 @@ public:
 		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
 	}
 	FileType Type();
-	void SetType(FileType file_type) {
-		type.store(file_type, std::memory_order_relaxed);
-	}
+	FileMetadata Stats();
 
 private:
 	std::atomic<FileType> type {FileType::FILE_TYPE_INVALID};
@@ -740,26 +738,22 @@ bool LocalFileSystem::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle &handle) {
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	const auto stats = StatsInternal(unix_handle.fd, handle.GetPath());
-	unix_handle.SetType(stats.file_type);
-	return stats.file_size;
+	return handle.Cast<UnixFileHandle>().Stats().file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
-	auto &unix_handle = handle.Cast<UnixFileHandle>();
-	const auto stats = StatsInternal(unix_handle.fd, handle.GetPath());
-	unix_handle.SetType(stats.file_type);
-	return stats.last_modification_time;
+	return handle.Cast<UnixFileHandle>().Stats().last_modification_time;
+}
+
+FileMetadata UnixFileHandle::Stats() {
+	auto stats = StatsInternal(fd, path);
+	type.store(stats.file_type, std::memory_order_relaxed);
+	return stats;
 }
 
 FileType UnixFileHandle::Type() {
-	auto known = type.load(std::memory_order_relaxed);
-	if (known == FileType::FILE_TYPE_INVALID) {
-		known = StatsInternal(fd, path).file_type;
-		type.store(known, std::memory_order_relaxed);
-	}
-	return known;
+	const auto known = type.load(std::memory_order_relaxed);
+	return known == FileType::FILE_TYPE_INVALID ? Stats().file_type : known;
 }
 
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
@@ -767,8 +761,7 @@ FileType LocalFileSystem::GetFileType(FileHandle &handle) {
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
-	int fd = handle.Cast<UnixFileHandle>().fd;
-	auto file_metadata = StatsInternal(fd, handle.GetPath());
+	auto file_metadata = handle.Cast<UnixFileHandle>().Stats();
 	file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
 	return file_metadata;
 }

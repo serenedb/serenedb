@@ -266,7 +266,8 @@ public:
 	}
 
 	static bool TakeFile(MultiFileGlobalState &gstate, OpenFileInfo &file) {
-		if (gstate.files_wanted == gstate.files_taken || !gstate.file_list.Scan(gstate.file_list_scan, file)) {
+		if (gstate.files_wanted.load(std::memory_order_relaxed) == gstate.files_taken ||
+		    !gstate.file_list.Scan(gstate.file_list_scan, file)) {
 			return false;
 		}
 		gstate.files_taken++;
@@ -294,7 +295,7 @@ public:
 
 	static void ReplaceEmptyFile(MultiFileGlobalState &gstate) {
 		absl::MutexLock guard(gstate.lock);
-		gstate.files_wanted = gstate.files_wanted.GetIndex() + 1;
+		gstate.files_wanted.fetch_add(1, std::memory_order_relaxed);
 		if (gstate.read_ahead) {
 			gstate.read_ahead->Resume();
 		}
@@ -1219,8 +1220,9 @@ public:
 			    gstate.max_threads, SMALL_FILE_OPENERS * (SMALL_FILE_BYTES + bytes.GetIndex()) / SMALL_FILE_BYTES);
 		}
 		auto files = gstate.max_threads * RUNS_PER_THREAD * per_run;
-		if (gstate.files_wanted.IsValid()) {
-			files = MinValue(files, gstate.files_wanted.GetIndex());
+		if (const auto wanted = gstate.files_wanted.load(std::memory_order_relaxed);
+		    wanted != DConstants::INVALID_INDEX) {
+			files = MinValue(files, wanted);
 		}
 		files = MinValue(files, gstate.file_list.GetFileCount(files).count);
 		const auto runs = MaxValue<idx_t>((files + per_run - 1) / per_run, 1);
@@ -1245,19 +1247,14 @@ public:
 	static MultiFileClaimResult ClaimNextJobInternal(ClientContext &context, const MultiFileBindData &bind_data,
 	                                                 MultiFileGlobalState &gstate,
 	                                                 ScanReadAheadJobWrapper<MultiFileScanJobState> &job,
-	                                                 bool takes_runs, bool waits) {
+	                                                 bool takes_runs) {
 		if (gstate.one_row_files) {
 			return ClaimFromRun(context, bind_data, gstate, job, takes_runs);
-		}
-		std::unique_lock<absl::Mutex> parallel_lock(gstate.lock, std::defer_lock);
-		if (waits) {
-			parallel_lock.lock();
-		} else if (!parallel_lock.try_lock()) {
-			return MultiFileClaimResult::BUSY;
 		}
 		const auto previous = std::move(job.reader);
 		const auto previous_file = job.file_index;
 		auto &retired = job.retired;
+		std::unique_lock<absl::Mutex> parallel_lock(gstate.lock);
 		if (gstate.planned) {
 			return ClaimPlannedJob(context, bind_data, gstate, job, parallel_lock, retired);
 		}
@@ -1339,8 +1336,8 @@ public:
 	static MultiFileClaimResult ClaimNextJob(ClientContext &context, const MultiFileBindData &bind_data,
 	                                         MultiFileGlobalState &gstate,
 	                                         ScanReadAheadJobWrapper<MultiFileScanJobState> &job,
-	                                         bool takes_runs = true, bool waits = true) {
-		const auto result = ClaimNextJobInternal(context, bind_data, gstate, job, takes_runs, waits);
+	                                         bool takes_runs = true) {
+		const auto result = ClaimNextJobInternal(context, bind_data, gstate, job, takes_runs);
 		job.retired.clear();
 		return result;
 	}
@@ -1488,7 +1485,8 @@ public:
 		}
 
 		if (input.row_limit.IsValid() && whole_file_column.IsValid()) {
-			result->files_wanted = MaxValue<idx_t>(input.row_limit.GetIndex(), result->files_taken);
+			result->files_wanted.store(MaxValue<idx_t>(input.row_limit.GetIndex(), result->files_taken),
+			                           std::memory_order_relaxed);
 		}
 
 		auto expand_result = bind_data.file_list->GetExpandResult();
@@ -1499,9 +1497,9 @@ public:
 		if (result->one_row_files) {
 			result->shares_mapping = MappingIsPerScan(bind_data, *result);
 			PlanRuns(*result);
-		} else if (result->files_wanted.IsValid()) {
-			result->max_threads =
-			    MinValue<idx_t>(result->max_threads, MaxValue<idx_t>(result->files_wanted.GetIndex(), 1));
+		} else if (const auto wanted = result->files_wanted.load(std::memory_order_relaxed);
+		           wanted != DConstants::INVALID_INDEX) {
+			result->max_threads = MinValue<idx_t>(result->max_threads, MaxValue<idx_t>(wanted, 1));
 		}
 		if (result->planned) {
 			result->max_threads =
@@ -1808,12 +1806,7 @@ public:
 		if (!job->scan_state) {
 			job->scan_state = bind_data.interface->InitializeLocalState(context, *gstate.global_state);
 		}
-		const auto claim = ClaimNextJob(context, bind_data, gstate, *job, true, false);
-		if (claim != MultiFileClaimResult::CLAIMED) {
-			if (claim == MultiFileClaimResult::BUSY) {
-				outcome = ScanReadAheadProduce::BUSY;
-				lstate.spare_state = std::move(job->scan_state);
-			}
+		if (ClaimNextJob(context, bind_data, gstate, *job) != MultiFileClaimResult::CLAIMED) {
 			return nullptr;
 		}
 		if (job->waits_for) {
@@ -1822,7 +1815,7 @@ public:
 		auto scheduled = job->reader->ScheduleIO(context, *gstate.global_state, *job->scan_state);
 		if (scheduled.GetResultType() == AsyncResultType::FINISHED) {
 			RecycleScanState(gstate, lstate, std::move(job->scan_state));
-			if (gstate.files_wanted.IsValid()) {
+			if (gstate.files_wanted.load(std::memory_order_relaxed) != DConstants::INVALID_INDEX) {
 				ReplaceEmptyFile(gstate);
 			}
 			gstate.read_ahead->SkipBatch(job->batch_index);
@@ -1896,9 +1889,6 @@ public:
 			    return ProduceJob(context, bind_data, gstate, lstate, io_tasks, outcome);
 		    },
 		    claimed);
-		if (!claimed && acquired == ScanReadAheadAcquire::PARKED) {
-			return acquired;
-		}
 		if (acquired == ScanReadAheadAcquire::EXHAUSTED) {
 			// finish scan states left in the recycle pool so per-file accounting completes
 			if (lstate.spare_state) {
@@ -1934,9 +1924,6 @@ public:
 			if (data.job_state != MultiFileJobState::DECODE) {
 				const bool enough_rows = data.job_state == MultiFileJobState::NONE && data_p.enough_rows &&
 				                         data_p.enough_rows->load(std::memory_order_relaxed);
-				if (enough_rows && gstate.read_ahead) {
-					gstate.read_ahead->WakeParkedClaims();
-				}
 				auto acquired = enough_rows && !gstate.one_row_files ? ScanReadAheadAcquire::EXHAUSTED
 				                : gstate.read_ahead
 				                    ? AcquireNextReadAhead(context, data_p, data, gstate, bind_data)
@@ -1963,7 +1950,8 @@ public:
 					RecycleScanState(gstate, data, std::move(data.job->scan_state));
 				}
 				data.job_state = MultiFileJobState::NONE;
-				if (gstate.files_wanted.IsValid() && data.rows_scanned == data.rows_before_job) {
+				if (gstate.files_wanted.load(std::memory_order_relaxed) != DConstants::INVALID_INDEX &&
+				    data.rows_scanned == data.rows_before_job) {
 					ReplaceEmptyFile(gstate);
 				}
 				// emit any trailing chunk, then loop to acquire the next job

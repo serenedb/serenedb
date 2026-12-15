@@ -569,6 +569,7 @@ void AWSListObjectV2::AppendFileList(const S3ListObjectsV2Result &response, std:
 			}
 			OpenFileInfo result_file(parsed_path);
 			auto extra_info = std::make_shared<ExtendedOpenFileInfo>();
+			extra_info->directory = parsed_path.back() == '/';
 			if (!object.last_modified.empty()) {
 				extra_info->last_modified =
 				    TimestampValue::Get(Value(object.last_modified).DefaultCastAs(LogicalType::TIMESTAMP));

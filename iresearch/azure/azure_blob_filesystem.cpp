@@ -433,6 +433,7 @@ std::vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const std::string &pa
 				OpenFileInfo info(absl::StrCat(path_result_prefix, "/", key.Name));
 				info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 				auto &extended_info = *info.extended_info;
+				extended_info.directory = false;
 				extended_info.file_size = NumericCast<idx_t>(key.BlobSize);
 				extended_info.last_modified = ToTimestamp(key.Details.LastModified);
 				auto etag = StripETagQuotes(key.Details.ETag.ToString());

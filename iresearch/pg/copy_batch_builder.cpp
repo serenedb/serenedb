@@ -107,6 +107,7 @@ bool CopyBatchBuilder::Feed(std::string_view bytes, bool stable) {
   }
   return AddRows(bytes, stable);
 }
+
 std::exception_ptr BinaryStopError(BinaryStop stop, std::string_view bytes,
                                    size_t pos, size_t columns) {
   const auto rest = bytes.size() - pos;

@@ -28,14 +28,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <iresearch/common/serializer/buffered_file_writer.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/types.hpp"
 
@@ -44,7 +42,8 @@ namespace irs {
 class ColFileWriter final {
  public:
   static constexpr size_t kChunkSize = size_t{64} << 10;
-  static constexpr size_t kMaxQueued = size_t{64} << 20;
+  static constexpr size_t kMaxQueued = 1024 * kChunkSize;
+  static_assert(kChunkSize >= duckdb::BufferedFileWriter::DIRECT_WRITE_SIZE);
 
   using Output = std::unique_ptr<duckdb::BufferedFileWriter>;
   using Opener = absl::AnyInvocable<Output()>;
@@ -63,20 +62,35 @@ class ColFileWriter final {
  private:
   struct Buffer {
     std::array<byte_type, kChunkSize> bytes;
+    std::unique_ptr<Buffer> next;
+    uint32_t copying = 0;
   };
 
-  struct Chunk {
-    std::unique_ptr<Buffer> data;
-    uint32_t copying = 0;
+  class Queue {
+   public:
+    ~Queue() noexcept {
+      while (Pop()) {
+      }
+    }
+
+    bool Empty() const noexcept { return !_head; }
+    const Buffer& Front() const noexcept { return *_head; }
+    Buffer& Back() noexcept { return *_tail; }
+    Buffer& Push(std::unique_ptr<Buffer> buffer) noexcept;
+    std::unique_ptr<Buffer> Pop() noexcept;
+
+   private:
+    std::unique_ptr<Buffer> _head;
+    Buffer* _tail = nullptr;
   };
 
   std::unique_ptr<Buffer> Acquire();
   void Recycle(std::unique_ptr<Buffer> buffer) noexcept;
-  uint64_t Write(uint64_t alignment, std::span<const std::string_view> parts);
+  uint64_t Write(bool align, std::span<const std::string_view> parts);
   duckdb::BufferedFileWriter& Out();
-  void TakeReady(std::vector<Chunk>& batch)
+  void TakeReady(Queue& batch) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void Fail(std::exception_ptr error) noexcept
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Fail(std::exception_ptr error) noexcept;
   void ThrowIfFailed() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool HasRoom() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool Idle() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -92,7 +106,7 @@ class ColFileWriter final {
   size_t _copying ABSL_GUARDED_BY(_mutex) = 0;
   bool _writing ABSL_GUARDED_BY(_mutex) = false;
   std::exception_ptr _error ABSL_GUARDED_BY(_mutex);
-  std::deque<Chunk> _chunks ABSL_GUARDED_BY(_mutex);
+  Queue _chunks ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs

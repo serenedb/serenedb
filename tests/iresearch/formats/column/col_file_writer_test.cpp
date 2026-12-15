@@ -38,6 +38,8 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iterator>
+#include <latch>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -568,6 +570,49 @@ TEST(ColFileWriterWriteErrorTest, AFailedAllocationFailsEveryLaterOne) {
   EXPECT_THROW(file.Finish(), std::bad_alloc);
 }
 
+TEST(ColFileWriterWriteErrorTest, AppendsRacingAFailedAllocationFailToo) {
+  constexpr std::string_view kPoint = "irs::ColFileWriter::Allocate";
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  constexpr size_t kRounds = 500;
+  constexpr size_t kThreads = 4;
+  constexpr size_t kAppends = 1000;
+  static_assert(kThreads * kAppends + 3 < kChunk);
+  if (!duckdb::FaultPoints::Arm(kPoint)) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  const absl::Cleanup disarm = [&] { duckdb::FaultPoints::Disarm(kPoint); };
+  const auto large = Content(0, 0, kChunk + 10);
+  for (size_t round = 0; round != kRounds; ++round) {
+    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+    irs::ColFileWriter file{Creates(dir)};
+    duckdb::FaultPoints::Disarm(kPoint);
+    EXPECT_EQ(0U, file.Append("abc"));
+    duckdb::FaultPoints::Arm(kPoint);
+    std::latch start{kThreads + 1};
+    std::vector<std::thread> appenders;
+    appenders.reserve(kThreads);
+    for (size_t t = 0; t != kThreads; ++t) {
+      appenders.emplace_back([&] {
+        start.arrive_and_wait();
+        try {
+          for (size_t i = 0; i != kAppends; ++i) {
+            file.Append("x");
+          }
+        } catch (const std::bad_alloc&) {
+        }
+      });
+    }
+    start.arrive_and_wait();
+    EXPECT_THROW(file.Append(large), std::bad_alloc);
+    for (auto& appender : appenders) {
+      appender.join();
+    }
+    EXPECT_THROW(file.Append("late"), std::bad_alloc);
+    EXPECT_THROW(file.Finish(), std::bad_alloc);
+  }
+}
+
 TEST(ColFileWriterWriteErrorTest,
      AFailedAllocationWhileTheWriterIsHeldFailsEveryLaterOne) {
   constexpr std::string_view kWrite = "irs::ColFileWriter::Write";
@@ -745,7 +790,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
 }
 
 TEST(ColFileWriterWriterTest,
-     LargeAppendsOfSeveralPartsReachTheFileInWholeChunks) {
+     LargeAppendsOfSeveralPartsReachTheFileAsTheyAre) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string written;
   std::vector<std::string> calls;
@@ -762,19 +807,45 @@ TEST(ColFileWriterWriterTest,
   EXPECT_EQ(kChunk, file.AppendAligned(parts));
   EXPECT_EQ(3 * kChunk + 2048, file.Append(last));
   Close(file);
-  ASSERT_GT(calls.size(), 5U);
   EXPECT_EQ((std::vector<std::string>{
               absl::StrCat("commit 0 ", kChunk),
-              absl::StrCat("append ", kChunk, " ", kChunk),
-              absl::StrCat("append ", 2 * kChunk, " ", kChunk),
+              absl::StrCat("append ", kChunk, " ", big.size()),
+              absl::StrCat("commit ", kChunk + big.size(), " ",
+                           2 * kChunk - big.size()),
               absl::StrCat("append ", 3 * kChunk, " ", kChunk),
               absl::StrCat("append ", 4 * kChunk, " ", 2 * kChunk),
+              absl::StrCat("commit ", 6 * kChunk, " 2048"),
             }),
-            std::vector<std::string>(calls.begin(), calls.begin() + 5));
-  EXPECT_TRUE(calls[5].starts_with(absl::StrCat("commit ", 6 * kChunk, " ")))
-    << calls[5];
-  EXPECT_TRUE(written.substr(0, 6 * kChunk + 2048) ==
-              head + big + small + last);
+            calls);
+  EXPECT_TRUE(written == head + big + small + last);
+}
+
+TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
+  constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
+  constexpr auto kBlock = 2 * kChunk;
+  std::string written;
+  std::vector<std::string> calls;
+  auto& fs =
+    duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
+  const auto head = Content(0, 0, 10);
+  const auto first = Content(1, 0, kBlock);
+  const auto second = Content(1, 1, kBlock);
+  const auto third = Content(1, 2, kBlock);
+  EXPECT_EQ(0U, file.Append(head));
+  const std::string_view parts[] = {first, second, third};
+  EXPECT_EQ(16U, file.AppendAligned(parts));
+  Close(file);
+  EXPECT_EQ((std::vector<std::string>{
+              absl::StrCat("commit 0 ", kChunk),
+              absl::StrCat("append ", kChunk, " ", kChunk + 16),
+              absl::StrCat("append ", 2 * kChunk + 16, " ", kBlock),
+              absl::StrCat("append ", 4 * kChunk + 16, " ", kBlock - 16),
+              absl::StrCat("commit ", 6 * kChunk, " 16"),
+            }),
+            calls);
+  EXPECT_TRUE(written == head + std::string(6, '\0') + first + second + third);
 }
 
 TEST(ColFileWriterWriterTest,

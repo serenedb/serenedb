@@ -112,9 +112,10 @@ private:
 
 ScanReadAheadJob::~ScanReadAheadJob() = default;
 
-ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p,
+ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p, idx_t min_job_bytes_p,
                              std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p)
-    : context(context), read_ahead_depth(read_ahead_depth_p), memory_governor(std::move(memory_governor_p)),
+    : context(context), read_ahead_depth(read_ahead_depth_p), min_job_bytes(min_job_bytes_p),
+      memory_governor(std::move(memory_governor_p)),
       open_window(
           MaxValue<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
 	D_ASSERT(read_ahead_depth_p > 0);
@@ -130,7 +131,7 @@ void ScanReadAhead::CancelAndDrain() {
 	executor->CancelAndDrain();
 }
 
-std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context) {
+std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context, idx_t min_job_bytes) {
 	if (!TaskScheduler::GetScheduler(context).HasWorkers() || TaskScheduler::QueryAsyncThreads(context) == 0) {
 		// read-ahead schedules its I/O on the async pool, without async threads there is nothing to gain
 		return nullptr;
@@ -141,10 +142,10 @@ std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context) {
 	}
 	if (configured_depth < 0) {
 		// automatic mode, unlimited depth, the backlog is bounded by a temp-memory reservation instead
-		return std::make_unique<ScanReadAhead>(context, NumericLimits<idx_t>::Maximum(),
-		                                std::make_unique<ManagedAsyncMemoryGovernor>(context));
+		return std::make_unique<ScanReadAhead>(context, NumericLimits<idx_t>::Maximum(), min_job_bytes,
+		                                       std::make_unique<ManagedAsyncMemoryGovernor>(context));
 	}
-	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), nullptr);
+	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), min_job_bytes, nullptr);
 }
 
 bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) {
@@ -182,9 +183,13 @@ bool ScanReadAhead::HasActiveProducers() const {
 	return active_producers.load() > 0;
 }
 
-std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob() {
+std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob(bool &waits_for_memory) {
 	absl::MutexLock guard(lock);
 	if (ready_queue.empty()) {
+		return nullptr;
+	}
+	if (!ready_queue.front()->TryAdmit()) {
+		waits_for_memory = true;
 		return nullptr;
 	}
 	auto job = std::move(ready_queue.front());
@@ -209,11 +214,12 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
 		// keep the queue full before claiming
 		while (TryProduceJob(claim_and_schedule)) {
 		}
-		job = ClaimJob();
-		if (!job && IsDone() && !HasActiveProducers()) {
+		bool waits_for_memory = false;
+		job = ClaimJob(waits_for_memory);
+		if (!job && !waits_for_memory && IsDone() && !HasActiveProducers()) {
 			// re-check the queue, a job may have been pushed between the claim and the done check
-			job = ClaimJob();
-			if (!job) {
+			job = ClaimJob(waits_for_memory);
+			if (!job && !waits_for_memory) {
 				if (HasPendingJobs()) {
 					// with no producers left the held-back jobs can never be admitted, their rows would be lost
 					throw InternalException("Read-ahead exhausted with jobs still held back, "
@@ -221,6 +227,9 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
 				}
 				return ScanReadAheadAcquire::EXHAUSTED;
 			}
+		}
+		if (waits_for_memory) {
+			return ScanReadAheadAcquire::EXHAUSTED;
 		}
 		if (!job) {
 			// another thread is between claiming an assignment and pushing its job, wait for it
@@ -254,7 +263,6 @@ bool ScanReadAhead::TryReserveSlot() {
 
 void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<std::unique_ptr<AsyncTask>> io_tasks) {
 	// beyond its scheduled I/O a job carries scan-state overhead (row-group sized decode buffers)
-	static constexpr idx_t MINIMUM_JOB_IO_CHARGE = 16ULL * 1024 * 1024;
 	auto completion = std::make_shared<ReadAheadJobCompletion>(executor);
 	job->io_completion = completion;
 	// wrap all reads before scheduling any, a wrapped task settles the completion even when scheduling throws
@@ -264,7 +272,7 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 		job->io_bytes += task->GetIOSize();
 		read_tasks.push_back(std::make_unique<ReadAheadIOTask>(*executor, std::move(task), completion));
 	}
-	job->io_bytes = MaxValue<idx_t>(job->io_bytes, MINIMUM_JOB_IO_CHARGE);
+	job->io_bytes = MaxValue<idx_t>(job->io_bytes, min_job_bytes);
 	pending_io_bytes += job->io_bytes;
 	// schedule the reads detached on the async pool right away, logged under their own label
 	if (!read_tasks.empty()) {

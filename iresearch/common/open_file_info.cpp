@@ -50,6 +50,21 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, idx_t &result) 
 		return false;
 	}
 	auto &value = entry->second;
+	if (!value.IsNull()) {
+		switch (value.type().id()) {
+		case LogicalTypeId::UBIGINT:
+			result = UBigIntValue::Get(value);
+			return true;
+		case LogicalTypeId::BIGINT:
+			if (BigIntValue::Get(value) >= 0) {
+				result = UnsafeNumericCast<idx_t>(BigIntValue::Get(value));
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
+	}
 	std::string error_message;
 	auto ubigint_value = value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
 	if (!ubigint_value || ubigint_value->IsNull()) {
@@ -68,6 +83,10 @@ bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, timestamp_t &re
 		return false;
 	}
 	auto &value = entry->second;
+	if (!value.IsNull() && value.type().id() == LogicalTypeId::TIMESTAMP) {
+		result = TimestampValue::Get(value);
+		return true;
+	}
 	std::string error_message;
 	auto timestamp_value = value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
 	if (!timestamp_value || timestamp_value->IsNull()) {

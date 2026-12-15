@@ -15,33 +15,29 @@
 
 namespace duckdb {
 
+static optional_ptr<PhysicalTableScan> FindUnfilteredScan(PhysicalOperator &plan) {
+	std::reference_wrapper<PhysicalOperator> current = plan;
+	while (current.get().type == PhysicalOperatorType::PROJECTION) {
+		current = current.get().children[0];
+	}
+	if (current.get().type != PhysicalOperatorType::TABLE_SCAN) {
+		return nullptr;
+	}
+	auto &scan = current.get().Cast<PhysicalTableScan>();
+	if (scan.table_filters && scan.table_filters->HasFilters()) {
+		return nullptr;
+	}
+	return scan;
+}
+
 bool UseBatchLimit(PhysicalOperator &child_node, BoundLimitNode &limit_val, BoundLimitNode &offset_val) {
 #ifdef DUCKDB_ALTERNATIVE_VERIFY
 	return true;
 #else
 	// we only want to use the batch limit when we are executing a complex query (e.g. involving a filter or join)
 	// if we are doing a limit over a table scan we are otherwise scanning a lot of rows just to throw them away
-	std::reference_wrapper<PhysicalOperator> current_ref(child_node);
-	bool finished = false;
-	while (!finished) {
-		auto &current_op = current_ref.get();
-		switch (current_op.type) {
-		case PhysicalOperatorType::TABLE_SCAN: {
-			auto &table_scan = current_op.Cast<PhysicalTableScan>();
-			if (table_scan.table_filters && table_scan.table_filters->HasFilters()) {
-				finished = true;
-				break;
-			}
-			// limit on a table scan without filters - never use batch limit
-			return false;
-		}
-		case PhysicalOperatorType::PROJECTION:
-			current_ref = current_op.children[0];
-			break;
-		default:
-			finished = true;
-			break;
-		}
+	if (FindUnfilteredScan(child_node)) {
+		return false;
 	}
 	// we only use batch limit when we are computing a small amount of values
 	// as the batch limit materializes this many rows PER thread
@@ -174,6 +170,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 	// Unpartitioned hash tables become expensive to Combine at large sizes
 	static constexpr idx_t LIMITED_DISTINCT_THRESHOLD = 100000;
 	if (total_limit.IsValid()) {
+		if (auto scan = FindUnfilteredScan(plan)) {
+			scan->row_limit = total_limit;
+		}
 		// Create the child plan first, then rewrite safe DISTINCT/GROUP BY hash aggregates into LIMITED_DISTINCT.
 		// The LIMIT node still stays on top to enforce the actual LIMIT/OFFSET semantics.
 		auto *limited_plan = total_limit.GetIndex() <= LIMITED_DISTINCT_THRESHOLD

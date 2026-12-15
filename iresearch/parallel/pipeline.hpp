@@ -205,6 +205,8 @@ public:
 	//! Updates the batch index of a pipeline (and returns the new minimum batch index)
 	idx_t UpdateBatchIndex(idx_t old_index, idx_t new_index);
 
+	void StopClaiming(idx_t last_batch = 0);
+
 private:
 	//! Tells the progress verifier (if any) that a new run of this pipeline starts
 	void NotifyProgressReset();

@@ -521,8 +521,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterOwnerStatemen
 		SetObjectTarget(*info, GrantObjectType(ObjectTypeKeyword(target.GetChild(0))),
 		                QualifiedName(Identifier(TransformColIdName(transformer, target.GetChild(1)))));
 	} else {
-		SetObjectTarget(*info, GrantObjectType(ObjectTypeKeyword(target.GetChild(0))),
-		                transformer.Transform<QualifiedName>(target.GetChild(2)));
+		auto keyword = ObjectTypeKeyword(target.GetChild(0));
+		SetObjectTarget(*info, GrantObjectType(keyword), transformer.Transform<QualifiedName>(target.GetChild(2)));
+		info->is_domain = keyword == "DOMAIN";
 		if (target.Child<OptionalParseResult>(1).HasResult()) {
 			info->if_not_found = OnEntryNotFound::RETURN_NULL;
 		}
@@ -646,8 +647,9 @@ static std::vector<ObjectReference> TransformGrantTarget(PEGTransformer &transfo
 		return names;
 	}
 	auto &objtype_opt = target.Child<OptionalParseResult>(0);
-	info.entry_catalog_type =
-	    GrantObjectType(objtype_opt.HasResult() ? ObjectTypeKeyword(objtype_opt.GetResult()) : "TABLE");
+	const std::string keyword = objtype_opt.HasResult() ? ObjectTypeKeyword(objtype_opt.GetResult()) : "TABLE";
+	info.entry_catalog_type = GrantObjectType(keyword);
+	info.is_domain = keyword == "DOMAIN";
 	for (auto &name : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(1))) {
 		names.push_back(ObjectReference {transformer.Transform<QualifiedName>(name.get())});
 	}

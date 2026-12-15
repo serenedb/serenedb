@@ -275,10 +275,6 @@ std::string CopyPrintout(std::string_view value) {
 	return absl::StrCat(value.substr(0, size), "...");
 }
 
-bool CopyValidText(std::string_view bytes) {
-	return Utf8TextValid(bytes.data(), bytes.size());
-}
-
 std::string CopyInvalidUtf8(std::string_view bytes) {
 	const idx_t valid = Utf8Proc::ValidPrefixLength(bytes.data(), bytes.size());
 	idx_t offset = bytes.substr(0, valid).find('\0');

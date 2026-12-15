@@ -9,7 +9,7 @@ sidebar_position: 26
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `DISCARD` statement releases state the current session has built up, so a connection can be handed to the next client as if it were new. Connection poolers run `DISCARD ALL` between clients.
+The `DISCARD` statement releases state the current session has built up, so a connection can be handed to the next client as if it were new. Connection poolers run `DISCARD ALL` between clients. [Connection pools](../../../get-started/connect.md#connection-pools) describes what a pool needs from the server.
 
 ## Targets
 

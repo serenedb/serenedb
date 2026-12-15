@@ -70,9 +70,8 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 }
 
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, irs::TrackedAllocator<> allocator,
-                    AllocatedData &data, idx_t padding, idx_t max_size) {
-	const idx_t file_size = handle.GetFileSize();
-	const bool until_end = handle.GetFileCompressionType().IsCompressed() || handle.IsPipe() || file_size == 0;
+                    AllocatedData &data, idx_t file_size, idx_t padding, idx_t max_size) {
+	const bool until_end = file_size == 0 || handle.GetFileCompressionType().IsCompressed() || handle.IsPipe();
 	idx_t capacity = until_end ? MaxValue<idx_t>(NextPowerOfTwo(file_size), ROW_STREAM_READ_BYTES) : file_size;
 	GrowAllocatedData(allocator, data, 0, capacity, padding);
 	idx_t size = 0;
@@ -95,14 +94,16 @@ idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::strin
 }
 
 std::shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const std::string &path) {
+	const idx_t file_size = handle.GetFileSize();
 	if (!handle.GetFileCompressionType().IsCompressed()) {
-		auto mapped = MappedRowSource::Open(context, handle, path, handle.GetFileSize());
+		auto mapped = MappedRowSource::Open(context, handle, path, file_size);
 		if (mapped) {
 			return mapped;
 		}
 	}
 	AllocatedData owned;
-	const idx_t size = ReadFileToEnd(context, handle, path, irs::GlobalAccount(), owned, RowWindow::PADDING);
+	const idx_t size =
+	    ReadFileToEnd(context, handle, path, irs::GlobalAccount(), owned, file_size, RowWindow::PADDING);
 	const auto data = const_char_ptr_cast(owned.get());
 	return std::make_shared<MemoryRowSource>(std::make_shared<OwnedRowBuffer>(std::move(owned)), data, size);
 }

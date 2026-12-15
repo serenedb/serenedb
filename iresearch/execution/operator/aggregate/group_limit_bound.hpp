@@ -74,13 +74,13 @@ private:
 	std::vector<LogicalType> types;
 	std::vector<OrderModifiers> order;
 	idx_t limit;
-	bool ordered;
 	idx_t key_width;
 	SortKeyBoundary boundary;
 	absl::Mutex lock;
 	std::string key_bytes ABSL_GUARDED_BY(lock);
 	std::vector<idx_t> key_ends ABSL_GUARDED_BY(lock);
 	bool frozen ABSL_GUARDED_BY(lock) = false;
+	bool ordered;
 };
 
 class GroupLimitBoundSink {

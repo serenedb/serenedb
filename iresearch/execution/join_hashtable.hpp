@@ -390,10 +390,12 @@ public:
 	bool finalized;
 	//! Whether or not any of the key elements contain NULL
 	bool has_null;
-	//! Bitmask for getting relevant bits from the hashes to determine the position
-	uint64_t bitmask = DConstants::INVALID_INDEX;
 	//! Whether or not to perform deduplication based on join_keys when building ht
 	bool insert_duplicate_keys = true;
+	//! True once BuildDictionaryArrays has embedded dictionary indices into NEXT_PTR
+	bool use_dict_emission = false;
+	//! Bitmask for getting relevant bits from the hashes to determine the position
+	uint64_t bitmask = DConstants::INVALID_INDEX;
 	//! Number of probe matches
 	std::atomic<idx_t> total_probe_matches {0};
 	//! Residual predicate to evaluate during probing
@@ -403,8 +405,6 @@ public:
 	//! Mapping from lhs_output_columns positions to lhs_probe_data positions
 	std::vector<idx_t> lhs_output_in_probe;
 
-	//! True once BuildDictionaryArrays has embedded dictionary indices into NEXT_PTR
-	bool use_dict_emission = false;
 	//! Pre-materialized columnar data, one entry per RHS output column
 	std::vector<buffer_ptr<DictionaryEntry>> dict_arrays;
 	//! Per build payload column: pinned upstream dict entry. Non-null means the row store carries a narrow dict
@@ -496,10 +496,10 @@ private:
 
 	//! Whether or not to use a bloom filter will be determined by the operator
 	BloomFilter bloom_filter;
-	bool should_build_bloom_filter = false;
 	idx_t bloom_filter_init_count = 0;
 
 	std::unique_ptr<PrefixRangeFilter> prefix_range_filter;
+	bool should_build_bloom_filter = false;
 	bool should_build_prefix_range_filter = false;
 
 	//! Copying not allowed

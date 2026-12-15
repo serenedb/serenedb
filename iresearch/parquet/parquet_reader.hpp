@@ -301,19 +301,6 @@ public:
 	static ParquetOptionsSerialization Deserialize(Deserializer &deserializer);
 };
 
-struct ParquetUnionData : public BaseUnionData {
-	explicit ParquetUnionData(OpenFileInfo file_p) : BaseUnionData(std::move(file_p)) {
-	}
-	~ParquetUnionData() override;
-
-	optional_idx TryGetCardinalityEstimate() const override;
-	std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, const Identifier &name) override;
-
-	ParquetOptions options;
-	std::shared_ptr<ParquetFileMetadataCache> metadata;
-	std::unique_ptr<ParquetColumnSchema> root_schema;
-};
-
 enum class ParquetReaderProjectionExpressionType : uint8_t {
 	BYTE_LENGTH,
 };
@@ -358,8 +345,6 @@ public:
 		return "Parquet";
 	}
 
-	std::shared_ptr<BaseUnionData> GetUnionData(idx_t file_idx) override;
-	std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, const Identifier &name) override;
 
 	bool TryInitializeScan(ClientContext &context, GlobalTableFunctionState &gstate,
 	                       LocalTableFunctionState &lstate) override;
@@ -385,8 +370,6 @@ public:
 
 	idx_t NumRows() const;
 	idx_t NumRowGroups() const;
-	idx_t GetFileSize() const;
-	idx_t GetDataSize() const;
 
 	const duckdb_parquet::FileMetaData *GetFileMetadata() const;
 	ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion() const {
@@ -398,21 +381,17 @@ public:
 	uint32_t ReadDataEncrypted(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
 	                           CryptoMetaData &aad_crypto_metadata) const;
 
-	std::unique_ptr<BaseStatistics> ReadStatistics(const Identifier &name);
 	std::unique_ptr<BaseStatistics> ReadStatistics(idx_t file_col_idx);
 
 	CachingFileHandle &GetHandle() {
 		return *file_handle;
 	}
 
-	static std::unique_ptr<BaseStatistics> ReadStatistics(ClientContext &context, const ParquetUnionData &union_data,
-	                                                 const Identifier &name);
 	//! The statistics of a virtual column of a file, read from its metadata
 	static std::unique_ptr<BaseStatistics> ReadVirtualColumnStatistics(ClientContext &context,
 	                                                              const ParquetOptions &parquet_options,
 	                                                              const std::shared_ptr<ParquetFileMetadataCache> &metadata,
 	                                                              column_t virtual_column_id);
-	std::unique_ptr<BaseStatistics> GetVirtualColumnStatistics(ClientContext &context, column_t virtual_column_id) override;
 
 	LogicalType DeriveLogicalType(const SchemaElement &s_ele, ParquetColumnSchema &schema) const;
 	static LogicalType DeriveLogicalType(const SchemaElement &s_ele, const ParquetOptions &options,

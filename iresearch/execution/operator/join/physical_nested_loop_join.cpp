@@ -180,10 +180,10 @@ public:
 	ColumnDataCollection right_condition_data;
 	//! Whether or not the RHS of the nested loop join has NULL values
 	std::atomic<bool> has_null;
-	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
-	OuterJoinMarker right_outer;
 	//! Should we not bother pushing down filters?
 	bool skip_filter_pushdown = false;
+	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
+	OuterJoinMarker right_outer;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 

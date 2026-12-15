@@ -77,6 +77,8 @@ public:
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
+	//! Whether or not this is a COLUMNS expression
+	bool columns = false;
 	//! The relation name in case of tbl.*, or empty if this is a normal *
 	Identifier relation_name;
 	//! List of columns to exclude from the STAR expression
@@ -87,7 +89,5 @@ private:
 	qualified_column_map_t<Identifier> rename_list;
 	//! The expression to select the columns (regular expression or list)
 	std::unique_ptr<ParsedExpression> expr;
-	//! Whether or not this is a COLUMNS expression
-	bool columns = false;
 };
 } // namespace duckdb

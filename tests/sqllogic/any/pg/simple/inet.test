@@ -415,8 +415,20 @@ statement error (result is out of range|Cannot add to IPv4 Address: result out o
 SELECT '255.255.255.255'::inet + 1;
 
 
-statement error (result is out of range|Underflow in HUGEINT subtraction)
+statement error (result is out of range|Underflow in UHUGEINT subtraction: 0 - 1)
 SELECT '0.0.0.0'::inet - 1;
+
+statement error (result is out of range|Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 \+ 1)
+SELECT 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'::inet + 1;
+
+statement error (result is out of range|Underflow in UHUGEINT subtraction: 0 - 5)
+SELECT '::'::inet - 5;
+
+query
+SELECT 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe'::inet + 1 AS last, '::1'::inet - 1 AS first;
+----
+last	first
+ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff	::
 
 
 statement error

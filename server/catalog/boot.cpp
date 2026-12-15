@@ -583,9 +583,10 @@ void InitCatalog(const CatalogStart& start) {
       TakeServerOwner(fs, layout, opened.wal_id,
                       opened.owner == OwnerStart::kReplaced);
     }
-    fs.CreateDirectoryExtended(
-      layout.StoreDir(),
-      {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+    fs.CreateDirectoryExtended(layout.StoreDir(),
+                               {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                                .sync = true,
+                                .owner_only = true});
     if (clean) {
       log->Append(StartupRecord());
     }

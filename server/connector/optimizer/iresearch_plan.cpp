@@ -1498,7 +1498,6 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
 
 void FinishSearchScans(duckdb::OptimizerExtensionInput&,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
-  PushTsDictColumnFilters(plan);
   LimitTsDictEnumerations(*plan);
   if (HasRowOffsets(*plan)) {
     PlanIndex index{*plan};

@@ -100,10 +100,11 @@ struct AggregatePartition : StateWithBlockableTasks {
 	}
 
 	AggregatePartitionState state;
+	bool combined_in_place = false;
+	std::atomic<bool> finalized {false};
 
 	std::unique_ptr<TupleDataCollection> data;
 	ValidityMask alive;
-	bool combined_in_place = false;
 	idx_t group_count = 0;
 	idx_t destroyed_chunks = 0;
 	idx_t destroyed_rows = 0;
@@ -116,7 +117,6 @@ struct AggregatePartition : StateWithBlockableTasks {
 	//! Combine progress of this partition
 	std::atomic<idx_t> combine_chunk_count {0};
 	std::atomic<idx_t> combined_chunks {0};
-	std::atomic<bool> finalized {false};
 
 	double GetCombineProgress() const {
 		if (finalized.load(std::memory_order_relaxed)) {
@@ -228,10 +228,6 @@ public:
 	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 	std::atomic<idx_t> minimum_reservation;
 
-	//! Whether we've called Finalize
-	bool finalized;
-	//! Whether we are doing an external aggregation
-	std::atomic<bool> external;
 	//! Threads that have called Sink
 	std::atomic<idx_t> active_threads;
 	idx_t number_of_threads;
@@ -243,6 +239,10 @@ public:
 	std::atomic<bool> any_combined;
 	//! If any thread has called ht.Abandon() during Sink (meaning uncombined_data may have duplicates)
 	std::atomic<bool> any_abandoned;
+	//! Whether we've called Finalize
+	bool finalized;
+	//! Whether we are doing an external aggregation
+	std::atomic<bool> external;
 
 	//! The radix HT
 	const RadixPartitionedHashTable &radix_ht;
@@ -254,6 +254,9 @@ public:
 	//! The spill metadata of the aggregate layout, set if the states can spill
 	std::unique_ptr<AggregateStateSpillPlan> spill_plan;
 	bool keep_generations;
+	//! Pin properties when scanning
+	TupleDataPinProperties scan_pin_properties;
+	std::atomic<bool> frozen {false};
 	//! Synchronizes the transition to exported-only aggregation with concurrent combines
 	SpillPhase spill_phase ABSL_GUARDED_BY(lock);
 	//! Uncombined exported data, aligned one-to-one with the partitions of uncombined_data
@@ -269,8 +272,6 @@ public:
 	//! For keeping track of progress
 	std::atomic<idx_t> finalize_done;
 
-	//! Pin properties when scanning
-	TupleDataPinProperties scan_pin_properties;
 	//! Total count before combining
 	idx_t count_before_combining;
 	//! Maximum partition size if all unique
@@ -280,17 +281,16 @@ public:
 	std::unique_ptr<GroupedAggregateHashTable> admitted ABSL_GUARDED_BY(admission_lock);
 	std::atomic<const GroupedAggregateHashTable *> full_admitted {nullptr};
 	std::unique_ptr<GroupLimitBound> group_bound;
-	std::atomic<bool> frozen {false};
 };
 
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p)
     : context(context_p), temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
-      finalized(false), external(false), active_threads(0), number_of_threads(TaskScheduler::QueryThreads(context)),
+      active_threads(0), number_of_threads(TaskScheduler::QueryThreads(context)),
       memory_limit(BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
       block_alloc_size(BufferManager::GetBufferManager(context).GetBlockAllocSize()), any_combined(false),
-      any_abandoned(false), radix_ht(radix_ht_p), config(*this), stored_allocators_size(0), finalize_done(0),
-      scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE), count_before_combining(0),
-      max_partition_size(0) {
+      any_abandoned(false), finalized(false), external(false), radix_ht(radix_ht_p), config(*this),
+      scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE), stored_allocators_size(0), finalize_done(0),
+      count_before_combining(0), max_partition_size(0) {
 	spill_plan = AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout());
 	keep_generations = !spill_plan;
 	spill_phase = SpillPhase::NATIVE_ALLOWED;
@@ -1486,14 +1486,14 @@ private:
 	void Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk);
 
 public:
+	//! Current status of a Scan
+	RadixHTScanStatus scan_status;
 	//! Current task and index
 	RadixHTSourceTaskType task;
 	idx_t task_idx;
 
 	//! Thread-local HT that is re-used to Finalize
 	std::unique_ptr<GroupedAggregateHashTable> ht;
-	//! Current status of a Scan
-	RadixHTScanStatus scan_status;
 
 private:
 	//! Allocator and layout for finalizing state

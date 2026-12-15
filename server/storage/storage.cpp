@@ -137,8 +137,13 @@ StorageConfig ReadStorageConfig() {
                  directory);
     RequireLocal("temp_directory", absl::GetFlag(FLAGS_temp_directory),
                  directory);
-  } else if (duckdb::Path::IsRemote(config.layout.wal)) {
-    RequireLocal("wal_directory", config.layout.wal, directory);
+  } else {
+    if (duckdb::Path::IsRemote(config.layout.wal)) {
+      RequireLocal("wal_directory", config.layout.wal, directory);
+    }
+    if (duckdb::Path::IsRemote(config.layout.temp)) {
+      RequireLocal("temp_directory", config.layout.temp, directory);
+    }
   }
   const auto resolve = [&](std::string path, std::string_view name) {
     if (path.empty()) {
@@ -182,7 +187,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     bool created = false;
     try {
       created = fs.CreateDirectoryExtended(
-        path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
+        path,
+        {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());

@@ -269,6 +269,7 @@ static idx_t SelectComparison(const LOAD &load, const UnifiedVectorFormat &vdata
 	return result_count;
 }
 
+template <class EXECUTOR>
 class MaskOrSelectFilterExecutor : public ExpressionFilterExecutor {
 public:
 	idx_t FilterSelection(SelectionVector &sel, Vector &vector, idx_t scan_count, idx_t &approved_tuple_count) final {
@@ -278,19 +279,19 @@ public:
 		}
 		PrepareCapacity(approved_tuple_count);
 		const auto before_count = approved_tuple_count;
-		if (RejectsAll()) {
+		if (Self().RejectsAll()) {
 			approved_tuple_count = 0;
 		} else if (!sel.IsSet() && vector.GetVectorType() == VectorType::FLAT_VECTOR &&
 		           approved_tuple_count <= STANDARD_VECTOR_SIZE) {
 			uint64_t mask[MASK_WORDS];
 			std::fill_n(mask, (approved_tuple_count + 63) / 64, ~uint64_t(0));
-			MaskRows(vector, approved_tuple_count, mask);
+			Self().MaskRows(vector, approved_tuple_count, mask);
 			approved_tuple_count = MaskToSelection(mask, approved_tuple_count, result_sel);
 		} else {
 			UnifiedVectorFormat vdata;
 			vector.ToUnifiedFormat(vdata);
 			auto &current_sel = sel.IsSet() ? sel : *FlatVector::IncrementalSelectionVector();
-			approved_tuple_count = SelectRows(vdata, current_sel, approved_tuple_count, result_sel);
+			approved_tuple_count = Self().SelectRows(vdata, current_sel, approved_tuple_count, result_sel);
 		}
 		if (approved_tuple_count != before_count) {
 			sel.Initialize(result_sel);
@@ -298,15 +299,20 @@ public:
 		return approved_tuple_count;
 	}
 
-protected:
-	virtual bool RejectsAll() const {
+	void FilterMask(Vector &vector, idx_t count, uint64_t *mask) final {
+		D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR && FiltersMasks());
+		Self().MaskRows(vector, count, mask);
+	}
+
+	bool RejectsAll() const {
 		return false;
 	}
-	virtual void MaskRows(const Vector &vector, idx_t count, uint64_t *mask) const = 0;
-	virtual idx_t SelectRows(const UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
-	                         SelectionVector &result) const = 0;
 
 private:
+	const EXECUTOR &Self() const {
+		return static_cast<const EXECUTOR &>(*this);
+	}
+
 	void PrepareCapacity(idx_t count) {
 		if (current_capacity >= count) {
 			return;
@@ -319,7 +325,7 @@ private:
 	idx_t current_capacity = 0;
 };
 
-class ComparisonFilterExecutor final : public MaskOrSelectFilterExecutor {
+class ComparisonFilterExecutor final : public MaskOrSelectFilterExecutor<ComparisonFilterExecutor> {
 public:
 	ComparisonFilterExecutor(ExpressionType comparison_type_p, Value constant_p)
 	    : comparison_type(comparison_type_p), constant(std::move(constant_p)),
@@ -345,24 +351,17 @@ public:
 		return !constant.IsNull() && TypeIsConstantSize(constant.type().InternalType());
 	}
 
-	void FilterMask(Vector &vector, idx_t count, uint64_t *mask) override {
-		D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR && FiltersMasks());
-		DispatchComparison<false>(constant.type().InternalType(), comparison_type,
-		                          [&]<class T, class OP>() { MaskFlat<T, OP>(vector, count, mask); });
-	}
-
-private:
-	bool RejectsAll() const override {
+	bool RejectsAll() const {
 		return constant.IsNull();
 	}
 
-	void MaskRows(const Vector &vector, idx_t count, uint64_t *mask) const override {
+	void MaskRows(const Vector &vector, idx_t count, uint64_t *mask) const {
 		DispatchComparison(constant.type().InternalType(), comparison_type,
 		                   [&]<class T, class OP>() { MaskFlat<T, OP>(vector, count, mask); });
 	}
 
 	idx_t SelectRows(const UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
-	                 SelectionVector &result) const override {
+	                 SelectionVector &result) const {
 		return DispatchComparison(constant.type().InternalType(), comparison_type, [&]<class T, class OP>() {
 			const auto data = UnifiedVectorFormat::GetData<T>(vdata);
 			const auto load = [data](idx_t k) {
@@ -376,6 +375,7 @@ private:
 		});
 	}
 
+private:
 	template <class T, class OP>
 	void MaskFlat(const Vector &vector, idx_t count, uint64_t *mask) const {
 		using STORED = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
@@ -396,7 +396,7 @@ private:
 	compare_value_t compare_value;
 };
 
-class StringLengthFilterExecutor final : public MaskOrSelectFilterExecutor {
+class StringLengthFilterExecutor final : public MaskOrSelectFilterExecutor<StringLengthFilterExecutor> {
 public:
 	StringLengthFilterExecutor(ExpressionType comparison_type_p, int64_t constant_p)
 	    : comparison_type(comparison_type_p), constant(constant_p) {
@@ -417,17 +417,7 @@ public:
 		return true;
 	}
 
-	void FilterMask(Vector &vector, idx_t count, uint64_t *mask) override {
-		D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
-		MaskRows(vector, count, mask);
-	}
-
-private:
-	static int64_t Length(const string_t &value) {
-		return UnsafeNumericCast<int64_t>(value.GetSize());
-	}
-
-	void MaskRows(const Vector &vector, idx_t count, uint64_t *mask) const override {
+	void MaskRows(const Vector &vector, idx_t count, uint64_t *mask) const {
 		const auto data = FlatVector::GetData<string_t>(vector);
 		const auto validity = FlatVector::Validity(vector).GetData();
 		auto compare = [&]<class T, class OP>() {
@@ -437,7 +427,7 @@ private:
 	}
 
 	idx_t SelectRows(const UnifiedVectorFormat &vdata, const SelectionVector &sel, idx_t count,
-	                 SelectionVector &result) const override {
+	                 SelectionVector &result) const {
 		const auto data = UnifiedVectorFormat::GetData<string_t>(vdata);
 		const auto length = [data](idx_t k) {
 			return Length(data[k]);
@@ -449,6 +439,11 @@ private:
 			return SelectComparison<T, OP, true>(length, vdata, constant, sel, count, result);
 		};
 		return DispatchComparison<int64_t>(comparison_type, select);
+	}
+
+private:
+	static int64_t Length(const string_t &value) {
+		return UnsafeNumericCast<int64_t>(value.GetSize());
 	}
 
 	ExpressionType comparison_type;

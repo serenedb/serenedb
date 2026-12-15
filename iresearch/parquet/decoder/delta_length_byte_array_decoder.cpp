@@ -23,7 +23,8 @@ DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader &reader)
 }
 
 void DeltaLengthByteArrayDecoder::InitializePage() {
-	if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reader.ReadsByteLengths()) {
+	reads_lengths = reader.ReadsByteLengths();
+	if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reads_lengths) {
 		throw std::runtime_error("Delta Length Byte Array encoding is only supported for string/blob data");
 	}
 	// read the binary packed lengths
@@ -53,7 +54,7 @@ bool TouchesUtf8Boundary(const char *data, uint32_t len) {
 
 void DeltaLengthByteArrayDecoder::Read(std::shared_ptr<ResizeableBuffer> &block_ref, uint8_t *defines, idx_t read_count,
                                        Vector &result, idx_t result_offset) {
-	if (reader.ReadsByteLengths()) {
+	if (reads_lengths) {
 		if (defines) {
 			ReadLengthsInternal<true>(defines, read_count, result, result_offset);
 		} else {

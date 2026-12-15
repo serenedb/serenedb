@@ -57,6 +57,7 @@
 #include "catalog/base_catalog.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
@@ -1179,7 +1180,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
   }
 
   for (auto& life : lives) {
-    life.eliminated = life.end != kNoLife;
+    life.eliminated =
+      life.end != kNoLife && !(life.key.first == ClusterCatalog::kRecordId &&
+                               Releasing(life.key.second));
   }
   const auto gone = [&](size_t life) {
     return life != kNoLife && lives[life].eliminated;

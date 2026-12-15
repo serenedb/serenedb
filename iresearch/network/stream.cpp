@@ -367,7 +367,7 @@ void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
 
 bool Always(std::span<const char>) noexcept { return true; }
 
-constexpr size_t kMaxLowWater = Stream::kWarmBytes;
+constexpr size_t kMaxLowWater = 128 * 1024;
 constexpr size_t kHoldBytes = 1 << 20;
 constexpr size_t kRecordBytes = 16384;
 

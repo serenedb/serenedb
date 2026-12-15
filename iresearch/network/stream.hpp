@@ -73,7 +73,7 @@ class Stream final {
   };
 
   static constexpr size_t kInputSize = 64 * 1024;
-  static constexpr size_t kWarmBytes = 128 * 1024;
+  static constexpr size_t kWarmBytes = 32 * 1024;
   static constexpr size_t kLineBytes = 64;
 
   explicit Stream(IoExecutor& io);

@@ -82,6 +82,10 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  bool CountsFromTerms(const SegmentView& segment) const final {
+    return SingleValued(segment, field_id(), dict());
+  }
 };
 
 class ByPrefixes;
@@ -119,6 +123,10 @@ class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  bool CountsFromTerms(const SegmentView& segment) const final {
+    return SingleValued(segment, field_id(), dict());
+  }
 };
 
 }  // namespace irs

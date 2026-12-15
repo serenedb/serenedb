@@ -239,6 +239,8 @@ class Filter {
 
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 
+  virtual bool CountsFromTerms(const SegmentView&) const { return false; }
+
   static Filter::ptr empty();
 
  protected:
@@ -349,6 +351,12 @@ class FilterWithField : public FilterWithOptions<Options> {
   irs::field_id _field_id{irs::field_limits::invalid()};
   DictRef _dict;
 };
+
+inline bool SingleValued(const SegmentView& segment, field_id field,
+                         DictRef dict) {
+  const auto* reader = segment.Field(field, dict);
+  return reader && reader->single_valued;
+}
 
 class Empty final : public FilterWithType<Empty> {
  public:

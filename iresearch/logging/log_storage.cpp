@@ -119,6 +119,7 @@ CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_
 
 void BufferingLogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	absl::MutexLock lck(lock);
+	ValidateConfig(config);
 	return UpdateConfigInternal(db, config);
 }
 
@@ -185,6 +186,12 @@ void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_
 	return BufferingLogStorage::UpdateConfigInternal(db, config_copy);
 }
 
+void CSVLogStorage::ValidateConfig(const case_insensitive_map_t<Value> &config) {
+	auto remaining = config;
+	remaining.erase("delim");
+	BufferingLogStorage::ValidateConfig(remaining);
+}
+
 void CSVLogStorage::RegisterWriter(LoggingTargetTable table, std::unique_ptr<CSVWriter> writer) {
 	writers[table] = std::move(writer);
 }
@@ -242,6 +249,21 @@ void CSVLogStorage::FlushChunk(LoggingTargetTable table, DataChunk &chunk) {
 	cast_buffers[table]->Reset();
 }
 
+void BufferingLogStorage::ValidateConfig(const case_insensitive_map_t<Value> &config) {
+	for (const auto &it : config) {
+		if (absl::EqualsIgnoreCase(it.first, "buffer_size")) {
+			it.second.GetValue<uint64_t>();
+		} else if (absl::EqualsIgnoreCase(it.first, "only_flush_on_full_buffer")) {
+			it.second.GetValue<bool>();
+		} else if (absl::EqualsIgnoreCase(it.first, "normalize")) {
+			throw InternalException("'normalize' setting should be handled in child class");
+		} else {
+			throw InvalidInputException("Unrecognized log storage config option for storage: '%s': '%s'",
+			                            GetStorageName(), it.first);
+		}
+	}
+}
+
 void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	for (const auto &it : config) {
 		if (absl::EqualsIgnoreCase(it.first, "buffer_size")) {
@@ -250,11 +272,6 @@ void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insens
 		} else if (absl::EqualsIgnoreCase(it.first, "only_flush_on_full_buffer")) {
 			// This is a debug option used during testing. It disables the manual
 			only_flush_on_full_buffer = it.second.GetValue<bool>();
-		} else if (absl::EqualsIgnoreCase(it.first, "normalize")) {
-			throw InternalException("'normalize' setting should be handled in child class");
-		} else {
-			throw InvalidInputException("Unrecognized log storage config option for storage: '%s': '%s'",
-			                            GetStorageName(), it.first);
 		}
 	}
 }
@@ -413,43 +430,46 @@ void FileLogStorage::SetPaths(const std::string &base_path) {
 	}
 }
 
-void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	auto config_copy = config;
-
-	std::string new_path;
-	bool path_provided = false;
-	bool normalize_contexts_new_value = normalize_contexts;
+FileLogStorage::ParsedConfig FileLogStorage::ParseConfig(const case_insensitive_map_t<Value> &config) const {
+	ParsedConfig parsed {.normalize_contexts = normalize_contexts, .remaining = config};
 	bool normalize_set_explicitly = false;
-	bool require_reinitializing_files = false;
 
-	std::vector<std::string> to_remove;
-	for (const auto &it : config_copy) {
+	for (const auto &it : config) {
 		auto key = absl::AsciiStrToLower(it.first);
 		if (key == "path") {
-			path_provided = true;
+			parsed.path_provided = true;
 			auto path_value = it.second.ToString();
 			//! We implicitly set normalize to false when a path ending in .csv is specified
 			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
-				normalize_contexts_new_value = false;
+				parsed.normalize_contexts = false;
 			}
-			new_path = path_value;
-			to_remove.push_back(it.first);
+			parsed.path = path_value;
+			parsed.remaining.erase(it.first);
 		} else if (key == "normalize") {
 			normalize_set_explicitly = true;
-			normalize_contexts_new_value = it.second.GetValue<bool>();
-			to_remove.push_back(it.first);
+			parsed.normalize_contexts = it.second.GetValue<bool>();
+			parsed.remaining.erase(it.first);
 		} else if (key == "delim") {
-			require_reinitializing_files = true;
+			parsed.require_reinitializing_files = true;
 		}
 	}
 
-	if (absl::EndsWith(new_path, ".csv") && normalize_contexts_new_value) {
+	if (absl::EndsWith(parsed.path, ".csv") && parsed.normalize_contexts) {
 		throw InvalidConfigurationException(
 		    "Can not set path to '%s' while normalize is true. Normalize writes multiple log files to more "
 		    "efficiently store log entries. Please specify a directory path instead of a csv file path, or set "
 		    "normalize to false.",
-		    new_path);
+		    parsed.path);
 	}
+	return parsed;
+}
+
+void FileLogStorage::ValidateConfig(const case_insensitive_map_t<Value> &config) {
+	CSVLogStorage::ValidateConfig(ParseConfig(config).remaining);
+}
+
+void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+	auto parsed = ParseConfig(config);
 
 	// If any writer is initialized, we flush first:
 	// - when switching between normalized and denormalized, this is necessary since we are changing the buffer schema
@@ -463,8 +483,9 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 		FlushAllInternal();
 	}
 
-	require_reinitializing_files |= normalize_contexts != normalize_contexts_new_value;
-	normalize_contexts = normalize_contexts_new_value;
+	const bool require_reinitializing_files =
+	    parsed.require_reinitializing_files || normalize_contexts != parsed.normalize_contexts;
+	normalize_contexts = parsed.normalize_contexts;
 
 	// Reset the buffers to ensure they have the correct schema
 	if (require_reinitializing_files) {
@@ -478,16 +499,12 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 
 	// Apply any path change. Only when a path was actually provided -- a config update
 	// without a "path" key (e.g. buffer_size only) must not clobber the existing path with "".
-	if (path_provided && new_path != base_path) {
-		base_path = new_path;
-		SetPaths(new_path);
+	if (parsed.path_provided && parsed.path != base_path) {
+		base_path = parsed.path;
+		SetPaths(parsed.path);
 	}
 
-	for (const auto &it : to_remove) {
-		config_copy.erase(it);
-	}
-
-	CSVLogStorage::UpdateConfigInternal(db, config_copy);
+	CSVLogStorage::UpdateConfigInternal(db, parsed.remaining);
 }
 
 std::unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,

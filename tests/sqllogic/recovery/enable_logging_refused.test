@@ -1,0 +1,95 @@
+control substitution on
+
+statement ok
+CREATE VIEW log_settings AS SELECT name, value FROM sdb_settings() WHERE name IN ('enable_logging', 'enabled_log_types', 'logging_level', 'logging_mode', 'logging_storage') ORDER BY name;
+
+
+statement ok
+CALL enable_logging(level='INFO', storage='memory');
+
+
+query
+FROM log_settings;
+----
+name	value
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+
+statement error
+CALL enable_logging(level='DEBUG', storage='stdout', storage_config={'bla': 1});
+----
+db error: ERROR: Unrecognized log storage config option for storage: 'StdOutLogStorage': 'bla'
+
+
+query
+FROM log_settings;
+----
+name	value
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+
+statement error
+CALL enable_logging('NoSuchLogType', storage='stdout');
+----
+db error: ERROR: Unknown log type: 'NoSuchLogType'
+
+
+query
+FROM log_settings;
+----
+name	value
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+
+statement error
+CALL enable_logging(level='DEBUG', storage_config={'buffer_size': 10, 'bla': 1});
+----
+db error: ERROR: Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'bla'
+
+
+query
+FROM log_settings;
+----
+name	value
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+
+statement ok
+CALL enable_logging('QueryLog', storage='file', storage_path='${__TEST_DIR__}/enable_logging_refused.csv');
+
+
+statement ok
+SELECT 'enable-logging-refused-marker';
+
+
+statement error
+CALL enable_logging('QueryLog', storage_config={'path': '${__TEST_DIR__}/enable_logging_refused_other.csv', 'bla': 1});
+----
+db error: ERROR: Unrecognized log storage config option for storage: 'FileLogStorage': 'bla'
+
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%enable-logging-' || 'refused-marker%';
+----
+count
+1
+
+
+statement ok
+CALL disable_logging();

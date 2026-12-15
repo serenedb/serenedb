@@ -61,7 +61,8 @@ public:
 
 	DUCKDB_API void UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value);
 
-	DUCKDB_API void SetEnableStructuredLoggers(std::vector<std::string> &enabled_logger_types);
+	DUCKDB_API void EnableLogging(DatabaseInstance &db, LogConfig config, const std::vector<std::string> &log_types,
+	                              case_insensitive_map_t<Value> &storage_config);
 
 	DUCKDB_API void TruncateLogStorage();
 
@@ -78,6 +79,7 @@ protected:
 	void WriteLogEntry(timestamp_t, std::string_view log_type, LogLevel log_level, std::string_view log_message,
 	                   const RegisteredLoggingContext &context);
 
+	std::shared_ptr<LogStorage> CreateLogStorageInternal(DatabaseInstance &db, const std::string &storage_name);
 	void SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name);
 
 	optional_ptr<const LogType> LookupLogTypeInternal(const std::string &type);

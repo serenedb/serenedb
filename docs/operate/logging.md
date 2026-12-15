@@ -121,6 +121,8 @@ By default, SereneDB logs to `stdout`. The `--log_storage` option of `serened` p
 
 Note that the `sdb_logs` table function is automatically updated to target the currently active log storage. This means that switching the log storage may influence what is returned by the `sdb_logs` function. With `stdout`, `sdb_logs` returns no rows.
 
+A call to `enable_logging` that fails, for example on an option its storage does not support or on an unknown log type, changes nothing: the storage, its configuration, the level and the enabled log types stay as they were.
+
 ### Logging to stdout
 
 <SqlLogicTest id="operate/logging/example_009" />

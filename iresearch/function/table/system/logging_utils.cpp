@@ -29,21 +29,8 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	DUCKDB_LOG_DEBUG(context, "The logging settings have been changed so you may lose warnings printed in the CLI.\n"
 	                          "To continue printing warnings to the console, set storage='shell_log_storage'.")
 
-	auto &log_manager = context.db->GetLogManager();
-
-	// Apply the config generated from the input
-	log_manager.SetConfig(*context.db, bind_data.config);
-
-	if (bind_data.log_types_to_set.empty()) {
-		log_manager.SetEnableLogging(true);
-		log_manager.SetLogMode(LogMode::LEVEL_ONLY);
-	} else {
-		log_manager.SetEnableStructuredLoggers(bind_data.log_types_to_set);
-	}
-
-	if (!bind_data.storage_config.empty()) {
-		log_manager.UpdateLogStorageConfig(*context.db, bind_data.storage_config);
-	}
+	context.db->GetLogManager().EnableLogging(*context.db, bind_data.config, bind_data.log_types_to_set,
+	                                          bind_data.storage_config);
 }
 
 static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,

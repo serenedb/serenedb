@@ -46,15 +46,10 @@ class TermCountsOf : public TermCounts {
       return doc >= min && doc < max && _set.Contains(doc);
     }
     max = std::min(max, _set.End());
-    const auto first = _set.Probe(min, max);
-    if (first >= max) {
-      return 0;
-    }
     _set.Reach(max);
     detail::PostingFill<Input> posting{term, _doc, _layout, _bounds,
                                        FeaturesHaveFreq(_layout)};
-    return posting.CountIn(first, max, _set.Words(),
-                           detail::BitsetStorage::kMin);
+    return posting.CountIn(min, max, _set.Words(), detail::BitsetStorage::kMin);
   }
 
   bool Any(uint32_t ordinal, const PostingMeta& term, doc_id_t min,

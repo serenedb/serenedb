@@ -389,7 +389,8 @@ void TsDictLocalState::CountUnit(ScanGlobalState& g) {
   if (_live) {
     _live->SkipTo(_range.begin);
   }
-  if (irs::doc_limits::eof(Live().Probe(_range.begin, _range.end))) {
+  _range.begin = Live().Probe(_range.begin, _range.end);
+  if (irs::doc_limits::eof(_range.begin)) {
     SDB_ASSERT(!_cursor && !_null_pending);
     _next_field = nullptr;
     return;

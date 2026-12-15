@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <iresearch/common/projection_index.hpp>
-#include <string_view>
 
 namespace duckdb {
 
@@ -38,8 +37,6 @@ struct QualifiedName;
 namespace sdb::connector {
 
 struct SereneDBCreateIndexInfo;
-
-inline constexpr std::string_view kReindexByIdPragma = "sdb_reindex_by_id";
 
 void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
              const duckdb::QualifiedName& index);

@@ -409,7 +409,7 @@ The `sdb_reindex_runs()` function returns the most recent passes over [indexes o
 | `database_name`   | The name of the database that contains the index.                                    | `VARCHAR`     |
 | `schema_name`     | The SQL name of the schema that contains the index.                                  | `VARCHAR`     |
 | `index_name`      | The SQL name of the index.                                                           | `VARCHAR`     |
-| `trigger`         | `manual` for `REINDEX`, `job` for a pass the index's reindex job runs.               | `VARCHAR`     |
+| `trigger`         | `job` for a `REINDEX` a job runs, such as the index's reindex job, else `manual`.    | `VARCHAR`     |
 | `start_time`      | When the pass started.                                                               | `TIMESTAMPTZ` |
 | `finish_time`     | When the pass finished.                                                              | `TIMESTAMPTZ` |
 | `action`          | `rebuild`, `delta` or `up_to_date`.                                                  | `VARCHAR`     |

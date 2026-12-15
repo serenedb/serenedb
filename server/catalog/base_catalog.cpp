@@ -49,6 +49,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "catalog/dependency.h"
+#include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/transaction.h"
 
@@ -259,6 +260,7 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
   auto& set = SchemaSet(transaction, schema);
   std::vector<PendingDefault> defaults;
   std::vector<duckdb::idx_t> tables;
+  std::vector<duckdb::idx_t> indexes;
   const auto old_name = schema.name;
   if (const auto new_name = info.GetNewName();
       new_name && !set.SameName(*new_name, schema.name) &&
@@ -268,12 +270,26 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
       .Set(duckdb::CatalogType::TABLE_ENTRY)
       .Scan(transaction,
             [&](duckdb::CatalogEntry& table) { tables.push_back(table.oid); });
+    schema.ScanSchemaTree(transaction, [&](duckdb::SchemaCatalogEntry& tree) {
+      tree.Cast<Schema>()
+        .Set(duckdb::CatalogType::INDEX_ENTRY)
+        .Scan(transaction, [&](duckdb::CatalogEntry& index) {
+          if (IsInvertedIndex(index.Cast<duckdb::IndexCatalogEntry>())) {
+            indexes.push_back(index.oid);
+          }
+        });
+    });
   }
   catalog::AlterEntry(transaction, set, schema, info);
   SetDefaults(transaction, *this, defaults);
   for (const auto oid : tables) {
     auto table = LookupOid(transaction, oid);
     FollowReferences(transaction, *table, old_name, table->name);
+  }
+  for (const auto oid : indexes) {
+    auto index = LookupOid(transaction, oid);
+    index->Cast<InvertedIndexEntry>().RetargetReindexJob(transaction,
+                                                         index->name);
   }
 }
 

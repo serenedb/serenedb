@@ -43,7 +43,6 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/pragma_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_data.hpp>
@@ -994,10 +993,10 @@ class ReindexSession {
   SystemConnection _system;
 };
 
-ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
-                                const std::string& name,
-                                duckdb::vector<duckdb::Identifier> schema_path,
-                                const std::string& catalog_p) {
+ReindexOutcome RunReindex(duckdb::ClientContext& context,
+                          const std::string& name,
+                          duckdb::vector<duckdb::Identifier> schema_path,
+                          const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
     ResolveTarget(context, name, std::move(schema_path), catalog_p);
@@ -1031,66 +1030,13 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
     }
     try {
       return RunClaimed(session.Context(), session.Conn(), current, storage,
-                        true);
+                        conn_ctx.job_depth == 0);
     } catch (const irs::SqlException& ex) {
       if (ex.error().errcode != ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
         throw;
       }
       SDB_DEBUG(SEARCH, "reindex \"", name, "\" attempt ", attempt,
                 " retried: ", ex.message());
-    }
-  }
-}
-
-void ReindexByIdPragma(duckdb::ClientContext& context,
-                       const duckdb::FunctionParameters& parameters) {
-  const auto index_id = parameters.values[0].GetValue<int64_t>();
-  auto database = catalog::DefaultSereneDBCatalog(context);
-  if (!database) {
-    return;
-  }
-  auto& catalog = *database;
-  const auto trx = catalog.GetCatalogTransaction(context);
-  auto index = catalog.FindIn<duckdb::IndexCatalogEntry>(
-    trx, static_cast<duckdb::idx_t>(index_id));
-  if (!index || !catalog::IsInvertedIndex(*index)) {
-    return;
-  }
-  const auto relation = index->GetRelation(trx);
-  if (!relation || relation->type != duckdb::CatalogType::VIEW_ENTRY) {
-    return;
-  }
-  const auto storage = index->Cast<catalog::InvertedIndexEntry>().Storage();
-  if (!storage) {
-    return;
-  }
-  const auto claim = storage->TryClaimReindex();
-  if (!claim) {
-    return;
-  }
-  auto& conn_ctx = ConnectionContext::Get(context);
-  const auto& index_name = index->name.GetIdentifierName();
-  const auto& database_name = catalog.GetName().GetIdentifierName();
-  try {
-    ReindexSession session{
-      conn_ctx.user(),          conn_ctx.GetRoleId(),     database_name,
-      conn_ctx.GetDatabaseId(), conn_ctx.GetBackendPid(), conn_ctx};
-    session.Begin();
-    const auto target =
-      ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
-                    database_name);
-    if (target.index->Storage() != storage) {
-      return;
-    }
-    RunClaimed(session.Context(), session.Conn(), target, storage, false);
-  } catch (const irs::SqlException& ex) {
-    if (ex.error().errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-      SDB_DEBUG(SEARCH, "periodic reindex of \"", index_name,
-                "\" retried: ", ex.message());
-      return;
-    }
-    if (ex.error().errcode != ERRCODE_UNDEFINED_OBJECT) {
-      throw;
     }
   }
 }
@@ -1259,16 +1205,12 @@ void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
       schema_path.push_back(parts[i]);
     }
   }
-  RunManualReindex(context, index.Name().GetIdentifierName(),
-                   std::move(schema_path),
-                   database.GetName().GetIdentifierName());
+  RunReindex(context, index.Name().GetIdentifierName(), std::move(schema_path),
+             database.GetName().GetIdentifierName());
 }
 
 void RegisterReindexFunction(duckdb::DatabaseInstance& db) {
   duckdb::BuiltinFunctions loader(db);
-  loader.AddFunction(duckdb::PragmaFunction::PragmaCall(
-    duckdb::Identifier{kReindexByIdPragma}, ReindexByIdPragma,
-    {duckdb::LogicalType::BIGINT}));
   loader.AddFunction(duckdb::TableFunction{"sdb_reindex_runs",
                                            {},
                                            ReindexRunsExecute,

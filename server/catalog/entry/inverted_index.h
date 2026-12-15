@@ -320,6 +320,8 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
 
   void CreateReindexJob(duckdb::CatalogTransaction transaction,
                         uint32_t interval_ms);
+  void RetargetReindexJob(duckdb::CatalogTransaction transaction,
+                          const duckdb::Identifier& index);
 
   bool ScanColumnSegmentInfo(
     const duckdb::QueryContext& context,

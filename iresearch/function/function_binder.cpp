@@ -244,7 +244,7 @@ static bool IsParameterType(optional_ptr<ClientContext> context, const FunctionS
 	const bool list = !argument.HasAlias();
 	for (auto &parameter : signature.GetParameters()) {
 		auto &type = parameter.GetType();
-		if (type == argument) {
+		if (type == argument || (argument.HasExtensionInfo() && type == argument.WithExtensionInfo(nullptr))) {
 			return true;
 		}
 		if (list && type.HasAlias() && FunctionOverloads::ImplicitCastCost(context, argument, type) >= 0) {

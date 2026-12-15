@@ -72,11 +72,22 @@ struct Dependent {
 
 class DependentIndex final {
  public:
-  void Add(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
+  struct Subject {
+    duckdb::idx_t oid = 0;
+    const OidIndex* home = nullptr;
+    std::string_view catalog;
+  };
 
-  void Remove(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
+  void Add(const Subject& subject, duckdb::idx_t dependent, OidIndex& index);
 
-  absl::InlinedVector<Dependent, 8> Of(duckdb::idx_t subject);
+  void Remove(const Subject& subject, duckdb::idx_t dependent, OidIndex& index);
+
+  absl::InlinedVector<Dependent, 8> Of(duckdb::idx_t subject,
+                                       const OidIndex& home,
+                                       std::string_view catalog);
+
+  absl::InlinedVector<Dependent, 8> NamedOf(std::string_view catalog,
+                                            duckdb::idx_t subject);
 
   void Forget(const OidIndex& index);
 
@@ -86,11 +97,18 @@ class DependentIndex final {
     uint32_t count = 0;
   };
 
+  using Dependents =
+    irs::containers::FlatHashMap<std::pair<duckdb::idx_t, OidIndex*>, Versions>;
+
+  Dependents* Find(const Subject& subject) ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+
   absl::Mutex _mutex;
-  irs::containers::FlatHashMap<
-    duckdb::idx_t,
-    irs::containers::FlatHashMap<std::pair<duckdb::idx_t, OidIndex*>, Versions>>
+  irs::containers::FlatHashMap<std::pair<duckdb::idx_t, const OidIndex*>,
+                               Dependents>
     _dependents ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashMap<
+    std::string, irs::containers::FlatHashMap<duckdb::idx_t, Dependents>>
+    _named ABSL_GUARDED_BY(_mutex);
 };
 
 class OidIndex {

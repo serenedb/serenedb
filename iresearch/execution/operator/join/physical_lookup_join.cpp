@@ -14,13 +14,13 @@
 
 namespace duckdb {
 
-PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &ids,
-                                       PhysicalTableScan &source, TableFunction lookup_p,
+PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                       PhysicalOperator &ids, PhysicalTableScan &source, TableFunction lookup_p,
                                        std::vector<idx_t> row_id_columns_p, std::vector<std::string> key_names_p,
-                                       idx_t estimated_cardinality)
+                                       bool ordered_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LOOKUP_JOIN, std::move(types), estimated_cardinality),
       lookup(std::move(lookup_p)), row_id_columns(std::move(row_id_columns_p)), key_names(std::move(key_names_p)),
-      output_columns(this->types.size()) {
+      output_columns(this->types.size()), ordered(ordered_p) {
 	absl::c_iota(output_columns, 0);
 	children.push_back(ids);
 	children.push_back(source);
@@ -58,14 +58,33 @@ std::unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(ClientCo
 	return std::move(result);
 }
 
+class LookupJoinLocalSinkState : public LocalSinkState {
+public:
+	std::vector<std::unique_ptr<DataChunk>> input;
+	idx_t count = 0;
+};
+
+std::unique_ptr<LocalSinkState> PhysicalLookupJoin::GetLocalSinkState(ExecutionContext &) const {
+	return std::make_unique<LookupJoinLocalSinkState>();
+}
+
 SinkResultType PhysicalLookupJoin::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
-	auto &sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
+	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
 	auto copy = std::make_unique<DataChunk>();
 	copy->Initialize(context.client, chunk.GetTypes(), chunk.size());
 	chunk.Copy(*copy);
-	sink.count += copy->size();
-	sink.input.push_back(std::move(copy));
+	local.count += copy->size();
+	local.input.push_back(std::move(copy));
 	return SinkResultType::NEED_MORE_INPUT;
+}
+
+SinkCombineResultType PhysicalLookupJoin::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
+	auto &sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
+	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
+	absl::MutexLock guard(sink.lock);
+	sink.count += local.count;
+	absl::c_move(local.input, std::back_inserter(sink.input));
+	return SinkCombineResultType::FINISHED;
 }
 
 class LookupJoinFetchTask : public ExecutorTask {

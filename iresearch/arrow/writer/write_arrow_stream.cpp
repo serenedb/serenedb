@@ -2,7 +2,6 @@
 #include "iresearch/arrow/write_arrow_stream.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
 #include "iresearch/formats/copy_options.hpp"

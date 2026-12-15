@@ -2525,23 +2525,23 @@ static bool IsSymbolicLink(const std::string &path) {
 #endif
 }
 
+OpenFileInfo LocalFileSystem::DescribeFile(std::string path, optional_ptr<FileOpener> opener) {
+	OpenFileInfo info(std::move(path));
+	// a regular file comes with its type, size, modification time and version tag, as from a glob
+	if (auto file_metadata = GetStatsIfExists(info, opener)) {
+		info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+		auto &options = info.extended_info->options;
+		options.emplace("type", Value("file"));
+		FillFileOptions(*file_metadata, options);
+	}
+	return info;
+}
+
 std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener,
                                                            bool absolute_path) {
 	std::vector<OpenFileInfo> result;
-	// a regular file comes with its type, size, modification time and version tag, as from a glob
-	auto add_file = [&](const std::string &file_path) {
-		OpenFileInfo info(file_path);
-		auto file_metadata = GetStatsIfExists(info, opener);
-		if (file_metadata) {
-			info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			auto &options = info.extended_info->options;
-			options.emplace("type", Value("file"));
-			FillFileOptions(*file_metadata, options);
-		}
-		result.push_back(std::move(info));
-	};
 	if (FileExists(path, opener)) {
-		add_file(path);
+		result.push_back(DescribeFile(path, opener));
 	} else if (IsPipe(path, opener)) {
 		result.emplace_back(path);
 	} else if (!absolute_path) {
@@ -2555,7 +2555,7 @@ std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::strin
 			for (auto search_path : search_paths) {
 				auto joined_path = JoinPath(search_path, path);
 				if (FileExists(joined_path, opener)) {
-					add_file(joined_path);
+					result.push_back(DescribeFile(std::move(joined_path), opener));
 				} else if (IsPipe(joined_path, opener)) {
 					result.emplace_back(joined_path);
 				}
@@ -2755,7 +2755,9 @@ bool LocalGlobResult::ExpandNextPath() const {
 			if (is_last_component) {
 				// last component - we are emitting a result here
 				auto filename = fs.JoinPath(current_path, next_component);
-				if (fs.FileExists(filename, opener) || fs.DirectoryExists(filename, opener)) {
+				if (fs.FileExists(filename, opener)) {
+					expanded_files.push_back(fs.DescribeFile(std::move(filename), opener));
+				} else if (fs.DirectoryExists(filename, opener)) {
 					expanded_files.emplace_back(std::move(filename));
 				}
 			} else {

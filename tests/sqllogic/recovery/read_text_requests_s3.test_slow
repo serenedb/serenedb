@@ -1,0 +1,160 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET read_text_requests (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_'
+);
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+SET enable_external_file_cache = false;
+
+loop i 100 160
+
+statement ok
+COPY (SELECT 'file ${i} ' || repeat('x', ${i})) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_texts/${i}.txt' (FORMAT csv, HEADER false);
+
+endloop
+
+statement ok
+COPY (SELECT repeat('0123456789abcdef', 1250000) || 'end') TO 's3://${MINIO_BUCKET}/${__DATABASE__}_big/a.txt' (FORMAT csv, HEADER false);
+
+statement ok
+CREATE MACRO object_reads() AS (
+  SELECT count(*) FROM sdb_logs_parsed('HTTP')
+  WHERE connection_id = current_connection_id() AND request.type IN ('GET', 'HEAD') AND request.url NOT LIKE '%list-type%'
+);
+
+statement ok
+CREATE TABLE mark AS SELECT object_reads() AS n;
+
+query
+SELECT count(*) AS files, sum(length(content)) AS chars, bool_and(octet_length(encode(content)) = size) AS whole
+FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/*.txt');
+----
+files	chars	whole
+60	8370	t
+
+query
+SELECT object_reads() - n AS reads FROM mark;
+----
+reads
+60
+
+statement ok
+UPDATE mark SET n = object_reads();
+
+query
+SELECT count(content) AS n FROM (SELECT content FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/*.txt') LIMIT 3);
+----
+n
+3
+
+query
+SELECT object_reads() - n AS reads FROM mark;
+----
+reads
+3
+
+statement ok
+UPDATE mark SET n = object_reads();
+
+query
+SELECT content[:8] AS head FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/*.txt') WHERE filename LIKE '%/11_.txt' ORDER BY filename LIMIT 100;
+----
+head
+file 110
+file 111
+file 112
+file 113
+file 114
+file 115
+file 116
+file 117
+file 118
+file 119
+
+query
+SELECT object_reads() - n AS reads FROM mark;
+----
+reads
+10
+
+statement ok
+UPDATE mark SET n = object_reads();
+
+query
+SELECT content[:8] AS head FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/*.txt') ORDER BY size DESC LIMIT 2;
+----
+head
+file 159
+file 158
+
+query
+SELECT object_reads() - n AS reads FROM mark;
+----
+reads
+2
+
+statement ok
+UPDATE mark SET n = object_reads();
+
+query
+SELECT count(filename) AS n FROM read_blob('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/*.txt');
+----
+n
+60
+
+query
+SELECT object_reads() - n AS reads FROM mark;
+----
+reads
+0
+
+query
+SELECT count(*) AS n FROM (
+  SELECT filename FROM read_text(['s3://${MINIO_BUCKET}/${__DATABASE__}_texts/missing.txt', 's3://${MINIO_BUCKET}/${__DATABASE__}_texts/100.txt', 's3://${MINIO_BUCKET}/${__DATABASE__}_texts/101.txt'])
+  LIMIT 2);
+----
+n
+2
+
+foreach setting async_threads=-1 async_threads=0 read_ahead_depth=0
+
+statement ok
+SET ${setting};
+
+query
+SELECT length(content) AS length, size, right(trim(content, chr(10)), 4) AS tail, md5(content) = md5(repeat('0123456789abcdef', 1250000) || 'end' || chr(10)) AS same
+FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_big/a.txt');
+----
+length	size	tail	same
+20000004	20000004	fend	t
+
+query
+SELECT count(*) AS files, sum(size) AS bytes, bool_and(octet_length(content) = size) AS whole
+FROM read_blob('s3://${MINIO_BUCKET}/${__DATABASE__}_*/*.txt');
+----
+files	bytes	whole
+61	20008374	t
+
+endloop
+
+statement error
+SELECT content FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/missing.txt');
+----
+db error: ERROR: HTTP HEAD error checking 's3://testbucket/<slt:ignore>_texts/missing.txt' (HTTP 404 Not Found)

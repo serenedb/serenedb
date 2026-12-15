@@ -190,6 +190,7 @@ struct TableFunctionInitInput {
 	optional_ptr<const TableFunctionFileInitInput> multi_file_input;
 	optional_ptr<const OperatorPartitionInfo> partition_info;
 	optional_idx bound_role;
+	optional_idx row_limit;
 
 	bool CanRemoveFilterColumns() const {
 		if (projection_ids.empty()) {
@@ -231,6 +232,7 @@ public:
 	//! Interrupt state of the calling task, so the function might park and wake-up by returning a taskless Blocked res
 	optional_ptr<const InterruptState> interrupt_state;
 	optional_ptr<StateWithBlockableTasks> blockable;
+	optional_ptr<const std::atomic<bool>> enough_rows;
 	optional_ptr<AdaptiveFilter> filter_order;
 
 	//! SereneDB inverted-index row-addressed lookup. `pk_lookups` are ascending
@@ -338,39 +340,8 @@ public:
 	explicit BindInfo(ScanType type_p) : type(type_p) {};
 	explicit BindInfo(TableCatalogEntry &table) : type(ScanType::TABLE), table(&table) {};
 
-	irs::containers::NodeHashMap<std::string, Value> options;
 	ScanType type;
 	optional_ptr<TableCatalogEntry> table;
-
-	void InsertOption(const std::string &name, Value value) { // NOLINT: work-around bug in clang-tidy
-		if (options.find(name) != options.end()) {
-			throw InternalException("This option already exists");
-		}
-		options.emplace(name, std::move(value));
-	}
-	template <class T>
-	T GetOption(const std::string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		return options[name].GetValue<T>();
-	}
-	template <class T>
-	std::vector<T> GetOptionList(const std::string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		auto option = options[name];
-		if (option.type().id() != LogicalTypeId::LIST) {
-			throw InternalException("This option is not a list");
-		}
-		std::vector<T> result;
-		auto list_children = ListValue::GetChildren(option);
-		for (auto &child : list_children) {
-			result.emplace_back(child.GetValue<T>());
-		}
-		return result;
-	}
 };
 
 typedef std::unique_ptr<FunctionData> (*table_function_bind_t)(ClientContext &context, TableFunctionBindInput &input,

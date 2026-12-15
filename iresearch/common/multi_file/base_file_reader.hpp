@@ -104,6 +104,9 @@ public:
 	DUCKDB_API virtual void PrepareReader(ClientContext &context, GlobalTableFunctionState &);
 	//! Called after opening when the scan is driven by read-ahead, lets the reader pre-open scan resources
 	DUCKDB_API virtual void PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &);
+	virtual idx_t HeldBytes(ClientContext &context) {
+		return 0;
+	}
 
 	virtual bool NeedsLocalState(const LocalTableFunctionState &lstate) const {
 		return false;
@@ -142,24 +145,6 @@ public:
 	DUCKDB_API virtual void SetPartitionsToScan(std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling);
 
 	virtual std::string GetReaderType() const = 0;
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
-//! Parent class of file reader options
-class BaseFileReaderOptions {
-public:
-	DUCKDB_API virtual ~BaseFileReaderOptions() = default;
 
 public:
 	template <class TARGET>

@@ -124,6 +124,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &conte
 		// this file using those columns
 		options.name_list = *file_input.expected_names;
 		options.sql_type_list = *file_input.expected_types;
+		options.schema_given = true;
 	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 

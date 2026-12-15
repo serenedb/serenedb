@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS twc_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('twc_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_twc CASCADE');
+
+statement ok
+CREATE SCHEMA twc_${__DATABASE__}.s${__DATABASE__}_twc;
+
+statement ok
+CREATE TABLE twc_${__DATABASE__}.s${__DATABASE__}_twc.empty ();
+
+statement count 1
+INSERT INTO twc_${__DATABASE__}.s${__DATABASE__}_twc.empty DEFAULT VALUES;
+
+statement count 3
+INSERT INTO twc_${__DATABASE__}.s${__DATABASE__}_twc.empty SELECT FROM generate_series(1, 3);
+
+statement ok
+SELECT * FROM twc_${__DATABASE__}.s${__DATABASE__}_twc.empty;
+
+query
+SELECT count(*) AS n, EXISTS (SELECT FROM twc_${__DATABASE__}.s${__DATABASE__}_twc.empty) AS found
+FROM twc_${__DATABASE__}.s${__DATABASE__}_twc.empty;
+----
+n	found
+4	t
+
+statement ok
+CREATE TABLE twc_${__DATABASE__}.s${__DATABASE__}_twc.two AS SELECT FROM generate_series(1, 2);
+
+query
+SELECT count(*) FROM twc_${__DATABASE__}.s${__DATABASE__}_twc.two;
+----
+count
+2
+
+statement ok
+DROP SCHEMA twc_${__DATABASE__}.s${__DATABASE__}_twc CASCADE;
+
+statement ok
+DETACH twc_${__DATABASE__};

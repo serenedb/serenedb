@@ -180,6 +180,9 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
                                                  const std::vector<Identifier> &names,
                                                  const std::vector<LogicalType> &sql_types) {
 	D_ASSERT(names.size() == sql_types.size());
+	if (names.empty()) {
+		throw NotImplementedException("a Parquet file needs at least one column");
+	}
 	auto bind_data = std::make_unique<ParquetWriteBindData>();
 	const auto compression =
 	    ParseCompressionOptions(input.info.options, PARQUET_BLOCK_CODECS, BlockCodec::ZSTD, "Parquet");

@@ -202,6 +202,7 @@ void WriteChunks(duckdb::BinarySerializer& object, const LoggedRows& rows) {
   size_t written = 0;
   if (rows.chunks != 0) {
     rows.scan([&](duckdb::DataChunk& chunk) {
+      SDB_ASSERT(chunk.ColumnCount() == rows.columns.size());
       object.OnObjectBegin();
       chunk.Serialize(object);
       object.OnObjectEnd();

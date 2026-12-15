@@ -13,6 +13,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -165,7 +166,8 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		BoundStatement result;
 		result.types = ctebinding->GetColumnTypes();
 		result.names = names;
-		result.plan = std::make_unique<LogicalCTERef>(index, ctebinding->GetIndex(), result.types, names, is_recurring);
+		result.plan = std::make_unique<LogicalCTERef>(index, ctebinding->GetIndex(), RowMarker::PlanTypes(result.types),
+		                                              names, is_recurring);
 		return result;
 	}
 
@@ -359,8 +361,8 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			// wrap the plan of a secure view - this prevents the optimizer from pushing into the view
 			bound_child.plan = std::make_unique<LogicalSecureView>(
 			    view_catalog_entry.name.GetIdentifierName(),
-			    view_catalog_entry.ParentSchema(context).GetQualifiedName(view_catalog_entry.name), bound_child.types,
-			    entry_at_clause, std::move(bound_child.plan));
+			    view_catalog_entry.ParentSchema(context).GetQualifiedName(view_catalog_entry.name),
+			    RowMarker::PlanTypes(bound_child.types), entry_at_clause, std::move(bound_child.plan));
 		}
 		bind_context.AddView(root_index, subquery.alias, subquery, bound_child, view_catalog_entry).checks = checks;
 		return bound_child;

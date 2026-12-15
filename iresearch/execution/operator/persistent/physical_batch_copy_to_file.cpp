@@ -723,8 +723,7 @@ std::unique_ptr<LocalSinkState> PhysicalBatchCopyToFile::GetLocalSinkState(Execu
 
 std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(ClientContext &context) const {
 	// request memory based on the minimum amount of memory per column
-	auto minimum_memory_per_thread =
-	    BatchMemoryManager::MINIMUM_MEMORY_PER_COLUMN_PER_THREAD * children[0].get().GetTypes().size();
+	auto minimum_memory_per_thread = BatchMemoryManager::MinimumMemoryPerThread(children[0].get().GetTypes().size());
 	auto result = std::make_unique<FixedBatchCopyGlobalState>(context, minimum_memory_per_thread);
 	result->output_gate = context.GetCopyOutputGate(file_path);
 	if (write_empty_file) {

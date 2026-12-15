@@ -13,6 +13,7 @@
 #include <string_view>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -403,7 +404,7 @@ public:
 	bool ColumnTypeIsInteger(const char *type);
 	std::unique_ptr<ShellRenderer> GetRenderer();
 	std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
-	std::vector<std::string> TableColumnList(const char *zTab);
+	std::optional<std::vector<std::string>> TableColumnList(const char *zTab);
 	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement);
 	bool TryForwardClusterDdl(const duckdb::SQLStatement &statement, const std::string &original_sql, SuccessState &result);
 	static bool UseDescribeRenderMode(const duckdb::SQLStatement &stmt, std::string &describe_table_name);

@@ -136,6 +136,7 @@ struct JSONReaderOptions {
 	std::vector<Identifier> name_list;
 	//! User-provided list of types (in order)
 	std::vector<LogicalType> sql_type_list;
+	bool schema_given = false;
 	//! Forced date/timestamp formats
 	std::string date_format;
 	std::string timestamp_format;

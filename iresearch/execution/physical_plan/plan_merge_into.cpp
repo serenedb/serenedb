@@ -18,7 +18,7 @@ PhysicalOperator &PlanMergeActionSource(PhysicalPlanGenerator &planner, Physical
 	                                                       condition, action.action_type, true);
 	action.source = source.Cast<PhysicalMergeActionSource>();
 	action.source->merge_input = merge_input;
-	if (action.expressions.empty()) {
+	if (action.expressions.empty() && action.action_type != MergeActionType::MERGE_INSERT) {
 		return source;
 	}
 	// the action has expressions (e.g. the values of an INSERT) - execute them in a projection

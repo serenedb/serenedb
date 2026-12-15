@@ -110,6 +110,12 @@ Or:
 
 It is not possible to create tables using CTAS statements with constraints (primary keys, check constraints, etc.).
 
+## Tables Without Columns
+
+A table can have no columns: `CREATE TABLE name ()` creates one, and a table that loses its last column to `ALTER TABLE ... DROP COLUMN` keeps its rows. `INSERT INTO ... DEFAULT VALUES` adds one row to such a table, and a query with an [empty select list](../select/index.md#select-list) adds as many rows as it returns:
+
+<SqlLogicTest id="reference/sql/statements/create-table/example_031" />
+
 ## Tablespace
 
 `TABLESPACE name` puts the files of a table and of its indexes in a [tablespace](./create-tablespace.md): after `WITH (...)` and `ON COMMIT`, or before `AS` in a CTAS. Without it, a table goes to the tablespace `default_tablespace` names, else to its database's.

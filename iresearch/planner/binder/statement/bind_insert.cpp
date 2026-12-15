@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
@@ -348,6 +349,11 @@ std::unique_ptr<UpdateSetInfo> CreateSetInfoForReplace(TableCatalogEntry &table,
 	}
 
 	return set_info;
+}
+
+bool Binder::AllColumnsGenerated(const TableCatalogEntry &table) {
+	return absl::c_all_of(table.GetColumns().Physical(),
+	                      [](const ColumnDefinition &column) { return column.Generated(); });
 }
 
 void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
@@ -767,12 +773,6 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	}
 	auto &table = table_entry.Cast<TableCatalogEntry>();
 
-	// SereneDB fork: a zero-physical-column table (CREATE TABLE t();) has no columns to
-	// materialize a row into, so INSERT ... DEFAULT VALUES is rejected here (PostgreSQL allows it).
-	if (node.default_values && table.GetColumns().PhysicalColumnCount() == 0) {
-		throw NotImplementedException("cannot insert into table %s with no columns", table.name);
-	}
-
 	if (auto expanded = TryExpandTriggers(node, table, TriggerEventType::INSERT_EVENT)) {
 		return std::move(*expanded);
 	}
@@ -804,6 +804,11 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		D_ASSERT(node.select_statement);
 		bind_select();
 		node.columns = root_select.names;
+	} else if (node.select_statement && !values_list && AllColumnsGenerated(table)) {
+		bind_select();
+	}
+	if (select_binder && root_select.types.empty()) {
+		node.default_values = true;
 	}
 	physical_index_vector_t<idx_t> column_index_map;
 	std::vector<LogicalIndex> named_column_map;
@@ -887,6 +892,9 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 			// generate a MERGE INTO statement and bind it instead
 			std::unique_ptr<TableRef> source;
 			if (select_binder) {
+				if (root_select.types.empty()) {
+					root_select.plan->expressions.push_back(RowMarker::Create());
+				}
 				auto excluded = Binder::CreateBinder(context, this);
 				excluded->bind_context.AddGenericBinding(root_select.plan->GetRootIndex(), "excluded",
 				                                         root_select.names, root_select.types);

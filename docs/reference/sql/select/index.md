@@ -90,6 +90,10 @@ Quote a column name with double quotes (`"`) when it holds spaces or other speci
 
 <SqlLogicTest id="reference/sql/select/index/select_010" />
 
+The select list can be empty. The result then has as many rows as with a list, and the rows have no columns, which is enough where only the rows count, as in `EXISTS`:
+
+<SqlLogicTest id="reference/sql/select/index/select_021" />
+
 <DocCallout type="tip">
 Unquoted column names fold to lowercase, so they match in any case. See [Case sensitivity](../identifiers-and-keywords.md#rules-for-case-sensitivity) for more details.
 </DocCallout>
@@ -120,7 +124,7 @@ Apply a function to each column of the table:
 
 ### `DISTINCT` Clause
 
-`SELECT DISTINCT` keeps one copy of each row and drops the repeats:
+`SELECT DISTINCT` keeps one copy of each row and drops the repeats. It needs at least one column in the select list:
 
 <SqlLogicTest id="reference/sql/select/index/select_013" />
 

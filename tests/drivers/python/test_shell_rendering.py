@@ -134,6 +134,48 @@ def test_mode_json_boolean(shell):
     result.check_stdout('"pos":true')
     result.check_stdout('"neg":false')
 
+@pytest.mark.parametrize("mode,expected", [
+    ("duckbox", "3 rows\n1 row\n0 rows"),
+    ("box", "3 rows\n1 row\n0 rows"),
+    ("table", "3 rows\n1 row\n0 rows"),
+    ("column", "3 rows\n1 row\n0 rows"),
+    ("markdown", "3 rows\n1 row\n0 rows"),
+    ("latex", "3 rows\n1 row\n0 rows"),
+    ("json", "[{},\n{},\n{}]\n[{}]\n[]"),
+    ("jsonlines", "{}\n{}\n{}\n{}"),
+    ("html", "<tr></tr>\n" * 6 + "<tr></tr>"),
+    ("insert t", "INSERT INTO t DEFAULT VALUES;\n" * 3 + "INSERT INTO t DEFAULT VALUES;"),
+])
+def test_result_without_columns(shell, mode, expected):
+    test = (
+        ShellTest(shell)
+        .statement(f".mode {mode}")
+        .statement("SELECT FROM range(3)")
+        .statement("SELECT")
+        .statement("SELECT WHERE false")
+    )
+
+    result = test.run()
+    assert result.stdout == expected
+
+
+def test_csv_without_columns(shell):
+    test = ShellTest(shell, ["-csv"]).statement("SELECT FROM range(3)").statement("SELECT 1 AS a")
+    result = test.run_raw("\n".join(s + ";" for s in test.statements))
+    assert result.stdout == "a\n1"
+
+
+def test_long_result_without_columns(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".large_number_rendering footer")
+        .statement("SELECT FROM range(5000000)")
+    )
+
+    result = test.run()
+    result.check_stdout("5.00 million rows (5000000 total)")
+
+
 def test_long_type_empty_result(shell):
     test = (
         ShellTest(shell)

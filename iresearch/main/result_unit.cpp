@@ -9,7 +9,7 @@ ResultUnit::~ResultUnit() {
 }
 
 ChunkUnit::ChunkUnit(std::unique_ptr<DataChunk> chunk_p)
-    : ResultUnit(chunk_p->size(), chunk_p->GetDataSize()), chunk(std::move(chunk_p)) {
+    : ResultUnit(chunk_p->size(), MaxValue<idx_t>(chunk_p->GetDataSize(), chunk_p->size())), chunk(std::move(chunk_p)) {
 }
 
 } // namespace duckdb

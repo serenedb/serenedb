@@ -16,6 +16,7 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/row_marker.hpp"
 
 namespace duckdb {
 
@@ -281,6 +282,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	// for both the left and right sides, cast them to the same types
 	left_node = CastLogicalOperatorToTypes(left.types, internal_types, std::move(left_node));
 	right_node = CastLogicalOperatorToTypes(right.types, internal_types, std::move(right_node));
+	internal_types = RowMarker::PlanTypes(internal_types);
 
 	auto recurring_binding = right_binder->GetCTEBinding(BindingAlias("recurring", ctename));
 	bool ref_recurring = recurring_binding && recurring_binding->IsReferenced();
@@ -368,7 +370,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 		projection->AddChild(std::move(aggregate));
 		result.plan = std::move(projection);
 	} else {
-		auto root = std::make_unique<LogicalRecursiveCTE>(ctename, setop_index, result.types.size(), union_all,
+		auto root = std::make_unique<LogicalRecursiveCTE>(ctename, setop_index, internal_types.size(), union_all,
 		                                           std::move(key_targets), std::move(left_node), std::move(right_node));
 		root->ref_recurring = ref_recurring;
 		root->internal_types = std::move(internal_types);

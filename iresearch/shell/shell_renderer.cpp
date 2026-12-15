@@ -427,6 +427,23 @@ bool RenderingQueryResult::TryConvertChunk() {
 	return true;
 }
 
+SuccessState ColumnRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
+	if (result.ColumnCount() > 0) {
+		return ShellRenderer::RenderQueryResult(out, state, result);
+	}
+	while (result.TryConvertChunk()) {
+		if (state.seenInterrupt) {
+			state.Print("Interrupt\n");
+			return SuccessState::FAILURE;
+		}
+	}
+	if (result.HasError()) {
+		return SuccessState::FAILURE;
+	}
+	out.Print(absl::StrCat(result.loaded_row_count, result.loaded_row_count == 1 ? " row\n" : " rows\n"));
+	return SuccessState::SUCCESS;
+}
+
 void ColumnRenderer::Analyze(RenderingQueryResult &result) {
 	auto &state = ShellState::Get();
 	for (auto &column_name : result.metadata.column_names) {
@@ -622,7 +639,7 @@ public:
 	}
 
 	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override {
-		if (!compact) {
+		if (!compact || result.ColumnCount() == 0) {
 			return ColumnRenderer::RenderQueryResult(out, state, result);
 		}
 		RenderHeader(out, result.metadata);
@@ -1665,6 +1682,11 @@ public:
 		StringPrintStream buffer(state);
 		buffer.Print("INSERT INTO ");
 		buffer.Print(state.zDestTable);
+		if (data.empty()) {
+			buffer.Print(" DEFAULT VALUES;\n");
+			out.PrintSQL(buffer.result);
+			return;
+		}
 		if (show_header) {
 			buffer.Print("(");
 			for (idx_t i = 0; i < col_names.size(); i++) {

@@ -36,6 +36,7 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include <absl/algorithm/container.h>
@@ -855,7 +856,7 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 				// nothing references the projected expressions
 				// this happens in the case of e.g. EXISTS(SELECT * FROM ...)
 				// in this case we only need to project a single constant
-				proj.expressions.push_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(42)));
+				proj.expressions.push_back(RowMarker::Create());
 				auto binding = ColumnBinding(proj.table_index, ProjectionIndex(0));
 				RecordSecureViewReplacement(binding, binding, proj.expressions[0]->Copy());
 			}

@@ -516,6 +516,8 @@ Type casts the string value `foo` to the `BLOB` data type and outputs the result
 
 `COPY ... FROM STDIN` and `COPY ... TO STDOUT` take at most 14,996 columns; see [Limits](../../limits.md).
 
+The `parquet` format needs at least one column: `COPY ... TO` of a [table without columns](./create-table.md#tables-without-columns) fails with `a Parquet file needs at least one column`.
+
 `COPY` does not support copying between tables. To copy between tables, use an [`INSERT statement`](./insert.md):
 
 <SqlLogicTest id="reference/sql/statements/copy/example_052" />

@@ -420,7 +420,7 @@ static void ValidateCopyToOptionCombinations(const CopyToParsedOptions &options,
 }
 
 static void ValidateCopyToOutputColumns(const CopyToResolvedOptions &options, idx_t column_count) {
-	if (!options.write_partition_columns && options.partition_cols.size() == column_count) {
+	if (options.Partitioned() && !options.write_partition_columns && options.partition_cols.size() == column_count) {
 		throw NotImplementedException("No column to write as all columns are specified as partition columns. "
 		                              "WRITE_PARTITION_COLUMNS option can be used to write partition columns.");
 	}
@@ -501,6 +501,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 	// so file writers that support it can emit the correct null type (e.g. parquet UNKNOWN/NullType)
 	auto node_copy = copy_info.select_statement->Copy();
 	auto select_node = Bind(*node_copy);
+	DropRowMarker(select_node);
 
 	if (!function.copy_to_bind) {
 		throw NotImplementedException("COPY TO is not supported for FORMAT \"%s\"", stmt.info->format);
@@ -756,7 +757,8 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	std::vector<LogicalIndex> named_column_map;
 	std::vector<LogicalType> expected_types;
 	std::vector<Identifier> expected_names;
-	BindInsertColumnList(table, stmt.info->select_list, false, named_column_map, expected_types, column_index_map);
+	BindInsertColumnList(table, stmt.info->select_list, stmt.info->select_list.empty() && AllColumnsGenerated(table),
+	                     named_column_map, expected_types, column_index_map);
 	expected_names.reserve(named_column_map.size());
 	for (auto &column_index : named_column_map) {
 		expected_names.push_back(table.GetColumn(column_index).Name());
@@ -785,14 +787,19 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 		throw InternalException("Failed to find the source operator for COPY FROM");
 	}
 	D_ASSERT((*copy_source)->Cast<LogicalColumnDataGet>().chunk_types == expected_types);
-	auto source_bindings = (*copy_source)->GetColumnBindings();
-	D_ASSERT(!source_bindings.empty());
+	const auto source_index = (*copy_source)->Cast<LogicalColumnDataGet>().table_index;
 
 	auto copy_from_function = function.copy_from_function;
 	CopyFromFunctionBindInput input(*stmt.info, copy_from_function, table);
 	auto function_data = function.copy_from_bind(context, input, expected_names, expected_types);
-	auto get = std::make_unique<LogicalGet>(source_bindings[0].table_index, BoundTableFunction(copy_from_function),
-	                                 std::move(function_data), expected_types, expected_names);
+	CheckInsertColumnCountMismatch(named_column_map.size(), expected_types.size(), !stmt.info->select_list.empty(),
+	                               table.name);
+	virtual_column_map_t virtual_columns;
+	if (copy_from_function.get_virtual_columns) {
+		virtual_columns = copy_from_function.get_virtual_columns(context, function_data.get());
+	}
+	auto get = std::make_unique<LogicalGet>(source_index, BoundTableFunction(copy_from_function),
+	                                 std::move(function_data), expected_types, expected_names, std::move(virtual_columns));
 	for (idx_t i = 0; i < expected_types.size(); i++) {
 		get->AddColumnId(i);
 	}
@@ -800,7 +807,7 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 
 	// COPY FROM ... WHERE: inject a filter between the file scan and insert.
 	if (stmt.info->where_clause) {
-		bind_context.AddGenericBinding(source_bindings[0].table_index, table.name, expected_names, expected_types);
+		bind_context.AddGenericBinding(source_index, table.name, expected_names, expected_types);
 		WhereBinder where_binder(*this, context);
 		auto condition = where_binder.Bind(stmt.info->where_clause);
 		PlanSubqueries(condition, source);

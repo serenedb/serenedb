@@ -635,6 +635,29 @@ def test_empty_query_extended(conn):
     assert types(conn.drain_to_ready()) == ["1", "2", "t", "n", "n", "I", "Z"]
 
 
+@pytest.mark.parametrize("result_format", [0, 1])
+def test_result_without_columns(conn, result_format):
+    conn.parse("", "select from generate_series(1, 5)")
+    conn.describe("S")
+    conn.bind("", "", result_format=result_format)
+    conn.describe("P")
+    for max_rows in (2, 2, 2):
+        conn.execute("", max_rows)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "t", "T", "2", "T", *"DDsDDsD", "C", "Z"]
+    assert [p for t, p in msgs if t in "TD"] == [b"\0\0"] * 7
+    assert tags(msgs) == [b"SELECT 1\0"]
+
+
+def test_result_without_columns_simple(conn):
+    conn.send("Q", _cstr("select from generate_series(1, 3); select; select where false"))
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == [*"TDDDC", *"TDC", *"TC", "Z"]
+    assert [p for t, p in msgs if t in "TD"] == [b"\0\0"] * 7
+    assert tags(msgs) == [b"SELECT 3\0", b"SELECT 1\0", b"SELECT 0\0"]
+
+
 def test_multi_statement_parse_is_42601(conn):
     conn.parse("", "select 1; select 2")
     conn.sync()

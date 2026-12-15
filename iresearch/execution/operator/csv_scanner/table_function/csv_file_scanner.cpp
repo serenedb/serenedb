@@ -55,6 +55,9 @@ void CSVFileScan::SetNamesAndTypes(const std::vector<Identifier> &names_p, const
 }
 
 void CSVFileScan::InitializeFileNamesTypes() {
+	if (types.empty()) {
+		return;
+	}
 	if (column_ids.empty()) {
 		// This means that the columns from this file are irrelevant.
 		// just read the first column

@@ -165,6 +165,9 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			throw BinderException(expr, "Subquery returns %zu columns - expected %d", bound_node.types.size(),
 			                      expected_columns);
 		}
+		if (expected_columns == 0) {
+			throw BinderException(expr, "cannot compare rows of zero length");
+		}
 	}
 	LogicalType return_type =
 	    expr.GetSubqueryType() == SubqueryType::SCALAR ? bound_node.types[0] : LogicalType(LogicalTypeId::BOOLEAN);

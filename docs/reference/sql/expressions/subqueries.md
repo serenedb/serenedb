@@ -92,7 +92,7 @@ For example, we can use it to figure out if there are any grades present for a g
 <SqlLogicTest id="reference/sql/expressions/subqueries/example_009" />
 
 <DocCallout type="tip">
-The subqueries in the examples above make use of the fact that you can omit the `SELECT *` in SereneDB thanks to the [`FROM`-first syntax](../select/joins.md). The `SELECT` clause is required in subqueries by other SQL systems but cannot fulfill any purpose in `EXISTS` and `NOT EXISTS` subqueries.
+The subqueries in the examples above make use of the fact that you can omit the `SELECT *` in SereneDB thanks to the [`FROM`-first syntax](../select/joins.md). The `SELECT` clause is required in subqueries by other SQL systems but cannot fulfill any purpose in `EXISTS` and `NOT EXISTS` subqueries. With an empty select list, `EXISTS (SELECT FROM grades WHERE course = 'Math')`, the query means the same.
 </DocCallout>
 
 ### `NOT EXISTS`

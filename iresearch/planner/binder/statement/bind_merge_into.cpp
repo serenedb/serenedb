@@ -125,6 +125,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 				throw InternalException("INSERT BY NAME cannot be combined with a column list");
 			}
 			action.insert_columns = source_names;
+			action.default_values = source_names.empty();
 		}
 		std::vector<LogicalIndex> named_column_map;
 		std::vector<LogicalType> expected_types;

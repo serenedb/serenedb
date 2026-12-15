@@ -6,6 +6,7 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/enums/cte_materialize.hpp"
+#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -32,6 +33,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/query_node/list.hpp"
+#include "iresearch/planner/row_marker.hpp"
 #include "iresearch/planner/tableref/list.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
@@ -587,7 +589,10 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 		projection_expressions.push_back(std::move(expr));
 	}
 	if (new_returning_list.empty()) {
-		throw BinderException("RETURNING list is empty!");
+		if (!global_binder_state->trigger_bases.count(node)) {
+			throw ParserException("RETURNING must have at least one column");
+		}
+		projection_expressions.push_back(RowMarker::Create());
 	}
 	if (bound_virtual_columns) {
 		for (idx_t i = table_column_count; i < bound_columns.size(); i++) {

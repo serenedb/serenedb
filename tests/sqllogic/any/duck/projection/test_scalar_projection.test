@@ -43,11 +43,19 @@ SELECT 1 AS a, a * 2
 1	2
 
 # query without selection list
+onlyif duckdb
 statement error SELECT clause without selection list
 SELECT
 
+onlyif duckdb
 statement error SELECT clause without selection list
 SELECT FROM (SELECT 42) v1
+
+skipif duckdb
+query
+SELECT (SELECT count(*) FROM (SELECT)), (SELECT count(*) FROM (SELECT FROM (SELECT 42) v1))
+----
+1	1
 
 # Scalar query from SQLLogicTests
 query

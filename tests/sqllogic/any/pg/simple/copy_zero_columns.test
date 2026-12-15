@@ -1,0 +1,109 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE czc();
+
+
+statement count 3
+INSERT INTO czc SELECT FROM generate_series(1, 3);
+
+
+statement count 3
+COPY czc TO '${__TEST_DIR__}/czc.txt';
+
+
+statement count 3
+COPY czc FROM '${__TEST_DIR__}/czc.txt';
+
+
+statement count 6
+COPY czc TO '${__TEST_DIR__}/czc.csv' (FORMAT csv);
+
+
+statement count 6
+COPY czc FROM '${__TEST_DIR__}/czc.csv' (FORMAT csv);
+
+
+statement count 5
+COPY czc FROM '${__TEST_DIR__}/czc.csv' (FORMAT csv, HEADER);
+
+
+statement count 5
+COPY czc FROM '${__TEST_DIR__}/czc.csv' (FORMAT csv, HEADER match);
+
+
+statement count 22
+COPY czc TO '${__TEST_DIR__}/czc.bin' (FORMAT binary);
+
+
+statement count 22
+COPY czc FROM '${__TEST_DIR__}/czc.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) FROM czc;
+----
+count
+44
+
+
+statement count 100000
+COPY (SELECT FROM generate_series(1, 100000)) TO '${__TEST_DIR__}/czc_many.txt';
+
+
+statement count 100000
+COPY czc FROM '${__TEST_DIR__}/czc_many.txt';
+
+
+statement count 0
+COPY czc FROM '${__TEST_DIR__}/czc.txt' WHERE false;
+
+
+query
+SELECT count(*) FROM czc;
+----
+count
+100044
+
+
+statement count 3
+COPY (VALUES ('a'), (''), ('b')) TO '${__TEST_DIR__}/czc_data.txt';
+
+
+statement error extra data after last expected column
+COPY czc FROM '${__TEST_DIR__}/czc_data.txt';
+
+
+statement error extra data after last expected column
+COPY czc FROM '${__TEST_DIR__}/czc_data.txt' (FORMAT csv);
+
+
+statement error extra data after last expected column|wrong number of fields in header line: got 1, expected 0
+COPY czc FROM '${__TEST_DIR__}/czc_data.txt' (FORMAT csv, HEADER match);
+
+
+statement error COPY file signature not recognized
+COPY czc FROM '${__TEST_DIR__}/czc_data.txt' (FORMAT binary);
+
+
+query
+SELECT count(*) FROM czc;
+----
+count
+100044
+
+
+statement ok
+CREATE TABLE czc_generated (g int GENERATED ALWAYS AS (5) STORED);
+
+
+statement count 3
+COPY czc_generated FROM '${__TEST_DIR__}/czc.txt';
+
+
+query
+SELECT count(*) AS n, sum(g) AS g FROM czc_generated;
+----
+n	g
+3	15

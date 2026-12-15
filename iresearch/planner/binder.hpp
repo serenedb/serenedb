@@ -817,6 +817,7 @@ private:
 	std::unique_ptr<LogicalOperator> CastLogicalOperatorToTypes(const std::vector<LogicalType> &source_types,
 	                                                       const std::vector<LogicalType> &target_types,
 	                                                       std::unique_ptr<LogicalOperator> op);
+	void DropRowMarker(BoundStatement &statement);
 
 	BindingAlias FindBinding(const Identifier &using_column, const std::string &join_side);
 	bool TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result);
@@ -862,6 +863,7 @@ private:
 	BoundStatement BindShowSetting(const Identifier &setting_name);
 	BoundStatement BindSummarize(ShowRef &ref);
 
+	static bool AllColumnsGenerated(const TableCatalogEntry &table);
 	void BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
 	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);

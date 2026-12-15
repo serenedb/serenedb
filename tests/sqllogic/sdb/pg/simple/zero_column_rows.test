@@ -1,0 +1,314 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE zcr();
+
+
+statement count 3
+INSERT INTO zcr SELECT FROM generate_series(1, 3);
+
+
+statement ok
+CREATE TABLE zcr_one (a int);
+
+
+statement ok
+INSERT INTO zcr_one VALUES (10), (20);
+
+
+statement count 3
+COPY zcr TO '${__TEST_DIR__}/zcr.csv';
+
+
+statement count 3
+COPY zcr FROM '${__TEST_DIR__}/zcr.csv';
+
+
+statement count 6
+COPY zcr TO '${__TEST_DIR__}/zcr.csv.gz';
+
+
+statement count 6
+COPY zcr FROM '${__TEST_DIR__}/zcr.csv.gz';
+
+
+statement count 12
+COPY zcr TO '${__TEST_DIR__}/zcr.json';
+
+
+query
+SELECT json, count(*) FROM read_ndjson_objects('${__TEST_DIR__}/zcr.json') GROUP BY json;
+----
+json	count
+{}	12
+
+
+statement count 12
+COPY zcr FROM '${__TEST_DIR__}/zcr.json';
+
+
+statement count 24
+COPY zcr TO '${__TEST_DIR__}/zcr.avro' (FORMAT avro);
+
+
+statement count 24
+COPY zcr FROM '${__TEST_DIR__}/zcr.avro' (FORMAT avro);
+
+
+statement count 48
+COPY zcr TO '${__TEST_DIR__}/zcr.arrow' (FORMAT arrow);
+
+
+statement count 48
+COPY zcr FROM '${__TEST_DIR__}/zcr.arrow' (FORMAT arrow);
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/zcr.arrow');
+----
+db error: ERROR: Provided table/dataframe must have at least one column
+
+
+statement count 96
+COPY zcr TO '${__TEST_DIR__}/zcr_threads' (FORMAT csv, PER_THREAD_OUTPUT true);
+
+
+query
+SELECT count(*) FROM zcr;
+----
+count
+96
+
+
+statement error
+COPY zcr TO '${__TEST_DIR__}/zcr.parquet';
+----
+db error: ERROR: a Parquet file needs at least one column
+
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/zcr_data.parquet';
+
+
+statement error
+COPY zcr FROM '${__TEST_DIR__}/zcr_data.parquet';
+----
+db error: ERROR: table "zcr" has 0 columns but 2 values were supplied
+
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/zcr_data.csv';
+
+
+statement error
+COPY zcr FROM '${__TEST_DIR__}/zcr_data.csv';
+----
+db error: ERROR: extra data after last expected column
+
+
+statement error
+COPY zcr FROM '${__TEST_DIR__}/zcr_data.csv' (FORMAT csv, AUTO_DETECT true);
+----
+db error: ERROR: COPY option "auto_detect" needs a table with columns
+
+
+query
+SELECT count(*) FROM zcr;
+----
+count
+96
+
+
+statement count 96
+DELETE FROM zcr;
+
+
+statement ok
+CREATE TABLE zcr_log (what text, n bigint);
+
+
+statement ok
+CREATE TRIGGER zcr_inserted AFTER INSERT ON zcr REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO zcr_log SELECT 'insert', count(*) FROM new_rows;
+
+
+statement ok
+CREATE TRIGGER zcr_deleted AFTER DELETE ON zcr REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT INSERT INTO zcr_log SELECT 'delete', count(*) FROM old_rows;
+
+
+statement count 4
+INSERT INTO zcr SELECT FROM generate_series(1, 4);
+
+
+query
+INSERT INTO zcr DEFAULT VALUES RETURNING 1 AS one;
+----
+one
+1
+
+
+statement error
+INSERT INTO zcr DEFAULT VALUES RETURNING *;
+----
+db error: ERROR: RETURNING must have at least one column
+
+
+statement count 5
+DELETE FROM zcr;
+
+
+query
+SELECT what, n FROM zcr_log ORDER BY what, n;
+----
+what	n
+delete	5
+insert	1
+insert	4
+
+
+statement ok
+DROP TRIGGER zcr_inserted ON zcr;
+
+
+statement ok
+DROP TRIGGER zcr_deleted ON zcr;
+
+
+statement count 3
+INSERT INTO zcr SELECT FROM generate_series(1, 3);
+
+
+statement ok
+CREATE SECURE VIEW zcr_secure AS SELECT FROM zcr;
+
+
+query
+SELECT a FROM zcr_one WHERE EXISTS (SELECT FROM zcr_secure) ORDER BY a;
+----
+a
+10
+20
+
+
+query
+SELECT count(*) FROM (SELECT * FROM zcr_secure) s;
+----
+count
+3
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * EXCLUDE (a) FROM zcr_one) s) AS excluded,
+       (SELECT count(*) FROM (SELECT COLUMNS(*) FROM zcr) s) AS star_columns,
+       (SELECT count(*) FROM (FROM zcr) s) AS from_only,
+       (SELECT count(*) FROM (FROM zcr_one SELECT) s) AS from_first,
+       (SELECT count(*) FROM (SELECT DISTINCT ON (a) FROM zcr_one) s) AS distinct_on,
+       (SELECT count(*) FROM (SELECT FROM zcr_one QUALIFY row_number() OVER () = 1) s) AS qualified,
+       (SELECT count(*) FROM (SELECT FROM zcr_one ORDER BY ALL) s) AS order_all,
+       (SELECT count(*) FROM (SELECT UNION BY NAME SELECT) s) AS by_name,
+       (SELECT count(*) FROM (SELECT * FROM zcr USING SAMPLE 2) s) AS sampled;
+----
+excluded	star_columns	from_only	from_first	distinct_on	qualified	order_all	by_name	sampled
+2	3	3	2	2	1	2	1	2
+
+
+query
+SELECT k FROM (SELECT UNION ALL BY NAME SELECT 1 AS k) s ORDER BY k NULLS LAST;
+----
+k
+1
+NULL
+
+
+query
+WITH RECURSIVE r AS (SELECT UNION SELECT FROM r) SELECT count(*) FROM r;
+----
+count
+1
+
+
+statement error
+SELECT min(COLUMNS(*)) FROM zcr;
+----
+db error: ERROR: Star expression "COLUMNS(*)" resulted in an empty set of columns
+
+
+statement error
+SELECT DISTINCT FROM zcr_one;
+----
+db error: ERROR: SELECT DISTINCT must have at least one column
+
+
+query
+DESCRIBE SELECT FROM zcr;
+----
+column_name	column_type	null	key	default	extra
+
+
+query
+SUMMARIZE zcr;
+----
+column_name	column_type	min	max	approx_unique	avg	std	q25	q50	q75	count	null_percentage
+
+
+statement ok
+SET disabled_optimizers = 'unused_columns,column_lifetime,cte_inlining,join_order,filter_pushdown';
+
+
+query
+WITH c AS MATERIALIZED (SELECT FROM zcr) SELECT count(*) FROM c, c d, zcr;
+----
+count
+27
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT FROM zcr UNION SELECT FROM zcr) s) AS union_rows,
+       (SELECT count(*) FROM (SELECT FROM zcr INTERSECT ALL SELECT FROM zcr) s) AS inter_all;
+----
+union_rows	inter_all
+1	3
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+CREATE TABLE zcr_virtual (g int GENERATED ALWAYS AS (4) VIRTUAL);
+
+
+statement count 2
+INSERT INTO zcr_virtual SELECT FROM generate_series(1, 2);
+
+
+statement ok
+CREATE TABLE zcr_stored (g int GENERATED ALWAYS AS (5) STORED);
+
+
+statement count 2
+INSERT INTO zcr_stored SELECT FROM generate_series(1, 2);
+
+
+statement ok
+DROP VIEW zcr_secure;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/zcr_export';
+
+
+statement ok
+DROP TABLE zcr, zcr_one, zcr_log, zcr_virtual, zcr_stored;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/zcr_export';
+
+
+query
+SELECT (SELECT count(*) FROM zcr) AS zcr, (SELECT sum(a) FROM zcr_one) AS one,
+       (SELECT sum(g) FROM zcr_virtual) AS virtual_column, (SELECT sum(g) FROM zcr_stored) AS stored_column;
+----
+zcr	one	virtual_column	stored_column
+3	30	8	10

@@ -76,7 +76,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	std::vector<MultiFileColumnDefinition> columns;
 	if (root.type.id() == LogicalTypeId::STRUCT) {
 		columns = std::move(root.children);
-	} else {
+	} else if (file_input.ExpectsColumns() || result->schema.type.kind != AvroKind::RECORD) {
 		columns.push_back(std::move(root));
 	}
 	for (auto &column : columns) {

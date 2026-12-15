@@ -279,6 +279,9 @@ public:
 		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
 	}
 	FileType Type();
+	void SetType(FileType file_type) {
+		type.store(file_type, std::memory_order_relaxed);
+	}
 
 private:
 	std::atomic<FileType> type {FileType::FILE_TYPE_INVALID};
@@ -553,6 +556,32 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 	return UnsafeNumericCast<idx_t>(position);
 }
 
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+#if defined(__linux__) && defined(RWF_NOWAIT)
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
+		return false;
+	}
+	const auto bytes_to_read = nr_bytes;
+	const auto start = location;
+	auto read_buffer = char_ptr_cast(buffer);
+	while (nr_bytes > 0) {
+		iovec io {read_buffer, nr_bytes};
+		const auto bytes_read = ::preadv2(unix_handle.fd, &io, 1, NumericCast<off_t>(location), RWF_NOWAIT);
+		if (bytes_read <= 0) {
+			return false;
+		}
+		read_buffer += bytes_read;
+		nr_bytes -= NumericCast<idx_t>(bytes_read);
+		location += NumericCast<idx_t>(bytes_read);
+	}
+	DUCKDB_LOG_FILE_SYSTEM_READ(handle, bytes_to_read, start);
+	return true;
+#else
+	return false;
+#endif
+}
+
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
@@ -711,11 +740,17 @@ bool LocalFileSystem::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).file_size;
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	const auto stats = StatsInternal(unix_handle.fd, handle.GetPath());
+	unix_handle.SetType(stats.file_type);
+	return stats.file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
-	return StatsInternal(handle.Cast<UnixFileHandle>().fd, handle.GetPath()).last_modification_time;
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	const auto stats = StatsInternal(unix_handle.fd, handle.GetPath());
+	unix_handle.SetType(stats.file_type);
+	return stats.last_modification_time;
 }
 
 FileType UnixFileHandle::Type() {
@@ -1704,6 +1739,10 @@ static DWORD FSInternalRead(FileHandle &handle, HANDLE hFile, void *buffer, int6
 		                  handle.path, location, nr_bytes, error);
 	}
 	return bytes_read;
+}
+
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+	return false;
 }
 
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {

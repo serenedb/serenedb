@@ -210,10 +210,20 @@ FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t locati
 
 std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
 	absl::call_once(mapped, [this] { Map(); });
-	if (!rows || !rows->Mapping()->IsCached(location, nr_bytes)) {
+	if (rows) {
+		if (!rows->Mapping()->IsCached(location, nr_bytes)) {
+			return std::nullopt;
+		}
+		return PinMapped(nr_bytes, location);
+	}
+	if (CacheAllowed()) {
 		return std::nullopt;
 	}
-	return PinMapped(nr_bytes, location);
+	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	if (!GetFileHandle()->TryReadWithoutWaiting(context, buf.GetDataMutable(), nr_bytes, location)) {
+		return std::nullopt;
+	}
+	return OnePin(std::move(buf));
 }
 
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t location) {

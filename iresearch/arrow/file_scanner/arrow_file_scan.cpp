@@ -344,7 +344,14 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	lstate.local_arrow_local_state.reset();
 	lstate.local_arrow_global_state.reset();
 	lstate.block_reader_open = false;
-	lstate.block_reader = factory->OpenReader();
+	std::unique_ptr<IPCFileStreamReader> adopted;
+	{
+		absl::MutexLock guard(reader_lock);
+		if (!StreamClaims() && factory->reader) {
+			adopted.reset(static_cast<IPCFileStreamReader *>(factory->reader.release()));
+		}
+	}
+	lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
 	LoadIndex(*lstate.block_reader);
 	InitializeScanData(lstate, std::make_shared<BlockScanFactory>(*this, lstate));
 	if (read_columns) {
@@ -435,6 +442,9 @@ AsyncResult ArrowFile::ScheduleIO(ArrowFileLocalState &lstate) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
 	auto &reader = *lstate.block_reader;
+	if (reader.TryFetchBlocksWithoutWaiting()) {
+		return SourceResultType::HAVE_MORE_OUTPUT;
+	}
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	io_tasks.push_back(std::make_unique<CallbackAsyncTask>([&reader] { reader.FetchBlocks(); }, reader.BlockBytes()));
 	return AsyncResult::FromTasks(std::move(io_tasks), TaskSchedulerType::ASYNC);

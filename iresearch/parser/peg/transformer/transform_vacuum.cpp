@@ -5,14 +5,14 @@
 
 namespace duckdb {
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTransformer &transformer,
-                                                                         const optional<VacuumOptions> &vacuum_options,
-                                                                         optional<AnalyzeTarget> analyze_target) {
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTransformer &transformer,
+                                                                         const std::optional<VacuumOptions> &vacuum_options,
+                                                                         std::optional<AnalyzeTarget> analyze_target) {
 	VacuumOptions options;
 	if (vacuum_options) {
 		options = *vacuum_options;
 	}
-	auto result = make_uniq<VacuumStatement>(options);
+	auto result = std::make_unique<VacuumStatement>(options);
 	if (analyze_target && analyze_target->ref) {
 		result->info->columns = analyze_target->columns;
 		result->info->ref = std::move(analyze_target->ref);
@@ -22,10 +22,10 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTran
 }
 
 VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer &transformer,
-                                                                  const optional<string> &opt_full,
-                                                                  const optional<string> &opt_freeze,
-                                                                  const optional<string> &opt_verbose,
-                                                                  const optional<string> &opt_analyze) {
+                                                                  const std::optional<std::string> &opt_full,
+                                                                  const std::optional<std::string> &opt_freeze,
+                                                                  const std::optional<std::string> &opt_verbose,
+                                                                  const std::optional<std::string> &opt_analyze) {
 	VacuumOptions options;
 	options.vacuum = true;
 	options.analyze = opt_analyze.has_value();
@@ -42,7 +42,7 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer
 }
 
 VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer &transformer,
-                                                                  const vector<string> &vacuum_option) {
+                                                                  const std::vector<std::string> &vacuum_option) {
 	struct SerenedbOption {
 		const char *name;
 		VacuumMaintenance maintenance;
@@ -106,23 +106,23 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 	return options;
 }
 
-vector<string> PEGTransformerFactory::TransformNameList(PEGTransformer &transformer, const vector<Identifier> &col_id) {
+std::vector<std::string> PEGTransformerFactory::TransformNameList(PEGTransformer &transformer, const std::vector<Identifier> &col_id) {
 	return IdentifiersToStrings(col_id);
 }
 
-string PEGTransformerFactory::TransformOptAnalyze(PEGTransformer &transformer, const Identifier &analyze_keyword) {
+std::string PEGTransformerFactory::TransformOptAnalyze(PEGTransformer &transformer, const Identifier &analyze_keyword) {
 	return "analyze";
 }
 
-string PEGTransformerFactory::TransformOptFull(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformOptFull(PEGTransformer &transformer) {
 	return "full";
 }
 
-string PEGTransformerFactory::TransformOptFreeze(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformOptFreeze(PEGTransformer &transformer) {
 	return "freeze";
 }
 
-string PEGTransformerFactory::TransformOptVerbose(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformOptVerbose(PEGTransformer &transformer) {
 	return "verbose";
 }
 

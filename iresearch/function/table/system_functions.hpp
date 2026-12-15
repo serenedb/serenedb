@@ -24,10 +24,10 @@ namespace duckdb {
 struct DuckDBSystemIncludeHiddenBindData : public TableFunctionData {
 	bool include_hidden = false;
 	//! The filters of the scan that read database_name and nothing else, evaluated against each database it lists
-	vector<unique_ptr<Expression>> database_filters;
+	std::vector<std::unique_ptr<Expression>> database_filters;
 	ColumnBinding database_column;
 
-	unique_ptr<FunctionData> Copy() const override;
+	std::unique_ptr<FunctionData> Copy() const override;
 	bool Equals(const FunctionData &other_p) const override;
 	static bool ReadParameter(const TableFunctionBindInput &input) {
 		auto entry = input.named_parameters.find("include_hidden");
@@ -37,7 +37,7 @@ struct DuckDBSystemIncludeHiddenBindData : public TableFunctionData {
 		return BooleanValue::Get(entry->second);
 	}
 	static void PushdownDatabaseFilters(ClientContext &context, LogicalGet &get, FunctionData *bind_data,
-	                                    vector<unique_ptr<Expression>> &filters);
+	                                    std::vector<std::unique_ptr<Expression>> &filters);
 	//! Whether the database passes the filters on database_name, null when the scan has none
 	std::function<bool(AttachedDatabase &)> DatabaseFilter(ClientContext &context) const;
 };
@@ -216,23 +216,23 @@ struct EnableProfilingFun {
 };
 
 struct TestType {
-	TestType(LogicalType type_p, string name_p)
+	TestType(LogicalType type_p, std::string name_p)
 	    : type(std::move(type_p)), name(std::move(name_p)), min_value(Value::MinimumValue(type)),
 	      max_value(Value::MaximumValue(type)) {
 	}
-	TestType(LogicalType type_p, string name_p, Value min, Value max)
+	TestType(LogicalType type_p, std::string name_p, Value min, Value max)
 	    : type(std::move(type_p)), name(std::move(name_p)), min_value(std::move(min)), max_value(std::move(max)) {
 	}
 
 	LogicalType type;
-	string name;
+	std::string name;
 	Value min_value;
 	Value max_value;
 };
 
 struct TestAllTypesFun {
 	static void RegisterFunction(BuiltinFunctions &set);
-	static vector<TestType> GetTestTypes(bool large_enum = false, bool large_bignum = false);
+	static std::vector<TestType> GetTestTypes(bool large_enum = false, bool large_bignum = false);
 };
 
 struct TestVectorTypesFun {

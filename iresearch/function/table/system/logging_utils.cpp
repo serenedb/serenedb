@@ -19,7 +19,7 @@ public:
 
 	case_insensitive_map_t<Value> storage_config;
 	LogConfig config;
-	vector<string> log_types_to_set;
+	std::vector<std::string> log_types_to_set;
 };
 
 static void EnableLogging(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -45,13 +45,13 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	}
 }
 
-static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs.size() > 1) {
 		throw InvalidInputException("EnableLogging: expected 0 or 1 parameter");
 	}
 
-	auto result = make_uniq<EnableLoggingBindData>();
+	auto result = std::make_unique<EnableLoggingBindData>();
 
 	bool storage_isset = false;
 
@@ -117,10 +117,10 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 	// Process positional params
 	if (!input.inputs.empty()) {
 		if (input.inputs[0].type() == LogicalType::VARCHAR) {
-			result->log_types_to_set.push_back(input.inputs[0].GetValue<string>());
+			result->log_types_to_set.push_back(input.inputs[0].GetValue<std::string>());
 		} else if (input.inputs[0].type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 			for (const auto &child : ListValue::GetChildren(input.inputs[0])) {
-				result->log_types_to_set.push_back(child.GetValue<string>());
+				result->log_types_to_set.push_back(child.GetValue<std::string>());
 			}
 		} else {
 			throw BinderException("Unexpected type positional parameter to enable_logging");
@@ -143,20 +143,20 @@ static void TruncateLogs(ClientContext &context, TableFunctionInput &data, DataC
 	context.db->GetLogManager().TruncateLogStorage();
 }
 
-static unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return std::move(make_uniq<EnableLoggingBindData>());
+	return std::move(std::make_unique<EnableLoggingBindData>());
 }
 
-static unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,
-                                                 vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,
+                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return make_uniq<EnableLoggingBindData>();
+	return std::make_unique<EnableLoggingBindData>();
 }
 
 void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {

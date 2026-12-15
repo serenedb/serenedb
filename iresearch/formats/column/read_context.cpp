@@ -145,7 +145,7 @@ void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
   _in.ReadData(target, size);
 }
 
-duckdb::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   uint64_t offset, uint64_t size) {
   const auto range = _sizes.try_emplace(offset, size).first;
   SDB_ASSERT(range->second == size);
@@ -167,7 +167,7 @@ bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {
   return offset % block + SectorAligned(size) <= block;
 }
 
-duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
+std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) {
   const auto range = _sizes.find(static_cast<uint64_t>(block_id));
   if (range == _sizes.end()) {
@@ -175,7 +175,7 @@ duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *_mapping,
+    return std::make_unique<duckdb::Block>(*_allocator, block_id, *_mapping,
                                             offset, size,
                                             /*block_header_size=*/0);
   }
@@ -189,7 +189,7 @@ duckdb::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
     pinned = File()->PinCopy(offset, size);
   }
   ColMapping bytes{pinned.Ptr(), SectorAligned(size)};
-  return duckdb::make_uniq<PinnedColBlock>(*_allocator, block_id, bytes, size,
+  return std::make_unique<PinnedColBlock>(*_allocator, block_id, bytes, size,
                                            std::move(pinned));
 }
 

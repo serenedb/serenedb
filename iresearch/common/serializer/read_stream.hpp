@@ -12,7 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <cstring>
 #include <type_traits>

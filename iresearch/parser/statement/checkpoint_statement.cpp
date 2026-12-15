@@ -13,11 +13,11 @@ CheckpointStatement::CheckpointStatement(const CheckpointStatement &other)
     : SQLStatement(other), force(other.force), database(other.database) {
 }
 
-unique_ptr<SQLStatement> CheckpointStatement::Copy() const {
-	return unique_ptr<CheckpointStatement>(new CheckpointStatement(*this));
+std::unique_ptr<SQLStatement> CheckpointStatement::Copy() const {
+	return std::unique_ptr<CheckpointStatement>(new CheckpointStatement(*this));
 }
 
-string CheckpointStatement::ToString() const {
+std::string CheckpointStatement::ToString() const {
 	auto result = absl::StrCat(force ? "FORCE " : "", "CHECKPOINT");
 	if (!database.empty()) {
 		absl::StrAppend(&result, " ", SQLIdentifier::ToString(database));

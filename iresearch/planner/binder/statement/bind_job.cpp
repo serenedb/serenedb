@@ -10,7 +10,7 @@
 
 namespace duckdb {
 
-static Value FoldJobInterval(Binder &binder, ClientContext &context, unique_ptr<ParsedExpression> &expr) {
+static Value FoldJobInterval(Binder &binder, ClientContext &context, std::unique_ptr<ParsedExpression> &expr) {
 	ConstantBinder constant_binder(binder, context, "job schedule");
 	auto bound = constant_binder.Bind(expr);
 	if (bound->HasParameter()) {
@@ -23,7 +23,7 @@ static Value FoldJobInterval(Binder &binder, ClientContext &context, unique_ptr<
 	return value.DefaultCastAs(LogicalType::INTERVAL);
 }
 
-void Binder::BindJobSchedule(JobSchedule &schedule, unique_ptr<JobScheduleInfo> &parsed_schedule) {
+void Binder::BindJobSchedule(JobSchedule &schedule, std::unique_ptr<JobScheduleInfo> &parsed_schedule) {
 	if (!parsed_schedule) {
 		return;
 	}
@@ -69,7 +69,7 @@ BoundStatement Binder::Bind(ExecuteJobStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalExecuteJob>(*job);
+	result.plan = std::make_unique<LogicalExecuteJob>(*job);
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;

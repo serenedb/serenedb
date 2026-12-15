@@ -19,14 +19,14 @@ SetColumnCommentInfo::SetColumnCommentInfo(Identifier catalog, Identifier schema
       comment_value(std::move(comment_value)) {
 }
 
-unique_ptr<AlterInfo> SetColumnCommentInfo::Copy() const {
-	auto result = make_uniq<SetColumnCommentInfo>(GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
+std::unique_ptr<AlterInfo> SetColumnCommentInfo::Copy() const {
+	auto result = std::make_unique<SetColumnCommentInfo>(GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
 	                                              GetQualifiedName().Name(), column_name, comment_value, if_not_found);
 	result->type = type;
 	return std::move(result);
 }
 
-string SetColumnCommentInfo::ToString() const {
+std::string SetColumnCommentInfo::ToString() const {
 	D_ASSERT(catalog_entry_type == CatalogType::INVALID);
 	return absl::StrCat("COMMENT ON COLUMN ",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), ".",

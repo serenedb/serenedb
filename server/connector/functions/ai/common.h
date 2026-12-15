@@ -198,7 +198,7 @@ class AIQuery final : public duckdb::ClientContextState {
  public:
   struct Target {
     Endpoint endpoint;
-    duckdb::unique_ptr<duckdb::HTTPParams> params;
+    std::unique_ptr<duckdb::HTTPParams> params;
     duckdb::HTTPHeaders headers;
   };
 

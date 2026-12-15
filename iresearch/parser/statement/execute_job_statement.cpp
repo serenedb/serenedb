@@ -9,11 +9,11 @@ ExecuteJobStatement::ExecuteJobStatement(QualifiedName job_p)
 ExecuteJobStatement::ExecuteJobStatement(const ExecuteJobStatement &other) : SQLStatement(other), job(other.job) {
 }
 
-unique_ptr<SQLStatement> ExecuteJobStatement::Copy() const {
-	return unique_ptr<ExecuteJobStatement>(new ExecuteJobStatement(*this));
+std::unique_ptr<SQLStatement> ExecuteJobStatement::Copy() const {
+	return std::unique_ptr<ExecuteJobStatement>(new ExecuteJobStatement(*this));
 }
 
-string ExecuteJobStatement::ToString() const {
+std::string ExecuteJobStatement::ToString() const {
 	return "EXECUTE JOB " + job.ToString();
 }
 

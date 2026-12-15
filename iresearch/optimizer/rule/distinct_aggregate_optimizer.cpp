@@ -7,11 +7,11 @@
 namespace duckdb {
 
 DistinctAggregateOptimizer::DistinctAggregateOptimizer(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	root = make_uniq<ExpressionMatcher>();
+	root = std::make_unique<ExpressionMatcher>();
 	root->expr_class = ExpressionClass::BOUND_AGGREGATE;
 }
 
-unique_ptr<Expression> DistinctAggregateOptimizer::Apply(ClientContext &context, BoundAggregateExpression &aggr,
+std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(ClientContext &context, BoundAggregateExpression &aggr,
                                                          bool &changes_made) {
 	if (!aggr.IsDistinct()) {
 		// no DISTINCT defined
@@ -26,18 +26,18 @@ unique_ptr<Expression> DistinctAggregateOptimizer::Apply(ClientContext &context,
 	return nullptr;
 }
 
-unique_ptr<Expression> DistinctAggregateOptimizer::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                          bool &changes_made, bool is_root) {
 	auto &aggr = bindings[0].get().Cast<BoundAggregateExpression>();
 	return Apply(rewriter.context, aggr, changes_made);
 }
 
 DistinctWindowedOptimizer::DistinctWindowedOptimizer(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	root = make_uniq<ExpressionMatcher>();
+	root = std::make_unique<ExpressionMatcher>();
 	root->expr_class = ExpressionClass::BOUND_WINDOW;
 }
 
-unique_ptr<Expression> DistinctWindowedOptimizer::Apply(ClientContext &context, BoundWindowExpression &wexpr,
+std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(ClientContext &context, BoundWindowExpression &wexpr,
                                                         bool &changes_made) {
 	if (!wexpr.Distinct()) {
 		// no DISTINCT defined
@@ -56,7 +56,7 @@ unique_ptr<Expression> DistinctWindowedOptimizer::Apply(ClientContext &context, 
 	return nullptr;
 }
 
-unique_ptr<Expression> DistinctWindowedOptimizer::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                         bool &changes_made, bool is_root) {
 	auto &wexpr = bindings[0].get().Cast<BoundWindowExpression>();
 	return Apply(rewriter.context, wexpr, changes_made);

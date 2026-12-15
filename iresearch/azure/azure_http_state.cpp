@@ -15,11 +15,11 @@ void AzureHTTPState::Reset() {
 	total_bytes_sent = 0;
 }
 
-shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(ClientContext &context) {
+std::shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(ClientContext &context) {
 	return context.registered_state->GetOrCreate<AzureHTTPState>("azure_http_state");
 }
 
-shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(optional_ptr<FileOpener> opener) {
+std::shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(optional_ptr<FileOpener> opener) {
 	auto client_context = FileOpener::TryGetClientContext(opener);
 	if (client_context) {
 		return TryGetState(*client_context);
@@ -28,12 +28,12 @@ shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(optional_ptr<FileOpener> 
 }
 
 void AzureHTTPState::WriteProfilingInformation(std::string *out) {
-	string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(total_bytes_received));
-	string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(total_bytes_sent));
-	string head = absl::StrCat("#HEAD: ", head_count.load());
-	string get = absl::StrCat("#GET: ", get_count.load());
-	string put = absl::StrCat("#PUT: ", put_count.load());
-	string post = absl::StrCat("#POST: ", post_count.load());
+	std::string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(total_bytes_received));
+	std::string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(total_bytes_sent));
+	std::string head = absl::StrCat("#HEAD: ", head_count.load());
+	std::string get = absl::StrCat("#GET: ", get_count.load());
+	std::string put = absl::StrCat("#PUT: ", put_count.load());
+	std::string post = absl::StrCat("#POST: ", post_count.load());
 
 	constexpr idx_t TOTAL_BOX_WIDTH = 39;
 	const auto row = [](std::string_view text) { return QueryProfiler::DrawPadded(text, TOTAL_BOX_WIDTH - 4); };

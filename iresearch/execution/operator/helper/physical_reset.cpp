@@ -148,7 +148,7 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 		return;
 	}
 	if (Settings::IsCustomName(name)) {
-		PhysicalSet::SetCustomVariable(context, name, scope, Value(string()));
+		PhysicalSet::SetCustomVariable(context, name, scope, Value(std::string()));
 		return;
 	}
 	throw Catalog::UnrecognizedConfigurationError(context, name);
@@ -177,7 +177,7 @@ void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discar
 		return;
 	}
 	for (auto &entry : ClientConfig::GetConfig(context).custom_settings) {
-		PhysicalSet::SetCustomVariable(context, Identifier(entry.first), scope, Value(string()));
+		PhysicalSet::SetCustomVariable(context, Identifier(entry.first), scope, Value(std::string()));
 	}
 }
 

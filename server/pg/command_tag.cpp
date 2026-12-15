@@ -335,7 +335,7 @@ const duckdb::SQLStatement* UnboundStatement(
 
 CommandTag ExpandedCommandTag(
   const CommandTag& written,
-  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
   duckdb::ClientContext& context) {
   return expansion.size() == 1 &&
              expansion.front()->type == duckdb::StatementType::SELECT_STATEMENT

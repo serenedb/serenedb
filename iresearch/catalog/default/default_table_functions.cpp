@@ -94,21 +94,21 @@ DefaultTableFunctionGenerator::DefaultTableFunctionGenerator(Catalog &catalog, S
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CreateMacroInfo>
+std::unique_ptr<CreateMacroInfo>
 DefaultTableFunctionGenerator::CreateInternalTableMacroInfo(const DefaultTableMacro &default_macro,
-                                                            unique_ptr<MacroFunction> function) {
+                                                            std::unique_ptr<MacroFunction> function) {
 	for (idx_t param_idx = 0; default_macro.parameters[param_idx] != nullptr; param_idx++) {
-		function->parameters.push_back(make_uniq<ColumnRefExpression>(default_macro.parameters[param_idx]));
+		function->parameters.push_back(std::make_unique<ColumnRefExpression>(default_macro.parameters[param_idx]));
 	}
 	for (idx_t named_idx = 0; default_macro.named_parameters[named_idx].name != nullptr; named_idx++) {
 		const auto &named_param = default_macro.named_parameters[named_idx];
 		auto default_value = Parser::GetBuiltinParser().ParseSingleExpression(named_param.default_value);
-		function->parameters.push_back(make_uniq<ColumnRefExpression>(named_param.name));
+		function->parameters.push_back(std::make_unique<ColumnRefExpression>(named_param.name));
 		function->default_parameters.insert(Identifier(named_param.name), std::move(default_value));
 	}
 
 	auto type = CatalogType::TABLE_MACRO_ENTRY;
-	auto bind_info = make_uniq<CreateMacroInfo>(type);
+	auto bind_info = std::make_unique<CreateMacroInfo>(type);
 	bind_info->SetQualifiedName(QualifiedName({Identifier(default_macro.schema)}, Identifier(default_macro.name)));
 	bind_info->temporary = true;
 	bind_info->internal = true;
@@ -116,10 +116,10 @@ DefaultTableFunctionGenerator::CreateInternalTableMacroInfo(const DefaultTableMa
 	return bind_info;
 }
 
-unique_ptr<CreateMacroInfo>
+std::unique_ptr<CreateMacroInfo>
 DefaultTableFunctionGenerator::CreateTableMacroInfo(const DefaultTableMacro &default_macro) {
 	auto parser = Parser::GetBuiltinParser();
-	auto result = make_uniq<TableMacroFunction>(parser.ParseSelectNode(default_macro.macro));
+	auto result = std::make_unique<TableMacroFunction>(parser.ParseSelectNode(default_macro.macro));
 	return CreateInternalTableMacroInfo(default_macro, std::move(result));
 }
 
@@ -134,14 +134,14 @@ DefaultTableFunctionGenerator::FindTableMacro(const DefaultTableMacro macros[], 
 	return nullptr;
 }
 
-unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateTableMacroEntry(Catalog &catalog,
+std::unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateTableMacroEntry(Catalog &catalog,
                                                                               SchemaCatalogEntry &schema,
                                                                               const DefaultTableMacro &default_macro) {
 	auto info = CreateTableMacroInfo(default_macro);
-	return make_uniq_base<CatalogEntry, TableMacroCatalogEntry>(catalog, schema, *info);
+	return std::make_unique<TableMacroCatalogEntry>(catalog, schema, *info);
 }
 
-unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(ClientContext &,
+std::unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(ClientContext &,
                                                                            const Identifier &entry_name) {
 	auto macro = FindTableMacro(internal_table_macros, entry_name, schema.name);
 	if (!macro && ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
@@ -154,8 +154,8 @@ unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(Clien
 	return nullptr;
 }
 
-vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	for (idx_t index = 0; internal_table_macros[index].name != nullptr; index++) {
 		if (absl::AsciiStrToLower(internal_table_macros[index].name) != internal_table_macros[index].name) {
 			throw InternalException("Default macro name %s should be lowercase", internal_table_macros[index].name);

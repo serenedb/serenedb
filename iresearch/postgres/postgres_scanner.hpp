@@ -31,26 +31,26 @@ struct PostgresBindData : public dbconnector::BindData {
 public:
 	PostgresBindData(ClientContext &context);
 
-	string schema_name;
-	string table_name;
+	std::string schema_name;
+	std::string table_name;
 
 	Identifier catalog_name;
 	QualifiedName qualified_table_name;
 
 	// required for get_bind_info and only used there
-	weak_ptr<ClientContext> context_ptr;
+	std::weak_ptr<ClientContext> context_ptr;
 
-	string sql;
+	std::string sql;
 	PostgresParameters params;
 	idx_t pages_approx = 0;
 
-	vector<PostgresType> postgres_types;
-	vector<string> names;
-	vector<LogicalType> types;
+	std::vector<PostgresType> postgres_types;
+	std::vector<std::string> names;
+	std::vector<LogicalType> types;
 
 	idx_t pages_per_task = DEFAULT_PAGES_PER_TASK;
-	string dsn;
-	string attach_path;
+	std::string dsn;
+	std::string attach_path;
 
 	bool requires_materialization = true;
 	bool can_use_main_thread = true;
@@ -65,7 +65,7 @@ public:
 	//! for the scan's lifetime and executed per input key chunk, key columns encoded as
 	//! binary array parameters straight from the vectors.
 	bool lookup = false;
-	vector<Oid> lookup_param_types;
+	std::vector<Oid> lookup_param_types;
 	idx_t max_threads = 1;
 	PostgresTypeConfig type_config;
 
@@ -75,8 +75,8 @@ public:
 public:
 	void SetTablePages(idx_t approx_num_pages);
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<PostgresBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<PostgresBindData>(*this);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return false;

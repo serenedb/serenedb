@@ -44,7 +44,7 @@ public:
 class ClickHouseExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("clickhouse_extension", make_shared_ptr<ClickHouseExtensionState>());
+		context.registered_state->Insert("clickhouse_extension", std::make_shared<ClickHouseExtensionState>());
 	}
 };
 
@@ -110,10 +110,10 @@ void duckdb::RegisterClickhouseScanner(BuiltinFunctions &loader) {
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 
-	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(make_uniq<ClickHouseQueryLogType>());
+	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(std::make_unique<ClickHouseQueryLogType>());
 
 	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
-	ExtensionCallback::Register(config, make_shared_ptr<ClickHouseExtensionCallback>());
+	ExtensionCallback::Register(config, std::make_shared<ClickHouseExtensionCallback>());
 }
 
 StorageExtension &duckdb::ClickHouseStorage() {

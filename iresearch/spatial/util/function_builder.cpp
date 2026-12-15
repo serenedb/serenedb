@@ -10,13 +10,13 @@
 
 namespace duckdb {
 
-string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) {
+std::string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) {
 	// Replace all tabs with 4 spaces in ptr
 	const auto tmp = absl::StrReplaceAll(ptr, {{"\t", "    "}});
 
 	auto text = tmp.c_str();
 
-	string result;
+	std::string result;
 	// Skip any empty first newlines if present
 	while (*text == '\n') {
 		text++;
@@ -127,8 +127,8 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Aggre
 }
 
 void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder) {
-	vector<FunctionDescription> descriptions;
-	unique_ptr<CreateMacroInfo> combined_info;
+	std::vector<FunctionDescription> descriptions;
+	std::unique_ptr<CreateMacroInfo> combined_info;
 
 	for (auto &def : builder.macros) {
 		// Build macro_definition string: "(param1, param2) AS body"
@@ -165,7 +165,7 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Macro
 }
 
 void FunctionBuilder::AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc,
-                                           const char *example, const InsertionOrderPreservingMap<string> &tags) {
+                                           const char *example, const InsertionOrderPreservingMap<std::string> &tags) {
 
 	auto &db = loader.GetDatabaseInstance();
 	auto &catalog = Catalog::GetSystemCatalog(db);

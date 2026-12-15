@@ -14,7 +14,7 @@ LogicalInsert::LogicalInsert(TableCatalogEntry &table, TableIndex table_index)
       return_chunk(false) {
 }
 
-LogicalInsert::LogicalInsert(ClientContext &context, const unique_ptr<CreateInfo> table_info)
+LogicalInsert::LogicalInsert(ClientContext &context, const std::unique_ptr<CreateInfo> table_info)
     : LogicalOperator(LogicalOperatorType::LOGICAL_INSERT),
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
@@ -25,11 +25,11 @@ idx_t LogicalInsert::EstimateCardinality(ClientContext &context) {
 	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
 }
 
-vector<TableIndex> LogicalInsert::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalInsert::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
 	if (return_chunk) {
 		return GenerateColumnBindings(table_index, table.GetTypes().size());
 	}
@@ -44,7 +44,7 @@ void LogicalInsert::ResolveTypes() {
 	}
 }
 
-string LogicalInsert::GetName() const {
+std::string LogicalInsert::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);

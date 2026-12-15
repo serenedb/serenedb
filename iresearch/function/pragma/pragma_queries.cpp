@@ -7,9 +7,9 @@
 
 namespace duckdb {
 
-string PragmaShowTables(ClientContext &context, std::string_view database, std::string_view schema,
+std::string PragmaShowTables(ClientContext &context, std::string_view database, std::string_view schema,
                         optional_idx schema_oid) {
-	vector<string> where_conditions;
+	std::vector<std::string> where_conditions;
 	if (schema_oid.IsValid()) {
 		// the schema was resolved to a (possibly nested) schema entry - filter on its oid
 		where_conditions.push_back(absl::StrCat("schema_oid = ", schema_oid.GetIndex()));
@@ -52,11 +52,11 @@ string PragmaShowTables(ClientContext &context, std::string_view database, std::
 	// clang-format on
 }
 
-static string PragmaShowTables(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaShowTables(ClientContext &context, const FunctionParameters &parameters) {
 	return PragmaShowTables(context);
 }
 
-string PragmaShowTablesExpanded(ClientContext &context) {
+std::string PragmaShowTablesExpanded(ClientContext &context) {
 	return R"(
 	SELECT
 		t.database_name AS database,
@@ -88,23 +88,23 @@ string PragmaShowTablesExpanded(ClientContext &context) {
 	)";
 }
 
-static string PragmaShowTablesExpanded(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaShowTablesExpanded(ClientContext &context, const FunctionParameters &parameters) {
 	return PragmaShowTablesExpanded(context);
 }
 
-string PragmaShowDatabases(ClientContext &context) {
+std::string PragmaShowDatabases(ClientContext &context) {
 	return "SELECT database_name FROM sdb_databases() WHERE NOT internal ORDER BY database_name;";
 }
 
-static string PragmaShowDatabases(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaShowDatabases(ClientContext &context, const FunctionParameters &parameters) {
 	return PragmaShowDatabases(context);
 }
 
-string PragmaShowVariables(ClientContext &context) {
+std::string PragmaShowVariables(ClientContext &context) {
 	return "SELECT * FROM sdb_variables() ORDER BY name";
 }
 
-static string PragmaFunctionsQuery(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaFunctionsQuery(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT function_name AS name, upper(function_type) AS type, parameter_types AS "
 	       "parameters, varargs, return_type, has_side_effects AS side_effects"
 	       " FROM sdb_functions()"
@@ -112,24 +112,24 @@ static string PragmaFunctionsQuery(ClientContext &context, const FunctionParamet
 	       " ORDER BY 1;";
 }
 
-static string PragmaVersion(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaVersion(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_version();";
 }
 
-static string PragmaPlatform(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaPlatform(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_platform();";
 }
 
-static string PragmaDatabaseSize(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaDatabaseSize(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_database_size();";
 }
 
-static string PragmaStorageInfo(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaStorageInfo(ClientContext &context, const FunctionParameters &parameters) {
 	return absl::StrCat("SELECT * FROM pragma_storage_info(", SQLString::ToString(parameters.values[0].ToString()),
 	                    ");");
 }
 
-static string PragmaUserAgent(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaUserAgent(ClientContext &context, const FunctionParameters &parameters) {
 	return "SELECT * FROM pragma_user_agent()";
 }
 

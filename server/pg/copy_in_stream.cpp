@@ -42,16 +42,16 @@ static_assert(message::kChunkPadding >= duckdb::RowWindow::PADDING);
 duckdb::idx_t CopyInStream::Read(char* data, duckdb::idx_t count,
                                  duckdb::idx_t offset) const {
   return Cover(offset, count,
-               [&](const duckdb::shared_ptr<UnitBytes>&, duckdb::idx_t from,
+               [&](const std::shared_ptr<UnitBytes>&, duckdb::idx_t from,
                    const char* bytes, duckdb::idx_t size) {
                  std::memcpy(data + (from - offset), bytes, size);
                });
 }
 
 duckdb::idx_t CopyInStream::View(duckdb::idx_t offset, duckdb::idx_t want,
-                                 duckdb::vector<duckdb::RowView>& views) const {
+                                 std::vector<duckdb::RowView>& views) const {
   return Cover(offset, want,
-               [&](const duckdb::shared_ptr<UnitBytes>& bytes,
+               [&](const std::shared_ptr<UnitBytes>& bytes,
                    duckdb::idx_t from, const char* data, duckdb::idx_t size) {
                  views.push_back({bytes, data, from, size});
                });
@@ -137,7 +137,7 @@ void CopyInStream::Spill() const {
       out += segment.size();
     }
   }
-  auto spilled = duckdb::make_shared_ptr<UnitBytes>();
+  auto spilled = std::make_shared<UnitBytes>();
   spilled->segments.emplace_back(reinterpret_cast<const char*>(owned.get()),
                                  unit.size);
   spilled->owned = std::move(owned);
@@ -171,7 +171,7 @@ void CopyInStream::Pull(duckdb::idx_t offset, duckdb::idx_t end) const {
       return;
     }
     const auto size = static_cast<duckdb::idx_t>(lease->bytes);
-    auto bytes = duckdb::make_shared_ptr<UnitBytes>();
+    auto bytes = std::make_shared<UnitBytes>();
     bytes->lease = std::move(lease);
     absl::MutexLock lock{&_lock};
     _units.push_back({_pulled, size, std::move(bytes)});
@@ -235,8 +235,8 @@ CopyInStreamOffer::CopyInStreamOffer(duckdb::ClientContext& context,
                                      CopyInBatches& batches, size_t window)
   : _context{context}, _key{duckdb::RowStreamKey(path)} {
   _context.registered_state->Insert(
-    _key, duckdb::make_shared_ptr<duckdb::RowStreamState>(
-            duckdb::make_shared_ptr<CopyInStream>(batches, window)));
+    _key, std::make_shared<duckdb::RowStreamState>(
+            std::make_shared<CopyInStream>(batches, window)));
 }
 
 CopyInStreamOffer::~CopyInStreamOffer() {

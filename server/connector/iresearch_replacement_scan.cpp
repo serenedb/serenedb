@@ -41,7 +41,7 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
+std::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
   duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
   const auto found = input.retriever.GetEntry(
     duckdb::AclMode::NoRights,
@@ -54,7 +54,7 @@ duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
     return nullptr;
   }
   auto& index = found->Cast<duckdb::IndexCatalogEntry>();
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> arguments;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> arguments;
   arguments.emplace_back(duckdb::ConstantExpression::String(
     index.ParentCatalog().GetName().GetIdentifierName()));
   for (const auto& schema :
@@ -65,14 +65,14 @@ duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
   arguments.emplace_back(
     duckdb::ConstantExpression::String(index.name.GetIdentifierName()));
 
-  auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
-  ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto ref = std::make_unique<duckdb::TableFunctionRef>();
+  ref->function = std::make_unique<duckdb::FunctionExpression>(
     "iresearch_scan", std::move(arguments));
   return std::move(ref);
 }
 
 void FilterPartialIndexScan(duckdb::ClientContext& context,
-                            duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
+                            std::unique_ptr<duckdb::LogicalOperator>& op) {
   auto& get = op->Cast<duckdb::LogicalGet>();
   if (get.function.GetName() != "iresearch_scan") {
     return;
@@ -90,7 +90,7 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   duckdb::WhereBinder where_binder(*binder, context);
   auto predicate = index.where_clause->Copy();
   auto filter =
-    duckdb::make_uniq<duckdb::LogicalFilter>(where_binder.Bind(predicate));
+    std::make_unique<duckdb::LogicalFilter>(where_binder.Bind(predicate));
   filter->AddChild(std::move(op));
   op = std::move(filter);
 }
@@ -109,7 +109,7 @@ void FilterPartialIndexScans(duckdb::ClientContext& context,
 
 }  // namespace sdb::connector
 
-duckdb::unique_ptr<duckdb::TableRef> duckdb::ScanSearchIndex(
+std::unique_ptr<duckdb::TableRef> duckdb::ScanSearchIndex(
   duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
   return sdb::connector::IResearchReplacementScan(context, input);
 }

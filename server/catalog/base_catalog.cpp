@@ -173,7 +173,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::CreateSchema(
       _schemas.Drop(transaction, name);
     }
   }
-  auto entry = duckdb::make_uniq<Schema>(*this, info);
+  auto entry = std::make_unique<Schema>(*this, info);
   auto* result = entry.get();
   if (!_schemas.Create(transaction, std::move(entry))) {
     if (info.on_conflict == duckdb::OnCreateConflict::ERROR_ON_CONFLICT) {
@@ -371,12 +371,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::OwnerOf(
   return catalog::OwnerOf(transaction, owned);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeTable(
+std::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeTable(
   duckdb::CatalogTransaction, Schema&, duckdb::BoundCreateTableInfo&) {
   RefuseWrites(*this);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
+std::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
   duckdb::CatalogTransaction, Schema&, duckdb::CreateIndexInfo&,
   duckdb::CatalogEntry&) {
   RefuseWrites(*this);
@@ -384,7 +384,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
 
 duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::AddTo(
   EntrySet& set, duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+  std::unique_ptr<duckdb::CatalogEntry> entry,
   duckdb::OnCreateConflict on_conflict) {
   DeclareModified(transaction, *this);
   const auto type = entry->type;
@@ -462,7 +462,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::LookupEntry(
 
 void BaseCatalog::DropEntries(
   duckdb::ClientContext& context, const duckdb::catalog_entry_vector_t& entries,
-  duckdb::catalog_entry_map_t<duckdb::vector<duckdb::DropInfo>>& drops) {
+  duckdb::catalog_entry_map_t<std::vector<duckdb::DropInfo>>& drops) {
   auto transaction = GetCatalogTransaction(context);
   if (entries.size() > 1 && !drops[entries.front()].front().cascade) {
     RefuseDroppingTogether(transaction, entries);
@@ -568,7 +568,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::FindRelation(
 }
 
 void BaseCatalog::ReplayCreate(duckdb::ClientContext& context,
-                               duckdb::unique_ptr<duckdb::CreateInfo> info) {
+                               std::unique_ptr<duckdb::CreateInfo> info) {
   switch (info->type) {
     case duckdb::CatalogType::SCHEMA_ENTRY:
       CreateSchema(context, info->Cast<duckdb::CreateSchemaInfo>());

@@ -11,13 +11,13 @@ struct DuckDBSecretsData : public GlobalTableFunctionState {
 	DuckDBSecretsData() : offset(0) {
 	}
 	idx_t offset;
-	duckdb::vector<duckdb::SecretEntry> secrets;
+	std::vector<duckdb::SecretEntry> secrets;
 };
 
 struct DuckDBSecretsBindData : public FunctionData {
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<DuckDBSecretsBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<DuckDBSecretsBindData>();
 	};
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -27,9 +27,9 @@ public:
 	SecretDisplayType redact = SecretDisplayType::REDACTED;
 };
 
-static unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<DuckDBSecretsBindData>();
+static std::unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<DuckDBSecretsBindData>();
 
 	auto entry = input.named_parameters.find("redact");
 	if (entry != input.named_parameters.end()) {
@@ -71,8 +71,8 @@ static unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, TableF
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBSecretsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBSecretsData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBSecretsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBSecretsData>();
 	return std::move(result);
 }
 
@@ -114,7 +114,7 @@ void DuckDBSecretsFunction(ClientContext &context, TableFunctionInput &data_p, D
 	while (data.offset < secrets.size() && count < STANDARD_VECTOR_SIZE) {
 		auto &secret_entry = secrets[data.offset];
 
-		vector<Value> scope_value;
+		std::vector<Value> scope_value;
 		for (const auto &scope_entry : secret_entry.secret->GetScope()) {
 			scope_value.push_back(scope_entry);
 		}

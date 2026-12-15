@@ -20,7 +20,7 @@ namespace duckdb {
 CTEInlining::CTEInlining(Optimizer &optimizer_p) : optimizer(optimizer_p) {
 }
 
-unique_ptr<LogicalOperator> CTEInlining::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> CTEInlining::Optimize(std::unique_ptr<LogicalOperator> op) {
 	if (!RegisterScans(op)) {
 		return op;
 	}
@@ -36,7 +36,7 @@ void CTEInlining::SubtreeInfo::Add(const SubtreeInfo &other, idx_t times) {
 	base_table_references += other.base_table_references * times;
 }
 
-bool CTEInlining::RegisterScans(unique_ptr<LogicalOperator> &op) {
+bool CTEInlining::RegisterScans(std::unique_ptr<LogicalOperator> &op) {
 	auto has_cte = op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE;
 	if (op->type == LogicalOperatorType::LOGICAL_CTE_REF) {
 		auto scan_id = scans.size();
@@ -62,7 +62,7 @@ void CTEInlining::UnregisterScans(LogicalOperator &op) {
 	}
 }
 
-void CTEInlining::MoveScan(unique_ptr<LogicalOperator> &slot) {
+void CTEInlining::MoveScan(std::unique_ptr<LogicalOperator> &slot) {
 	if (slot->type != LogicalOperatorType::LOGICAL_CTE_REF) {
 		return;
 	}
@@ -184,7 +184,7 @@ static bool PreventsInlining(LogicalOperator &op) {
 	return prevent_inlining.prevent_inlining;
 }
 
-CTEInlining::SubtreeInfo CTEInlining::TryInlining(unique_ptr<LogicalOperator> &op, bool collect_volatility) {
+CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op, bool collect_volatility) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
 		// we are in a prepare statement, if we have to copy an operator during inlining,
 		// we have to be careful to use the correct parameter data
@@ -213,16 +213,16 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(unique_ptr<LogicalOperator> &o
 	if (collect_volatility && !info.prevents_inlining) {
 		PreventInlining prevent_inlining;
 		LogicalOperatorVisitor::EnumerateExpressions(
-		    *op, [&](unique_ptr<Expression> *expression) { prevent_inlining.VisitExpression(expression); });
+		    *op, [&](std::unique_ptr<Expression> *expression) { prevent_inlining.VisitExpression(expression); });
 		info.prevents_inlining = prevent_inlining.prevent_inlining;
 	}
 	return info;
 }
 
-CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(unique_ptr<LogicalOperator> &op, const SubtreeInfo &definition,
+CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOperator> &op, const SubtreeInfo &definition,
                                                      const SubtreeInfo &body, bool knows_volatility) {
 	auto &cte = op->Cast<LogicalMaterializedCTE>();
-	vector<idx_t> scan_ids;
+	std::vector<idx_t> scan_ids;
 	auto entry = cte_scans.find(cte.table_index);
 	if (entry != cte_scans.end()) {
 		scan_ids = std::move(entry->second);
@@ -319,7 +319,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(unique_ptr<LogicalOperator>
 	return kept;
 }
 
-void CTEInlining::RemoveCTE(unique_ptr<LogicalOperator> &op, bool definition_moved) {
+void CTEInlining::RemoveCTE(std::unique_ptr<LogicalOperator> &op, bool definition_moved) {
 	if (!definition_moved) {
 		UnregisterScans(*op->children[0]);
 	}
@@ -327,7 +327,7 @@ void CTEInlining::RemoveCTE(unique_ptr<LogicalOperator> &op, bool definition_mov
 	MoveScan(op);
 }
 
-idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const vector<idx_t> &scan_ids, bool requires_copy) {
+idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<idx_t> &scan_ids, bool requires_copy) {
 	auto &definition = materialized_cte.children[0];
 	idx_t inlined = 0;
 	for (auto scan_id : scan_ids) {
@@ -337,11 +337,11 @@ idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const vector<idx_t>
 		auto &slot = scans[scan_id].slot.get();
 		D_ASSERT(slot.get() == scans[scan_id].op.get());
 		auto &cteref = slot->Cast<LogicalCTERef>();
-		unique_ptr<LogicalProjection> projection;
+		std::unique_ptr<LogicalProjection> projection;
 		if (requires_copy) {
 			// there are multiple references to the CTE, we need to copy it
 			LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
-			unique_ptr<LogicalOperator> copy;
+			std::unique_ptr<LogicalOperator> copy;
 			try {
 				copy = deep_copy.DeepCopy(definition);
 			} catch (NotImplementedException &ex) {
@@ -373,7 +373,7 @@ void PreventInlining::VisitOperator(LogicalOperator &op) {
 	}
 }
 
-void PreventInlining::VisitExpression(unique_ptr<Expression> *expression) {
+void PreventInlining::VisitExpression(std::unique_ptr<Expression> *expression) {
 	auto &expr = *expression;
 
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {

@@ -9,16 +9,16 @@ public:
 	static constexpr const StatementType TYPE = StatementType::IMPORT_STATEMENT;
 
 public:
-	explicit ImportStatement(string directory);
+	explicit ImportStatement(std::string directory);
 
-	string directory;
+	std::string directory;
 
 protected:
 	ImportStatement(const ImportStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

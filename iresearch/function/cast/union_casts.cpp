@@ -18,20 +18,20 @@ struct UnionMemberBoundCastData : public BoundCastData {
 	// mapping from source member index to target member index
 	// these are always the same size as the source member count
 	// (since all source members must be present in the target)
-	vector<union_tag_t> tag_map;
-	vector<BoundCastInfo> member_casts;
+	std::vector<union_tag_t> tag_map;
+	std::vector<BoundCastInfo> member_casts;
 
 	LogicalType type;
 
 	bool is_member_to_member;
 
-	UnionMemberBoundCastData(vector<union_tag_t> tag_map, vector<BoundCastInfo> member_casts, const LogicalType &type,
+	UnionMemberBoundCastData(std::vector<union_tag_t> tag_map, std::vector<BoundCastInfo> member_casts, const LogicalType &type,
 	                         bool is_member_to_member)
 	    : tag_map(std::move(tag_map)), member_casts(std::move(member_casts)), type(type.Copy()),
 	      is_member_to_member(is_member_to_member) {
 	}
 
-	UnionMemberBoundCastData(vector<union_tag_t> tag_map, vector<BoundCastInfo> member_cast_infos,
+	UnionMemberBoundCastData(std::vector<union_tag_t> tag_map, std::vector<BoundCastInfo> member_cast_infos,
 	                         const LogicalType &type)
 	    : tag_map(std::move(tag_map)), member_casts(std::move(member_cast_infos)), type(type.Copy()),
 	      is_member_to_member(true) {
@@ -40,17 +40,17 @@ struct UnionMemberBoundCastData : public BoundCastData {
 	// This is ugly to take a vector of BoundCastInfo, however otherwise the compiler complains
 	UnionMemberBoundCastData(union_tag_t member_idx, BoundCastInfo member_cast_info, const LogicalType &type)
 	    : tag_map(1, member_idx), type(type.Copy()), is_member_to_member(false) {
-		member_casts = vector<BoundCastInfo>();
+		member_casts = std::vector<BoundCastInfo>();
 		member_casts.emplace_back(member_cast_info.Copy());
 	}
 
 public:
-	unique_ptr<BoundCastData> Copy() const override {
-		vector<BoundCastInfo> member_casts_copy;
+	std::unique_ptr<BoundCastData> Copy() const override {
+		std::vector<BoundCastInfo> member_casts_copy;
 		for (auto &member_cast : member_casts) {
 			member_casts_copy.push_back(member_cast.Copy());
 		}
-		return make_uniq<UnionMemberBoundCastData>(tag_map, std::move(member_casts_copy), type, is_member_to_member);
+		return std::make_unique<UnionMemberBoundCastData>(tag_map, std::move(member_casts_copy), type, is_member_to_member);
 	}
 };
 
@@ -59,13 +59,13 @@ public:
 //--------------------------------------------------------------------------------------------------
 // if the source can be implicitly cast to a member of the target union, the cast is valid
 
-static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, const LogicalType &source,
                                                        const LogicalType &target) {
 	D_ASSERT(target.id() == LogicalTypeId::UNION);
 
 	// Vector of names/candidates that are optimal for cost
-	vector<std::string_view> names;
-	vector<UnionMemberBoundCastData> candidates;
+	std::vector<std::string_view> names;
+	std::vector<UnionMemberBoundCastData> candidates;
 
 	int64_t best_cost = std::numeric_limits<int64_t>::max();
 
@@ -91,7 +91,7 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 		    "Type ", source_name, " can't be cast as ", target.ToString(), ". ", source_name,
 		    " can't be implicitly cast to any of the union member types: ",
 		    absl::StrJoin(std::views::iota(idx_t(0), UnionType::GetMemberCount(target)), ", ",
-		                  [&](string *out, idx_t member_idx) {
+		                  [&](std::string *out, idx_t member_idx) {
 			                  absl::StrAppend(out, UnionType::GetMemberType(target, member_idx).ToString());
 		                  })));
 	}
@@ -103,7 +103,7 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 		    "Type ", source.ToString(), " can't be cast as ", target.ToString(),
 		    ". The cast is ambiguous, multiple possible members in target: ",
 		    absl::StrJoin(std::views::iota(size_t(0), candidates.size()), ", ",
-		                  [&](string *out, size_t i) {
+		                  [&](std::string *out, size_t i) {
 			                  absl::StrAppend(out, "'", names[i], " (", candidates[i].type.ToString(), ")'");
 		                  }),
 		    ". Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the "
@@ -111,7 +111,7 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 	}
 
 	// otherwise, return the selected cast
-	return make_uniq<UnionMemberBoundCastData>(std::move(candidates[0]));
+	return std::make_unique<UnionMemberBoundCastData>(std::move(candidates[0]));
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -131,15 +131,15 @@ static unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input, con
 // INVALID:	UNION(A, B) 	->	UNION(A, C)		if B can't be implicitly cast to C
 // INVALID:	UNION(A, B, D) 	->	UNION(A, B, C)
 
-static unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input, const LogicalType &source,
                                                       const LogicalType &target) {
 	D_ASSERT(source.id() == LogicalTypeId::UNION);
 	D_ASSERT(target.id() == LogicalTypeId::UNION);
 
 	auto source_member_count = UnionType::GetMemberCount(source);
 
-	auto tag_map = vector<union_tag_t>(source_member_count);
-	auto member_casts = vector<BoundCastInfo>();
+	auto tag_map = std::vector<union_tag_t>(source_member_count);
+	auto member_casts = std::vector<BoundCastInfo>();
 
 	for (idx_t source_idx = 0; source_idx < source_member_count; source_idx++) {
 		auto &source_member_type = UnionType::GetMemberType(source, source_idx);
@@ -172,17 +172,17 @@ static unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input, cons
 		}
 	}
 
-	return make_uniq<UnionMemberBoundCastData>(tag_map, std::move(member_casts), target);
+	return std::make_unique<UnionMemberBoundCastData>(tag_map, std::move(member_casts), target);
 }
 
-static unique_ptr<FunctionLocalState> InitToUnionLocalState(CastLocalStateParameters &parameters) {
+static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
 
 	if (cast_data.is_member_to_member) {
-		auto result = make_uniq<StructCastLocalState>();
+		auto result = std::make_unique<StructCastLocalState>();
 
 		for (auto &entry : cast_data.member_casts) {
-			unique_ptr<FunctionLocalState> child_state;
+			std::unique_ptr<FunctionLocalState> child_state;
 			if (entry.HasInitLocalState()) {
 				CastLocalStateParameters child_params(parameters, entry.GetCastData());
 				child_state = entry.InitLocalState(child_params);
@@ -238,7 +238,7 @@ static bool UnionMemberToMemberCast(Vector &source, Vector &result, idx_t count,
 	auto source_member_count = UnionType::GetMemberCount(source.GetType());
 	auto target_member_count = UnionType::GetMemberCount(result.GetType());
 
-	auto target_member_is_mapped = vector<bool>(target_member_count);
+	auto target_member_is_mapped = std::vector<bool>(target_member_count);
 
 	// Perform the casts from source to target members
 	bool all_converted = true;
@@ -301,11 +301,11 @@ static bool UnionMemberToMemberCast(Vector &source, Vector &result, idx_t count,
 
 		// We assume that a union tag vector validity matches the union vector validity.
 		auto source_tag_entries = source_tag_vector.Values<union_tag_t>();
-		vector<unique_ptr<VectorValidityIterator>> source_member_validity;
+		std::vector<std::unique_ptr<VectorValidityIterator>> source_member_validity;
 		if (!all_converted) {
 			for (idx_t member_idx = 0; member_idx < source_member_count; member_idx++) {
 				source_member_validity.push_back(
-				    make_uniq<VectorValidityIterator>(UnionVector::GetMember(source, member_idx)));
+				    std::make_unique<VectorValidityIterator>(UnionVector::GetMember(source, member_idx)));
 			}
 		}
 
@@ -397,7 +397,7 @@ BoundCastInfo DefaultCasts::UnionCastSwitch(BindCastInput &input, const LogicalT
 		// bind a cast in which we convert all members to VARCHAR first
 		child_list_t<LogicalType> varchar_members;
 		for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(source); member_idx++) {
-			varchar_members.emplace_back(make_pair(UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR));
+			varchar_members.emplace_back(std::make_pair(UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR));
 		}
 		auto varchar_type = LogicalType::UNION(std::move(varchar_members));
 		return BoundCastInfo(UnionToVarcharCast, BindUnionToUnionCast(input, source, varchar_type),

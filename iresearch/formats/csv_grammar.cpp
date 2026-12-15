@@ -42,7 +42,7 @@ std::string_view CsvStripThousands(std::string_view value, char separator, char 
 	return {out, static_cast<size_t>(end - out)};
 }
 
-std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, string &buffer) {
+std::string_view CsvNumberText(const LogicalType &type, std::string_view value, char separator, std::string &buffer) {
 	if (!CsvStripsThousands(type, separator)) {
 		return value;
 	}

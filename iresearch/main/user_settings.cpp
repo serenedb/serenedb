@@ -66,19 +66,19 @@ GlobalUserSettings &GlobalUserSettings::operator=(const GlobalUserSettings &othe
 }
 
 void GlobalUserSettings::SetUserSetting(idx_t setting_index, Value target_value) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	settings_map.SetUserSetting(setting_index, std::move(target_value));
 	++settings_version;
 }
 
 void GlobalUserSettings::ClearSetting(idx_t setting_index) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	settings_map.ClearSetting(setting_index);
 	++settings_version;
 }
 
 bool GlobalUserSettings::IsSet(idx_t setting_index) const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return settings_map.IsSet(setting_index);
 }
 
@@ -90,7 +90,7 @@ SettingLookupResult GlobalUserSettings::TryGetSetting(idx_t setting_index, Value
 		return SettingLookupResult(SettingScope::GLOBAL);
 	}
 #else
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (settings_map.TryGetSetting(setting_index, result_value)) {
 		return SettingLookupResult(SettingScope::GLOBAL);
 	}
@@ -113,7 +113,7 @@ CachedGlobalSettings &GlobalUserSettings::GetSettings() const {
 	if (!current_cache.global_user_settings || this != current_cache.global_user_settings.get() ||
 	    current_cache.uuid != uuid || current_cache.version != current_version) {
 		// out-of-date, refresh the cache
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		current_cache = CachedGlobalSettings(*this, settings_version, settings_map);
 	}
 	return current_cache;

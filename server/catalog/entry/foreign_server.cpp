@@ -156,7 +156,7 @@ void ForeignServerCatalogEntry::FollowOwner(
 
 void FollowOwnerStatus(duckdb::ClientContext& context,
                        const duckdb::RoleAccess& owner) {
-  std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
+  std::vector<std::reference_wrapper<ForeignServerCatalogEntry>> servers;
   for (const auto& db :
        SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
     auto& catalog = db->GetCatalog().Cast<SereneDBCatalog>();
@@ -197,9 +197,9 @@ ForeignServerCatalogEntry::ForeignServerCatalogEntry(
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo()
+std::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo()
   const {
-  auto info = duckdb::make_uniq<duckdb::CreateForeignServerInfo>();
+  auto info = std::make_unique<duckdb::CreateForeignServerInfo>();
   info->SetName(name);
   info->server_type = _server_type;
   info->version = _version;
@@ -216,10 +216,10 @@ duckdb::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo()
   return std::move(info);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> ForeignServerCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> ForeignServerCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<ForeignServerCatalogEntry>(
+  return std::make_unique<ForeignServerCatalogEntry>(
     catalog, info->Cast<duckdb::CreateForeignServerInfo>());
 }
 

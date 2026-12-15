@@ -16,7 +16,7 @@
 
 namespace duckdb {
 
-ColumnQualifier::ColumnQualifier(Binder &binder_p, optional_ptr<vector<DummyBinding>> lambda_bindings_p,
+ColumnQualifier::ColumnQualifier(Binder &binder_p, optional_ptr<std::vector<DummyBinding>> lambda_bindings_p,
                                  optional_ptr<ColumnAliasBinder> alias_binder_p,
                                  optional_ptr<HavingBinder> having_binder_p)
     : binder(binder_p), lambda_bindings(lambda_bindings_p), alias_binder(alias_binder_p),
@@ -42,9 +42,9 @@ static std::string_view GetSQLValueFunctionName(const Identifier &column_name) {
 	return it != value_functions.end() ? it->second : std::string_view {};
 }
 
-unique_ptr<ParsedExpression> Binder::GetSQLValueFunction(const Identifier &column_name) {
+std::unique_ptr<ParsedExpression> Binder::GetSQLValueFunction(const Identifier &column_name) {
 	PlannerPassInput input {context, *this};
-	unique_ptr<ParsedExpression> result;
+	std::unique_ptr<ParsedExpression> result;
 	auto result_type = BindBuiltinSQLValue(input, column_name.GetIdentifierName(), result);
 	if (result_type == GetSQLValueFunctionReturnType::FINISH_BINDING || result) {
 		return result;
@@ -55,34 +55,34 @@ unique_ptr<ParsedExpression> Binder::GetSQLValueFunction(const Identifier &colum
 		return nullptr;
 	}
 
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	return FunctionExpression::Builtin(Identifier(value_function), std::move(children));
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::CreateStructExtract(unique_ptr<ParsedExpression> base,
+std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructExtract(std::unique_ptr<ParsedExpression> base,
                                                                   const Identifier &field_name) {
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(base));
 	children.push_back(ConstantExpression::String(field_name.GetIdentifierName()));
-	auto extract_fun = make_uniq<OperatorExpression>(ExpressionType::STRUCT_EXTRACT, std::move(children));
+	auto extract_fun = std::make_unique<OperatorExpression>(ExpressionType::STRUCT_EXTRACT, std::move(children));
 	return std::move(extract_fun);
 }
 
 // Build the candidate table-qualification interpretations for a reference "[qualifiers...].table", in precedence
 // order (most top-level first): "catalog + schema path" before "schema path only".
-static vector<BindingAlias> GetTableQualifications(const vector<Identifier> &names, idx_t table_index) {
-	vector<BindingAlias> result;
+static std::vector<BindingAlias> GetTableQualifications(const std::vector<Identifier> &names, idx_t table_index) {
+	std::vector<BindingAlias> result;
 	auto &table = names[table_index];
 	if (table_index >= 1) {
 		// interpret names[0] as the catalog and names[1..table_index-1] as the schema path
-		vector<Identifier> schema_path;
+		std::vector<Identifier> schema_path;
 		for (idx_t i = 1; i < table_index; i++) {
 			schema_path.push_back(names[i]);
 		}
 		result.emplace_back(names[0], std::move(schema_path), table);
 	}
 	// interpret all qualifiers as a (nested) schema path with no catalog
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	for (idx_t i = 0; i < table_index; i++) {
 		schema_path.push_back(names[i]);
 	}
@@ -90,7 +90,7 @@ static vector<BindingAlias> GetTableQualifications(const vector<Identifier> &nam
 	return result;
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpression &col_ref) {
+std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpression &col_ref) {
 	D_ASSERT(!col_ref.ColumnNames().empty());
 
 	// the whole reference names a table - try to interpret it as "[catalog.][schema path.]table"
@@ -109,32 +109,32 @@ unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExpressi
 
 	// We found the table, now create the struct_pack expression
 	auto &column_names = binding->GetColumnNames();
-	vector<FunctionArgument> child_expressions;
+	std::vector<FunctionArgument> child_expressions;
 	child_expressions.reserve(column_names.size());
 	for (const auto &column_name : column_names) {
 		auto ref = binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name,
 		                                                     ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
 		child_expressions.emplace_back(column_name, std::move(ref));
 	}
-	return make_uniq<FunctionExpression>("struct_pack", std::move(child_expressions));
+	return std::make_unique<FunctionExpression>("struct_pack", std::move(child_expressions));
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpression &expr,
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpression &expr,
                                                                 const Identifier &column_name, ErrorData &error) {
 	auto using_binding = binder.bind_context.GetUsingBinding(column_name);
 	if (using_binding) {
 		// we are referencing a USING column
 		// check if we can refer to one of the base columns directly
-		unique_ptr<Expression> expression;
+		std::unique_ptr<Expression> expression;
 		if (using_binding->primary_binding.IsSet()) {
 			// we can! just assign the table name and re-bind
 			return binder.bind_context.CreateColumnReference(using_binding->primary_binding, column_name);
 		} else {
 			// we cannot! we need to bind this as COALESCE between all the relevant columns
-			auto coalesce = make_uniq<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
+			auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
 			coalesce->GetChildrenMutable().reserve(using_binding->bindings.size());
 			for (auto &entry : using_binding->bindings) {
-				coalesce->GetChildrenMutable().push_back(make_uniq<ColumnRefExpression>(column_name, entry));
+				coalesce->GetChildrenMutable().push_back(std::make_unique<ColumnRefExpression>(column_name, entry));
 			}
 			return std::move(coalesce);
 		}
@@ -165,7 +165,7 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpr
 	return nullptr;
 }
 
-void ColumnQualifier::QualifyColumnNames(unique_ptr<ParsedExpression> &expr, vector<identifier_set_t> &lambda_params,
+void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
                                          const bool within_function_expression) {
 	bool next_within_function_expression = false;
 	switch (expr->GetExpressionType()) {
@@ -226,7 +226,7 @@ void ColumnQualifier::QualifyColumnNames(unique_ptr<ParsedExpression> &expr, vec
 	}
 
 	// recurse on the child expressions
-	ParsedExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<ParsedExpression> &child) {
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
 		QualifyColumnNames(child, lambda_params, next_within_function_expression);
 	});
 }
@@ -273,12 +273,12 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 	}
 	// the function exists in the system catalog - turn this into a dot call
 	ErrorData error;
-	unique_ptr<ColumnRefExpression> colref;
+	std::unique_ptr<ColumnRefExpression> colref;
 	if (function.GetQualifiedName().Catalog().empty()) {
-		colref = make_uniq<ColumnRefExpression>(function.GetQualifiedName().Schema());
+		colref = std::make_unique<ColumnRefExpression>(function.GetQualifiedName().Schema());
 	} else {
 		colref =
-		    make_uniq<ColumnRefExpression>(function.GetQualifiedName().Schema(), function.GetQualifiedName().Catalog());
+		    std::make_unique<ColumnRefExpression>(function.GetQualifiedName().Schema(), function.GetQualifiedName().Catalog());
 	}
 	auto new_colref = QualifyColumnName(*colref, error);
 	if (!new_colref) {
@@ -294,7 +294,7 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 }
 
 void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
-                                                 vector<identifier_set_t> &lambda_params) {
+                                                 std::vector<identifier_set_t> &lambda_params) {
 	for (auto &child : function.GetArgumentsMutable()) {
 		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
 			// not a lambda expression
@@ -305,7 +305,7 @@ void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
 		// special-handling for LHS lambda parameters
 		// we do not qualify them, and we add them to the lambda_params vector
 		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		string error_message;
+		std::string error_message;
 		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
 
 		if (!error_message.empty()) {
@@ -332,7 +332,7 @@ void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
 	}
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref,
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref,
                                                                                     ErrorData &error,
                                                                                     idx_t &struct_extract_start) {
 	// two or more dots (i.e. "part1.part2.part3.part4...")
@@ -414,12 +414,12 @@ bool ColumnQualifier::TableNameExists(const Identifier &table_name) {
 }
 
 bool ColumnQualifier::TableBindingExists(const BindingAlias &alias) {
-	return absl::c_any_of(binder.bind_context.GetBindingsList(), [&](const unique_ptr<Binding> &binding) {
+	return absl::c_any_of(binder.bind_context.GetBindingsList(), [&](const std::unique_ptr<Binding> &binding) {
 		return binding->GetBindingAlias().Matches(alias);
 	});
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref,
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref,
                                                                             ErrorData &error) {
 	idx_t struct_extract_start = col_ref.ColumnNames().size();
 	auto result_expr = QualifyColumnNameWithManyDotsInternal(col_ref, error, struct_extract_start);
@@ -435,7 +435,7 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots(Colu
 	return result_expr;
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyFunctionParameter(const ColumnRefExpression &col_ref) {
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyFunctionParameter(const ColumnRefExpression &col_ref) {
 	auto &names = col_ref.ColumnNames();
 	if (col_ref.MacroParameter().IsValid() || !binder.macro_binding || names[0] != binder.macro_binding->dummy_name ||
 	    !binder.macro_binding->HasMatchingBinding(names[1])) {
@@ -444,7 +444,7 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyFunctionParameter(const Col
 	return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), names[1]);
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpression &colref, ErrorData &error) {
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpression &colref, ErrorData &error) {
 	auto qualified_colref = QualifyColumnNameInternal(colref, error);
 	const bool macro_parameter = colref.MacroParameter().IsValid();
 	if (!qualified_colref) {
@@ -466,7 +466,7 @@ unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpress
 	return qualified_colref;
 }
 
-unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRefExpression &col_ref,
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRefExpression &col_ref,
                                                                         ErrorData &error) {
 	if (!col_ref.IsQualified() && !col_ref.MacroParameter().IsValid()) {
 		if (col_ref.IsMacroArgument()) {

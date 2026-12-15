@@ -25,8 +25,8 @@ public:
 
 public:
 	void VisitOperator(LogicalOperator &op) override;
-	static void GetPushdownFilterTargets(LogicalOperator &op, vector<JoinFilterPushdownColumn> columns,
-	                                     vector<PushdownFilterTarget> &targets, bool for_scan_order = false);
+	static void GetPushdownFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
+	                                     std::vector<PushdownFilterTarget> &targets, bool for_scan_order = false);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 

@@ -22,11 +22,11 @@ static const DefaultError internal_errors[] = {
                                       "database must be restarted prior to being used again.\n"},
     {ErrorType::INVALID, nullptr}};
 
-string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<ExceptionFormatValue> &values) {
+std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values) {
 	if (error_type >= ErrorType::ERROR_COUNT) {
 		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
 	}
-	string error = internal_errors[int(error_type)].error;
+	std::string error = internal_errors[int(error_type)].error;
 
 	if (error_type != ErrorType::INVALIDATED_DATABASE) {
 		return ExceptionFormatValue::Format(error, values);
@@ -63,7 +63,7 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const string &invalidated_msg) {
+FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
 	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
 }
 

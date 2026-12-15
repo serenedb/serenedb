@@ -117,8 +117,8 @@ void AppendRows(duckdb::ExecutionContext& context,
 
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints,
-  duckdb::vector<duckdb::LogicalType> types,
+  std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
+  std::vector<duckdb::LogicalType> types,
   duckdb::idx_t estimated_cardinality, bool return_chunk)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              std::move(types), estimated_cardinality),
@@ -128,16 +128,16 @@ SereneDBSearchInsert::SereneDBSearchInsert(
 
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan,
-  duckdb::unique_ptr<duckdb::BoundCreateTableInfo> info,
+  std::unique_ptr<duckdb::BoundCreateTableInfo> info,
   duckdb::idx_t estimated_cardinality)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              {duckdb::LogicalType::BIGINT},
                              estimated_cardinality),
     _ctas_info(std::move(info)) {}
 
-duckdb::unique_ptr<duckdb::GlobalSinkState>
+std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
-  auto state = duckdb::make_uniq<SearchInsertGlobalState>();
+  auto state = std::make_unique<SearchInsertGlobalState>();
   InitSinkState(context, *state);
   return state;
 }
@@ -179,10 +179,10 @@ void SereneDBSearchInsert::InitSinkState(
   }
 }
 
-duckdb::unique_ptr<duckdb::LocalSinkState>
+std::unique_ptr<duckdb::LocalSinkState>
 SereneDBSearchInsert::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
-  auto lstate = duckdb::make_uniq<SearchInsertLocalState>();
+  auto lstate = std::make_unique<SearchInsertLocalState>();
   if (_return_chunk) {
     lstate->returned.emplace(context.client, GetTypes());
   }
@@ -236,10 +236,10 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
   return duckdb::SinkFinalizeType::READY;
 }
 
-duckdb::unique_ptr<duckdb::GlobalSourceState>
+std::unique_ptr<duckdb::GlobalSourceState>
 SereneDBSearchInsert::GetGlobalSourceState(
   duckdb::ClientContext& context) const {
-  auto state = duckdb::make_uniq<SearchInsertSourceState>();
+  auto state = std::make_unique<SearchInsertSourceState>();
   if (_return_chunk) {
     sink_state->Cast<SearchInsertGlobalState>().returned->InitializeScan(
       state->scan);
@@ -265,8 +265,8 @@ duckdb::SourceResultType SereneDBSearchInsert::GetDataInternal(
 
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints,
-  duckdb::vector<duckdb::LogicalType> types,
+  std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
+  std::vector<duckdb::LogicalType> types,
   duckdb::idx_t estimated_cardinality, bool return_chunk, bool replace,
   bool in_place, std::vector<ColumnId> target,
   std::vector<ReplacedColumn> patched)
@@ -297,9 +297,9 @@ SereneDBSearchUpsert::ParamsToString() const {
   return result;
 }
 
-duckdb::unique_ptr<duckdb::GlobalSinkState>
+std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
-  auto state = duckdb::make_uniq<SearchUpsertGlobalState>();
+  auto state = std::make_unique<SearchUpsertGlobalState>();
   InitSinkState(context, *state);
   state->arbiter = state->sdb_txn->SearchTxn().ArbitrateConflicts(
     context, state->table.store,
@@ -308,10 +308,10 @@ SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   return state;
 }
 
-duckdb::unique_ptr<duckdb::LocalSinkState>
+std::unique_ptr<duckdb::LocalSinkState>
 SereneDBSearchUpsert::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
-  auto lstate = duckdb::make_uniq<SearchUpsertLocalState>();
+  auto lstate = std::make_unique<SearchUpsertLocalState>();
   if (_return_chunk) {
     lstate->returned.emplace(context.client, GetTypes());
   }

@@ -20,14 +20,14 @@ public:
 public:
 	PragmaStatement();
 
-	unique_ptr<PragmaInfo> info;
+	std::unique_ptr<PragmaInfo> info;
 
 protected:
 	PragmaStatement(const PragmaStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

@@ -11,6 +11,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,7 +21,7 @@ void ViewCatalogEntry::Initialize(CreateViewInfo &info) {
 	this->security_type = info.security_type;
 	if (!info.types.empty()) {
 		bind_state = ViewBindState::BOUND;
-		view_columns = make_shared_ptr<ViewColumnInfo>();
+		view_columns = std::make_shared<ViewColumnInfo>();
 		view_columns->types = info.types;
 		view_columns->names = info.names;
 		QueryResult::DeduplicateColumns(view_columns->names);
@@ -51,11 +52,11 @@ ViewCatalogEntry::ViewCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 	Initialize(info);
 }
 
-unique_ptr<CreateInfo> ViewCatalogEntry::GetInfo() const {
-	auto result = make_uniq<CreateViewInfo>();
+std::unique_ptr<CreateInfo> ViewCatalogEntry::GetInfo() const {
+	auto result = std::make_unique<CreateViewInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->sql = sql;
-	result->query = query ? unique_ptr_cast<SQLStatement, SelectStatement>(query->Copy()) : nullptr;
+	result->query = query ? irs::utils::downCast<SelectStatement>(query->Copy()) : nullptr;
 	result->aliases = aliases;
 	result->security_type = security_type;
 	auto view_columns = GetColumnInfo();
@@ -77,8 +78,8 @@ unique_ptr<CreateInfo> ViewCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-vector<idx_t> ViewCatalogEntry::GetSubObjectOids() const {
-	vector<idx_t> oids;
+std::vector<idx_t> ViewCatalogEntry::GetSubObjectOids() const {
+	std::vector<idx_t> oids;
 	for (auto oid : {rule_oid, row_type_oid}) {
 		if (oid) {
 			oids.push_back(oid);
@@ -91,7 +92,7 @@ bool ViewCatalogEntry::BindsAsOwner() const {
 	return PermissionsOf(*this).owner != 0 && !ParentCatalog().IsTemporaryCatalog();
 }
 
-unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	D_ASSERT(!internal);
 
 	if (info.type == AlterType::REPLACE_DEFINITION) {
@@ -101,7 +102,7 @@ unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &context, Al
 			BindView(context);
 			columns = GetColumnInfo();
 		}
-		auto column_name = [](const vector<Identifier> &names, const vector<Identifier> &column_aliases, idx_t i) {
+		auto column_name = [](const std::vector<Identifier> &names, const std::vector<Identifier> &column_aliases, idx_t i) {
 			return i < column_aliases.size() ? column_aliases[i] : names[i];
 		};
 		if (definition.types.size() < columns->types.size()) {
@@ -128,7 +129,7 @@ unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &context, Al
 		replaced_view.rule_oid = rule_oid;
 		replaced_view.row_type_oid = row_type_oid;
 		replaced_view.column_acls = column_acls;
-		return make_uniq<ViewCatalogEntry>(catalog, ParentSchema(context), replaced_view);
+		return std::make_unique<ViewCatalogEntry>(catalog, ParentSchema(context), replaced_view);
 	}
 
 	if (info.type == AlterType::ALTER_PERMISSIONS) {
@@ -152,7 +153,7 @@ unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &context, Al
 	return CatalogEntry::AlterEntry(context, info);
 }
 
-shared_ptr<ViewColumnInfo> ViewCatalogEntry::GetColumnInfo() const {
+std::shared_ptr<ViewColumnInfo> ViewCatalogEntry::GetColumnInfo() const {
 	return view_columns.atomic_load();
 }
 
@@ -202,7 +203,7 @@ void ViewCatalogEntry::BindView(ClientContext &context) {
 		                            "view - this likely means the view was attempted to be bound recursively",
 		                            name);
 	}
-	lock_guard<mutex> guard(bind_lock);
+	absl::MutexLock guard(bind_lock);
 	if (view_columns) {
 		// already bound
 		return;
@@ -211,7 +212,7 @@ void ViewCatalogEntry::BindView(ClientContext &context) {
 	bind_state = ViewBindState::BINDING;
 	bind_thread = ThreadUtil::GetThreadId();
 	try {
-		auto columns = make_shared_ptr<ViewColumnInfo>();
+		auto columns = std::make_shared<ViewColumnInfo>();
 		const bool as_owner = BindsAsOwner();
 		Binder::BindView(context, as_owner ? RoleAccess::System() : Role(context), GetQuery(),
 		                 ParentCatalog().GetName(), ParentSchema(context).name, nullptr, nullptr, as_owner, aliases,
@@ -219,21 +220,21 @@ void ViewCatalogEntry::BindView(ClientContext &context) {
 		view_columns.atomic_store(columns);
 	} catch (...) {
 		bind_state = prev_bind_state;
-		bind_thread = thread_id {};
+		bind_thread = std::thread::id {};
 		throw;
 	}
 	bind_state = ViewBindState::BOUND;
-	bind_thread = thread_id {};
+	bind_thread = std::thread::id {};
 }
 
-void ViewCatalogEntry::UpdateBinding(const vector<LogicalType> &types_p, const vector<Identifier> &names_p) {
+void ViewCatalogEntry::UpdateBinding(const std::vector<LogicalType> &types_p, const std::vector<Identifier> &names_p) {
 	auto columns = view_columns.atomic_load();
 	if (columns && columns->types == types_p && columns->names == names_p) {
 		// already bound with the current info
 		return;
 	}
-	lock_guard<mutex> guard(bind_lock);
-	auto new_columns = make_shared_ptr<ViewColumnInfo>();
+	absl::MutexLock guard(bind_lock);
+	auto new_columns = std::make_shared<ViewColumnInfo>();
 	new_columns->types = types_p;
 	new_columns->names = names_p;
 	QueryResult::DeduplicateColumns(new_columns->names);
@@ -241,7 +242,7 @@ void ViewCatalogEntry::UpdateBinding(const vector<LogicalType> &types_p, const v
 	bind_state = ViewBindState::BOUND;
 }
 
-string ViewCatalogEntry::ToSQL() const {
+std::string ViewCatalogEntry::ToSQL() const {
 	if (sql.empty()) {
 		//! Return empty sql with view name so pragma view_tables don't complain
 		return sql;
@@ -256,11 +257,11 @@ const SelectStatement &ViewCatalogEntry::GetQuery() {
 	return *query;
 }
 
-unique_ptr<CatalogEntry> ViewCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> ViewCatalogEntry::Copy(ClientContext &context) const {
 	D_ASSERT(!internal);
 	auto create_info = GetInfo();
 
-	return make_uniq<ViewCatalogEntry>(catalog, ParentSchema(context), create_info->Cast<CreateViewInfo>());
+	return std::make_unique<ViewCatalogEntry>(catalog, ParentSchema(context), create_info->Cast<CreateViewInfo>());
 }
 
 } // namespace duckdb

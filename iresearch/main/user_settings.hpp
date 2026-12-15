@@ -10,7 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -33,7 +33,7 @@ public:
 	bool TryGetSetting(idx_t setting_index, Value &result_value) const;
 
 private:
-	vector<GenericSetting> settings;
+	std::vector<GenericSetting> settings;
 };
 
 #ifndef __MINGW32__
@@ -68,11 +68,11 @@ public:
 #endif
 
 private:
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Database-global settings
 	UserSettingsMap settings_map;
 	//! Current version of the settings - incremented when settings are modified
-	atomic<idx_t> settings_version;
+	std::atomic<idx_t> settings_version;
 	//! Settings uuid
 	hugeint_t uuid;
 };

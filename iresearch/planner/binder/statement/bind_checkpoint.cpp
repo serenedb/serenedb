@@ -21,7 +21,7 @@ BoundStatement Binder::Bind(CheckpointStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalCheckpoint>(*database, stmt.force);
+	result.plan = std::make_unique<LogicalCheckpoint>(*database, stmt.force);
 
 	auto &properties = GetStatementProperties();
 	if (!database->GetCatalog().IsSystemCatalog()) {

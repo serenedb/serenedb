@@ -833,8 +833,8 @@ void RegisterShellDocsBackend() {
          }
        },
      .complete = [session](duckdb::DatabaseInstance* instance,
-                           const duckdb::string& argument)
-       -> duckdb::vector<duckdb_shell::DocsCompletion> {
+                           const std::string& argument)
+       -> std::vector<duckdb_shell::DocsCompletion> {
        if (!instance) {
          return {};
        }

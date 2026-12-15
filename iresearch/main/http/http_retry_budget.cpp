@@ -19,7 +19,7 @@ HTTPRetryDecision HTTPRetryDecision::Retry() {
 	return HTTPRetryDecision(Type::RETRY);
 }
 
-HTTPRetryDecision HTTPRetryDecision::Throttled(const string &retry_after) {
+HTTPRetryDecision HTTPRetryDecision::Throttled(const std::string &retry_after) {
 	return HTTPRetryDecision(Type::THROTTLED, retry_after);
 }
 

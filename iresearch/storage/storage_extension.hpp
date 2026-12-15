@@ -26,10 +26,10 @@ struct StorageExtensionInfo {
 	}
 };
 
-typedef unique_ptr<Catalog> (*attach_function_t)(optional_ptr<StorageExtensionInfo> storage_info,
-                                                 ClientContext &context, AttachedDatabase &db, const string &name,
+typedef std::unique_ptr<Catalog> (*attach_function_t)(optional_ptr<StorageExtensionInfo> storage_info,
+                                                 ClientContext &context, AttachedDatabase &db, const std::string &name,
                                                  AttachInfo &info, AttachOptions &options);
-typedef unique_ptr<TransactionManager> (*create_transaction_manager_t)(optional_ptr<StorageExtensionInfo> storage_info,
+typedef std::unique_ptr<TransactionManager> (*create_transaction_manager_t)(optional_ptr<StorageExtensionInfo> storage_info,
                                                                        AttachedDatabase &db, Catalog &catalog);
 
 class StorageExtension {
@@ -38,9 +38,9 @@ public:
 	create_transaction_manager_t create_transaction_manager;
 
 	//! Additional info passed to the various storage functions
-	shared_ptr<StorageExtensionInfo> storage_info;
-	vector<string> user_options;
-	vector<string> password_options;
+	std::shared_ptr<StorageExtensionInfo> storage_info;
+	std::vector<std::string> user_options;
+	std::vector<std::string> password_options;
 	case_insensitive_map_t<Value> user_forced_options;
 
 	virtual ~StorageExtension() {

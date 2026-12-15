@@ -74,7 +74,7 @@ int64_t SearchTableBytes(const catalog::SearchTableEntry& table) {
 void VisitEntries(duckdb::ClientContext& context, duckdb::Catalog& catalog,
                   duckdb::CatalogType type, std::string_view only_schema,
                   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> entries;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> entries;
   for (auto& schema : catalog.GetSchemas(context)) {
     if (!only_schema.empty() && schema.get().name != only_schema) {
       continue;
@@ -353,12 +353,12 @@ void TablespaceLocationFunction(duckdb::DataChunk& args,
   const auto transaction = cluster.GetCatalogTransaction(*session.context);
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t oid) -> std::optional<duckdb::string_t> {
       const auto tablespace = cluster.FindIn<catalog::TablespaceCatalogEntry>(
         transaction, oid == 0 ? SessionTablespace(session)
                               : static_cast<duckdb::idx_t>(oid));
       if (!tablespace) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return duckdb::StringVector::AddString(result, tablespace->Location());
     });
@@ -610,7 +610,7 @@ void DecimalSizePrettyFunction(duckdb::DataChunk& args,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDecimalSizePretty(
+std::unique_ptr<duckdb::FunctionData> BindDecimalSizePretty(
   duckdb::BindScalarFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   uint8_t width;

@@ -19,8 +19,8 @@ protected:
 	DiscardStatement(const DiscardStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

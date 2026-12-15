@@ -61,7 +61,7 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 	}
 
 	identifier_set_t column_name_set;
-	vector<Identifier> non_generated_column_names;
+	std::vector<Identifier> non_generated_column_names;
 	for (auto &col_name : columns) {
 		if (column_name_set.count(col_name) > 0) {
 			throw BinderException("cannot vacuum or analyze the same column twice, i.e., there is a duplicate entry in "
@@ -167,7 +167,7 @@ BoundStatement Binder::Bind(VacuumStatement &stmt) {
 	auto maintenance = stmt.info->options.maintenance == VacuumMaintenance::NONE ? BoundVacuumMaintenance()
 	                                                                               : BindVacuumMaintenance(*stmt.info);
 
-	auto vacuum = make_uniq<LogicalVacuum>(std::move(stmt.info));
+	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
 	vacuum->maintenance = maintenance;
 	if (maintenance.maintenance == VacuumMaintenance::NONE) {
 		BindVacuumTable(*vacuum);
@@ -189,7 +189,7 @@ BoundStatement Binder::Bind(ReindexStatement &stmt) {
 	auto name = BindTableName(stmt.index);
 	auto &parts = name.Path();
 	const bool has_catalog = parts.size() >= 3;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	for (idx_t i = has_catalog ? 1 : 0; i + 1 < parts.size(); i++) {
 		if (!parts[i].empty()) {
 			schema_path.push_back(parts[i]);
@@ -205,7 +205,7 @@ BoundStatement Binder::Bind(ReindexStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalReindex>(*catalog, QualifiedName::FromCatalogSchema(database, schema_path, name.Name()));
+	result.plan = std::make_unique<LogicalReindex>(*catalog, QualifiedName::FromCatalogSchema(database, schema_path, name.Name()));
 
 	auto &properties = GetStatementProperties();
 	properties.RegisterDBRead(*catalog, context);

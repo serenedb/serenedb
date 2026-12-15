@@ -30,7 +30,6 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/number_text.hpp>
-#include <iresearch/common/optional.hpp>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/common/types/string_copy.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -75,8 +74,8 @@ struct SimpleIntBindData : public duckdb::FunctionData {
 
   explicit SimpleIntBindData(int32_t ndims) : ndims{ndims} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SimpleIntBindData>(ndims);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SimpleIntBindData>(ndims);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -84,10 +83,10 @@ struct SimpleIntBindData : public duckdb::FunctionData {
   }
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
+std::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& type = input.GetArguments()[0]->GetReturnType();
-  return duckdb::make_uniq<SimpleIntBindData>(CountListDepth(type));
+  return std::make_unique<SimpleIntBindData>(CountListDepth(type));
 }
 
 struct ArrayLevels {
@@ -155,10 +154,10 @@ void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
   duckdb::UnaryExecutor::Execute<duckdb::list_entry_t, int32_t>(
     args.data[0], result, args.size(),
-    [&](duckdb::list_entry_t list) -> duckdb::optional<int32_t> {
+    [&](duckdb::list_entry_t list) -> std::optional<int32_t> {
       // PG: empty array returns NULL
       if (list.length == 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return bind_data.ndims;
     });
@@ -226,7 +225,7 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
   return 1;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ArrayFillBind(
+std::unique_ptr<duckdb::FunctionData> ArrayFillBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto element = input.GetArguments()[0]->GetReturnType();
   CheckPolymorphicType(element);
@@ -244,7 +243,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayFillBind(
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = element;
   function.SetReturnType(type);
-  return duckdb::make_uniq<SimpleIntBindData>(static_cast<int32_t>(ndims));
+  return std::make_unique<SimpleIntBindData>(static_cast<int32_t>(ndims));
 }
 
 struct IntegerList {
@@ -389,7 +388,7 @@ void ArrayFillFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ShuffleBind(
+std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto type = input.GetArguments()[0]->GetReturnType();
   CheckPolymorphicType(type);
@@ -844,7 +843,7 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
   });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
+std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& array = input.GetArguments()[0];
   const auto* type = &array->GetReturnType();
@@ -882,7 +881,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   }
   auto& context = input.GetClientContext();
   for (size_t level = 1; level < depth; ++level) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> lists;
+    std::vector<std::unique_ptr<duckdb::Expression>> lists;
     lists.push_back(std::move(array));
     array = duckdb::FunctionBinder{context}.BindScalarFunction(
       duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
@@ -929,9 +928,9 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
     duckdb::ScalarFunctionSet set{"array_fill"};
     for (const auto& arguments :
-         {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
                                               int_list},
-          duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY,
                                               int_list, int_list}}) {
       duckdb::ScalarFunction function{set.name, arguments, list_any,
                                       ArrayFillFunction, ArrayFillBind};
@@ -944,9 +943,9 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
 
   {
     duckdb::ScalarFunctionSet set{"array_to_string"};
-    for (const auto& arguments : {duckdb::vector<duckdb::LogicalType>{
+    for (const auto& arguments : {std::vector<duckdb::LogicalType>{
                                     list_any, duckdb::LogicalType::VARCHAR},
-                                  duckdb::vector<duckdb::LogicalType>{
+                                  std::vector<duckdb::LogicalType>{
                                     list_any, duckdb::LogicalType::VARCHAR,
                                     duckdb::LogicalType::VARCHAR}}) {
       duckdb::ScalarFunction function{set.name, arguments,

@@ -100,7 +100,7 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
 
 namespace {
 
-bool AnyNeedsClientCast(const duckdb::vector<duckdb::LogicalType>& types) {
+bool AnyNeedsClientCast(const std::vector<duckdb::LogicalType>& types) {
   for (const auto& t : types) {
     if (NeedsClientCast(t)) {
       return true;
@@ -109,9 +109,9 @@ bool AnyNeedsClientCast(const duckdb::vector<duckdb::LogicalType>& types) {
   return false;
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator> WrapPlan(
+std::unique_ptr<duckdb::LogicalOperator> WrapPlan(
   duckdb::ClientContext& context, duckdb::Binder& binder,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
+  std::unique_ptr<duckdb::LogicalOperator> plan) {
   plan->ResolveOperatorTypes();
   if (!AnyNeedsClientCast(plan->types)) {
     return plan;
@@ -120,10 +120,10 @@ duckdb::unique_ptr<duckdb::LogicalOperator> WrapPlan(
   const auto plan_bindings = plan->GetColumnBindings();
   SDB_ASSERT(plan_bindings.size() == plan_types.size());
 
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> exprs;
+  std::vector<std::unique_ptr<duckdb::Expression>> exprs;
   exprs.reserve(plan_bindings.size());
   for (size_t i = 0; i < plan_bindings.size(); ++i) {
-    auto ref = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+    auto ref = std::make_unique<duckdb::BoundColumnRefExpression>(
       plan_types[i], plan_bindings[i]);
     if (NeedsClientCast(plan_types[i])) {
       auto cast = duckdb::BoundCastExpression::AddCastToType(
@@ -133,7 +133,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> WrapPlan(
       exprs.emplace_back(std::move(ref));
     }
   }
-  auto proj = duckdb::make_uniq<duckdb::LogicalProjection>(
+  auto proj = std::make_unique<duckdb::LogicalProjection>(
     binder.GenerateTableIndex(), std::move(exprs));
   proj->children.emplace_back(std::move(plan));
   return proj;
@@ -164,7 +164,7 @@ void WrapVariantOutputs(duckdb::PlannerPassInput& input,
   }
   auto wrapped =
     WrapPlan(input.context, input.binder, std::move(statement.plan));
-  duckdb::vector<duckdb::LogicalType> new_types;
+  std::vector<duckdb::LogicalType> new_types;
   new_types.reserve(statement.types.size());
   for (const auto& t : statement.types) {
     new_types.emplace_back(NeedsClientCast(t) ? ClientCastTarget(t) : t);

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 #include <span>
 #include <string>
@@ -45,38 +45,38 @@ void RegisterSpatial(BuiltinFunctions &loader);
 void RegisterTpcds(BuiltinFunctions &loader);
 void RegisterTpch(BuiltinFunctions &loader);
 
-unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInput &input);
 
-unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ReadArrowReplacement(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ReadShapefileReplacement(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ScanSearchIndex(ClientContext &context, ReplacementScanInput &input);
-unique_ptr<TableRef> ScanDocsTable(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ReadArrowReplacement(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ReadShapefileReplacement(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ScanSearchIndex(ClientContext &context, ReplacementScanInput &input);
+std::unique_ptr<TableRef> ScanDocsTable(ClientContext &context, ReplacementScanInput &input);
 
-void RunSearchConstantFolding(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunSearchCallRewrite(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunSearchScanFinish(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunPostgresPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunSpatialJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RunClickHousePushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void RunSearchConstantFolding(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunSearchCallRewrite(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunSearchScanFinish(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunPostgresPushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 
-void FoldSearchConstants(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void RewriteSearchCalls(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
-void FinishSearchScans(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+void FoldSearchConstants(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RewriteSearchCalls(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void FinishSearchScans(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 
 void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement);
 GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,
-                                                  unique_ptr<ParsedExpression> &result);
+                                                  std::unique_ptr<ParsedExpression> &result);
 
 void ShellPostBind(PlannerPassInput &input, BoundStatement &statement);
 void WrapVariantResults(PlannerPassInput &input, BoundStatement &statement);
 GetSQLValueFunctionReturnType BindSystemUser(PlannerPassInput &input, const std::string &column_name,
-                                             unique_ptr<ParsedExpression> &result);
+                                             std::unique_ptr<ParsedExpression> &result);
 
-unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer);
+std::unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer);
 
 optional_ptr<IndexType> FindIndexType(const std::string &name);
 IndexType &InvertedIndexType();
@@ -86,12 +86,12 @@ StorageExtension &IcebergStorage();
 StorageExtension &ClickHouseStorage();
 StorageExtension &SereneDBStorage();
 
-unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name);
-unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::string &name);
+std::unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name);
+std::unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::string &name);
 
-vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
+std::vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
                                                  CollationType type);
-vector<std::string> GetInetCollationFunctions(ClientContext &context, const LogicalType &sql_type, CollationType type);
+std::vector<std::string> GetInetCollationFunctions(ClientContext &context, const LogicalType &sql_type, CollationType type);
 
 std::span<const ConfigurationOption> HostSettings();
 std::span<const ConfigurationOption> ServerSettings();

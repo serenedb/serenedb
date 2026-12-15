@@ -94,11 +94,11 @@ using sdb::connector::SearchColumnInfo;
 constexpr connector::ColumnId kTestTokenizerColumnId =
   connector::ColumnId{connector::kMaxRealColumnIdValue + 4};
 
-duckdb::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
+std::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
   duckdb::ClientContext& context, std::string_view sql) {
   duckdb::Parser parser{context};
   parser.ParseQuery(sql);
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan;
+  std::unique_ptr<duckdb::LogicalOperator> plan;
   context.RunFunctionInTransaction([&] {
     duckdb::Planner planner{context};
     planner.CreatePlan(std::move(parser.statements[0]));
@@ -746,7 +746,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
 
     _conn.BeginTransaction();
     absl::Cleanup rollback = [&] { _conn.Rollback(); };
-    duckdb::unique_ptr<duckdb::LogicalOperator> plan;
+    std::unique_ptr<duckdb::LogicalOperator> plan;
     try {
       plan = OptimizedPlan(*_conn.context, sql);
     } catch (const std::exception& e) {
@@ -811,7 +811,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
         _mutate_filter(*expr);
       }
       irs::BooleanFilter node;
-      std::span<const duckdb::unique_ptr<duckdb::Expression>> single{&expr, 1};
+      std::span<const std::unique_ptr<duckdb::Expression>> single{&expr, 1};
       try {
         // Pass the test connection's ClientContext through so the
         // filter builder's named-analyzer resolver runs with a real

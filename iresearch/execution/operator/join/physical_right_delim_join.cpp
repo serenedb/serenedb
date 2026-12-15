@@ -12,7 +12,7 @@
 namespace duckdb {
 
 static void RightDelimResetSinkState(const PhysicalOperator &op, ClientContext &context,
-                                     unique_ptr<GlobalSinkState> &state) {
+                                     std::unique_ptr<GlobalSinkState> &state) {
 	if (state && state->SupportsReuse()) {
 		state->Reset(context);
 		return;
@@ -21,7 +21,7 @@ static void RightDelimResetSinkState(const PhysicalOperator &op, ClientContext &
 }
 
 static void RightDelimResetLocalSinkState(const PhysicalOperator &op, ExecutionContext &context,
-                                          GlobalSinkState &gstate, unique_ptr<LocalSinkState> &state) {
+                                          GlobalSinkState &gstate, std::unique_ptr<LocalSinkState> &state) {
 	if (state && state->SupportsReuse()) {
 		state->Reset(context, gstate);
 		return;
@@ -30,9 +30,9 @@ static void RightDelimResetLocalSinkState(const PhysicalOperator &op, ExecutionC
 }
 
 PhysicalRightDelimJoin::PhysicalRightDelimJoin(PhysicalPlan &physical_plan, PhysicalPlanGenerator &planner,
-                                               vector<LogicalType> types, PhysicalOperator &original_join,
+                                               std::vector<LogicalType> types, PhysicalOperator &original_join,
                                                PhysicalOperator &distinct,
-                                               const vector<const_reference<PhysicalOperator>> &delim_scans,
+                                               const std::vector<std::reference_wrapper<const PhysicalOperator>> &delim_scans,
                                                idx_t estimated_cardinality, optional_idx delim_idx)
     : PhysicalDelimJoin(physical_plan, PhysicalOperatorType::RIGHT_DELIM_JOIN, std::move(types), original_join,
                         distinct, delim_scans, estimated_cardinality, delim_idx) {
@@ -75,8 +75,8 @@ public:
 	}
 
 	const PhysicalRightDelimJoin &op;
-	unique_ptr<LocalSinkState> join_state;
-	unique_ptr<LocalSinkState> distinct_state;
+	std::unique_ptr<LocalSinkState> join_state;
+	std::unique_ptr<LocalSinkState> distinct_state;
 
 	bool SupportsReuse() const override {
 		return true;
@@ -88,8 +88,8 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalRightDelimJoin::GetGlobalSinkState(ClientContext &context) const {
-	auto state = make_uniq<RightDelimJoinGlobalState>(*this);
+std::unique_ptr<GlobalSinkState> PhysicalRightDelimJoin::GetGlobalSinkState(ClientContext &context) const {
+	auto state = std::make_unique<RightDelimJoinGlobalState>(*this);
 	join.sink_state = join.GetGlobalSinkState(context);
 	distinct.sink_state = distinct.GetGlobalSinkState(context);
 	if (delim_scans.size() > 1) {
@@ -98,8 +98,8 @@ unique_ptr<GlobalSinkState> PhysicalRightDelimJoin::GetGlobalSinkState(ClientCon
 	return std::move(state);
 }
 
-unique_ptr<LocalSinkState> PhysicalRightDelimJoin::GetLocalSinkState(ExecutionContext &context) const {
-	auto state = make_uniq<RightDelimJoinLocalState>(*this);
+std::unique_ptr<LocalSinkState> PhysicalRightDelimJoin::GetLocalSinkState(ExecutionContext &context) const {
+	auto state = std::make_unique<RightDelimJoinLocalState>(*this);
 	state->join_state = join.GetLocalSinkState(context);
 	state->distinct_state = distinct.GetLocalSinkState(context);
 	return std::move(state);
@@ -166,7 +166,7 @@ void PhysicalRightDelimJoin::BuildPipelines(Pipeline &current, MetaPipeline &met
 	auto &state = meta_pipeline.GetState();
 	for (auto &delim_scan : delim_scans) {
 		state.delim_join_dependencies.insert(
-		    make_pair(delim_scan, reference<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
+		    std::make_pair(delim_scan, std::reference_wrapper<Pipeline>(*child_meta_pipeline.GetBasePipeline())));
 	}
 
 	// Build join pipelines without building the RHS (already built in the Sink of this op)

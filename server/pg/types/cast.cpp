@@ -106,7 +106,7 @@ void RegisterInputs(duckdb::CastFunctionSet& casts,
     casts.RegisterCastFunction(source, type, cast(), text_cost(source));
   }
   for (const auto string : kStringAliases) {
-    casts.RegisterCastFunction(string(), type, cast(), -1);
+    casts.RegisterCastFunction(std::string(), type, cast(), -1);
   }
 }
 
@@ -115,8 +115,8 @@ struct StorageCastData final : duckdb::BoundCastData {
                   duckdb::cast_function_t check)
     : storage{std::move(storage)}, convert{std::move(convert)}, check{check} {}
 
-  duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<StorageCastData>(storage, convert.Copy(), check);
+  std::unique_ptr<duckdb::BoundCastData> Copy() const final {
+    return std::make_unique<StorageCastData>(storage, convert.Copy(), check);
   }
 
   duckdb::LogicalType storage;
@@ -125,12 +125,12 @@ struct StorageCastData final : duckdb::BoundCastData {
 };
 
 struct StorageCastState final : duckdb::FunctionLocalState {
-  duckdb::unique_ptr<duckdb::FunctionLocalState> convert;
+  std::unique_ptr<duckdb::FunctionLocalState> convert;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
-  auto state = duckdb::make_uniq<StorageCastState>();
+  auto state = std::make_unique<StorageCastState>();
   const auto& convert = parameters.cast_data->Cast<StorageCastData>().convert;
   if (convert.HasInitLocalState()) {
     duckdb::CastLocalStateParameters child{parameters, convert.GetCastData()};
@@ -208,9 +208,9 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
                         ERR_MSG(message));
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitInput(
   duckdb::CastLocalStateParameters&) {
-  return duckdb::make_uniq<InputState>();
+  return std::make_unique<InputState>();
 }
 
 void InputError(irs::pg::SqlErrorData&& error,
@@ -263,7 +263,7 @@ duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
   auto storage = target.WithAlias("");
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
-          duckdb::make_uniq<StorageCastData>(std::move(storage),
+          std::make_unique<StorageCastData>(std::move(storage),
                                              std::move(convert), check),
           InitStorageCast};
 }

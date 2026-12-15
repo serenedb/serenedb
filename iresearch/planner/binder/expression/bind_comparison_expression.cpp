@@ -19,7 +19,7 @@
 
 namespace duckdb {
 
-bool ExpressionBinder::PushCollation(ClientContext &context, unique_ptr<Expression> &source,
+bool ExpressionBinder::PushCollation(ClientContext &context, std::unique_ptr<Expression> &source,
                                      const LogicalType &sql_type, CollationType type) {
 	return CollationBinding::PushCollation(context, source, sql_type, type);
 }
@@ -36,8 +36,8 @@ CollationType ExpressionBinder::ComparisonCollationType(ExpressionType compariso
 	}
 }
 
-void ExpressionBinder::TestCollation(ClientContext &context, const string &collation) {
-	auto expr = make_uniq_base<Expression, BoundConstantExpression>(Value(""));
+void ExpressionBinder::TestCollation(ClientContext &context, const std::string &collation) {
+	auto expr = std::make_unique<BoundConstantExpression>(Value(""));
 	PushCollation(context, expr, LogicalType::VARCHAR_COLLATION(collation));
 }
 
@@ -101,7 +101,7 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 	switch (res.id()) {
 	case LogicalTypeId::DECIMAL: {
 		// result is a decimal: we need the maximum width and the maximum scale over width
-		vector<LogicalType> argument_types = {left_type, right_type};
+		std::vector<LogicalType> argument_types = {left_type, right_type};
 		uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
 		for (idx_t i = 0; i < argument_types.size(); i++) {
 			uint8_t width, scale;
@@ -169,8 +169,8 @@ LogicalType ExpressionBinder::GetExpressionReturnType(const Expression &expr) {
 	return expr.GetReturnType();
 }
 
-bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, unique_ptr<Expression> &left,
-                                         unique_ptr<Expression> &right, ErrorData &error) {
+bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::unique_ptr<Expression> &left,
+                                         std::unique_ptr<Expression> &right, ErrorData &error) {
 	auto left_sql_type = ExpressionBinder::GetExpressionReturnType(*left);
 	auto right_sql_type = ExpressionBinder::GetExpressionReturnType(*right);
 	// cast the input types to the same type
@@ -217,8 +217,8 @@ bool IsRowComparison(ExpressionType type) {
 	}
 }
 
-unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, ExpressionType type,
-                                           vector<unique_ptr<Expression>> &left, vector<unique_ptr<Expression>> &right,
+std::unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, ExpressionType type,
+                                           std::vector<std::unique_ptr<Expression>> &left, std::vector<std::unique_ptr<Expression>> &right,
                                            ErrorData &error) {
 	if (left.size() != right.size()) {
 		error = ErrorData(ExceptionType::BINDER, "unequal number of entries in row expressions");
@@ -240,9 +240,9 @@ unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, ExpressionT
 
 //! Unify the types of two bound operands and build the bound comparison over them. Returns nullptr and
 //! sets the error if the two types cannot be compared.
-unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(ExpressionType comparison_type,
-                                                               unique_ptr<Expression> left,
-                                                               unique_ptr<Expression> right, ErrorData &error) {
+std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(ExpressionType comparison_type,
+                                                               std::unique_ptr<Expression> left,
+                                                               std::unique_ptr<Expression> right, ErrorData &error) {
 	if (IsRowComparison(comparison_type) && ComparesAsRow(context, *left) && ComparesAsRow(context, *right)) {
 		return CreateRowComparison(*this, comparison_type, left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
 		                           right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);

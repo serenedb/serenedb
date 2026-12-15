@@ -108,7 +108,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(TableIndex cte_index
 	if (!plan_root) {
 		return nullptr;
 	}
-	vector<reference<LogicalOperator>> operators;
+	std::vector<std::reference_wrapper<LogicalOperator>> operators;
 	operators.push_back(*plan_root);
 	while (!operators.empty()) {
 		auto &op = operators.back().get();
@@ -124,7 +124,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(TableIndex cte_index
 	return nullptr;
 }
 
-bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr, vector<TableIndex> &seen_ctes) {
+bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr, std::vector<TableIndex> &seen_ctes) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &projection = op.Cast<LogicalProjection>();
@@ -192,7 +192,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 			return false;
 		}
 		if (get.table_filters.HasFilter(binding.column_index)) {
-			auto column_expr = make_uniq<BoundColumnRefExpression>(expr.GetReturnType(), binding);
+			auto column_expr = std::make_unique<BoundColumnRefExpression>(expr.GetReturnType(), binding);
 			auto filter_expr =
 			    get.table_filters.GetFilterByColumnIndex(binding.column_index).ToExpression(*column_expr);
 			if (FilterRejectsNull(*filter_expr, expr)) {
@@ -204,7 +204,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		    column_index.GetPrimaryIndex() == DConstants::INVALID_INDEX) {
 			return false;
 		}
-		unique_ptr<BaseStatistics> stats;
+		std::unique_ptr<BaseStatistics> stats;
 		if (auto table = get.GetTable()) {
 			stats = table->GetStatistics(context, column_index.GetPrimaryIndex());
 		} else if (get.function.statistics_extended) {
@@ -249,7 +249,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 }
 
 bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr) {
-	vector<TableIndex> seen_ctes;
+	std::vector<TableIndex> seen_ctes;
 	return IsNotNull(op, expr, seen_ctes);
 }
 

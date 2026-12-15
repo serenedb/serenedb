@@ -7,9 +7,9 @@
 #include "iresearch/common/helper.hpp"
 
 #ifdef DUCKDB_DEBUG_ALLOCATION
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include <utility>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <execinfo.h>
 #endif

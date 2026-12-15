@@ -8,7 +8,7 @@ BoundStatement Binder::Bind(DiscardStatement &stmt) {
 	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
-	result.plan = make_uniq<LogicalDiscard>(stmt.target);
+	result.plan = std::make_unique<LogicalDiscard>(stmt.target);
 
 	auto &properties = GetStatementProperties();
 	properties.requires_valid_transaction = false;

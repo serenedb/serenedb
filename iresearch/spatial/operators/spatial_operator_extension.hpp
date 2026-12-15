@@ -4,6 +4,6 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserializer &reader);
+std::unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserializer &reader);
 
 } // namespace duckdb

@@ -6,12 +6,12 @@
 
 namespace duckdb {
 
-unique_ptr<BaseStatistics> StatisticsPropagator::StatisticsFromValue(const Value &input) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::StatisticsFromValue(const Value &input) {
 	return BaseStatistics::FromConstant(input).ToUnique();
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundConstantExpression &constant,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundConstantExpression &constant,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	return StatisticsFromValue(constant.GetValue());
 }
 

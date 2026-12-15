@@ -23,17 +23,17 @@ struct DSDGenFunctionData : public TableFunctionData {
 	double sf = 0;
 	Identifier catalog = INVALID_CATALOG;
 	Identifier schema = DEFAULT_SCHEMA;
-	string suffix;
+	std::string suffix;
 	bool overwrite = false;
 	bool keys = false;
 };
 
 struct DSDGenGlobalState : public GlobalTableFunctionState {
 	bool schema_created = false;
-	atomic<bool> finished {false};
+	std::atomic<bool> finished {false};
 	// Progress polling can run while dsdgen is being resumed by the table function.
-	mutable mutex generator_lock;
-	unique_ptr<tpcds::DSDGenGenerator> generator;
+	mutable absl::Mutex generator_lock;
+	std::unique_ptr<tpcds::DSDGenGenerator> generator;
 };
 
 class DSDGenYieldTask : public AsyncTask {
@@ -43,14 +43,14 @@ public:
 };
 
 static AsyncResult DSDGenYield() {
-	vector<unique_ptr<AsyncTask>> tasks;
-	tasks.push_back(make_uniq<DSDGenYieldTask>());
+	std::vector<std::unique_ptr<AsyncTask>> tasks;
+	tasks.push_back(std::make_unique<DSDGenYieldTask>());
 	return AsyncResult(std::move(tasks));
 }
 
-static unique_ptr<FunctionData> DsdgenBind(ClientContext &context, TableFunctionBindInput &input,
-                                           vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<DSDGenFunctionData>();
+static std::unique_ptr<FunctionData> DsdgenBind(ClientContext &context, TableFunctionBindInput &input,
+                                           std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<DSDGenFunctionData>();
 
 	const auto current_catalog = DatabaseManager::GetDefaultDatabase(context);
 	const auto current_schema = ClientData::Get(context).catalog_search_path->GetResolvedDefault().GetSchema();
@@ -88,8 +88,8 @@ static unique_ptr<FunctionData> DsdgenBind(ClientContext &context, TableFunction
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DsdgenInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<DSDGenGlobalState>();
+std::unique_ptr<GlobalTableFunctionState> DsdgenInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<DSDGenGlobalState>();
 }
 
 static void DsdgenFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -104,7 +104,7 @@ static void DsdgenFunction(ClientContext &context, TableFunctionInput &data_p, D
 		                                        data.overwrite);
 		auto generator = tpcds::CreateDSDGenGenerator(context, data.sf, data.catalog, data.schema, data.suffix);
 		{
-			lock_guard<mutex> guard(state.generator_lock);
+			absl::MutexLock guard(state.generator_lock);
 			state.generator = std::move(generator);
 		}
 		state.schema_created = true;
@@ -114,7 +114,7 @@ static void DsdgenFunction(ClientContext &context, TableFunctionInput &data_p, D
 		bool finished = false;
 		bool can_yield = false;
 		{
-			lock_guard<mutex> guard(state.generator_lock);
+			absl::MutexLock guard(state.generator_lock);
 			finished = !state.generator || state.generator->GenerateNext();
 			can_yield = state.generator && state.generator->CanYield();
 		}
@@ -137,7 +137,7 @@ static double DsdgenProgress(ClientContext &context, const FunctionData *bind_da
 	}
 	auto &state = global_state->Cast<DSDGenGlobalState>();
 	{
-		lock_guard<mutex> guard(state.generator_lock);
+		absl::MutexLock guard(state.generator_lock);
 		if (state.generator) {
 			return state.generator->Progress();
 		}
@@ -145,9 +145,9 @@ static double DsdgenProgress(ClientContext &context, const FunctionData *bind_da
 	return state.finished.load() ? 100.0 : 0.0;
 }
 
-static unique_ptr<NodeStatistics> DsdgenCardinality(ClientContext &, const FunctionData *) {
+static std::unique_ptr<NodeStatistics> DsdgenCardinality(ClientContext &, const FunctionData *) {
 	// The result is a single status row, but the side-effecting scan does the real work.
-	return make_uniq<NodeStatistics>(1000);
+	return std::make_unique<NodeStatistics>(1000);
 }
 
 struct TPCDSData : public GlobalTableFunctionState {
@@ -156,8 +156,8 @@ struct TPCDSData : public GlobalTableFunctionState {
 	idx_t offset;
 };
 
-unique_ptr<GlobalTableFunctionState> TPCDSInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<TPCDSData>();
+std::unique_ptr<GlobalTableFunctionState> TPCDSInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<TPCDSData>();
 	return std::move(result);
 }
 
@@ -166,7 +166,7 @@ struct TPCDSQueriesBindData : public TableFunctionData {
 	bool has_sf = false;
 	double sf = 1;
 
-	string GetQuery(int query) const {
+	std::string GetQuery(int query) const {
 		return has_sf ? tpcds::DSDGenWrapper::GetQuery(query, sf) : tpcds::DSDGenWrapper::GetQuery(query);
 	}
 };
@@ -197,9 +197,9 @@ static void BindQueryScaleFactor(TableFunctionBindInput &input, const char *func
 	bind_data.sf = sf.GetValue<double>();
 }
 
-static duckdb::unique_ptr<FunctionData> TPCDSQueryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<TPCDSQueriesBindData>();
+static std::unique_ptr<FunctionData> TPCDSQueryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<TPCDSQueriesBindData>();
 	BindQueryScaleFactor(input, "tpcds_queries", *result);
 
 	names.emplace_back("query_nr");
@@ -235,9 +235,9 @@ static void TPCDSQueryFunction(ClientContext &context, TableFunctionInput &data_
 	}
 }
 
-static duckdb::unique_ptr<FunctionData> TPCDSQueryAnswerBind(ClientContext &context, TableFunctionBindInput &input,
-                                                             vector<LogicalType> &return_types,
-                                                             vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> TPCDSQueryAnswerBind(ClientContext &context, TableFunctionBindInput &input,
+                                                             std::vector<LogicalType> &return_types,
+                                                             std::vector<Identifier> &names) {
 	names.emplace_back("query_nr");
 	return_types.emplace_back(LogicalType::INTEGER);
 
@@ -253,7 +253,7 @@ static duckdb::unique_ptr<FunctionData> TPCDSQueryAnswerBind(ClientContext &cont
 static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.global_state->Cast<TPCDSData>();
 	idx_t tpcds_queries = tpcds::DSDGenWrapper::QueriesCount();
-	vector<double> scale_factors {1, 10};
+	std::vector<double> scale_factors {1, 10};
 	idx_t total_answers = tpcds_queries * scale_factors.size();
 	if (data.offset >= total_answers) {
 		// finished returning values
@@ -280,7 +280,7 @@ static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput 
 	}
 }
 
-static string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters &parameters) {
 	if (parameters.values[0].IsNull()) {
 		throw InvalidInputException("Cannot use NULL as argument for the TPC-DS query number");
 	}
@@ -321,7 +321,7 @@ void RegisterTpcds(BuiltinFunctions &loader) {
 
 	// create the TPCDS_QUERIES function that returns the queries, optionally parameterized for a scale factor
 	TableFunctionSet tpcds_queries_set("tpcds_queries");
-	for (auto &arguments : vector<vector<LogicalType>> {{}, {LogicalType::DOUBLE}}) {
+	for (auto &arguments : std::vector<std::vector<LogicalType>> {{}, {LogicalType::DOUBLE}}) {
 		TableFunction tpcds_query_func(arguments, TPCDSQueryFunction, TPCDSQueryBind, TPCDSInit);
 		tpcds_query_func.GetSignature().WithTypedKwargs(
 		    "options", [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });

@@ -449,7 +449,7 @@ class Rewriter {
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
       node,
-      [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+      [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
         Visit(*child);
       },
       [&](duckdb::TableRef& ref) { VisitRef(ref); });
@@ -696,12 +696,12 @@ class ColumnRewriter {
       Rewrite(*group);
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeModifiers(
-      select, [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+      select, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
         Rewrite(*child);
       });
   }
 
-  void RenameColumns(duckdb::vector<duckdb::Identifier>& columns) {
+  void RenameColumns(std::vector<duckdb::Identifier>& columns) {
     for (auto& column : columns) {
       if (_equals(column, _old_column)) {
         column = _new_column;
@@ -888,7 +888,7 @@ class ColumnRewriter {
     });
   }
 
-  size_t ColumnAt(const duckdb::vector<duckdb::Identifier>& names) const {
+  size_t ColumnAt(const std::vector<duckdb::Identifier>& names) const {
     if (names.size() > 1 && Qualifies(names[0])) {
       return 1;
     }
@@ -898,7 +898,7 @@ class ColumnRewriter {
     return 0;
   }
 
-  bool Ours(const duckdb::vector<duckdb::Identifier>& names, size_t at) {
+  bool Ours(const std::vector<duckdb::Identifier>& names, size_t at) {
     for (auto i = _scopes.size(); i-- > 0;) {
       const auto& scope = *_scopes[i];
       if (at > 0) {
@@ -1148,7 +1148,7 @@ bool Unfollowable(const Edge& edge, bool rewrites) {
              !absl::c_any_of(
                edge.dependent->Cast<duckdb::TableCatalogEntry>()
                  .GetConstraints(),
-               [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+               [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
                  return constraint->type ==
                           duckdb::ConstraintType::FOREIGN_KEY &&
                         constraint->constraint_name ==
@@ -1198,7 +1198,7 @@ void Follow(duckdb::CatalogTransaction transaction,
   }
 }
 
-duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
+std::unique_ptr<duckdb::AlterTableInfo> DropPart(
   duckdb::CatalogTransaction transaction, const Edge& edge) {
   auto& schema = edge.dependent->ParentSchema(transaction);
   const duckdb::AlterEntryData data{
@@ -1206,13 +1206,13 @@ duckdb::unique_ptr<duckdb::AlterTableInfo> DropPart(
     duckdb::OnEntryNotFound::THROW_EXCEPTION};
   switch (edge.part) {
     case Part::Default:
-      return duckdb::make_uniq<duckdb::SetDefaultInfo>(
-        data, duckdb::vector<duckdb::Identifier>{edge.name}, nullptr);
+      return std::make_unique<duckdb::SetDefaultInfo>(
+        data, std::vector<duckdb::Identifier>{edge.name}, nullptr);
     case Part::Constraint:
-      return duckdb::make_uniq<duckdb::DropConstraintInfo>(
+      return std::make_unique<duckdb::DropConstraintInfo>(
         data, edge.name.GetIdentifierName(), false, true);
     default:
-      return duckdb::make_uniq<duckdb::RemoveColumnInfo>(
+      return std::make_unique<duckdb::RemoveColumnInfo>(
         data, edge.name.GetIdentifierName(), false, true);
   }
 }
@@ -1575,7 +1575,7 @@ void SetDefaults(duckdb::CatalogTransaction transaction,
     duckdb::SetDefaultInfo info{
       duckdb::AlterEntryData{schema.GetQualifiedName(table->name),
                              duckdb::OnEntryNotFound::THROW_EXCEPTION},
-      duckdb::vector<duckdb::Identifier>{pending.column},
+      std::vector<duckdb::Identifier>{pending.column},
       std::move(pending.value)};
     schema.Alter(transaction, info);
   }

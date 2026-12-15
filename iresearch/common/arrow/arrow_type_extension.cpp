@@ -17,18 +17,18 @@
 
 namespace duckdb {
 
-ArrowTypeExtension::ArrowTypeExtension(string extension_name, string arrow_format,
-                                       shared_ptr<ArrowTypeExtensionData> type)
+ArrowTypeExtension::ArrowTypeExtension(std::string extension_name, std::string arrow_format,
+                                       std::shared_ptr<ArrowTypeExtensionData> type)
     : extension_metadata(std::move(extension_name), {}, {}, std::move(arrow_format)), type_extension(std::move(type)) {
 }
 
-ArrowTypeExtension::ArrowTypeExtension(ArrowExtensionMetadata &extension_metadata, unique_ptr<ArrowType> type)
+ArrowTypeExtension::ArrowTypeExtension(ArrowExtensionMetadata &extension_metadata, std::unique_ptr<ArrowType> type)
     : extension_metadata(extension_metadata) {
-	type_extension = make_shared_ptr<ArrowTypeExtensionData>(type->GetDuckType());
+	type_extension = std::make_shared<ArrowTypeExtensionData>(type->GetDuckType());
 }
 
-ArrowExtensionMetadata::ArrowExtensionMetadata(string extension_name, string vendor_name, string type_name,
-                                               string arrow_format)
+ArrowExtensionMetadata::ArrowExtensionMetadata(std::string extension_name, std::string vendor_name, std::string type_name,
+                                               std::string arrow_format)
     : extension_name(std::move(extension_name)), vendor_name(std::move(vendor_name)), type_name(std::move(type_name)),
       arrow_format(std::move(arrow_format)) {
 }
@@ -45,7 +45,7 @@ hash_t ArrowExtensionMetadata::GetHash() const {
 TypeInfo::TypeInfo(const LogicalType &type_p) : alias(type_p.GetAlias()), type(type_p.id()) {
 }
 
-TypeInfo::TypeInfo(string alias) : alias(std::move(alias)), type(LogicalTypeId::ANY) {
+TypeInfo::TypeInfo(std::string alias) : alias(std::move(alias)), type(LogicalTypeId::ANY) {
 }
 
 hash_t TypeInfo::GetHash() const {
@@ -58,30 +58,30 @@ bool TypeInfo::operator==(const TypeInfo &other) const {
 	return alias == other.alias && type == other.type;
 }
 
-string ArrowExtensionMetadata::ToString() const {
+std::string ArrowExtensionMetadata::ToString() const {
 	return absl::StrCat("Extension Name: ", extension_name, "\n", vendor_name.empty() ? "" : "Vendor: ", vendor_name,
 	                    vendor_name.empty() ? "" : "\n", type_name.empty() ? "" : "Type: ", type_name,
 	                    type_name.empty() ? "" : "\n", arrow_format.empty() ? "" : "Format: ", arrow_format,
 	                    arrow_format.empty() ? "" : "\n");
 }
 
-string ArrowExtensionMetadata::GetExtensionName() const {
+std::string ArrowExtensionMetadata::GetExtensionName() const {
 	return extension_name;
 }
 
-string ArrowExtensionMetadata::GetVendorName() const {
+std::string ArrowExtensionMetadata::GetVendorName() const {
 	return vendor_name;
 }
 
-string ArrowExtensionMetadata::GetTypeName() const {
+std::string ArrowExtensionMetadata::GetTypeName() const {
 	return type_name;
 }
 
-string ArrowExtensionMetadata::GetArrowFormat() const {
+std::string ArrowExtensionMetadata::GetArrowFormat() const {
 	return arrow_format;
 }
 
-void ArrowExtensionMetadata::SetArrowFormat(string arrow_format_p) {
+void ArrowExtensionMetadata::SetArrowFormat(std::string arrow_format_p) {
 	arrow_format = std::move(arrow_format_p);
 }
 
@@ -94,22 +94,22 @@ bool ArrowExtensionMetadata::operator==(const ArrowExtensionMetadata &other) con
 	return extension_name == other.extension_name && type_name == other.type_name && vendor_name == other.vendor_name;
 }
 
-ArrowTypeExtension::ArrowTypeExtension(string vendor_name, string type_name, string arrow_format,
-                                       shared_ptr<ArrowTypeExtensionData> type)
+ArrowTypeExtension::ArrowTypeExtension(std::string vendor_name, std::string type_name, std::string arrow_format,
+                                       std::shared_ptr<ArrowTypeExtensionData> type)
     : extension_metadata(ArrowExtensionMetadata::ARROW_EXTENSION_NON_CANONICAL, std::move(vendor_name),
                          std::move(type_name), std::move(arrow_format)),
       type_extension(std::move(type)) {
 }
 
-ArrowTypeExtension::ArrowTypeExtension(string extension_name, populate_arrow_schema_t populate_arrow_schema,
-                                       get_type_t get_type, shared_ptr<ArrowTypeExtensionData> type)
+ArrowTypeExtension::ArrowTypeExtension(std::string extension_name, populate_arrow_schema_t populate_arrow_schema,
+                                       get_type_t get_type, std::shared_ptr<ArrowTypeExtensionData> type)
     : populate_arrow_schema(populate_arrow_schema), get_type(get_type),
       extension_metadata(std::move(extension_name), {}, {}, {}), type_extension(std::move(type)) {
 }
 
-ArrowTypeExtension::ArrowTypeExtension(string vendor_name, string type_name,
+ArrowTypeExtension::ArrowTypeExtension(std::string vendor_name, std::string type_name,
                                        populate_arrow_schema_t populate_arrow_schema, get_type_t get_type,
-                                       shared_ptr<ArrowTypeExtensionData> type, cast_arrow_duck_t arrow_to_duckdb,
+                                       std::shared_ptr<ArrowTypeExtensionData> type, cast_arrow_duck_t arrow_to_duckdb,
                                        cast_duck_arrow_t duckdb_to_arrow)
     : populate_arrow_schema(populate_arrow_schema), get_type(get_type),
       extension_metadata(ArrowExtensionMetadata::ARROW_EXTENSION_NON_CANONICAL, std::move(vendor_name),
@@ -123,17 +123,17 @@ ArrowExtensionMetadata ArrowTypeExtension::GetInfo() const {
 	return extension_metadata;
 }
 
-unique_ptr<ArrowType> ArrowTypeExtension::GetType(ClientContext &context, const ArrowSchema &schema,
+std::unique_ptr<ArrowType> ArrowTypeExtension::GetType(ClientContext &context, const ArrowSchema &schema,
                                                   const ArrowSchemaMetadata &schema_metadata) const {
 	if (get_type) {
 		return get_type(context, schema, schema_metadata);
 	}
 	// FIXME: THis is not good
 	auto duckdb_type = type_extension->GetDuckDBType();
-	return make_uniq<ArrowType>(duckdb_type);
+	return std::make_unique<ArrowType>(duckdb_type);
 }
 
-shared_ptr<ArrowTypeExtensionData> ArrowTypeExtension::GetTypeExtension() const {
+std::shared_ptr<ArrowTypeExtensionData> ArrowTypeExtension::GetTypeExtension() const {
 	return type_extension;
 }
 
@@ -153,7 +153,7 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 		return;
 	}
 
-	auto format = make_unsafe_uniq_array<char>(extension.extension_metadata.GetArrowFormat().size() + 1);
+	auto format = std::make_unique<char[]>(extension.extension_metadata.GetArrowFormat().size() + 1);
 	idx_t i = 0;
 	for (const auto &c : extension.extension_metadata.GetArrowFormat()) {
 		format[i++] = c;
@@ -177,8 +177,8 @@ void ArrowTypeExtension::PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holde
 namespace {
 
 struct ArrowTypeExtensionSet {
-	unordered_map<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
-	unordered_map<TypeInfo, vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
+	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
+	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
 
 	void Add(const ArrowTypeExtension &extension) {
 		auto extension_info = extension.GetInfo();
@@ -194,7 +194,7 @@ struct ArrowTypeExtensionSet {
 		type_to_info[TypeInfo(extension.GetInfo().GetExtensionName())].push_back(extension_info);
 	}
 
-	optional_ptr<const vector<ArrowExtensionMetadata>> FindInfos(TypeInfo type_info) const {
+	optional_ptr<const std::vector<ArrowExtensionMetadata>> FindInfos(TypeInfo type_info) const {
 		auto entry = type_to_info.find(type_info);
 		if (entry == type_to_info.end() || entry->second.empty()) {
 			type_info.type = LogicalTypeId::ANY;
@@ -245,16 +245,16 @@ bool HasArrowExtension(ArrowExtensionMetadata info) {
 }
 
 struct ArrowJson {
-	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	static std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		const std::string_view format = schema.format;
 		if (format == "u") {
-			return make_uniq<ArrowType>(LogicalType::JSON(), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
+			return std::make_unique<ArrowType>(LogicalType::JSON(), std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "U") {
-			return make_uniq<ArrowType>(LogicalType::JSON(),
-			                            make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
+			return std::make_unique<ArrowType>(LogicalType::JSON(),
+			                            std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
 		} else if (format == "vu") {
-			return make_uniq<ArrowType>(LogicalType::JSON(), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
+			return std::make_unique<ArrowType>(LogicalType::JSON(), std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for arrow.json", format);
 	}
@@ -275,16 +275,16 @@ struct ArrowJson {
 };
 
 struct ArrowBit {
-	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	static std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		const std::string_view format = schema.format;
 		if (format == "z") {
-			return make_uniq<ArrowType>(LogicalType::BIT, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
+			return std::make_unique<ArrowType>(LogicalType::BIT, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "Z") {
-			return make_uniq<ArrowType>(LogicalType::BIT,
-			                            make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
+			return std::make_unique<ArrowType>(LogicalType::BIT,
+			                            std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
 		} else if (format == "vz") {
-			return make_uniq<ArrowType>(LogicalType::BIT, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
+			return std::make_unique<ArrowType>(LogicalType::BIT, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for BIT type", format);
 	}
@@ -308,16 +308,16 @@ struct ArrowBit {
 };
 
 struct ArrowBignum {
-	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	static std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		const std::string_view format = schema.format;
 		if (format == "z") {
-			return make_uniq<ArrowType>(LogicalType::BIGNUM, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
+			return std::make_unique<ArrowType>(LogicalType::BIGNUM, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		} else if (format == "Z") {
-			return make_uniq<ArrowType>(LogicalType::BIGNUM,
-			                            make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
+			return std::make_unique<ArrowType>(LogicalType::BIGNUM,
+			                            std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
 		} else if (format == "vz") {
-			return make_uniq<ArrowType>(LogicalType::BIGNUM, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
+			return std::make_unique<ArrowType>(LogicalType::BIGNUM, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for Bignum", format);
 	}
@@ -363,13 +363,13 @@ struct ArrowBool8 {
 };
 
 struct ArrowGeometry {
-	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	static std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		// Validate extension metadata. This metadata also contains a CRS, which we drop
 		// because the GEOMETRY type does not implement a CRS at the type level (yet).
 		const auto extension_metadata = schema_metadata.GetOption(ArrowSchemaMetadata::ARROW_METADATA_KEY);
 
-		unique_ptr<CoordinateReferenceSystem> duckdb_crs;
+		std::unique_ptr<CoordinateReferenceSystem> duckdb_crs;
 
 		if (!extension_metadata.empty()) {
 			JSONParseError error;
@@ -403,14 +403,14 @@ struct ArrowGeometry {
 
 		const std::string_view format = schema.format;
 		if (format == "z") {
-			return make_uniq<ArrowType>(std::move(geo_type), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
+			return std::make_unique<ArrowType>(std::move(geo_type), std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 		}
 		if (format == "Z") {
-			return make_uniq<ArrowType>(std::move(geo_type),
-			                            make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
+			return std::make_unique<ArrowType>(std::move(geo_type),
+			                            std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
 		}
 		if (format == "vz") {
-			return make_uniq<ArrowType>(std::move(geo_type), make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
+			return std::make_unique<ArrowType>(std::move(geo_type), std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 		}
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
 	}
@@ -574,7 +574,7 @@ struct ArrowVariant {
 	//! NAME and the children are parsed from the actual schema. The resolved order is recorded on a
 	//! per-column ArrowTypeExtensionData whose internal type is the storage struct in the schema's OWN
 	//! field order (the buffer walk is positional), so the conversion can normalize by name.
-	static unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
+	static std::unique_ptr<ArrowType> GetType(ClientContext &context, const ArrowSchema &schema,
 	                                     const ArrowSchemaMetadata &schema_metadata) {
 		if (!schema.format || std::string_view(schema.format) != "+s") {
 			throw InvalidInputException("arrow.parquet.variant column must have a struct storage type, got format '%s'",
@@ -606,7 +606,7 @@ struct ArrowVariant {
 			    "arrow.parquet.variant column must have a 'metadata' and a 'value' field, got %lld children",
 			    schema.n_children);
 		}
-		vector<shared_ptr<ArrowType>> children;
+		std::vector<std::shared_ptr<ArrowType>> children;
 		child_list_t<LogicalType> storage_children;
 		for (idx_t i = 0; i < NumericCast<idx_t>(schema.n_children); i++) {
 			// GetArrowLogicalType, not GetTypeFromSchema: a dictionary-encoded child carries its value
@@ -621,8 +621,8 @@ struct ArrowVariant {
 			}
 			storage_children.emplace_back(schema.children[i]->name, LogicalType::BLOB);
 		}
-		auto result = make_uniq<ArrowType>(LogicalType::VARIANT(), make_uniq<ArrowStructInfo>(std::move(children)));
-		result->extension_data = make_shared_ptr<ArrowTypeExtensionData>(
+		auto result = std::make_unique<ArrowType>(LogicalType::VARIANT(), std::make_unique<ArrowStructInfo>(std::move(children)));
+		result->extension_data = std::make_shared<ArrowTypeExtensionData>(
 		    LogicalType::VARIANT(), LogicalType::STRUCT(std::move(storage_children)), ArrowToDuck, DuckToArrow);
 		return result;
 	}
@@ -730,31 +730,31 @@ const ArrowTypeExtensionSet &ArrowExtensions() {
 	static const ArrowTypeExtensionSet set = [] {
 		ArrowTypeExtensionSet result;
 		// Types that are 1:1
-		result.Add({"arrow.uuid", "w:16", make_shared_ptr<ArrowTypeExtensionData>(LogicalType::UUID)});
+		result.Add({"arrow.uuid", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UUID)});
 		result.Add({"arrow.bool8", "c",
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::BOOLEAN, LogicalType::TINYINT,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BOOLEAN, LogicalType::TINYINT,
 		                                                    ArrowBool8::ArrowToDuck, ArrowBool8::DuckToArrow)});
 
-		result.Add({"DuckDB", "hugeint", "w:16", make_shared_ptr<ArrowTypeExtensionData>(LogicalType::HUGEINT)});
-		result.Add({"DuckDB", "uhugeint", "w:16", make_shared_ptr<ArrowTypeExtensionData>(LogicalType::UHUGEINT)});
-		result.Add({"DuckDB", "time_tz", "w:8", make_shared_ptr<ArrowTypeExtensionData>(LogicalType::TIME_TZ)});
+		result.Add({"DuckDB", "hugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::HUGEINT)});
+		result.Add({"DuckDB", "uhugeint", "w:16", std::make_shared<ArrowTypeExtensionData>(LogicalType::UHUGEINT)});
+		result.Add({"DuckDB", "time_tz", "w:8", std::make_shared<ArrowTypeExtensionData>(LogicalType::TIME_TZ)});
 
 		result.Add({"geoarrow.wkb", ArrowGeometry::PopulateSchema, ArrowGeometry::GetType,
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::GEOMETRY(), LogicalType::BLOB,
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::GEOMETRY(), LogicalType::BLOB,
 		                                                    ArrowGeometry::ArrowToDuck, ArrowGeometry::DuckToArrow)});
 
 		// Types that are 1:n
 		result.Add({"arrow.json", &ArrowJson::PopulateSchema, &ArrowJson::GetType,
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::JSON())});
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::JSON())});
 
 		result.Add({"DuckDB", "bit", &ArrowBit::PopulateSchema, &ArrowBit::GetType,
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::BIT), nullptr, nullptr});
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BIT), nullptr, nullptr});
 
 		result.Add({"DuckDB", "bignum", &ArrowBignum::PopulateSchema, &ArrowBignum::GetType,
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::BIGNUM), nullptr, nullptr});
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::BIGNUM), nullptr, nullptr});
 
 		result.Add({"arrow.parquet.variant", &ArrowVariant::PopulateSchema, &ArrowVariant::GetType,
-		            make_shared_ptr<ArrowTypeExtensionData>(LogicalType::VARIANT(), ArrowVariant::StorageType(),
+		            std::make_shared<ArrowTypeExtensionData>(LogicalType::VARIANT(), ArrowVariant::StorageType(),
 		                                                    ArrowVariant::ArrowToDuck, ArrowVariant::DuckToArrow)});
 		return result;
 	}();

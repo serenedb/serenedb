@@ -9,11 +9,11 @@
 #pragma once
 
 #include "iresearch/common/arena_stl_allocator.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 
 namespace duckdb {
 
 template <class KEY, class VALUE, class HASH = std::hash<KEY>, class PRED = std::equal_to<KEY>>
-using arena_unordered_map = unordered_map<KEY, VALUE, HASH, PRED, arena_stl_allocator<pair<const KEY, VALUE>>>;
+using arena_unordered_map = irs::containers::NodeHashMap<KEY, VALUE, HASH, PRED, arena_stl_allocator<std::pair<const KEY, VALUE>>>;
 
 } // namespace duckdb

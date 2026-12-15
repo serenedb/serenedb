@@ -277,7 +277,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
   template<typename Self>
   auto& Expanded(this Self& self, uint32_t thread, size_t i) noexcept {
     SDB_ASSERT(i < self._expanded_size);
-    return self._expanded[thread * self._expanded_size + i];
+    return self._expanded[std::thread * self._expanded_size + i];
   }
 
   void VisitExpanded(

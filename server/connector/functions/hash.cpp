@@ -61,7 +61,7 @@ bool IsHashable(const duckdb::LogicalType& type) {
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> HashCity64Bind(
+std::unique_ptr<duckdb::FunctionData> HashCity64Bind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   for (auto& arg : input.GetArguments()) {

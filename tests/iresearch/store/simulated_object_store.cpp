@@ -41,7 +41,7 @@
 namespace irs {
 namespace {
 
-duckdb::unordered_map<std::string, std::string> MissingInfo() {
+irs::containers::NodeHashMap<std::string, std::string> MissingInfo() {
   return {{"errno", absl::StrCat(ENOENT)}};
 }
 
@@ -96,7 +96,7 @@ class ObjectHandle final : public duckdb::FileHandle {
 
 SimulatedObjectStore& SimulatedObjectStore::Register(
   duckdb::DatabaseInstance& db) {
-  auto store = duckdb::make_uniq<SimulatedObjectStore>();
+  auto store = std::make_unique<SimulatedObjectStore>();
   auto& result = *store;
   db.GetFileSystem().RegisterSubSystem(std::move(store));
   return result;
@@ -174,7 +174,7 @@ std::string SimulatedObjectStore::GetVersionTag(duckdb::FileHandle& handle) {
   return version == 0 ? std::string{} : absl::StrCat(version);
 }
 
-duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
+std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto& path = file.path;
@@ -184,7 +184,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
         "objects under %s are written or read, not both", kPrefix);
     }
     auto handle =
-      duckdb::make_uniq<ObjectHandle>(*this, path, flags, nullptr, 0, false);
+      std::make_unique<ObjectHandle>(*this, path, flags, nullptr, 0, false);
     handle->writing = true;
     return handle;
   }
@@ -202,7 +202,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
         throw duckdb::IOException("\"%s\" is not a version of \"%s\"", etag,
                                   path);
       }
-      auto handle = duckdb::make_uniq<ObjectHandle>(*this, path, flags, nullptr,
+      auto handle = std::make_unique<ObjectHandle>(*this, path, flags, nullptr,
                                                     known_size, false);
       handle->version = version;
       return handle;
@@ -217,7 +217,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     _bytes_read.fetch_add(object->bytes.size(), std::memory_order_relaxed);
     const auto size = object->bytes.size();
     const auto version = object->version;
-    auto handle = duckdb::make_uniq<ObjectHandle>(
+    auto handle = std::make_unique<ObjectHandle>(
       *this, path, flags, std::move(object), size, true);
     handle->version = version;
     return handle;
@@ -235,7 +235,7 @@ duckdb::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   }
   const auto size = object->bytes.size();
   const auto version = object->version;
-  auto handle = duckdb::make_uniq<ObjectHandle>(*this, path, flags,
+  auto handle = std::make_unique<ObjectHandle>(*this, path, flags,
                                                 std::move(object), size, false);
   handle->version = version;
   return handle;
@@ -372,7 +372,7 @@ void SimulatedObjectStore::RemoveDirectory(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Request(_list);
   const auto prefix = DirectoryPrefix(directory);
-  duckdb::vector<std::string> names;
+  std::vector<std::string> names;
   {
     absl::ReaderMutexLock lock{&_mutex};
     for (const auto& [name, object] : _objects) {
@@ -411,7 +411,7 @@ bool SimulatedObjectStore::ListFilesExtended(
   for (const auto& [name, object] : listed) {
     duckdb::OpenFileInfo file{name};
     file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+      std::make_shared<duckdb::ExtendedOpenFileInfo>();
     auto& info = file.extended_info->options;
     info.emplace("file_size", duckdb::Value::UBIGINT(object->bytes.size()));
     info.emplace("etag", duckdb::Value{absl::StrCat(object->version)});
@@ -421,7 +421,7 @@ bool SimulatedObjectStore::ListFilesExtended(
   for (const auto& name : directories) {
     duckdb::OpenFileInfo file{name};
     file.extended_info =
-      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+      std::make_shared<duckdb::ExtendedOpenFileInfo>();
     file.extended_info->options.emplace("type", duckdb::Value{"directory"});
     callback(file);
   }
@@ -429,7 +429,7 @@ bool SimulatedObjectStore::ListFilesExtended(
 }
 
 void SimulatedObjectStore::RemoveFiles(
-  const duckdb::vector<std::string>& filenames,
+  const std::vector<std::string>& filenames,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);

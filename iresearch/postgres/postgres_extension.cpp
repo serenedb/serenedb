@@ -57,7 +57,7 @@ public:
 class PostgresExtensionCallback : public ExtensionCallback {
 public:
 	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		context.registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 };
 
@@ -75,7 +75,7 @@ void PgNullByteReplacementSetting::OnSet(SettingCallbackInfo &info, Value &param
 void PgStalenessQuerySetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (!parameter.IsNull()) {
 		const auto &query = StringValue::Get(parameter);
-		if (!query.empty() && query.find("${SCHEMA}") == string::npos) {
+		if (!query.empty() && query.find("${SCHEMA}") == std::string::npos) {
 			throw InvalidInputException("pg_staleness_query must contain a ${SCHEMA} placeholder");
 		}
 	}
@@ -184,14 +184,14 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 
-	ExtensionCallback::Register(config, make_shared_ptr<PostgresExtensionCallback>());
+	ExtensionCallback::Register(config, std::make_shared<PostgresExtensionCallback>());
 	for (auto &connection : ConnectionManager::Get(loader.GetDatabaseInstance()).GetConnectionList()) {
-		connection->registered_state->Insert("postgres_extension", make_shared_ptr<PostgresExtensionState>());
+		connection->registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
 	}
 
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
-	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
+	log_manager.RegisterLogType(std::make_unique<PostgresQueryLogType>());
 }
 
 StorageExtension &duckdb::PostgresStorage() {

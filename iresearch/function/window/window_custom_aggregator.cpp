@@ -46,7 +46,7 @@ public:
 	//! The aggregate function
 	const AggregateObject aggr;
 	//! Data pointer that contains a single state, shared by all the custom evaluators
-	vector<data_t> state;
+	std::vector<data_t> state;
 	//! Reused result state container for the window functions
 	Vector statef;
 	//! The frame boundaries, used for the window functions
@@ -65,11 +65,11 @@ public:
 	//! Traditional packed filter mask for API
 	ValidityMask filter_packed;
 	//! Data pointer that contains a single local state, used for global custom window execution state
-	unique_ptr<LocalSinkState> glstate;
+	std::unique_ptr<LocalSinkState> glstate;
 	//! The argument data
 	CollectionPtr collection;
 	//! Column global validity flags
-	vector<bool> all_valids;
+	std::vector<bool> all_valids;
 	//! Frame statistics
 	FrameStats stats;
 };
@@ -94,16 +94,16 @@ WindowCustomAggregatorLocalState::~WindowCustomAggregatorLocalState() {
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowCustomAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowCustomAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
                                                                    const ValidityMask &) const {
-	return make_uniq<WindowCustomAggregatorGlobalState>(context, *this, group_count);
+	return std::make_unique<WindowCustomAggregatorGlobalState>(context, *this, group_count);
 }
 
 void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
                                       OperatorSinkInput &sink) {
 	//	Single threaded Finalize for now
 	auto &gcsink = sink.global_state.Cast<WindowCustomAggregatorGlobalState>();
-	lock_guard<mutex> gestate_guard(gcsink.lock);
+	absl::MutexLock gestate_guard(gcsink.lock);
 	if (gcsink.finalized) {
 		return;
 	}
@@ -134,9 +134,9 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 	++gcsink.finalized;
 }
 
-unique_ptr<LocalSinkState> WindowCustomAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowCustomAggregator::GetLocalState(ExecutionContext &context,
                                                                  const GlobalSinkState &gstate) const {
-	return make_uniq<WindowCustomAggregatorLocalState>(context, aggr, exclude_mode);
+	return std::make_unique<WindowCustomAggregatorLocalState>(context, aggr, exclude_mode);
 }
 
 void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,
@@ -164,7 +164,7 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	// overhead (e.g., RPC extensions that would otherwise fire one call per
 	// output row).
 	if (aggr.function.HasWindowBatchCallback()) {
-		vector<SubFrames> all_frames;
+		std::vector<SubFrames> all_frames;
 		all_frames.reserve(count);
 		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { all_frames.push_back(frames); });
 		AggregateInputData aggr_input_data(aggr, lcstate.allocator);

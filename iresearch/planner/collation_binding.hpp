@@ -18,12 +18,12 @@ struct DBConfig;
 
 //! Returns the (ordered) list of scalar functions that need to be applied to a value of the given type to make it
 //! byte-comparable under its collation. Returns an empty list if no collation needs to be applied.
-typedef vector<string> (*get_collation_functions_t)(ClientContext &context, const LogicalType &sql_type,
+typedef std::vector<std::string> (*get_collation_functions_t)(ClientContext &context, const LogicalType &sql_type,
                                                     CollationType type);
 
 class CollationBinding {
 public:
-	DUCKDB_API static bool PushCollation(ClientContext &context, unique_ptr<Expression> &source,
+	DUCKDB_API static bool PushCollation(ClientContext &context, std::unique_ptr<Expression> &source,
 	                                     const LogicalType &sql_type, CollationType type);
 };
 

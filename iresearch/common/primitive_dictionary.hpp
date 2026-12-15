@@ -137,8 +137,8 @@ public:
 	}
 
 	//! Get the target written values as a memory stream (zero-copy)
-	unique_ptr<MemoryStream> GetTargetMemoryStream() const {
-		auto result = make_uniq<MemoryStream>(target_stream.GetData(), target_stream.GetCapacity());
+	std::unique_ptr<MemoryStream> GetTargetMemoryStream() const {
+		auto result = std::make_unique<MemoryStream>(target_stream.GetData(), target_stream.GetCapacity());
 		result->SetPosition(target_stream.GetPosition());
 		return result;
 	}

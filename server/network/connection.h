@@ -512,7 +512,7 @@ class Transport : public TransportBase {
   // SendWriter so a waiting Flush wakes.
   Gate _producer_gate;
 
-  const duckdb::shared_ptr<CpuResumer> _task;
+  const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
   bool _handed_off = false;
   std::optional<std::string> _proxy_client;
@@ -542,8 +542,8 @@ class Transport : public TransportBase {
     co_return std::move(result).Ok();
   }
 
-  static duckdb::shared_ptr<CpuResumer> MakeResumer() {
-    return duckdb::make_shared_ptr<CpuResumer>(
+  static std::shared_ptr<CpuResumer> MakeResumer() {
+    return std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(
         irs::DuckDBEngine::Instance().instance()));
   }

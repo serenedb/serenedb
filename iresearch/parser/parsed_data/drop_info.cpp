@@ -19,18 +19,18 @@ DropInfo::DropInfo(const DropInfo &info)
       qualified_name(info.qualified_name) {
 }
 
-unique_ptr<DropInfo> DropInfo::Copy() const {
-	return make_uniq<DropInfo>(*this);
+std::unique_ptr<DropInfo> DropInfo::Copy() const {
+	return std::make_unique<DropInfo>(*this);
 }
 
-static void ObjectToSQL(string *out, const ObjectReference &object) {
+static void ObjectToSQL(std::string *out, const ObjectReference &object) {
 	absl::StrAppend(out, object.name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                object.has_func_args ? "(" : "",
-	                object.has_func_args ? MacroFunction::ParameterTypesToString(object.func_parameters) : string(),
+	                object.has_func_args ? MacroFunction::ParameterTypesToString(object.func_parameters) : std::string(),
 	                object.has_func_args ? ")" : "");
 }
 
-string DropInfo::ToString() const {
+std::string DropInfo::ToString() const {
 	if (type == CatalogType::PREPARED_STATEMENT) {
 		if (GetQualifiedName().Name().empty()) {
 			return "DEALLOCATE ALL;";
@@ -50,7 +50,7 @@ string DropInfo::ToString() const {
 		return ParseInfo::TypeToString(type);
 	}();
 	bool has_base_table = false;
-	string base_table;
+	std::string base_table;
 	if (type == CatalogType::TRIGGER_ENTRY && extra_drop_info) {
 		auto &trigger_info = extra_drop_info->Cast<ExtraDropTriggerInfo>();
 		if (trigger_info.base_table) {
@@ -58,7 +58,7 @@ string DropInfo::ToString() const {
 			base_table = trigger_info.base_table->Cast<BaseTableRef>().ToString();
 		}
 	}
-	string storage;
+	std::string storage;
 	if (type == CatalogType::SECRET_ENTRY && extra_drop_info) {
 		// Preserve the `FROM <storage>` storage specifier so `DROP SECRET <name> FROM <storage>` round-trips.
 		auto &secret_info = extra_drop_info->Cast<ExtraDropSecretInfo>();

@@ -116,7 +116,7 @@ TEST(DuckRoundTrip, bool) {
   RoundTrip(Wrap1Bool{.v = false});
 }
 
-TEST(DuckRoundTrip, string) {
+TEST(DuckRoundTrip, std::string) {
   RoundTrip(Wrap1String{.v = "foobar"});
   RoundTrip(Wrap1String{.v = ""});
 }

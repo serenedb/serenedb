@@ -88,7 +88,7 @@ struct EntryFrames {
       duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
         header.raw_bytes));
     duckdb::StringVector::AddAuxiliaryData(
-      dict_data, duckdb::make_uniq<ImmutablePayloads>());
+      dict_data, std::make_unique<ImmutablePayloads>());
     leaf.emplace(segment, *this);
   }
 
@@ -353,7 +353,7 @@ struct FetchFrames {
   Header header;
   PackedReader lengths{nullptr, 0};
   ScratchVector<EntryAt> order;
-  duckdb::shared_ptr<DecodedDictionary> decoded;
+  std::shared_ptr<DecodedDictionary> decoded;
   HeapReference heap_reference;
   typename Leaf::Fetch leaf;
 };
@@ -397,12 +397,12 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 }
 
 template<typename Scan>
-duckdb::shared_ptr<DecodedDictionary> DecodeWhole(
+std::shared_ptr<DecodedDictionary> DecodeWhole(
   const ColumnSegment& segment) {
   Scan scan{segment, segment.Pin()};
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
-  return duckdb::make_shared_ptr<DecodedDictionary>(
+  return std::make_shared<DecodedDictionary>(
     std::move(scan.entries.dictionary), bytes);
 }
 

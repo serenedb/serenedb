@@ -22,15 +22,15 @@ struct ParseLogMessageData : FunctionData {
 	}
 	const LogType &log_type;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ParseLogMessageData>(log_type);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ParseLogMessageData>(log_type);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return log_type.name == other_p.Cast<ParseLogMessageData>().log_type.name;
 	}
 };
 
-unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -62,7 +62,7 @@ unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
 		bound_function.SetReturnType(lookup->type);
 	}
 
-	return make_uniq<ParseLogMessageData>(*lookup);
+	return std::make_unique<ParseLogMessageData>(*lookup);
 }
 
 void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &result) {

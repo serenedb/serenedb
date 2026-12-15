@@ -78,7 +78,7 @@ bool ICUMakeDate::CastNsToDate(Vector &source, Vector &result, idx_t count, Cast
 	return true;
 }
 
-static unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
+static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
 	if (!input.context) {
 		throw InternalException("Missing context for TIMESTAMPTZ to DATE cast.");
 	}
@@ -86,7 +86,7 @@ static unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input
 		throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
 		                      "has been disabled  - use \"AT TIME ZONE ...\"");
 	}
-	return make_uniq<ICUDateFunc::CastData>(make_uniq<ICUDateFunc::BindData>(*input.context));
+	return std::make_unique<ICUDateFunc::CastData>(std::make_unique<ICUDateFunc::BindData>(*input.context));
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

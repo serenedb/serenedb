@@ -24,20 +24,20 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr_p,
-                                         MemoryTag tag_p, shared_ptr<ArenaAllocator> stl_allocator_p,
+TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
+                                         MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
                                          QueryContext context)
     : scheduler(TaskScheduler::GetScheduler(buffer_manager.GetDatabase())),
       stl_allocator(stl_allocator_p ? std::move(stl_allocator_p)
-                                    : make_shared_ptr<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
+                                    : std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p),
-      allocator(make_shared_ptr<TupleDataAllocator>(buffer_manager, layout_ptr, tag, stl_allocator, context)),
+      allocator(std::make_shared<TupleDataAllocator>(buffer_manager, layout_ptr, tag, stl_allocator, context)),
       segments(*stl_allocator), scatter_functions(*stl_allocator), gather_functions(*stl_allocator) {
 	Initialize();
 }
 
-TupleDataCollection::TupleDataCollection(ClientContext &context, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-                                         shared_ptr<ArenaAllocator> stl_allocator)
+TupleDataCollection::TupleDataCollection(ClientContext &context, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
+                                         std::shared_ptr<ArenaAllocator> stl_allocator)
     : TupleDataCollection(BufferManager::GetBufferManager(context), std::move(layout_ptr), tag,
                           std::move(stl_allocator), context) {
 }
@@ -71,23 +71,23 @@ void TupleDataCollection::Initialize() {
 	}
 }
 
-unique_ptr<TupleDataCollection> TupleDataCollection::CreateUnique() const {
-	return make_uniq<TupleDataCollection>(allocator->GetBufferManager(), layout_ptr, tag, nullptr,
+std::unique_ptr<TupleDataCollection> TupleDataCollection::CreateUnique() const {
+	return std::make_unique<TupleDataCollection>(allocator->GetBufferManager(), layout_ptr, tag, nullptr,
 	                                      allocator->GetContext());
 }
 
-void GetAllColumnIDsInternal(vector<column_t> &column_ids, const idx_t column_count) {
+void GetAllColumnIDsInternal(std::vector<column_t> &column_ids, const idx_t column_count) {
 	column_ids.reserve(column_count);
 	for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
 		column_ids.emplace_back(col_idx);
 	}
 }
 
-void TupleDataCollection::GetAllColumnIDs(vector<column_t> &column_ids) {
+void TupleDataCollection::GetAllColumnIDs(std::vector<column_t> &column_ids) {
 	GetAllColumnIDsInternal(column_ids, layout.ColumnCount());
 }
 
-shared_ptr<TupleDataLayout> TupleDataCollection::GetLayoutPtr() const {
+std::shared_ptr<TupleDataLayout> TupleDataCollection::GetLayoutPtr() const {
 	return layout_ptr;
 }
 
@@ -128,9 +128,9 @@ void TupleDataCollection::SetPartitionIndex(const idx_t index) {
 	allocator->SetPartitionIndex(index);
 }
 
-vector<pair<idx_t, idx_t>> TupleDataCollection::GetChunkRangesForPartition(const idx_t partition_idx) const {
+std::vector<std::pair<idx_t, idx_t>> TupleDataCollection::GetChunkRangesForPartition(const idx_t partition_idx) const {
 	idx_t chunk_idx_start = 0;
-	vector<pair<idx_t, idx_t>> chunk_ranges;
+	std::vector<std::pair<idx_t, idx_t>> chunk_ranges;
 	for (const auto &segment : segments) {
 		const idx_t segment_partition_idx = segment->allocator->GetPartitionIndex();
 		if (partition_idx == segment_partition_idx) {
@@ -141,10 +141,10 @@ vector<pair<idx_t, idx_t>> TupleDataCollection::GetChunkRangesForPartition(const
 	return chunk_ranges;
 }
 
-vector<data_ptr_t> TupleDataCollection::GetRowBlockPointers() {
+std::vector<data_ptr_t> TupleDataCollection::GetRowBlockPointers() {
 	D_ASSERT(segments.size() == 1);
 	auto &segment = *segments[0];
-	vector<data_ptr_t> result;
+	std::vector<data_ptr_t> result;
 	result.reserve(segment.pinned_row_handles.size());
 	for (auto &pinned_row_handle : segment.pinned_row_handles) {
 		result.emplace_back(pinned_row_handle.GetDataMutable());
@@ -209,7 +209,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 }
 
 // LCOV_EXCL_START
-void VerifyAppendColumns(const TupleDataLayout &layout, const vector<column_t> &column_ids) {
+void VerifyAppendColumns(const TupleDataLayout &layout, const std::vector<column_t> &column_ids) {
 #ifdef D_ASSERT_IS_ENABLED
 	for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
 		if (absl::c_linear_search(column_ids, col_idx)) {
@@ -221,7 +221,7 @@ void VerifyAppendColumns(const TupleDataLayout &layout, const vector<column_t> &
 		         physical_type != PhysicalType::ARRAY);
 		if (physical_type == PhysicalType::STRUCT) {
 			const auto &struct_layout = layout.GetStructLayout(col_idx);
-			vector<column_t> struct_column_ids;
+			std::vector<column_t> struct_column_ids;
 			struct_column_ids.reserve(struct_layout.ColumnCount());
 			for (idx_t struct_col_idx = 0; struct_col_idx < struct_layout.ColumnCount(); struct_col_idx++) {
 				struct_column_ids.emplace_back(struct_col_idx);
@@ -234,12 +234,12 @@ void VerifyAppendColumns(const TupleDataLayout &layout, const vector<column_t> &
 // LCOV_EXCL_STOP
 
 void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, TupleDataPinProperties properties) {
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	GetAllColumnIDs(column_ids);
 	InitializeAppend(append_state, std::move(column_ids), properties);
 }
 
-void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, vector<column_t> column_ids,
+void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, std::vector<column_t> column_ids,
                                            TupleDataPinProperties properties) {
 	VerifyAppendColumns(layout, column_ids);
 	InitializeAppend(append_state.pin_state, properties);
@@ -253,14 +253,14 @@ void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDa
 	}
 }
 
-static void InitializeVectorFormat(vector<TupleDataVectorFormat> &vector_data, const vector<LogicalType> &types) {
+static void InitializeVectorFormat(std::vector<TupleDataVectorFormat> &vector_data, const std::vector<LogicalType> &types) {
 	vector_data.resize(types.size());
 	for (idx_t col_idx = 0; col_idx < types.size(); col_idx++) {
 		const auto &type = types[col_idx];
 		switch (type.InternalType()) {
 		case PhysicalType::STRUCT: {
 			const auto &child_list = StructType::GetChildTypes(type);
-			vector<LogicalType> child_types;
+			std::vector<LogicalType> child_types;
 			child_types.reserve(child_list.size());
 			for (const auto &child_entry : child_list) {
 				child_types.emplace_back(child_entry.second);
@@ -280,12 +280,12 @@ static void InitializeVectorFormat(vector<TupleDataVectorFormat> &vector_data, c
 	}
 }
 
-void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state, vector<column_t> column_ids) {
+void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state, std::vector<column_t> column_ids) {
 	TupleDataCollection::InitializeChunkState(chunk_state, layout.GetTypes(), std::move(column_ids));
 }
 
-void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state, const vector<LogicalType> &types,
-                                               vector<column_t> column_ids) {
+void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state, const std::vector<LogicalType> &types,
+                                               std::vector<column_t> column_ids) {
 	if (column_ids.empty()) {
 		GetAllColumnIDsInternal(column_ids, types.size());
 	}
@@ -298,8 +298,8 @@ void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state,
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    make_uniq<VectorCache>(Allocator::DefaultAllocator(), cast_type));
-			chunk_state.cached_cast_vectors.push_back(make_uniq<Vector>(*chunk_state.cached_cast_vector_cache.back()));
+			    std::make_unique<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			chunk_state.cached_cast_vectors.push_back(std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();
 			chunk_state.cached_cast_vector_cache.emplace_back();
@@ -368,7 +368,7 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const 
 		    MaxValue((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
 
 		// Create list entries!
-		format.array_list_entries = make_unsafe_uniq_array<list_entry_t>(list_entry_t_count);
+		format.array_list_entries = std::make_unique<list_entry_t[]>(list_entry_t_count);
 		for (idx_t i = 0; i < list_entry_t_count; i++) {
 			format.array_list_entries[i].length = array_size;
 			format.array_list_entries[i].offset = i * array_size;
@@ -569,7 +569,7 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 	other.Reset();
 }
 
-void TupleDataCollection::AddSegment(unsafe_arena_ptr<TupleDataSegment> segment) {
+void TupleDataCollection::AddSegment(arena_ptr<TupleDataSegment> segment) {
 	count += segment->count;
 	data_size += segment->data_size;
 	segments.emplace_back(std::move(segment));
@@ -593,7 +593,7 @@ void TupleDataCollection::Reset() {
 		D_ASSERT(segments[0]->chunk_parts.empty());
 	} else {
 		segments.clear();
-		allocator = make_shared_ptr<TupleDataAllocator>(*allocator);
+		allocator = std::make_shared<TupleDataAllocator>(*allocator);
 		if (partition_index.IsValid()) {
 			allocator->SetPartitionIndex(partition_index.GetIndex());
 		}
@@ -604,8 +604,8 @@ void TupleDataCollection::InitializeChunk(DataChunk &chunk) const {
 	chunk.Initialize(allocator->GetAllocator(), layout.GetTypes());
 }
 
-void TupleDataCollection::InitializeChunk(DataChunk &chunk, const vector<column_t> &columns) const {
-	vector<LogicalType> chunk_types(columns.size());
+void TupleDataCollection::InitializeChunk(DataChunk &chunk, const std::vector<column_t> &columns) const {
+	std::vector<LogicalType> chunk_types(columns.size());
 	// keep the order of the columns
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto column_idx = columns[i];
@@ -618,7 +618,7 @@ void TupleDataCollection::InitializeChunk(DataChunk &chunk, const vector<column_
 void TupleDataCollection::InitializeScanChunk(const TupleDataScanState &state, DataChunk &chunk) const {
 	auto &column_ids = state.chunk_state.column_ids;
 	D_ASSERT(!column_ids.empty());
-	vector<LogicalType> chunk_types;
+	std::vector<LogicalType> chunk_types;
 	chunk_types.reserve(column_ids.size());
 	for (idx_t i = 0; i < column_ids.size(); i++) {
 		auto column_idx = column_ids[i];
@@ -629,7 +629,7 @@ void TupleDataCollection::InitializeScanChunk(const TupleDataScanState &state, D
 }
 
 void TupleDataCollection::InitializeScan(TupleDataScanState &state, TupleDataPinProperties properties) const {
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	column_ids.reserve(layout.ColumnCount());
 	for (idx_t i = 0; i < layout.ColumnCount(); i++) {
 		column_ids.push_back(i);
@@ -637,7 +637,7 @@ void TupleDataCollection::InitializeScan(TupleDataScanState &state, TupleDataPin
 	InitializeScan(state, std::move(column_ids), properties);
 }
 
-void TupleDataCollection::InitializeScan(TupleDataScanState &state, vector<column_t> column_ids,
+void TupleDataCollection::InitializeScan(TupleDataScanState &state, std::vector<column_t> column_ids,
                                          TupleDataPinProperties properties) const {
 	state.Reset();
 	state.pin_state.properties = properties;
@@ -652,8 +652,8 @@ void TupleDataCollection::InitializeScan(TupleDataScanState &state, vector<colum
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    make_uniq<VectorCache>(Allocator::DefaultAllocator(), cast_type));
-			chunk_state.cached_cast_vectors.push_back(make_uniq<Vector>(*chunk_state.cached_cast_vector_cache.back()));
+			    std::make_unique<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			chunk_state.cached_cast_vectors.push_back(std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();
 			chunk_state.cached_cast_vector_cache.emplace_back();
@@ -667,7 +667,7 @@ void TupleDataCollection::InitializeScan(TupleDataParallelScanState &gstate, Tup
 	InitializeScan(gstate.scan_state, properties);
 }
 
-void TupleDataCollection::InitializeScan(TupleDataParallelScanState &state, vector<column_t> column_ids,
+void TupleDataCollection::InitializeScan(TupleDataParallelScanState &state, std::vector<column_t> column_ids,
                                          TupleDataPinProperties properties) const {
 	InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
@@ -709,7 +709,7 @@ bool TupleDataCollection::Scan(TupleDataParallelScanState &gstate, TupleDataLoca
 
 	const auto segment_index_before = lstate.segment_index;
 	{
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		if (!NextScanIndex(gstate.scan_state, lstate.segment_index, lstate.chunk_index)) {
 			if (!segments.empty()) {
 				FinalizePinState(lstate.pin_state, *segments[segment_index_before]);
@@ -792,7 +792,7 @@ bool TupleDataCollection::NextScanIndex(TupleDataScanState &state, idx_t &segmen
 	return true;
 }
 void TupleDataCollection::ScanAtIndex(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-                                      const vector<column_t> &column_ids, idx_t segment_index, idx_t chunk_index,
+                                      const std::vector<column_t> &column_ids, idx_t segment_index, idx_t chunk_index,
                                       DataChunk &result) {
 	auto &segment = *segments[segment_index];
 	const auto &chunk = *segment.chunks[chunk_index];
@@ -805,7 +805,7 @@ void TupleDataCollection::ScanAtIndex(TupleDataPinState &pin_state, TupleDataChu
 	result.SetChildCardinality(chunk.count);
 }
 
-void TupleDataCollection::ResetCachedCastVectors(TupleDataChunkState &chunk_state, const vector<column_t> &column_ids) {
+void TupleDataCollection::ResetCachedCastVectors(TupleDataChunkState &chunk_state, const std::vector<column_t> &column_ids) {
 	for (idx_t i = 0; i < column_ids.size(); i++) {
 		if (chunk_state.cached_cast_vectors[i]) {
 			chunk_state.cached_cast_vectors[i]->ResetFromCache(*chunk_state.cached_cast_vector_cache[i]);

@@ -46,10 +46,10 @@ struct StackTraceState final : duckdb::GlobalTableFunctionState {
   size_t offset = 0;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> StackTraceBind(
+std::unique_ptr<duckdb::FunctionData> StackTraceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -61,9 +61,9 @@ duckdb::unique_ptr<duckdb::FunctionData> StackTraceBind(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = duckdb::make_uniq<StackTraceState>();
+  auto result = std::make_unique<StackTraceState>();
   {
     duckdb::TaskScheduler::BlockingScope blocking;
     result->stacks =

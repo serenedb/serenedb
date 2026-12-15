@@ -90,7 +90,7 @@ BlockRange BlocksOf(const ExternalFileCacheBlocks &blocks, idx_t file_size, idx_
 }
 
 //! Narrows [pins] of the blocks that hold [offset, end) of a file to those bytes
-void NarrowPins(const ExternalFileCacheBlocks &blocks, vector<FilePin> &pins, idx_t offset, idx_t end) {
+void NarrowPins(const ExternalFileCacheBlocks &blocks, std::vector<FilePin> &pins, idx_t offset, idx_t end) {
 	if (pins.empty()) {
 		return;
 	}
@@ -102,7 +102,7 @@ void NarrowPins(const ExternalFileCacheBlocks &blocks, vector<FilePin> &pins, id
 
 //! The name of the bytes of block [block] of [block_size] bytes of the version [validation] of [path], which every
 //! process that reads them gives them; unset for a version without a tag, whose bytes a name cannot tell apart
-BlockCopyName CopyNameOf(const string &path, const CacheValidationInfo &validation, idx_t block_size, idx_t block) {
+BlockCopyName CopyNameOf(const std::string &path, const CacheValidationInfo &validation, idx_t block_size, idx_t block) {
 	if (validation.version_tag.empty()) {
 		return {};
 	}
@@ -147,7 +147,7 @@ void ForEachPiece(idx_t count, idx_t max_blocks, FUNC &&callback) {
 
 template <class FUNC>
 void ExternalFileCacheBlocks::ForEach(FUNC &&callback) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto directory = current.load(std::memory_order_relaxed);
 	for (idx_t i = 0; i < directory->size; i++) {
 		auto chunk = directory->chunks[i].load(std::memory_order_relaxed);
@@ -163,9 +163,9 @@ void ExternalFileCacheBlocks::ForEach(FUNC &&callback) {
 ExternalFileCacheBlocks::ExternalFileCacheBlocks(idx_t block_size, idx_t file_size)
     : block_shift(NumericCast<uint8_t>(std::countr_zero(block_size))) {
 	D_ASSERT(IsPowerOfTwo(block_size));
-	auto directory = make_uniq<Directory>(MaxValue<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
+	auto directory = std::make_unique<Directory>(MaxValue<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
 	current.store(directory.get(), std::memory_order_release);
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	directories.push_back(std::move(directory));
 }
 
@@ -174,11 +174,11 @@ ExternalFileCacheSlot &ExternalFileCacheBlocks::Get(idx_t block) {
 	if (found) {
 		return *found;
 	}
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto directory = current.load(std::memory_order_relaxed);
 	const auto index = block / CHUNK;
 	if (index >= directory->size) {
-		auto grown = make_uniq<Directory>(MaxValue(index + 1, 2 * directory->size));
+		auto grown = std::make_unique<Directory>(MaxValue(index + 1, 2 * directory->size));
 		for (idx_t i = 0; i < directory->size; i++) {
 			grown->chunks[i].store(directory->chunks[i].load(std::memory_order_relaxed), std::memory_order_relaxed);
 		}
@@ -188,7 +188,7 @@ ExternalFileCacheSlot &ExternalFileCacheBlocks::Get(idx_t block) {
 	}
 	auto chunk = directory->chunks[index].load(std::memory_order_relaxed);
 	if (!chunk) {
-		auto created = make_uniq<Chunk>();
+		auto created = std::make_unique<Chunk>();
 		chunk = created.get();
 		directory->chunks[index].store(chunk, std::memory_order_release);
 		chunks.push_back(std::move(created));
@@ -200,13 +200,13 @@ ExternalFileCacheSlot &ExternalFileCacheBlocks::Get(idx_t block) {
 // InputFile
 //===--------------------------------------------------------------------===//
 
-InputFile::InputFile(ExternalFileCache &cache_p, string path_p, bool unbacked_p, ExternalFileCacheFileInfo info_p,
-                     shared_ptr<FileHandle> source_p, shared_ptr<ExternalFileCacheBlocks> blocks_p)
+InputFile::InputFile(ExternalFileCache &cache_p, std::string path_p, bool unbacked_p, ExternalFileCacheFileInfo info_p,
+                     std::shared_ptr<FileHandle> source_p, std::shared_ptr<ExternalFileCacheBlocks> blocks_p)
     : cache(&cache_p), path(std::move(path_p)), size(info_p.validation.file_size.GetIndex()), unbacked(unbacked_p),
       info(std::move(info_p)), source(std::move(source_p)), blocks(std::move(blocks_p)) {
 }
 
-InputFile::InputFile(unique_ptr<MemoryMappedFile> mapping_p)
+InputFile::InputFile(std::unique_ptr<MemoryMappedFile> mapping_p)
     : path(mapping_p->GetPath()), size(mapping_p->Size()), unbacked(false), mapping(std::move(mapping_p)),
       paged(mapping->OnDiskFile()) {
 	const auto length = mapping->Size();
@@ -454,19 +454,19 @@ bool InputFile::HintSlow(idx_t offset, idx_t nr_bytes) const noexcept {
 }
 
 bool InputFile::HasSource() const {
-	annotated_lock_guard<annotated_mutex> guard(source_lock);
+	absl::MutexLock guard(source_lock);
 	return source != nullptr;
 }
 
-void InputFile::SetSource(shared_ptr<FileHandle> handle) {
-	annotated_lock_guard<annotated_mutex> guard(source_lock);
+void InputFile::SetSource(std::shared_ptr<FileHandle> handle) {
+	absl::MutexLock guard(source_lock);
 	if (!source) {
 		source = std::move(handle);
 	}
 }
 
-shared_ptr<FileHandle> InputFile::Source() const {
-	annotated_lock_guard<annotated_mutex> guard(source_lock);
+std::shared_ptr<FileHandle> InputFile::Source() const {
+	absl::MutexLock guard(source_lock);
 	if (!source) {
 		throw InternalException("The external file cache has no source to read \"%s\" from", path);
 	}
@@ -481,7 +481,7 @@ idx_t InputFile::BlockBytes(idx_t block) const {
 // ExternalFileCacheAppender
 //===--------------------------------------------------------------------===//
 
-ExternalFileCacheAppender::ExternalFileCacheAppender(shared_ptr<InputFile> file_p) : file(std::move(file_p)) {
+ExternalFileCacheAppender::ExternalFileCacheAppender(std::shared_ptr<InputFile> file_p) : file(std::move(file_p)) {
 }
 
 void ExternalFileCacheAppender::Append(const_data_ptr_t data, idx_t count) {
@@ -525,7 +525,7 @@ FilePin ExternalFileCacheAppender::ShareWindow(idx_t count) {
 	return current.Share(file->Blocks().OffsetInBlock(size), count);
 }
 
-void ExternalFileCacheAppender::Finish(const string &version_tag, timestamp_t last_modified) {
+void ExternalFileCacheAppender::Finish(const std::string &version_tag, timestamp_t last_modified) {
 	if (current.IsValid()) {
 		const auto &blocks = file->Blocks();
 		const auto end = blocks.OffsetInBlock(size);
@@ -552,7 +552,7 @@ void ExternalFileCacheAppender::Abandon() {
 //===--------------------------------------------------------------------===//
 
 struct ExternalFileCache::PendingFetch {
-	PendingFetch(shared_ptr<InputFile> file_p, idx_t first_block_p, vector<optional_ptr<BlockMemory>> claimed_p,
+	PendingFetch(std::shared_ptr<InputFile> file_p, idx_t first_block_p, std::vector<optional_ptr<BlockMemory>> claimed_p,
 	             idx_t bytes_p, bool awaited_p)
 	    : file(std::move(file_p)), first_block(first_block_p), claimed(std::move(claimed_p)), bytes(bytes_p),
 	      awaited(awaited_p) {
@@ -581,9 +581,9 @@ struct ExternalFileCache::PendingFetch {
 		file->GetCache().in_flight.fetch_sub(bytes, std::memory_order_relaxed);
 	}
 
-	shared_ptr<InputFile> file;
+	std::shared_ptr<InputFile> file;
 	idx_t first_block;
-	vector<optional_ptr<BlockMemory>> claimed;
+	std::vector<optional_ptr<BlockMemory>> claimed;
 	idx_t bytes;
 	bool awaited;
 	bool taken = false;
@@ -592,7 +592,7 @@ struct ExternalFileCache::PendingFetch {
 
 class ExternalFileCacheFetchTask : public BaseExecutorTask {
 public:
-	ExternalFileCacheFetchTask(TaskExecutor &executor, shared_ptr<ExternalFileCache::PendingFetch> fetch_p,
+	ExternalFileCacheFetchTask(TaskExecutor &executor, std::shared_ptr<ExternalFileCache::PendingFetch> fetch_p,
 	                           bool taken_p = false)
 	    : BaseExecutorTask(executor), fetch(std::move(fetch_p)), taken(taken_p) {
 	}
@@ -603,12 +603,12 @@ public:
 		}
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "ExternalFileCacheFetchTask";
 	}
 
 private:
-	shared_ptr<ExternalFileCache::PendingFetch> fetch;
+	std::shared_ptr<ExternalFileCache::PendingFetch> fetch;
 	bool taken;
 };
 
@@ -640,15 +640,15 @@ FilePin ExternalFileCache::AllocateUncached(DatabaseInstance &db, idx_t size) {
 }
 
 void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks &blocks) {
-	vector<reference<BlockMemory>> dropped;
+	std::vector<std::reference_wrapper<BlockMemory>> dropped;
 	blocks.ForEach([&](idx_t, ExternalFileCacheSlot &slot) {
 		if (auto memory = slot.exchange(nullptr, std::memory_order_seq_cst)) {
 			dropped.push_back(*memory);
 		}
 	});
-	vector<shared_ptr<BlockHandle>> copies;
+	std::vector<std::shared_ptr<BlockHandle>> copies;
 	{
-		annotated_lock_guard<annotated_mutex> guard(blocks.lock);
+		absl::MutexLock guard(blocks.lock);
 		copies.reserve(blocks.copies.size());
 		for (auto &copy : blocks.copies) {
 			dropped.push_back(copy.second.handle->GetMemory());
@@ -669,10 +669,10 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks &blocks) {
 	}
 }
 
-optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileRecord &record,
+std::optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileRecord &record,
                                                                       const ExternalFileCacheFileInfo &info,
                                                                       idx_t block_size, bool &sweep) {
-	optional<FileRecord> replaced;
+	std::optional<FileRecord> replaced;
 	if (record.blocks) {
 		replaced = std::move(record);
 	} else if (files.size() >= sweep_at) {
@@ -680,11 +680,11 @@ optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileRecord
 		sweep_at = NumericLimits<idx_t>::Maximum();
 	}
 	record =
-	    FileRecord {info, make_shared_ptr<ExternalFileCacheBlocks>(block_size, info.validation.file_size.GetIndex())};
+	    FileRecord {info, std::make_shared<ExternalFileCacheBlocks>(block_size, info.validation.file_size.GetIndex())};
 	return replaced;
 }
 
-void ExternalFileCache::RetireRecord(optional<FileRecord> replaced, bool sweep) {
+void ExternalFileCache::RetireRecord(std::optional<FileRecord> replaced, bool sweep) {
 	if (replaced) {
 		DropBlocks(*replaced->blocks);
 	}
@@ -693,14 +693,14 @@ void ExternalFileCache::RetireRecord(optional<FileRecord> replaced, bool sweep) 
 	}
 }
 
-shared_ptr<InputFile> ExternalFileCache::OpenFile(const string &path, const ExternalFileCacheFileInfo &current,
-                                                  bool validate, shared_ptr<FileHandle> source) {
+std::shared_ptr<InputFile> ExternalFileCache::OpenFile(const std::string &path, const ExternalFileCacheFileInfo &current,
+                                                  bool validate, std::shared_ptr<FileHandle> source) {
 	FileRecord opened;
-	optional<FileRecord> replaced;
+	std::optional<FileRecord> replaced;
 	bool sweep = false;
 	const auto block_size = NewBlockSize();
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		auto &record = files[path];
 		if (!record.blocks || (validate ? !CacheValidation::IsValid(record.info.validation, current.validation)
 		                                : record.info.validation.IsExpired())) {
@@ -715,7 +715,7 @@ shared_ptr<InputFile> ExternalFileCache::OpenFile(const string &path, const Exte
 		opened = record;
 	}
 	RetireRecord(std::move(replaced), sweep);
-	return make_shared_ptr<InputFile>(*this, path, false, std::move(opened.info), std::move(source),
+	return std::make_shared<InputFile>(*this, path, false, std::move(opened.info), std::move(source),
 	                                  std::move(opened.blocks));
 }
 
@@ -727,8 +727,8 @@ void ExternalFileCache::SweepFiles() {
 		});
 		return result;
 	};
-	vector<FileRecord> forgotten;
-	annotated_lock_guard<annotated_mutex> guard(file_lock);
+	std::vector<FileRecord> forgotten;
+	absl::MutexLock guard(file_lock);
 	for (auto entry = files.begin(); entry != files.end();) {
 		if (entry->second.blocks.use_count() == 1 && !holds_data(*entry->second.blocks)) {
 			forgotten.push_back(std::move(entry->second));
@@ -740,8 +740,8 @@ void ExternalFileCache::SweepFiles() {
 	sweep_at = MaxValue<idx_t>(MIN_SWEEP_RECORDS, 2 * files.size());
 }
 
-bool ExternalFileCache::TryGetFile(const string &path, ExternalFileCacheFileInfo &result) {
-	annotated_lock_guard<annotated_mutex> guard(file_lock);
+bool ExternalFileCache::TryGetFile(const std::string &path, ExternalFileCacheFileInfo &result) {
+	absl::MutexLock guard(file_lock);
 	auto entry = files.find(path);
 	if (entry == files.end() || entry->second.info.validation.IsExpired()) {
 		return false;
@@ -752,7 +752,7 @@ bool ExternalFileCache::TryGetFile(const string &path, ExternalFileCacheFileInfo
 
 void ExternalFileCache::ForbidReuse(InputFile &file) {
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		auto entry = files.find(file.path);
 		if (entry != files.end() && entry->second.blocks == file.blocks) {
 			files.erase(entry);
@@ -761,31 +761,31 @@ void ExternalFileCache::ForbidReuse(InputFile &file) {
 	DropBlocks(*file.blocks);
 }
 
-shared_ptr<InputFile> ExternalFileCache::CreateUnbackedFile(const string &path) {
-	return make_shared_ptr<InputFile>(*this, path, true, EmptyFileInfo(), nullptr,
-	                                  make_shared_ptr<ExternalFileCacheBlocks>(DEFAULT_BLOCK_SIZE, 0));
+std::shared_ptr<InputFile> ExternalFileCache::CreateUnbackedFile(const std::string &path) {
+	return std::make_shared<InputFile>(*this, path, true, EmptyFileInfo(), nullptr,
+	                                  std::make_shared<ExternalFileCacheBlocks>(DEFAULT_BLOCK_SIZE, 0));
 }
 
-shared_ptr<InputFile> ExternalFileCache::CreateWrittenFile(const string &path) {
+std::shared_ptr<InputFile> ExternalFileCache::CreateWrittenFile(const std::string &path) {
 	const auto info = EmptyFileInfo();
 	FileRecord created;
-	optional<FileRecord> replaced;
+	std::optional<FileRecord> replaced;
 	bool sweep = false;
 	const auto block_size = NewBlockSize();
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		auto &record = files[path];
 		replaced = NewVersion(record, info, block_size, sweep);
 		created = record;
 	}
 	RetireRecord(std::move(replaced), sweep);
-	return make_shared_ptr<InputFile>(*this, path, false, info, nullptr, std::move(created.blocks));
+	return std::make_shared<InputFile>(*this, path, false, info, nullptr, std::move(created.blocks));
 }
 
 void ExternalFileCache::PublishWrittenFile(InputFile &file, const CacheValidationInfo &written) {
 	D_ASSERT(!file.IsUnbacked());
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		auto entry = files.find(file.path);
 		if (entry == files.end() || entry->second.blocks != file.blocks) {
 			return;
@@ -794,7 +794,7 @@ void ExternalFileCache::PublishWrittenFile(InputFile &file, const CacheValidatio
 	}
 	// the blocks the writer created take the name of the version it published, which their copies keep for later
 	// processes; a block that keeps a copy already keeps it without a name
-	vector<std::pair<idx_t, reference<BlockMemory>>> created;
+	std::vector<std::pair<idx_t, std::reference_wrapper<BlockMemory>>> created;
 	file.blocks->ForEach([&](idx_t block, ExternalFileCacheSlot &slot) {
 		if (const auto memory = slot.load(std::memory_order_acquire)) {
 			created.emplace_back(block, *memory);
@@ -811,10 +811,10 @@ void ExternalFileCache::PublishWrittenFile(InputFile &file, const CacheValidatio
 	}
 }
 
-void ExternalFileCache::ForgetFile(const string &path) {
-	optional<FileRecord> forgotten;
+void ExternalFileCache::ForgetFile(const std::string &path) {
+	std::optional<FileRecord> forgotten;
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		auto entry = files.find(path);
 		if (entry == files.end()) {
 			return;
@@ -825,11 +825,11 @@ void ExternalFileCache::ForgetFile(const string &path) {
 	RetireRecord(std::move(forgotten), false);
 }
 
-void ExternalFileCache::ForgetDirectory(const string &directory) {
+void ExternalFileCache::ForgetDirectory(const std::string &directory) {
 	const auto prefix = directory.ends_with('/') ? directory : directory + '/';
-	vector<FileRecord> forgotten;
+	std::vector<FileRecord> forgotten;
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		for (auto entry = files.begin(); entry != files.end();) {
 			if (entry->first.starts_with(prefix)) {
 				forgotten.push_back(std::move(entry->second));
@@ -875,7 +875,7 @@ BlockMemory &ExternalFileCache::MemoryOf(const InputFile &file, ExternalFileCach
 	if (!slot.compare_exchange_strong(memory, &created, std::memory_order_seq_cst)) {
 		return *memory;
 	}
-	annotated_lock_guard<annotated_mutex> guard(file.blocks->lock);
+	absl::MutexLock guard(file.blocks->lock);
 	file.blocks->handles.push_back(std::move(handle));
 	return created;
 }
@@ -894,7 +894,7 @@ optional_ptr<BlockMemory> ExternalFileCache::ClaimMissing(InputFile &file, idx_t
 }
 
 bool ExternalFileCache::TakeFetch(PendingFetch &fetch) {
-	annotated_lock_guard<annotated_mutex> guard(fetch_lock);
+	absl::MutexLock guard(fetch_lock);
 	if (fetch.taken) {
 		return false;
 	}
@@ -912,14 +912,14 @@ void ExternalFileCache::TakeFetchLocked(PendingFetch &fetch) {
 }
 
 void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
-	shared_ptr<PendingFetch> fetch;
+	std::shared_ptr<PendingFetch> fetch;
 	{
-		annotated_lock_guard<annotated_mutex> guard(fetch_lock);
+		absl::MutexLock guard(fetch_lock);
 		const auto entry = pending_fetches.find(&memory);
 		if (entry != pending_fetches.end()) {
 			fetch = entry->second;
 			TakeFetchLocked(*fetch);
-			unique_ptr<BaseExecutorTask> task = make_uniq<ExternalFileCacheFetchTask>(*fetch_tasks, fetch, true);
+			std::unique_ptr<BaseExecutorTask> task = std::make_unique<ExternalFileCacheFetchTask>(*fetch_tasks, fetch, true);
 			if (fetch_tasks->StartTask(task)) {
 				fetch.reset();
 			}
@@ -930,7 +930,7 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 	}
 	auto &scheduler = TaskScheduler::GetScheduler(db);
 	while (!scheduler.HasWorkers() && memory.IsLoading()) {
-		shared_ptr<Task> task;
+		std::shared_ptr<Task> task;
 		if (!TakeFetchTask(task)) {
 			break;
 		}
@@ -968,7 +968,7 @@ void ExternalFileCache::TightenDeadline(const InputFile &file, timestamp_t deadl
 			return;
 		}
 	} while (!valid_until.compare_exchange_weak(current, deadline.value, std::memory_order_relaxed));
-	annotated_lock_guard<annotated_mutex> guard(file_lock);
+	absl::MutexLock guard(file_lock);
 	const auto entry = files.find(file.path);
 	if (entry != files.end() && entry->second.blocks == file.blocks) {
 		CacheValidation::TightenDeadline(entry->second.info.validation.cache_valid_until, deadline);
@@ -997,7 +997,7 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 		return result;
 	}
 	auto &blocks = *file.blocks;
-	shared_ptr<BlockHandle> handle;
+	std::shared_ptr<BlockHandle> handle;
 	{
 		// every reader of the bytes after the first finds the copy: they look it up together
 		const absl::ReaderMutexLock guard(&blocks.lock);
@@ -1008,7 +1008,7 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 		}
 	}
 	if (!handle) {
-		annotated_lock_guard<annotated_mutex> guard(blocks.lock);
+		absl::MutexLock guard(blocks.lock);
 		auto entry = blocks.copies.find(offset);
 		if (entry == blocks.copies.end()) {
 			auto created = buffer_manager.RegisterUnloadedMemory(size, DestroyBufferUpon::EVICTION);
@@ -1065,7 +1065,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 	}
 	TaskScheduler::BlockingScope blocking;
 	const auto &blocks = *file.blocks;
-	vector<optional<BlockLoad>> loads(claimed.size());
+	std::vector<std::optional<BlockLoad>> loads(claimed.size());
 	for (idx_t i = first; i <= last; i++) {
 		if (claimed[i]) {
 			loads[i].emplace(buffer_manager.PrepareLoad(*claimed[i], claimed[i]->GetMemoryUsage()));
@@ -1074,7 +1074,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 	const auto start = blocks.BlockStart(first_block + first);
 	const auto end = MinValue(file.GetSize(), blocks.BlockStart(first_block + last + 1));
 	auto source = file.Source();
-	vector<FileReadTarget> targets;
+	std::vector<FileReadTarget> targets;
 	targets.reserve(last - first + 1);
 	for (idx_t i = first; i <= last; i++) {
 		const auto block_bytes = file.BlockBytes(first_block + i);
@@ -1109,7 +1109,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 			if (!loads[i]) {
 				continue;
 			}
-			shared_ptr<BlockHandle> unshared;
+			std::shared_ptr<BlockHandle> unshared;
 			if (!shareable) {
 				unshared =
 				    buffer_manager.RegisterUnloadedMemory(claimed[i]->GetMemoryUsage(), DestroyBufferUpon::UNPIN);
@@ -1185,14 +1185,14 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile &file, idx_t blo
 	};
 	RunPlan plan {block, {}, block, false};
 	plan.claimed.reserve(blocks.BlockOf(MAX_REQUEST));
-	vector<optional_ptr<BlockMemory>> more;
+	std::vector<optional_ptr<BlockMemory>> more;
 	absl::Cleanup abandon = [&] {
 		ReleaseClaims(plan.claimed);
 		ReleaseClaims(more);
 	};
 	idx_t bytes = 0;
 	// claims the missing blocks from the plan's next one on, for a request that holds [before] blocks already
-	const auto claim = [&](vector<optional_ptr<BlockMemory>> &run, idx_t before) {
+	const auto claim = [&](std::vector<optional_ptr<BlockMemory>> &run, idx_t before) {
 		for (; plan.next < end && blocks.BlockStart(before + run.size() + 1) <= MAX_REQUEST; plan.next++) {
 			if (!IsMissing(file.blocks->Load(plan.next))) {
 				return;
@@ -1251,8 +1251,8 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile &file, idx_t blo
 	return plan;
 }
 
-vector<FilePin> ExternalFileCache::PinRange(InputFile &file, idx_t offset, idx_t size) {
-	vector<FilePin> result;
+std::vector<FilePin> ExternalFileCache::PinRange(InputFile &file, idx_t offset, idx_t size) {
+	std::vector<FilePin> result;
 	const auto range = BlocksOf(*file.blocks, file.GetSize(), offset, size);
 	if (range.first == range.end) {
 		return result;
@@ -1264,7 +1264,7 @@ vector<FilePin> ExternalFileCache::PinRange(InputFile &file, idx_t offset, idx_t
 		complete = PinLoaded(slot, file.BlockBytes(block), result[block - range.first]) && complete;
 	}
 	if (!complete && !file.IsUnbacked()) {
-		vector<RunPlan> plans;
+		std::vector<RunPlan> plans;
 		absl::Cleanup abandon = [&] {
 			for (auto &plan : plans) {
 				ReleaseClaims(plan.claimed);
@@ -1292,7 +1292,7 @@ vector<FilePin> ExternalFileCache::PinRange(InputFile &file, idx_t offset, idx_t
 	return result;
 }
 
-vector<FilePin> ExternalFileCache::PinRangeOfWhole(InputFile &file, idx_t offset, idx_t size) {
+std::vector<FilePin> ExternalFileCache::PinRangeOfWhole(InputFile &file, idx_t offset, idx_t size) {
 	auto pins = TryPinRange(file, offset, size);
 	if (!pins.empty()) {
 		return pins;
@@ -1329,7 +1329,7 @@ FilePin ExternalFileCache::PinBytes(InputFile &file, idx_t offset, idx_t size) {
 	return result;
 }
 
-void ExternalFileCache::FetchConcurrently(InputFile &file, vector<RunPlan> &plans, idx_t first, vector<FilePin> &pins) {
+void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> &plans, idx_t first, std::vector<FilePin> &pins) {
 	const auto piece_blocks = PieceBlocks(file);
 	const auto for_each_piece = [&](auto &&callback) {
 		for (auto &plan : plans) {
@@ -1359,8 +1359,8 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, vector<RunPlan> &plan
 	executor.WorkOnTasks();
 }
 
-vector<FilePin> ExternalFileCache::TryPinRange(InputFile &file, idx_t offset, idx_t size) {
-	vector<FilePin> result;
+std::vector<FilePin> ExternalFileCache::TryPinRange(InputFile &file, idx_t offset, idx_t size) {
+	std::vector<FilePin> result;
 	const auto range = BlocksOf(*file.blocks, file.GetSize(), offset, size);
 	result.reserve(range.end - range.first);
 	for (auto block = range.first; block < range.end; block++) {
@@ -1376,15 +1376,15 @@ vector<FilePin> ExternalFileCache::TryPinRange(InputFile &file, idx_t offset, id
 	return result;
 }
 
-bool ExternalFileCache::TakeFetchTask(shared_ptr<Task> &task) {
-	annotated_lock_guard<annotated_mutex> guard(fetch_lock);
+bool ExternalFileCache::TakeFetchTask(std::shared_ptr<Task> &task) {
+	absl::MutexLock guard(fetch_lock);
 	return fetch_tasks && fetch_tasks->GetTask(task);
 }
 
 void ExternalFileCache::StopFetching() {
-	unique_ptr<TaskExecutor> stopping;
+	std::unique_ptr<TaskExecutor> stopping;
 	{
-		annotated_lock_guard<annotated_mutex> guard(fetch_lock);
+		absl::MutexLock guard(fetch_lock);
 		stopped = true;
 		stopping = std::move(fetch_tasks);
 		pending_fetches.clear();
@@ -1545,26 +1545,26 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 	executor.WorkOnTasks();
 }
 
-void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, vector<optional_ptr<BlockMemory>> claimed,
+void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, std::vector<optional_ptr<BlockMemory>> claimed,
                                       bool awaited) {
 	idx_t handed = 0;
 	absl::Cleanup abandon = [&] {
 		ReleaseClaims(std::span(claimed).subspan(handed));
 	};
-	annotated_lock_guard<annotated_mutex> guard(fetch_lock);
+	absl::MutexLock guard(fetch_lock);
 	if (stopped) {
 		return;
 	}
 	if (!fetch_tasks) {
-		fetch_tasks = make_uniq<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+		fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
 	}
 	// the tasks keep the file open
 	const auto held = file.shared_from_this();
-	vector<shared_ptr<PendingFetch>> fetches;
+	std::vector<std::shared_ptr<PendingFetch>> fetches;
 	ForEachPiece(claimed.size(), PieceBlocks(file), [&](idx_t offset, idx_t count) {
 		const auto piece_first = first_block + offset;
 		const auto range = std::span(claimed).subspan(offset, count);
-		vector<optional_ptr<BlockMemory>> piece_claimed(range.begin(), range.end());
+		std::vector<optional_ptr<BlockMemory>> piece_claimed(range.begin(), range.end());
 		idx_t bytes = 0;
 		for (idx_t i = 0; i < count; i++) {
 			if (piece_claimed[i]) {
@@ -1572,7 +1572,7 @@ void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, vector
 			}
 		}
 		fetches.push_back(
-		    make_shared_ptr<PendingFetch>(held, piece_first, std::move(piece_claimed), bytes, awaited && offset == 0));
+		    std::make_shared<PendingFetch>(held, piece_first, std::move(piece_claimed), bytes, awaited && offset == 0));
 		handed = offset + count;
 	});
 	for (auto &fetch : fetches) {
@@ -1580,7 +1580,7 @@ void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, vector
 	}
 }
 
-void ExternalFileCache::ScheduleFetchLocked(shared_ptr<PendingFetch> fetch) {
+void ExternalFileCache::ScheduleFetchLocked(std::shared_ptr<PendingFetch> fetch) {
 	if (stopped || !fetch_tasks) {
 		return;
 	}
@@ -1589,7 +1589,7 @@ void ExternalFileCache::ScheduleFetchLocked(shared_ptr<PendingFetch> fetch) {
 			pending_fetches[memory.get()] = fetch;
 		}
 	}
-	fetch_tasks->ScheduleTask(make_uniq<ExternalFileCacheFetchTask>(*fetch_tasks, std::move(fetch)));
+	fetch_tasks->ScheduleTask(std::make_unique<ExternalFileCacheFetchTask>(*fetch_tasks, std::move(fetch)));
 }
 
 FilePin ExternalFileCache::CreateBlock(InputFile &file, idx_t block) {
@@ -1618,9 +1618,9 @@ void ExternalFileCache::SetEnabled(bool enabled_p) {
 	if (!enabled.exchange(enabled_p) || enabled_p) {
 		return;
 	}
-	vector<shared_ptr<ExternalFileCacheBlocks>> versions;
+	std::vector<std::shared_ptr<ExternalFileCacheBlocks>> versions;
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		for (auto &file : files) {
 			versions.push_back(file.second.blocks);
 		}
@@ -1646,20 +1646,20 @@ ExternalFileCacheStatistics ExternalFileCache::GetStatistics() const {
 	return result;
 }
 
-vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation() const {
+std::vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation() const {
 	struct Named {
-		string path;
+		std::string path;
 		idx_t size;
-		shared_ptr<ExternalFileCacheBlocks> blocks;
+		std::shared_ptr<ExternalFileCacheBlocks> blocks;
 	};
-	vector<Named> named;
+	std::vector<Named> named;
 	{
-		annotated_lock_guard<annotated_mutex> guard(file_lock);
+		absl::MutexLock guard(file_lock);
 		for (auto &file : files) {
 			named.push_back({file.first, file.second.info.validation.file_size.GetIndex(), file.second.blocks});
 		}
 	}
-	vector<CachedFileInformation> result;
+	std::vector<CachedFileInformation> result;
 	for (auto &file : named) {
 		file.blocks->ForEach([&](idx_t block, ExternalFileCacheSlot &slot) {
 			const auto memory = slot.load(std::memory_order_acquire);
@@ -1686,13 +1686,13 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 	}
 	const auto bytes = FileReadTarget::TotalSize(targets);
 	{
-		annotated_unique_lock<annotated_mutex> guard(read_lock);
-		const auto has_room = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+		std::unique_lock<absl::Mutex> guard(read_lock);
+		const auto has_room = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 			return reading == 0 || reading + bytes <= MAX_BURST;
 		};
 		if (background) {
 			const auto turn = read_turns++;
-			const auto admitted = [&]() DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+			const auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 				return turn == read_turn && awaited_reads == 0 && has_room();
 			};
 			guard.mutex()->Await(absl::Condition(&admitted));
@@ -1705,7 +1705,7 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 		reading += bytes;
 	}
 	absl::Cleanup done = [&] {
-		annotated_lock_guard<annotated_mutex> guard(read_lock);
+		absl::MutexLock guard(read_lock);
 		reading -= bytes;
 	};
 	if (progress) {

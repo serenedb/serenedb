@@ -68,17 +68,17 @@ void IcebergUnsafeStructNullDefaultInterpSetting::OnSet(SettingCallbackInfo &inf
 		value = false;
 		return;
 	}
-	auto interpretation = parameter.GetValue<string>();
+	auto interpretation = parameter.GetValue<std::string>();
 	if (interpretation != "{}") {
 		throw InvalidConfigurationException("'%s' must be NULL or '{}', got '%s'", Name, interpretation);
 	}
 	value = true;
 }
 
-static unique_ptr<TransactionManager> CreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
+static std::unique_ptr<TransactionManager> CreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
                                                                AttachedDatabase &db, Catalog &catalog) {
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
-	return make_uniq<IcebergTransactionManager>(db, ic_catalog);
+	return std::make_unique<IcebergTransactionManager>(db, ic_catalog);
 }
 
 class IRCStorageExtension : public StorageExtension {
@@ -127,7 +127,7 @@ void RegisterIceberg(BuiltinFunctions &loader) {
 	loader.AddFunction(google_secret_function);
 
 	auto &log_manager = instance.GetLogManager();
-	log_manager.RegisterLogType(make_uniq<IcebergLogType>());
+	log_manager.RegisterLogType(std::make_unique<IcebergLogType>());
 }
 
 } // namespace duckdb

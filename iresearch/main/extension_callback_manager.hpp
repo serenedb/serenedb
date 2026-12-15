@@ -9,11 +9,10 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 namespace duckdb {
 
@@ -34,34 +33,34 @@ public:
 	static ExtensionCallbackManager &Get(DatabaseInstance &db);
 	static const ExtensionCallbackManager &Get(const ClientContext &context);
 
-	void Register(shared_ptr<ExtensionCallback> extension);
+	void Register(std::shared_ptr<ExtensionCallback> extension);
 
-	ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> ExtensionCallbacks() const;
+	ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> ExtensionCallbacks() const;
 
 private:
 	ExtensionCallbackRegistry &NextVersion();
 	void Publish(ExtensionCallbackRegistry &registry);
 	const ExtensionCallbackRegistry &Current() const;
 
-	mutex registry_lock;
-	atomic<ExtensionCallbackRegistry *> callback_registry;
-	vector<unique_ptr<ExtensionCallbackRegistry>> registry_versions;
+	absl::Mutex registry_lock;
+	std::atomic<ExtensionCallbackRegistry *> callback_registry;
+	std::vector<std::unique_ptr<ExtensionCallbackRegistry>> registry_versions;
 };
 
 template <class T>
 class ExtensionCallbackIteratorHelper {
 public:
-	explicit ExtensionCallbackIteratorHelper(const vector<T> &vec);
+	explicit ExtensionCallbackIteratorHelper(const std::vector<T> &vec);
 	~ExtensionCallbackIteratorHelper();
 
 private:
-	const vector<T> &vec;
+	const std::vector<T> &vec;
 
 public:
-	typename vector<T>::const_iterator begin() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator begin() { // NOLINT: match stl API
 		return vec.cbegin();
 	}
-	typename vector<T>::const_iterator end() { // NOLINT: match stl API
+	typename std::vector<T>::const_iterator end() { // NOLINT: match stl API
 		return vec.cend();
 	}
 };

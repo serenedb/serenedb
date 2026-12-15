@@ -19,14 +19,14 @@ namespace duckdb {
 class PostgresUpdate : public PhysicalOperator {
 public:
 	PostgresUpdate(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,
-	               vector<PhysicalIndex> columns, vector<unique_ptr<Expression>> expressions);
+	               std::vector<PhysicalIndex> columns, std::vector<std::unique_ptr<Expression>> expressions);
 
 	//! The table to delete from
 	TableCatalogEntry &table;
 	//! The set of columns to update
-	vector<PhysicalIndex> columns;
+	std::vector<PhysicalIndex> columns;
 	//! Expressions to execute
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	//! Whether or not we can keep the copy alive during Sink calls
 	bool keep_copy_alive = true;
 
@@ -41,7 +41,7 @@ public:
 
 public:
 	// Sink interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
@@ -54,8 +54,8 @@ public:
 		return false;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

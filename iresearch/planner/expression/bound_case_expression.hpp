@@ -13,8 +13,8 @@
 namespace duckdb {
 
 struct BoundCaseCheck {
-	unique_ptr<Expression> when_expr;
-	unique_ptr<Expression> then_expr;
+	std::unique_ptr<Expression> when_expr;
+	std::unique_ptr<Expression> then_expr;
 
 	void Serialize(Serializer &serializer) const;
 	static BoundCaseCheck Deserialize(Deserializer &deserializer);
@@ -26,38 +26,38 @@ public:
 
 public:
 	explicit BoundCaseExpression(LogicalType type);
-	BoundCaseExpression(unique_ptr<Expression> when_expr, unique_ptr<Expression> then_expr,
-	                    unique_ptr<Expression> else_expr);
+	BoundCaseExpression(std::unique_ptr<Expression> when_expr, std::unique_ptr<Expression> then_expr,
+	                    std::unique_ptr<Expression> else_expr);
 
 public:
-	const vector<BoundCaseCheck> &CaseChecks() const {
+	const std::vector<BoundCaseCheck> &CaseChecks() const {
 		return case_checks;
 	}
-	vector<BoundCaseCheck> &CaseChecksMutable() {
+	std::vector<BoundCaseCheck> &CaseChecksMutable() {
 		return case_checks;
 	}
 	const Expression &Else() const {
 		return *else_expr;
 	}
-	const unique_ptr<Expression> &ElseExpression() const {
+	const std::unique_ptr<Expression> &ElseExpression() const {
 		return else_expr;
 	}
-	unique_ptr<Expression> &ElseMutable() {
+	std::unique_ptr<Expression> &ElseMutable() {
 		return else_expr;
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const BaseExpression &other) const override;
 
-	unique_ptr<Expression> Copy() const override;
+	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 private:
-	vector<BoundCaseCheck> case_checks;
-	unique_ptr<Expression> else_expr;
+	std::vector<BoundCaseCheck> case_checks;
+	std::unique_ptr<Expression> else_expr;
 };
 } // namespace duckdb

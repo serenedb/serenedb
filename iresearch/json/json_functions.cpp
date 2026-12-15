@@ -22,7 +22,7 @@ namespace duckdb {
 
 using JSONPathType = JSONCommon::JSONPathType;
 
-JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, string &path, idx_t &len) {
+JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, std::string &path, idx_t &len) {
 	if (path_val.IsNull()) {
 		throw BinderException("JSON path cannot be NULL");
 	}
@@ -56,7 +56,7 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, string &path
 	return path_type;
 }
 
-JSONReadFunctionData::JSONReadFunctionData(bool constant, string path_p, idx_t len, JSONPathType path_type_p)
+JSONReadFunctionData::JSONReadFunctionData(bool constant, std::string path_p, idx_t len, JSONPathType path_type_p)
     : constant(constant), path(std::move(path_p)), path_type(path_type_p), len(len) {
 	if (!constant) {
 		return;
@@ -65,8 +65,8 @@ JSONReadFunctionData::JSONReadFunctionData(bool constant, string path_p, idx_t l
 	tree.Add(parsed.steps, 0);
 }
 
-unique_ptr<FunctionData> JSONReadFunctionData::Copy() const {
-	return make_uniq<JSONReadFunctionData>(constant, path, len, path_type);
+std::unique_ptr<FunctionData> JSONReadFunctionData::Copy() const {
+	return std::make_unique<JSONReadFunctionData>(constant, path, len, path_type);
 }
 
 bool JSONReadFunctionData::Equals(const FunctionData &other_p) const {
@@ -74,12 +74,12 @@ bool JSONReadFunctionData::Equals(const FunctionData &other_p) const {
 	return constant == other.constant && path == other.path && len == other.len && path_type == other.path_type;
 }
 
-unique_ptr<FunctionData> JSONReadFunctionData::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> JSONReadFunctionData::Bind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(bound_function.GetArguments().size() == 2);
 	bool constant = false;
-	string path;
+	std::string path;
 	idx_t len = 0;
 	JSONPathType path_type = JSONPathType::REGULAR;
 	auto path_val = input.TryGetConstant(1);
@@ -95,10 +95,10 @@ unique_ptr<FunctionData> JSONReadFunctionData::Bind(BindScalarFunctionInput &inp
 	if (path_type == JSONCommon::JSONPathType::WILDCARD) {
 		bound_function.SetReturnType(LogicalType::LIST(bound_function.GetReturnType()));
 	}
-	return make_uniq<JSONReadFunctionData>(constant, std::move(path), len, path_type);
+	return std::make_unique<JSONReadFunctionData>(constant, std::move(path), len, path_type);
 }
 
-JSONReadManyFunctionData::JSONReadManyFunctionData(vector<string> paths_p, vector<idx_t> lens_p)
+JSONReadManyFunctionData::JSONReadManyFunctionData(std::vector<std::string> paths_p, std::vector<idx_t> lens_p)
     : paths(std::move(paths_p)), lens(std::move(lens_p)), parsed(paths.size()) {
 	for (idx_t i = 0; i < paths.size(); i++) {
 		JSONCommon::ParsePath(paths[i].c_str(), lens[i], false, false, parsed[i]);
@@ -106,8 +106,8 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(vector<string> paths_p, vecto
 	}
 }
 
-unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
-	return make_uniq<JSONReadManyFunctionData>(paths, lens);
+std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
+	return std::make_unique<JSONReadManyFunctionData>(paths, lens);
 }
 
 bool JSONReadManyFunctionData::Equals(const FunctionData &other_p) const {
@@ -115,11 +115,11 @@ bool JSONReadManyFunctionData::Equals(const FunctionData &other_p) const {
 	return paths == other.paths && lens == other.lens;
 }
 
-unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionInput &input) {
 	D_ASSERT(input.GetBoundFunction().GetArguments().size() == 2);
 
-	vector<string> paths;
-	vector<idx_t> lens;
+	std::vector<std::string> paths;
+	std::vector<idx_t> lens;
 	auto paths_val = input.GetConstant(1);
 
 	for (auto &path_val : ListValue::GetChildren(paths_val)) {
@@ -130,16 +130,16 @@ unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionInput 
 		}
 	}
 
-	return make_uniq<JSONReadManyFunctionData>(std::move(paths), std::move(lens));
+	return std::make_unique<JSONReadManyFunctionData>(std::move(paths), std::move(lens));
 }
 
 JSONFunctionLocalState::JSONFunctionLocalState(Allocator &allocator, JSONReadFlags read_flags)
-    : results(make_shared_ptr<ArenaAllocator>(allocator)), arena(allocator), parser(read_flags, allocator),
+    : results(std::make_shared<ArenaAllocator>(allocator)), arena(allocator), parser(read_flags, allocator),
       second_parser(read_flags, allocator), writer(JSONCommon::WRITE_FLAG) {
 }
 
 ArenaAllocator &JSONFunctionLocalState::Results(Vector &strings) {
-	StringVector::AddAuxiliaryData(strings, make_uniq<SharedDataHolder<ArenaAllocator>>(results));
+	StringVector::AddAuxiliaryData(strings, std::make_unique<SharedDataHolder<ArenaAllocator>>(results));
 	return *results;
 }
 
@@ -179,14 +179,14 @@ const TimestampTzZone *JSONFunctionLocalState::Zone(ClientContext &context) {
 	return zone.get();
 }
 
-unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
                                                             FunctionData *bind_data) {
-	return make_uniq<JSONFunctionLocalState>(state.GetContext());
+	return std::make_unique<JSONFunctionLocalState>(state.GetContext());
 }
 
-unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(CastLocalStateParameters &parameters) {
-	return parameters.context ? make_uniq<JSONFunctionLocalState>(*parameters.context)
-	                          : make_uniq<JSONFunctionLocalState>(Allocator::DefaultAllocator());
+std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(CastLocalStateParameters &parameters) {
+	return parameters.context ? std::make_unique<JSONFunctionLocalState>(*parameters.context)
+	                          : std::make_unique<JSONFunctionLocalState>(Allocator::DefaultAllocator());
 }
 
 JSONFunctionLocalState &JSONFunctionLocalState::ResetAndGet(ExpressionState &state) {
@@ -196,8 +196,8 @@ JSONFunctionLocalState &JSONFunctionLocalState::ResetAndGet(ExpressionState &sta
 	return lstate;
 }
 
-vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
-	vector<ScalarFunctionSet> functions;
+std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
+	std::vector<ScalarFunctionSet> functions;
 
 	// Extract functions
 	AddAliases({"json_extract", "json_extract_path"}, GetExtractFunction(), functions);
@@ -244,14 +244,14 @@ vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
 	return functions;
 }
 
-vector<PragmaFunctionSet> JSONFunctions::GetPragmaFunctions() {
-	vector<PragmaFunctionSet> functions;
+std::vector<PragmaFunctionSet> JSONFunctions::GetPragmaFunctions() {
+	std::vector<PragmaFunctionSet> functions;
 	functions.push_back(GetExecuteJsonSerializedSqlPragmaFunction());
 	return functions;
 }
 
-vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
-	vector<TableFunctionSet> functions;
+std::vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
+	std::vector<TableFunctionSet> functions;
 
 	// Reads JSON as string
 	functions.push_back(GetReadJSONObjectsFunction());
@@ -275,15 +275,15 @@ vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
 	return functions;
 }
 
-unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input) {
+std::unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"json", "jsonl", "ndjson", "geojson", "geojsonl"})) {
 		return nullptr;
 	}
-	auto table_function = make_uniq<TableFunctionRef>();
-	vector<unique_ptr<ParsedExpression>> children;
+	auto table_function = std::make_unique<TableFunctionRef>();
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = make_uniq<FunctionExpression>("read_json_auto", std::move(children));
+	table_function->function = std::make_unique<FunctionExpression>("read_json_auto", std::move(children));
 
 	if (!FileSystem::HasGlob(table_name)) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -297,7 +297,7 @@ static bool CastVarcharToJSON(Vector &source, Vector &result, idx_t count, CastP
 	auto &lstate = parameters.local_state->Cast<JSONFunctionLocalState>();
 
 	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t input) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t input) -> std::optional<string_t> {
 		auto data = input.GetData();
 		const auto length = input.GetSize();
 
@@ -307,7 +307,7 @@ static bool CastVarcharToJSON(Vector &source, Vector &result, idx_t count, CastP
 				HandleCastError::AssignError(JSONCommon::FormatParseError(data, length, error), parameters);
 				success = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		}
 
 		return input;
@@ -379,7 +379,7 @@ static bool StartsArrayLiteral(const string_t &input) {
 	return pos < size && data[pos] == '{';
 }
 
-static optional<list_entry_t> CastArrayLiteralToJSONList(const string_t &input, Vector &result,
+static std::optional<list_entry_t> CastArrayLiteralToJSONList(const string_t &input, Vector &result,
                                                          JSONFunctionLocalState &lstate, CastParameters &parameters,
                                                          bool &success) {
 	const auto current_size = ListVector::GetListSize(result);
@@ -387,7 +387,7 @@ static optional<list_entry_t> CastArrayLiteralToJSONList(const string_t &input, 
 	auto &child = ListVector::GetChildMutable(result);
 	const auto elements = FlatVector::GetDataMutable<string_t>(child);
 	idx_t end = current_size;
-	string error_message;
+	std::string error_message;
 	if (!VectorStringToList::SplitStringList(input, elements, end, child, parameters)) {
 		error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
 		                             "' can't be cast to the destination type ", result.GetType().ToString());
@@ -407,7 +407,7 @@ static optional<list_entry_t> CastArrayLiteralToJSONList(const string_t &input, 
 			HandleCastError::AssignError(error_message, parameters);
 			success = false;
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 	ListVector::SetListSize(result, end);
 	return list_entry_t {current_size, end - current_size};
@@ -418,7 +418,7 @@ static bool CastVarcharToJSONList(Vector &source, Vector &result, idx_t count, C
 
 	bool success = true;
 	UnaryExecutor::Execute<string_t, list_entry_t>(
-	    source, result, count, [&](const string_t &input) -> optional<list_entry_t> {
+	    source, result, count, [&](const string_t &input) -> std::optional<list_entry_t> {
 		    if (StartsArrayLiteral(input)) {
 			    return CastArrayLiteralToJSONList(input, result, lstate, parameters, success);
 		    }
@@ -440,7 +440,7 @@ static bool CastVarcharToJSONList(Vector &source, Vector &result, idx_t count, C
 				    }
 				    success = false;
 			    }
-			    return nullopt;
+			    return std::nullopt;
 		    }
 
 		    auto current_size = ListVector::GetListSize(result);

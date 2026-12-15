@@ -104,25 +104,25 @@ void PgBackupStopFunction(duckdb::DataChunk& args,
                        &ConnectionContext::Get(context));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
+std::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("lsn");
   return_types.emplace_back(pg::PG_LSN());
   names.emplace_back("labelfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("spcmapfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 struct PgBackupStopState final : duckdb::GlobalTableFunctionState {
   bool emitted = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<PgBackupStopState>();
+    return std::make_unique<PgBackupStopState>();
   }
 };
 

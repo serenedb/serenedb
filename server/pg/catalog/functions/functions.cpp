@@ -86,9 +86,9 @@ void RegisterTable(duckdb::BuiltinFunctions& loader, std::string_view schema,
   loader.AddFunction(std::move(info));
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindNull(
+std::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input) {
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value{input.bound_function.GetReturnType()});
 }
 

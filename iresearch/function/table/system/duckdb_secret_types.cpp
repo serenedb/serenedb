@@ -10,12 +10,12 @@ struct DuckDBSecretTypesData : public GlobalTableFunctionState {
 	DuckDBSecretTypesData() : offset(0) {
 	}
 
-	vector<SecretType> types;
+	std::vector<SecretType> types;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBSecretTypesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBSecretTypesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("type");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -28,8 +28,8 @@ static unique_ptr<FunctionData> DuckDBSecretTypesBind(ClientContext &context, Ta
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBSecretTypesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBSecretTypesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBSecretTypesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBSecretTypesData>();
 
 	auto &secret_manager = SecretManager::Get(context);
 	result->types = secret_manager.AllSecretTypes();

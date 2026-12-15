@@ -8,12 +8,12 @@ struct DuckDBEvictionQueuesData : public GlobalTableFunctionState {
 	DuckDBEvictionQueuesData() : offset(0) {
 	}
 
-	vector<EvictionQueueInformation> entries;
+	std::vector<EvictionQueueInformation> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBEvictionQueuesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                         vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBEvictionQueuesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                         std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("queue_index");
 	return_types.emplace_back(LogicalType::BIGINT);
 
@@ -29,8 +29,8 @@ static unique_ptr<FunctionData> DuckDBEvictionQueuesBind(ClientContext &context,
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBEvictionQueuesInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBEvictionQueuesData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBEvictionQueuesInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBEvictionQueuesData>();
 	result->entries = BufferManager::GetBufferManager(context).GetBufferPool().GetEvictionQueueInfo();
 	return std::move(result);
 }

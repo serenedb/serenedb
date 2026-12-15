@@ -395,19 +395,19 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	return Date::TryFromDate(year, month, day, result) ? DateCastResult::SUCCESS : DateCastResult::ERROR_RANGE;
 }
 
-string Date::FormatError(std::string_view str) {
+std::string Date::FormatError(std::string_view str) {
 	return absl::StrCat("invalid date field format: \"", str, "\", expected format is (YYYY-MM-DD)");
 }
 
-string Date::RangeError(std::string_view str) {
+std::string Date::RangeError(std::string_view str) {
 	return absl::StrCat("date field value out of range: \"", str, "\"");
 }
 
-string Date::RangeError(string_t str) {
+std::string Date::RangeError(string_t str) {
 	return RangeError(str.AsView());
 }
 
-string Date::FormatError(string_t str) {
+std::string Date::FormatError(string_t str) {
 	return FormatError(str.AsView());
 }
 
@@ -426,13 +426,13 @@ date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
 	return result;
 }
 
-date_t Date::FromString(const string &str, bool strict) {
+date_t Date::FromString(const std::string &str, bool strict) {
 	return Date::FromCString(str.c_str(), str.size(), strict);
 }
 
-string Date::ToString(date_t date) {
+std::string Date::ToString(date_t date) {
 	char buffer[DateToStringCast::MAX_LENGTH];
-	return string(buffer, DateToStringCast::Write(date, buffer));
+	return std::string(buffer, DateToStringCast::Write(date, buffer));
 }
 
 bool Date::IsLeapYear(int32_t year) {

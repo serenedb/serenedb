@@ -62,7 +62,7 @@ LogicalType GeoTypes::POLYGON_3D() {
 	    .WithAlias("POLYGON_3D");
 }
 
-LogicalType GeoTypes::CreateEnumType(const string &name, const vector<string> &members) {
+LogicalType GeoTypes::CreateEnumType(const std::string &name, const std::vector<std::string> &members) {
 	auto varchar_vector = Vector(LogicalType::VARCHAR, members.size());
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < members.size(); i++) {
@@ -72,8 +72,8 @@ LogicalType GeoTypes::CreateEnumType(const string &name, const vector<string> &m
 	return LogicalType::ENUM(varchar_vector, members.size()).WithAlias(name);
 }
 
-static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
-                                                       vector<unique_ptr<Expression>> &arguments) {
+static std::unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, BoundSimpleFunction &bound_function,
+                                                       std::vector<std::unique_ptr<Expression>> &arguments) {
 
 	CoordinateReferenceSystem crs;
 	auto found_crs = false;
@@ -129,7 +129,7 @@ static unique_ptr<FunctionData> PropagateTypesInternal(ClientContext &context, B
 
 	return nullptr;
 }
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -137,7 +137,7 @@ unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindScalarFunctionInput &input) 
 	return PropagateTypesInternal(context, bound_function, arguments);
 }
 
-unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();

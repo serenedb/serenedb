@@ -21,13 +21,13 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_database,
+std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_database,
                                                            const Identifier &target_database_name) {
-	auto info = make_uniq<CopyDatabaseInfo>(target_database_name);
+	auto info = std::make_unique<CopyDatabaseInfo>(target_database_name);
 	auto transaction = from_database.GetCatalogTransaction(context);
 	auto catalog_entries = PhysicalExport::GetNaiveExportOrder(context, from_database);
 	PhysicalExport::OrderEntries(from_database, transaction, catalog_entries);
-	unordered_map<idx_t, QualifiedName> user_types;
+	irs::containers::NodeHashMap<idx_t, QualifiedName> user_types;
 	for (auto &entry : catalog_entries) {
 		if (entry.get().type == CatalogType::TYPE_ENTRY && !entry.get().internal) {
 			user_types.emplace(entry.get().oid,
@@ -78,10 +78,10 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_databas
 		info->entries.push_back(std::move(create_info));
 	}
 
-	return make_uniq<LogicalCopyDatabase>(std::move(info));
+	return std::make_unique<LogicalCopyDatabase>(std::move(info));
 }
 
-unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog,
+std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog,
                                                          const Identifier &target_database_name) {
 	auto source_schemas = source_catalog.GetSchemas(context);
 
@@ -89,7 +89,7 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog
 	PhysicalExport::ExtractEntries(context, source_schemas, entries);
 	ReorderTableEntries(entries.tables);
 
-	vector<unique_ptr<LogicalOperator>> insert_nodes;
+	std::vector<std::unique_ptr<LogicalOperator>> insert_nodes;
 	for (auto &table_ref : entries.tables) {
 		auto &table = table_ref.get().Cast<TableCatalogEntry>();
 		// generate the insert statement
@@ -99,22 +99,22 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog
 		auto source_name = table.GetQualifiedName(table.name);
 		insert_node.qualified_name = source_name.WithCatalog(target_database_name);
 
-		auto from_tbl = make_uniq<BaseTableRef>();
+		auto from_tbl = std::make_unique<BaseTableRef>();
 		from_tbl->SetQualifiedName(source_name.WithCatalog(source_catalog.GetName()));
 
-		auto select_node = make_uniq<SelectNode>();
+		auto select_node = std::make_unique<SelectNode>();
 		auto &select_list = select_node->select_list;
 		for (auto &col : table.GetColumns().Physical()) {
 			if (col.Generated()) {
 				continue;
 			}
-			select_list.push_back(make_uniq<ColumnRefExpression>(col.Name(), table.name));
+			select_list.push_back(std::make_unique<ColumnRefExpression>(col.Name(), table.name));
 			insert_node.columns.push_back(col.Name());
 		}
 
 		select_node->from_table = std::move(from_tbl);
 
-		auto select_stmt = make_uniq<SelectStatement>();
+		auto select_stmt = std::make_unique<SelectStatement>();
 		select_stmt->node = std::move(select_node);
 
 		insert_node.select_statement = std::move(select_stmt);
@@ -122,16 +122,16 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_catalog
 		auto insert_plan = std::move(bound_insert.plan);
 		insert_nodes.push_back(std::move(insert_plan));
 	}
-	unique_ptr<LogicalOperator> result;
+	std::unique_ptr<LogicalOperator> result;
 	if (insert_nodes.empty()) {
-		vector<LogicalType> result_types;
+		std::vector<LogicalType> result_types;
 		result_types.push_back(LogicalType::BIGINT);
-		vector<unique_ptr<Expression>> expression_list;
-		expression_list.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(0)));
-		vector<vector<unique_ptr<Expression>>> expressions;
+		std::vector<std::unique_ptr<Expression>> expression_list;
+		expression_list.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(0)));
+		std::vector<std::vector<std::unique_ptr<Expression>>> expressions;
 		expressions.push_back(std::move(expression_list));
-		result = make_uniq<LogicalExpressionGet>(GenerateTableIndex(), std::move(result_types), std::move(expressions));
-		result->children.push_back(make_uniq<LogicalDummyScan>(GenerateTableIndex()));
+		result = std::make_unique<LogicalExpressionGet>(GenerateTableIndex(), std::move(result_types), std::move(expressions));
+		result->children.push_back(std::make_unique<LogicalDummyScan>(GenerateTableIndex()));
 	} else {
 		// use UNION ALL to combine the individual copy statements into a single node
 		result = UnionOperators(std::move(insert_nodes));
@@ -147,7 +147,7 @@ BoundStatement Binder::Bind(CopyDatabaseStatement &stmt) {
 	}
 	BoundStatement result;
 
-	unique_ptr<LogicalOperator> plan;
+	std::unique_ptr<LogicalOperator> plan;
 	auto &source_catalog = Catalog::GetCatalog(context, stmt.from_database);
 	auto &target_catalog = Catalog::GetCatalog(context, stmt.to_database);
 	if (&source_catalog == &target_catalog) {

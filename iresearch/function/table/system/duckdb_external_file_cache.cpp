@@ -8,15 +8,15 @@ struct DuckDBExternalFileCacheData : public GlobalTableFunctionState {
 	DuckDBExternalFileCacheData() : offset(0) {
 	}
 
-	vector<CachedFileInformation> entries;
+	std::vector<CachedFileInformation> entries;
 	idx_t offset;
 	//! The offset, published once per chunk (for progress)
-	atomic<idx_t> progress_offset {0};
+	std::atomic<idx_t> progress_offset {0};
 };
 
-static unique_ptr<FunctionData> DuckDBExternalFileCacheBind(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBExternalFileCacheBind(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names) {
 	names.emplace_back("path");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -35,9 +35,9 @@ static unique_ptr<FunctionData> DuckDBExternalFileCacheBind(ClientContext &conte
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBExternalFileCacheInit(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> DuckDBExternalFileCacheInit(ClientContext &context,
                                                                  TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBExternalFileCacheData>();
+	auto result = std::make_unique<DuckDBExternalFileCacheData>();
 	result->entries = ExternalFileCache::Get(context).GetCachedFileInformation();
 	return std::move(result);
 }

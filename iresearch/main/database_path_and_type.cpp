@@ -7,9 +7,9 @@
 
 namespace duckdb {
 
-string DBPathAndType::ExtensionPrefix(const string &path) {
+std::string DBPathAndType::ExtensionPrefix(const std::string &path) {
 	auto first_colon = path.find(':');
-	if (first_colon == string::npos || first_colon < 2) { // needs to be at least two characters because windows c: ...
+	if (first_colon == std::string::npos || first_colon < 2) { // needs to be at least two characters because windows c: ...
 		return "";
 	}
 	if (path.substr(first_colon, 3) == "://") {
@@ -24,7 +24,7 @@ string DBPathAndType::ExtensionPrefix(const string &path) {
 	return prefix;
 }
 
-void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
+void DBPathAndType::ExtractExtensionPrefix(std::string &path, std::string &db_type) {
 	auto extension = ExtensionPrefix(path);
 	if (!extension.empty()) {
 		// path is prefixed with an extension - remove the first occurrence of it
@@ -36,7 +36,7 @@ void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
 	}
 }
 
-void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, string &path, string &db_type) {
+void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, std::string &path, std::string &db_type) {
 	// if there isn't - check the magic bytes of the file (if any)
 	auto file_type = MagicBytes::CheckMagicBytes(context, fs, path);
 	db_type.clear();
@@ -45,7 +45,7 @@ void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, string
 	}
 }
 
-void DBPathAndType::ResolveDatabaseType(FileSystem &fs, string &path, string &db_type) {
+void DBPathAndType::ResolveDatabaseType(FileSystem &fs, std::string &path, std::string &db_type) {
 	if (!db_type.empty()) {
 		// database type specified explicitly - no need to check
 		return;

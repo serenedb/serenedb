@@ -42,10 +42,10 @@ public:
 		DynamicCastCheck<TARGET>(this);
 		return reinterpret_cast<const TARGET &>(*this);
 	}
-	virtual unique_ptr<ExtraDropInfo> Copy() const = 0;
+	virtual std::unique_ptr<ExtraDropInfo> Copy() const = 0;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
 };
 
 struct ExtraDropTriggerInfo : public ExtraDropInfo {
@@ -53,13 +53,13 @@ struct ExtraDropTriggerInfo : public ExtraDropInfo {
 	ExtraDropTriggerInfo(const ExtraDropTriggerInfo &info);
 
 	//! Table the trigger is on
-	unique_ptr<TableRef> base_table;
+	std::unique_ptr<TableRef> base_table;
 
 public:
-	unique_ptr<ExtraDropInfo> Copy() const override;
+	std::unique_ptr<ExtraDropInfo> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
 };
 
 struct ExtraDropSecretInfo : public ExtraDropInfo {
@@ -69,13 +69,13 @@ struct ExtraDropSecretInfo : public ExtraDropInfo {
 	//! Secret Persistence
 	SecretPersistType persist_mode = SecretPersistType::DEFAULT;
 	//! (optional) the name of the storage to drop from
-	string secret_storage;
+	std::string secret_storage;
 
 public:
-	unique_ptr<ExtraDropInfo> Copy() const override;
+	std::unique_ptr<ExtraDropInfo> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ExtraDropInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

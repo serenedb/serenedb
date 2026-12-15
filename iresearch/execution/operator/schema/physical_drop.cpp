@@ -34,7 +34,7 @@ static Catalog &DropCatalog(ClientContext &context, const DropInfo &target) {
 static optional_ptr<CatalogEntry> DropTarget(ClientContext &context, const DropInfo &target) {
 	if (target.type == CatalogType::SCHEMA_ENTRY) {
 		auto &path = target.GetQualifiedName().Path();
-		return Catalog::GetSchema(NoCheck, context, path.front(), vector<Identifier>(path.begin() + 1, path.end()),
+		return Catalog::GetSchema(NoCheck, context, path.front(), std::vector<Identifier>(path.begin() + 1, path.end()),
 		                          OnEntryNotFound::RETURN_NULL)
 		    .get();
 	}
@@ -48,9 +48,9 @@ static optional_ptr<CatalogEntry> DropTarget(ClientContext &context, const DropI
 static void DropTogether(ClientContext &context, const DropInfo &info) {
 	DropInfo statement(info);
 	statement.objects.clear();
-	vector<reference<Catalog>> catalogs;
+	std::vector<std::reference_wrapper<Catalog>> catalogs;
 	reference_map_t<Catalog, catalog_entry_vector_t> entries;
-	reference_map_t<Catalog, catalog_entry_map_t<vector<DropInfo>>> drops;
+	reference_map_t<Catalog, catalog_entry_map_t<std::vector<DropInfo>>> drops;
 	for (auto &object : info.objects) {
 		DropInfo drop(statement);
 		drop.type = object.type;

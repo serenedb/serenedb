@@ -26,11 +26,11 @@ void TreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRendere
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
-	return make_uniq<PrinterTreeRenderer>();
+std::unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
+	return std::make_unique<PrinterTreeRenderer>();
 }
 
-string TreeRenderer::RenderProfilerDisabled() {
+std::string TreeRenderer::RenderProfilerDisabled() {
 	return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to enable profiling!";
 }
 
@@ -38,18 +38,18 @@ string TreeRenderer::RenderProfilerDisabled() {
 // Built-in print format registry
 //===--------------------------------------------------------------------===//
 template <class T>
-static unique_ptr<TreeRenderer> MakeRenderer() {
-	return make_uniq<T>();
+static std::unique_ptr<TreeRenderer> MakeRenderer() {
+	return std::make_unique<T>();
 }
 
-static unique_ptr<TreeRenderer> MakeNoOutputRenderer() {
+static std::unique_ptr<TreeRenderer> MakeNoOutputRenderer() {
 	// the "no_output" format renders nothing and so has no renderer
 	return nullptr;
 }
 
 struct ProfilerPrintFormatEntry {
 	const char *name;
-	unique_ptr<TreeRenderer> (*create_renderer)();
+	std::unique_ptr<TreeRenderer> (*create_renderer)();
 };
 
 static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
@@ -69,7 +69,7 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
 };
 
 //! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
-static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &name) {
+static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const std::string &name) {
 	for (auto &entry : PRINT_FORMATS) {
 		if (absl::EqualsIgnoreCase(name, entry.name)) {
 			return entry;
@@ -78,18 +78,18 @@ static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const string &n
 	throw InvalidInputException(
 	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
 	    absl::StrJoin(PRINT_FORMATS, ", ",
-	                  [](string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
+	                  [](std::string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const string &name) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const std::string &name) {
 	return LookupProfilerPrintFormat(name).create_renderer();
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFormat &format) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFormat &format) {
 	return CreateRenderer(format.ToString());
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const string &name) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
 	if (auto renderer = CreateBuiltinRenderer(context, name)) {
 		return renderer;
 	}
@@ -100,7 +100,7 @@ unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, co
 	return renderer;
 }
 
-unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format) {
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format) {
 	return CreateRenderer(context, format.ToString());
 }
 

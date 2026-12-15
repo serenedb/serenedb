@@ -1,7 +1,7 @@
 #include "iresearch/azure/azure_filesystem.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -36,7 +36,7 @@ AzureFileHandle::AzureFileHandle(AzureStorageFileSystem &fs, const OpenFileInfo 
       // Options
       options(options) {
 	if (!flags.RequireParallelAccess() && !flags.DirectIO()) {
-		read_buffer = duckdb::unique_ptr<data_t[]>(new data_t[options.read_buffer_size]);
+		read_buffer = std::unique_ptr<data_t[]>(new data_t[options.read_buffer_size]);
 	}
 
 	// Set metadata of file when available, it avoids to invoke to the storage to get them.
@@ -98,7 +98,7 @@ bool AzureStorageFileSystem::LoadFileInfo(AzureFileHandle &handle) {
 	return true;
 }
 
-unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
+std::unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
                                                                 optional_ptr<FileOpener> opener) {
 	auto handle = CreateHandle(info, flags, opener);
 	if (handle && opener) {
@@ -108,7 +108,7 @@ unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileIn
 	return std::move(handle);
 }
 
-unique_ptr<FileHandle> AzureStorageFileSystem::OpenFile(const string &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> AzureStorageFileSystem::OpenFile(const std::string &path, FileOpenFlags flags,
                                                         optional_ptr<FileOpener> opener) {
 	return OpenFileExtended(OpenFileInfo(path), flags, opener);
 }
@@ -123,7 +123,7 @@ timestamp_t AzureStorageFileSystem::GetLastModifiedTime(FileHandle &handle) {
 	return afh.last_modified;
 }
 
-string AzureStorageFileSystem::GetVersionTag(FileHandle &handle) {
+std::string AzureStorageFileSystem::GetVersionTag(FileHandle &handle) {
 	auto &afh = handle.Cast<AzureFileHandle>();
 	return afh.etag;
 }
@@ -238,11 +238,11 @@ int64_t AzureStorageFileSystem::Read(FileHandle &handle, void *buffer, int64_t n
 	return nr_bytes;
 }
 
-static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &path, const AzureParsedUrl &parsed) {
+static std::string GetContextKeyPath(optional_ptr<FileOpener> opener, const std::string &path, const AzureParsedUrl &parsed) {
 	// context key == proto://{storage_account}{.}{endpoint}
 	// when storage account / endpoint unavailable, try to fetch via secret manager
-	string account;
-	string endpoint;
+	std::string account;
+	std::string endpoint;
 
 	if (parsed.is_fully_qualified) {
 		account = parsed.storage_account_name;
@@ -276,8 +276,8 @@ static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &p
 	return has_account ? account : endpoint;
 }
 
-shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(optional_ptr<FileOpener> opener,
-                                                                                const string &path,
+std::shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(optional_ptr<FileOpener> opener,
+                                                                                const std::string &path,
                                                                                 const AzureParsedUrl &parsed_url) {
 	Value value;
 	bool azure_context_caching = true;
@@ -286,9 +286,9 @@ shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(
 	}
 	auto client_context = FileOpener::TryGetClientContext(opener);
 
-	shared_ptr<AzureContextState> result;
+	std::shared_ptr<AzureContextState> result;
 	if (azure_context_caching && client_context) {
-		string key_path = GetContextKeyPath(opener, path, parsed_url);
+		std::string key_path = GetContextKeyPath(opener, path, parsed_url);
 		auto &registered_state = client_context->registered_state;
 
 		// Ok, now use account in key, or otherwise skip the cache
@@ -343,7 +343,7 @@ timestamp_t AzureStorageFileSystem::ToTimestamp(const Azure::DateTime &dt) {
 	return timestamp_t(micros);
 }
 
-string AzureStorageFileSystem::StripETagQuotes(string etag) {
+std::string AzureStorageFileSystem::StripETagQuotes(std::string etag) {
 	if (etag.size() >= 2 && etag.front() == '"' && etag.back() == '"') {
 		return etag.substr(1, etag.size() - 2);
 	}

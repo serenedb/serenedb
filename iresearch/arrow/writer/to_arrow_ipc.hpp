@@ -31,11 +31,11 @@ public:
 	static void RegisterToIPCFunction(BuiltinFunctions &loader);
 
 private:
-	static unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+	static std::unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
 	                                                     GlobalTableFunctionState *global_state);
-	static unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names);
+	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
 	static OperatorResultType Function(ExecutionContext &context, TableFunctionInput &data_p, DataChunk &input,
 	                                   DataChunk &output);
 	static OperatorFinalizeResultType FunctionFinal(ExecutionContext &context, TableFunctionInput &data_p,

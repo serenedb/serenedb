@@ -9,11 +9,11 @@ DefaultGenerator::DefaultGenerator(Catalog &catalog) : catalog(catalog), created
 DefaultGenerator::~DefaultGenerator() {
 }
 
-unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
+std::unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
 	throw InternalException("CreateDefaultEntry with ClientContext called but not supported in this generator");
 }
 
-unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(CatalogTransaction transaction,
+std::unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(CatalogTransaction transaction,
                                                               const Identifier &entry_name) {
 	if (!transaction.context) {
 		// no context - cannot create default entry

@@ -23,7 +23,7 @@ class Deserializer;
 enum class VacuumMaintenance : uint8_t { NONE, COMPACT, FLUSH, PACK };
 enum class VacuumScope : uint8_t { TABLE, INDEX, SCHEMA, DATABASE, ALL };
 
-string VacuumMaintenanceOption(VacuumMaintenance maintenance, VacuumScope scope);
+std::string VacuumMaintenanceOption(VacuumMaintenance maintenance, VacuumScope scope);
 
 struct VacuumOptions {
 	VacuumOptions() : vacuum(false), analyze(false) {
@@ -54,16 +54,16 @@ public:
 	explicit VacuumInfo(VacuumOptions options);
 
 	const VacuumOptions options;
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 	bool has_table;
-	unique_ptr<TableRef> ref;
+	std::unique_ptr<TableRef> ref;
 
 public:
-	unique_ptr<VacuumInfo> Copy();
-	string ToString() const;
+	std::unique_ptr<VacuumInfo> Copy();
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

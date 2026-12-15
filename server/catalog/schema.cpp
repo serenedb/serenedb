@@ -157,7 +157,7 @@ bool MoveOverload(Schema& schema, Schema& target_schema,
   moved->permissions = function.OverloadPermissions(*moved);
   moved->comment = function.OverloadComment(*moved);
   moved->oid = overload_oid;
-  duckdb::unique_ptr<duckdb::CreateInfo> destination;
+  std::unique_ptr<duckdb::CreateInfo> destination;
   if (target) {
     destination = target->GetSerializedInfo();
     auto& macros = destination->Cast<duckdb::CreateMacroInfo>().macros;
@@ -214,7 +214,7 @@ void ReownDependents(duckdb::CatalogTransaction transaction, Schema& schema,
             duckdb::CatalogType::SEQUENCE_ENTRY, sequence.name, info);
     }
   }
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> indexes;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> indexes;
   schema.Set(duckdb::CatalogType::INDEX_ENTRY)
     .Scan(transaction, [&](duckdb::CatalogEntry& index) {
       if (index.Cast<duckdb::IndexCatalogEntry>().table_oid == relation.oid) {
@@ -286,7 +286,7 @@ bool ChangesStructField(const duckdb::AlterInfo& info) {
   }
 }
 
-duckdb::unique_ptr<duckdb::AlterInfo> StructFieldRetype(
+std::unique_ptr<duckdb::AlterInfo> StructFieldRetype(
   const duckdb::TableCatalogEntry& table, const duckdb::AlterTableInfo& alter) {
   duckdb::StructFieldRemap remap;
   duckdb::Identifier column;
@@ -328,8 +328,8 @@ duckdb::unique_ptr<duckdb::AlterInfo> StructFieldRetype(
     }
     remap.error.Throw();
   }
-  return duckdb::make_uniq<duckdb::ChangeColumnTypeInfo>(
-    alter.GetAlterEntryData(), duckdb::vector<duckdb::Identifier>{column},
+  return std::make_unique<duckdb::ChangeColumnTypeInfo>(
+    alter.GetAlterEntryData(), std::vector<duckdb::Identifier>{column},
     std::move(remap.new_type), std::move(remap.remap_expression));
 }
 
@@ -366,7 +366,7 @@ SchemaSets::SchemaSets(bool case_sensitive, OidIndex& oids)
 Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
                duckdb::optional_ptr<duckdb::SchemaCatalogEntry> parent,
                std::shared_ptr<SchemaSets> sets,
-               duckdb::shared_ptr<duckdb::SchemaInfo> schema_info)
+               std::shared_ptr<duckdb::SchemaInfo> schema_info)
   : duckdb::SchemaCatalogEntry{catalog, info, parent, std::move(schema_info)},
     _sets{std::move(sets)} {
   if (!_sets) {
@@ -375,7 +375,7 @@ Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
   }
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> Schema::AlterEntry(
+std::unique_ptr<duckdb::CatalogEntry> Schema::AlterEntry(
   duckdb::CatalogTransaction transaction, duckdb::AlterInfo& info) {
   auto create = GetInfo();
   auto& schema_info = create->Cast<duckdb::CreateSchemaInfo>();
@@ -390,7 +390,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> Schema::AlterEntry(
     info.Cast<duckdb::AlterPermissionsInfo>().ApplyTo(schema_info.permissions,
                                                       type, nullptr);
   }
-  auto result = duckdb::make_uniq<Schema>(catalog, schema_info, nullptr, _sets,
+  auto result = std::make_unique<Schema>(catalog, schema_info, nullptr, _sets,
                                           GetSchemaInfo());
   result->_inherited = _inherited;
   return result;
@@ -499,7 +499,7 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
 void Schema::CheckRoutineName(
   duckdb::CatalogTransaction transaction, duckdb::CatalogType type,
   const duckdb::Identifier& name,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>& overloads) {
+  const std::vector<std::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
   if (!catalog.IsCaseSensitive() || Transactions::Get().Replaying()) {
     return;
@@ -533,7 +533,7 @@ void Schema::CheckRoutineName(duckdb::CatalogTransaction transaction,
 
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::Add(
   duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+  std::unique_ptr<duckdb::CatalogEntry> entry,
   duckdb::OnCreateConflict on_conflict) {
   DeclareModified(transaction, catalog);
   const auto type = entry->type;
@@ -697,14 +697,14 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateFunction(
   if (AlterExisting(transaction, info, info.GetFunctionName())) {
     return nullptr;
   }
-  duckdb::unique_ptr<duckdb::StandardEntry> function;
+  std::unique_ptr<duckdb::StandardEntry> function;
   switch (info.type) {
     case duckdb::CatalogType::SCALAR_FUNCTION_ENTRY:
-      function = duckdb::make_uniq<duckdb::ScalarFunctionCatalogEntry>(
+      function = std::make_unique<duckdb::ScalarFunctionCatalogEntry>(
         catalog, *this, info.Cast<duckdb::CreateScalarFunctionInfo>());
       break;
     case duckdb::CatalogType::TABLE_FUNCTION_ENTRY:
-      function = duckdb::make_uniq<duckdb::TableFunctionCatalogEntry>(
+      function = std::make_unique<duckdb::TableFunctionCatalogEntry>(
         catalog, *this, info.Cast<duckdb::CreateTableFunctionInfo>());
       break;
     case duckdb::CatalogType::MACRO_ENTRY:
@@ -713,11 +713,11 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateFunction(
         catalog, *this, info.Cast<duckdb::CreateMacroInfo>());
       break;
     case duckdb::CatalogType::AGGREGATE_FUNCTION_ENTRY:
-      function = duckdb::make_uniq<duckdb::AggregateFunctionCatalogEntry>(
+      function = std::make_unique<duckdb::AggregateFunctionCatalogEntry>(
         catalog, *this, info.Cast<duckdb::CreateAggregateFunctionInfo>());
       break;
     case duckdb::CatalogType::WINDOW_FUNCTION_ENTRY:
-      function = duckdb::make_uniq<duckdb::WindowFunctionCatalogEntry>(
+      function = std::make_unique<duckdb::WindowFunctionCatalogEntry>(
         catalog, *this, info.Cast<duckdb::CreateWindowFunctionInfo>());
       break;
     default:
@@ -779,7 +779,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateView(
     return nullptr;
   }
   return Add(transaction,
-             duckdb::make_uniq<duckdb::ViewCatalogEntry>(catalog, *this, info),
+             std::make_unique<duckdb::ViewCatalogEntry>(catalog, *this, info),
              info.on_conflict);
 }
 
@@ -787,7 +787,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateSequence(
   duckdb::CatalogTransaction transaction, duckdb::CreateSequenceInfo& info) {
   auto result =
     Add(transaction,
-        duckdb::make_uniq<duckdb::SequenceCatalogEntry>(catalog, *this, info),
+        std::make_unique<duckdb::SequenceCatalogEntry>(catalog, *this, info),
         info.on_conflict);
   if (result && !info.owned_by.empty()) {
     duckdb::ChangeOwnershipInfo ownership{
@@ -805,7 +805,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTableFunction(
   duckdb::CatalogTransaction transaction,
   duckdb::CreateTableFunctionInfo& info) {
   auto entry =
-    duckdb::make_uniq<duckdb::TableFunctionCatalogEntry>(catalog, *this, info);
+    std::make_unique<duckdb::TableFunctionCatalogEntry>(catalog, *this, info);
   entry->internal = info.internal;
   return Add(transaction, std::move(entry), info.on_conflict);
 }
@@ -814,7 +814,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCopyFunction(
   duckdb::CatalogTransaction transaction,
   duckdb::CreateCopyFunctionInfo& info) {
   auto entry =
-    duckdb::make_uniq<duckdb::CopyFunctionCatalogEntry>(catalog, *this, info);
+    std::make_unique<duckdb::CopyFunctionCatalogEntry>(catalog, *this, info);
   entry->internal = info.internal;
   return Add(transaction, std::move(entry), info.on_conflict);
 }
@@ -823,7 +823,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreatePragmaFunction(
   duckdb::CatalogTransaction transaction,
   duckdb::CreatePragmaFunctionInfo& info) {
   auto entry =
-    duckdb::make_uniq<duckdb::PragmaFunctionCatalogEntry>(catalog, *this, info);
+    std::make_unique<duckdb::PragmaFunctionCatalogEntry>(catalog, *this, info);
   entry->internal = info.internal;
   return Add(transaction, std::move(entry), info.on_conflict);
 }
@@ -831,7 +831,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreatePragmaFunction(
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCollation(
   duckdb::CatalogTransaction transaction, duckdb::CreateCollationInfo& info) {
   auto entry =
-    duckdb::make_uniq<duckdb::CollateCatalogEntry>(catalog, *this, info);
+    std::make_unique<duckdb::CollateCatalogEntry>(catalog, *this, info);
   entry->internal = info.internal;
   return Add(transaction, std::move(entry), info.on_conflict);
 }
@@ -839,7 +839,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCollation(
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateCoordinateSystem(
   duckdb::CatalogTransaction transaction,
   duckdb::CreateCoordinateSystemInfo& info) {
-  auto entry = duckdb::make_uniq<duckdb::CoordinateSystemCatalogEntry>(
+  auto entry = std::make_unique<duckdb::CoordinateSystemCatalogEntry>(
     catalog, *this, info);
   entry->internal = info.internal;
   return Add(transaction, std::move(entry), info.on_conflict);
@@ -853,7 +853,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateType(
     return nullptr;
   }
   return Add(transaction,
-             duckdb::make_uniq<duckdb::TypeCatalogEntry>(catalog, *this, info),
+             std::make_unique<duckdb::TypeCatalogEntry>(catalog, *this, info),
              info.on_conflict);
 }
 
@@ -868,7 +868,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateTokenizer(
     pg::CompileTokenizer(transaction.GetContext(), *this, info);
   }
   return Add(transaction,
-             duckdb::make_uniq<TokenizerCatalogEntry>(catalog, *this, info),
+             std::make_unique<TokenizerCatalogEntry>(catalog, *this, info),
              info.on_conflict);
 }
 
@@ -893,7 +893,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateJob(
     state->temporary = catalog.GetAttached().shared_from_this();
   }
   auto job =
-    duckdb::make_uniq<JobCatalogEntry>(catalog, *this, info, std::move(state));
+    std::make_unique<JobCatalogEntry>(catalog, *this, info, std::move(state));
   if (transaction.context) {
     job->ScheduleAtCommit(*transaction.context);
   }
@@ -1337,7 +1337,7 @@ void Schema::ScanTree(duckdb::CatalogTransaction transaction,
 
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::CreateSchema(
   duckdb::CatalogTransaction transaction, duckdb::CreateSchemaInfo& info) {
-  return Add(transaction, duckdb::make_uniq<Schema>(catalog, info, this),
+  return Add(transaction, std::make_unique<Schema>(catalog, info, this),
              info.on_conflict);
 }
 

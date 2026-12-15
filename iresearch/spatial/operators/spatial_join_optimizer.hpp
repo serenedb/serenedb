@@ -5,7 +5,7 @@
 namespace duckdb {
 
 struct SpatialJoinOptimizer {
-	static void Optimize(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+	static void Optimize(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 };
 
 } // namespace duckdb

@@ -103,6 +103,7 @@
 #include "search/store.h"
 #include "search/task.h"
 #include "utils/run_history.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -165,12 +166,12 @@ size_t ReindexHistorySize(duckdb::ClientContext& context) {
 struct ReindexTarget {
   std::string name;
   std::string database;
-  duckdb::vector<duckdb::Identifier> schema_path;
+  std::vector<duckdb::Identifier> schema_path;
   duckdb::idx_t database_id;
   // Every pass reads the index's configuration and its storage off the entry,
   // which owns both.
   duckdb::optional_ptr<const catalog::InvertedIndexEntry> index;
-  duckdb::unique_ptr<duckdb::CreateViewInfo> view_info;
+  std::unique_ptr<duckdb::CreateViewInfo> view_info;
   bool view_as_owner = false;
   std::string relation_name;
   duckdb::idx_t relation_id = 0;
@@ -186,7 +187,7 @@ duckdb::QualifiedName QualifiedIn(const ReindexTarget& target,
 // Resolution plus every REINDEX precondition error.
 ReindexTarget ResolveTarget(duckdb::ClientContext& context,
                             const std::string& name,
-                            duckdb::vector<duckdb::Identifier> schema_path,
+                            std::vector<duckdb::Identifier> schema_path,
                             const std::string& catalog_p) {
   if (name.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -239,7 +240,7 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
   target.relation_id = view.oid;
   target.relation_owner = view.permissions.owner;
   target.view_info =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateViewInfo>(
+    irs::utils::downCast<duckdb::CreateViewInfo>(
       view.GetInfo());
   target.view_as_owner = view.BindsAsOwner();
   return target;
@@ -262,7 +263,7 @@ class PassConnection {
   }
 
   void RunPass(const ReindexTarget& target,
-               duckdb::unique_ptr<SereneDBCreateIndexInfo> info) {
+               std::unique_ptr<SereneDBCreateIndexInfo> info) {
     info->index_type = "inverted";
     for (const auto& key : target.index->parsed_expressions) {
       info->expressions.emplace_back(key->Copy());
@@ -274,7 +275,7 @@ class PassConnection {
     info->table = duckdb::Identifier{target.relation_name};
     info->SetQualifiedName(
       QualifiedIn(target, info->GetQualifiedName().Name()));
-    auto statement = duckdb::make_uniq<duckdb::CreateStatement>();
+    auto statement = std::make_unique<duckdb::CreateStatement>();
     statement->info = std::move(info);
     auto result = _system.conn->Query(std::move(statement));
     if (result->HasError()) {
@@ -284,8 +285,8 @@ class PassConnection {
     }
   }
 
-  duckdb::unique_ptr<duckdb::QueryResult> Query(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement) {
+  std::unique_ptr<duckdb::QueryResult> Query(
+    std::unique_ptr<duckdb::SQLStatement> statement) {
     return _system.conn->Query(std::move(statement));
   }
 
@@ -316,21 +317,21 @@ class PassConnection {
 
 bool CollectDeadRows(duckdb::ClientContext& context,
                      ConnectionContext& conn_ctx, const ReindexTarget& target,
-                     duckdb::unique_ptr<duckdb::ParsedExpression> condition,
+                     std::unique_ptr<duckdb::ParsedExpression> condition,
                      std::vector<std::pair<uint64_t, int64_t>>& rows) {
   // Statement object, no SQL text: values travel verbatim.
-  auto select = duckdb::make_uniq<duckdb::SelectNode>();
+  auto select = std::make_unique<duckdb::SelectNode>();
   select->select_list.emplace_back(
-    duckdb::make_uniq<duckdb::ColumnRefExpression>(
+    std::make_unique<duckdb::ColumnRefExpression>(
       duckdb::Identifier{"file_index"}));
   select->select_list.emplace_back(
-    duckdb::make_uniq<duckdb::ColumnRefExpression>(
+    std::make_unique<duckdb::ColumnRefExpression>(
       duckdb::Identifier{"row_number"}));
-  auto table = duckdb::make_uniq<duckdb::BaseTableRef>();
+  auto table = std::make_unique<duckdb::BaseTableRef>();
   table->SetQualifiedName(QualifiedIn(target, duckdb::Identifier{target.name}));
   select->from_table = std::move(table);
   select->where_clause = std::move(condition);
-  auto statement = duckdb::make_uniq<duckdb::SelectStatement>();
+  auto statement = std::make_unique<duckdb::SelectStatement>();
   statement->node = std::move(select);
   PassConnection pass{context, conn_ctx, target};
   auto result = pass.Query(std::move(statement));
@@ -387,7 +388,7 @@ using EqRow = std::vector<EqConjunct>;
 // One applicable-delete set and the covered files it applies to.
 struct EqGroup {
   std::vector<const IcebergObserve::EqCovered*> files;
-  duckdb::vector<duckdb::reference<const duckdb::IcebergEqualityDeleteFile>>
+  std::vector<std::reference_wrapper<const duckdb::IcebergEqualityDeleteFile>>
     deletes;
 };
 
@@ -436,8 +437,8 @@ std::vector<EqGroup> GroupCoveredFiles(const IcebergObserve& observe) {
 // IS-NULL-carrying rows are deduplicated: they become an
 // OR branch each; NULL-free rows feed an IN semi-join, repeats can't hurt.
 std::vector<EqRow> ParseEqRows(
-  const duckdb::vector<
-    duckdb::reference<const duckdb::IcebergEqualityDeleteFile>>& delete_files,
+  const std::vector<
+    std::reference_wrapper<const duckdb::IcebergEqualityDeleteFile>>& delete_files,
   const IcebergObserve& observe, const ViewFastPath& fast_path,
   const duckdb::CreateViewInfo& view_info) {
   // Field id -> view output position.
@@ -513,13 +514,13 @@ std::vector<EqRow> ParseEqRows(
   return rows;
 }
 
-duckdb::unique_ptr<duckdb::ParsedExpression> CombineExprs(
+std::unique_ptr<duckdb::ParsedExpression> CombineExprs(
   duckdb::ExpressionType type,
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> exprs) {
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> exprs) {
   if (exprs.size() == 1) {
     return std::move(exprs[0]);
   }
-  return duckdb::make_uniq<duckdb::ConjunctionExpression>(type,
+  return std::make_unique<duckdb::ConjunctionExpression>(type,
                                                           std::move(exprs));
 }
 
@@ -527,27 +528,27 @@ duckdb::unique_ptr<duckdb::ParsedExpression> CombineExprs(
 // uniform column set -- one ColumnDataCollection (no per-row expression
 // nodes), planned as a hash semi-join. IS-NULL rows cannot ride IN (NULL
 // never matches) and stay plain OR branches.
-duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
+std::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
   const std::vector<EqRow>& rows, const duckdb::CreateViewInfo& view_info) {
   const auto column_ref = [&](uint64_t pos) {
-    return duckdb::make_uniq<duckdb::ColumnRefExpression>(view_info.names[pos]);
+    return std::make_unique<duckdb::ColumnRefExpression>(view_info.names[pos]);
   };
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> branches;
   std::vector<const EqRow*> in_rows;
   in_rows.reserve(rows.size());
   for (const auto& row : rows) {
     if (absl::c_any_of(row, [](const EqConjunct& conjunct) {
           return conjunct.value.IsNull();
         })) {
-      duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> conjuncts;
+      std::vector<std::unique_ptr<duckdb::ParsedExpression>> conjuncts;
       conjuncts.reserve(row.size());
       for (const auto& conjunct : row) {
         if (!conjunct.value.IsNull()) {
-          conjuncts.push_back(duckdb::make_uniq<duckdb::ComparisonExpression>(
+          conjuncts.push_back(std::make_unique<duckdb::ComparisonExpression>(
             duckdb::ExpressionType::COMPARE_EQUAL, column_ref(conjunct.pos),
             duckdb::ConstantExpression::FromValue(conjunct.value)));
         } else {
-          conjuncts.push_back(duckdb::make_uniq<duckdb::OperatorExpression>(
+          conjuncts.push_back(std::make_unique<duckdb::OperatorExpression>(
             duckdb::ExpressionType::OPERATOR_IS_NULL,
             column_ref(conjunct.pos)));
         }
@@ -577,8 +578,8 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     while (end < in_rows.size() && same_columns(head, *in_rows[end])) {
       ++end;
     }
-    duckdb::vector<duckdb::LogicalType> types;
-    duckdb::vector<duckdb::Identifier> names;
+    std::vector<duckdb::LogicalType> types;
+    std::vector<duckdb::Identifier> names;
     types.reserve(head.size());
     names.reserve(head.size());
     for (const auto& conjunct : head) {
@@ -587,7 +588,7 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     }
     auto& allocator = duckdb::Allocator::DefaultAllocator();
     auto collection =
-      duckdb::make_uniq<duckdb::ColumnDataCollection>(allocator, types);
+      std::make_unique<duckdb::ColumnDataCollection>(allocator, types);
     duckdb::DataChunk chunk;
     chunk.Initialize(allocator, types);
     for (; begin < end; ++begin) {
@@ -607,31 +608,31 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     if (chunk.size() != 0) {
       collection->Append(chunk);
     }
-    auto values_ref = duckdb::make_uniq<duckdb::ColumnDataRef>(
+    auto values_ref = std::make_unique<duckdb::ColumnDataRef>(
       std::move(collection), std::move(names));
     // The subquery's star expansion qualifies columns by the binding alias;
     // an anonymous ref has none and the binder throws.
     values_ref->alias = duckdb::Identifier{"eq_delete_rows"};
-    auto select_node = duckdb::make_uniq<duckdb::SelectNode>();
+    auto select_node = std::make_unique<duckdb::SelectNode>();
     select_node->select_list.push_back(
-      duckdb::make_uniq<duckdb::StarExpression>());
+      std::make_unique<duckdb::StarExpression>());
     select_node->from_table = std::move(values_ref);
-    auto select = duckdb::make_uniq<duckdb::SelectStatement>();
+    auto select = std::make_unique<duckdb::SelectStatement>();
     select->node = std::move(select_node);
 
-    duckdb::unique_ptr<duckdb::ParsedExpression> keys;
+    std::unique_ptr<duckdb::ParsedExpression> keys;
     if (head.size() == 1) {
       keys = column_ref(head[0].pos);
     } else {
-      duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> parts;
+      std::vector<std::unique_ptr<duckdb::ParsedExpression>> parts;
       parts.reserve(head.size());
       for (const auto& conjunct : head) {
         parts.push_back(column_ref(conjunct.pos));
       }
       keys =
-        duckdb::make_uniq<duckdb::FunctionExpression>("row", std::move(parts));
+        std::make_unique<duckdb::FunctionExpression>("row", std::move(parts));
     }
-    auto in_expr = duckdb::make_uniq<duckdb::SubqueryExpression>();
+    auto in_expr = std::make_unique<duckdb::SubqueryExpression>();
     in_expr->GetSubqueryTypeMutable() = duckdb::SubqueryType::ANY;
     in_expr->GetComparisonTypeMutable() = duckdb::ExpressionType::COMPARE_EQUAL;
     in_expr->SubqueryMutable() = std::move(select);
@@ -643,17 +644,17 @@ duckdb::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
 }
 
 // file_index IN (covered...) -- the pk's flat file half.
-duckdb::unique_ptr<duckdb::ParsedExpression> BuildFileScope(
+std::unique_ptr<duckdb::ParsedExpression> BuildFileScope(
   const std::vector<const IcebergObserve::EqCovered*>& files) {
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> in_children;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> in_children;
   in_children.reserve(files.size() + 1);
-  in_children.push_back(duckdb::make_uniq<duckdb::ColumnRefExpression>(
+  in_children.push_back(std::make_unique<duckdb::ColumnRefExpression>(
     duckdb::Identifier{"file_index"}));
   for (const auto* covered : files) {
     in_children.push_back(duckdb::ConstantExpression::FromValue(
       duckdb::Value::UBIGINT(covered->file_id)));
   }
-  return duckdb::make_uniq<duckdb::OperatorExpression>(
+  return std::make_unique<duckdb::OperatorExpression>(
     duckdb::ExpressionType::COMPARE_IN, std::move(in_children));
 }
 
@@ -671,14 +672,14 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
     // no eq road, the covered files rescan instead.
     return false;
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> branches;
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> branches;
   for (const auto& group : GroupCoveredFiles(observe)) {
     const auto rows =
       ParseEqRows(group.deletes, observe, src.fast_path, view_info);
     if (rows.empty()) {
       return false;
     }
-    branches.push_back(duckdb::make_uniq<duckdb::ConjunctionExpression>(
+    branches.push_back(std::make_unique<duckdb::ConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND, BuildEqWhere(rows, view_info),
       BuildFileScope(group.files)));
   }
@@ -779,7 +780,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   // REAL view (the bind hook narrows the leaf's file list, so the reader
   // still applies every delete flavor). The pass commits like an ordinary
   // CREATE INDEX; Finalize publishes manifest_next.
-  auto info = duckdb::make_uniq<SereneDBCreateIndexInfo>();
+  auto info = std::make_unique<SereneDBCreateIndexInfo>();
   info->source_index = target.index->name;
   info->removed_files = std::move(files.del_files);
   info->removed_masks = std::move(masks);
@@ -798,7 +799,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
 void RunFullRebuild(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                     const ReindexTarget& target) {
   PassConnection pass_conn{context, conn_ctx, target};
-  auto info = duckdb::make_uniq<SereneDBCreateIndexInfo>();
+  auto info = std::make_unique<SereneDBCreateIndexInfo>();
   info->source_index = target.index->name;
   pass_conn.RunPass(target, std::move(info));
 }
@@ -995,7 +996,7 @@ class ReindexSession {
 
 ReindexOutcome RunReindex(duckdb::ClientContext& context,
                           const std::string& name,
-                          duckdb::vector<duckdb::Identifier> schema_path,
+                          std::vector<duckdb::Identifier> schema_path,
                           const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
@@ -1046,10 +1047,10 @@ struct ReindexRunsState final : duckdb::GlobalTableFunctionState {
   size_t offset = 0;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
+std::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -1068,9 +1069,9 @@ duckdb::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> ReindexRunsInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> ReindexRunsInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = duckdb::make_uniq<ReindexRunsState>();
+  auto result = std::make_unique<ReindexRunsState>();
   irs::containers::FlatHashMap<duckdb::idx_t, catalog::SereneDBCatalog*>
     databases;
   const auto& role = duckdb::Role(context, input.bound_role);
@@ -1157,10 +1158,10 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
     id_by_path.emplace(entry.path, id);
   }
   const auto files = ListSourceFiles(*mfbd.file_list);
-  auto in_expr = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+  auto in_expr = std::make_unique<duckdb::BoundOperatorExpression>(
     duckdb::ExpressionType::COMPARE_IN, duckdb::LogicalType::BOOLEAN);
   auto& in_children = in_expr->GetChildrenMutable();
-  in_children.push_back(duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+  in_children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
     duckdb::LogicalType::UBIGINT, 0ULL));
   for (const auto& path : info.delta_files) {
     const auto it = id_by_path.find(path);
@@ -1169,7 +1170,7 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
     if (ordinal >= files.size() || files[ordinal].path != path) {
       ThrowSourceMoved();
     }
-    in_children.push_back(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+    in_children.push_back(std::make_unique<duckdb::BoundConstantExpression>(
       duckdb::Value::UBIGINT(ordinal)));
   }
   // First-file stats don't describe the narrowed scan; without this the
@@ -1177,16 +1178,16 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
   mfbd.initial_reader.reset();
   leaf.table_filters.PushFilter(
     file_index_slot,
-    duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(in_expr)));
+    std::make_unique<duckdb::ExpressionFilter>(std::move(in_expr)));
 }
 
 void AddDeltaFileBase(duckdb::Binder& binder, duckdb::LogicalProjection& proj,
                       duckdb::ProjectionIndex file_index_slot,
                       uint64_t delta_file_base) {
   auto& slot = proj.expressions[file_index_slot.GetIndex()];
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> args;
+  std::vector<std::unique_ptr<duckdb::Expression>> args;
   args.emplace_back(std::move(slot));
-  args.emplace_back(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  args.emplace_back(std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::UBIGINT(delta_file_base)));
   duckdb::FunctionBinder function_binder{binder};
   duckdb::ErrorData error;
@@ -1199,7 +1200,7 @@ void AddDeltaFileBase(duckdb::Binder& binder, duckdb::LogicalProjection& proj,
 void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
              const duckdb::QualifiedName& index) {
   const auto& parts = index.Path();
-  duckdb::vector<duckdb::Identifier> schema_path;
+  std::vector<duckdb::Identifier> schema_path;
   for (size_t i = 1; i + 1 < parts.size(); ++i) {
     if (!parts[i].empty()) {
       schema_path.push_back(parts[i]);

@@ -72,7 +72,7 @@ ClickHousePoolConnection ClickHouseConnectionPool::GetConnection() {
 
 std::unique_ptr<ClickHouseConnection> ClickHouseConnectionPool::CreateNewConnection() {
 	auto conn = ClickHouseConnection::Open(clickhouse_catalog.GetConnectionParams());
-	return make_uniq<ClickHouseConnection>(std::move(conn));
+	return std::make_unique<ClickHouseConnection>(std::move(conn));
 }
 
 bool ClickHouseConnectionPool::CheckConnectionHealthy(ClickHouseConnection &conn) {

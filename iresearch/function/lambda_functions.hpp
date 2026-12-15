@@ -30,7 +30,7 @@ public:
 
 private:
 	struct Capture {
-		vector<bool> loaded;
+		std::vector<bool> loaded;
 		SelectionVector positions;
 		SelectionVector slice;
 		idx_t stored = 0;
@@ -44,7 +44,7 @@ private:
 	ExpressionState &state;
 	idx_t first_column;
 	idx_t first_child;
-	vector<Capture> captures;
+	std::vector<Capture> captures;
 	DataChunk stores;
 	DataChunk views;
 	optional_ptr<const SelectionVector> rows;
@@ -56,17 +56,17 @@ private:
 };
 
 struct LambdaFunctionData : public FunctionData {
-	static bool LambdaExpressionEquals(const shared_ptr<Expression> &left, const shared_ptr<Expression> &right) {
+	static bool LambdaExpressionEquals(const std::shared_ptr<Expression> &left, const std::shared_ptr<Expression> &right) {
 		return left == right || (left && right && left->Equals(*right));
 	}
 
 	DUCKDB_API virtual optional_ptr<const Expression> GetLambdaExpression() const = 0;
-	DUCKDB_API virtual void SetLambdaExpression(shared_ptr<Expression> lambda_expr) = 0;
+	DUCKDB_API virtual void SetLambdaExpression(std::shared_ptr<Expression> lambda_expr) = 0;
 };
 
 struct ListLambdaBindData final : public LambdaFunctionData {
 public:
-	ListLambdaBindData(const LogicalType &return_type, shared_ptr<Expression> lambda_expr, const bool has_index = false,
+	ListLambdaBindData(const LogicalType &return_type, std::shared_ptr<Expression> lambda_expr, const bool has_index = false,
 	                   const bool has_initial = false, const idx_t index_offset = 1)
 	    : return_type(return_type), lambda_expr(std::move(lambda_expr)), has_index(has_index), has_initial(has_initial),
 	      index_offset(index_offset), is_volatile(this->lambda_expr && this->lambda_expr->IsVolatile()) {};
@@ -74,7 +74,7 @@ public:
 	//! Return type of the scalar function
 	LogicalType return_type;
 	//! Lambda expression that the expression executor executes
-	shared_ptr<Expression> lambda_expr;
+	std::shared_ptr<Expression> lambda_expr;
 	//! True, if the last parameter in a lambda parameter list represents the index of the current list element
 	bool has_index;
 	bool has_initial;
@@ -82,8 +82,8 @@ public:
 	bool is_volatile;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ListLambdaBindData>(*this);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ListLambdaBindData>(*this);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -96,13 +96,13 @@ public:
 	static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
 	                      const BoundScalarFunction &function);
 	//! Deserializes a lambda function's bind data
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &);
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &);
 
 	optional_ptr<const Expression> GetLambdaExpression() const override {
 		return lambda_expr.get();
 	}
 
-	void SetLambdaExpression(shared_ptr<Expression> lambda_expr_p) override {
+	void SetLambdaExpression(std::shared_ptr<Expression> lambda_expr_p) override {
 		lambda_expr = std::move(lambda_expr_p);
 		is_volatile = lambda_expr->IsVolatile();
 	}
@@ -114,15 +114,15 @@ public:
 	static LogicalType DetermineListChildType(const LogicalType &child_type);
 
 	//! Returns the parameter type for binary lambdas
-	static LogicalType BindBinaryChildren(const vector<LogicalType> &function_child_types, const idx_t parameter_idx);
+	static LogicalType BindBinaryChildren(const std::vector<LogicalType> &function_child_types, const idx_t parameter_idx);
 
 	//! Checks for NULL list parameter and prepared statements and adds bound cast expression
-	static unique_ptr<FunctionData> ListLambdaPrepareBind(vector<unique_ptr<Expression>> &arguments,
+	static std::unique_ptr<FunctionData> ListLambdaPrepareBind(std::vector<std::unique_ptr<Expression>> &arguments,
 	                                                      ClientContext &context, BoundScalarFunction &bound_function);
 
 	//! Returns the ListLambdaBindData containing the lambda expression
-	static unique_ptr<FunctionData> ListLambdaBind(ClientContext &, BoundScalarFunction &bound_function,
-	                                               vector<unique_ptr<Expression>> &arguments,
+	static std::unique_ptr<FunctionData> ListLambdaBind(ClientContext &, BoundScalarFunction &bound_function,
+	                                               std::vector<std::unique_ptr<Expression>> &arguments,
 	                                               const bool has_index = false);
 
 	//! Internally executes list_transform
@@ -182,7 +182,7 @@ public:
 		const bool is_all_constant;
 	};
 
-	static unique_ptr<FunctionLocalState>
+	static std::unique_ptr<FunctionLocalState>
 	ListLambdaInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data);
 };
 

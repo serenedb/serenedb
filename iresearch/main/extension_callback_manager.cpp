@@ -9,7 +9,7 @@ namespace duckdb {
 
 struct ExtensionCallbackRegistry {
 	//! Set of callbacks that can be installed by extensions
-	vector<shared_ptr<ExtensionCallback>> extension_callbacks;
+	std::vector<std::shared_ptr<ExtensionCallback>> extension_callbacks;
 };
 
 ExtensionCallbackManager &ExtensionCallbackManager::Get(ClientContext &context) {
@@ -25,12 +25,12 @@ ExtensionCallbackManager &ExtensionCallbackManager::Get(DatabaseInstance &db) {
 }
 
 ExtensionCallbackManager::ExtensionCallbackManager() {
-	registry_versions.push_back(make_uniq<ExtensionCallbackRegistry>());
+	registry_versions.push_back(std::make_unique<ExtensionCallbackRegistry>());
 	callback_registry.store(registry_versions.back().get(), std::memory_order_release);
 }
 
 ExtensionCallbackRegistry &ExtensionCallbackManager::NextVersion() {
-	registry_versions.push_back(make_uniq<ExtensionCallbackRegistry>(Current()));
+	registry_versions.push_back(std::make_unique<ExtensionCallbackRegistry>(Current()));
 	return *registry_versions.back();
 }
 
@@ -44,29 +44,29 @@ const ExtensionCallbackRegistry &ExtensionCallbackManager::Current() const {
 ExtensionCallbackManager::~ExtensionCallbackManager() {
 }
 
-void ExtensionCallbackManager::Register(shared_ptr<ExtensionCallback> extension) {
-	lock_guard<mutex> guard(registry_lock);
+void ExtensionCallbackManager::Register(std::shared_ptr<ExtensionCallback> extension) {
+	absl::MutexLock guard(registry_lock);
 	auto &new_registry = NextVersion();
 	new_registry.extension_callbacks.push_back(std::move(extension));
 	Publish(new_registry);
 }
 
 template <class T>
-ExtensionCallbackIteratorHelper<T>::ExtensionCallbackIteratorHelper(const vector<T> &vec) : vec(vec) {
+ExtensionCallbackIteratorHelper<T>::ExtensionCallbackIteratorHelper(const std::vector<T> &vec) : vec(vec) {
 }
 
 template <class T>
 ExtensionCallbackIteratorHelper<T>::~ExtensionCallbackIteratorHelper() {
 }
 
-ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>> ExtensionCallbackManager::ExtensionCallbacks() const {
-	return ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>>(Current().extension_callbacks);
+ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>> ExtensionCallbackManager::ExtensionCallbacks() const {
+	return ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>>(Current().extension_callbacks);
 }
 
-void ExtensionCallback::Register(DBConfig &config, shared_ptr<ExtensionCallback> extension) {
+void ExtensionCallback::Register(DBConfig &config, std::shared_ptr<ExtensionCallback> extension) {
 	config.GetCallbackManager().Register(std::move(extension));
 }
 
-template class ExtensionCallbackIteratorHelper<shared_ptr<ExtensionCallback>>;
+template class ExtensionCallbackIteratorHelper<std::shared_ptr<ExtensionCallback>>;
 
 } // namespace duckdb

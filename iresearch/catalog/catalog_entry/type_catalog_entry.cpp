@@ -40,23 +40,23 @@ TypeCatalogEntry::TypeCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 		user_type = user_type.WithAlias(name.GetIdentifierName());
 	}
 	if (postgres && !internal) {
-		auto extension_info = user_type.HasExtensionInfo() ? make_uniq<ExtensionTypeInfo>(*user_type.GetExtensionInfo())
-		                                                   : make_uniq<ExtensionTypeInfo>();
+		auto extension_info = user_type.HasExtensionInfo() ? std::make_unique<ExtensionTypeInfo>(*user_type.GetExtensionInfo())
+		                                                   : std::make_unique<ExtensionTypeInfo>();
 		extension_info->properties[ExtensionTypeInfo::CATALOG_OID_PROPERTY] = Value::UBIGINT(oid);
 		user_type = user_type.WithExtensionInfo(std::move(extension_info));
 	}
 }
 
-unique_ptr<CatalogEntry> TypeCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> TypeCatalogEntry::Copy(ClientContext &context) const {
 	auto info_copy = GetInfo();
 	auto &cast_info = info_copy->Cast<CreateTypeInfo>();
 	cast_info.oid = oid;
-	auto result = make_uniq<TypeCatalogEntry>(catalog, ParentSchema(context), cast_info);
+	auto result = std::make_unique<TypeCatalogEntry>(catalog, ParentSchema(context), cast_info);
 	return std::move(result);
 }
 
-unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
-	auto result = make_uniq<CreateTypeInfo>();
+std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
+	auto result = std::make_unique<CreateTypeInfo>();
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->type = user_type;
 	result->dependencies = dependencies;
@@ -67,7 +67,7 @@ unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-string TypeCatalogEntry::ToSQL() const {
+std::string TypeCatalogEntry::ToSQL() const {
 	// Strip off the potential alias so ToString doesn't just output the alias
 	auto user_type_copy = user_type.WithAlias("");
 	D_ASSERT(user_type_copy.GetAlias().empty());

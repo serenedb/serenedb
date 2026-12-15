@@ -12,11 +12,11 @@ DiscardStatement::DiscardStatement(DiscardTarget target)
 DiscardStatement::DiscardStatement(const DiscardStatement &other) : SQLStatement(other), target(other.target) {
 }
 
-unique_ptr<SQLStatement> DiscardStatement::Copy() const {
-	return unique_ptr<DiscardStatement>(new DiscardStatement(*this));
+std::unique_ptr<SQLStatement> DiscardStatement::Copy() const {
+	return std::unique_ptr<DiscardStatement>(new DiscardStatement(*this));
 }
 
-string DiscardStatement::ToString() const {
+std::string DiscardStatement::ToString() const {
 	return absl::StrCat("DISCARD ", magic_enum::enum_name(target));
 }
 

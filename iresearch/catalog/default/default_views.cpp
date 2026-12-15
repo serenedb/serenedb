@@ -48,7 +48,7 @@ DefaultViewGenerator::DefaultViewGenerator(Catalog &catalog, SchemaCatalogEntry 
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier &input_schema,
+std::unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier &input_schema,
                                                                 const Identifier &input_name) const {
 	auto &views = InternalViewIndex();
 	auto it = views.find(ViewKey(input_schema.GetIdentifierName(), input_name.GetIdentifierName()));
@@ -56,7 +56,7 @@ unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier
 		return nullptr;
 	}
 	auto &view = internal_views[it->second];
-	auto result = make_uniq<CreateViewInfo>();
+	auto result = std::make_unique<CreateViewInfo>();
 	result->SetQualifiedName(QualifiedName({input_schema}, input_name));
 	result->sql = view.sql;
 	result->temporary = true;
@@ -69,9 +69,9 @@ bool DefaultViewGenerator::ServesViewsOf(const Identifier &view_schema) const {
 	return view_schema == DEFAULT_SCHEMA && ServesDefaults(schema.name, view_schema);
 }
 
-unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext &context,
                                                                   const Identifier &entry_name) {
-	unique_ptr<CreateViewInfo> info;
+	std::unique_ptr<CreateViewInfo> info;
 	if (ServesViewsOf(schema.name)) {
 		info = GetDefaultView(schema.name, entry_name);
 	}
@@ -79,13 +79,13 @@ unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext 
 		info = GetDefaultView(DEFAULT_SCHEMA, entry_name);
 	}
 	if (info) {
-		return make_uniq_base<CatalogEntry, ViewCatalogEntry>(catalog, schema, *info);
+		return std::make_unique<ViewCatalogEntry>(catalog, schema, *info);
 	}
 	return nullptr;
 }
 
-vector<Identifier> DefaultViewGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultViewGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	for (idx_t index = 0; internal_views[index].name != nullptr; index++) {
 		if (ServesViewsOf(internal_views[index].schema)) {
 			result.emplace_back(internal_views[index].name);

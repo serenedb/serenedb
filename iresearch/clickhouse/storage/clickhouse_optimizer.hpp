@@ -15,7 +15,7 @@ namespace duckdb {
 
 class ClickHouseOptimizer {
 public:
-	static void Optimize(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan);
+	static void Optimize(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 };
 
 } // namespace duckdb

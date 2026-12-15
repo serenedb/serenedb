@@ -112,7 +112,7 @@ void S3UrlStyleSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 }
 
 Value S3UrlSchemeAliasesSetting::GetDefault() {
-	return Value::LIST(LogicalType::VARCHAR, vector<Value>());
+	return Value::LIST(LogicalType::VARCHAR, std::vector<Value>());
 }
 
 void S3UrlSchemeAliasesSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
@@ -179,7 +179,7 @@ S3UploadConfig S3UploadConfig::ReadFrom(optional_ptr<FileOpener> opener, const S
 	Value value;
 
 	if (FileOpener::TryGetCurrentSetting(opener, "s3_uploader_max_filesize", value)) {
-		uploader_max_filesize = DBConfig::ParseMemoryLimit(value.GetValue<string>());
+		uploader_max_filesize = DBConfig::ParseMemoryLimit(value.GetValue<std::string>());
 	} else {
 		uploader_max_filesize = S3UploadConfig::DEFAULT_MAX_FILESIZE;
 	}
@@ -228,7 +228,7 @@ bool S3UploadConfig::HasPartCapacity(idx_t reserved_parts) const {
 }
 
 void S3Settings::Initialize(DBConfig &config) {
-	auto provider = make_uniq<AWSEnvironmentCredentialsProvider>(config);
+	auto provider = std::make_unique<AWSEnvironmentCredentialsProvider>(config);
 	provider->SetAll();
 }
 

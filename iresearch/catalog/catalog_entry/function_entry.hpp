@@ -26,7 +26,7 @@ public:
 	}
 
 	Identifier alias_of;
-	vector<FunctionDescription> descriptions;
+	std::vector<FunctionDescription> descriptions;
 	RoleCapability required_capability = RoleCapability::None;
 };
 } // namespace duckdb

@@ -197,14 +197,14 @@ void DecodeEncodedBuffer(CSVEncoderBuffer &encoded_buffer, char *target_buffer, 
 	const char *reason = result.status != Utf8DecodeStatus::INVALID ? "incomplete character at the end of the input"
 	                     : UTF32                                    ? "invalid UTF-32 code point"
 	                                                                : "invalid UTF-16 code unit";
-	throw InvalidInputException(unordered_map<string, string> {{"encoding_error", reason}},
+	throw InvalidInputException(irs::containers::NodeHashMap<std::string, std::string> {{"encoding_error", reason}},
 	                            UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
 }
 
 } // namespace
 
 struct DefaultEncodeMethod {
-	string name;
+	std::string name;
 	encode_t encode_function;
 	idx_t ratio;
 	idx_t bytes_per_iteration;

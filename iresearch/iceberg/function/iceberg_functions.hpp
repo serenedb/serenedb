@@ -17,8 +17,8 @@ class BuiltinFunctions;
 
 class IcebergFunctions {
 public:
-	static vector<TableFunctionSet> GetTableFunctions(BuiltinFunctions &loader);
-	static vector<ScalarFunctionSet> GetScalarFunctions();
+	static std::vector<TableFunctionSet> GetTableFunctions(BuiltinFunctions &loader);
+	static std::vector<ScalarFunctionSet> GetScalarFunctions();
 	static TableFunctionSet GetIcebergDeletesScanFunction(ClientContext &context);
 
 private:

@@ -22,7 +22,7 @@ struct DBGenFunctionData : public TableFunctionData {
 	double sf = 0;
 	Identifier catalog = INVALID_CATALOG;
 	Identifier schema = DEFAULT_SCHEMA;
-	string suffix;
+	std::string suffix;
 	bool overwrite = false;
 	uint32_t children = 1;
 	int step = -1;
@@ -30,9 +30,9 @@ struct DBGenFunctionData : public TableFunctionData {
 
 struct DBGenGlobalState : public GlobalTableFunctionState {
 	bool schema_created = false;
-	atomic<bool> finished {false};
-	mutable mutex generator_lock;
-	unique_ptr<tpch::DBGenGenerator> generator;
+	std::atomic<bool> finished {false};
+	mutable absl::Mutex generator_lock;
+	std::unique_ptr<tpch::DBGenGenerator> generator;
 };
 
 class DBGenYieldTask : public AsyncTask {
@@ -42,14 +42,14 @@ public:
 };
 
 static AsyncResult DBGenYield() {
-	vector<unique_ptr<AsyncTask>> tasks;
-	tasks.push_back(make_uniq<DBGenYieldTask>());
+	std::vector<std::unique_ptr<AsyncTask>> tasks;
+	tasks.push_back(std::make_unique<DBGenYieldTask>());
 	return AsyncResult(std::move(tasks));
 }
 
-static unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunctionBindInput &input,
-                                          vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<DBGenFunctionData>();
+static std::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunctionBindInput &input,
+                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<DBGenFunctionData>();
 
 	// Set the current catalog and schema.
 	const auto current_catalog = DatabaseManager::GetDefaultDatabase(context);
@@ -93,8 +93,8 @@ static unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunctionB
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> DbgenInit(ClientContext &context, TableFunctionInitInput &input) {
-	return make_uniq<DBGenGlobalState>();
+std::unique_ptr<GlobalTableFunctionState> DbgenInit(ClientContext &context, TableFunctionInitInput &input) {
+	return std::make_unique<DBGenGlobalState>();
 }
 
 static void DbgenFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -109,7 +109,7 @@ static void DbgenFunction(ClientContext &context, TableFunctionInput &data_p, Da
 		auto generator = tpch::CreateDBGenGenerator(context, data.sf, data.catalog, data.schema, data.suffix,
 		                                            data.children, data.step);
 		{
-			lock_guard<mutex> guard(state.generator_lock);
+			absl::MutexLock guard(state.generator_lock);
 			state.generator = std::move(generator);
 		}
 		state.schema_created = true;
@@ -118,7 +118,7 @@ static void DbgenFunction(ClientContext &context, TableFunctionInput &data_p, Da
 	while (true) {
 		bool finished = false;
 		{
-			lock_guard<mutex> guard(state.generator_lock);
+			absl::MutexLock guard(state.generator_lock);
 			finished = !state.generator || state.generator->GenerateNext();
 		}
 		if (finished) {
@@ -140,7 +140,7 @@ static double DbgenProgress(ClientContext &context, const FunctionData *bind_dat
 	}
 	auto &state = global_state->Cast<DBGenGlobalState>();
 	{
-		lock_guard<mutex> guard(state.generator_lock);
+		absl::MutexLock guard(state.generator_lock);
 		if (state.generator) {
 			return state.generator->Progress();
 		}
@@ -154,8 +154,8 @@ struct TPCHData : public GlobalTableFunctionState {
 	idx_t offset;
 };
 
-unique_ptr<GlobalTableFunctionState> TPCHInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<TPCHData>();
+std::unique_ptr<GlobalTableFunctionState> TPCHInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<TPCHData>();
 	return std::move(result);
 }
 
@@ -164,7 +164,7 @@ struct TPCHQueriesBindData : public TableFunctionData {
 	bool has_sf = false;
 	double sf = 1;
 
-	string GetQuery(int query) const {
+	std::string GetQuery(int query) const {
 		return has_sf ? tpch::DBGenWrapper::GetQuery(query, sf) : tpch::DBGenWrapper::GetQuery(query);
 	}
 };
@@ -195,9 +195,9 @@ static void BindQueryScaleFactor(TableFunctionBindInput &input, const char *func
 	bind_data.sf = sf.GetValue<double>();
 }
 
-static duckdb::unique_ptr<FunctionData> TPCHQueryBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<TPCHQueriesBindData>();
+static std::unique_ptr<FunctionData> TPCHQueryBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<TPCHQueriesBindData>();
 	BindQueryScaleFactor(input, "tpch_queries", *result);
 
 	names.emplace_back("query_nr");
@@ -233,9 +233,9 @@ static void TPCHQueryFunction(ClientContext &context, TableFunctionInput &data_p
 	}
 }
 
-static duckdb::unique_ptr<FunctionData> TPCHQueryAnswerBind(ClientContext &context, TableFunctionBindInput &input,
-                                                            vector<LogicalType> &return_types,
-                                                            vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> TPCHQueryAnswerBind(ClientContext &context, TableFunctionBindInput &input,
+                                                            std::vector<LogicalType> &return_types,
+                                                            std::vector<Identifier> &names) {
 	names.emplace_back("query_nr");
 	return_types.emplace_back(LogicalType::INTEGER);
 
@@ -251,7 +251,7 @@ static duckdb::unique_ptr<FunctionData> TPCHQueryAnswerBind(ClientContext &conte
 static void TPCHQueryAnswerFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.global_state->Cast<TPCHData>();
 	idx_t tpch_queries = 22;
-	vector<double> scale_factors {0.01, 0.1, 1};
+	std::vector<double> scale_factors {0.01, 0.1, 1};
 	idx_t total_answers = tpch_queries * scale_factors.size();
 	if (data.offset >= total_answers) {
 		// finished returning values
@@ -278,7 +278,7 @@ static void TPCHQueryAnswerFunction(ClientContext &context, TableFunctionInput &
 	}
 }
 
-static string PragmaTpchQuery(ClientContext &context, const FunctionParameters &parameters) {
+static std::string PragmaTpchQuery(ClientContext &context, const FunctionParameters &parameters) {
 	if (parameters.values[0].IsNull()) {
 		throw InvalidInputException("Cannot use NULL as argument for the TPC-H query number");
 	}
@@ -318,7 +318,7 @@ void RegisterTpch(BuiltinFunctions &loader) {
 
 	// create the TPCH_QUERIES function that returns the queries, optionally parameterized for a scale factor
 	TableFunctionSet tpch_queries_set("tpch_queries");
-	for (auto &arguments : vector<vector<LogicalType>> {{}, {LogicalType::DOUBLE}}) {
+	for (auto &arguments : std::vector<std::vector<LogicalType>> {{}, {LogicalType::DOUBLE}}) {
 		TableFunction tpch_query_func(arguments, TPCHQueryFunction, TPCHQueryBind, TPCHInit);
 		tpch_query_func.GetSignature().WithTypedKwargs(
 		    "options", [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });

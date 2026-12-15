@@ -22,7 +22,7 @@ public:
 
 public:
 	LogicalVacuum();
-	explicit LogicalVacuum(unique_ptr<VacuumInfo> info);
+	explicit LogicalVacuum(std::unique_ptr<VacuumInfo> info);
 
 public:
 	VacuumInfo &GetInfo() {
@@ -30,12 +30,12 @@ public:
 	}
 
 public:
-	unique_ptr<VacuumInfo> info;
+	std::unique_ptr<VacuumInfo> info;
 	BoundVacuumMaintenance maintenance;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 	bool SupportSerialization() const override {
 		return maintenance.maintenance == VacuumMaintenance::NONE;

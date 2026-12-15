@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -70,6 +70,6 @@ enum class OptimizerType : uint32_t {
 
 std::string_view OptimizerTypeToString(OptimizerType type);
 OptimizerType OptimizerTypeFromString(std::string_view str);
-vector<string> ListAllOptimizers();
+std::vector<std::string> ListAllOptimizers();
 
 } // namespace duckdb

@@ -118,7 +118,7 @@ void BuiltinFunctions::AddFunction(PragmaFunctionSet function) {
 	catalog.CreatePragmaFunction(transaction, info);
 }
 
-void BuiltinFunctions::AddFunction(const string &name, PragmaFunctionSet functions) {
+void BuiltinFunctions::AddFunction(const std::string &name, PragmaFunctionSet functions) {
 	CreatePragmaFunctionInfo info(Identifier(name), std::move(functions));
 	AsBuiltin(catalog, info);
 	catalog.CreatePragmaFunction(transaction, info);
@@ -152,7 +152,7 @@ void BuiltinFunctions::AddCollation(CreateCollationInfo &info) {
 	catalog.CreateFunction(transaction, function);
 }
 
-void BuiltinFunctions::AddCollation(string name, ScalarFunction function, bool combinable,
+void BuiltinFunctions::AddCollation(std::string name, ScalarFunction function, bool combinable,
                                     bool not_required_for_equality) {
 	CreateCollationInfo info(Identifier(std::move(name)), std::move(function), combinable, not_required_for_equality);
 	AsBuiltin(catalog, info);
@@ -223,7 +223,7 @@ void BuiltinFunctions::AddFunctionOverload(AggregateFunction function) {
 	aggregate_function.functions.AddFunction(std::move(function));
 }
 
-void BuiltinFunctions::AddType(string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
+void BuiltinFunctions::AddType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
 	D_ASSERT(!type_name.empty());
 	CreateTypeInfo info(std::move(type_name), std::move(type), bind_modifiers);
 	info.temporary = true;

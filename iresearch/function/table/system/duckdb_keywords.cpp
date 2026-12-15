@@ -9,12 +9,12 @@ struct DuckDBKeywordsData : public GlobalTableFunctionState {
 	DuckDBKeywordsData() : offset(0) {
 	}
 
-	vector<ParserKeyword> entries;
+	std::vector<ParserKeyword> entries;
 	idx_t offset;
 };
 
-static unique_ptr<FunctionData> DuckDBKeywordsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBKeywordsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("keyword_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -24,8 +24,8 @@ static unique_ptr<FunctionData> DuckDBKeywordsBind(ClientContext &context, Table
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBKeywordsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBKeywordsData>();
+std::unique_ptr<GlobalTableFunctionState> DuckDBKeywordsInit(ClientContext &context, TableFunctionInitInput &input) {
+	auto result = std::make_unique<DuckDBKeywordsData>();
 	result->entries = Parser::KeywordList();
 	return std::move(result);
 }

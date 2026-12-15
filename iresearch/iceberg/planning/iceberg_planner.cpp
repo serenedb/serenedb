@@ -27,7 +27,7 @@ void IcebergPlannerRoutine::VisitOperator(LogicalOperator &op) {
 		VisitScan(op);
 	}
 	// Post-bind runs before subqueries are lowered into operator children.
-	LogicalOperatorVisitor::EnumerateExpressions(op, [&](unique_ptr<Expression> *expression) {
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expression) {
 		ExpressionIterator::VisitExpression<BoundSubqueryExpression>(**expression,
 		                                                             [&](const BoundSubqueryExpression &subquery) {
 			                                                             if (subquery.Subquery().plan) {

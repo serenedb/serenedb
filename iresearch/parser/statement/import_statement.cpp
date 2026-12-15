@@ -5,18 +5,18 @@
 
 namespace duckdb {
 
-ImportStatement::ImportStatement(string directory_p)
+ImportStatement::ImportStatement(std::string directory_p)
     : SQLStatement(StatementType::IMPORT_STATEMENT), directory(std::move(directory_p)) {
 }
 
 ImportStatement::ImportStatement(const ImportStatement &other) : SQLStatement(other), directory(other.directory) {
 }
 
-unique_ptr<SQLStatement> ImportStatement::Copy() const {
-	return unique_ptr<ImportStatement>(new ImportStatement(*this));
+std::unique_ptr<SQLStatement> ImportStatement::Copy() const {
+	return std::unique_ptr<ImportStatement>(new ImportStatement(*this));
 }
 
-string ImportStatement::ToString() const {
+std::string ImportStatement::ToString() const {
 	return absl::StrCat("IMPORT DATABASE ", KeywordHelper::WriteQuotedAndEscaped(directory, '\''), ";");
 }
 

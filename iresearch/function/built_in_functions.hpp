@@ -52,13 +52,13 @@ public:
 	void AddFunction(CreateTableFunctionInfo info);
 	void AddFunction(PragmaFunction function);
 	void AddFunction(PragmaFunctionSet function);
-	void AddFunction(const string &name, PragmaFunctionSet functions);
+	void AddFunction(const std::string &name, PragmaFunctionSet functions);
 	void AddFunction(CreateSecretFunction function);
 	void AddFunction(CopyFunction function);
 	void AddFunction(CreateMacroInfo &info);
 
 	void AddCollation(CreateCollationInfo &info);
-	void AddCollation(string name, ScalarFunction function, bool combinable = false,
+	void AddCollation(std::string name, ScalarFunction function, bool combinable = false,
 	                  bool not_required_for_equality = false);
 
 	ScalarFunctionCatalogEntry &GetFunction(const Identifier &name);
@@ -72,7 +72,7 @@ public:
 	void AddFunctionOverload(ScalarFunctionSet function);
 	void AddFunctionOverload(AggregateFunction function);
 
-	void AddType(string type_name, LogicalType type, bind_logical_type_function_t bind_function = nullptr);
+	void AddType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_function = nullptr);
 	void AddSecretType(SecretType secret_type);
 	void AddCastFunction(const LogicalType &source, const LogicalType &target, bind_cast_function_t function,
 	                     int64_t implicit_cast_cost = -1);

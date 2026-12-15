@@ -50,8 +50,8 @@ JobCatalogEntry::JobCatalogEntry(duckdb::Catalog& catalog,
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateJobInfo>();
+std::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
+  auto info = std::make_unique<duckdb::CreateJobInfo>();
   info->SetQualifiedName(GetQualifiedName(name));
   info->schedule = _schedule;
   info->suspended = _suspended;
@@ -63,22 +63,22 @@ duckdb::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
   return std::move(info);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<JobCatalogEntry>(catalog, ParentSchema(context),
+  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context),
                                             info->Cast<duckdb::CreateJobInfo>(),
                                             _state);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
+std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
   duckdb::ClientContext& context, duckdb::AlterInfo& info) {
   ScheduleAtCommit(context);
   if (info.type == duckdb::AlterType::CHANGE_OWNERSHIP) {
     return Copy(context);
   }
   if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
-    return duckdb::make_uniq<JobCatalogEntry>(
+    return std::make_unique<JobCatalogEntry>(
       catalog, ParentSchema(context),
       info.Cast<duckdb::ReplaceDefinitionInfo>()
         .definition->Cast<duckdb::CreateJobInfo>(),
@@ -104,7 +104,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
     case duckdb::AlterJobType::RENAME:
       return duckdb::StandardEntry::AlterEntry(context, info);
   }
-  return duckdb::make_uniq<JobCatalogEntry>(catalog, ParentSchema(context),
+  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context),
                                             next, _state);
 }
 
@@ -125,7 +125,7 @@ void JobCatalogEntry::ScheduleAtCommit(duckdb::ClientContext& context) const {
 }
 
 void JobCatalogEntry::OnDrop() {
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
   absl::MutexLock lock{&_state->mutex};
   _state->dropped = true;
   temporary = std::move(_state->temporary);

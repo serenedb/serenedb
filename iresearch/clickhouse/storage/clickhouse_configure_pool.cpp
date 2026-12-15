@@ -20,7 +20,7 @@ namespace {
 enum class ExecState { UNINITIALIZED, EXHAUSTED };
 
 struct ConfigurePoolBindData : public TableFunctionData {
-	std::pair<string, bool> catalog_name;
+	std::pair<std::string, bool> catalog_name;
 	std::pair<dbconnector::pool::AcquireMode, bool> acquire_mode;
 	std::pair<uint64_t, bool> max_connections;
 	std::pair<uint64_t, bool> wait_timeout_millis;
@@ -37,12 +37,12 @@ struct ConfigurePoolBindData : public TableFunctionData {
 		return it->second;
 	}
 
-	static std::pair<string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
+	static std::pair<std::string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
 		Value val = Lookup(map, key);
 		if (val.IsNull()) {
 			return std::make_pair("", true);
 		}
-		string str = StringValue::Get(val);
+		std::string str = StringValue::Get(val);
 		return std::make_pair(std::move(str), false);
 	}
 
@@ -64,7 +64,7 @@ struct ConfigurePoolBindData : public TableFunctionData {
 
 	static std::pair<dbconnector::pool::AcquireMode, bool> LookupAcquireMode(const named_argument_map_t &map,
 	                                                                         std::string_view key) {
-		std::pair<string, bool> st_pair = LookupString(map, key);
+		std::pair<std::string, bool> st_pair = LookupString(map, key);
 		if (st_pair.second) {
 			return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
 		}
@@ -96,14 +96,14 @@ struct LocalState : public LocalTableFunctionState {
 
 } // namespace
 
-static void AddColumn(vector<LogicalType> &return_types, vector<Identifier> &names, std::string_view col_name,
+static void AddColumn(std::vector<LogicalType> &return_types, std::vector<Identifier> &names, std::string_view col_name,
                       LogicalType col_type) {
 	names.emplace_back(col_name);
 	return_types.emplace_back(col_type);
 }
 
-static unique_ptr<FunctionData> ConfigurePoolBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ConfigurePoolBind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	AddColumn(return_types, names, "catalog_name", LogicalType::VARCHAR);
 	AddColumn(return_types, names, "acquire_mode", LogicalType::VARCHAR);
 	AddColumn(return_types, names, "available_connections", LogicalType::UBIGINT);
@@ -120,16 +120,16 @@ static unique_ptr<FunctionData> ConfigurePoolBind(ClientContext &context, TableF
 	AddColumn(return_types, names, "reaper_thread_running", LogicalType::BOOLEAN);
 	AddColumn(return_types, names, "reaper_thread_period_millis", LogicalType::UBIGINT);
 
-	return make_uniq<ConfigurePoolBindData>(input.named_parameters);
+	return std::make_unique<ConfigurePoolBindData>(input.named_parameters);
 }
 
-static unique_ptr<GlobalTableFunctionState> ConfigurePoolInitGlobalState(ClientContext &, TableFunctionInitInput &) {
-	return make_uniq<GlobalState>();
+static std::unique_ptr<GlobalTableFunctionState> ConfigurePoolInitGlobalState(ClientContext &, TableFunctionInitInput &) {
+	return std::make_unique<GlobalState>();
 }
 
-static unique_ptr<LocalTableFunctionState> ConfigurePoolInitLocalState(ExecutionContext &, TableFunctionInitInput &,
+static std::unique_ptr<LocalTableFunctionState> ConfigurePoolInitLocalState(ExecutionContext &, TableFunctionInitInput &,
                                                                        GlobalTableFunctionState *) {
-	return make_uniq<LocalState>();
+	return std::make_unique<LocalState>();
 }
 
 static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
@@ -142,8 +142,8 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 	}
 
 	// collect pools
-	vector<string> cat_names;
-	vector<shared_ptr<ClickHouseConnectionPool>> pools;
+	std::vector<std::string> cat_names;
+	std::vector<std::shared_ptr<ClickHouseConnectionPool>> pools;
 	auto databases = DatabaseManager::Get(context).GetDatabases(context);
 	for (auto &db_ref : databases) {
 		auto &db = *db_ref;
@@ -155,7 +155,7 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 			continue;
 		}
 		cat_names.push_back(catalog.GetName().GetIdentifierName());
-		shared_ptr<ClickHouseConnectionPool> pool = catalog.Cast<ClickHouseCatalog>().GetConnectionPoolPtr();
+		std::shared_ptr<ClickHouseConnectionPool> pool = catalog.Cast<ClickHouseCatalog>().GetConnectionPoolPtr();
 		pools.emplace_back(std::move(pool));
 	}
 
@@ -221,7 +221,7 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 }
 
 ClickHouseConfigurePoolFunction::ClickHouseConfigurePoolFunction()
-    : TableFunction("clickhouse_configure_pool", vector<LogicalType>(), ConfigurePoolFunction, ConfigurePoolBind,
+    : TableFunction("clickhouse_configure_pool", std::vector<LogicalType>(), ConfigurePoolFunction, ConfigurePoolBind,
                     ConfigurePoolInitGlobalState, ConfigurePoolInitLocalState) {
 	required_capability = RoleCapability::Superuser;
 	GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {

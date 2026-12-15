@@ -31,8 +31,8 @@ struct GeodesicBindData final : FunctionData {
 
 	bool always_xy = false;
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto result = make_uniq<GeodesicBindData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto result = std::make_unique<GeodesicBindData>();
 		result->always_xy = always_xy;
 		return std::move(result);
 	}
@@ -42,11 +42,11 @@ struct GeodesicBindData final : FunctionData {
 		return always_xy == data.always_xy;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		auto &ctx = input.GetClientContext();
 		auto &func = input.GetBoundFunction();
 
-		auto result = make_uniq<GeodesicBindData>();
+		auto result = std::make_unique<GeodesicBindData>();
 
 		bool is_set = false;
 		result->always_xy = SpatialSettings::AlwaysXY(ctx, is_set);
@@ -87,14 +87,14 @@ struct GeodesicLocalState final : FunctionLocalState {
 		geod_polygon_init(&poly, is_line ? 1 : 0);
 	}
 
-	static unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                                  FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), false);
+		return std::make_unique<GeodesicLocalState>(state.GetContext(), false);
 	}
 
-	static unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                               FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), true);
+		return std::make_unique<GeodesicLocalState>(state.GetContext(), true);
 	}
 
 	static GeodesicLocalState &ResetAndGet(ExpressionState &state) {

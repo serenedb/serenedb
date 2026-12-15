@@ -55,7 +55,7 @@ void DatabaseInstance::RegisterBuiltins() {
 #endif
 }
 
-unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInput &input) {
+std::unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInput &input) {
 	static constexpr replacement_scan_t SCANS[] = {
 #ifndef IRESEARCH_BENCH
 	    ScanSearchIndex,
@@ -81,38 +81,38 @@ unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementScanInpu
 	return nullptr;
 }
 
-void RunSearchConstantFolding(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchConstantFolding(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	CTEFilterPusher::ClearDependencies(*plan);
 	FoldSearchConstants(input, plan);
 #endif
 }
 
-void RunSearchCallRewrite(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchCallRewrite(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	RewriteSearchCalls(input, plan);
 #endif
 }
 
-void RunSearchScanFinish(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSearchScanFinish(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	FinishSearchScans(input, plan);
 #endif
 }
 
-void RunPostgresPushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunPostgresPushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	PostgresOptimizer::Optimize(input, plan);
 #endif
 }
 
-void RunSpatialJoin(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	SpatialJoinOptimizer::Optimize(input, plan);
 #endif
 }
 
-void RunClickHousePushdown(OptimizerPassInput &input, unique_ptr<LogicalOperator> &plan) {
+void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	ClickHouseOptimizer::Optimize(input, plan);
 #endif
@@ -127,7 +127,7 @@ void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement) {
 }
 
 GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,
-                                                  unique_ptr<ParsedExpression> &result) {
+                                                  std::unique_ptr<ParsedExpression> &result) {
 #ifndef IRESEARCH_BENCH
 	return BindSystemUser(input, column_name, result);
 #else
@@ -135,7 +135,7 @@ GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const
 #endif
 }
 
-unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer) {
+std::unique_ptr<LogicalOperator> DeserializeBuiltinOperator(const std::string &name, Deserializer &deserializer) {
 #ifndef IRESEARCH_BENCH
 	if (name == "duckdb_spatial") {
 		return DeserializeSpatialOperator(deserializer);
@@ -185,7 +185,7 @@ optional_ptr<StorageExtension> StorageExtension::Find(std::string_view type) {
 	return nullptr;
 }
 
-unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name) {
+std::unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name) {
 #ifndef IRESEARCH_BENCH
 	return CreateShellRenderer(context, name);
 #else
@@ -193,7 +193,7 @@ unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std
 #endif
 }
 
-vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
+std::vector<std::string> GetBuiltinCollationFunctions(ClientContext &context, const LogicalType &sql_type,
                                                  CollationType type) {
 #ifndef IRESEARCH_BENCH
 	return GetInetCollationFunctions(context, sql_type, type);

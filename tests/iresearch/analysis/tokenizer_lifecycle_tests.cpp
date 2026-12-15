@@ -39,7 +39,7 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
-duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
+std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
                                           std::string_view key,
                                           const Spec& spec,
                                           duckdb::ClientContext& ctx) {
@@ -115,7 +115,7 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
-  const auto pool = duckdb::make_shared_ptr<TokenizerPool>(
+  const auto pool = std::make_shared<TokenizerPool>(
     *db.instance,
     ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
                    *conn.context),

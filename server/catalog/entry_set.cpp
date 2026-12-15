@@ -296,7 +296,7 @@ void DependentIndex::Forget(const OidIndex& index) {
   });
 }
 
-duckdb::weak_ptr<duckdb::AttachedDatabase> OidIndex::Database() const {
+std::weak_ptr<duckdb::AttachedDatabase> OidIndex::Database() const {
   return _database.weak_from_this();
 }
 
@@ -413,7 +413,7 @@ void OidIndex::ForEachDependent(
   duckdb::CatalogTransaction transaction, duckdb::idx_t subject,
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   for (const auto& dependent : _dependents->Of(subject)) {
-    duckdb::shared_ptr<duckdb::AttachedDatabase> pinned;
+    std::shared_ptr<duckdb::AttachedDatabase> pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
       if (!pinned || Dropped(*pinned)) {
@@ -489,7 +489,7 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
   ForEachSubject(version, [&](duckdb::idx_t subject,
                               const duckdb::LogicalDependency* dependency) {
     auto* index = this;
-    duckdb::shared_ptr<duckdb::AttachedDatabase> database;
+    std::shared_ptr<duckdb::AttachedDatabase> database;
     if (auto& cluster = ClusterOf();
         dependency && dependency->catalog.GetIdentifierName() ==
                         cluster.GetName().GetIdentifierName()) {
@@ -591,7 +591,7 @@ void OidIndex::CheckChangedParts(const duckdb::SnapshotView& view,
 void OidIndex::CheckDropped(const duckdb::SnapshotView& view,
                             const DroppedSubject& dropped) {
   for (const auto& dependent : _dependents->Of(dropped.oid)) {
-    duckdb::shared_ptr<duckdb::AttachedDatabase> pinned;
+    std::shared_ptr<duckdb::AttachedDatabase> pinned;
     if (dependent.index != this) {
       pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
       if (!pinned) {
@@ -869,7 +869,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> EntrySet::GetCommitted(
 
 duckdb::CatalogEntry& EntrySet::Push(
   duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry, ChangeKind kind,
+  std::unique_ptr<duckdb::CatalogEntry> entry, ChangeKind kind,
   std::string alter) {
   auto& head = _entries.find(entry->name)->second;
   entry->timestamp = transaction.view.transaction_id;
@@ -891,11 +891,11 @@ duckdb::CatalogEntry& EntrySet::Push(
 
 duckdb::CatalogEntry* EntrySet::PushNew(
   duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry>& entry, ChangeKind kind,
+  std::unique_ptr<duckdb::CatalogEntry>& entry, ChangeKind kind,
   std::string alter) {
   auto& head = _entries[entry->name];
   if (!head) {
-    head = duckdb::make_uniq<duckdb::CatalogEntry>(duckdb::CatalogType::INVALID,
+    head = std::make_unique<duckdb::CatalogEntry>(duckdb::CatalogType::INVALID,
                                                    entry->name, 0);
     head->timestamp = 0;
     head->deleted = true;
@@ -918,7 +918,7 @@ bool EntrySet::PushTombstone(duckdb::CatalogTransaction transaction,
   if (it->second->deleted) {
     return false;
   }
-  auto tombstone = duckdb::make_uniq<duckdb::CatalogEntry>(
+  auto tombstone = std::make_unique<duckdb::CatalogEntry>(
     duckdb::CatalogType::DELETED_ENTRY, name, 0);
   tombstone->deleted = true;
   Push(transaction, std::move(tombstone), kind, {});
@@ -934,7 +934,7 @@ void EntrySet::CheckNameWritable(duckdb::CatalogTransaction transaction,
 }
 
 bool EntrySet::Create(duckdb::CatalogTransaction transaction,
-                      duckdb::unique_ptr<duckdb::CatalogEntry> entry) {
+                      std::unique_ptr<duckdb::CatalogEntry> entry) {
   duckdb::CatalogEntry* created = nullptr;
   {
     absl::MutexLock lock{&_mutex};
@@ -948,7 +948,7 @@ bool EntrySet::Create(duckdb::CatalogTransaction transaction,
 }
 
 void EntrySet::Alter(duckdb::CatalogTransaction transaction,
-                     duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                     std::unique_ptr<duckdb::CatalogEntry> entry,
                      std::string alter) {
   absl::MutexLock lock{&_mutex};
   const auto it = _entries.find(entry->name);
@@ -960,7 +960,7 @@ void EntrySet::Alter(duckdb::CatalogTransaction transaction,
 
 bool EntrySet::Rename(duckdb::CatalogTransaction transaction,
                       const duckdb::Identifier& name,
-                      duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                      std::unique_ptr<duckdb::CatalogEntry> entry,
                       std::string alter) {
   duckdb::CatalogEntry* renamed = nullptr;
   {
@@ -984,7 +984,7 @@ bool EntrySet::Rename(duckdb::CatalogTransaction transaction,
 
 bool EntrySet::Move(duckdb::CatalogTransaction transaction,
                     const duckdb::Identifier& name, EntrySet& target,
-                    duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                    std::unique_ptr<duckdb::CatalogEntry> entry,
                     std::string alter) {
   SDB_ASSERT(&target != this);
   duckdb::CatalogEntry* moved = nullptr;
@@ -1063,9 +1063,9 @@ void EntrySet::Commit(duckdb::CatalogEntry& version) {
   }
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> EntrySet::Trim(
+std::unique_ptr<duckdb::CatalogEntry> EntrySet::Trim(
   duckdb::CatalogEntry& version) {
-  duckdb::unique_ptr<duckdb::CatalogEntry> trimmed;
+  std::unique_ptr<duckdb::CatalogEntry> trimmed;
   std::vector<duckdb::idx_t> gone;
   {
     absl::MutexLock lock{&_mutex};
@@ -1111,7 +1111,7 @@ void EntrySet::Undo(duckdb::CatalogEntry& version, ChangeKind kind) {
       !duckdb::CatalogEntry::CreatedObject(version.Child())) {
     version.Rollback(version.Child());
   }
-  duckdb::unique_ptr<duckdb::CatalogEntry> removed;
+  std::unique_ptr<duckdb::CatalogEntry> removed;
   bool unindex = false;
   {
     absl::MutexLock lock{&_mutex};

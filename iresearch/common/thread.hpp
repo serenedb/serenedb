@@ -10,7 +10,7 @@
 
 #include <thread>
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 using std::thread;
@@ -27,7 +27,7 @@ class ClientContext;
 
 struct ThreadUtil {
 	static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
-	static thread_id GetThreadId();
+	static std::thread::id GetThreadId();
 };
 
 } // namespace duckdb

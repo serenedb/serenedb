@@ -101,7 +101,7 @@ std::string TopKScorerOption(
 std::shared_ptr<const InvertedIndexConfig> FromPersisted(
   persistence::InvertedIndexData data,
   const duckdb::case_insensitive_map_t<duckdb::Value>& options,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>&
+  const std::vector<std::unique_ptr<duckdb::ParsedExpression>>&
     parsed_expressions) {
   InvertedIndexFields fields;
   fields.reserve(data.fields.size());
@@ -185,9 +185,9 @@ duckdb::JobSchedule ReindexSchedule(uint32_t interval_ms) {
             duckdb::Interval::FromMicro(int64_t{interval_ms} * 1000))};
 }
 
-duckdb::unique_ptr<duckdb::SQLStatement> ReindexBody(
-  duckdb::vector<duckdb::Identifier> schema_path, duckdb::Identifier index) {
-  return duckdb::make_uniq<duckdb::ReindexStatement>(
+std::unique_ptr<duckdb::SQLStatement> ReindexBody(
+  std::vector<duckdb::Identifier> schema_path, duckdb::Identifier index) {
+  return std::make_unique<duckdb::ReindexStatement>(
     duckdb::QualifiedName{std::move(schema_path), std::move(index)}, false);
 }
 
@@ -640,7 +640,7 @@ InvertedIndexEntry::InvertedIndexEntry(
   }
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo() const {
+std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo() const {
   auto info = duckdb::IndexCatalogEntry::GetInfo();
   info->Cast<duckdb::CreateIndexInfo>().options.insert_or_assign(
     kPayloadOption, Pack(ToPersisted()));
@@ -648,7 +648,7 @@ duckdb::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo() const {
   return info;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo(
+std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo(
   duckdb::CatalogTransaction transaction) const {
   auto info = GetInfo();
   if (!ViewBacked()) {
@@ -679,12 +679,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> InvertedIndexEntry::GetRelation(
   return catalog.Cast<BaseCatalog>().LookupOid(transaction, table_oid);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
+std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
   duckdb::CatalogTransaction transaction, duckdb::AlterInfo& info) {
   if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
     auto& definition = info.Cast<duckdb::ReplaceDefinitionInfo>()
                          .definition->Cast<duckdb::CreateIndexInfo>();
-    auto result = duckdb::make_uniq<InvertedIndexEntry>(
+    auto result = std::make_unique<InvertedIndexEntry>(
       catalog, ParentSchema(transaction.GetContext()), definition, nullptr);
     result->_storage = _storage;
     result->_search_table = _search_table;
@@ -835,12 +835,12 @@ void InvertedIndexEntry::AlterReindexJob(duckdb::CatalogTransaction transaction,
   catalog.Alter(transaction, alter);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info_copy = duckdb::IndexCatalogEntry::GetInfo();
   auto& index_info = info_copy->Cast<duckdb::CreateIndexInfo>();
   index_info.tablespace_oid = _tablespace;
-  auto result = duckdb::make_uniq<InvertedIndexEntry>(
+  auto result = std::make_unique<InvertedIndexEntry>(
     catalog, ParentSchema(context), index_info, nullptr);
   result->_storage = _storage;
   result->_search_table = _search_table;
@@ -899,7 +899,7 @@ void InvertedIndexEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
 bool InvertedIndexEntry::ScanColumnSegmentInfo(
   const duckdb::QueryContext& context,
   duckdb::ColumnSegmentInfoScanState& state,
-  duckdb::vector<duckdb::ColumnSegmentInfo>& result) const {
+  std::vector<duckdb::ColumnSegmentInfo>& result) const {
   auto client = context.GetClientContext();
   if (!client) {
     return false;
@@ -925,9 +925,9 @@ bool InvertedIndexEntry::ScanColumnSegmentInfo(
   return true;
 }
 
-std::vector<duckdb::reference<InvertedIndexEntry>> InvertedIndexEntries(
+std::vector<std::reference_wrapper<InvertedIndexEntry>> InvertedIndexEntries(
   BaseCatalog& catalog) {
-  std::vector<duckdb::reference<InvertedIndexEntry>> indexes;
+  std::vector<std::reference_wrapper<InvertedIndexEntry>> indexes;
   catalog.ScanSchemas([&](Schema& schema) {
     schema.Scan(
       duckdb::CatalogType::INDEX_ENTRY, [&](duckdb::CatalogEntry& entry) {

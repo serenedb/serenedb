@@ -8,10 +8,10 @@ Identifier PEGTransformerFactory::TransformDeallocateAll(PEGTransformer &transfo
 	return Identifier();
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDeallocateStatement(PEGTransformer &transformer,
-                                                                             const optional<bool> &deallocate_prepare,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDeallocateStatement(PEGTransformer &transformer,
+                                                                             const std::optional<bool> &deallocate_prepare,
                                                                              const Identifier &deallocate_target) {
-	auto result = make_uniq<DropStatement>();
+	auto result = std::make_unique<DropStatement>();
 	result->info->type = CatalogType::PREPARED_STATEMENT;
 	result->info->SetName(deallocate_target);
 	// Empty name == DEALLOCATE ALL: succeed even if there's nothing to clear.
@@ -25,9 +25,9 @@ bool PEGTransformerFactory::TransformDeallocatePrepare(PEGTransformer &transform
 	return true;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDiscardStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDiscardStatement(PEGTransformer &transformer,
                                                                           const DiscardTarget &discard_target) {
-	return make_uniq<DiscardStatement>(discard_target);
+	return std::make_unique<DiscardStatement>(discard_target);
 }
 
 DiscardTarget PEGTransformerFactory::TransformDiscardAll(PEGTransformer &transformer) {

@@ -19,7 +19,7 @@ struct ReadAvro {
 	static TableFunction GetSingleFileFunction();
 	static TableFunctionMultiFileSettings GetMultiFileSettings();
 	static TableFunctionSet GetFunctionSet();
-	static unique_ptr<TableRef> Replacement(ClientContext &context, ReplacementScanInput &input);
+	static std::unique_ptr<TableRef> Replacement(ClientContext &context, ReplacementScanInput &input);
 };
 
 } // namespace duckdb

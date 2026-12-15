@@ -17,13 +17,13 @@ public:
 	TriggerCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTriggerInfo &info);
 
 	//! The table the trigger is on
-	unique_ptr<BaseTableRef> base_table;
+	std::unique_ptr<BaseTableRef> base_table;
 	//! When the trigger fires (BEFORE/AFTER/INSTEAD OF)
 	TriggerTiming timing;
 	//! The event that fires the trigger (INSERT/DELETE/UPDATE)
 	TriggerEventType event_type;
 	//! Columns for UPDATE OF
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 	//! Whether this fires FOR EACH ROW or FOR EACH STATEMENT
 	TriggerForEach for_each;
 	//! Alias for the NEW TABLE transition table (empty if not specified)
@@ -31,18 +31,18 @@ public:
 	//! Alias for the OLD TABLE transition table (empty if not specified)
 	Identifier referencing_old_table;
 	//! The trigger action (INSERT/UPDATE/DELETE as QueryNode)
-	unique_ptr<QueryNode> trigger_action;
+	std::unique_ptr<QueryNode> trigger_action;
 	//! Which replication roles fire the trigger
 	TriggerFiring firing;
 
 public:
 	bool Fires(ReplicationRole role) const;
 
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
-	unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
-	unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 };
 
 //! The session's session_replication_role, origin when the setting does not exist

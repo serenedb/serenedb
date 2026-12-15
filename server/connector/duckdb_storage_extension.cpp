@@ -42,10 +42,10 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
+std::unique_ptr<duckdb::Catalog> AttachSereneDB(
   duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
-  const duckdb::string&, duckdb::AttachInfo& info,
+  const std::string&, duckdb::AttachInfo& info,
   duckdb::AttachOptions& options) {
   if (options.access_mode != duckdb::AccessMode::READ_ONLY) {
     THROW_SQL_ERROR(
@@ -92,6 +92,6 @@ void duckdb::WrapVariantResults(duckdb::PlannerPassInput& input,
 
 duckdb::GetSQLValueFunctionReturnType duckdb::BindSystemUser(
   duckdb::PlannerPassInput& input, const std::string& column_name,
-  duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
+  std::unique_ptr<duckdb::ParsedExpression>& result) {
   return sdb::pg::SystemUserValueFunction(input, column_name, result);
 }

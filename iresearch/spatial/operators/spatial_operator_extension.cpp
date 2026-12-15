@@ -6,8 +6,8 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserializer &reader) {
-	const auto operator_type = reader.ReadPropertyWithDefault<string>(300, "operator_type");
+std::unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserializer &reader) {
+	const auto operator_type = reader.ReadPropertyWithDefault<std::string>(300, "operator_type");
 
 #if SPATIAL_USE_RTREE
 	if (operator_type == LogicalCreateRTreeIndex::OPERATOR_TYPE_NAME) {

@@ -27,12 +27,12 @@ namespace duckdb {
 
 namespace {
 
-using PuffinDeletionVectorVerificationResult = std::variant<std::monostate, string>;
+using PuffinDeletionVectorVerificationResult = std::variant<std::monostate, std::string>;
 
 static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSystem &fs, FileHandle &handle,
                                                                          int64_t content_offset, int64_t content_size) {
 	auto footer_result = IcebergPuffinReader::ReadFooter(fs, handle, handle.GetPath());
-	if (auto error = std::get_if<string>(&footer_result)) {
+	if (auto error = std::get_if<std::string>(&footer_result)) {
 		return std::move(*error);
 	}
 	auto &footer = std::get<IcebergPuffinFileFooter>(footer_result);
@@ -87,7 +87,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
 	    !skip_verification.GetValue<bool>()) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
-		if (auto error = std::get_if<string>(&verification_result)) {
+		if (auto error = std::get_if<std::string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "
 			                                    "blobs. To read those files, run \"SET "
 			                                    "%s = true\"",
@@ -106,10 +106,10 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 }
 
 static optional_ptr<IcebergPositionalDeleteData>
-TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const string &source_file, std::string_view file_path) {
+TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const std::string &source_file, std::string_view file_path) {
 	auto it = deletes.find(file_path);
 	if (it == deletes.end()) {
-		it = deletes.emplace(file_path, make_shared_ptr<IcebergPositionalDeleteData>(source_file)).first;
+		it = deletes.emplace(file_path, std::make_shared<IcebergPositionalDeleteData>(source_file)).first;
 	} else if (it->second->type == IcebergDeleteType::POSITIONAL_DELETE) {
 		it->second->source_files.push_back(source_file);
 	}
@@ -128,7 +128,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 		return;
 	}
 
-	reference<const string_t> current_file_path = names[0];
+	std::reference_wrapper<const string_t> current_file_path = names[0];
 	const auto initial_key = current_file_path.get().AsView();
 	auto &positional_delete_data = scan_entry.load->positional_deletes;
 	auto deletes = TryGetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, initial_key);
@@ -152,8 +152,8 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 	}
 }
 
-static void InitializeFromOtherChunk(DataChunk &target, DataChunk &other, const vector<column_t> &column_ids) {
-	vector<LogicalType> types;
+static void InitializeFromOtherChunk(DataChunk &target, DataChunk &other, const std::vector<column_t> &column_ids) {
+	std::vector<LogicalType> types;
 	for (auto id : column_ids) {
 		types.push_back(other.data[id].GetType());
 	}
@@ -161,17 +161,17 @@ static void InitializeFromOtherChunk(DataChunk &target, DataChunk &other, const 
 }
 
 static void ColumnsReferencedByEqualityIds(DataChunk &source, DataChunk &result,
-                                           const vector<MultiFileColumnDefinition> &global_columns,
-                                           const vector<int32_t> &equality_ids) {
+                                           const std::vector<MultiFileColumnDefinition> &global_columns,
+                                           const std::vector<int32_t> &equality_ids) {
 	D_ASSERT(source.ColumnCount() == global_columns.size());
-	unordered_map<int32_t, column_t> id_to_column;
+	irs::containers::NodeHashMap<int32_t, column_t> id_to_column;
 	for (column_t column_idx = 0; column_idx < global_columns.size(); column_idx++) {
 		auto &column = global_columns[column_idx];
 		D_ASSERT(!column.identifier.IsNull());
 		id_to_column[column.identifier.GetValue<int32_t>()] = column_idx;
 	}
 
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	for (auto id : equality_ids) {
 		auto entry = id_to_column.find(id);
 		if (entry == id_to_column.end()) {
@@ -186,7 +186,7 @@ static void ColumnsReferencedByEqualityIds(DataChunk &source, DataChunk &result,
 
 static void ScanEqualityDeleteFile(const IcebergDeleteExecutionContext &context,
                                    const IcebergDeleteScanEntry &scan_entry, IcebergEqualityDeleteFile &delete_file,
-                                   DataChunk &source, const vector<MultiFileColumnDefinition> &global_columns) {
+                                   DataChunk &source, const std::vector<MultiFileColumnDefinition> &global_columns) {
 	auto &data_file = scan_entry.file;
 	D_ASSERT(!data_file.equality_ids.empty());
 	D_ASSERT(source.ColumnCount() == global_columns.size());
@@ -224,11 +224,11 @@ static void ScanEqualityDeleteFile(const IcebergDeleteExecutionContext &context,
 	equality_values.Append(result, VectorAppendMode::ERROR_ON_NO_SPACE);
 }
 
-static vector<MultiFileColumnDefinition>
+static std::vector<MultiFileColumnDefinition>
 BuildEqualityDeleteSchema(const IcebergTableMetadataSchemas &schemas,
-                          const vector<reference<const IcebergDeleteScanEntry>> &scan_entries) {
-	vector<MultiFileColumnDefinition> schema;
-	unordered_set<int32_t> field_ids;
+                          const std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>> &scan_entries) {
+	std::vector<MultiFileColumnDefinition> schema;
+	irs::containers::NodeHashSet<int32_t> field_ids;
 	for (auto &scan_entry_ref : scan_entries) {
 		auto &data_file = scan_entry_ref.get().file;
 		for (auto field_id : data_file.equality_ids) {
@@ -250,8 +250,8 @@ BuildEqualityDeleteSchema(const IcebergTableMetadataSchemas &schemas,
 	return schema;
 }
 
-static vector<MultiFileColumnDefinition> BuildPositionalDeleteSchema() {
-	vector<MultiFileColumnDefinition> schema;
+static std::vector<MultiFileColumnDefinition> BuildPositionalDeleteSchema() {
+	std::vector<MultiFileColumnDefinition> schema;
 	MultiFileColumnDefinition file_path("file_path", LogicalType::VARCHAR);
 	file_path.identifier = Value::INTEGER(MultiFileReader::DELETE_FILE_PATH_FIELD_ID);
 	schema.push_back(std::move(file_path));
@@ -262,13 +262,13 @@ static vector<MultiFileColumnDefinition> BuildPositionalDeleteSchema() {
 }
 
 static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
-                                   const vector<reference<const IcebergDeleteScanEntry>> &scan_entries,
+                                   const std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>> &scan_entries,
                                    IcebergManifestEntryContentType content, IcebergDeleteScanResult &scan_result) {
 	if (scan_entries.empty()) {
 		return;
 	}
-	vector<Value> delete_file_paths;
-	vector<OpenFileInfo> delete_file_infos;
+	std::vector<Value> delete_file_paths;
+	std::vector<OpenFileInfo> delete_file_infos;
 	delete_file_paths.reserve(scan_entries.size());
 	delete_file_infos.reserve(scan_entries.size());
 	for (auto &scan_entry_ref : scan_entries) {
@@ -281,7 +281,7 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 		delete_file_paths.emplace_back(delete_file_path);
 		delete_file_infos.emplace_back(delete_file_path);
 		auto &file_info = delete_file_infos.back();
-		file_info.extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 		file_info.extended_info->options["file_size"] = Value::UBIGINT(data_file.file_size_in_bytes);
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
 		file_info.extended_info->options["etag"] = Value("");
@@ -292,26 +292,26 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	// copied out of the local set: the bind mutates function_info and needs a mutable function
 	auto delete_scan_function =
 	    *iceberg_deletes_scan.GetFunctionByArguments(context.context, {LogicalType::LIST(LogicalType::VARCHAR)});
-	vector<MultiFileColumnDefinition> delete_schema =
+	std::vector<MultiFileColumnDefinition> delete_schema =
 	    content == IcebergManifestEntryContentType::POSITION_DELETES
 	        ? BuildPositionalDeleteSchema()
 	        : BuildEqualityDeleteSchema(context.metadata.GetSchemas(), scan_entries);
 
-	vector<Value> children;
+	std::vector<Value> children;
 	children.push_back(Value::LIST(LogicalType::VARCHAR, std::move(delete_file_paths)));
 	named_argument_map_t named_params;
-	vector<LogicalType> input_types;
-	vector<Identifier> input_names;
+	std::vector<LogicalType> input_types;
+	std::vector<Identifier> input_names;
 	TableFunctionRef empty;
-	auto delete_info = make_shared_ptr<IcebergDeleteScanInfo>(std::move(delete_file_infos), std::move(delete_schema));
+	auto delete_info = std::make_shared<IcebergDeleteScanInfo>(std::move(delete_file_infos), std::move(delete_schema));
 	delete_scan_function.function_info = delete_info;
 
 	// the bind sees the function as a bound call would; nothing is read back off it afterwards
 	BoundTableFunction bound_delete_scan_function(delete_scan_function);
 	TableFunctionBindInput bind_input(children, named_params, input_types, input_names, nullptr, nullptr,
 	                                  bound_delete_scan_function, empty);
-	vector<LogicalType> return_types;
-	vector<Identifier> return_names;
+	std::vector<LogicalType> return_types;
+	std::vector<Identifier> return_names;
 	auto bind_data = delete_scan_function.bind(context.context, bind_input, return_types, return_names);
 	auto &multi_file_bind_data = bind_data->Cast<MultiFileBindData>();
 
@@ -319,22 +319,22 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	result.Initialize(context.context, return_types, STANDARD_VECTOR_SIZE);
 	ThreadContext thread_context(context.context);
 	ExecutionContext execution_context(context.context, thread_context, nullptr);
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	for (idx_t i = 0; i < return_types.size(); i++) {
 		column_ids.push_back(i);
 	}
-	TableFunctionInitInput input(bind_data.get(), column_ids, vector<idx_t>(), nullptr);
+	TableFunctionInitInput input(bind_data.get(), column_ids, std::vector<idx_t>(), nullptr);
 	auto global_state = delete_scan_function.init_global(context.context, input);
 	auto local_state = delete_scan_function.init_local(execution_context, input, global_state.get());
 	auto &multi_file_local_state = local_state->Cast<MultiFileLocalState>();
 
-	vector<reference<IcebergEqualityDeleteFile>> equality_delete_files;
+	std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>> equality_delete_files;
 	if (content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
 		for (auto &scan_entry_ref : scan_entries) {
 			auto &scan_entry = scan_entry_ref.get();
 			auto &data_file = scan_entry.file;
 			auto equality_delete =
-			    make_shared_ptr<IcebergEqualityDeleteFile>(data_file.file_path, data_file.equality_ids);
+			    std::make_shared<IcebergEqualityDeleteFile>(data_file.file_path, data_file.equality_ids);
 			equality_delete_files.emplace_back(*equality_delete);
 			scan_result.equality_delete_data.push_back({scan_entry.load, std::move(equality_delete)});
 		}
@@ -366,10 +366,10 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 } // namespace
 
 IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteExecutionContext &context,
-                                                            const vector<IcebergDeleteScanEntry> &entries) {
+                                                            const std::vector<IcebergDeleteScanEntry> &entries) {
 	IcebergDeleteScanResult result;
-	vector<reference<const IcebergDeleteScanEntry>> positional_delete_entries;
-	vector<reference<const IcebergDeleteScanEntry>> equality_delete_entries;
+	std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>> positional_delete_entries;
+	std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>> equality_delete_entries;
 	for (auto &scan_entry : entries) {
 		auto &data_file = scan_entry.file;
 		if (absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
@@ -400,11 +400,11 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteE
 
 namespace {
 
-static void CompleteDeleteFileLoads(const vector<shared_ptr<IcebergDeleteFileLoadState>> &loads,
+static void CompleteDeleteFileLoads(const std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> &loads,
                                     const ErrorData &error) {
 	for (auto &load : loads) {
 		{
-			lock_guard<mutex> guard(load->lock);
+			absl::MutexLock guard(load->lock);
 			load->error = error;
 			load->complete = true;
 		}
@@ -413,25 +413,25 @@ static void CompleteDeleteFileLoads(const vector<shared_ptr<IcebergDeleteFileLoa
 
 } // namespace
 
-shared_ptr<IcebergDeleteData>
-IcebergDeleteExecutionState::GetExistingPositionalDeleteData(const string &file_path) const {
-	lock_guard<mutex> guard(lock);
+std::shared_ptr<IcebergDeleteData>
+IcebergDeleteExecutionState::GetExistingPositionalDeleteData(const std::string &file_path) const {
+	absl::MutexLock guard(lock);
 	auto entry = positional_delete_data.find(file_path);
 	return entry == positional_delete_data.end() ? nullptr : entry->second;
 }
 
 IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDeleteExecutionContext &context,
-                                                              const string &data_file_path,
-                                                              const vector<IcebergDeleteFile> &descriptors) {
+                                                              const std::string &data_file_path,
+                                                              const std::vector<IcebergDeleteFile> &descriptors) {
 	IcebergDeletePlan result;
-	vector<IcebergDeleteScanEntry> scan_entries;
-	vector<shared_ptr<IcebergDeleteFileLoadState>> required_loads;
-	vector<shared_ptr<IcebergDeleteFileLoadState>> new_loads;
+	std::vector<IcebergDeleteScanEntry> scan_entries;
+	std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> required_loads;
+	std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> new_loads;
 	{
-		lock_guard<mutex> guard(lock);
-		unordered_set<IcebergDeleteFileLoadState *> seen;
+		absl::MutexLock guard(lock);
+		irs::containers::NodeHashSet<IcebergDeleteFileLoadState *> seen;
 		for (auto &descriptor : descriptors) {
-			shared_ptr<IcebergDeleteFileLoadState> load;
+			std::shared_ptr<IcebergDeleteFileLoadState> load;
 			auto &bucket = descriptor_loads[{descriptor.file_path, descriptor.content_offset}];
 			for (auto &entry : bucket) {
 				if (entry.first == descriptor) {
@@ -440,7 +440,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 				}
 			}
 			if (!load) {
-				load = make_shared_ptr<IcebergDeleteFileLoadState>();
+				load = std::make_shared<IcebergDeleteFileLoadState>();
 				bucket.emplace_back(descriptor, load);
 				new_loads.push_back(load);
 				scan_entries.push_back({descriptor, load});
@@ -468,9 +468,9 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 		} // LCOV_EXCL_STOP
 		CompleteDeleteFileLoads(new_loads, error);
 	}
-	vector<shared_ptr<IcebergDeleteData>> positions;
+	std::vector<std::shared_ptr<IcebergDeleteData>> positions;
 	for (auto &load : required_loads) {
-		unique_lock<mutex> guard(load->lock);
+		absl::MutexLock guard(load->lock);
 		auto complete = [&load]() {
 			return load->complete;
 		};
@@ -489,7 +489,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 	// Assemble only this task's live, selected blobs. Cached contents remain immutable.
 	// A live vector supersedes positional deletes, but two distinct live vectors for
 	// the same data file are corrupt; invalidated vectors must be excluded by planning.
-	shared_ptr<IcebergDeleteData> assembled;
+	std::shared_ptr<IcebergDeleteData> assembled;
 	for (auto &position : positions) {
 		if (position->type == IcebergDeleteType::DELETION_VECTOR) {
 			if (assembled) {
@@ -501,7 +501,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 	if (!assembled && positions.size() == 1) {
 		assembled = positions[0];
 	} else if (!assembled && !positions.empty()) {
-		auto combined = make_shared_ptr<IcebergPositionalDeleteData>(positions[0]->source_files[0]);
+		auto combined = std::make_shared<IcebergPositionalDeleteData>(positions[0]->source_files[0]);
 		combined->source_files.clear();
 		for (auto &position : positions) {
 			auto &source = static_cast<const IcebergPositionalDeleteData &>(*position);
@@ -513,7 +513,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 	}
 	if (assembled) {
 		result.positional_deletes = assembled->ToFilter();
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		positional_delete_data[data_file_path] = std::move(assembled);
 	}
 	return result;

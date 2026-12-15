@@ -12,11 +12,11 @@ ReindexStatement::ReindexStatement(const ReindexStatement &other)
     : SQLStatement(other), index(other.index), concurrently(other.concurrently) {
 }
 
-unique_ptr<SQLStatement> ReindexStatement::Copy() const {
-	return unique_ptr<ReindexStatement>(new ReindexStatement(*this));
+std::unique_ptr<SQLStatement> ReindexStatement::Copy() const {
+	return std::unique_ptr<ReindexStatement>(new ReindexStatement(*this));
 }
 
-string ReindexStatement::ToString() const {
+std::string ReindexStatement::ToString() const {
 	return absl::StrCat("REINDEX INDEX ", concurrently ? "CONCURRENTLY " : "", index.ToString(), ";");
 }
 

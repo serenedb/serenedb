@@ -10,18 +10,17 @@ SELECT user FROM (VALUES ('hello world')) t(user)
 ----
 hello world
 
-# if the column is not found they are turned into the SQL value function
-# user is the session's user: duckdb on DuckDB, and postgres, the role the tests connect to serened as
+# if no column is named user, user is the role the session runs as: the tests connect to serened as postgres
 query
 SELECT user
 ----
-<REGEX>:duckdb|postgres
+postgres
 
-# the same in any case: duckdb on DuckDB, postgres on serened
+# the same with the name in mixed case
 query
 SELECT UsEr
 ----
-<REGEX>:duckdb|postgres
+postgres
 
 # Issue #10363 - we also prefer table-as-struct over value functions
 query
@@ -39,7 +38,7 @@ SELECT ${value_function}
 endloop
 
 # serened's message names the column folded to lower case, userrr
-statement error (?i)userrr
+statement error userrr
 SELECT useRrr
 
 # value function in having

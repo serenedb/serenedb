@@ -863,9 +863,6 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 	if (!spare) {
 		FlushThread();
 	}
-#else
-	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
-#endif
 }
 
 void TaskScheduler::FlushThread() {

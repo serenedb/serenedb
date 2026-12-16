@@ -418,10 +418,10 @@ SELECT '255.255.255.255'::inet + 1;
 statement error (22003) (result is out of range|Underflow in UHUGEINT subtraction: 0 - 1)
 SELECT '0.0.0.0'::inet - 1;
 
-statement error (result is out of range|Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 \+ 1)
+statement error (22003) (result is out of range|Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 \+ 1)
 SELECT 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'::inet + 1;
 
-statement error (result is out of range|Underflow in UHUGEINT subtraction: 0 - 5)
+statement error (22003) (result is out of range|Underflow in UHUGEINT subtraction: 0 - 5)
 SELECT '::'::inet - 5;
 
 query

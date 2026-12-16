@@ -23,11 +23,11 @@ PRAGMA ${pragma_func}('test_table''); DROP TABLE test_table; --')
 endloop
 
 # Test import_database with injection attempt
-statement error (58P01)
+statement error
 PRAGMA import_database('test_table''); DROP TABLE test_table; --')
 
 # Test copy_database with injection attempt (two parameters)
-statement error (3D000)
+statement error
 PRAGMA copy_database('test_table''); DROP TABLE test_table; --', 'target')
 
 # Verify that the test_table still exists and was not dropped

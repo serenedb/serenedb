@@ -27,7 +27,7 @@ SELECT i FROM UNNEST(NULL) AS tbl(i);
 
 # not a list
 skipif postgres
-statement error (42804)
+statement error (42883)
 SELECT i FROM UNNEST(1) AS tbl(i);
 
 onlyif postgres

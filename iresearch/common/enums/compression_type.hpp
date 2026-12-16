@@ -50,6 +50,8 @@ enum class CompressionType : uint8_t {
 	COMPRESSION_COL_RLE_LZ4,
 	COMPRESSION_COL_DELTA_ZSTD,
 	COMPRESSION_COL_RLE_ZSTD,
+	COMPRESSION_BEST_SPEED,
+	COMPRESSION_BEST_SIZE,
 	COMPRESSION_SERENEDB_COUNT // This has to stay the last SereneDB entry!
 };
 
@@ -133,6 +135,10 @@ customize::enum_name<duckdb::CompressionType>(duckdb::CompressionType value) noe
 		return "DELTA_ZSTD";
 	case duckdb::CompressionType::COMPRESSION_COL_RLE_ZSTD:
 		return "RLE_ZSTD";
+	case duckdb::CompressionType::COMPRESSION_BEST_SPEED:
+		return "BEST_SPEED";
+	case duckdb::CompressionType::COMPRESSION_BEST_SIZE:
+		return "BEST_SIZE";
 	case duckdb::CompressionType::ENUM_SIZE:
 	case duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT:
 		return invalid_tag;

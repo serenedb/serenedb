@@ -310,8 +310,6 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   auto& ctx = WriteCtx();
   bool flushed = false;
   bool needs_validity = false;
-  std::string shared;
-  SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
                          duckdb::BaseStatistics stats, uint64_t block_rows,
                          std::string_view bytes,
@@ -320,12 +318,15 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     needs_validity =
       needs_validity || codec.decompression.validity ==
                           codecs::CompressionValidity::RequiresValidity;
-    if (!shared_bytes.empty() && shared != shared_bytes) {
-      staged = {AppendAligned(ctx.Out(), shared_bytes), shared_bytes.size()};
-      shared = shared_bytes;
+    if (!shared_bytes.empty() && tuning.shared != shared_bytes) {
+      tuning.shared_offset = AppendAligned(ctx.Out(), shared_bytes);
+      tuning.shared = shared_bytes;
     }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
-                 shared_bytes.empty() ? SharedBlock{} : staged, ctx, sink);
+                 shared_bytes.empty()
+                   ? SharedBlock{}
+                   : SharedBlock{tuning.shared_offset, shared_bytes.size()},
+                 ctx, sink);
   };
   codecs::ColumnDataCheckpointData data{
     .type = type,
@@ -640,8 +641,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
   auto& chunk = _staged[_staged_chunks];
   chunk.data.ResetFromCache(_staged_caches[_staged_chunks]);
   chunk.count = 0;
-  duckdb::FlatVector::ValidityMutable(chunk.data)
-    .SetAllValid(STANDARD_VECTOR_SIZE);
+  duckdb::FlatVector::ValidityMutable(chunk.data).Reset(STANDARD_VECTOR_SIZE);
   ++_staged_chunks;
   return chunk;
 }
@@ -805,8 +805,12 @@ duckdb::CompressionType ColumnWriter::ForcedCodec() const {
 }
 
 ColumnReader::ScanState& ColumnSource::ScanAt(uint64_t row) {
-  if (!_scan || row < _column->GatherCursor(*_scan)) {
+  if (!_scan) {
     _scan.emplace(_column->InitScan(*_ctx));
+  } else if (row < _column->GatherCursor(*_scan)) {
+    auto fresh = _column->InitScan(*_ctx);
+    KeepShared(*_scan, fresh);
+    _scan.emplace(std::move(fresh));
   }
   if (const uint64_t cur = _column->GatherCursor(*_scan); row > cur) {
     _column->Skip(*_scan, static_cast<duckdb::idx_t>(row - cur));

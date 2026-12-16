@@ -20,6 +20,10 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <string>
+
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/hint.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
@@ -31,11 +35,16 @@ inline constexpr uint8_t kLongRuns = 1;
 
 }  // namespace numeric
 
+struct State;
+
 struct ColumnTuning {
   Hint hints[kCodecCount];
   StringTuning strings;
   uint32_t dictionary_entries = 0;
   uint32_t row_group = 0;
+  std::shared_ptr<State> model;
+  std::string shared;
+  uint64_t shared_offset = 0;
 };
 
 }  // namespace irs::codecs

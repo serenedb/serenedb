@@ -68,6 +68,8 @@ inline constexpr duckdb::CompressionType kCodecTypes[] = {
   duckdb::CompressionType::COMPRESSION_ROARING,
   duckdb::CompressionType::COMPRESSION_CONSTANT,
   duckdb::CompressionType::COMPRESSION_EMPTY,
+  duckdb::CompressionType::COMPRESSION_BEST_SPEED,
+  duckdb::CompressionType::COMPRESSION_BEST_SIZE,
   duckdb::CompressionType::COMPRESSION_BITPACKING,
   duckdb::CompressionType::COMPRESSION_LZ4,
   duckdb::CompressionType::COMPRESSION_ZSTD,

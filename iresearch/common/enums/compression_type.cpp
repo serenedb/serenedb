@@ -69,6 +69,10 @@ std::string_view CompressionTypeToString(CompressionType type) {
 		return "DELTA_ZSTD";
 	case CompressionType::COMPRESSION_COL_RLE_ZSTD:
 		return "RLE_ZSTD";
+	case CompressionType::COMPRESSION_BEST_SPEED:
+		return "BEST_SPEED";
+	case CompressionType::COMPRESSION_BEST_SIZE:
+		return "BEST_SIZE";
 	default:
 		throw InternalException("Unrecognized compression type!");
 	}

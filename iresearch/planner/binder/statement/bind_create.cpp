@@ -192,6 +192,15 @@ void Binder::SearchSchema(CreateInfo &info) {
 
 	if (IsInvalidCatalog(catalog) && info.temporary) {
 		catalog = Identifier::TempCatalog();
+		const bool relation = info.type == CatalogType::TABLE_ENTRY || info.type == CatalogType::VIEW_ENTRY ||
+		                      info.type == CatalogType::SEQUENCE_ENTRY;
+		if (relation && !schema_path.empty() &&
+		    !entry_retriever.GetSchema(AclMode::NoRights, catalog, schema_path, OnEntryNotFound::RETURN_NULL) &&
+		    entry_retriever.GetSchema(AclMode::NoRights, search_path->ResolveCatalog(schema_path[0]), schema_path,
+		                              OnEntryNotFound::RETURN_NULL)) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("cannot create temporary relation in non-temporary schema"));
+		}
 	}
 	if (IsInvalidCatalog(catalog) && schema_path.empty()) {
 		// no catalog and no schema given: use the search path default for both

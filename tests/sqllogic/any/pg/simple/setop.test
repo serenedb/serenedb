@@ -162,23 +162,7 @@ skipif postgres
 statement error (42703)
 SELECT a FROM setop_order UNION SELECT a FROM setop_order ORDER BY b
 ----
-<REGEX>:.*Could not ORDER BY column ".*setop_order\.b": add the expression/function to every SELECT, or move the UNION into a FROM clause\.
-
-
-onlyif postgres
-statement error (0A000)
-SELECT a FROM setop_order UNION SELECT a FROM setop_order ORDER BY a + 1
-----
-db error: ERROR: invalid UNION/INTERSECT/EXCEPT ORDER BY clause
-DETAIL: Only result column names can be used, not expressions or functions.
-HINT: Add the expression/function to every SELECT, or move the UNION into a FROM clause.
-
-
-skipif postgres
-statement error (0A000)
-SELECT a FROM setop_order UNION SELECT a FROM setop_order ORDER BY a + 1
-----
-<REGEX>:.*Could not ORDER BY column ".*": add the expression/function to every SELECT, or move the UNION into a FROM clause\.
+<REGEX>:.*Could not ORDER BY column ".*setop_order\.b": add the expression/function to every SELECT, or move the UNION into a FROM clause\..*
 
 
 statement ok

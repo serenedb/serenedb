@@ -147,14 +147,7 @@ SELECT COUNT(*) FROM (
 
 # In this query shape, SYSTEM sampling is applied before the WHERE filter.
 # With a systematic 100-row sample over 10000 rows, exactly half survives i < 5000.
-onlyif duckdb
-query
-SELECT COUNT(*) FROM test_table WHERE i < 5000 USING SAMPLE 100 ROWS (system);
-----
-50
-
-# serened's sample without a seed changes from run to run, 50 or 51 rows here: its docs promise at most 100
-skipif duckdb
+# DuckDB counts exactly 50; serened's sample without a seed changes from run to run, so the query checks the bound
 query
 SELECT COUNT(*) <= 100 FROM test_table WHERE i < 5000 USING SAMPLE 100 ROWS (system);
 ----

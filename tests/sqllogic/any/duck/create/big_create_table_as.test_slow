@@ -19,9 +19,9 @@ SELECT COUNT(*), SUM(i) FROM integers2
 ----
 1000000	499999500000
 
-onlyif duckdb
+# ORDER BY i gives both engines these rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
 query rowsort
-SELECT * FROM integers2 LIMIT 5
+SELECT * FROM integers2 ORDER BY i LIMIT 5
 ----
 0
 1
@@ -29,21 +29,9 @@ SELECT * FROM integers2 LIMIT 5
 3
 4
 
-# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105), so a LIMIT without
-# ORDER BY returns any 5 rows of the table
-skipif duckdb
+# as above
 query rowsort
-SELECT * FROM integers2 LIMIT 5
-----
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-
-onlyif duckdb
-query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 77777
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 77777
 ----
 77777
 77778
@@ -51,24 +39,13 @@ SELECT * FROM integers2 LIMIT 5 OFFSET 77777
 77780
 77781
 
-# as above
-skipif duckdb
-query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 77777
-----
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-
 # batch insert
 statement count 1000000
 INSERT INTO integers2 SELECT i + 1000000 FROM integers;
 
-onlyif duckdb
+# as above
 query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1000000
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 1000000
 ----
 1000000
 1000001
@@ -77,33 +54,11 @@ SELECT * FROM integers2 LIMIT 5 OFFSET 1000000
 1000004
 
 # as above
-skipif duckdb
 query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1000000
-----
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-
-onlyif duckdb
-query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1077777
+SELECT * FROM integers2 ORDER BY i LIMIT 5 OFFSET 1077777
 ----
 1077777
 1077778
 1077779
 1077780
 1077781
-
-# as above
-skipif duckdb
-query rowsort
-SELECT * FROM integers2 LIMIT 5 OFFSET 1077777
-----
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+
-<REGEX>:[0-9]+

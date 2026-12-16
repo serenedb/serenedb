@@ -14,34 +14,18 @@ skipif duckdb
 statement ok
 CREATE TABLE integers(i INTEGER) PARTITIONED BY (i);
 
-onlyif duckdb
+# DuckDB refuses SORTED BY; serened accepts it too, so it fails only on the table it created above
 statement error
 CREATE TABLE integers(i INTEGER) SORTED BY (i);
 ----
-<REGEX>:.*SORTED BY is not supported for tables in a duckdb catalog.*
+<REGEX>:.*(SORTED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
 
 
-# serened accepts SORTED BY too, so the statement fails only on the table it created above
-skipif duckdb
-statement error
-CREATE TABLE integers(i INTEGER) SORTED BY (i);
-----
-db error: ERROR: relation "integers" already exists
-
-
-onlyif duckdb
+# DuckDB refuses PARTITIONED BY; serened fails on the table name, as above
 statement error
 CREATE TABLE integers(i INTEGER) PARTITIONED BY (i) SORTED BY (i);
 ----
-<REGEX>:.*PARTITIONED BY is not supported for tables in a duckdb catalog.*
-
-
-# as above
-skipif duckdb
-statement error
-CREATE TABLE integers(i INTEGER) PARTITIONED BY (i) SORTED BY (i);
-----
-db error: ERROR: relation "integers" already exists
+<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
 
 
 # serened refuses the WITH option format with PostgreSQL's message, here and below

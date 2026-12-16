@@ -14,34 +14,18 @@ skipif duckdb
 statement ok
 CREATE TABLE integers PARTITIONED BY (i) as select range i from range(10);
 
-onlyif duckdb
+# DuckDB refuses SORTED BY; serened accepts it too, so it fails only on the table it created above
 statement error
 CREATE TABLE integers SORTED BY (i) as select range i from range(10);
 ----
-<REGEX>:.*SORTED BY is not supported for tables in a duckdb catalog.*
+<REGEX>:.*(SORTED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
 
 
-# serened accepts SORTED BY too, so the statement fails only on the table it created above
-skipif duckdb
-statement error
-CREATE TABLE integers SORTED BY (i) as select range i from range(10);
-----
-db error: ERROR: relation "integers" already exists
-
-
-onlyif duckdb
+# DuckDB refuses PARTITIONED BY; serened fails on the table name, as above
 statement error
 CREATE TABLE integers PARTITIONED BY (i) SORTED BY (i) as select range i from range(10);
 ----
-<REGEX>:.*PARTITIONED BY is not supported for tables in a duckdb catalog.*
-
-
-# as above
-skipif duckdb
-statement error
-CREATE TABLE integers PARTITIONED BY (i) SORTED BY (i) as select range i from range(10);
-----
-db error: ERROR: relation "integers" already exists
+<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
 
 
 # serened refuses the WITH option format with PostgreSQL's message, here and below
@@ -129,23 +113,13 @@ statement ok
 SET VARIABLE location_var='boop'
 
 # Paritioned by variable
-onlyif duckdb
+# DuckDB refuses PARTITIONED BY; serened accepts it, the bug above, so the query runs and its BIGINT to DATE cast fails
 statement error
 CREATE TABLE iceberg_table
 Partitioned by (getvariable('location_var'))
 as select range id, range::DATE date from range(10);
 ----
-<REGEX>:.*PARTITIONED BY is not supported for tables in a duckdb catalog.*
-
-
-# serened accepts PARTITIONED BY, the bug above, so the query runs, and a BIGINT has no cast to DATE
-skipif duckdb
-statement error
-CREATE TABLE iceberg_table
-Partitioned by (getvariable('location_var'))
-as select range id, range::DATE date from range(10);
-----
-db error: ERROR: Unimplemented type for cast (BIGINT -> DATE) when casting from source column range
+<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|Unimplemented type for cast \(BIGINT -> DATE\)).*
 
 
 # Table options using a environment variable

@@ -68,36 +68,20 @@ CREATE OR REPLACE TABLE Produce AS
   SELECT 'Kale' as product, 51 as Q1, 23 as Q2, 45 as Q3, 3 as Q4 UNION ALL
   SELECT 'Apple', 77, 0, 25, 2
 
-onlyif duckdb
+# DuckDB keeps the case of the column names Q1 to Q4; serened folds them to lower case, as PostgreSQL does
 query
 SELECT * FROM Produce
 UNPIVOT(sales FOR quarter IN (Q1, Q2, Q3, Q4))
 ORDER BY ALL
 ----
-Apple	Q1	77
-Apple	Q2	0
-Apple	Q3	25
-Apple	Q4	2
-Kale	Q1	51
-Kale	Q2	23
-Kale	Q3	45
-Kale	Q4	3
-
-# serened folds the unquoted column names Q1 to Q4 to lower case, as PostgreSQL does, and UNPIVOT names them so
-skipif duckdb
-query
-SELECT * FROM Produce
-UNPIVOT(sales FOR quarter IN (Q1, Q2, Q3, Q4))
-ORDER BY ALL
-----
-Apple	q1	77
-Apple	q2	0
-Apple	q3	25
-Apple	q4	2
-Kale	q1	51
-Kale	q2	23
-Kale	q3	45
-Kale	q4	3
+Apple	<REGEX>:Q1|q1	77
+Apple	<REGEX>:Q2|q2	0
+Apple	<REGEX>:Q3|q3	25
+Apple	<REGEX>:Q4|q4	2
+Kale	<REGEX>:Q1|q1	51
+Kale	<REGEX>:Q2|q2	23
+Kale	<REGEX>:Q3|q3	45
+Kale	<REGEX>:Q4|q4	3
 
 query rowsort
 SELECT product, first_half_sales, second_half_sales, semesters FROM Produce

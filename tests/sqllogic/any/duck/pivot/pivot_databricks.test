@@ -126,12 +126,10 @@ CREATE OR REPLACE TEMPORARY VIEW sales(location, year, q1, q2, q3, q4) AS
 db error: ERROR: cannot change name of view column "year" to "location"
 
 
-# on serened, drop the old view and create the new one, so the UNPIVOT below runs there too
-skipif duckdb
+# both engines drop the view and create it again: serened kept the old sales above
 statement ok
 DROP VIEW sales
 
-skipif duckdb
 statement ok
 CREATE TEMPORARY VIEW sales(location, year, q1, q2, q3, q4) AS
   VALUES ('Toronto'      , 2020, 100 , 80 , 70, 150),

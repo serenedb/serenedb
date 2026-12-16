@@ -120,6 +120,9 @@ SET perfect_ht_threshold=0;
 
 foreach external false true
 
+statement ok
+SET debug_force_external=${external};
+
 skipif external=true
 query
 EXPLAIN ANALYZE SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
@@ -140,6 +143,9 @@ SELECT count(*) FROM probe p JOIN build b ON p.k=b.k;
 1100002
 
 endloop
+
+statement ok
+RESET debug_force_external;
 
 # Persisted nullable RLE requires row filtering; a preceding predicate leaves a partial selection.
 statement ok

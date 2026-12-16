@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -13,6 +14,33 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value &val) {
 	}
 	// the format name is validated when the renderer is created (needs a ClientContext); only normalize it here
 	return ProfilerPrintFormat(absl::AsciiStrToLower(val.GetValue<std::string>()));
+}
+
+static bool ParseExplainBoolean(const GenericCopyOption &option) {
+	if (!option.expression && option.children.empty()) {
+		return true;
+	}
+	if (!option.expression && !option.children[0].IsNull()) {
+		const auto &value = option.children[0];
+		if (value.type().id() == LogicalTypeId::BOOLEAN) {
+			return BooleanValue::Get(value);
+		}
+		if (value.type().IsIntegral()) {
+			const auto number = value.GetValue<int64_t>();
+			if (number == 0 || number == 1) {
+				return number == 1;
+			}
+		} else if (value.type().id() == LogicalTypeId::VARCHAR) {
+			const auto &text = StringValue::Get(value);
+			if (absl::EqualsIgnoreCase(text, "true") || absl::EqualsIgnoreCase(text, "on")) {
+				return true;
+			}
+			if (absl::EqualsIgnoreCase(text, "false") || absl::EqualsIgnoreCase(text, "off")) {
+				return false;
+			}
+		}
+	}
+	throw InvalidInputException("%s requires a Boolean value", option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -47,7 +75,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 				}
 				sql_is_set = true;
 			} else if (option_name == "analyze") {
-				explain_type = ExplainType::EXPLAIN_ANALYZE;
+				explain_type =
+				    ParseExplainBoolean(option) ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
 			} else {
 				throw NotImplementedException("Unimplemented explain type: %s", option_name);
 			}

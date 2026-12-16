@@ -162,3 +162,31 @@ def test_https_serves_http_1_1(server):
         assert tls.selected_alpn_protocol() == "http/1.1"
         tls.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
         assert tls.recv(65536).startswith(b"HTTP/1.1 ")
+
+
+class _VerifyingServer(_Server):
+    def argv(self):
+        return [*super().argv(), f"--tls_ca={CERT}"]
+
+
+def test_a_tls_1_2_session_resumes_where_client_certificates_are_asked(tmp_path):
+    serened = _VerifyingServer(SERENED_BIN, datadir_root=str(tmp_path),
+                               log_path=str(tmp_path / "serened.log"),
+                               http="api=es")
+    serened.start()
+    try:
+        context = _client(["http/1.1"])
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+        session = None
+        reused = []
+        for _ in range(2):
+            with socket.create_connection(("127.0.0.1", serened.http_port),
+                                          timeout=10) as sock:
+                with context.wrap_socket(sock, session=session) as tls:
+                    tls.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    assert tls.recv(65536).startswith(b"HTTP/1.1 ")
+                    session = tls.session
+                    reused.append(tls.session_reused)
+        assert reused == [False, True]
+    finally:
+        serened.stop()

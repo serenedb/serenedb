@@ -59,6 +59,8 @@ constexpr std::array<std::string_view, 2> kAlpnProtocols{
   "\x0apostgresql",
 };
 
+constexpr std::string_view kSessionContext = "serenedb";
+
 int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
                const unsigned char* in, unsigned int inlen, void* arg) {
   const auto& protocols = *static_cast<const std::string_view*>(arg);
@@ -83,6 +85,9 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
                     ERR_MSG("could not create SSL context: ", LastSslError()));
   }
   auto* native = context.get();
+  SSL_CTX_set_session_id_context(
+    native, reinterpret_cast<const unsigned char*>(kSessionContext.data()),
+    kSessionContext.size());
   SSL_CTX_set_options(native, SSL_OP_ALL | SSL_OP_SINGLE_DH_USE);
   const int min_version = options.min_version == TlsMinVersion::Tls13
                             ? TLS1_3_VERSION

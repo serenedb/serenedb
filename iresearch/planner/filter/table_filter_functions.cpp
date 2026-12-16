@@ -122,7 +122,8 @@ void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<Fun
 std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	auto key_type = function.GetArguments().empty() ? LogicalType::ANY : function.GetArguments()[0];
 	if (function.GetName() == BloomFilterScalarFun::NAME) {
-		return std::make_unique<BloomFilterFunctionData>(nullptr, false, std::string(), key_type, 0.0f, idx_t(0));
+		return std::make_unique<BloomFilterFunctionData>(std::shared_ptr<const BloomFilter>(), false, std::string(), key_type, 0.0f,
+		                                          idx_t(0));
 	}
 	if (function.GetName() == PrefixRangeScalarFun::NAME) {
 		return std::make_unique<PrefixRangeFunctionData>(nullptr, true, std::string(), key_type, 0.0f, idx_t(0));

@@ -551,12 +551,14 @@ private:
 	//! An empty tuple that's a "dead end", can be used to stop chains early
 	std::unique_ptr<data_t[]> dead_end;
 
-	//! Whether or not to use a bloom filter will be determined by the operator
-	BloomFilter bloom_filter;
-	idx_t bloom_filter_init_count = 0;
+	//! Bloom filter over the join keys. An external join fills it during Sink, an in-memory join during
+	//! finalize. Shared by every thread-local hash table of this operator, and shared again with any scan it
+	//! gets published to, so it outlives a reset of this table
+	std::shared_ptr<BloomFilter> bloom_filter;
+	//! Whether finalize should build the bloom filter from the materialized build side
+	bool should_build_bloom_filter = false;
 
 	std::unique_ptr<PrefixRangeFilter> prefix_range_filter;
-	bool should_build_bloom_filter = false;
 	bool should_build_prefix_range_filter = false;
 
 	//! Copying not allowed
@@ -636,13 +638,26 @@ public:
 		return PointerTableCapacity(count) * sizeof(data_ptr_t);
 	}
 
+	void SetBloomFilter(std::shared_ptr<BloomFilter> filter) {
+		bloom_filter = std::move(filter);
+	}
+	//! Requests a filter built during finalize, from the materialized build side (in-memory joins only)
 	void SetBuildBloomFilter(const bool should_build) {
 		this->should_build_bloom_filter = should_build;
 	}
-	void PrepareBloomFilterForFinalize();
 
-	BloomFilter &GetBloomFilter() {
+	std::shared_ptr<BloomFilter> GetBloomFilter() {
 		return bloom_filter;
+	}
+	//! Marks the bloom filter complete. The reference stays, because the thread-local tables hold it too
+	void SealBloomFilter() {
+		if (bloom_filter) {
+			bloom_filter->Seal(context);
+		}
+	}
+	//! Whether the filter is complete and rejects enough for pushing it into a scan to pay off
+	bool HasPublishableBloomFilter() const {
+		return bloom_filter && bloom_filter->IsSealed() && bloom_filter->IsUseful();
 	}
 
 	void SetPrefixRangeFilter(std::unique_ptr<PrefixRangeFilter> filter) {

@@ -802,7 +802,7 @@ private:
 		}
 	}
 
-	optional_ptr<BloomFilter> filter;
+	std::shared_ptr<const BloomFilter> filter;
 	bool filters_null_values;
 	Vector hashes;
 	SelectionVector bloom_sel;

@@ -29,6 +29,7 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
@@ -36,7 +37,6 @@
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -145,7 +145,7 @@ const CachedIndex& IndexOf(size_t num_terms, Shape shape = Shape::Hex) {
                                 static_cast<int>(shape));
   std::filesystem::remove_all(cached.path);
   std::filesystem::create_directories(cached.path);
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = cached.path.string();
   tests::IndexDir dir{*db, fs, root};

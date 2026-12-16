@@ -435,12 +435,11 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ClientContext &context, 
 	auto format = std::string(schema.format);
 	// Let's first figure out if this type is an extension type
 	ArrowSchemaMetadata schema_metadata(schema.metadata);
-	auto &config = DBConfig::GetConfig(context);
 	auto arrow_type = GetTypeFromFormat(context, schema, format);
 	if (schema_metadata.HasExtension()) {
 		auto extension_info = schema_metadata.GetExtensionInfo(std::string(format));
-		if (config.HasArrowExtension(extension_info)) {
-			auto extension = config.GetArrowExtension(extension_info);
+		if (HasArrowExtension(extension_info)) {
+			auto extension = GetArrowExtension(extension_info);
 			arrow_type = extension.GetType(context, schema, schema_metadata);
 			if (!arrow_type->extension_data) {
 				// GetType may have attached per-column extension data (e.g. to record the incoming
@@ -460,10 +459,9 @@ LogicalType ArrowTypeExtensionData::GetInternalType() const {
 irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
 ArrowTypeExtensionData::GetExtensionTypes(ClientContext &context, const std::vector<LogicalType> &duckdb_types) {
 	irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>> extension_types;
-	const auto &db_config = DBConfig::GetConfig(context);
 	for (idx_t i = 0; i < duckdb_types.size(); i++) {
-		if (db_config.HasArrowExtension(duckdb_types[i])) {
-			extension_types.insert({i, db_config.GetArrowExtension(duckdb_types[i]).GetTypeExtension()});
+		if (HasArrowExtension(duckdb_types[i])) {
+			extension_types.insert({i, GetArrowExtension(duckdb_types[i]).GetTypeExtension()});
 		}
 	}
 	return extension_types;

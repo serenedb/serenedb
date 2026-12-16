@@ -25,7 +25,9 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -51,7 +53,6 @@
 #include "connector/view_fast_path.h"
 #include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
 
@@ -186,7 +187,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
       const auto slot = LeafSlot(*leaf, vcols[i]);
       if (fp->pk_spec == PkSpec::ExternalPostgresCtid) {
         leaf->virtual_columns.insert_or_assign(
-          vcols[i], duckdb::TableColumn("rowid", pg::CTID()));
+          vcols[i], duckdb::TableColumn("rowid", irs::pg::CTID()));
       }
       const auto& type = ColumnType(*leaf, slot);
       pk_refs.emplace_back(std::make_unique<duckdb::BoundColumnRefExpression>(
@@ -301,8 +302,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
   if (info->index_type != catalog::kInvertedIndexTypeName) {
-    if (!duckdb::DBConfig::GetConfig(context).GetIndexTypes().FindByName(
-          info->index_type)) {
+    if (!duckdb::FindIndexType(info->index_type)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("access method \"", info->index_type, "\" does not exist"));

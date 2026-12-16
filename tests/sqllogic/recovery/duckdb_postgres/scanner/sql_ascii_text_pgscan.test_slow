@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A SQL_ASCII database passes text bytes through unchecked, so the scanner checks they are UTF-8
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} ENCODING ''SQL_ASCII'' LC_COLLATE ''C'' LC_CTYPE ''C'' TEMPLATE template0', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE valid (t text)')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO valid VALUES (''plain''), (''café'')')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE invalid (t text)')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO invalid VALUES (''ok''), (E''bad\xff'')')
+
+query
+SELECT t FROM s.public.valid ORDER BY t
+----
+café
+plain
+
+statement error
+SELECT t FROM s.public.invalid
+----
+<REGEX>:.*invalid byte sequence for encoding "UTF8".*

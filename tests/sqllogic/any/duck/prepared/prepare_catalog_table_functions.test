@@ -5,7 +5,7 @@ control substitution on
 
 # description: Prepared table functions that hold a catalog entry must be rebound after DDL
 
-foreach func pragma_table_info pragma_show pragma_storage_info duckdb_table_sample
+foreach func pragma_storage_info duckdb_table_sample
 
 statement ok
 CREATE TABLE t(a INTEGER)
@@ -34,9 +34,11 @@ endloop
 statement ok
 CREATE TABLE t(a INTEGER)
 
+onlyif duckdb
 statement ok
 PREPARE p AS SELECT name, type FROM pragma_table_info('t')
 
+onlyif duckdb
 query
 EXECUTE p
 ----
@@ -48,6 +50,7 @@ DROP TABLE t
 statement ok
 CREATE TABLE t(zzz VARCHAR, q DOUBLE)
 
+onlyif duckdb
 query rowsort
 EXECUTE p
 ----

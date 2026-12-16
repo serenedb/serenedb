@@ -20,16 +20,11 @@
 
 #include "network/pg/ident_client.h"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <iresearch/network/stream.hpp>
 #include <iresearch/utils/log.hpp>
-#include <memory>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/coro.hpp>
-
-#include "network/asio_awaitable.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -74,77 +69,42 @@ std::string ParseIdentResponse(std::string_view response) {
     response.substr(pos, std::min(end - pos, kIdentUsernameMax))};
 }
 
-yaclib::Task<std::string> QueryIdent(asio_ns::io_context& io,
-                                     asio_ns::ip::tcp::endpoint local,
-                                     asio_ns::ip::tcp::endpoint remote,
-                                     std::chrono::milliseconds timeout) {
-  auto socket = std::make_shared<asio_ns::ip::tcp::socket>(io);
-  asio_ns::steady_timer timer{io};
+std::string QueryIdent(irs::network::IoExecutor& io,
+                       const asio_ns::ip::tcp::endpoint& local,
+                       const asio_ns::ip::tcp::endpoint& remote,
+                       std::chrono::milliseconds timeout) {
+  irs::network::Stream stream{io};
   if (timeout.count() > 0) {
-    timer.expires_after(timeout);
-    timer.async_wait([socket](const asio_ns::error_code& ec) {
-      if (!ec) {
-        asio_ns::error_code ignored;
-        socket->close(ignored);
-      }
-    });
+    stream.SetTimeouts(timeout, irs::network::Clock::now() + timeout);
   }
-  absl::Cleanup stop = [&] {
-    timer.cancel();
-    asio_ns::error_code ignored;
-    socket->close(ignored);
-  };
-  const asio_ns::ip::tcp::endpoint server{remote.address(), kIdentPort};
   const auto host = remote.address().to_string();
-  asio_ns::error_code ec;
-  socket->open(server.protocol(), ec);
-  if (!ec) {
-    socket->bind({local.address(), 0}, ec);
-  }
-  if (ec) {
-    SDB_INFO(GENERAL, "could not bind to local address \"",
-             local.address().to_string(), "\": ", ec.message());
-    co_return std::string{};
-  }
-  ec =
-    co_await Async<void>([&](auto&& handler) {
-      socket->async_connect(server, std::forward<decltype(handler)>(handler));
-    }).NoThrow();
-  if (ec) {
+  if (!stream.Connect({remote.address(), kIdentPort}, local.address())) {
     SDB_INFO(GENERAL, "could not connect to Ident server at address \"", host,
-             "\", port ", kIdentPort, ": ", ec.message());
-    co_return std::string{};
+             "\", port ", kIdentPort, ": ", stream.Error());
+    return {};
   }
   const auto query = absl::StrCat(remote.port(), ",", local.port(), "\r\n");
-  const auto [write_ec, written] =
-    co_await Async<size_t>([&](auto&& handler) {
-      asio_ns::async_write(*socket, asio_ns::buffer(query),
-                           std::forward<decltype(handler)>(handler));
-    }).NoThrow();
-  if (write_ec) {
+  const asio_ns::const_buffer piece{query.data(), query.size()};
+  if (!stream.Write({&piece, 1})) {
     SDB_INFO(GENERAL, "could not send query to Ident server at address \"",
-             host, "\", port ", kIdentPort, ": ", write_ec.message());
-    co_return std::string{};
+             host, "\", port ", kIdentPort, ": ", stream.Error());
+    return {};
   }
   std::array<char, 80 + kIdentUsernameMax> response;
-  const auto [read_ec, read] =
-    co_await Async<size_t>([&](auto&& handler) {
-      socket->async_read_some(asio_ns::buffer(response),
-                              std::forward<decltype(handler)>(handler));
-    }).NoThrow();
-  if (read_ec) {
+  const auto read = stream.ReadSome(response);
+  if (read <= 0) {
     SDB_INFO(GENERAL,
              "could not receive response from Ident server at address \"", host,
-             "\", port ", kIdentPort, ": ", read_ec.message());
-    co_return std::string{};
+             "\", port ", kIdentPort, ": ", stream.Error());
+    return {};
   }
-  const std::string_view text{response.data(), read};
+  const std::string_view text{response.data(), static_cast<size_t>(read)};
   auto user = ParseIdentResponse(text);
   if (user.empty()) {
     SDB_INFO(GENERAL, "invalidly formatted response from Ident server: \"",
              text, "\"");
   }
-  co_return user;
+  return user;
 }
 
 }  // namespace sdb::network::pg

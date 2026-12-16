@@ -14,7 +14,7 @@ memory
 new_database
 
 query
-SELECT name FROM pragma_database_list ORDER BY name
+SELECT database_name FROM sdb_databases() WHERE NOT internal ORDER BY database_name
 ----
 memory
 new_database

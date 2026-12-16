@@ -94,7 +94,7 @@ db error: ERROR: permission denied for foreign-data wrapper clickhouse_fdw
 
 connection c_ved user=ess_vedernikoff password=ess_pw
 statement error
-CREATE SERVER ess_ice_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (endpoint 'http://127.0.0.1:1', warehouse 'ess');
+CREATE SERVER ess_ice_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (uri 'http://127.0.0.1:1', warehouse 'ess');
 ----
 db error: ERROR: permission denied for foreign-data wrapper iceberg_fdw
 

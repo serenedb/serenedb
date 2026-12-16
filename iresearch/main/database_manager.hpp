@@ -101,8 +101,6 @@ public:
 	                                                  const optional_idx max_db_count = optional_idx());
 	//! Scans the catalog set and returns each committed database entry
 	std::vector<std::shared_ptr<AttachedDatabase>> GetDatabases();
-	//! Returns the approximate count of attached databases.
-	idx_t ApproxDatabaseCount();
 	//! Returns the number of remote catalogs currently attached.
 	idx_t GetRemoteCatalogCount() const {
 		return remote_catalog_count.load();

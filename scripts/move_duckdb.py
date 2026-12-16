@@ -116,8 +116,6 @@ def fork_target(sub, rel):
     p = rel.split("/")
     if rel == "LICENSE":
         return f"iresearch/{name}/LICENSE"
-    if sub == "duckdb_postgres" and p[:2] == ["cmake", "libpq"]:
-        return "third_party/libpq-cmake/" + "/".join(p[2:])
     if sub == "duckdb_iceberg" and p[0] == "scripts" and len(p) == 2:
         if p[1] in ICEBERG_GENERATORS:
             return "scripts/codegen/iceberg/" + p[1]

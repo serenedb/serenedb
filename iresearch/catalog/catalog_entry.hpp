@@ -54,8 +54,6 @@ public:
 	bool temporary;
 	//! Whether or not the entry is an internal entry (cannot be deleted, not dumped, etc)
 	bool internal;
-	//! The name of the extension that registered this entry (empty for core entries)
-	Identifier extension_name;
 	//! Timestamp at which the catalog entry was created
 	std::atomic<transaction_t> timestamp;
 	std::atomic<CatalogEntry *> previous_version;

@@ -139,17 +139,12 @@ SHOW my_table
 # Invalid show_behavior values are rejected at SET time
 # ==============================================================================
 
-onlyif duckdb
+# DuckDB refuses the value bogus; serened has no show_behavior setting
 statement error
 SET show_behavior='bogus'
 ----
-<REGEX>:.*bogus.*ShowBehaviorType.*
+<REGEX>:.*(bogus.*ShowBehaviorType|unrecognized configuration parameter "show_behavior").*
 
-
-# no show_behavior setting in serened
-skipif duckdb
-statement error unrecognized configuration parameter "show_behavior"
-SET show_behavior='bogus'
 
 onlyif duckdb
 statement ok

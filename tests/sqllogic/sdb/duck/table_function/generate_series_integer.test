@@ -2,21 +2,21 @@ show-column-names false
 
 # description: generate_series of integer arguments generates integers
 
-# integer arguments generate BIGINT in DuckDB and INTEGER in serened, as in PostgreSQL
+# integer arguments generate INTEGER in serened, as in PostgreSQL
 query
 SELECT typeof(generate_series), generate_series FROM generate_series(1, 3) ORDER BY 2
 ----
-<REGEX>:BIGINT|INTEGER	1
-<REGEX>:BIGINT|INTEGER	2
-<REGEX>:BIGINT|INTEGER	3
+INTEGER	1
+INTEGER	2
+INTEGER	3
 
-# BIGINT in DuckDB and INTEGER in serened, as above
+# INTEGER with a negative step too
 query
 SELECT typeof(generate_series), generate_series FROM generate_series(10, 1, -4) ORDER BY 2
 ----
-<REGEX>:BIGINT|INTEGER	2
-<REGEX>:BIGINT|INTEGER	6
-<REGEX>:BIGINT|INTEGER	10
+INTEGER	2
+INTEGER	6
+INTEGER	10
 
 query
 SELECT count(*) FROM generate_series(3, 1)
@@ -52,15 +52,15 @@ SELECT DISTINCT typeof(generate_series) FROM generate_series(1, 3000000000, 1000
 ----
 BIGINT
 
-# BIGINT in DuckDB and INTEGER in serened, as above
+# integer columns as arguments generate INTEGER too
 query
 SELECT a, g, typeof(g) FROM (VALUES (1, 3), (5, 6)) v(a, b), generate_series(a, b) t(g) ORDER BY ALL
 ----
-1	1	<REGEX>:BIGINT|INTEGER
-1	2	<REGEX>:BIGINT|INTEGER
-1	3	<REGEX>:BIGINT|INTEGER
-5	5	<REGEX>:BIGINT|INTEGER
-5	6	<REGEX>:BIGINT|INTEGER
+1	1	INTEGER
+1	2	INTEGER
+1	3	INTEGER
+5	5	INTEGER
+5	6	INTEGER
 
 statement error interval cannot be 0
 SELECT * FROM generate_series(1, 3, 0)

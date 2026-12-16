@@ -290,7 +290,7 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 
 | Error | SereneDB | PostgreSQL |
 | --- | --- | --- |
-| A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
+| A table, sequence, function or schema the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | The code of one that does not exist: `42P01` for a table or sequence, `42883` for a function, `3F000` for a schema | `42501` |
 | `COPY ... FROM` a file that does not exist, which SereneDB reads as a file pattern | `58030`, as for a pattern that matches no file | `58P01` |
 | An `INTERVAL` literal with a unit whose number is out of range, such as `INTERVAL '2147483648' MONTH` | `22003` | `22015` |
 | An `INTERVAL` literal with a unit whose text is not a number, such as `INTERVAL 'abc' DAY` | `22P02` | `22007` |

@@ -34,7 +34,6 @@ struct GetAnalysis {
 	 * or without expression in the query plan.
 	 */
 	irs::containers::NodeHashMap<ProjectionIndex, const Expression *> col_to_expr;
-	irs::containers::NodeHashSet<const Expression *> candidates;
 	std::vector<GetFilter> filters;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;

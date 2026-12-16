@@ -59,31 +59,22 @@ ScanFilter ScanFilter::Of(const duckdb::Expression& expr) {
         duckdb::ExpressionFilter::GetOptionalFilterChild(expr)) {
     filter = child.get();
   }
-  const auto split = [](ColumnOutput input, duckdb::ExpressionType comparison,
-                        int64_t constant) {
-    return ScanFilter{
-      .input = {input, duckdb::LogicalType::BIGINT},
-      .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
-        comparison, duckdb::Value::BIGINT(constant)),
-    };
-  };
-  if (const auto emptiness = duckdb::ExpressionFilter::GetEmptiness(*filter)) {
-    if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*emptiness->input)) {
-      return {};
-    }
-    return split(ColumnOutput::Emptiness,
-                 emptiness->empty ? duckdb::ExpressionType::COMPARE_EQUAL
-                                  : duckdb::ExpressionType::COMPARE_GREATERTHAN,
-                 0);
-  }
-  const auto length = duckdb::ExpressionFilter::GetLengthComparison(*filter);
+  const auto emptiness = duckdb::ExpressionFilter::GetEmptiness(*filter);
+  const auto length =
+    emptiness ? emptiness
+              : duckdb::ExpressionFilter::GetLengthComparison(*filter);
   if (!length ||
       !duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*length->input)) {
     return {};
   }
-  return split(
-    length->characters ? ColumnOutput::Utf8Length : ColumnOutput::OctetLength,
-    length->comparison, length->constant);
+  return {
+    .input = {emptiness            ? ColumnOutput::Emptiness
+              : length->characters ? ColumnOutput::Utf8Length
+                                   : ColumnOutput::OctetLength,
+              duckdb::LogicalType::BIGINT},
+    .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
+      length->comparison, duckdb::Value::BIGINT(length->constant)),
+  };
 }
 
 }  // namespace irs

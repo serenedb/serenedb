@@ -16,7 +16,6 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 
 	Analyses &analyses;
 	const Projections &projections;
-	irs::containers::NodeHashMap<const GetAnalysis *, irs::containers::NodeHashSet<ProjectionIndex>> null_checked;
 
 	ScalarFnCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;

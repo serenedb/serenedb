@@ -317,31 +317,8 @@ static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression
 	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(emptiness->input->Copy());
 	expr = BoundComparisonExpression::Create(
-	    emptiness->empty ? ExpressionType::COMPARE_EQUAL : ExpressionType::COMPARE_GREATERTHAN,
-	    BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
-	    std::make_unique<BoundConstantExpression>(Value::BIGINT(0)));
-}
-
-static GetFilter MakeGetFilter(ClientContext &context, bool lengths, ExpressionFilter &filter,
-                               std::vector<ProjectionIndex> columns, TableIndex table_index) {
-	auto expr = filter.expr->Copy();
-	if (lengths) {
-		EmptinessAsLength(context, expr);
-	}
-	ReferencesToColumns(expr, columns, table_index);
-	return GetFilter {filter, std::move(columns), std::move(expr)};
-}
-
-static void BuildGetFilters(GetAnalysis &analysis, ClientContext &context, bool lengths) {
-	auto &get = analysis.get;
-	for (auto &entry : get.table_filters) {
-		auto &filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "BuildGetFilters");
-		analysis.filters.push_back(MakeGetFilter(context, lengths, filter, {entry.GetIndex()}, get.table_index));
-	}
-	for (auto &multi_column_filter : get.table_filters.GetMultiColumnFilters()) {
-		auto &filter = ExpressionFilter::GetExpressionFilter(*multi_column_filter, "BuildGetFilters");
-		analysis.filters.push_back(MakeGetFilter(context, lengths, filter, filter.column_indexes, get.table_index));
-	}
+	    emptiness->comparison, BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
+	    std::make_unique<BoundConstantExpression>(Value::BIGINT(emptiness->constant)));
 }
 
 static bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index) {
@@ -351,31 +328,34 @@ static bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index)
 }
 
 void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts) {
-	BuildGetFilters(analysis, context, !casts);
-	for (auto &filter : analysis.filters) {
-		for (auto column : filter.columns) {
-			if (!OnlyFiltersRead(analysis.get, column)) {
+	auto &get = analysis.get;
+	const auto add = [&](ExpressionFilter &filter, std::vector<ProjectionIndex> columns) {
+		for (auto column : columns) {
+			if (!OnlyFiltersRead(get, column)) {
 				analysis.col_to_expr.try_emplace(column, nullptr);
 			}
 		}
-	}
-	for (auto &filter : analysis.filters) {
-		collect.VisitExpression(&filter.expr);
-	}
-}
-
-static bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter) {
-	for (auto &column : filter.columns) {
-		if (CanPushdownColumn(analysis, column)) {
-			return true;
+		auto expr = filter.expr->Copy();
+		if (!casts) {
+			EmptinessAsLength(context, expr);
 		}
+		ReferencesToColumns(expr, columns, get.table_index);
+		collect.VisitExpression(&expr);
+		analysis.filters.push_back(GetFilter {filter, std::move(columns), std::move(expr)});
+	};
+	for (auto &entry : get.table_filters) {
+		add(ExpressionFilter::GetExpressionFilter(entry.Filter(), "CollectGetFilters"), {entry.GetIndex()});
 	}
-	return false;
+	for (auto &multi_column_filter : get.table_filters.GetMultiColumnFilters()) {
+		auto &filter = ExpressionFilter::GetExpressionFilter(*multi_column_filter, "CollectGetFilters");
+		add(filter, filter.column_indexes);
+	}
 }
 
 void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis) {
 	for (auto &filter : analysis.filters) {
-		if (ReadsPushedColumn(analysis, filter)) {
+		if (std::any_of(filter.columns.begin(), filter.columns.end(),
+		                [&](ProjectionIndex column) { return CanPushdownColumn(analysis, column); })) {
 			replace.VisitExpression(&filter.expr);
 			ColumnsToReferences(filter.expr, filter.columns, analysis.get.table_index);
 			filter.filter.expr = std::move(filter.expr);

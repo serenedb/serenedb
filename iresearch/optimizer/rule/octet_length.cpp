@@ -15,12 +15,6 @@ namespace duckdb {
 
 namespace {
 
-std::unique_ptr<Expression> OctetLength(ClientContext &context, std::unique_ptr<Expression> input) {
-	std::vector<std::unique_ptr<Expression>> arguments;
-	arguments.push_back(std::move(input));
-	return BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments));
-}
-
 std::optional<bool> EmptinessOf(ExpressionType comparison_type, int64_t value) {
 	const bool zero = value == 0;
 	const bool one = value == 1;
@@ -60,7 +54,9 @@ std::unique_ptr<Expression> OctetLengthRule::Apply(LogicalOperator &op,
 		return nullptr;
 	}
 	changes_made = true;
-	return OctetLength(rewriter.context, std::move(length.GetChildrenMutable()[0]));
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.push_back(std::move(length.GetChildrenMutable()[0]));
+	return BindBuiltinScalarFunction(rewriter.context, OctetLengthFun::Name, std::move(arguments));
 }
 
 EmptinessRule::EmptinessRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
@@ -75,7 +71,7 @@ std::unique_ptr<Expression> EmptinessRule::Apply(LogicalOperator &op,
                                                  std::vector<std::reference_wrapper<Expression>> &bindings,
                                                  bool &changes_made, bool is_root) {
 	const auto length = ExpressionFilter::GetLengthComparison(bindings[0].get());
-	if (!length || !ExpressionFilter::IsEmptinessType(length->input->GetReturnType())) {
+	if (!length) {
 		return nullptr;
 	}
 	const auto empty = EmptinessOf(length->comparison, length->constant);

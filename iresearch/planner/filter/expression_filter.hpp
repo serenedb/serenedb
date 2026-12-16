@@ -63,7 +63,6 @@ public:
 		int64_t count = 0;
 	};
 	static std::optional<ColumnFunction> GetColumnFunction(const Expression &expr);
-	static bool IsEmptinessType(const LogicalType &type);
 	struct LengthComparison {
 		optional_ptr<const Expression> input;
 		ExpressionType comparison;
@@ -72,12 +71,7 @@ public:
 	};
 	static std::optional<LengthComparison> GetLengthComparison(const Expression &expr);
 	static bool IsSimpleFilterColumnRef(const Expression &expr);
-	static bool IsCharacterLength(const Identifier &name);
-	struct Emptiness {
-		optional_ptr<const Expression> input;
-		bool empty;
-	};
-	static std::optional<Emptiness> GetEmptiness(const Expression &expr);
+	static std::optional<LengthComparison> GetEmptiness(const Expression &expr);
 	//! Flips comparison_type for a constant on the left
 	static optional_ptr<const BoundConstantExpression>
 	TryGetColumnConstantComparison(const BoundFunctionExpression &comparison, ExpressionType &comparison_type);

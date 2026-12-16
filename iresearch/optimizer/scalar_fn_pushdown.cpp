@@ -8,24 +8,6 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 
 namespace duckdb {
-
-namespace {
-
-optional_ptr<const BoundColumnRefExpression> ComputedColumn(const BoundFunctionExpression &expr) {
-	auto &children = expr.GetChildren();
-	if (children.empty() || children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-		return nullptr;
-	}
-	for (idx_t i = 1; i < children.size(); i++) {
-		if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			return nullptr;
-		}
-	}
-	return &children[0]->Cast<BoundColumnRefExpression>();
-}
-
-} // namespace
-
 void ScalarFnCollect::VisitOperator(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
 	    projections.count(op.Cast<LogicalProjection>().table_index)) {
@@ -55,13 +37,14 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpressio
 		// child column is registered as a conflict for scalar-function pushdown, matching the pre-function behavior.
 		return nullptr;
 	}
-	const auto bound_col = ComputedColumn(expr);
-	if (!bound_col) {
+	if (!ExpressionFilter::GetColumnFunction(expr) ||
+	    expr.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		// Descend into children so e.g. fn(col, other) still sees "col" and
 		// registers a conflict
 		return nullptr;
 	}
-	const auto binding = Resolve(bound_col->Binding(), analyses, projections);
+	const auto &bound_col = expr.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+	const auto binding = Resolve(bound_col.Binding(), analyses, projections);
 	if (!binding) {
 		return nullptr;
 	}
@@ -69,17 +52,12 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpressio
 
 	if (auto it = col_to_expr.find(binding->column_index); it == col_to_expr.end()) {
 		// This is the first time we see the column used by a single function.
-		const auto checked = null_checked.find(&binding->analysis);
-		const bool null_checked_column =
-		    checked != null_checked.end() && checked->second.count(binding->column_index) != 0;
-		col_to_expr.emplace(binding->column_index,
-		                    null_checked_column && !ExpressionFilter::GetColumnFunction(expr) ? nullptr : &expr);
+		col_to_expr.emplace(binding->column_index, &expr);
 	} else if (it->second == nullptr || !it->second->Equals(expr)) {
 		// Either column is used with different function in "expr" or
 		// there already is a conflict.
 		it->second = nullptr;
 	}
-	binding->analysis.candidates.insert(&expr);
 
 	return std::move(*ptr);
 }
@@ -90,17 +68,6 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundOperatorExpressio
 	    expr.GetChildren().size() != 1 ||
 	    expr.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		return nullptr;
-	}
-	const auto binding =
-	    Resolve(expr.GetChildren()[0]->Cast<BoundColumnRefExpression>().Binding(), analyses, projections);
-	if (!binding) {
-		return nullptr;
-	}
-	auto &col_to_expr = binding->analysis.col_to_expr;
-	if (auto it = col_to_expr.find(binding->column_index); it == col_to_expr.end()) {
-		null_checked[&binding->analysis].insert(binding->column_index);
-	} else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)) {
-		it->second = nullptr;
 	}
 	return std::move(*ptr);
 }
@@ -128,12 +95,13 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpressio
 		// Casts are handled by the dedicated cast pushdown (CastCollect/CastReplace).
 		return nullptr;
 	}
-	const auto bound_col = ComputedColumn(expr);
-	if (!bound_col) {
+	if (!ExpressionFilter::GetColumnFunction(expr) ||
+	    expr.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		return nullptr; // Same as in ScalarFnCollect::VisitReplace
 	}
 	std::unique_ptr<Expression> &bound_col_base = expr.GetChildrenMutable()[0];
-	const auto binding = Resolve(bound_col->Binding(), analyses, projections);
+	const auto &bound_col = bound_col_base->Cast<BoundColumnRefExpression>();
+	const auto binding = Resolve(bound_col.Binding(), analyses, projections);
 	if (!binding) {
 		return nullptr;
 	}
@@ -141,9 +109,6 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundFunctionExpressio
 	const auto &[analysis, column_index, projection, projection_column_index] = *binding;
 	if (!CanPushdownColumn(analysis, column_index)) {
 		return std::move(*ptr);
-	}
-	if (!analysis.candidates.count(&expr)) {
-		return nullptr;
 	}
 
 	const LogicalType return_type = analysis.get.returned_types[analysis.StorageIndex(column_index)];

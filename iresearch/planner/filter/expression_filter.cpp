@@ -115,6 +115,11 @@ static ComparisonSides ConstantOnTheRight(const BoundFunctionExpression &compari
 	return sides;
 }
 
+static bool IsCharacterLength(const Identifier &name) {
+	return name == LengthFun::Name || name == LenFun::Name || name == CharLengthFun::Name ||
+	       name == CharacterLengthFun::Name;
+}
+
 std::optional<ExpressionFilter::ColumnFunction> ExpressionFilter::GetColumnFunction(const Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return std::nullopt;
@@ -153,10 +158,6 @@ std::optional<ExpressionFilter::ColumnFunction> ExpressionFilter::GetColumnFunct
 	return ColumnFunction {ColumnFunction::Kind::SLICE, &input, left ? 1 : arguments[0], arguments[left ? 0 : 1]};
 }
 
-bool ExpressionFilter::IsEmptinessType(const LogicalType &type) {
-	return type == LogicalType::VARCHAR || type == LogicalType::BLOB;
-}
-
 std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthComparison(const Expression &expr) {
 	if (!BoundComparisonExpression::IsComparison(expr)) {
 		return std::nullopt;
@@ -190,12 +191,7 @@ bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {
 	       expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
 }
 
-bool ExpressionFilter::IsCharacterLength(const Identifier &name) {
-	return name == LengthFun::Name || name == LenFun::Name || name == CharLengthFun::Name ||
-	       name == CharacterLengthFun::Name;
-}
-
-std::optional<ExpressionFilter::Emptiness> ExpressionFilter::GetEmptiness(const Expression &expr) {
+std::optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetEmptiness(const Expression &expr) {
 	if (!BoundComparisonExpression::IsComparison(expr)) {
 		return std::nullopt;
 	}
@@ -205,16 +201,17 @@ std::optional<ExpressionFilter::Emptiness> ExpressionFilter::GetEmptiness(const 
 	}
 	auto &type = sides.input->GetReturnType();
 	auto &value = sides.constant->Cast<BoundConstantExpression>().GetValue();
-	if (!IsEmptinessType(type) || value.IsNull() || value.type() != type || !StringValue::Get(value).empty()) {
+	if ((type != LogicalType::VARCHAR && type != LogicalType::BLOB) || value.IsNull() || value.type() != type ||
+	    !StringValue::Get(value).empty()) {
 		return std::nullopt;
 	}
 	switch (sides.comparison) {
 	case ExpressionType::COMPARE_EQUAL:
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-		return Emptiness {sides.input, true};
+		return LengthComparison {sides.input, ExpressionType::COMPARE_EQUAL, 0, false};
 	case ExpressionType::COMPARE_NOTEQUAL:
 	case ExpressionType::COMPARE_GREATERTHAN:
-		return Emptiness {sides.input, false};
+		return LengthComparison {sides.input, ExpressionType::COMPARE_GREATERTHAN, 0, false};
 	default:
 		return std::nullopt;
 	}

@@ -7,7 +7,6 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -31,29 +30,21 @@ struct ReadSingleParquetFileData : public TableFunctionData {
 	optional_idx cardinality;
 	//! The expressions the reader evaluates on columns instead of reading them (e.g. their length for strlen)
 	irs::containers::NodeHashMap<idx_t, ParquetReaderProjectionExpression> projection_expressions;
-	irs::containers::NodeHashMap<idx_t, LogicalType> projection_input_types;
 	irs::containers::NodeHashMap<idx_t, LogicalType> converted_lengths;
 
 	//! Read the given column as the result of an expression on it - the column then has the type of that result
 	void AddProjectionExpression(idx_t column_idx, const ParquetReaderProjectionExpression &expression) {
 		projection_expressions[column_idx] = expression;
-		if (column_idx < parquet_types.size()) {
-			projection_input_types.emplace(column_idx, parquet_types[column_idx]);
+		if (column_idx < columns.size()) {
+			columns[column_idx].type = expression.return_type;
 		}
-		SetColumnType(column_idx, expression.return_type);
 	}
 
 	void AddConvertedLength(idx_t column_idx, const LogicalType &input_type, const LogicalType &return_type) {
 		converted_lengths[column_idx] = input_type;
-		SetColumnType(column_idx, return_type);
-	}
-
-	std::shared_ptr<ReadSingleParquetFileData>
-	WithProjectionExpression(idx_t column_idx, const ParquetReaderProjectionExpression &expression) const {
-		auto result = std::make_shared<ReadSingleParquetFileData>(*this);
-		result->SetBindReader(TakeBindReader());
-		result->AddProjectionExpression(column_idx, expression);
-		return result;
+		if (column_idx < columns.size()) {
+			columns[column_idx].type = return_type;
+		}
 	}
 
 	//! The reader the bind opened for this file, handed to the first scan of this bind data so that the file does
@@ -77,15 +68,6 @@ struct ReadSingleParquetFileData : public TableFunctionData {
 	}
 
 private:
-	void SetColumnType(idx_t column_idx, const LogicalType &type) {
-		if (column_idx < parquet_types.size()) {
-			parquet_types[column_idx] = type;
-		}
-		if (column_idx < columns.size()) {
-			columns[column_idx].type = type;
-		}
-	}
-
 	struct Readers {
 		Readers() = default;
 		Readers(const Readers &) {
@@ -181,7 +163,7 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(ClientContext &co
 				if (names[i] != name) {
 					continue;
 				}
-				const auto &input_type = expected.projection_input_types.at(entry.first);
+				const auto &input_type = expected.parquet_types[entry.first];
 				if (return_types[i] == input_type) {
 					result->AddProjectionExpression(i, entry.second);
 				} else {
@@ -578,7 +560,9 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(ClientContext &context,
 
 	const LogicalType type = LogicalType::BIGINT;
 	const ParquetReaderProjectionExpression expression {ParquetReaderProjectionExpressionType::BYTE_LENGTH, type};
-	auto own = parquet_data.WithProjectionExpression(idx, expression);
+	auto own = std::make_shared<ReadSingleParquetFileData>(parquet_data);
+	own->SetBindReader(parquet_data.TakeBindReader());
+	own->AddProjectionExpression(idx, expression);
 	if (data.options.schema_bind_data.get() == reader.bind_data.get()) {
 		data.options.schema_bind_data = own;
 	}

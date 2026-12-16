@@ -3502,6 +3502,35 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
   }
 }
 
+TEST_F(ColCodecsTest, LengthFiltersSkipBlocksOfNullsWithoutLengthStatistics) {
+  duckdb::Connection con{_db};
+  auto nulls = duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR);
+  nulls.Set(duckdb::StatsInfo::CANNOT_HAVE_VALID_VALUES);
+  const duckdb::ScalarFunctionSet sets[] = {
+    duckdb::OctetLengthFun::GetFunctions(), duckdb::LengthFun::GetFunctions()};
+  for (size_t i = 0; i < std::size(sets); ++i) {
+    SCOPED_TRACE(i);
+    auto set = sets[i];
+    auto fn =
+      *set.GetFunctionByArguments(*con.context, {duckdb::LogicalType::VARCHAR});
+    fn.SetName(set.name);
+    std::vector<std::unique_ptr<duckdb::Expression>> children;
+    children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
+      duckdb::LogicalType::VARCHAR, 0));
+    const duckdb::ExpressionFilter filter{
+      duckdb::BoundComparisonExpression::Create(
+        duckdb::ExpressionType::COMPARE_GREATERTHAN,
+        std::make_unique<duckdb::BoundFunctionExpression>(
+          duckdb::BoundScalarFunction(fn), std::move(children), nullptr),
+        std::make_unique<duckdb::BoundConstantExpression>(
+          duckdb::Value::BIGINT(0)))};
+    const auto state =
+      duckdb::TableFilterState::Initialize(*con.context, filter);
+    EXPECT_EQ(filter.CheckStatistics(nulls, *state),
+              duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE);
+  }
+}
+
 TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
   using Cmp = duckdb::ExpressionType;
   const auto values = OutputValues();

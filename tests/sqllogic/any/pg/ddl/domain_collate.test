@@ -15,7 +15,7 @@ SELECT 'a'::d_coll < 'B'::d_coll;
 ?column?
 f
 
-statement error
+statement error (42804)
 CREATE DOMAIN d_coll_int as INT4 COLLATE "C";
 
 statement ok
@@ -81,10 +81,10 @@ SELECT 'ABC'::dom_c_over AS v;
 v
 ABC
 
-statement error
+statement error (23514)
 SELECT 'abc'::dom_c_over;
 
-statement error
+statement error (42804)
 CREATE DOMAIN dom_c_int AS int4 COLLATE "C";
 
 onlyif serenedb

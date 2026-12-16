@@ -36,11 +36,11 @@ id	v	pg_typeof
 
 
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO t VALUES (2, -1);
 
 connection after_crash
-statement error
+statement error (23502)
 INSERT INTO t VALUES (3, NULL);
 
 connection after_crash
@@ -87,5 +87,5 @@ SELECT 1;
 
 
 connection after_checkpoint
-statement error
+statement error (23514)
 SELECT (-1)::d_ckpt;

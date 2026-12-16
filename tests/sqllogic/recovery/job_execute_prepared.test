@@ -69,7 +69,7 @@ v
 3
 
 
-statement error
+statement error (42704)
 PREPARE jep_run_missing AS EXECUTE JOB jep_missing;
 ----
 db error: ERROR: Job with name jep_missing does not exist!<slt:ignore>

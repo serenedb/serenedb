@@ -205,7 +205,7 @@ left_over
 
 
 connection c_reader user=prr_reader password=prr_pw
-statement error
+statement error (42501)
 CHECKPOINT;
 ----
 db error: ERROR: permission denied to execute CHECKPOINT command

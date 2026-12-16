@@ -1305,7 +1305,7 @@ SELECT id FROM test_shingle_wide_idx WHERE body @@ ts_phrase('the quick brown', 
 ----
 id
 
-query error
+query error (22023)
 SELECT id FROM test_shingle_wide_idx WHERE body @@ ts_phrase('the quick brown', 2147483645, 'fox') ORDER BY id
 ----
 db error: ERROR: phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)

@@ -120,7 +120,7 @@ COPY (SELECT * FROM (VALUES (E'i\\377d\tcaf\\303\\251'), (E'7\tx')) v(l))
 TO '${__TEST_DIR__}/ctb_header_high.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22021)
 COPY ctb_header FROM '${__TEST_DIR__}/ctb_header_high.txt' (HEADER MATCH);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

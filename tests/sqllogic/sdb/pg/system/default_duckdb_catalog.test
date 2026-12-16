@@ -40,7 +40,7 @@ SELECT has_table_privilege('ddc_t'::regclass::oid, 'SELECT') AS t,
 t	s	size
 t	t	t
 
-statement error
+statement error (42P01)
 REINDEX INDEX ddc_missing_idx;
 ----
 db error: ERROR: index "ddc_missing_idx" does not exist

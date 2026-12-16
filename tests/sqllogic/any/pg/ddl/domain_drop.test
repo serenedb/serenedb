@@ -13,7 +13,7 @@ CREATE TABLE t_drop_mix (id int, v d_drop, a d_drop[], w int);
 statement ok
 INSERT INTO t_drop_mix VALUES (1, 1, ARRAY[1], 2);
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_drop;
 
 statement ok
@@ -49,7 +49,7 @@ CREATE TABLE t_drop_dd (id int, x d_drop_2, y d_drop_3, z d_drop_1);
 statement ok
 INSERT INTO t_drop_dd VALUES (1, 5, 6, 7);
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_drop_1;
 
 statement ok
@@ -124,7 +124,7 @@ CREATE TABLE t_dfc (id int4, v d_dfc);
 statement ok
 INSERT INTO t_dfc VALUES (1, 5);
 
-statement error (?i)cannot drop .*f_dfc_pos.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*f_dfc_pos.* because .* depend on it
 DROP FUNCTION f_dfc_pos(int4);
 
 statement ok
@@ -145,7 +145,7 @@ id	v
 statement ok
 INSERT INTO t_dfc VALUES (2, -1);
 
-statement error (?i)value for domain d_dfc violates check constraint "d_dfc_lt"
+statement error (23514) (?i)value for domain d_dfc violates check constraint "d_dfc_lt"
 INSERT INTO t_dfc VALUES (3, 200);
 
 statement ok
@@ -221,7 +221,7 @@ CREATE TABLE t_dfc_def (id int4, v d_dfc_def);
 statement ok
 INSERT INTO t_dfc_def VALUES (1, 5);
 
-statement error (?i)cannot drop .*f_dfc_def.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*f_dfc_def.* because .* depend on it
 DROP FUNCTION f_dfc_def();
 
 statement ok
@@ -293,7 +293,7 @@ CREATE TABLE t_dfc_far (v d_dfc_far);
 statement ok
 INSERT INTO t_dfc_far VALUES (1);
 
-statement error (?i)cannot drop .*s_dfc.* because .* depend on it
+statement error (2BP01) (?i)cannot drop .*s_dfc.* because .* depend on it
 DROP SCHEMA s_dfc;
 
 statement ok
@@ -373,19 +373,19 @@ CREATE TABLE t_dep_type (a int);
 statement ok
 ALTER TABLE t_dep_type ALTER COLUMN a TYPE d_dep;
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_dep;
 
 statement ok
 DROP TABLE t_dep_ctas;
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_dep;
 
 statement ok
 DROP TABLE t_dep_add;
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_dep;
 
 statement ok

@@ -83,34 +83,34 @@ COPY (SELECT 1 AS v UNION ALL SELECT 2) TO '${__TEST_DIR__}/ok.csv' (FORMAT csv)
 
 # Rows that violate a domain are rejected.
 
-statement error value for domain d_cp violates check constraint
+statement error (23514) value for domain d_cp violates check constraint
 COPY t_cp FROM '${__TEST_DIR__}/neg.txt' (FORMAT text);
 
-statement error value for domain d_cp violates check constraint
+statement error (23514) value for domain d_cp violates check constraint
 COPY t_cp FROM '${__TEST_DIR__}/neg.csv' (FORMAT csv);
 
-statement error value for domain d_cp violates check constraint
+statement error (23514) value for domain d_cp violates check constraint
 COPY t_cp FROM '${__TEST_DIR__}/neg.bin' (FORMAT binary);
 
-statement error domain d_cp_nn does not allow null values
+statement error (23502) domain d_cp_nn does not allow null values
 COPY t_cp_nn FROM '${__TEST_DIR__}/null.txt' (FORMAT text);
 
-statement error domain d_cp_nn does not allow null values
+statement error (23502) domain d_cp_nn does not allow null values
 COPY t_cp_nn FROM '${__TEST_DIR__}/null.bin' (FORMAT binary);
 
-statement error value for domain d_cp violates check constraint
+statement error (23514) value for domain d_cp violates check constraint
 COPY t_cp_arr FROM '${__TEST_DIR__}/arr.txt' (FORMAT text);
 
-statement error value for domain d_cp violates check constraint
+statement error (23514) value for domain d_cp violates check constraint
 COPY t_cp_arr FROM '${__TEST_DIR__}/arr.bin' (FORMAT binary);
 
-statement error violates check constraint
+statement error (23514) violates check constraint
 COPY t_cp_over FROM '${__TEST_DIR__}/over.txt' (FORMAT text);
 
-statement error value for domain d_cp_enum violates check constraint
+statement error (23514) value for domain d_cp_enum violates check constraint
 COPY t_cp_enum FROM '${__TEST_DIR__}/enum.txt' (FORMAT text);
 
-statement error value for domain d_cp_def violates check constraint
+statement error (23514) value for domain d_cp_def violates check constraint
 COPY t_cp_def (id) FROM '${__TEST_DIR__}/id.txt' (FORMAT text);
 
 # Valid rows are loaded and keep the domain as their type.

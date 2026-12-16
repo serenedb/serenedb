@@ -530,53 +530,53 @@ a
 # Slop cannot be combined with an open gap.
 # ----------------------------------------------------------------------
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ ts_phrase('brown', [0, NULL], 'fox', slop := 1);
 ----
 db error: ERROR: slop is incompatible with interval gaps ([min, max])
 HINT: Use exact gaps (single INTEGER) with slop, or drop it.
 
 
-query error
+query error (22023)
 SELECT a FROM og_txt WHERE b @@ ts_phrase('brown', [0, NULL], 'fox', slop := 1);
 ----
 db error: ERROR: slop is incompatible with interval gaps ([min, max])
 HINT: Use exact gaps (single INTEGER) with slop, or drop it.
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-* fox"~2');
 ----
 db error: ERROR: slop is incompatible with interval gaps (min-max)
 HINT: Use exact gaps ("quick 2-2 fox") with ~N, or drop the slop.
 
 
-query error
+query error (22023)
 SELECT a FROM og_txt WHERE b @@ to_tsquery('"brown 1-* fox"~2');
 ----
 db error: ERROR: slop is incompatible with interval gaps (min-max)
 HINT: Use exact gaps ("quick 2-2 fox") with ~N, or drop the slop.
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-* fox"~2147483647');
 ----
 db error: ERROR: slop too large (at most 65535)
 
 
-query error
+query error (22023)
 SELECT a FROM og_txt WHERE b @@ to_tsquery('"brown 1-* fox"~2147483647');
 ----
 db error: ERROR: slop too large (at most 65535)
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-3 fox"~2147483647');
 ----
 db error: ERROR: slop too large (at most 65535)
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-* fox"^2~2147483647');
 ----
 db error: ERROR: slop too large (at most 65535)
@@ -586,7 +586,7 @@ db error: ERROR: slop too large (at most 65535)
 # An open lower bound is not allowed.
 # ----------------------------------------------------------------------
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ ts_phrase('brown', [NULL, 3], 'fox');
 ----
 db error: ERROR: ts_phrase gap must be a non-null non-negative integer, got NULL of type INTEGER (argument 1)
@@ -597,35 +597,35 @@ HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2)
 # A gap too large for a position offset is refused rather than narrowed.
 # ----------------------------------------------------------------------
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ ts_phrase('brown', [4294967296, NULL], 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967296 (at most 2147483646) (argument 1)
 HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
 
 
-query error
+query error (22023)
 SELECT a FROM og_txt WHERE b @@ ('brown' ## [0, 2147483647] ## 'fox');
 ----
 db error: ERROR: ## gap too large: 2147483647 (at most 2147483646)
 HINT: Use a literal INTEGER (e.g. ts_phrase('a') ## 1 ## 'b') or a 2-element INTEGER[] interval.
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 1-4294967295 fox"');
 ----
 db error: ERROR: invalid phrase gap: 1-4294967295
 HINT: A gap N-M needs N <= M <= 2147483647. To search for this text, escape the dash: 1\-4294967295
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 2147483648-* fox"');
 ----
 db error: ERROR: invalid phrase gap: 2147483648-*
 HINT: A gap N-M needs N <= M <= 2147483647. To search for this text, escape the dash: 2147483648\-*
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 3-2 fox"');
 ----
 db error: ERROR: invalid phrase gap: 3-2
@@ -651,7 +651,7 @@ a
 1
 
 
-query error
+query error (22023)
 SELECT a FROM og_pos WHERE b @@ to_tsquery('"brown 2147483647-* quick fox"');
 ----
 db error: ERROR: phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)

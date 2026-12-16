@@ -185,7 +185,7 @@ i	b
 3	f
 
 
-statement error currval.*not yet defined in this session
+statement error (55000) currval.*not yet defined in this session
 SELECT currval('vsf_s');
 
 
@@ -254,7 +254,7 @@ i	a
 3	f
 
 
-statement error currval.*not yet defined in this session
+statement error (55000) currval.*not yet defined in this session
 SELECT currval('vsf_s');
 
 
@@ -378,7 +378,7 @@ SELECT i FROM (SELECT i FROM vsf_t LIMIT 10) sub WHERE nextval('vsf_s') > 0 AND 
 i
 
 
-statement error currval.*not yet defined in this session
+statement error (55000) currval.*not yet defined in this session
 SELECT currval('vsf_s');
 
 

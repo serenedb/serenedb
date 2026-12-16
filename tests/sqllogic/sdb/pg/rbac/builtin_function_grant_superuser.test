@@ -90,7 +90,7 @@ statement ok
 SET ROLE bfgs_checkpointer;
 
 
-statement error
+statement error (42501)
 FORCE CHECKPOINT;
 ----
 db error: ERROR: permission denied to execute CHECKPOINT command

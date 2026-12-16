@@ -28,271 +28,271 @@ SELECT 1::UTINYINT << 7::UTINYINT AS utinyint_top, 3::UTINYINT << 2::UTINYINT AS
 utinyint_top	utinyint_small	utinyint_zero	usmallint_top	usmallint_small	usmallint_zero	uinteger_top	uinteger_small	uinteger_zero	ubigint_top	ubigint_small	ubigint_zero	uhugeint_top	uhugeint_small	uhugeint_zero
 128	12	0	32768	12	0	2147483648	12	0	9223372036854775808	12	0	170141183460469231731687303715884105728	12	0
 
-statement error
+statement error (22003)
 SELECT 1::TINYINT << 7::TINYINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 7)
 
 
-statement error
+statement error (22003)
 SELECT 3::TINYINT << 6::TINYINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 6)
 
 
-statement error
+statement error (22003)
 SELECT 1::TINYINT << 8::TINYINT;
 ----
 db error: ERROR: Left-shift value 8 is out of range
 
 
-statement error
+statement error (22003)
 SELECT (-1)::TINYINT << 1::TINYINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::TINYINT << (-1)::TINYINT;
 ----
 db error: ERROR: Cannot left-shift by negative number -1
 
 
-statement error
+statement error (22003)
 SELECT (-1)::TINYINT << (-1)::TINYINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::SMALLINT << 15::SMALLINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 15)
 
 
-statement error
+statement error (22003)
 SELECT 3::SMALLINT << 14::SMALLINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 14)
 
 
-statement error
+statement error (22003)
 SELECT 1::SMALLINT << 16::SMALLINT;
 ----
 db error: ERROR: Left-shift value 16 is out of range
 
 
-statement error
+statement error (22003)
 SELECT (-1)::SMALLINT << 1::SMALLINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::SMALLINT << (-1)::SMALLINT;
 ----
 db error: ERROR: Cannot left-shift by negative number -1
 
 
-statement error
+statement error (22003)
 SELECT (-1)::SMALLINT << (-1)::SMALLINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::INTEGER << 31::INTEGER;
 ----
 db error: ERROR: Overflow in left shift (1 << 31)
 
 
-statement error
+statement error (22003)
 SELECT 3::INTEGER << 30::INTEGER;
 ----
 db error: ERROR: Overflow in left shift (3 << 30)
 
 
-statement error
+statement error (22003)
 SELECT 1::INTEGER << 32::INTEGER;
 ----
 db error: ERROR: Left-shift value 32 is out of range
 
 
-statement error
+statement error (22003)
 SELECT (-1)::INTEGER << 1::INTEGER;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::INTEGER << (-1)::INTEGER;
 ----
 db error: ERROR: Cannot left-shift by negative number -1
 
 
-statement error
+statement error (22003)
 SELECT (-1)::INTEGER << (-1)::INTEGER;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::BIGINT << 63::BIGINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 63)
 
 
-statement error
+statement error (22003)
 SELECT 3::BIGINT << 62::BIGINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 62)
 
 
-statement error
+statement error (22003)
 SELECT 1::BIGINT << 64::BIGINT;
 ----
 db error: ERROR: Left-shift value 64 is out of range
 
 
-statement error
+statement error (22003)
 SELECT (-1)::BIGINT << 1::BIGINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::BIGINT << (-1)::BIGINT;
 ----
 db error: ERROR: Cannot left-shift by negative number -1
 
 
-statement error
+statement error (22003)
 SELECT (-1)::BIGINT << (-1)::BIGINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::HUGEINT << 127::HUGEINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 127)
 
 
-statement error
+statement error (22003)
 SELECT 3::HUGEINT << 126::HUGEINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 126)
 
 
-statement error
+statement error (22003)
 SELECT 1::HUGEINT << 128::HUGEINT;
 ----
 db error: ERROR: Left-shift value 128 is out of range
 
 
-statement error
+statement error (22003)
 SELECT (-1)::HUGEINT << 1::HUGEINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::HUGEINT << (-1)::HUGEINT;
 ----
 db error: ERROR: Cannot left-shift by negative number -1
 
 
-statement error
+statement error (22003)
 SELECT (-1)::HUGEINT << (-1)::HUGEINT;
 ----
 db error: ERROR: Cannot left-shift negative number -1
 
 
-statement error
+statement error (22003)
 SELECT 1::UTINYINT << 8::UTINYINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 8)
 
 
-statement error
+statement error (22003)
 SELECT 3::UTINYINT << 7::UTINYINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 7)
 
 
-statement error
+statement error (22003)
 SELECT 1::UTINYINT << 9::UTINYINT;
 ----
 db error: ERROR: Left-shift value 9 is out of range
 
 
-statement error
+statement error (22003)
 SELECT 1::USMALLINT << 16::USMALLINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 16)
 
 
-statement error
+statement error (22003)
 SELECT 3::USMALLINT << 15::USMALLINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 15)
 
 
-statement error
+statement error (22003)
 SELECT 1::USMALLINT << 17::USMALLINT;
 ----
 db error: ERROR: Left-shift value 17 is out of range
 
 
-statement error
+statement error (22003)
 SELECT 1::UINTEGER << 32::UINTEGER;
 ----
 db error: ERROR: Overflow in left shift (1 << 32)
 
 
-statement error
+statement error (22003)
 SELECT 3::UINTEGER << 31::UINTEGER;
 ----
 db error: ERROR: Overflow in left shift (3 << 31)
 
 
-statement error
+statement error (22003)
 SELECT 1::UINTEGER << 33::UINTEGER;
 ----
 db error: ERROR: Left-shift value 33 is out of range
 
 
-statement error
+statement error (22003)
 SELECT 1::UBIGINT << 64::UBIGINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 64)
 
 
-statement error
+statement error (22003)
 SELECT 3::UBIGINT << 63::UBIGINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 63)
 
 
-statement error
+statement error (22003)
 SELECT 1::UBIGINT << 65::UBIGINT;
 ----
 db error: ERROR: Left-shift value 65 is out of range
 
 
-statement error
+statement error (22003)
 SELECT 1::UHUGEINT << 128::UHUGEINT;
 ----
 db error: ERROR: Overflow in left shift (1 << 128)
 
 
-statement error
+statement error (22003)
 SELECT 3::UHUGEINT << 127::UHUGEINT;
 ----
 db error: ERROR: Overflow in left shift (3 << 127)
 
 
-statement error
+statement error (22003)
 SELECT 1::UHUGEINT << 129::UHUGEINT;
 ----
 db error: ERROR: Left-shift value 129 is out of range
@@ -318,7 +318,7 @@ id	shifted
 statement ok
 INSERT INTO shift_left VALUES (7, 1073741824, 1), (8, -4, 1), (9, 4, -1), (10, 4, 32);
 
-statement error
+statement error (22003)
 SELECT id, v << s AS shifted FROM shift_left WHERE id <= 7 ORDER BY id;
 ----
 db error: ERROR: Overflow in left shift (1073741824 << 1)

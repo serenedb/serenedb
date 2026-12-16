@@ -151,7 +151,7 @@ id
 2
 
 
-statement error
+statement error (22021)
 SELECT id, t FROM read_binary('${__TEST_DIR__}/read_binary_bad_text.bin', columns := {'id': 'INTEGER', 't': 'TEXT'}) WHERE id = 2;
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

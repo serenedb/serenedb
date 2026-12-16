@@ -103,7 +103,7 @@ count
 1
 
 
-statement error
+statement error (42883)
 CREATE VIEW jr_kostya_run WITH (security_invoker=true) AS SELECT * FROM execute_job('jr_kostya_job');
 ----
 db error: ERROR: Table Function with name execute_job does not exist!<slt:ignore>

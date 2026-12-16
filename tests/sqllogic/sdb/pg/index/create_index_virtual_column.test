@@ -3,13 +3,13 @@
 statement ok
 CREATE TABLE civc (a INTEGER PRIMARY KEY, b VARCHAR);
 
-statement error
+statement error (0A000)
 CREATE INDEX civc_rowid ON civc USING inverted(rowid, b);
 ----
 db error: ERROR: cannot create an index on the virtual column "rowid"
 
 
-statement error
+statement error (0A000)
 CREATE INDEX civc_tableoid ON civc USING inverted(tableoid);
 ----
 db error: ERROR: cannot create an index on the virtual column "tableoid"
@@ -18,7 +18,7 @@ db error: ERROR: cannot create an index on the virtual column "tableoid"
 statement ok
 CREATE TEMP TABLE civc_temp (a INTEGER);
 
-statement error
+statement error (0A000)
 CREATE INDEX civc_temp_rowid ON civc_temp (rowid);
 ----
 <REGEX>:.*cannot create an index on the virtual column.*rowid.*

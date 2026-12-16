@@ -11,21 +11,14 @@ INSERT INTO varchars VALUES ('Hello'), ('World')
 statement error not found in FROM clause
 SELECT x.lower() FROM varchars
 
-# conflict
-onlyif duckdb
-statement error No function matches the given name and argument types
-SELECT main.lower() FROM varchars AS t(main)
-
 # serened has no schema main, where DuckDB keeps its functions: main.lower() calls lower() on the column main
-skipif duckdb
 query rowsort
 SELECT main.lower() FROM varchars AS t(main)
 ----
 hello
 world
 
-# its functions are in pg_catalog, so the same conflict is pg_catalog.lower()
-skipif duckdb
+# conflict: serened's functions are in pg_catalog, as PostgreSQL's are, so pg_catalog.lower() calls lower() with no argument
 statement error No function matches the given name and argument types
 SELECT pg_catalog.lower() FROM varchars AS t(pg_catalog)
 

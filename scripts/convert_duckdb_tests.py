@@ -117,6 +117,8 @@ AREAS = [
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),
     ("vacuum/*", "pg duck", "VACUUM of our tables"),
+    ("parser/function_chaining.test", "sdb",
+     "serened's functions are in `pg_catalog`, as PostgreSQL's are, and it has no schema `main`"),
     ("transactions/*", "pg duck", "our transactions"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("parallelism/interquery/*", "pg duck", "concurrent transactions on our tables"),

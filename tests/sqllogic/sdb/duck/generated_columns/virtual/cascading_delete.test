@@ -54,25 +54,11 @@ SELECT * FROM unit;
 4
 5
 
-# Cant delete last column
-onlyif duckdb
-statement error
-ALTER TABLE unit DROP COLUMN amount_sold CASCADE;
-
 # serened drops a table's last column, as PostgreSQL does
-skipif duckdb
 statement ok
 ALTER TABLE unit DROP COLUMN amount_sold CASCADE;
 
-onlyif duckdb
-query rowsort
-SELECT * FROM unit;
-----
-4
-5
-
 # serened refuses SELECT * on a table without columns, where PostgreSQL returns its rows: https://github.com/serenedb/serenedb/issues/1036
-skipif duckdb
 statement error
 SELECT * FROM unit;
 ----

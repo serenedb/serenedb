@@ -29,16 +29,7 @@ SHOW THREADS
 ----
 42
 
-# A name that is a table describes the table (deprecated - emits a warning)
-onlyif duckdb
-query rowsort
-SHOW my_table
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
-
 # serened reads a name after SHOW as a setting, even when a table has that name, as its SHOW docs say
-skipif duckdb
 statement error unrecognized configuration parameter "my_table"
 SHOW my_table
 
@@ -59,32 +50,14 @@ SHOW DATABASES;
 statement ok
 SHOW ALL TABLES;
 
-# A qualified name that exists is described as a table
-onlyif duckdb
-query rowsort
-SHOW main.my_table
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
-
 # a qualified name is read as a setting too
-skipif duckdb
 statement error
 SHOW main.my_table
 ----
 db error: ERROR: unrecognized configuration parameter "main.my_table"
 
 
-# "SHOW (SELECT ...)" describes the columns of the query, like DESCRIBE (deprecated) - not affected by show_behavior
-onlyif duckdb
-query rowsort
-SHOW (SELECT * FROM my_table)
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
-
 # serened's SHOW takes the name of a setting, as PostgreSQL's does, so a query after it is a syntax error
-skipif duckdb
 statement error
 SHOW (SELECT * FROM my_table)
 ----
@@ -95,12 +68,7 @@ db error: ERROR: syntax error at or near "("
 # show_behavior = 'setting': "SHOW name" only ever resolves a setting
 # ==============================================================================
 
-onlyif duckdb
-statement ok
-SET show_behavior='setting'
-
 # serened has no show_behavior setting: its SHOW always reads a setting
-skipif duckdb
 statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
@@ -113,25 +81,11 @@ SHOW threads
 # show_behavior = 'table': "SHOW name" only ever describes a table
 # ==============================================================================
 
-onlyif duckdb
-statement ok
-SET show_behavior='table'
-
 # no show_behavior setting in serened
-skipif duckdb
 statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='table'
 
-# A table name describes the table (no deprecation warning in this explicit mode)
-onlyif duckdb
-query rowsort
-SHOW my_table
-----
-i	INTEGER	YES	NULL	NULL	NULL
-j	INTEGER	YES	NULL	NULL	NULL
-
 # serened reads a name after SHOW as a setting
-skipif duckdb
 statement error unrecognized configuration parameter "my_table"
 SHOW my_table
 
@@ -139,19 +93,11 @@ SHOW my_table
 # Invalid show_behavior values are rejected at SET time
 # ==============================================================================
 
-# DuckDB refuses the value bogus; serened has no show_behavior setting
-statement error
+# no show_behavior setting in serened
+statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='bogus'
-----
-<REGEX>:.*(bogus.*ShowBehaviorType|unrecognized configuration parameter "show_behavior").*
-
-
-onlyif duckdb
-statement ok
-SET show_behavior='auto'
 
 # no show_behavior setting in serened
-skipif duckdb
 statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'
 
@@ -163,27 +109,13 @@ SET show_behavior='auto'
 statement ok
 CREATE TABLE threads(x INTEGER)
 
-# 'auto': the table wins over the same-named setting
-onlyif duckdb
-query
-SHOW threads
-----
-x	INTEGER	YES	NULL	NULL	NULL
-
 # serened reads the setting, though a table has its name
-skipif duckdb
 query
 SHOW threads
 ----
 42
 
-# 'setting': the setting still wins (tables are never resolved)
-onlyif duckdb
-statement ok
-SET show_behavior='setting'
-
 # no show_behavior setting in serened
-skipif duckdb
 statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
@@ -192,11 +124,6 @@ SHOW threads
 ----
 42
 
-onlyif duckdb
-statement ok
-SET show_behavior='auto'
-
 # no show_behavior setting in serened
-skipif duckdb
 statement error unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'

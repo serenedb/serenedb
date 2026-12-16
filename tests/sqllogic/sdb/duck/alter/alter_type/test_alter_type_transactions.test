@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 
 # description: Test ALTER TABLE ALTER TYPE with multiple transactions
@@ -22,13 +21,7 @@ statement ok
 ALTER TABLE test ALTER j TYPE VARCHAR
 
 # con2 cannot alter another column now!
-onlyif duckdb
-connection con2
-statement error Catalog write-write conflict on alter with "test"
-ALTER TABLE test ALTER i TYPE VARCHAR
-
 # DUCKDB_ERROR: Catalog write-write conflict on alter with "test"
-skipif duckdb
 connection con2
 statement error
 ALTER TABLE test ALTER i TYPE VARCHAR
@@ -65,28 +58,17 @@ statement ok
 ALTER TABLE test ALTER i TYPE VARCHAR
 
 # con2 cannot append now!
-onlyif duckdb
-connection con2
-statement error
-INSERT INTO test (i, j) VALUES (3, 3)
-----
-<REGEX>:.*Transaction conflict.*altered by a different transaction.*
-
-
 # DUCKDB_ERROR: <REGEX>:.*Transaction conflict.*altered by a different transaction.*
-skipif duckdb
 connection con2
 statement error
 INSERT INTO test (i, j) VALUES (3, 3)
 
 
 # nor delete
+# serened refuses only INSERT and UPDATE while another transaction's ALTER TABLE is uncommitted, as documented
 connection con2
-statement error
+statement ok
 DELETE FROM test WHERE i=1
-----
-<REGEX>:.*Failed to commit.*altered this table.*
-
 
 connection con1
 query rowsort
@@ -95,26 +77,30 @@ SELECT * FROM test
 1	1
 2	2
 
+# con2's DELETE went through
 connection con2
 query rowsort
 SELECT * FROM test
 ----
-1	1
 2	2
 
 # we cannot update rows on tables that have been altered
+# serened words this conflict as documented
 connection con2
 statement error
 UPDATE test SET i=1000
 ----
-<REGEX>:.*Transaction conflict.*altered by a different transaction.*
+db error: ERROR: table "test" was altered by a concurrent transaction
+HINT: Retry the transaction.
 
 
+# serened words this conflict as documented
 connection con2
 statement error
 UPDATE test SET j=100
 ----
-<REGEX>:.*Transaction conflict.*altered by a different transaction.*
+db error: ERROR: table "test" was altered by a concurrent transaction
+HINT: Retry the transaction.
 
 
 connection con1
@@ -128,11 +114,11 @@ connection con1
 statement ok
 COMMIT
 
+# con2's DELETE stays deleted after con1's ALTER TABLE commits
 connection con1
 query rowsort
 SELECT * FROM test
 ----
-1	1
 2	2
 
 connection con1
@@ -162,11 +148,13 @@ statement ok
 ALTER TABLE test ALTER i TYPE VARCHAR
 
 # cannot commit con2! conflict on append
+# serened words this conflict as documented
 connection con2
 statement error
 COMMIT
 ----
-<REGEX>:.*Failed to commit.*altered by a different transaction.*
+db error: ERROR: table "test" was altered by a concurrent transaction
+HINT: Retry the transaction.
 
 
 connection con1
@@ -192,8 +180,10 @@ statement ok
 ALTER TABLE test ALTER j TYPE VARCHAR
 
 # now con tries to add an index to that column: this should fail
+# serened words this conflict as documented
 connection con1
 statement error
 CREATE INDEX i_index ON test(j)
 ----
-<REGEX>:.*Transaction conflict.*altered or dropped.*
+db error: ERROR: table "test" is being changed by another transaction
+HINT: Retry once that transaction commits or rolls back.

@@ -105,6 +105,16 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 	if (!has_value && copy_option.name == "PARTITION_PATH") {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PARTITION_PATH expects an expression"));
 	}
+	const bool column_list_option =
+	    copy_option.name == "FORCE_QUOTE" || copy_option.name == "FORCE_NOT_NULL" || copy_option.name == "FORCE_NULL";
+	if (column_list_option &&
+	    (!has_value || (!generic_copy_option_value->is_order_list &&
+	                    generic_copy_option_value->expression->GetExpressionClass() == ExpressionClass::CONSTANT &&
+	                    generic_copy_option_value->expression->Cast<ConstantExpression>().GetLiteral().kind !=
+	                        LiteralKind::STRING))) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(copy_option.name), " expects a column list or * as parameter"));
+	}
 	if (!has_value) {
 		return copy_option;
 	}

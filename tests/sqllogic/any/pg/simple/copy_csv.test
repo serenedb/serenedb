@@ -445,6 +445,48 @@ COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOT
 db error: ERROR: column "nosuch" does not exist
 
 
+onlyif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE);
+----
+db error: ERROR: argument to option "force_quote" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE);
+----
+db error: ERROR: "force_quote" expects a column list or * as parameter
+
+
+onlyif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE 42);
+----
+db error: ERROR: argument to option "force_quote" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE 42);
+----
+db error: ERROR: "force_quote" expects a column list or * as parameter
+
+
+onlyif postgres
+statement error (22023)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL 1.5);
+----
+db error: ERROR: argument to option "force_null" must be a list of column names
+
+
+skipif postgres
+statement error (22023)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL 1.5);
+----
+db error: ERROR: "force_null" expects a column list or * as parameter
+
+
 statement error (0A000)
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER 'ab');
 ----

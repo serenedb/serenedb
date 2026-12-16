@@ -50,8 +50,7 @@ class ValuesInput final : public duckdb::PresortedMergeInput {
 
   idx_t Count() const override { return _rows.size(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader()
-    const override {
+  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>(*this);
   }
 
@@ -85,8 +84,7 @@ class FailingInput final : public duckdb::PresortedMergeInput {
  public:
   idx_t Count() const override { return 5000; }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader()
-    const override {
+  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>();
   }
 

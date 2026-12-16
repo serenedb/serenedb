@@ -59,8 +59,8 @@ TEST(CatalogLessInstance, MergesSegments) {
   ASSERT_EQ(2, inputs.size());
   irs::MergeWriter merger{dir.Directory(), options.Writer()};
   merger.Reset(inputs.Segments());
-  const auto merged = merger.Flush(*connection.context,
-                                   irs::NextSegmentId(dir.SegmentIds()));
+  const auto merged =
+    merger.Flush(*connection.context, irs::NextSegmentId(dir.SegmentIds()));
   ASSERT_TRUE(merged.segment);
   EXPECT_EQ(2, merged.segment->Docs());
 }

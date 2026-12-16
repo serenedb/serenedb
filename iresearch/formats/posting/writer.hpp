@@ -954,20 +954,19 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
   uint32_t docs_count = 0;
   uint32_t total_freq = 0;
 
-  const auto begin_doc = [&](doc_id_t doc, uint32_t occurrences)
-                           IRS_FORCE_INLINE {
-                             const uint32_t freq = has_freq ? occurrences : 0;
-                             if (has_vec) {
-                               _term_docs.push_back(doc);
-                             }
-                             if (tee.docs && tee.docs->size() < tee.limit) {
-                               tee.docs->push_back(doc);
-                             }
-                             BeginDocInTerm(doc, freq, meta, has_freq,
-                                            counts_docs);
-                             ++docs_count;
-                             total_freq += freq;
-                           };
+  const auto begin_doc = [&](doc_id_t doc,
+                             uint32_t occurrences) IRS_FORCE_INLINE {
+    const uint32_t freq = has_freq ? occurrences : 0;
+    if (has_vec) {
+      _term_docs.push_back(doc);
+    }
+    if (tee.docs && tee.docs->size() < tee.limit) {
+      tee.docs->push_back(doc);
+    }
+    BeginDocInTerm(doc, freq, meta, has_freq, counts_docs);
+    ++docs_count;
+    total_freq += freq;
+  };
 
   SDB_ASSERT(!has_pos || postings.span.pos != nullptr ||
              postings.pos_blocks != nullptr);

@@ -789,8 +789,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
               head + first + second + framed);
 }
 
-TEST(ColFileWriterWriterTest,
-     LargeAppendsOfSeveralPartsReachTheFileAsTheyAre) {
+TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileAsTheyAre) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   std::string written;
   std::vector<std::string> calls;
@@ -894,8 +893,8 @@ TEST(ColFileWriterWriterTest,
   ASSERT_TRUE(WaitFor([&] { return waiting.load(); }));
   auto producer = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(
-    *producer, std::make_shared<FunctionTask>([&] { other = true; }));
+  scheduler.ScheduleTask(*producer,
+                         std::make_shared<FunctionTask>([&] { other = true; }));
   EXPECT_TRUE(WaitFor([&] { return other.load(); }));
   EXPECT_FALSE(appended.load());
   std::move(release).Invoke();

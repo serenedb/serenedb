@@ -341,8 +341,7 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
 
 struct FrameBytes {
   explicit FrameBytes(uint32_t size)
-    : data{std::make_unique_for_overwrite<char[]>(
-        std::max<uint32_t>(size, 1))},
+    : data{std::make_unique_for_overwrite<char[]>(std::max<uint32_t>(size, 1))},
       size{size} {}
 
   std::unique_ptr<char[]> data;

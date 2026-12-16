@@ -185,8 +185,7 @@ TEST(RowSortTest, OneAppendOfSeveralVectorsOrdersEveryRow) {
     SCOPED_TRACE(shape.name);
     const auto rows = RandomRows(shape, kRows, rng);
     duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types,
-                     kRows);
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), shape.types, kRows);
     for (size_t c = 0; c != shape.types.size(); ++c) {
       for (const auto& row : rows) {
         chunk.data[c].Append(row[c]);

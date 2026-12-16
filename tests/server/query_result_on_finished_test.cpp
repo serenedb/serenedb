@@ -143,8 +143,7 @@ void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
         duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR) {
     throw duckdb::InternalException("finish_gate cannot park");
   }
-  absl::MutexLock guard{
-    input.blockable->lock};
+  absl::MutexLock guard{input.blockable->lock};
   task.parked = input.blockable->BlockTask(*input.interrupt_state);
   if (!task.parked) {
     throw duckdb::InternalException("finish_gate cannot park");

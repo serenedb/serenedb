@@ -42,8 +42,7 @@ struct Runs {
   std::vector<size_t> next;
 
   uint32_t Head(size_t run) const {
-    return next[run] == values[run].size() ? kFinished
-                                           : values[run][next[run]];
+    return next[run] == values[run].size() ? kFinished : values[run][next[run]];
   }
   bool operator()(size_t l, size_t r) const {
     const auto left = Head(l);

@@ -361,8 +361,7 @@ TEST_F(MergePlanTest, ColumnsKeepThePlanOrderWhateverOrderTheyMergeIn) {
   ASSERT_NE(units.end(), columns_commit);
   std::vector<size_t> order(units.size());
   std::iota(order.begin(), order.end(), 0);
-  std::reverse(order.begin(),
-               order.begin() + (columns_commit - units.begin()));
+  std::reverse(order.begin(), order.begin() + (columns_commit - units.begin()));
   for (const auto unit : order) {
     ASSERT_TRUE(RunUnit(plan, unit)) << "unit " << unit;
   }
@@ -944,9 +943,8 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
       }
       records.push_back(duckdb::Value::STRUCT(
         {{"a", duckdb::Value::INTEGER(static_cast<int32_t>(n % 700))},
-         {"tags", n % 23 == 0
-                    ? duckdb::Value{duckdb::LogicalType::LIST(text)}
-                    : duckdb::Value::LIST(text, std::move(items))}}));
+         {"tags", n % 23 == 0 ? duckdb::Value{duckdb::LogicalType::LIST(text)}
+                              : duckdb::Value::LIST(text, std::move(items))}}));
     }
     WriteValue(doc, kRecords, records_type,
                duckdb::Value::LIST(record_type, std::move(records)));
@@ -1025,8 +1023,8 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
   };
   for (const int64_t min_rows : {-1, 0}) {
     SCOPED_TRACE(min_rows);
-    const auto set = con->Query(absl::StrCat(
-      "SET GLOBAL variant_minimum_shredding_size = ", min_rows));
+    const auto set = con->Query(
+      absl::StrCat("SET GLOBAL variant_minimum_shredding_size = ", min_rows));
     ASSERT_FALSE(set->HasError()) << set->GetError();
     const auto out = MemoryDir();
     std::span<const irs::MergeUnit> units;

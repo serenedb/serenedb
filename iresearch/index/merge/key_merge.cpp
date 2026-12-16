@@ -189,8 +189,8 @@ class SortedRunsItem final : public MergeItem {
  public:
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
                  const std::vector<duckdb::LogicalType>& types,
-                 std::vector<duckdb::OrderModifiers> modifiers,
-                 uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order)
+                 std::vector<duckdb::OrderModifiers> modifiers, uint64_t rows,
+                 duckdb::ObjectCache* cache, MergeOrder& order)
     : _doc_map{doc_map},
       _keys{std::move(keys)},
       _cache{cache},

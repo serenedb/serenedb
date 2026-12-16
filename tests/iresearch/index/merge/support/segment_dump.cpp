@@ -567,8 +567,8 @@ std::string FirstDifference(const SegmentDump& expected,
                           a.docs);
     }
     if (!a.stats_match_postings) {
-      return absl::StrCat(where,
-                          ": stored document count does not match its postings");
+      return absl::StrCat(
+        where, ": stored document count does not match its postings");
     }
     std::vector<irs::bstring> e_terms;
     std::vector<irs::bstring> a_terms;

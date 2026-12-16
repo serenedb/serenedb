@@ -432,8 +432,7 @@ uint64_t MergePlan::AddColumns() {
     std::vector<uint32_t> starts{0};
     uint64_t part_cost = 0;
     for (uint32_t i = 0; i != ranges.size(); ++i) {
-      if (splits && i != starts.back() &&
-          part_cost + ranges[i].cost > target) {
+      if (splits && i != starts.back() && part_cost + ranges[i].cost > target) {
         starts.push_back(i);
         part_cost = 0;
       }
@@ -651,10 +650,10 @@ std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   }
   const auto& parts = it->second;
   const auto first = parts.starts[unit.part];
-  return _columns->MergePart(unit.id, unit.part,
-                             std::span{parts.ranges}.subspan(
-                               first, parts.starts[unit.part + 1] - first),
-                             *_col_writer, budget);
+  return _columns->MergePart(
+    unit.id, unit.part,
+    std::span{parts.ranges}.subspan(first, parts.starts[unit.part + 1] - first),
+    *_col_writer, budget);
 }
 
 uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {

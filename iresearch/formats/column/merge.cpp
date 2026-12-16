@@ -758,8 +758,7 @@ class ColumnMerger::DistinctMerger {
     _reused.resize(merger._sources.size());
     for (size_t input = 0; input != _reused.size(); ++input) {
       if (merger.ReusesDistinct(column, input)) {
-        _distinct->Merge(
-          *ColumnOf(merger._sources[input], column)->Distinct());
+        _distinct->Merge(*ColumnOf(merger._sources[input], column)->Distinct());
         _reused[input] = true;
       }
     }

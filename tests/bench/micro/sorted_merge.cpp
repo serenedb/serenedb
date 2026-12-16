@@ -406,8 +406,7 @@ class OtelInput final : public duckdb::PresortedMergeInput {
 
   duckdb::idx_t Count() const override { return ts.size(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader()
-    const override {
+  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>(*this);
   }
 
@@ -644,7 +643,7 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
   duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
-                                                  duckdb::LogicalType::UBIGINT};
+                                               duckdb::LogicalType::UBIGINT};
   Clock::duration sink{};
   Clock::duration combine{};
   Clock::duration finalize{};

@@ -85,8 +85,8 @@ class PieceTermReader final : public TermReader {
   size_t LowerBound(bytes_view term) const noexcept;
   size_t Find(bytes_view term) const noexcept;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
 
   size_t Bytes() const noexcept {
     return _terms.capacity() + _entries.capacity() * sizeof(Entry);

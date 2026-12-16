@@ -95,9 +95,10 @@ class OracleTerms final : public irs::TermIterator {
 
   const irs::PostingMeta& cookie() const noexcept final { return _meta; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::memory::make_managed<tests::FormatTestCase::TestPostings>(
+  irs::TermPostings& postings(irs::IndexFeatures) final {
+    _postings = std::make_unique<tests::FormatTestCase::TestPostings>(
       (*_entries)[_next - 1].docs);
+    return *_postings;
   }
 
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -108,6 +109,7 @@ class OracleTerms final : public irs::TermIterator {
   const std::vector<Entry>* _entries;
   irs::bytes_view _value;
   irs::PostingMeta _meta;
+  irs::TermPostings::ptr _postings;
   size_t _next = 0;
 };
 
@@ -308,9 +310,7 @@ class EntriesReader final : public irs::BasicTermReader {
     key_width = KeyWidth(field.entries);
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   irs::field_id id() const final { return _field->id; }
   irs::FieldProperties properties() const final {
     return {.index_features = IsNumbers(_field->dict)
@@ -597,11 +597,12 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       docs.push_back(irs::doc_limits::min() + meta.doc_delta);
       return docs;
     }
-    auto it = _reader->Postings().Postings(reader.meta().index_features,
-                                           irs::IndexFeatures::None, meta,
-                                           reader.HasScoreBounds());
+    irs::PostingsSlot slot;
+    auto& it = _reader->Postings().Postings(reader.meta().index_features,
+                                            irs::IndexFeatures::None, meta,
+                                            reader.HasScoreBounds(), slot);
     irs::doc_id_t buffer[irs::doc_limits::kBlockSize];
-    while (const auto n = it->NextDocs(buffer, nullptr)) {
+    while (const auto n = it.NextDocs(buffer, nullptr)) {
       docs.insert(docs.end(), buffer, buffer + n);
     }
     return docs;

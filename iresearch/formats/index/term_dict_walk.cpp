@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
@@ -337,14 +339,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -1248,6 +1244,7 @@ class AcceptorIterator : public SeekTermIterator {
   TermAttr _term;
   typename A::PayloadType _payload{};
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;
   PayAttr _pay;
@@ -1270,7 +1267,7 @@ class AcceptorIterator : public SeekTermIterator {
 
 template<typename A>
 SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return memory::make_managed<AcceptorIterator<A>>(field, a);
+  return std::make_unique<AcceptorIterator<A>>(field, a);
 }
 
 }  // namespace

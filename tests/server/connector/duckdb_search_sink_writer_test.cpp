@@ -53,8 +53,8 @@ using namespace connector;
 
 class DocCursor {
  public:
-  DocCursor(irs::TermPostings::ptr postings, const irs::DocumentMask* mask)
-    : _postings{std::move(postings)}, _mask{mask} {}
+  DocCursor(irs::TermPostings& postings, const irs::DocumentMask* mask)
+    : _postings{&postings}, _mask{mask} {}
 
   irs::doc_id_t Next() {
     while (true) {
@@ -75,7 +75,7 @@ class DocCursor {
   irs::doc_id_t Value() const noexcept { return _doc; }
 
  private:
-  irs::TermPostings::ptr _postings;
+  irs::TermPostings* _postings;
   const irs::DocumentMask* _mask;
   irs::doc_id_t _docs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
@@ -91,13 +91,13 @@ irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
   return doc;
 }
 
-std::unique_ptr<DocCursor> Docs(irs::TermPostings::ptr postings) {
-  return std::make_unique<DocCursor>(std::move(postings), nullptr);
+std::unique_ptr<DocCursor> Docs(irs::TermPostings& postings) {
+  return std::make_unique<DocCursor>(postings, nullptr);
 }
 
 std::unique_ptr<DocCursor> MaskPostings(const irs::SegmentView& segment,
-                                        irs::TermPostings::ptr postings) {
-  return std::make_unique<DocCursor>(std::move(postings), segment.Deleted());
+                                        irs::TermPostings& postings) {
+  return std::make_unique<DocCursor>(postings, segment.Deleted());
 }
 
 constexpr irs::field_id kPKFieldId = connector::kGeneratedPKId;

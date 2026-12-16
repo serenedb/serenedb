@@ -91,8 +91,8 @@ class TermReaderImpl final : public TermReader {
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
   const BlockStore& Store() const noexcept;
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }

@@ -69,13 +69,13 @@ const SegmentView& SegmentView::Empty() {
 
 lead::Node::ptr SegmentView::DocsIterator() const {
   if (!_deleted) {
-    return memory::make_managed<SegmentAllDocs>(Docs());
+    return std::make_unique<SegmentAllDocs>(Docs());
   }
   SDB_ASSERT(!_deleted->Empty());
   const auto live_end = static_cast<doc_id_t>(doc_limits::min() + Docs());
   return ResolveDocsMask(
     _deleted, [&]<DocsMaskType Mask>(Mask docs_mask) -> lead::Node::ptr {
-      return memory::make_managed<lead::Impl<detail::LiveDocs<Mask>>>(
+      return std::make_unique<lead::Impl<detail::LiveDocs<Mask>>>(
         std::move(docs_mask), live_end);
     });
 }

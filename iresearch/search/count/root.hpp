@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include "iresearch/search/detail/table_filter.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::count {
 
@@ -33,8 +33,10 @@ struct Context {
   bool partial = false;
 };
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual uint64_t Run(doc_id_t min, doc_id_t max) = 0;
 

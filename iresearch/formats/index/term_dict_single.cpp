@@ -21,6 +21,7 @@
 #include "iresearch/formats/index/term_dict_single.hpp"
 
 #include <limits>
+#include <memory>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
@@ -79,13 +80,8 @@ class SingleIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _field->PostingsOf(features, _field->SingleMeta(), _postings);
   }
 
  private:
@@ -96,6 +92,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const SingleTermReader* _field;
+  PostingsSlot _postings;
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload;
@@ -107,10 +104,10 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
-      return memory::make_managed<SingleIterator<true>>(field, payload);
+      return std::make_unique<SingleIterator<true>>(field, payload);
     }
   } else if (a.Matches(field.min())) {
-    return memory::make_managed<SingleIterator<false>>(field);
+    return std::make_unique<SingleIterator<false>>(field);
   }
   return SeekTermIterator::empty();
 }
@@ -140,7 +137,7 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator() const {
-  return memory::make_managed<SingleIterator<false>>(*this);
+  return std::make_unique<SingleIterator<false>>(*this);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
@@ -196,11 +193,11 @@ Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
+TermPostings& SingleTermReader::PostingsOf(IndexFeatures features,
+                                           const PostingMeta& meta,
+                                           PostingsSlot& slot) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
+                                     _has_score_bounds, slot);
 }
 
 }  // namespace irs::term_dict

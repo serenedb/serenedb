@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -251,7 +252,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
         return std::move(phrase_clauses[i]);
       }
       if (clause.constant != nullptr) {
-        return memory::make_managed<PrunedClauseImpl<Window>>(
+        return std::make_unique<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
           std::forward_as_tuple(size_t{1},
                                 [&](fill::Erased& leaf, size_t) {
@@ -262,12 +263,12 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       if (clause.terms.size() == 1) {
         const auto& posting = clause.terms.front();
         const auto& own = *posting.state.reader;
-        return memory::make_managed<PrunedClauseImpl<Leaf>>(
+        return std::make_unique<PrunedClauseImpl<Leaf>>(
           posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
           posting.Args(&ctx.fetcher));
       }
-      return memory::make_managed<PrunedClauseImpl<Group>>(clause.terms.size(),
-                                                           each(clause));
+      return std::make_unique<PrunedClauseImpl<Group>>(clause.terms.size(),
+                                                       each(clause));
     };
     const auto build = [&]<typename Lead, typename Others>(
                          auto&& lead, auto&& others_args) -> Root::ptr {

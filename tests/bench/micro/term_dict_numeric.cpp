@@ -146,7 +146,7 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -182,9 +182,9 @@ class ValuesReader final : public irs::BasicTermReader {
     key_width = static_cast<uint32_t>(keys.front().size());
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, ValuesIterator>(
-      _keys, _postings);
+  irs::TermOnlyIterator& iterator() const final {
+    _it = std::make_unique<ValuesIterator>(_keys, _postings);
+    return *_it;
   }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
@@ -192,6 +192,7 @@ class ValuesReader final : public irs::BasicTermReader {
   }
 
  private:
+  mutable std::unique_ptr<ValuesIterator> _it;
   std::span<const bstring> _keys;
   Postings _postings;
 };

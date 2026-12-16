@@ -33,10 +33,10 @@ namespace tests {
 class PostingsCursor {
  public:
   explicit PostingsCursor(
-    irs::TermPostings::ptr postings,
+    irs::TermPostings& postings,
     irs::IndexFeatures features = irs::IndexFeatures::None,
     const irs::DocumentMask* mask = nullptr)
-    : _postings{std::move(postings)},
+    : _postings{&postings},
       _mask{mask},
       _has_freq{irs::IsSubsetOf(irs::IndexFeatures::Freq, features)},
       _has_pos{irs::IsSubsetOf(
@@ -134,7 +134,7 @@ class PostingsCursor {
     bool _has_offs;
   };
 
-  irs::TermPostings::ptr _postings;
+  irs::TermPostings* _postings;
   const irs::DocumentMask* _mask = nullptr;
   irs::doc_id_t _docs[irs::doc_limits::kBlockSize];
   uint32_t _freqs[irs::doc_limits::kBlockSize];
@@ -148,9 +148,9 @@ class PostingsCursor {
 };
 
 inline std::unique_ptr<PostingsCursor> Docs(
-  irs::TermPostings::ptr postings,
+  irs::TermPostings& postings,
   irs::IndexFeatures features = irs::IndexFeatures::None) {
-  return std::make_unique<PostingsCursor>(std::move(postings), features);
+  return std::make_unique<PostingsCursor>(postings, features);
 }
 
 }  // namespace tests

@@ -448,7 +448,6 @@ void ForEachSegmentKey(
     std::unique_ptr<const irs::DocumentMask> merged;
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
-    irs::TermPostings::ptr postings;
   };
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
@@ -504,10 +503,9 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings = cursor.terms->ReusePostings(irs::IndexFeatures::None,
-                                                    std::move(cursor.postings));
+      auto& postings = cursor.terms->postings(irs::IndexFeatures::None);
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
-      while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
+      while (const auto n = postings.NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);
       }
     }

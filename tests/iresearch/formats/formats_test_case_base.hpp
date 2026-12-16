@@ -71,7 +71,7 @@ inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
 
 class SeekPostings : public irs::lead::Node {
  public:
-  using ptr = irs::memory::managed_ptr<SeekPostings>;
+  using ptr = std::unique_ptr<SeekPostings>;
 
   irs::doc_id_t Value() const noexcept { return _doc; }
 
@@ -142,7 +142,7 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
   return irs::Resolve<irs::InputAxis>(
     handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
-        return irs::memory::make_managed<
+        return std::make_unique<
           SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
           meta, handles.doc, layout, has_score_bounds);
       }
@@ -150,11 +150,11 @@ inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
         has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
           if (irs::IndexFeatures::None !=
               (required & irs::IndexFeatures::Offs)) {
-            return irs::memory::make_managed<
+            return std::make_unique<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
               meta, handles.doc, layout, *handles.pos, handles.pay);
           }
-          return irs::memory::make_managed<
+          return std::make_unique<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
             meta, handles.doc, layout, *handles.pos, handles.pay);
         });
@@ -220,7 +220,7 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
 
   irs::bytes_view value() const noexcept final { return _it->value(); }
   bool next() final { return _it->next(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
+  irs::TermPostings& postings(irs::IndexFeatures features) final {
     return _it->postings(features);
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
@@ -278,9 +278,7 @@ class MockTermReader final : public irs::BasicTermReader {
     : _it{it}, _meta{std::move(meta)} {}
 
  private:
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const final { return _it; }
   const irs::FieldMeta& meta() const { return _meta; }
   irs::field_id id() const final { return meta().id; }
   irs::FieldProperties properties() const final { return meta(); }
@@ -456,9 +454,9 @@ class FormatTestCase : public IndexTestBase {
     // the same too.
     const irs::PostingMeta& cookie() const noexcept final { return _meta; }
 
-    irs::TermPostings::ptr postings(
-      irs::IndexFeatures /*features*/) const final {
-      return irs::memory::make_managed<FormatTestCase::TestPostings>(_docs);
+    irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
+      _postings = std::make_unique<FormatTestCase::TestPostings>(_docs);
+      return *_postings;
     }
 
     irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -469,6 +467,7 @@ class FormatTestCase : public IndexTestBase {
     irs::bytes_view _val;
     irs::PostingMeta _meta;
     docs_type _docs;
+    irs::TermPostings::ptr _postings;
     It _next;
     It _end;
   };

@@ -144,7 +144,7 @@ class MinMaxTermsIterator : public irs::TermIterator {
 
   const irs::PostingMeta& cookie() const noexcept final { SDB_UNREACHABLE(); }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
 
@@ -515,7 +515,7 @@ irs::TermIterator::ptr TsDictLocalState::MakeTermSource(
     }
     if (count != 0) {
       _cursor_mode = CountMode::Meta;
-      return irs::memory::make_managed<MinMaxTermsIterator>(terms, count);
+      return std::make_unique<MinMaxTermsIterator>(terms, count);
     }
   }
   return MakeDictSource(field, reader);

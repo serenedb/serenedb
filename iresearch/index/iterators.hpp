@@ -29,6 +29,7 @@
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -41,7 +42,6 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/iterator.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -51,10 +51,12 @@
 
 namespace irs {
 
-struct TermPostings : memory::Managed {
-  using ptr = memory::managed_ptr<TermPostings>;
+struct TermPostings {
+  using ptr = std::unique_ptr<TermPostings>;
 
-  [[nodiscard]] static ptr empty() noexcept;
+  virtual ~TermPostings() = default;
+
+  [[nodiscard]] static TermPostings& empty() noexcept;
 
   virtual uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) = 0;
 
@@ -441,16 +443,8 @@ struct PostingRows {
 // asks what a term's postings cost, so it owes no record -- a separate
 // contract rather than a mode of `TermIterator`.
 struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
-  using ptr = memory::managed_ptr<TermOnlyIterator>;
-
   // Return the associated posting list with the requested features.
-  [[nodiscard]] virtual TermPostings::ptr postings(
-    IndexFeatures features) const = 0;
-
-  [[nodiscard]] virtual TermPostings::ptr ReusePostings(
-    IndexFeatures features, TermPostings::ptr /*reuse*/) const {
-    return postings(features);
-  }
+  [[nodiscard]] virtual TermPostings& postings(IndexFeatures features) = 0;
 
   // Columnar in-memory readers expose the current term's postings as
   // in-place row views so a postings writer can consume them without
@@ -471,7 +465,17 @@ struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
 };
 
 struct TermIterator : TermOnlyIterator {
-  using ptr = memory::managed_ptr<TermIterator>;
+  // TODO(codeworse) Allocate iterators, the empty one included, in an arena:
+  // then no pointer refers to a shared object, and this goes away.
+  struct Deleter {
+    Deleter() = default;
+    template<typename T>
+    explicit(false) Deleter(std::default_delete<T>) noexcept {}
+
+    void operator()(TermIterator* it) const noexcept;
+  };
+
+  using ptr = std::unique_ptr<TermIterator, Deleter>;
 
   // Where the current term's postings live and how big they are. Decoding
   // happens here, once, so statistics collection and posting-list construction
@@ -496,7 +500,7 @@ enum class SeekResult {
 // An iterator providing random and sequential access to term
 // dictionary.
 struct SeekTermIterator : TermIterator {
-  using ptr = memory::managed_ptr<SeekTermIterator>;
+  using ptr = std::unique_ptr<SeekTermIterator, Deleter>;
 
   [[nodiscard]] static SeekTermIterator::ptr empty() noexcept;
 

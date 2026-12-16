@@ -421,10 +421,11 @@ void Format15TestCase::AssertPostingsWalk(irs::PostingsReader& reader,
                                           irs::IndexFeatures field_features,
                                           irs::IndexFeatures features,
                                           const irs::PostingMeta& meta) {
-  auto postings = reader.Postings(field_features, features, meta,
-                                  HasScoreBounds(field_features));
-  ASSERT_NE(nullptr, postings);
-  auto actual = tests::Docs(std::move(postings), features);
+  irs::PostingsSlot slot;
+  auto actual =
+    tests::Docs(reader.Postings(field_features, features, meta,
+                                HasScoreBounds(field_features), slot),
+                features);
 
   TestPostings expected{docs, features};
   const bool has_freq = irs::IndexFeatures::None != (features & kFreq);

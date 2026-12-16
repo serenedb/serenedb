@@ -46,7 +46,7 @@ class WrappedTermIterator : public TermIterator {
  public:
   bytes_view value() const noexcept final { return _impl->value(); }
   const PostingMeta& cookie() const final { return _impl->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept override {
@@ -155,7 +155,7 @@ class BoundedTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _impl->postings(features);
   }
 
@@ -244,22 +244,24 @@ class ByTermIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _meta; }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     if (_meta.docs_count == 0) {
       return TermPostings::empty();
     }
-    auto it = _reader->iterator();
-    SDB_ASSERT(it);
-    if (!it->seek(_term.value)) {
+    if (!_it) {
+      _it = _reader->iterator();
+    }
+    if (!_it->seek(_term.value)) {
       return TermPostings::empty();
     }
-    return it->postings(features);
+    return _it->postings(features);
   }
 
   bool next() final { return std::exchange(_found, false); }
 
  private:
   const TermReader* _reader;
+  SeekTermIterator::ptr _it;
   const PostingMeta _meta;
   TermAttr _term;
   bool _found{_meta.docs_count != 0};
@@ -314,7 +316,7 @@ class FilteredTermIterator : public TermIterator {
   }
   bytes_view value() const noexcept final { return _inner->value(); }
   const PostingMeta& cookie() const final { return _inner->cookie(); }
-  TermPostings::ptr postings(IndexFeatures features) const final {
+  TermPostings& postings(IndexFeatures features) final {
     return _inner->postings(features);
   }
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {

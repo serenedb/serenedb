@@ -689,7 +689,8 @@ struct ColScanLocalState final : public ScanLocalState {
 };
 
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  irs::memory::managed_ptr<irs::memory::Managed> root;
+  irs::hits::Root::ptr hits_root;
+  irs::docs::Root::ptr docs_root;
   bool scored = false;
   irs::ColumnArgsFetcher score_fetcher;
   uint64_t next_row = 0;
@@ -699,7 +700,11 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
 
-  void ReleasePlans() final { root = nullptr; }
+  bool Planned() const noexcept { return hits_root || docs_root; }
+  void ReleasePlans() final {
+    hits_root = nullptr;
+    docs_root = nullptr;
+  }
 };
 
 struct RankedLocalState : public ScanLocalState, FetchLocalState {

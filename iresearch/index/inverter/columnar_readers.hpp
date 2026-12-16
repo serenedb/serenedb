@@ -52,9 +52,9 @@ class ColumnarTermIterator final : public TermOnlyIterator {
     return false;
   }
 
-  TermPostings::ptr postings(IndexFeatures) const final {
+  TermPostings& postings(IndexFeatures) final {
     SDB_ENSURE(false, "columnar postings are span-only");
-    return {};
+    return TermPostings::empty();
   }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
@@ -157,9 +157,7 @@ class ColumnarTermReader final : public BasicTermReader,
   field_id id() const noexcept final { return Meta().id; }
   FieldProperties properties() const noexcept final { return Meta(); }
 
-  irs::TermOnlyIterator::ptr iterator() const noexcept final {
-    return memory::to_managed<irs::TermOnlyIterator>(_it);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
 
  private:
   mutable ColumnarTermIterator _it;

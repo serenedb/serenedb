@@ -49,7 +49,7 @@ EmptyTermPostings gEmptyTermPostings;
 struct EmptySeekTermIterator : SeekTermIterator {
   bytes_view value() const noexcept final { return {}; }
 
-  TermPostings::ptr postings(IndexFeatures /*features*/) const noexcept final {
+  TermPostings& postings(IndexFeatures /*features*/) noexcept final {
     return TermPostings::empty();
   }
 
@@ -100,12 +100,16 @@ void LoserScoreCollector::SortHits() noexcept {
   }
 }
 
-SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
-  return memory::to_managed<SeekTermIterator>(gEmptySeekIterator);
+void TermIterator::Deleter::operator()(TermIterator* it) const noexcept {
+  if (it != &gEmptySeekIterator) {
+    delete it;
+  }
 }
 
-TermPostings::ptr TermPostings::empty() noexcept {
-  return memory::to_managed<TermPostings>(gEmptyTermPostings);
+SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
+  return ptr{&gEmptySeekIterator};
 }
+
+TermPostings& TermPostings::empty() noexcept { return gEmptyTermPostings; }
 
 }  // namespace irs

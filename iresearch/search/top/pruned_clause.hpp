@@ -20,17 +20,19 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-struct PrunedClause : memory::Managed {
-  using ptr = memory::managed_ptr<PrunedClause>;
+struct PrunedClause {
+  using ptr = std::unique_ptr<PrunedClause>;
+
+  virtual ~PrunedClause() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
   virtual doc_id_t AdvanceBlock(doc_id_t target) = 0;

@@ -102,14 +102,8 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
+  TermPostings& postings(IndexFeatures features) final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
   }
 
  private:
@@ -131,6 +125,7 @@ class TermIteratorImpl : public SeekTermIterator {
   }
 
   mutable Cursor _cursor;
+  PostingsSlot _postings;
   TermAttr _term;
   Position _position = Position::Before;
 };
@@ -256,11 +251,11 @@ const byte_type* TermReaderImpl::PinBlock(size_t block,
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator() const {
-  return memory::make_managed<TermIteratorImpl>(*this);
+  return std::make_unique<TermIteratorImpl>(*this);
 }
 
 SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
-  auto it = memory::make_managed<TermIteratorImpl>(*this);
+  auto it = std::make_unique<TermIteratorImpl>(*this);
   if (!upper.empty() && !OneBlock()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }

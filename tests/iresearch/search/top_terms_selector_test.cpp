@@ -30,7 +30,6 @@
 #include <iresearch/search/queries/multiterm_query.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/memory.hpp>
 
 #include "index_dir.hpp"
 #include "tests_shared.hpp"
@@ -82,7 +81,7 @@ class TestSeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
+  irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
     return irs::TermPostings::empty();
   }
 

@@ -220,7 +220,7 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
+  irs::TermPostings& postings(irs::IndexFeatures) final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -257,9 +257,9 @@ class TermsReader final : public irs::BasicTermReader {
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, TermsIterator>(
-      *_terms);
+  irs::TermOnlyIterator& iterator() const final {
+    _it = std::make_unique<TermsIterator>(*_terms);
+    return *_it;
   }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
@@ -268,6 +268,7 @@ class TermsReader final : public irs::BasicTermReader {
   }
 
  private:
+  mutable std::unique_ptr<TermsIterator> _it;
   const Terms* _terms;
   bool _ranges;
 };
@@ -448,11 +449,11 @@ double Levels(const Data& data) {
       .size());
 }
 
-irs::TermPostings::ptr OpenDocs(const Data& data,
-                                const irs::PostingMeta& meta) {
+irs::TermPostings& OpenDocs(const Data& data, const irs::PostingMeta& meta,
+                            irs::PostingsSlot& slot) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
                                           irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+                                          data.field->HasScoreBounds(), slot);
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -460,9 +461,10 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  auto it = OpenDocs(data, meta);
+  irs::PostingsSlot slot;
+  auto& it = OpenDocs(data, meta, slot);
   uint64_t count = 0;
-  while (const auto n = it->NextDocs(buffer, nullptr)) {
+  while (const auto n = it.NextDocs(buffer, nullptr)) {
     count += n;
   }
   return count;
@@ -731,8 +733,8 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
             break;
           case Phase::Open:
             if (meta.docs_count > 1) {
-              auto docs = OpenDocs(data, meta);
-              benchmark::DoNotOptimize(docs.get());
+              irs::PostingsSlot slot;
+              benchmark::DoNotOptimize(&OpenDocs(data, meta, slot));
             }
             read += meta.docs_count;
             break;

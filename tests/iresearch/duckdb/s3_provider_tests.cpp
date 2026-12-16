@@ -41,7 +41,7 @@ duckdb::S3Provider Provider(duckdb::S3ProviderType type, std::string prefix) {
 duckdb::HTTPObjectVersion Reopened(const duckdb::S3Provider& provider,
                                    const std::string& version_tag) {
   duckdb::ExtendedOpenFileInfo info;
-  info.options.emplace("etag", duckdb::Value(version_tag));
+  info.etag = version_tag;
   return provider.ReadObjectVersion(info);
 }
 
@@ -60,10 +60,8 @@ TEST(s3_provider_test, explicit_generation_wins_over_version_tag) {
   const auto gcs = Provider(duckdb::S3ProviderType::GCS, "gs://");
   duckdb::ExtendedOpenFileInfo info;
   info.options.emplace("gcs_generation", duckdb::Value("7"));
-  info.options.emplace("etag",
-                       duckdb::Value(gcs.GetVersionTag(
-                         {duckdb::HTTPObjectVersionType::GCS_GENERATION, "9"},
-                         std::string{kEtag})));
+  info.etag = gcs.GetVersionTag(
+    {duckdb::HTTPObjectVersionType::GCS_GENERATION, "9"}, std::string{kEtag});
   const auto version = gcs.ReadObjectVersion(info);
   ASSERT_EQ(duckdb::HTTPObjectVersionType::GCS_GENERATION, version.GetType());
   EXPECT_EQ("7", version.GetValue());

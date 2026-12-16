@@ -348,7 +348,7 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 	const auto &options = bind.options;
 	const auto &file_path = bind.file;
 	try {
-		state.content = MarkdownReader::ReadMarkdownFile(context, file_path, options);
+		state.content = MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
 		const auto content = state.content.text;
 		switch (KIND) {
 		case MarkdownReadKind::DOCUMENTS:
@@ -685,7 +685,9 @@ static TableFunction MarkdownKindFunction(const char *name, const std::vector<Ma
 			return std::make_unique<NodeStatistics>(1);
 		}
 		idx_t size = 0;
-		if (!bind.file_info.extended_info || !bind.file_info.extended_info->TryGetOption("file_size", size)) {
+		if (bind.file_info.extended_info && bind.file_info.extended_info->file_size.IsValid()) {
+			size = bind.file_info.extended_info->file_size.GetIndex();
+		} else {
 			try {
 				auto &fs = FileSystem::GetFileSystem(context);
 				size = NumericCast<idx_t>(fs.GetFileSize(*fs.OpenFile(bind.file_info, FileFlags::FILE_FLAGS_READ)));

@@ -117,13 +117,10 @@ HTTPObjectVersion S3Provider::ReadObjectVersion(const ExtendedOpenFileInfo &info
 			versions.emplace(name, entry->second.ToString());
 		}
 	}
-	if (versions.empty() && GetType() == S3ProviderType::GCS) {
-		const auto entry = info.options.find("etag");
-		if (entry != info.options.end()) {
-			std::string_view tag = StringValue::Get(entry->second);
-			if (absl::ConsumePrefix(&tag, GCS_GENERATION_TAG)) {
-				return ParseVersionValue(HTTPObjectVersionType::GCS_GENERATION, tag);
-			}
+	if (versions.empty() && GetType() == S3ProviderType::GCS && info.etag) {
+		std::string_view tag = *info.etag;
+		if (absl::ConsumePrefix(&tag, GCS_GENERATION_TAG)) {
+			return ParseVersionValue(HTTPObjectVersionType::GCS_GENERATION, tag);
 		}
 	}
 	return ParseObjectVersion(GetType(), versions);

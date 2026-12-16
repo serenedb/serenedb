@@ -34,7 +34,6 @@
 namespace duckdb {
 
 static constexpr int64_t MIN_SLICE_NANOS = TaskSchedulerQueue::TURN_NANOS;
-static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 
 struct SchedulerWorker {
 	SchedulerWorker(TaskScheduler &scheduler_p, bool spare_p) : scheduler(scheduler_p), spare(spare_p) {
@@ -884,15 +883,20 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 	}
 	Unregister(worker);
 	current_worker = nullptr;
-	// this thread will exit, flush all of its outstanding allocations
+	if (!spare) {
+		FlushThread();
+	}
+#else
+	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
+#endif
+}
+
+void TaskScheduler::FlushThread() {
 	const auto &block_allocator = BlockAllocator::Get(db);
 	if (block_allocator.SupportsFlush()) {
 		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
 		Allocator::ThreadIdle();
 	}
-#else
-	throw NotImplementedException("DuckDB was compiled without threads! Background thread loop is not allowed.");
-#endif
 }
 
 void TaskScheduler::ExecuteForever(std::atomic<bool> *marker) {

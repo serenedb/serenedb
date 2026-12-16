@@ -617,7 +617,33 @@ idx_t IPCFileStreamReader::BlockBytes() const {
 	return bytes;
 }
 
+bool IPCFileStreamReader::BlocksResident() const {
+	if (!rows || next_block == end_block) {
+		return false;
+	}
+	const auto &last = *(end_block - 1);
+	const auto begin = static_cast<idx_t>(next_block->offset);
+	const auto end = static_cast<idx_t>(last.offset) + static_cast<idx_t>(last.metadata_length) +
+	                 (skip_bodies ? 0 : static_cast<idx_t>(last.body_length));
+	return rows->Mapping()->IsCached(begin, end - begin);
+}
+
 void IPCFileStreamReader::FetchBlocks(bool whole) {
+	FetchBlocks(whole, false);
+}
+
+bool IPCFileStreamReader::TryFetchBlocksWithoutWaiting() {
+	if (rows) {
+		if (!BlocksResident()) {
+			return false;
+		}
+		FetchBlocks();
+		return true;
+	}
+	return !remote && FetchBlocks(false, true);
+}
+
+bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
 	const auto count = static_cast<idx_t>(end_block - next_block);
 	// Blocks are published after every read succeeded, so a failed fetch leaves none
 	fetched_blocks.clear();
@@ -648,13 +674,18 @@ void IPCFileStreamReader::FetchBlocks(bool whole) {
 	} else {
 		PlanRuns(ranged_blocks, true, fetched, reads);
 	}
-	ReadAll(reads);
+	if (!ReadAll(reads, without_waiting)) {
+		return false;
+	}
 	reads.clear();
 	for (const auto i : ranged_blocks) {
 		PlanProjectedBlock(next_block[i], fetched[i], reads);
 	}
-	ReadAll(reads);
+	if (!ReadAll(reads, without_waiting)) {
+		return false;
+	}
 	fetched_blocks = std::move(fetched);
+	return true;
 }
 
 void IPCFileStreamReader::PlanRuns(const std::vector<idx_t> &indexes, bool headers_only, std::vector<FetchedBlock> &fetched,
@@ -730,15 +761,24 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock &block, Fetched
 	}
 }
 
-void IPCFileStreamReader::ReadAll(const std::vector<FileRead> &reads) {
+bool IPCFileStreamReader::ReadAll(const std::vector<FileRead> &reads, bool without_waiting) {
+	if (without_waiting) {
+		for (const auto &read : reads) {
+			if (!file_reader.handle->TryReadWithoutWaiting(context, read.target, read.size, read.location)) {
+				return false;
+			}
+		}
+		return true;
+	}
 	// Local reads are cheap one after another, remote ones each wait a round trip
 	if (scheduler && reads.size() > 1) {
 		ReadConcurrently(*scheduler, *file_reader.handle, reads, context);
-		return;
+		return true;
 	}
 	for (const auto &read : reads) {
 		ReadFileAt(*file_reader.handle, read, context);
 	}
+	return true;
 }
 
 void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {

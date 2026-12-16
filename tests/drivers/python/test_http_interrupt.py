@@ -152,6 +152,50 @@ def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
         assert loaded == [expected]
 
 
+def test_a_cancelled_reader_leaves_its_fetch_to_a_query_waiting_on_it(
+        own_server, tmp_path) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as loader, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as waiter:
+        expected = _shared_parquet(loader, fake, tmp_path)
+        with fake.lock:
+            fake.log = []
+        assert loader.execute(
+            "SELECT sum(x) FROM 's3://bucket/solo.parquet'").fetchone() == expected
+        query = "SELECT sum(x) FROM 's3://bucket/shared.parquet'"
+        loaded: list[float] = []
+        waited: list[tuple] = []
+
+        def load() -> None:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                loader.execute(query).fetchall()
+            loaded.append(time.monotonic())
+
+        def wait() -> None:
+            waited.append(waiter.execute(query).fetchone())
+
+        fake.hold_read("shared.parquet", 64 * 1024, every=True)
+        loading = threading.Thread(target=load)
+        waiting = threading.Thread(target=wait)
+        try:
+            loading.start()
+            assert fake.read_held.wait(30)
+            waiting.start()
+            cancelled_at = time.monotonic()
+            loader.cancel()
+            loading.join(30)
+            assert loaded and loaded[0] - cancelled_at < 5
+        finally:
+            fake.read_resumed.set()
+            loading.join(30)
+            waiting.join(60)
+        assert waited == [expected]
+        with fake.lock:
+            reads = [entry["key"] for entry in fake.log or []]
+        extra = reads.count("shared.parquet") - reads.count("solo.parquet")
+        assert extra <= 2, reads
+
+
 def test_ctrl_c_in_the_shell_stops_a_stalled_read() -> None:
     with FakeS3() as fake:
         fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * 2_000_000)

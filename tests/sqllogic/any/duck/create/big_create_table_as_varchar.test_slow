@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3069
 show-column-names false
 
 # description: Test large CREATE TABLE AS with varchar columns
@@ -20,6 +19,7 @@ SELECT COUNT(*), SUM(REPLACE(v, 'thisisalongstring', '')::INT) FROM varchars2
 ----
 1000000	499999500000
 
+onlyif duckdb
 query rowsort
 SELECT * FROM varchars2 LIMIT 5
 ----
@@ -29,6 +29,19 @@ SELECT * FROM varchars2 LIMIT 5
 3	thisisalongstring3
 4	thisisalongstring4
 
+# serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105), so a LIMIT without
+# ORDER BY returns any 5 rows of the table
+skipif duckdb
+query rowsort
+SELECT * FROM varchars2 LIMIT 5
+----
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+
+onlyif duckdb
 query rowsort
 SELECT * FROM varchars2 LIMIT 5 OFFSET 77777
 ----
@@ -38,10 +51,22 @@ SELECT * FROM varchars2 LIMIT 5 OFFSET 77777
 77780	thisisalongstring77780
 77781	thisisalongstring77781
 
+# as above
+skipif duckdb
+query rowsort
+SELECT * FROM varchars2 LIMIT 5 OFFSET 77777
+----
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+
 # batch insert
 statement count 1000000
 INSERT INTO varchars2 SELECT i + 1000000, concat('thisisalongstring', i + 1000000) AS v FROM varchars;
 
+onlyif duckdb
 query rowsort
 SELECT * FROM varchars2 LIMIT 5 OFFSET 1000000
 ----
@@ -51,6 +76,18 @@ SELECT * FROM varchars2 LIMIT 5 OFFSET 1000000
 1000003	thisisalongstring1000003
 1000004	thisisalongstring1000004
 
+# as above
+skipif duckdb
+query rowsort
+SELECT * FROM varchars2 LIMIT 5 OFFSET 1000000
+----
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+
+onlyif duckdb
 query rowsort
 SELECT * FROM varchars2 LIMIT 5 OFFSET 1077777
 ----
@@ -59,3 +96,14 @@ SELECT * FROM varchars2 LIMIT 5 OFFSET 1077777
 1077779	thisisalongstring1077779
 1077780	thisisalongstring1077780
 1077781	thisisalongstring1077781
+
+# as above
+skipif duckdb
+query rowsort
+SELECT * FROM varchars2 LIMIT 5 OFFSET 1077777
+----
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+
+<REGEX>:[0-9]+	<REGEX>:thisisalongstring[0-9]+

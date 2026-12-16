@@ -15,6 +15,7 @@ add_library(
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     frame_stream_test.cpp
+    loser_tree_test.cpp
     presorted_merge_test.cpp
     row_sort_test.cpp
     json_serde_test.cpp

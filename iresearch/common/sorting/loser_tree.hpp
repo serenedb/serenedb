@@ -20,46 +20,101 @@
 
 #pragma once
 
+#include "iresearch/common/constants.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector.hpp"
-
-#include <utility>
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
-struct LoserTree {
-	vector<idx_t> losers;
-	idx_t winner = 0;
+struct LoserTreeIndex {
+	using Node = idx_t;
+
+	static constexpr bool Keyed() {
+		return false;
+	}
+	static constexpr Node None() {
+		return DConstants::INVALID_INDEX;
+	}
+	static constexpr idx_t Leaf(Node node) {
+		return node;
+	}
 };
 
-template <class BEFORE>
-void BuildLoserTree(LoserTree &tree, idx_t runs, BEFORE &&before) {
-	tree.losers.resize(runs);
-	const auto build = [&](this const auto &self, idx_t node) -> idx_t {
-		if (node >= runs) {
-			return node - runs;
-		}
-		const auto left = self(2 * node);
-		const auto right = self(2 * node + 1);
-		if (before(right, left)) {
-			tree.losers[node] = left;
-			return right;
-		}
-		tree.losers[node] = right;
-		return left;
-	};
-	tree.winner = build(1);
-}
+template <class TRAITS = LoserTreeIndex>
+struct LoserTree {
+	using Node = typename TRAITS::Node;
 
-template <class BEFORE>
-void ReplayLoserTree(LoserTree &tree, BEFORE &&before) {
-	auto current = tree.winner;
-	for (auto node = (tree.losers.size() + current) / 2; node != 0; node /= 2) {
-		if (before(tree.losers[node], current)) {
-			std::swap(tree.losers[node], current);
+	vector<Node> losers;
+	Node winner = TRAITS::None();
+
+	IRS_FORCE_INLINE idx_t Match(const Node &node) const {
+		return (losers.size() + TRAITS::Leaf(node)) >> 1;
+	}
+
+	template <class NODE_OF, class BEFORE>
+	void Build(idx_t leaves, NODE_OF &&node_of, BEFORE &&before) {
+		losers.assign(leaves, TRAITS::None());
+		Node *IRS_RESTRICT const tree = losers.data();
+		for (idx_t leaf = 0; leaf != leaves; ++leaf) {
+			Node current = node_of(leaf);
+			bool parked = false;
+			for (auto node = Match(current); node != 0; node >>= 1) {
+				const Node slot = tree[node];
+				if (TRAITS::Leaf(slot) == TRAITS::Leaf(TRAITS::None())) {
+					tree[node] = current;
+					parked = true;
+					break;
+				}
+				const bool win = before(slot, KeyOf(current));
+				tree[node] = win ? current : slot;
+				current = win ? slot : current;
+			}
+			if (!parked) {
+				winner = current;
+			}
 		}
 	}
-	tree.winner = current;
-}
+
+	template <class BEFORE>
+	IRS_FORCE_INLINE void Replay(Node current, BEFORE &&before) {
+		Node *IRS_RESTRICT const tree = losers.data();
+		auto key = KeyOf(current);
+		for (auto node = Match(current); node != 0; node >>= 1) {
+			const Node loser = tree[node];
+			const bool win = before(loser, key);
+			tree[node] = win ? current : loser;
+			current = win ? loser : current;
+			if constexpr (TRAITS::Keyed()) {
+				key = win ? TRAITS::Key(loser) : key;
+			} else {
+				key = current;
+			}
+		}
+		winner = current;
+	}
+
+	template <class TIED, class VISIT>
+	void VisitTies(TIED &&tied, VISIT &&visit) const {
+		const auto walk = [&](this const auto &self, const Node &node, idx_t top) -> void {
+			visit(node);
+			for (auto at = Match(node); at != top; at >>= 1) {
+				if (tied(losers[at])) {
+					self(losers[at], at);
+				}
+			}
+		};
+		walk(winner, 0);
+	}
+
+private:
+	IRS_FORCE_INLINE static auto KeyOf(const Node &node) {
+		if constexpr (TRAITS::Keyed()) {
+			return TRAITS::Key(node);
+		} else {
+			return node;
+		}
+	}
+};
 
 } // namespace duckdb

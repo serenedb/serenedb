@@ -124,7 +124,7 @@ private:
 
 	vector<PresortedCursor> cursors;
 	PresortedKeyEncoder encoder;
-	LoserTree tree;
+	LoserTree<> tree;
 	idx_t last = 0;
 	bool started = false;
 	bool done;

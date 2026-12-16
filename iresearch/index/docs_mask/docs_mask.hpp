@@ -335,11 +335,11 @@ inline doc_id_t LiveEnd(const SegmentView& segment) noexcept {
 template<typename Visit>
 void VisitLive(GenericDocsMask& mask, doc_id_t begin, doc_id_t end,
                Visit&& visit) {
-  uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
+  SlackBuf<uint32_t, detail::kWindowDocs, doc_limits::kDocsSlack> live;
   for (auto window = begin; window < end;) {
     const auto count = std::min<doc_id_t>(end - window, detail::kWindowDocs);
-    const auto alive = mask.FillLive(window, count, live);
-    visit(window, std::span<const uint32_t>{live, alive});
+    const auto alive = mask.FillLive(window, count, live.data());
+    visit(window, std::span<const uint32_t>{live.data(), alive});
     window += count;
   }
 }

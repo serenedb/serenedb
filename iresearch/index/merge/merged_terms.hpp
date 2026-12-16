@@ -22,8 +22,11 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/sorting/loser_tree.hpp>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -72,7 +75,6 @@ class CompoundTermIterator : public TermOnlyIterator {
     _doc_itr.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
-    _heads.clear();
   }
 
   void Add(const TermReader& reader, const DocRemap& remap);
@@ -104,25 +106,68 @@ class CompoundTermIterator : public TermOnlyIterator {
     uint64_t left = 0;
   };
 
-  struct Head {
-    bytes_view term;
-    size_t input;
+  static constexpr size_t kKeyBytes = sizeof(uint64_t) - 1;
+  static constexpr uint64_t kSizeMask = 0xFF;
+  static constexpr uint64_t kLonger = kKeyBytes + 1;
+  static constexpr uint64_t kFinished = std::numeric_limits<uint64_t>::max();
+
+  using Head = unsigned __int128;
+
+  static constexpr Head MakeHead(uint64_t key, uint64_t input) noexcept {
+    return Head{key} << 64 | input;
+  }
+  static constexpr uint64_t KeyOf(Head head) noexcept {
+    return static_cast<uint64_t>(head >> 64);
+  }
+  static constexpr uint64_t InputOf(Head head) noexcept {
+    return static_cast<uint64_t>(head);
+  }
+
+  struct HeadTraits {
+    using Node = Head;
+
+    static constexpr bool Keyed() noexcept { return false; }
+    static constexpr Node None() noexcept {
+      return MakeHead(kFinished, std::numeric_limits<uint64_t>::max());
+    }
+    static constexpr uint64_t Leaf(Node node) noexcept { return InputOf(node); }
   };
 
-  static bool Later(const Head& l, const Head& r) noexcept {
-    const auto cmp = l.term.compare(r.term);
-    return cmp > 0 || (cmp == 0 && l.input > r.input);
+  static uint64_t HeadKey(bytes_view term) noexcept {
+    return (HeadAt(term, 0) & ~kSizeMask) |
+           std::min<uint64_t>(term.size(), kLonger);
+  }
+
+  static bool KeyHoldsTerm(uint64_t key) noexcept {
+    return (key & kSizeMask) != kLonger;
+  }
+
+  bool Before(Head l, Head r) const noexcept {
+    if (KeyOf(l) == KeyOf(r) && !KeyHoldsTerm(KeyOf(l))) {
+      const auto cmp = _heads[InputOf(l)].compare(_heads[InputOf(r)]);
+      if (cmp != 0) {
+        return cmp < 0;
+      }
+    }
+    return l < r;
+  }
+
+  bool HasCurrentTerm(Head head) const noexcept {
+    return KeyOf(head) == KeyOf(_tree.winner) &&
+           (KeyHoldsTerm(KeyOf(head)) ||
+            _heads[InputOf(head)] == _current_term);
   }
 
   void Start();
-  void Advance(size_t input);
-  void Push(size_t input);
+  Head Advance(size_t input);
+  Head Read(size_t input);
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  std::vector<Head> _heads;
+  std::vector<bytes_view> _heads;
+  duckdb::LoserTree<HeadTraits> _tree;
   bytes_view _begin;
   bytes_view _end;
   bool _ranged = false;

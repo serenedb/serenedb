@@ -29,11 +29,13 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
+#include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/ann/collector.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/ann/shared_floor.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
+#include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -309,6 +311,57 @@ TEST(MergeAnnTest, MergesBuildTheGraphOnTheirWorkers) {
       << row;
   }
   EXPECT_GE(Recall(merged, vecs, present, 128), 0.9);
+}
+
+TEST(MergeAnnTest, AReusedGraphFollowsItsRowsPastDeletedOnes) {
+  constexpr size_t kWindow = irs::detail::kWindowDocs;
+  constexpr size_t kSmall = 500;
+  constexpr size_t kBig = 2 * kWindow + 1000;
+  const auto vecs = MakeVectors(kSmall + kBig, 67);
+
+  const auto dir = tests::merge::MemoryDir();
+  const auto options = HnswWriterOptions();
+  for (const auto [begin, end] :
+       {std::pair{size_t{0}, kSmall}, std::pair{kSmall, kSmall + kBig}}) {
+    auto trx = dir.Session(options);
+    for (size_t row = begin; row != end; ++row) {
+      auto doc = trx.Insert();
+      WriteVector(*doc.Columns(), doc.DocId(), vecs[row]);
+    }
+    dir.Commit(trx);
+  }
+  const auto sources = dir.Read();
+  ASSERT_EQ(2U, sources.size());
+  ASSERT_EQ(kBig, sources[1].Docs());
+  const auto source = Graph(sources[1]);
+  ASSERT_NE(nullptr, source);
+
+  Vectors live(vecs.begin(), vecs.begin() + kSmall);
+  std::vector<uint32_t> source_levels;
+  irs::DocRemovalBuilder removal;
+  for (uint32_t row = 0; row != kBig; ++row) {
+    if (row % 5 == 2 || (row >= kWindow - 50 && row < kWindow + 50)) {
+      removal.Add(1, irs::doc_limits::min() + row);
+      continue;
+    }
+    live.push_back(vecs[kSmall + row]);
+    source_levels.push_back(source->graph.LevelOf(row));
+  }
+  dir.Remove(*std::move(removal).Finish(sources));
+  CompactAll(dir, options);
+
+  const auto merged = dir.Read();
+  ASSERT_EQ(1U, merged.size());
+  const auto data = Graph(merged[0]);
+  ASSERT_NE(nullptr, data);
+  ASSERT_EQ(live.size(), data->graph.Size());
+  std::vector<uint32_t> merged_levels;
+  for (size_t row = kSmall; row != live.size(); ++row) {
+    merged_levels.push_back(data->graph.LevelOf(static_cast<uint32_t>(row)));
+  }
+  EXPECT_EQ(source_levels, merged_levels);
+  const std::vector<bool> all(live.size(), true);
+  EXPECT_GE(Recall(merged, live, all, 128), 0.9);
 }
 
 }  // namespace

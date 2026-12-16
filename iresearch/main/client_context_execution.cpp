@@ -64,7 +64,9 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 		state->QueryBegin(*this);
 	}
 	OnQueryBegin();
-	security.Refresh(*this);
+	if (statement.type != StatementType::LOGICAL_PLAN_STATEMENT || db->config.create_internal_catalog) {
+		security.Refresh(*this);
+	}
 
 	// Flush the old logger.
 	logger->Flush();

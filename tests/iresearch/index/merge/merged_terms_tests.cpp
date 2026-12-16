@@ -114,6 +114,51 @@ TEST_P(TermMergeTest, LongRunsAndSharedTermsMatchTheOracle) {
 
 INSTANTIATE_TEST_SUITE_P(inputs, TermMergeTest, ::testing::Values(2, 3, 12));
 
+TEST_F(TermMergeTest, TermsThatDifferPastTheirKeyStayApart) {
+  using namespace std::string_literals;
+  const std::vector<std::string> terms{
+    "a",
+    "a\0"s,
+    "abcdef",
+    "abcdef\0"s,
+    "abcdef\0\0"s,
+    "abcdefg",
+    "abcdefg\0"s,
+    "abcdefgh",
+    "abcdefgh\0"s,
+    "abcdefghi",
+    "abcdefgi",
+    "abcdefh",
+    std::string(7, '\xff'),
+    std::string(8, '\xff'),
+    std::string(9, '\xff'),
+    std::string(300, 'x'),
+    std::string(300, 'x') + "y",
+  };
+  constexpr size_t kSegments = 9;
+  for (size_t s = 0; s != kSegments; ++s) {
+    std::vector<std::string> ids;
+    std::vector<std::string> tags;
+    for (size_t i = 0; i != terms.size(); ++i) {
+      if ((i * 7 + s * 5) % 11 < 4 + s % 4) {
+        ids.emplace_back(terms[i]);
+        tags.emplace_back(terms[terms.size() - 1 - i]);
+      }
+    }
+    AddSegment(ids, tags);
+  }
+  const auto inputs = Snapshot();
+  ASSERT_EQ(kSegments, inputs.size());
+  const auto field_options = tests::FieldOptions();
+  const irs::SegmentWriterOptions options{
+    .field_options = field_options.get(),
+  };
+  const auto out = MemoryDir();
+  const auto merged = MergeInto(out, inputs, options);
+  ASSERT_NE(nullptr, merged);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
+}
+
 TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
 #ifndef SERENEDB_HAVE_JEMALLOC
   GTEST_SKIP() << "needs jemalloc's per-thread counters";

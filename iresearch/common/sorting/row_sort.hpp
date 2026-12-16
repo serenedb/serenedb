@@ -56,7 +56,7 @@ private:
 	ArenaAllocator heap;
 	vector<idx_t> run_ends;
 	vector<idx_t> run_next;
-	LoserTree tree;
+	LoserTree<> tree;
 };
 
 } // namespace duckdb

@@ -27,6 +27,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <span>
 #include <utility>
@@ -93,7 +94,7 @@ void PresortedMergeState::Merge(vector<PresortedRun> &runs, idx_t max_runs) {
 		for (auto &cursor : cursors) {
 			Load(cursor);
 		}
-		BuildLoserTree(tree, cursors.size(), before);
+		tree.Build(cursors.size(), std::identity {}, before);
 		last = cursors.size();
 	}
 	while (!cursors[tree.winner].done && runs.size() < max_runs) {
@@ -103,7 +104,7 @@ void PresortedMergeState::Merge(vector<PresortedRun> &runs, idx_t max_runs) {
 		const auto end = current == last ? RunEnd(cursor, RunnerUp()) : begin + 1;
 		Append(runs, cursor.input, begin, end - begin);
 		Advance(cursor, end);
-		ReplayLoserTree(tree, before);
+		tree.Replay(tree.winner, before);
 		last = current;
 	}
 	done = cursors[tree.winner].done;
@@ -145,7 +146,7 @@ bool PresortedMergeState::HeadBefore(idx_t a, idx_t b) const {
 
 idx_t PresortedMergeState::RunnerUp() const {
 	auto best = cursors.size();
-	for (auto node = (cursors.size() + tree.winner) / 2; node != 0; node /= 2) {
+	for (auto node = tree.Match(tree.winner); node != 0; node >>= 1) {
 		if (best == cursors.size() || HeadBefore(tree.losers[node], best)) {
 			best = tree.losers[node];
 		}

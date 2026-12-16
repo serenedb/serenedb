@@ -20,6 +20,7 @@
 
 #include "iresearch/common/sorting/row_sort.hpp"
 
+#include <functional>
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/common/sorting/sort_key_range.hpp"
@@ -92,7 +93,7 @@ void RowSortAppend(DataChunk &chunk, const vector<OrderModifiers> &modifiers, id
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_t> &next, LoserTree &tree,
+idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_t> &next, LoserTree<> &tree,
                    std::span<sel_t> order) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto keys = reinterpret_cast<const SORT_KEY *>(data);
@@ -117,12 +118,12 @@ idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_
 		for (idx_t run = 1; run < runs; run++) {
 			next[run] = ends[run - 1];
 		}
-		BuildLoserTree(tree, runs, before);
+		tree.Build(runs, std::identity {}, before);
 	}
 	idx_t written = 0;
 	while (written < order.size() && next[tree.winner] != ends[tree.winner]) {
 		order[written++] = UnsafeNumericCast<sel_t>(keys[next[tree.winner]++].payload.u.pad);
-		ReplayLoserTree(tree, before);
+		tree.Replay(tree.winner, before);
 	}
 	return written;
 }

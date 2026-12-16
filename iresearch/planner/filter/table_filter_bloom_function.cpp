@@ -56,12 +56,12 @@ void BloomFilter::Initialize(ClientContext &context_p, idx_t number_of_rows, idx
 	num_sectors = MinValue(GetNumberOfSectors(number_of_rows), budget_sectors);
 	bitmask = num_sectors - 1;
 
-	if (allocated_sectors < num_sectors) {
-		buf_ = buffer_manager.GetBufferAllocator().TryAllocateHuge(64 + num_sectors * sizeof(uint64_t));
-		// make sure blocks is a 64-byte aligned pointer, i.e., cache-line aligned
-		bf = reinterpret_cast<uint64_t *>((64ULL + reinterpret_cast<uint64_t>(buf_.get())) & ~63ULL);
-		allocated_sectors = num_sectors;
+	const auto allocation_size = 64 + GetBitmapSize();
+	if (buf_.GetSize() < allocation_size) {
+		buf_ = buffer_manager.GetBufferAllocator().TryAllocateHuge(allocation_size);
 	}
+	// Reused read buffers need the same cache-line alignment as fresh build buffers.
+	bf = reinterpret_cast<uint64_t *>((64ULL + reinterpret_cast<uint64_t>(buf_.get())) & ~63ULL);
 	initialization = initialization_p;
 	if (initialization == Initialization::IMMEDIATE) {
 		std::fill_n(bf, num_sectors, 0);
@@ -142,7 +142,7 @@ void BloomFilter::Seal(ClientContext &context) {
 		}
 	}
 	// Keep modest spare capacity; reuse can shrink the active size even without folding.
-	if (num_sectors <= allocated_sectors / 4) {
+	if (num_sectors <= (buf_.GetSize() - 64) / sizeof(uint64_t) / 4) {
 		auto &allocator = BufferManager::GetBufferManager(context).GetBufferAllocator();
 		auto compacted_buf = allocator.TryAllocateHuge(64 + num_sectors * sizeof(uint64_t));
 		auto compacted_bf =
@@ -150,7 +150,6 @@ void BloomFilter::Seal(ClientContext &context) {
 		std::copy_n(bf, num_sectors, compacted_bf);
 		buf_ = std::move(compacted_buf);
 		bf = compacted_bf;
-		allocated_sectors = num_sectors;
 	}
 	sealed = true;
 	// a filter that accepts more than the scan-time policy tolerates gets paused on its first vectors anyway,
@@ -159,6 +158,11 @@ void BloomFilter::Seal(ClientContext &context) {
 	idx_t n_vectors_to_check;
 	GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType::BF, selectivity_threshold, n_vectors_to_check);
 	useful = std::pow(density, static_cast<double>(N_BITS)) < static_cast<double>(selectivity_threshold);
+}
+
+BloomFilter::ReadView BloomFilter::GetReadView() const {
+	D_ASSERT(initialized && sealed);
+	return ReadView(bf, bitmask);
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
@@ -179,6 +183,12 @@ inline uint64_t GetMask(const hash_t hash) {
 	}
 
 	return mask;
+}
+
+static inline bool LookupBloomBuffer(const uint64_t *buffer, hash_t hash, uint64_t bitmask) {
+	const auto mask = GetMask(hash);
+	const auto &slot = *reinterpret_cast<const std::atomic<uint64_t> *>(&buffer[GetBloomSectorIndex(hash, bitmask)]);
+	return (slot.load(std::memory_order_relaxed) & mask) == mask;
 }
 
 void BloomFilter::InsertHashes(const Vector &hashes_v, const SelectionVector &sel, const idx_t count) {
@@ -205,38 +215,39 @@ void BloomFilter::InsertHashes(const Vector &hashes_v) {
 	}
 }
 
-idx_t BloomFilter::LookupHashes(const Vector &hashes_v, SelectionVector &result_sel, const idx_t count) const {
+idx_t BloomFilter::ReadView::LookupHashes(const Vector &hashes_v, SelectionVector &result_sel,
+                                          const idx_t count) const {
 	D_ASSERT(hashes_v.GetVectorType() == VectorType::FLAT_VECTOR);
 	D_ASSERT(hashes_v.GetType() == LogicalType::HASH);
 
 	const auto hashes = FlatVector::GetData<uint64_t>(hashes_v);
-	const bool prefetch = count >= 128 && num_sectors * sizeof(uint64_t) >= 1024ULL * 1024ULL;
+	const bool prefetch = count >= 128 && (bitmask + 1) * sizeof(uint64_t) >= 1024ULL * 1024ULL;
 	idx_t found_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		result_sel.set_index(found_count, i);
-		found_count += LookupOne(hashes[i]);
+		found_count += LookupBloomBuffer(buffer, hashes[i], bitmask);
 		if (prefetch) {
-			PrefetchHashTableEntry(i, count,
-			                       [&](idx_t next_idx) { return &bf[GetBloomSectorIndex(hashes[next_idx], bitmask)]; });
+			PrefetchHashTableEntry(
+			    i, count, [&](idx_t next_idx) { return &buffer[GetBloomSectorIndex(hashes[next_idx], bitmask)]; });
 		}
 	}
 	return found_count;
 }
 
-idx_t BloomFilter::LookupHashes(const Vector &hashes_v, const SelectionVector &sel, SelectionVector &result_sel,
-                                const idx_t count) const {
+idx_t BloomFilter::ReadView::LookupHashes(const Vector &hashes_v, const SelectionVector &sel,
+                                          SelectionVector &result_sel, const idx_t count) const {
 	D_ASSERT(hashes_v.GetVectorType() == VectorType::FLAT_VECTOR);
 	D_ASSERT(hashes_v.GetType() == LogicalType::HASH);
 
 	const auto hashes = FlatVector::GetData<uint64_t>(hashes_v);
-	const bool prefetch = count >= 128 && num_sectors * sizeof(uint64_t) >= 1024ULL * 1024ULL;
+	const bool prefetch = count >= 128 && (bitmask + 1) * sizeof(uint64_t) >= 1024ULL * 1024ULL;
 	idx_t found_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		result_sel.set_index(found_count, i);
-		found_count += LookupOne(hashes[sel.get_index_unsafe(i)]);
+		found_count += LookupBloomBuffer(buffer, hashes[sel.get_index_unsafe(i)], bitmask);
 		if (prefetch) {
 			PrefetchHashTableEntry(i, count, [&](idx_t next_idx) {
-				return &bf[GetBloomSectorIndex(hashes[sel.get_index_unsafe(next_idx)], bitmask)];
+				return &buffer[GetBloomSectorIndex(hashes[sel.get_index_unsafe(next_idx)], bitmask)];
 			});
 		}
 	}
@@ -257,15 +268,21 @@ inline void BloomFilter::InsertOne(const hash_t hash) {
 	}
 }
 
-bool BloomFilter::LookupOne(const uint64_t hash) const {
-	D_ASSERT(initialized);
-	D_ASSERT(sealed);
-	const auto bf_offset = GetBloomSectorIndex(hash, bitmask);
-	const uint64_t mask = GetMask(hash);
-	std::atomic<uint64_t> &slot = *reinterpret_cast<std::atomic<uint64_t> *>(&bf[bf_offset]);
-	auto bf_entry = slot.load(std::memory_order_relaxed);
+bool BloomFilter::ReadView::LookupOne(const uint64_t hash) const {
+	return LookupBloomBuffer(buffer, hash, bitmask);
+}
 
-	return (bf_entry & mask) == mask;
+bool BloomFilter::LookupOne(const uint64_t hash) const {
+	return GetReadView().LookupOne(hash);
+}
+
+idx_t BloomFilter::LookupHashes(const Vector &hashes, SelectionVector &result, idx_t count) const {
+	return GetReadView().LookupHashes(hashes, result, count);
+}
+
+idx_t BloomFilter::LookupHashes(const Vector &hashes, const SelectionVector &sel, SelectionVector &result,
+                                idx_t count) const {
+	return GetReadView().LookupHashes(hashes, sel, result, count);
 }
 
 BloomFilterFunctionData::BloomFilterFunctionData(std::shared_ptr<const BloomFilter> filter_p, bool filters_null_values_p,
@@ -314,14 +331,15 @@ static idx_t SelectBloomFilter(Vector &input, const BloomFilterFunctionData &fun
 	VectorOperations::Hash(input, hashes, count);
 	auto validity = input.Validity();
 	auto &bloom_sel = validity.CannotHaveNull() ? result_sel : state.bloom_sel;
+	const auto view = func_data.filter->GetReadView();
 	idx_t bloom_count;
 	if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		bloom_count = func_data.filter->LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
+		bloom_count = view.LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
 		for (idx_t i = 0; i < bloom_count; i++) {
 			bloom_sel.set_index(i, i);
 		}
 	} else {
-		bloom_count = func_data.filter->LookupHashes(hashes, bloom_sel, count);
+		bloom_count = view.LookupHashes(hashes, bloom_sel, count);
 	}
 
 	if (validity.CannotHaveNull()) {
@@ -393,7 +411,7 @@ static idx_t BloomFilterSelect(DataChunk &args, ExpressionState &state, optional
 }
 
 template <class T>
-static FilterPropagateResult TemplatedBloomFilterPrune(const BloomFilter &bf, const BaseStatistics &stats) {
+static FilterPropagateResult TemplatedBloomFilterPrune(const BloomFilter::ReadView &bf, const BaseStatistics &stats) {
 	if (!NumericStats::HasMinMax(stats)) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
@@ -459,28 +477,29 @@ FilterPropagateResult BloomFilterScalarFun::FilterPrune(const FunctionStatistics
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
 	auto &stats = *column_stats;
+	const auto view = data.filter->GetReadView();
 
 	switch (data.key_type.InternalType()) {
 	case PhysicalType::UINT8:
-		return TemplatedBloomFilterPrune<uint8_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<uint8_t>(view, stats);
 	case PhysicalType::UINT16:
-		return TemplatedBloomFilterPrune<uint16_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<uint16_t>(view, stats);
 	case PhysicalType::UINT32:
-		return TemplatedBloomFilterPrune<uint32_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<uint32_t>(view, stats);
 	case PhysicalType::UINT64:
-		return TemplatedBloomFilterPrune<uint64_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<uint64_t>(view, stats);
 	case PhysicalType::UINT128:
-		return TemplatedBloomFilterPrune<uhugeint_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<uhugeint_t>(view, stats);
 	case PhysicalType::INT8:
-		return TemplatedBloomFilterPrune<int8_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<int8_t>(view, stats);
 	case PhysicalType::INT16:
-		return TemplatedBloomFilterPrune<int16_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<int16_t>(view, stats);
 	case PhysicalType::INT32:
-		return TemplatedBloomFilterPrune<int32_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<int32_t>(view, stats);
 	case PhysicalType::INT64:
-		return TemplatedBloomFilterPrune<int64_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<int64_t>(view, stats);
 	case PhysicalType::INT128:
-		return TemplatedBloomFilterPrune<hugeint_t>(*data.filter, stats);
+		return TemplatedBloomFilterPrune<hugeint_t>(view, stats);
 	default:
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}

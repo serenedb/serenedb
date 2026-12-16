@@ -93,10 +93,24 @@ struct TableFilterFunctions {
 //! describes a complete key set, so only a sealed filter may be looked up or handed to a scan.
 class BloomFilter {
 public:
+	class ReadView {
+	public:
+		ReadView(const uint64_t *buffer, uint64_t bitmask) : buffer(buffer), bitmask(bitmask) {
+		}
+
+		bool LookupOne(hash_t hash) const;
+		idx_t LookupHashes(const Vector &hashes, SelectionVector &result, idx_t count) const;
+		idx_t LookupHashes(const Vector &hashes, const SelectionVector &sel, SelectionVector &result,
+		                   idx_t count) const;
+
+	private:
+		const uint64_t *buffer;
+		uint64_t bitmask;
+	};
+
 	//! Deferred buffers must be cleared through InitializeRange before inserting any keys.
 	enum class Initialization { IMMEDIATE, DEFERRED };
 
-	BloomFilter() = default;
 	//! Cap the bitmap size without reducing its desired bits per key.
 	void Initialize(ClientContext &context_p, idx_t number_of_rows,
 	                idx_t max_bitmap_bytes = NumericLimits<idx_t>::Maximum(),
@@ -119,6 +133,11 @@ public:
 	//! Folds the filter down to the smallest size that still meets the target false positive rate, releases excess
 	//! spare capacity, and marks the filter complete.
 	void Seal(ClientContext &context);
+
+	idx_t GetBitmapSize() const {
+		return num_sectors * sizeof(uint64_t);
+	}
+	ReadView GetReadView() const;
 
 	//! Allocation and geometry are configured; only a sealed filter is ready for lookup.
 	bool IsInitialized() const {
@@ -153,8 +172,6 @@ private:
 
 private:
 	idx_t num_sectors;
-	//! Sector capacity of buf_, so an unpublished filter can be reused across recursive iterations
-	idx_t allocated_sectors = 0;
 	uint64_t bitmask; // num_sectors - 1 -> used to get the sector offset
 
 	bool initialized = false;

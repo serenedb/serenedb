@@ -24,6 +24,7 @@ class LogicalGet;
 class JoinHashTable;
 class PhysicalOperator;
 class PhysicalComparisonJoin;
+class BloomFilter;
 struct GlobalUngroupedAggregateState;
 struct LocalUngroupedAggregateState;
 
@@ -126,6 +127,14 @@ struct JoinFilterPushdownInfo {
 	bool build_side_has_filter;
 
 public:
+	//! Bound replicated prefix-range build state independently of the radix partitions.
+	static constexpr idx_t MAX_PREFIX_RANGE_BUILD_MEMORY = 16ULL * 1024ULL * 1024ULL;
+	static idx_t GetMemoryBudget(ClientContext &context);
+	static void InitializeBloomFilters(ClientContext &context, const PhysicalComparisonJoin &op, JoinHashTable &ht,
+	                                   std::shared_ptr<BloomFilter> recycled_filter = nullptr);
+	static void FinalizeRuntimeFilters(ClientContext &context, JoinHashTable &ht,
+	                                   optional_ptr<JoinFilterGlobalState> gstate);
+
 	std::unique_ptr<JoinFilterGlobalState> GetGlobalState(ClientContext &context, const PhysicalOperator &op) const;
 	std::unique_ptr<JoinFilterLocalState> GetLocalState(JoinFilterGlobalState &gstate) const;
 

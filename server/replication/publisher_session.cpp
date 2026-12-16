@@ -20,7 +20,6 @@
 
 #include "replication/publisher_session.h"
 
-#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
@@ -45,7 +44,6 @@ bool ConnectPublisher(irs::pg::Connection& connection,
 PublisherResult CallPublisher(
   const irs::pg::ConnInfo& conninfo, std::string_view application_name,
   bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body) {
-  duckdb::TaskScheduler::BlockingScope blocking;
   irs::pg::Connection connection;
   PublisherResult result;
   result.connected =

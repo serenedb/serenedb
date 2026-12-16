@@ -22,6 +22,7 @@ namespace duckdb {
 
 class BlockHandle;
 class GroupedAggregateHashTable;
+class RowBins;
 
 struct FlushMoveState;
 
@@ -70,16 +71,6 @@ public:
 
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
-	class RowFilter {
-	public:
-		virtual ~RowFilter() = default;
-		virtual bool KnowsPositions() const = 0;
-		virtual void Reset() = 0;
-		virtual void Add(optional_idx position, const data_ptr_t rows[], idx_t count) = 0;
-		virtual idx_t Keep(optional_idx position, const data_ptr_t rows[], idx_t count, validity_t kept[],
-		                   validity_t dropped[]) const = 0;
-	};
-
 	class InPlaceCombine {
 	public:
 		InPlaceCombine(GroupedAggregateHashTable &ht, std::unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
@@ -101,9 +92,8 @@ public:
 		idx_t FinishedGroups() const {
 			return group_count;
 		}
-		static void AddRows(RowFilter &filter, TupleDataCollection &collection, bool at_positions);
-		void UseFilter(const RowFilter &filter);
-		void Filter(RowFilter &filter);
+		void UseFilter(const RowBins &bins);
+		void Filter(RowBins &bins);
 		void DropFilter() {
 			filter = nullptr;
 		}
@@ -148,7 +138,7 @@ public:
 		Vector sources;
 		Vector targets;
 		SelectionVector new_groups_sel;
-		optional_ptr<const RowFilter> filter;
+		optional_ptr<const RowBins> filter;
 		validity_t kept[ValidityMask::STANDARD_ENTRY_COUNT];
 		validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT];
 		SelectionVector merge_sel;

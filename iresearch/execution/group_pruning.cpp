@@ -253,15 +253,16 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount, const doub
 	return true;
 }
 
-void RowBins::UsePositions(const idx_t row_count) {
-	positional = row_count != 0;
-	if (row_count > row_bins_capacity) {
-		row_bins_capacity = row_count;
+bool RowBins::Prepare(const idx_t row_count, const double mean_amount, const double group_rows, const bool may_pack,
+                      const idx_t positions) {
+	if (!Prunes(row_count, mean_amount, group_rows, may_pack)) {
+		return false;
+	}
+	positional = positions != 0;
+	if (positions > row_bins_capacity) {
+		row_bins_capacity = positions;
 		row_bins = std::make_unique_for_overwrite<uint32_t[]>(row_bins_capacity);
 	}
-}
-
-void RowBins::Reset() {
 	const auto bin_count = idx_t(1) << bits;
 	round = Round::ALL;
 	if (packed) {
@@ -269,6 +270,7 @@ void RowBins::Reset() {
 	} else {
 		wide_words.assign(bin_count, 0);
 	}
+	return true;
 }
 
 RowBins::Loads RowBins::MergedLoads(const uint32_t maximum) const {
@@ -365,6 +367,20 @@ void RowBins::Add(const optional_idx position, const data_ptr_t rows[], const id
 	} else {
 		AddRows<WideBins>(wide_words.data(), position, rows, count);
 	}
+}
+
+void RowBins::Add(TupleDataCollection &collection, const bool at_positions) {
+	if (collection.Count() == 0) {
+		return;
+	}
+	TupleDataChunkIterator iterator(collection, TupleDataPinProperties::UNPIN_AFTER_DONE, false);
+	const auto rows = iterator.GetRowLocations();
+	idx_t offset = 0;
+	do {
+		const auto count = iterator.GetCurrentChunkCount();
+		Add(at_positions ? optional_idx(offset) : optional_idx(), rows, count);
+		offset += count;
+	} while (iterator.Next());
 }
 
 template <class LOADS, class LOAD>

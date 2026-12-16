@@ -138,16 +138,15 @@ struct PackedBins {
 	static idx_t KeptLoad(const std::vector<Word> &words, uint64_t low);
 };
 
-class RowBins final : public GroupedAggregateHashTable::RowFilter {
+class RowBins {
 public:
 	RowBins(GroupPruning &pruning, const TupleDataLayout &layout);
 
 	double RowsPerGroup(TupleDataCollection &data);
-	bool Prunes(idx_t row_count, double mean_amount, double group_rows, bool may_pack);
+	bool Prepare(idx_t row_count, double mean_amount, double group_rows, bool may_pack, idx_t positions);
 	bool Packed() const {
 		return packed;
 	}
-	void UsePositions(idx_t row_count);
 	idx_t KeptRows(idx_t row_count) const;
 	bool MergeHeaviestFirst();
 	void MergeRest() {
@@ -157,13 +156,13 @@ public:
 		round = Round::ALL;
 	}
 
-	bool KnowsPositions() const final {
+	bool KnowsPositions() const {
 		return positional;
 	}
-	void Reset() final;
-	void Add(optional_idx position, const data_ptr_t rows[], idx_t count) final;
+	void Add(TupleDataCollection &collection, bool at_positions);
+	void Add(optional_idx position, const data_ptr_t rows[], idx_t count);
 	idx_t Keep(optional_idx position, const data_ptr_t rows[], idx_t count, validity_t kept[],
-	           validity_t dropped[]) const final;
+	           validity_t dropped[]) const;
 
 private:
 	enum class Round : uint8_t { ALL, HEAVIEST, REST };
@@ -173,6 +172,7 @@ private:
 		bool drops_lower;
 	};
 
+	bool Prunes(idx_t row_count, double mean_amount, double group_rows, bool may_pack);
 	uint64_t Threshold() const;
 	Loads MergedLoads(uint32_t maximum) const;
 	template <class BINS, bool POSITIONAL, class AMOUNT>

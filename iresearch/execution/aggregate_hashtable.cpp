@@ -15,6 +15,7 @@
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/execution/group_pruning.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/atomic.hpp"
@@ -1911,35 +1912,19 @@ GroupedAggregateHashTable::InPlaceCombine::~InPlaceCombine() {
 	}
 }
 
-void GroupedAggregateHashTable::InPlaceCombine::AddRows(RowFilter &filter, TupleDataCollection &collection,
-                                                        const bool at_positions) {
-	if (collection.Count() == 0) {
-		return;
-	}
-	TupleDataChunkIterator iterator(collection, TupleDataPinProperties::UNPIN_AFTER_DONE, false);
-	const auto rows = iterator.GetRowLocations();
-	idx_t offset = 0;
-	do {
-		const auto count = iterator.GetCurrentChunkCount();
-		filter.Add(at_positions ? optional_idx(offset) : optional_idx(), rows, count);
-		offset += count;
-	} while (iterator.Next());
-}
-
-void GroupedAggregateHashTable::InPlaceCombine::UseFilter(const RowFilter &filter_p) {
+void GroupedAggregateHashTable::InPlaceCombine::UseFilter(const RowBins &bins) {
 	D_ASSERT(!filter);
 	merge_rows = std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
-	filter = &filter_p;
+	filter = &bins;
 }
 
-void GroupedAggregateHashTable::InPlaceCombine::Filter(RowFilter &filter_p) {
-	filter_p.Reset();
-	UseFilter(filter_p);
+void GroupedAggregateHashTable::InPlaceCombine::Filter(RowBins &bins) {
+	UseFilter(bins);
 	const auto slice_count = slices ? slices->PartitionCount() : 1;
 	for (auto idx = slice_idx; idx < slice_count; idx++) {
 		auto &slice = slices ? *slices->GetPartitions()[idx] : *data;
 		if (!current || idx != slice_idx) {
-			AddRows(filter_p, slice, !slices);
+			bins.Add(slice, !slices);
 			continue;
 		}
 		TupleDataChunkIterator iterator(slice, TupleDataPinProperties::UNPIN_AFTER_DONE, false);
@@ -1954,9 +1939,9 @@ void GroupedAggregateHashTable::InPlaceCombine::Filter(RowFilter &filter_p) {
 					merge_rows[formed] = rows[i];
 					formed += alive.RowIsValidUnsafe(offset + i);
 				}
-				filter_p.Add(optional_idx(), merge_rows.get(), formed);
+				bins.Add(optional_idx(), merge_rows.get(), formed);
 			} else {
-				filter_p.Add(slices ? optional_idx() : optional_idx(offset), rows, count);
+				bins.Add(slices ? optional_idx() : optional_idx(offset), rows, count);
 			}
 			offset += count;
 		} while (iterator.Next());

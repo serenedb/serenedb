@@ -1779,6 +1779,15 @@ static idx_t FinalizeCapacityLimit(ClientContext &context, const TupleDataCollec
 	return MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
 }
 
+static idx_t FinalizeSliceBits(const TupleDataLayout &layout, const idx_t rows, const idx_t table_groups,
+                               const idx_t max_slice_bits) {
+	idx_t bits = 0;
+	while (layout.AllConstant() && (rows >> bits) > table_groups && bits < max_slice_bits) {
+		bits++;
+	}
+	return bits;
+}
+
 void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
                                             AggregatePartition &partition, const idx_t radix_bits,
                                             const idx_t max_slice_bits) {
@@ -1798,22 +1807,16 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 		return double(row_count) <= group_rows * double(table_groups);
 	};
 	const auto slice_bits_for = [&](const idx_t rows) {
-		idx_t bits = 0;
-		while (layout.AllConstant() && (rows >> bits) > table_groups && bits < max_slice_bits) {
-			bits++;
-		}
-		return bits;
+		return FinalizeSliceBits(layout, rows, table_groups, max_slice_bits);
 	};
 
 	auto may_filter = true;
-	auto filtered = bins->Prunes(row_count, mean_amount, group_rows, may_pack);
+	auto filtered = bins->Prepare(row_count, mean_amount, group_rows, may_pack, row_count);
 	auto heaviest_first = false;
 	auto merged_rows = row_count;
 	if (filtered) {
 		may_filter = false;
-		bins->UsePositions(row_count);
-		bins->Reset();
-		GroupedAggregateHashTable::InPlaceCombine::AddRows(*bins, *partition.data, true);
+		bins->Add(*partition.data, true);
 		merged_rows = bins->KeptRows(row_count);
 		filtered = 2 * merged_rows <= row_count;
 		merged_rows = filtered ? merged_rows : row_count;
@@ -1863,11 +1866,11 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 		if (combine.FinishedGroups() != 0) {
 			group_rows = double(combine.FinishedRows()) / double(combine.FinishedGroups());
 		}
-		if (!bins->Prunes(combine.UnfinishedRows(), mean_amount, group_rows, may_pack && !combine.Sliced())) {
+		if (!bins->Prepare(combine.UnfinishedRows(), mean_amount, group_rows, may_pack && !combine.Sliced(),
+		                   combine.Sliced() ? 0 : row_count)) {
 			return;
 		}
 		may_filter = false;
-		bins->UsePositions(combine.Sliced() ? 0 : row_count);
 		combine.Filter(*bins);
 		filtered = 2 * bins->KeptRows(combine.UnfinishedRows()) <= combine.UnfinishedRows();
 		if (!filtered) {
@@ -1946,31 +1949,18 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	if (in_place && sink.pruning) {
 		CombinePruned(sink, gstate, partition, radix_bits, max_slice_bits);
 	} else {
-		idx_t slice_bits = 0;
-		if (!imports_states && sink.radix_ht.GetLayout().AllConstant()) {
-			while ((partition.data->Count() >> slice_bits) > sink.config.sink_capacity && slice_bits < max_slice_bits) {
-				slice_bits++;
-			}
-		}
+		const auto slice_bits = imports_states ? 0
+		                                       : FinalizeSliceBits(sink.radix_ht.GetLayout(), partition.data->Count(),
+		                                                           sink.config.sink_capacity, max_slice_bits);
 		const auto fresh_ht = !ht || imports_states;
 		if (fresh_ht) {
 			// This capacity would always be sufficient for all data
 			const auto exported_count = partition.exported_data ? partition.exported_data->Count() : 0;
 			const auto capacity =
 			    GroupedAggregateHashTable::GetCapacityForCount((partition.data->Count() >> slice_bits) + exported_count);
-
 			// However, we will limit the initial capacity so we don't do a huge over-allocation
-			const auto n_threads = TaskScheduler::QueryThreads(gstate.context);
-			const auto memory_limit = BufferManager::GetBufferManager(gstate.context).GetMaxMemory();
-			const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
-
-			const idx_t size_per_entry = partition.data->SizeInBytes() / MaxValue<idx_t>(partition.data->Count(), 1) +
-			                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
-			// but not lower than the initial capacity
-			const auto capacity_limit =
-			    MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
-
-			ht = sink.radix_ht.CreateHT(gstate.context, MinValue<idx_t>(capacity, capacity_limit), 0);
+			ht = sink.radix_ht.CreateHT(
+			    gstate.context, MinValue(capacity, FinalizeCapacityLimit(gstate.context, *partition.data)), 0);
 		} else {
 			ht->Abandon();
 		}

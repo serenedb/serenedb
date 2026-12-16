@@ -25,6 +25,7 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
@@ -159,6 +160,8 @@ class Server {
       if (fd < 0) {
         return;
       }
+      const int on = 1;
+      ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
       ++_accepted;
       std::lock_guard lock{_mutex};
       _open.push_back(fd);

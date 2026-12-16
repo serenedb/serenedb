@@ -95,9 +95,7 @@ class Targets {
       Advance();
     }
     if (_index == _targets.size()) {
-      throw duckdb::HTTPException(
-        "Server sent back more data than expected, `SET force_download=true` "
-        "might help in this case");
+      return _scratch;
     }
     const auto& target = _targets[_index];
     const auto left = std::min<uint64_t>(target.size - _offset, size);
@@ -110,6 +108,14 @@ class Targets {
   }
 
   void Commit(size_t size) {
+    if (_index == _targets.size()) {
+      if (size != 0) {
+        throw duckdb::HTTPException(
+          "Server sent back more data than expected, `SET force_download=true` "
+          "might help in this case");
+      }
+      return;
+    }
     _written += size;
     _offset += size;
     if (_offset == _targets[_index].size) {

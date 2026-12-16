@@ -127,6 +127,101 @@ TEST(HttpClientTest, DecodesChunkedAndCloseDelimitedBodies) {
   EXPECT_EQ(response.body, "until close");
 }
 
+std::string ReadAll(std::string_view url, size_t buffer,
+                    const Options& options) {
+  const Request request{.url = url};
+  BodyReader reader{request, options};
+  std::string body;
+  if (!reader.Open()) {
+    ADD_FAILURE() << reader.Finish().error;
+    return body;
+  }
+  std::string piece(buffer, '\0');
+  for (ptrdiff_t got; (got = reader.Read(piece)) > 0;) {
+    body.append(piece.data(), static_cast<size_t>(got));
+  }
+  const auto result = reader.Finish();
+  EXPECT_TRUE(result.error.empty()) << result.error;
+  return body;
+}
+
+TEST(HttpClientTest, ReadsChunkedAndCloseDelimitedBodiesSplitAnywhere) {
+  const std::string expected = "abcdefghijklmnopqrstuvwxyz0123";
+  const std::string chunked =
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+    "1\r\na\r\n"
+    "1a;name=value\r\nbcdefghijklmnopqrstuvwxyz0\r\n"
+    "3\r\n123\r\n"
+    "0\r\nX-Trailer: done\r\n\r\n";
+  const std::string closing =
+    absl::StrCat("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", expected);
+  const auto options = Fast();
+  for (const auto& [response, close] :
+       {std::pair{chunked, false}, std::pair{closing, true}}) {
+    Server server{[&](const std::string& head, const std::string&) {
+      size_t piece = 0;
+      EXPECT_TRUE(
+        absl::SimpleAtoi(head.substr(5, head.find(' ', 5) - 5), &piece));
+      return Reply{.bytes = response,
+                   .close = close,
+                   .piece = piece,
+                   .gap = std::chrono::milliseconds{1}};
+    }};
+    for (size_t piece = 1; piece <= response.size(); ++piece) {
+      const auto url = server.Url(absl::StrCat("/", piece));
+      const auto fetched = Fetch({.url = url}, options);
+      ASSERT_EQ(fetched.status, 200) << fetched.error;
+      EXPECT_EQ(fetched.body, expected) << piece;
+      for (const size_t buffer : {1, 64}) {
+        EXPECT_EQ(ReadAll(url, buffer, options), expected)
+          << piece << " " << buffer;
+      }
+    }
+  }
+
+  Server cut{[](const std::string&, const std::string&) {
+    return Reply{
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel", true};
+  }};
+  auto once = Fast();
+  once.retries = 0;
+  const auto failed = Fetch({.url = cut.Url("/")}, once);
+  EXPECT_EQ(failed.status, 0);
+  EXPECT_EQ(failed.error, "Connection closed before the end of the body");
+}
+
+TEST(HttpClientTest, StreamsALargeChunkedBody) {
+  std::string body(64 << 20, '\0');
+  for (size_t i = 0; i < body.size(); ++i) {
+    body[i] = static_cast<char>('a' + i % 23);
+  }
+  std::string response =
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+  constexpr size_t kChunks[] = {1 << 20, 4096, 3 << 20, 17, 65536, 1};
+  for (size_t at = 0, i = 0; at < body.size(); ++i) {
+    const auto size =
+      std::min(kChunks[i % std::size(kChunks)], body.size() - at);
+    absl::StrAppend(&response, absl::Hex(size), "\r\n",
+                    std::string_view{body}.substr(at, size), "\r\n");
+    at += size;
+  }
+  response += "0\r\n\r\n";
+  const Certificate certificate;
+  for (const auto* tls :
+       {static_cast<const Certificate*>(nullptr), &certificate}) {
+    Server server{
+      [&](const std::string&, const std::string&) { return Reply{response}; },
+      tls};
+    auto options = Fast();
+    options.ca_file = certificate.path;
+    const auto url = server.Url("/");
+    const auto fetched = Fetch({.url = url}, options);
+    ASSERT_EQ(fetched.status, 200) << fetched.error;
+    EXPECT_TRUE(fetched.body == body);
+    EXPECT_TRUE(ReadAll(url, 4 << 20, options) == body);
+  }
+}
+
 TEST(HttpClientTest, HeadHasNoBodyAndPostSendsOne) {
   Server server{[](const std::string& head, const std::string& body) {
     if (head.starts_with("HEAD ")) {

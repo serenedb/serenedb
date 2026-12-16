@@ -194,7 +194,8 @@ class Exchange {
   size_t TakeBuffered(std::span<char> into) noexcept;
   bool ReadExactly(std::span<char> into);
   size_t ReadSome(std::span<char> into);
-  bool NextPieces(std::span<const std::span<const char>>& pieces);
+  int More();
+  ptrdiff_t ReadBody(std::span<char> into);
 
   bool Done();
   void Fail();
@@ -260,16 +261,16 @@ Result Send(const Request& request, const Options& options, Handler& handler) {
         }
         break;
       case detail::Body::Parsed:
-        for (std::span<const std::span<const char>> pieces;
-             (ok = exchange.NextPieces(pieces)) && !pieces.empty();) {
-          for (auto piece : pieces) {
-            while (!piece.empty()) {
-              auto into = handler.Body(kUnknownSize);
-              const auto size = std::min(into.size(), piece.size());
-              std::copy_n(piece.data(), size, into.data());
-              handler.Commit(size);
-              piece = piece.subspan(size);
-            }
+        for (;;) {
+          if (const auto more = exchange.More(); more <= 0) {
+            ok = more == 0;
+            break;
+          }
+          const auto read = exchange.ReadBody(handler.Body(kUnknownSize));
+          handler.Commit(read > 0 ? static_cast<size_t>(read) : 0);
+          if (read <= 0) {
+            ok = read == 0;
+            break;
           }
         }
         break;
@@ -295,8 +296,6 @@ class BodyReader {
   detail::Exchange _exchange;
   detail::Body _body = detail::Body::None;
   uint64_t _left = 0;
-  std::span<const std::span<const char>> _pieces;
-  std::span<const char> _piece;
   bool _done = false;
   bool _failed = false;
 };

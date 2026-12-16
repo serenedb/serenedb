@@ -39,6 +39,7 @@
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <thread>
 
@@ -355,7 +356,7 @@ class Connection {
     _settings.on_header_field = &OnHeaderField;
     _settings.on_header_value = &OnHeaderValue;
     _settings.on_headers_complete = &OnHeadersComplete;
-    _settings.on_body = &OnBody;
+    _settings.on_chunk_header = &OnChunkHeader;
     _settings.on_message_complete = &OnMessageComplete;
   }
 
@@ -376,7 +377,8 @@ class Connection {
   bool HasBody(bool head_request) const noexcept;
   bool Chunked() const noexcept { return (_parser.flags & F_CHUNKED) != 0; }
   size_t TakeBuffered(std::span<char> into) noexcept;
-  bool NextPieces(std::span<const std::span<const char>>& pieces);
+  int More();
+  ptrdiff_t ReadBody(std::span<char> into);
   bool Drain(uint64_t length);
 
  private:
@@ -391,11 +393,12 @@ class Connection {
   static int OnHeaderField(llhttp_t* parser, const char* at, size_t size);
   static int OnHeaderValue(llhttp_t* parser, const char* at, size_t size);
   static int OnHeadersComplete(llhttp_t* parser);
-  static int OnBody(llhttp_t* parser, const char* at, size_t size);
+  static int OnChunkHeader(llhttp_t* parser);
   static int OnMessageComplete(llhttp_t* parser);
 
   bool Execute();
   bool ReadMore(bool keep);
+  bool Finish();
 
   llhttp_settings_t _settings;
   llhttp_t _parser;
@@ -403,8 +406,8 @@ class Connection {
   size_t _capacity = kBufferSize;
   size_t _parsed = 0;
   size_t _end = 0;
+  uint64_t _left = 0;
   std::vector<Headers::Range> _ranges;
-  std::vector<std::span<const char>> _pieces;
   bool _in_value = false;
   bool _interim = false;
   bool _head_done = false;
@@ -451,9 +454,10 @@ int Connection::OnHeadersComplete(llhttp_t* parser) {
   return self._head_request ? 1 : HPE_PAUSED;
 }
 
-int Connection::OnBody(llhttp_t* parser, const char* at, size_t size) {
-  Self(parser)._pieces.emplace_back(at, size);
-  return 0;
+int Connection::OnChunkHeader(llhttp_t* parser) {
+  auto& self = Self(parser);
+  self._left = parser->content_length;
+  return self._left != 0 ? HPE_PAUSED : 0;
 }
 
 int Connection::OnMessageComplete(llhttp_t* parser) {
@@ -628,7 +632,6 @@ bool Connection::ReadHead(bool head_request) {
   _parsed = 0;
   _end = 0;
   _ranges.clear();
-  _pieces.clear();
   _in_value = false;
   _interim = false;
   _head_done = false;
@@ -646,6 +649,7 @@ bool Connection::ReadHead(bool head_request) {
       return false;
     }
   }
+  _left = Chunked() ? 0 : kUnknownSize;
   return true;
 }
 
@@ -671,27 +675,61 @@ size_t Connection::TakeBuffered(std::span<char> into) noexcept {
   return taken;
 }
 
-bool Connection::NextPieces(std::span<const std::span<const char>>& pieces) {
-  _pieces.clear();
-  while (_pieces.empty() && !_message_done) {
+bool Connection::Finish() {
+  reusable = false;
+  _left = 0;
+  if (const auto finished = llhttp_finish(&_parser);
+      (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
+    error = "Connection closed before the end of the body";
+    return false;
+  }
+  return true;
+}
+
+int Connection::More() {
+  while (_left == 0) {
+    if (_message_done) {
+      return 0;
+    }
     if (_parsed == _end && !ReadMore(false)) {
-      if (!_closed) {
-        return false;
-      }
-      if (const auto finished = llhttp_finish(&_parser);
-          (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
-        error = "Connection closed before the end of the body";
-        return false;
-      }
-      reusable = false;
-      break;
+      return _closed && Finish() ? 0 : -1;
     }
     if (!Execute()) {
-      return false;
+      return -1;
     }
   }
-  pieces = _pieces;
-  return true;
+  return 1;
+}
+
+ptrdiff_t Connection::ReadBody(std::span<char> into) {
+  SDB_ASSERT(!into.empty() && _left != 0);
+  const auto want = static_cast<size_t>(std::min<uint64_t>(into.size(), _left));
+  size_t got = 0;
+  if (_parsed != _end) {
+    got = std::min(want, _end - _parsed);
+    std::copy_n(_data.get() + _parsed, got, into.data());
+    _parsed += got;
+  } else {
+    const auto read = stream.ReadSome(into.first(want));
+    if (read < 0) {
+      error = stream.Error();
+      return -1;
+    }
+    if (read == 0) {
+      _closed = true;
+      return Finish() ? 0 : -1;
+    }
+    got = static_cast<size_t>(read);
+  }
+  if (llhttp_execute(&_parser, into.data(), got) != HPE_OK) {
+    error = absl::StrCat("Malformed HTTP response: ",
+                         llhttp_get_error_reason(&_parser));
+    return -1;
+  }
+  if (_left != kUnknownSize) {
+    _left -= got;
+  }
+  return static_cast<ptrdiff_t>(got);
 }
 
 bool Connection::Drain(uint64_t length) {
@@ -1018,8 +1056,10 @@ size_t Exchange::ReadSome(std::span<char> into) {
   return read > 0 ? static_cast<size_t>(read) : 0;
 }
 
-bool Exchange::NextPieces(std::span<const std::span<const char>>& pieces) {
-  return _connection->NextPieces(pieces);
+int Exchange::More() { return _connection->More(); }
+
+ptrdiff_t Exchange::ReadBody(std::span<char> into) {
+  return _connection->ReadBody(into);
 }
 
 bool Exchange::Done() {
@@ -1159,6 +1199,9 @@ ptrdiff_t BodyReader::Read(std::span<char> into) {
   if (_done) {
     return _failed ? -1 : 0;
   }
+  if (into.empty()) {
+    return 0;
+  }
   if (_body == detail::Body::Length && _left != 0) {
     into =
       into.first(static_cast<size_t>(std::min<uint64_t>(into.size(), _left)));
@@ -1173,24 +1216,16 @@ ptrdiff_t BodyReader::Read(std::span<char> into) {
     return static_cast<ptrdiff_t>(read);
   }
   if (_body == detail::Body::Parsed) {
-    while (_piece.empty()) {
-      if (!_pieces.empty()) {
-        _piece = _pieces.front();
-        _pieces = _pieces.subspan(1);
-      } else if (!_exchange.NextPieces(_pieces)) {
-        _exchange.Fail();
-        _done = true;
-        _failed = true;
-        return -1;
-      } else if (_pieces.empty()) {
-        break;
-      }
+    const auto more = _exchange.More();
+    const auto read = more > 0 ? _exchange.ReadBody(into) : more;
+    if (read < 0) {
+      _exchange.Fail();
+      _done = true;
+      _failed = true;
+      return -1;
     }
-    if (!_piece.empty()) {
-      const auto size = std::min(into.size(), _piece.size());
-      std::copy_n(_piece.data(), size, into.data());
-      _piece = _piece.subspan(size);
-      return static_cast<ptrdiff_t>(size);
+    if (read != 0) {
+      return read;
     }
   }
   _exchange.Done();

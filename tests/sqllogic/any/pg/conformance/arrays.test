@@ -134,7 +134,7 @@ a
 # SereneDB over the binary protocol cannot encode a NULL sub-array.
 skipif pg-wire-simple
 onlyif serenedb
-query error
+query error (0A000)
 SELECT ARRAY[ARRAY[1, 2], NULL] AS a;
 ----
 db error: ERROR: cannot represent a NULL sub-array in a binary multi-dimensional array; use the text format

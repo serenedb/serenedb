@@ -20,7 +20,7 @@ statement error connection closed
 CREATE INDEX idx_bf_crash ON idx_bf_t USING inverted(a, b test_english);
 
 connection bf_after_1
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM idx_bf_crash;
 
 # crash before finish creation, index should be gone
@@ -38,7 +38,7 @@ statement error connection closed
 CREATE INDEX idx_bf_crash4 ON idx_bf_t USING inverted(a, b test_english);
 
 connection bf_after_4
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM idx_bf_crash4;
 
 

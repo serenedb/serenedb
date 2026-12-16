@@ -603,7 +603,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                (f'EXECUTE JOB "{job}_missing"', "42P01"),
+                (f'EXECUTE JOB "{job}_missing"', "42704"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:

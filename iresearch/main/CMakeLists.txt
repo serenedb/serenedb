@@ -35,7 +35,6 @@ add_library_unity(
   error_manager.cpp
   external_resource_type_registry.cpp
   external_resources_manager.cpp
-  extension_callback_manager.cpp
   prepared_statement.cpp
   prepared_statement_data.cpp
   query_profiler.cpp

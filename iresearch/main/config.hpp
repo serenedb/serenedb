@@ -48,12 +48,10 @@ class ErrorManager;
 class TableFunctionRef;
 class OperatorExtension;
 class StorageExtension;
-class ExtensionCallback;
 class SecretManager;
 class EncryptionUtil;
 class HTTPTransportManager;
 class HTTPUtil;
-class ExtensionCallbackManager;
 class TypeManager;
 class AttachedDatabase;
 class Catalog;
@@ -256,8 +254,6 @@ public:
 	std::vector<std::string> GetAllowedDirectories() const;
 	std::vector<std::string> GetAllowedPaths() const;
 	std::string SanitizeAllowedPath(const std::string &path) const;
-	ExtensionCallbackManager &GetCallbackManager();
-	const ExtensionCallbackManager &GetCallbackManager() const;
 
 	void SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util);
 	HTTPUtil &GetHTTPUtil() const;
@@ -271,7 +267,6 @@ private:
 	mutable absl::Mutex disabled_compression_lock;
 	std::vector<CompressionType> disabled_compression_methods;
 	std::unique_ptr<TypeManager> type_manager;
-	std::unique_ptr<ExtensionCallbackManager> callback_manager;
 	bool is_user_config = true;
 	//! HTTP provider publication and bounded client ownership
 	std::unique_ptr<HTTPTransportManager> http_transport_manager;

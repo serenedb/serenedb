@@ -627,14 +627,6 @@ std::string DBConfig::UserAgent() const {
 	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
 }
 
-ExtensionCallbackManager &DBConfig::GetCallbackManager() {
-	return *callback_manager;
-}
-
-const ExtensionCallbackManager &DBConfig::GetCallbackManager() const {
-	return *callback_manager;
-}
-
 std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {
 	auto result = file_system->CanonicalizePath(path_p);
 	// allowed_directories/allowed_path always uses forward slashes regardless of the OS

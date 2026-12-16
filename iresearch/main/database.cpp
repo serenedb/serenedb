@@ -24,7 +24,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/planner/extension_callback.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -58,7 +57,6 @@ DBConfig::DBConfig() {
 	error_manager = std::make_unique<ErrorManager>();
 	secret_manager = std::make_unique<SecretManager>();
 	http_transport_manager = HTTPTransportManager::Create(std::make_shared<HTTPUtil>());
-	callback_manager = std::make_unique<ExtensionCallbackManager>();
 }
 
 DBConfig::~DBConfig() {
@@ -677,10 +675,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);
-	if (new_config.callback_manager) {
-		config.callback_manager = std::move(new_config.callback_manager);
-		new_config.callback_manager = std::make_unique<ExtensionCallbackManager>();
-	}
 
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {

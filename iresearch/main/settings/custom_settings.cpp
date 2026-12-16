@@ -28,7 +28,6 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"

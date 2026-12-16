@@ -3,8 +3,6 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
-#include "iresearch/planner/extension_callback.hpp"
 
 #include "iresearch/clickhouse/clickhouse_logging.hpp"
 #include "iresearch/clickhouse/clickhouse_scanner.hpp"
@@ -17,36 +15,6 @@
 #include "iresearch/main/settings.hpp"
 
 using namespace duckdb;
-
-// Auto-recover from remote schema drift: a COLUMN_NOT_FOUND binder error against
-// a stale cached ClickHouse catalog clears the caches and retries once, so a
-// column added/dropped on the server doesn't force a manual clickhouse_clear_cache.
-// Mirrors PostgresExtensionState / PostgresExtensionCallback.
-class ClickHouseExtensionState : public ClientContextState {
-public:
-	bool CanRequestRebind() override {
-		return true;
-	}
-	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		if (error.Type() != ExceptionType::BINDER) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		auto &extra_info = error.ExtraInfo();
-		auto entry = extra_info.find("error_subtype");
-		if (entry == extra_info.end() || entry->second != "COLUMN_NOT_FOUND") {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
-		return RebindQueryInfo::ATTEMPT_TO_REBIND;
-	}
-};
-
-class ClickHouseExtensionCallback : public ExtensionCallback {
-public:
-	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("clickhouse_extension", std::make_shared<ClickHouseExtensionState>());
-	}
-};
 
 void ChConnectionCacheSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	ClickHouseConnection::SetConnectionCache(BooleanValue::Get(parameter));
@@ -108,15 +76,14 @@ void duckdb::RegisterClickhouseScanner(BuiltinFunctions &loader) {
 	ClickHouseSecrets::SetSecretParameters(secret_fn);
 	loader.AddFunction(secret_fn);
 
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-
 	loader.GetDatabaseInstance().GetLogManager().RegisterLogType(std::make_unique<ClickHouseQueryLogType>());
-
-	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
-	ExtensionCallback::Register(config, std::make_shared<ClickHouseExtensionCallback>());
 }
 
 StorageExtension &duckdb::ClickHouseStorage() {
 	static ClickHouseStorageExtension storage;
 	return storage;
+}
+
+void duckdb::ClearClickHouseCaches(ClientContext &context) {
+	ClickHouseClearCacheFunction::ClearClickHouseCaches(context);
 }

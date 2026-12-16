@@ -1,6 +1,7 @@
 #include "iresearch/main/builtins.hpp"
 
 #include "iresearch/main/database.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/replacement_scan.hpp"
@@ -115,6 +116,24 @@ void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> 
 void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	ClickHouseOptimizer::Optimize(input, plan);
+#endif
+}
+
+bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error) {
+#ifndef IRESEARCH_BENCH
+	if (error.Type() != ExceptionType::BINDER) {
+		return false;
+	}
+	const auto &extra_info = error.ExtraInfo();
+	const auto subtype = extra_info.find("error_subtype");
+	if (subtype == extra_info.end() || subtype->second != "COLUMN_NOT_FOUND") {
+		return false;
+	}
+	ClearPostgresCaches(context);
+	ClearClickHouseCaches(context);
+	return true;
+#else
+	return false;
 #endif
 }
 

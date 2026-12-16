@@ -23,6 +23,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/active_query_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
@@ -127,16 +128,6 @@ struct DebugClientContextState : public ClientContextState {
 		active_transaction = false;
 	}
 #ifdef DUCKDB_DEBUG_REBIND
-	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		return RebindQueryInfo::ATTEMPT_TO_REBIND;
-	}
-	RebindQueryInfo OnFinalizePrepare(ClientContext &context, PreparedStatementData &prepared,
-	                                  PreparedStatementMode mode) override {
-		if (mode == PreparedStatementMode::PREPARE_AND_EXECUTE) {
-			return RebindQueryInfo::ATTEMPT_TO_REBIND;
-		}
-		return RebindQueryInfo::DO_NOT_REBIND;
-	}
 	RebindQueryInfo OnRebindPreparedStatement(ClientContext &context, BindPreparedStatementCallbackInfo &info,
 	                                          RebindQueryInfo current_rebind) override {
 		return RebindQueryInfo::ATTEMPT_TO_REBIND;
@@ -336,49 +327,16 @@ std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatementInt
 std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(ClientContextLock &lock,
                                                                          std::unique_ptr<SQLStatement> statement,
                                                                          const QueryParameters &parameters) {
-	// check if any client context state could request a rebind
-	bool can_request_rebind = false;
-	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT) {
-		for (auto &state : registered_state->States()) {
-			if (state->CanRequestRebind()) {
-				can_request_rebind = true;
-			}
-		}
-	}
-	if (can_request_rebind) {
-		bool rebind = false;
-		// if any registered state can request a rebind we do the binding on a copy first
-		std::shared_ptr<PreparedStatementData> result;
+	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT &&
+	    DatabaseManager::Get(*this).GetRemoteCatalogCount() > 0) {
 		try {
-			result = CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
+			return CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
 		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			// check if any registered client context state wants to try a rebind
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnPlanningError(*this, *statement, error);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-			if (!rebind) {
+			if (!RebindAfterPlanningError(*this, ErrorData(ex))) {
 				throw;
 			}
 		}
-		if (result) {
-			D_ASSERT(!rebind);
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnFinalizePrepare(*this, *result, PreparedStatementMode::PREPARE_AND_EXECUTE);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-		}
-		if (!rebind) {
-			return result;
-		}
-		// an extension wants to do a rebind - do it once
 	}
-
 	return CreatePreparedStatementInternal(lock, std::move(statement), parameters);
 }
 

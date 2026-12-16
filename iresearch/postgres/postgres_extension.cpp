@@ -18,11 +18,7 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_connection_pool.hpp"
 #include "iresearch/postgres/storage/postgres_optimizer.hpp"
-#include "iresearch/planner/extension_callback.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
-#include "iresearch/main/connection_manager.hpp"
-#include "iresearch/common/error_data.hpp"
 #include "iresearch/postgres/postgres_logging.hpp"
 #include "iresearch/postgres/postgres_hstore.hpp"
 #include "iresearch/postgres/postgres_oauth.hpp"
@@ -30,36 +26,6 @@
 #include "iresearch/main/settings.hpp"
 
 using namespace duckdb;
-
-class PostgresExtensionState : public ClientContextState {
-public:
-	bool CanRequestRebind() override {
-		return true;
-	}
-	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		if (error.Type() != ExceptionType::BINDER) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		auto &extra_info = error.ExtraInfo();
-		auto entry = extra_info.find("error_subtype");
-		if (entry == extra_info.end()) {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		if (entry->second != "COLUMN_NOT_FOUND") {
-			return RebindQueryInfo::DO_NOT_REBIND;
-		}
-		// clear caches and rebind
-		PostgresClearCacheFunction::ClearPostgresCaches(context);
-		return RebindQueryInfo::ATTEMPT_TO_REBIND;
-	}
-};
-
-class PostgresExtensionCallback : public ExtensionCallback {
-public:
-	void OnConnectionOpened(ClientContext &context) override {
-		context.registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
-	}
-};
 
 void PgNullByteReplacementSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
@@ -182,13 +148,6 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 	PostgresSecrets::SetSecretParameters(postgres_secret_function);
 	loader.AddFunction(postgres_secret_function);
 
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-
-	ExtensionCallback::Register(config, std::make_shared<PostgresExtensionCallback>());
-	for (auto &connection : ConnectionManager::Get(loader.GetDatabaseInstance()).GetConnectionList()) {
-		connection->registered_state->Insert("postgres_extension", std::make_shared<PostgresExtensionState>());
-	}
-
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(std::make_unique<PostgresQueryLogType>());
@@ -197,4 +156,8 @@ void duckdb::RegisterPostgresScanner(BuiltinFunctions &loader) {
 StorageExtension &duckdb::PostgresStorage() {
 	static PostgresStorageExtension storage;
 	return storage;
+}
+
+void duckdb::ClearPostgresCaches(ClientContext &context) {
+	PostgresClearCacheFunction::ClearPostgresCaches(context);
 }

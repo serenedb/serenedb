@@ -12,6 +12,7 @@ namespace duckdb {
 class BuiltinFunctions;
 class ClientContext;
 class Deserializer;
+class ErrorData;
 class IndexType;
 class StorageExtension;
 class TreeRenderer;
@@ -62,6 +63,7 @@ void RunSearchScanFinish(OptimizerPassInput &input, std::unique_ptr<LogicalOpera
 void RunPostgresPushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error);
 
 void FoldSearchConstants(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RewriteSearchCalls(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
@@ -85,6 +87,9 @@ StorageExtension &PostgresStorage();
 StorageExtension &IcebergStorage();
 StorageExtension &ClickHouseStorage();
 StorageExtension &SereneDBStorage();
+
+void ClearPostgresCaches(ClientContext &context);
+void ClearClickHouseCaches(ClientContext &context);
 
 std::unique_ptr<TreeRenderer> CreateBuiltinRenderer(ClientContext &context, const std::string &name);
 std::unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext &context, const std::string &name);

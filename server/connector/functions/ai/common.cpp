@@ -440,20 +440,19 @@ struct FetchState {
   }
 
   void Join() {
-    for (;;) {
-      std::shared_ptr<duckdb::Task> task;
-      if (scheduler.GetTaskFromProducer(*token, task)) {
-        task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
-        continue;
-      }
+    {
       absl::MutexLock lock{&mutex};
-      if (helpers == 0) {
-        return;
-      }
+      stop.store(true, std::memory_order_relaxed);
+    }
+    for (std::shared_ptr<duckdb::Task> task;
+         scheduler.GetTaskFromProducer(*token, task);) {
+      task->Execute(duckdb::TaskExecutionMode::PROCESS_ALL);
+    }
+    absl::MutexLock lock{&mutex};
+    if (helpers != 0) {
       duckdb::TaskScheduler::BlockingScope blocking;
-      mutex.AwaitWithTimeout(absl::Condition(
-                               +[](size_t* n) { return *n == 0; }, &helpers),
-                             absl::Milliseconds(5));
+      mutex.Await(
+        absl::Condition(+[](size_t* n) { return *n == 0; }, &helpers));
     }
   }
 
@@ -497,10 +496,10 @@ class FetchTask final : public duckdb::Task {
     auto& state = *_state;
     auto& limiter = state.exec.query.limiter;
     try {
-      if (!state.Stop() && state.Pending() &&
-          limiter.AcquireFor(absl::ZeroDuration())) {
+      if (!state.Stop() && state.Pending() && limiter.TryAcquire()) {
         state.SendOne(*_sender);
         limiter.Release();
+        absl::MutexLock lock{&state.mutex};
         if (!state.Stop() && state.Pending()) {
           Schedule(_state, std::move(_sender));
           return duckdb::TaskExecutionResult::TASK_FINISHED;
@@ -548,17 +547,15 @@ void Fetch(const AIExecution& exec, AIWork& work, std::span<Response> out) {
   auto state = std::make_shared<FetchState>(exec, work, out);
   auto& limiter = exec.query.limiter;
   {
-    absl::Cleanup join = [&] {
-      state->stop.store(true, std::memory_order_relaxed);
-      state->Join();
-    };
+    absl::Cleanup join = [&] { state->Join(); };
     Sender sender{exec};
     while (!state->Stop() && state->Pending()) {
       TopUp(state);
-      if (limiter.AcquireFor(absl::Milliseconds(50))) {
-        state->SendOne(sender);
-        limiter.Release();
+      if (!limiter.Acquire(&exec.context.GetSchedulerAccount()->interrupts)) {
+        break;
       }
+      state->SendOne(sender);
+      limiter.Release();
     }
   }
   state->Rethrow();
@@ -758,12 +755,26 @@ void Limiter::Reset(size_t permits) {
   _available = permits;
 }
 
-bool Limiter::AcquireFor(absl::Duration timeout) {
+bool Limiter::Acquire(duckdb::InterruptListeners* interrupts) {
+  duckdb::InterruptFlag interrupted{interrupts, _mutex};
   absl::MutexLock lock{&_mutex};
-  if (!_mutex.AwaitWithTimeout(
-        absl::Condition(
-          +[](size_t* n) { return *n != 0; }, &_available),
-        timeout)) {
+  auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    return _available != 0 || interrupted.Raised();
+  };
+  if (!ready()) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    _mutex.Await(absl::Condition(&ready));
+  }
+  if (_available == 0) {
+    return false;
+  }
+  --_available;
+  return true;
+}
+
+bool Limiter::TryAcquire() {
+  absl::MutexLock lock{&_mutex};
+  if (_available == 0) {
     return false;
   }
   --_available;

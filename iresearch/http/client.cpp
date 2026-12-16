@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/no_destructor.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -363,6 +362,7 @@ class Connection {
   network::Stream stream;
   std::string key;
   std::string head;
+  std::vector<asio_ns::const_buffer> pieces;
   std::string error;
   Clock::time_point idle_since;
   Connection* older = nullptr;
@@ -907,7 +907,8 @@ bool Exchange::Attempt() {
                                    kMinBytesPerSecond});
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
-      absl::InlinedVector<asio_ns::const_buffer, 8> pieces;
+      auto& pieces = connection.pieces;
+      pieces.clear();
       pieces.emplace_back(connection.head.data(), connection.head.size());
       for (const auto& piece : _body_out) {
         pieces.emplace_back(piece.data(), piece.size());

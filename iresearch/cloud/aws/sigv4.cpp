@@ -21,7 +21,6 @@
 #include "iresearch/cloud/aws/sigv4.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -32,6 +31,7 @@
 #include <algorithm>
 #include <iresearch/common/string_util.hpp>
 #include <memory>
+#include <vector>
 
 namespace irs::aws {
 namespace {
@@ -126,7 +126,7 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
   const auto payload_hash =
     input.payload_hash.empty() ? kEmptyPayloadHash : input.payload_hash;
 
-  absl::InlinedVector<http::Header, 16> signed_headers;
+  std::vector<http::Header> signed_headers;
   signed_headers.reserve(input.headers.size() + 4);
   signed_headers.push_back({"host", input.host});
   signed_headers.push_back({"x-amz-content-sha256", payload_hash});

@@ -39,6 +39,8 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iterator>
+#include <vector>
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -405,7 +407,9 @@ void S3Store::Prepare(const Call& call, std::string& url,
   if (config->requester_pays && config->route.kind != Kind::Gcs) {
     headers.Set("x-amz-request-payer", "requester");
   }
-  absl::InlinedVector<http::Header, 16> signed_headers;
+  std::vector<http::Header> signed_headers;
+  signed_headers.reserve(
+    static_cast<size_t>(std::distance(headers.begin(), headers.end())));
   for (const auto& [name, value] : headers) {
     if (Signed(name)) {
       signed_headers.push_back({name, value});

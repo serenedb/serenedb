@@ -344,13 +344,22 @@ void ParseLineString(R& r, ShapeContainer& region) {
   region.reset(std::move(line), ShapeContainer::Type::S2Polyline);
 }
 
+std::unique_ptr<S2Polygon> MakePolygon(
+  std::vector<std::unique_ptr<S2Loop>>&& loops, std::string_view kind) {
+  auto poly = std::make_unique<S2Polygon>(std::move(loops), S2Debug::DISABLE);
+  if (S2Error error; poly->FindValidationError(&error)) {
+    THROW_SQL_ERROR(
+      ERR_MSG("WKB: ", kind, " is not a valid S2 polygon: ", error.message()));
+  }
+  return poly;
+}
+
 template<typename R>
 void ParsePolygon(R& r, ShapeContainer& region) {
   std::vector<std::unique_ptr<S2Loop>> loops;
   ReadPolygonLoops(r, loops);
-  auto poly = std::make_unique<S2Polygon>();
-  poly->InitNested(std::move(loops));
-  region.reset(std::move(poly), ShapeContainer::Type::S2Polygon);
+  region.reset(MakePolygon(std::move(loops), "Polygon"),
+               ShapeContainer::Type::S2Polygon);
 }
 
 // Each Multi* member is a complete WKB sub-geometry with its own
@@ -443,9 +452,8 @@ void ParseMultiPolygon(R& r, ShapeContainer& region) {
       }
     });
   }
-  auto poly = std::make_unique<S2Polygon>();
-  poly->InitNested(std::move(all_loops));
-  region.reset(std::move(poly), ShapeContainer::Type::S2Polygon);
+  region.reset(MakePolygon(std::move(all_loops), "MultiPolygon"),
+               ShapeContainer::Type::S2Polygon);
 }
 
 template<typename R>

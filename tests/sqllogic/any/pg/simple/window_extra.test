@@ -135,7 +135,8 @@ skipif postgres
 statement error (0A000)
 SELECT first_value(id) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM win_data
 ----
-<REGEX>:.*Invalid type for Window RANGE expression.*
+db error: ERROR: RANGE with offset PRECEDING/FOLLOWING is not supported for column type VARCHAR and offset type INTEGER
+HINT: Cast the offset value to an appropriate type.
 
 
 query

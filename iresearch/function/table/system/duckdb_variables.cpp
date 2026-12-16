@@ -78,7 +78,7 @@ void DuckDBVariablesFunction(ClientContext &context, TableFunctionInput &data_p,
 }
 
 void DuckDBVariablesFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("variables"), {}, DuckDBVariablesFunction, DuckDBVariablesBind,
+	set.AddFunction(TableFunction(Identifier("sdb_variables"), {}, DuckDBVariablesFunction, DuckDBVariablesBind,
 	                              DuckDBVariablesInit));
 }
 

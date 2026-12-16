@@ -816,7 +816,7 @@ static std::unique_ptr<FunctionData> MarkdownBind(ClientContext &context, TableF
 //===--------------------------------------------------------------------===//
 
 template <MarkdownReadKind KIND>
-static void RegisterReader(ExtensionLoader &loader, const std::string &name, const std::string &description,
+static void RegisterReader(BuiltinFunctions &loader, const std::string &name, const std::string &description,
                            const std::string &example) {
 	auto function_set = TableFunctionMultiFileWrapper::CreateFunctionSet(
 	    MarkdownFileFunction(KIND), Identifier(name), MarkdownFileSettings<KIND>(), MarkdownBind<KIND>);
@@ -828,14 +828,14 @@ static void RegisterReader(ExtensionLoader &loader, const std::string &name, con
 	desc.examples = {example};
 	desc.categories = {"markdown"};
 	info.descriptions.push_back(desc);
-	loader.RegisterFunction(std::move(info));
+	loader.AddFunction(std::move(info));
 	auto single_file_function = MarkdownFileFunction(KIND);
 	TableFunctionSet single_file_set(single_file_function.GetName());
 	single_file_set.AddFunction(std::move(single_file_function));
-	loader.RegisterFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(single_file_set));
 }
 
-void MarkdownReader::RegisterFunction(ExtensionLoader &loader) {
+void MarkdownReader::RegisterFunction(BuiltinFunctions &loader) {
 	RegisterReader<MarkdownReadKind::DOCUMENTS>(
 	    loader, "read_markdown", "Read Markdown documents from files into table format with frontmatter and content.",
 	    "SELECT * FROM read_markdown('README.md')");

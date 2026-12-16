@@ -2,7 +2,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/httpfs/s3/s3_provider.hpp"
 #include "iresearch/httpfs/s3/s3fs.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-void CreateS3SecretFunctions::Register(ExtensionLoader &loader) {
+void CreateS3SecretFunctions::Register(BuiltinFunctions &loader) {
 	for (const auto secret_type : S3SecretConfig::SecretTypes()) {
 		RegisterCreateSecretFunction(loader, secret_type);
 	}
@@ -234,7 +234,7 @@ void CreateS3SecretFunctions::SetBaseNamedParams(CreateSecretFunction &function,
 	S3SecretConfig::SetSecretNamedParameters(type, function);
 }
 
-void CreateS3SecretFunctions::RegisterCreateSecretFunction(ExtensionLoader &loader, std::string type) {
+void CreateS3SecretFunctions::RegisterCreateSecretFunction(BuiltinFunctions &loader, std::string type) {
 	// Register the new type
 	SecretType secret_type;
 	secret_type.name = Identifier(type);
@@ -242,31 +242,31 @@ void CreateS3SecretFunctions::RegisterCreateSecretFunction(ExtensionLoader &load
 	secret_type.default_provider = "config";
 	secret_type.extension = "httpfs";
 
-	loader.RegisterSecretType(secret_type);
+	loader.AddSecretType(secret_type);
 
 	CreateSecretFunction from_empty_config_fun2 = {type, "config", CreateS3SecretFromConfig};
 	SetBaseNamedParams(from_empty_config_fun2, type);
-	loader.RegisterFunction(from_empty_config_fun2);
+	loader.AddFunction(from_empty_config_fun2);
 }
 
-void CreateBearerTokenFunctions::Register(ExtensionLoader &loader) {
+void CreateBearerTokenFunctions::Register(BuiltinFunctions &loader) {
 	// HuggingFace secret
 	SecretType secret_type_hf;
 	secret_type_hf.name = Identifier(HUGGINGFACE_TYPE);
 	secret_type_hf.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
 	secret_type_hf.default_provider = "config";
 	secret_type_hf.extension = "httpfs";
-	loader.RegisterSecretType(secret_type_hf);
+	loader.AddSecretType(secret_type_hf);
 
 	// Huggingface config provider
 	CreateSecretFunction hf_config_fun = {HUGGINGFACE_TYPE, "config", CreateBearerSecretFromConfig};
 	hf_config_fun.named_parameters["token"] = LogicalType::VARCHAR;
-	loader.RegisterFunction(hf_config_fun);
+	loader.AddFunction(hf_config_fun);
 
 	// Huggingface credential_chain provider
 	CreateSecretFunction hf_cred_fun = {HUGGINGFACE_TYPE, "credential_chain",
 	                                    CreateHuggingFaceSecretFromCredentialChain};
-	loader.RegisterFunction(hf_cred_fun);
+	loader.AddFunction(hf_cred_fun);
 }
 
 std::unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateSecretFunctionInternal(ClientContext &context,

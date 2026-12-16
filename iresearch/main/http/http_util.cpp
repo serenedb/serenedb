@@ -280,9 +280,8 @@ std::unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, std::u
 		}
 		if (!client) {
 			throw InvalidConfigurationException(
-			    "HTTP provider '%s' has no HTTP client for '%s', no HTTP request can be performed. Load an extension "
-			    "that provides one (such as httpfs), or build with ENABLE_BUILTIN_HTTPLIB=ON",
-			    GetName(), request.url);
+			    "HTTP provider '%s' has no HTTP client for '%s', no HTTP request can be performed", GetName(),
+			    request.url);
 		}
 	}
 

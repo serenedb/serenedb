@@ -24,7 +24,7 @@ ATTACH '' AS exact_cache (
     TYPE ICEBERG,
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
-    ENDPOINT '${ICEBERG_REST_URL}'
+    URI '${ICEBERG_REST_URL}'
 );
 
 # Clear leftovers from an earlier run that stopped before its cleanup.
@@ -54,7 +54,7 @@ ATTACH '' AS exact_cache (
     TYPE ICEBERG,
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
-    ENDPOINT '${ICEBERG_REST_URL}'
+    URI '${ICEBERG_REST_URL}'
 );
 
 # Cold lookups have always been exact-match: the wrong-cased name goes to the server as-is.

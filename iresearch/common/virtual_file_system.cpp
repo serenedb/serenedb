@@ -94,14 +94,9 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 			return file_system;
 		}
 	}
-	// zstd support is provided by the parquet extension - hint at loading it
-	std::string hint;
-	if (resolved == FileCompressionType::ZSTD) {
-		hint = "\nConsider explicitly \"INSTALL parquet; LOAD parquet;\" to support this compression scheme";
-	}
 	throw NotImplementedException(
-	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")%s",
-	    resolved.ToString(), hint);
+	    "Attempting to open a compressed file, but the compression type is not supported (compression type \"%s\")",
+	    resolved.ToString());
 }
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,

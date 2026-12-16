@@ -7,18 +7,22 @@ CREATE JOB jnt_called AFTER 1 HOUR AS INSERT INTO jnt_calls VALUES (1);
 
 
 statement ok
-CALL execute_job('JNT_CALLED');
+EXECUTE JOB JNT_CALLED;
 
 
 statement ok
-CALL execute_job('Jnt_Called');
+EXECUTE JOB Jnt_Called;
+
+
+statement ok
+EXECUTE JOB "jnt_called";
 
 
 query
 SELECT count(*) AS n FROM jnt_calls;
 ----
 n
-2
+3
 
 
 statement ok

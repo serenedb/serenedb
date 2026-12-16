@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3030
 show-column-names false
 
 # description: Passes that recurse over a bound plan stop at the stack limit instead of overflowing it
 
+onlyif duckdb
 statement maybe
 FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS JOIN range(1)', 4700))
 ----
@@ -12,9 +12,18 @@ LINE 1: FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS...
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
+# serened stops at its stack depth limit, with PostgreSQL's error
+skipif duckdb
+statement maybe
+FROM query('SELECT count(*) FROM range(1) t0' || repeat(' CROSS JOIN range(1)', 4700))
+----
+db error: ERROR: stack depth limit exceeded
+
+
 statement ok
 EXPLAIN (SQL) FROM query('SELECT x + x AS y FROM (SELECT 1 AS x) t')
 
+onlyif duckdb
 statement maybe
 EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM (SELECT 1 AS x) t')
 ----
@@ -22,3 +31,11 @@ Parser Error: Max expression depth limit of 1000 exceeded. Use "SET max_expressi
 
 LINE 1: EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM...
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+# serened stops at its stack depth limit, with PostgreSQL's error
+skipif duckdb
+statement maybe
+EXPLAIN (SQL) FROM query('SELECT ' || repeat('x + ', 2999) || 'x AS y FROM (SELECT 1 AS x) t')
+----
+db error: ERROR: stack depth limit exceeded

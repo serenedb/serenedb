@@ -127,6 +127,19 @@ AREAS = [
      "serened's `user` is the session's role, as PostgreSQL's is"),
     ("parser/unreserved_keyword_casing.test", "sdb",
      "serened folds an unquoted name to lower case, as PostgreSQL does"),
+    ("transactions/conflict_drop_then_delete.test", "sdb",
+     "serened fails a write to a table that another transaction dropped when the write runs, where DuckDB fails "
+     "the COMMIT"),
+    ("transactions/test_alter_sequence_ownership_conflict*.test", "sdb",
+     "serened's `OWNED BY` names a table's column, as PostgreSQL's does"),
+    ("transactions/test_from_update_conflict.test", "sdb",
+     "of two transactions that update a row, the first to commit wins in serened, where DuckDB reports a conflict"),
+    ("transactions/test_index_pending_update.test", "sdb",
+     "serened creates an index beside another transaction's pending update, whose COMMIT then fails"),
+    ("transactions/test_transaction_functionality.test", "sdb",
+     "serened warns on COMMIT or ROLLBACK outside a transaction and on BEGIN inside one, as PostgreSQL does"),
+    ("transactions/transaction_errors.test", "sdb",
+     "serened warns on COMMIT or ROLLBACK outside a transaction and on BEGIN inside one, as PostgreSQL does"),
     ("transactions/*", "pg duck", "our transactions"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
@@ -211,6 +224,16 @@ AREAS = [
     ("pivot/*", "duck", "PIVOT"),
     ("outofcore/*", "duck", "DuckDB's external operators"),
     ("aoc24/*", "duck", "DuckDB's benchmark queries"),
+    ("timezone/test_icu_calendar_systems.test", "sdb",
+     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+    ("timezone/timestamptz_text_zones.test", "sdb",
+     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+    ("timezone/test_icu_datetime_sweep.test", "sdb",
+     "serened's AT TIME ZONE reads 17 three-letter names as PostgreSQL's fixed-offset abbreviations, where "
+     "DuckDB's ICU reads them as zones"),
+    ("timezone/test_icu_timezone_properties.test", "sdb",
+     "serened's AT TIME ZONE reads 17 three-letter names as PostgreSQL's fixed-offset abbreviations, where "
+     "DuckDB's ICU reads them as zones"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

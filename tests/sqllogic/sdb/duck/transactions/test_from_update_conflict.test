@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 
 # description: Test correct checking for out-of-order row id updates
@@ -19,13 +18,14 @@ connection con1
 statement ok
 INSERT INTO src VALUES (3), (2), (1), (4)
 
+# serened's rowid holds the row's storage segment in its upper 32 bits, as documented: the inserted rows are in the second segment
 connection con1
 query
 SELECT src.rowid sr, b, test.rowid tr, a FROM src, test WHERE src.b = test.a ORDER BY a;
 ----
-2	1	2952	1
-1	2	2953	2
-0	3	2954	3   
+2	1	4294967296	1
+1	2	4294967297	2
+0	3	4294967298	3
 
 connection con1
 statement ok
@@ -48,8 +48,7 @@ connection con2
 statement ok
 BEGIN TRANSACTION
 
+# of two transactions that change the same rows, the first to commit wins in serened, as documented, so the UPDATE itself runs
 connection con2
-statement error
+statement ok
 UPDATE src SET b = 20000 FROM test WHERE src.b = test.a;
-----
-<REGEX>:.*Conflict on update.*

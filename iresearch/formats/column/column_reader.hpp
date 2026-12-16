@@ -131,14 +131,13 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
-    const duckdb::TableFilter* split = nullptr;
-    duckdb::TableFilterState* split_state = nullptr;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
     std::unique_ptr<codecs::VectorScratch> scanned;
     std::unique_ptr<codecs::VectorScratch> produced;
+    std::unique_ptr<codecs::VectorScratch> filtered;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -242,9 +241,8 @@ class ColumnReader {
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
 
-  void SetOutput(ScanState& s, ScanColumn output, ScanColumn filtered = {},
-                 const duckdb::TableFilter* split = nullptr,
-                 duckdb::TableFilterState* split_state = nullptr) const;
+  void SetOutput(ScanState& s, ScanColumn output,
+                 ScanColumn filtered = {}) const;
 
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
@@ -422,10 +420,15 @@ class ColumnReader {
              : result;
   }
 
-  static duckdb::TableFilterState& FilteredState(
-    ScanState& s, duckdb::TableFilterState& filter_state) noexcept {
-    return s.st.filtered.Derived() && s.st.column.Derived() ? *s.split_state
-                                                            : filter_state;
+  static duckdb::Vector& Filtered(ScanState& s, duckdb::Vector& column,
+                                  duckdb::idx_t span, bool ascii) {
+    if (!s.st.filtered.Derived() || s.st.column.Derived()) {
+      return column;
+    }
+    auto& filtered = codecs::Scratch(s.filtered, s.st.filtered.Type());
+    const auto row = [](duckdb::idx_t i) { return i; };
+    s.st.filtered.Apply(column, span, row, row, filtered, ascii);
+    return filtered;
   }
 
   template<typename Fill>
@@ -435,8 +438,8 @@ class ColumnReader {
     duckdb::Vector& out, bool ascii, Fill&& fill) {
     auto& column = Produced(s, out);
     fill(column);
-    const auto kept = codecs::FilterRows(
-      sel, column, FilteredState(s, filter_state), span, sel_count);
+    const auto kept = codecs::FilterRows(sel, Filtered(s, column, span, ascii),
+                                         filter_state, span, sel_count);
     if (&column != &out) {
       const duckdb::SelectionVector every_row;
       const auto& listed = kept == span ? every_row : sel;

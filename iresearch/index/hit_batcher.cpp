@@ -103,13 +103,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 
   const auto bind = [&](Column& c, const irs::ColumnReader& r,
                         const irs::ScanColumn& projected) {
-    auto output =
-      projected.Derived() ? projected : irs::ScanColumn::Values(r.Type());
     c.reader = &r;
-    c.out_type = output.Type();
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    r.SetOutput(*c.state, std::move(output));
+    r.SetOutput(*c.state, projected);
+    c.out_type = c.state->st.output.Type();
     if (!_rg_col) {
       _rg_col = &r;
     }

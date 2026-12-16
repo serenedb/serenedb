@@ -67,10 +67,7 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
 
 void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
-  c.reader->SetOutput(
-    c.scan, c.output,
-    c.split ? c.split->input : irs::ScanColumn::Values(c.reader->Type()),
-    c.split ? c.split->filter.get() : nullptr, c.split_state);
+  c.reader->SetOutput(c.scan, c.output, c.input);
 }
 
 }  // namespace
@@ -206,23 +203,23 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     const bool list_like = type.id() == duckdb::LogicalTypeId::LIST ||
                            type.id() == duckdb::LogicalTypeId::MAP;
     const bool nested = spec.row_gather || extract || type.IsNested();
+    auto& state = states.State(context, *spec.filter);
     _cols.push_back(Col{
       .reader = reader,
       .field = spec.field,
       .filter = spec.filter,
       .expr = &spec.filter->Cast<duckdb::ExpressionFilter>(),
-      .output = nested || !spec.extract_path.empty()
-                  ? irs::ScanColumn::Values(type)
-                  : irs::ScanColumn::FilterOnly(),
-      .split = spec.split,
-      .split_state =
-        spec.split ? &states.State(context, *spec.split->filter) : nullptr,
+      .output = irs::ScanColumn::Values(type),
+      .input = spec.split ? spec.split->input : irs::ScanColumn::Values(type),
+      .input_filter = spec.split ? spec.split->filter.get() : spec.filter,
+      .input_state =
+        spec.split ? &states.State(context, *spec.split->filter) : &state,
       .is_dynamic = spec.is_dynamic,
       .null_check = spec.null_check,
       .list_like = list_like,
       .nested = nested,
       .row_gather = spec.row_gather,
-      .state = &states.State(context, *spec.filter),
+      .state = &state,
       .scan = reader->InitScan(ctx),
       .extract_path = spec.extract_path,
       .extract_type = spec.extract_type,
@@ -264,10 +261,10 @@ bool ColFilterChain::AttachOutputSlot(const ColumnstoreProjection& projection) {
 void ColFilterChain::FinishBind() {
   for (auto& c : _cols) {
     if (c.output_slots.empty()) {
-      c.scratch =
-        c.split ? &_states->Scratch(*c.split->filter, c.split->input.Type())
-                : &_states->Scratch(
-                    *c.filter, c.extract ? *c.extract_type : c.reader->Type());
+      if (!c.nested) {
+        c.output = irs::ScanColumn::FilterOnly();
+      }
+      c.scratch = &_states->Scratch(*c.input_filter, c.input.Type());
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
@@ -304,7 +301,7 @@ void ColFilterChain::FinishBind() {
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None && !c.split) {
+        c.null_check == NullCheckKind::None && !c.input.Derived()) {
       _dense = executor.get();
     }
   }
@@ -471,7 +468,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
-                                       *f.filter, *f.state, null_check, target);
+                                       *f.input_filter, *f.input_state,
+                                       null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
@@ -618,7 +616,7 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
 bool ColFilterChain::AdmitRow(uint64_t row) {
   SDB_ASSERT(_col_reader);
   for (auto& f : _cols) {
-    auto& state = f.split_state ? *f.split_state : *f.state;
+    auto& state = *f.input_state;
     if (!f.point) {
       auto column = f.scan.st.filtered;
       f.point_scratch =

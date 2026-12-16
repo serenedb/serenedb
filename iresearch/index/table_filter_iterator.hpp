@@ -149,8 +149,9 @@ class ColFilterChain {
     const duckdb::ExpressionFilter* expr = nullptr;
     std::vector<duckdb::idx_t> output_slots;
     irs::ScanColumn output;
-    const irs::ScanFilter* split = nullptr;
-    duckdb::TableFilterState* split_state = nullptr;
+    irs::ScanColumn input;
+    const duckdb::TableFilter* input_filter = nullptr;
+    duckdb::TableFilterState* input_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;

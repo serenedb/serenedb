@@ -3266,6 +3266,13 @@ std::vector<Value> OutputValues() {
 }
 
 struct BoundFilter {
+  const duckdb::TableFilter& Input(const duckdb::TableFilter& filter) const {
+    return split.filter ? *split.filter : filter;
+  }
+  duckdb::TableFilterState& InputState() const {
+    return split_state ? *split_state : *state;
+  }
+
   irs::ScanFilter split;
   std::unique_ptr<duckdb::TableFilterState> state;
   std::unique_ptr<duckdb::TableFilterState> split_state;
@@ -3286,8 +3293,7 @@ BoundFilter BindFilter(duckdb::ClientContext& context,
   }
   col.SetOutput(scan, std::move(output),
                 bound.split.filter ? bound.split.input
-                                   : irs::ScanColumn::Values(col.Type()),
-                bound.split.filter.get(), bound.split_state.get());
+                                   : irs::ScanColumn::Values(col.Type()));
   return bound;
 }
 
@@ -3440,9 +3446,9 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
             duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
             const auto offered = selected(sel, span, stride);
             duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
-            const auto kept =
-              col->GatherFilter(state, anchor, span, sel, offered, filter,
-                                *bound.state, irs::NullCheckKind::None, out);
+            const auto kept = col->GatherFilter(
+              state, anchor, span, sel, offered, bound.Input(filter),
+              bound.InputState(), irs::NullCheckKind::None, out);
             duckdb::idx_t next = 0;
             for (duckdb::idx_t i = 0; i < span; i += stride) {
               const auto v = value(anchor + i);
@@ -3660,9 +3666,9 @@ TEST_F(ColCodecsTest, SubstringsMatchTheValues) {
               const auto offered = selected(sel, span, stride, true);
               duckdb::Vector out{duckdb::LogicalType::VARCHAR,
                                  STANDARD_VECTOR_SIZE};
-              const auto kept =
-                col->GatherFilter(state, anchor, span, sel, offered, filters[f],
-                                  *bound.state, irs::NullCheckKind::None, out);
+              const auto kept = col->GatherFilter(
+                state, anchor, span, sel, offered, bound.Input(filters[f]),
+                bound.InputState(), irs::NullCheckKind::None, out);
               duckdb::idx_t next = 0;
               for (duckdb::idx_t i = 0; i < span; i += stride) {
                 const auto v = value(anchor + i);
@@ -6727,7 +6733,8 @@ void ExpectFilterKeeps(irs::SegmentReader& r, const irs::ColumnReader& col,
   for (uint64_t anchor = 0; anchor < rows; anchor += STANDARD_VECTOR_SIZE) {
     ExpectFilteredSpan(col, state, anchor,
                        std::min<uint64_t>(rows - anchor, STANDARD_VECTOR_SIZE),
-                       filter, *bound.state, offered, value, passes);
+                       bound.Input(filter), bound.InputState(), offered, value,
+                       passes);
     if (::testing::Test::HasFatalFailure()) {
       return;
     }

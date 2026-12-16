@@ -672,8 +672,8 @@ duckdb::idx_t NullColumnReader::GatherFilter(
   duckdb::ConstantVector::SetNull(scratch, duckdb::count_t{span});
   auto& column = Produced(s, scratch);
   duckdb::ConstantVector::SetNull(column, duckdb::count_t{span});
-  return codecs::FilterRows(sel, column, FilteredState(s, filter_state), span,
-                            sel_count);
+  return codecs::FilterRows(sel, Filtered(s, column, span, false), filter_state,
+                            span, sel_count);
 }
 
 bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,

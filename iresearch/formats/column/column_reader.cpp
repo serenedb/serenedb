@@ -501,9 +501,11 @@ uint64_t ColumnReader::AheadBytes(size_t block,
 }
 
 void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
-                             ScanColumn filtered,
-                             const duckdb::TableFilter* split,
-                             duckdb::TableFilterState* split_state) const {
+                             ScanColumn filtered) const {
+  if (output.Output() == ColumnOutput::Values &&
+      output.Type().id() == duckdb::LogicalTypeId::INVALID) {
+    output = ScanColumn::Values(_type);
+  }
   const auto read = filtered.Output();
   const auto produced = output.Output();
   if (read == ColumnOutput::Invalid || read == produced ||
@@ -516,8 +518,6 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
   }
   s.st.output = std::move(output);
   s.st.filtered = std::move(filtered);
-  s.split = split;
-  s.split_state = split_state;
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(
@@ -1134,16 +1134,14 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool within_segment = RowsLeft(s) >= span;
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
-  const auto& codec_filter = s.split ? *s.split : filter;
-  auto& codec_state = s.split ? *s.split_state : filter_state;
-  if (within_segment && function.filter && !codec_state.can_throw &&
+  if (within_segment && function.filter && !filter_state.can_throw &&
       (self_valid || (null_check == NullCheckKind::None &&
                       ValiditySpanAllValid(s, anchor, span)))) {
     if (!self_valid) {
       ResetAllValid(result, span);
     }
-    function.filter(seg, s.st, span, result, sel, approved, codec_filter,
-                    codec_state);
+    function.filter(seg, s.st, span, result, sel, approved, filter,
+                    filter_state);
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&
@@ -1168,13 +1166,13 @@ duckdb::idx_t ColumnReader::FilterBlock(
     approved = kept;
   } else {
     ResetAllValid(result, span);
-    approved =
-      FilterProduced(s, span, sel, approved, filter_state, result,
-                     within_segment && s.st.output.Derived() &&
-                       !duckdb::StringStats::CanContainUnicode(seg.stats),
-                     [&](duckdb::Vector& column) {
-                       ColumnReader::ScanCount(s, column, span, 0);
-                     });
+    approved = FilterProduced(
+      s, span, sel, approved, filter_state, result,
+      within_segment && (s.st.output.Derived() || s.st.filtered.Derived()) &&
+        !duckdb::StringStats::CanContainUnicode(seg.stats),
+      [&](duckdb::Vector& column) {
+        ColumnReader::ScanCount(s, column, span, 0);
+      });
   }
   return approved;
 }

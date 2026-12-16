@@ -2962,14 +2962,11 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
       std::make_unique<duckdb::BoundReferenceExpression>(
         duckdb::LogicalType::VARCHAR, 0),
       std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{""}))};
-  auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, nonempty);
   const auto split = irs::ScanFilter::Of(*nonempty.expr);
   auto split_state =
     duckdb::TableFilterState::Initialize(*con.context, *split.filter);
   auto sizes = col.InitScan(r.Ctx());
-  col.SetOutput(sizes, irs::ScanColumn::FilterOnly(), split.input,
-                split.filter.get(), split_state.get());
+  col.SetOutput(sizes, irs::ScanColumn::FilterOnly(), split.input);
   uint64_t kept = 0;
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -2978,7 +2975,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
     }
     duckdb::Vector scratch{split.input.Type(), STANDARD_VECTOR_SIZE};
     kept += col.GatherFilter(sizes, pos, STANDARD_VECTOR_SIZE, sel,
-                             STANDARD_VECTOR_SIZE, nonempty, *filter_state,
+                             STANDARD_VECTOR_SIZE, *split.filter, *split_state,
                              irs::NullCheckKind::None, scratch);
   }
   EXPECT_EQ(kept, kRows);
@@ -3136,14 +3133,11 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
             duckdb::LogicalType::VARCHAR, 0),
           std::make_unique<duckdb::BoundConstantExpression>(
             duckdb::Value{""}))};
-      auto filter_state =
-        duckdb::TableFilterState::Initialize(*con.context, filter);
       const auto split = irs::ScanFilter::Of(*filter.expr);
       auto split_state =
         duckdb::TableFilterState::Initialize(*con.context, *split.filter);
       auto state = col.InitScan(r.Ctx());
-      col.SetOutput(state, ScanColumn::FilterOnly(), split.input,
-                    split.filter.get(), split_state.get());
+      col.SetOutput(state, ScanColumn::FilterOnly(), split.input);
       uint64_t kept = 0;
       for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -3151,9 +3145,9 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
           sel.set_index(k, k);
         }
         duckdb::Vector scratch{split.input.Type(), STANDARD_VECTOR_SIZE};
-        kept += col.GatherFilter(state, pos, STANDARD_VECTOR_SIZE, sel,
-                                 STANDARD_VECTOR_SIZE, filter, *filter_state,
-                                 irs::NullCheckKind::None, scratch);
+        kept += col.GatherFilter(
+          state, pos, STANDARD_VECTOR_SIZE, sel, STANDARD_VECTOR_SIZE,
+          *split.filter, *split_state, irs::NullCheckKind::None, scratch);
       }
       return kept;
     };

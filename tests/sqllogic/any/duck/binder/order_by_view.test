@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3011
 show-column-names false
 
 # description: Test ORDER BY a view with DISTINCT ON
@@ -6,6 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE src("Name" VARCHAR, CreatedAt TIMESTAMP, userID VARCHAR, "Version" VARCHAR, Clients BIGINT, HasDocumentation BOOLEAN, HasCustomAddress BOOLEAN, HasHostname BOOLEAN, RunningContainers BIGINT, HasActions BOOLEAN);
 
+# "Name" is quoted: serened matches a quoted column name exactly, as PostgreSQL does, so name does not find it
 statement ok
 CREATE VIEW model AS 
 	SELECT DISTINCT on(userID,  CreatedAt::DATE)
@@ -18,7 +18,7 @@ CREATE VIEW model AS
 	HasDocumentation, 
 	HasActions
 FROM src 
-WHERE name = 'events' 
+WHERE "Name" = 'events' 
 ORDER BY userID, CreatedAt DESC;
 
 statement ok

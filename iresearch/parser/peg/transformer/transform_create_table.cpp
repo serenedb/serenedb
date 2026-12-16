@@ -331,7 +331,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 				compression_level = cc_entry.compression_level;
 				if (compression_type == CompressionType::COMPRESSION_AUTO) {
 					throw ParserException("Unrecognized option for column compression, expected none, uncompressed, "
-					                      "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
+					                      "rle, dictionary, pfor, bitpacking, fsst, zstd, alp, alprd or "
 					                      "roaring");
 				}
 			} else if (cc_entry.constraint_name == "ForeignKeyConstraint") {

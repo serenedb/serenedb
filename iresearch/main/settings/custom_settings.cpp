@@ -1010,10 +1010,6 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
 			throw ParserException("auto / constant cannot be used for force_compression");
 		}
-		if (CompressionTypeIsDeprecated(compression_type)) {
-			throw ParserException("Attempted to force a deprecated compression type (%s)",
-			                      CompressionTypeToString(compression_type));
-		}
 	}
 }
 

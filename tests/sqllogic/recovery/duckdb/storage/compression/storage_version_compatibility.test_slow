@@ -173,20 +173,18 @@ CREATE OR REPLACE TABLE t(
 
 ###############################
 # Chimp compression
-# Deprecated for all versions
 ###############################
 
-statement error Can't compress using user-provided compression type 'Chimp', that type is deprecated and only has decompress support
+statement error Enum value: unrecognized value "chimp" for enum "CompressionType"
 CREATE OR REPLACE TABLE t(
 	x ${type} USING COMPRESSION Chimp
 );
 
 ###############################
 # Patas compression
-# Deprecated for all versions
 ###############################
 
-statement error Can't compress using user-provided compression type 'Patas', that type is deprecated and only has decompress support
+statement error Enum value: unrecognized value "patas" for enum "CompressionType"
 CREATE OR REPLACE TABLE t(
 	x ${type} USING COMPRESSION Patas
 );

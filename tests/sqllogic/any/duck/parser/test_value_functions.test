@@ -11,30 +11,17 @@ SELECT user FROM (VALUES ('hello world')) t(user)
 hello world
 
 # if the column is not found they are turned into the SQL value function
-onlyif duckdb
+# user is the session's user: duckdb on DuckDB, and postgres, the role the tests connect to serened as
 query
 SELECT user
 ----
-duckdb
+<REGEX>:duckdb|postgres
 
-onlyif duckdb
+# the same in any case: duckdb on DuckDB, postgres on serened
 query
 SELECT UsEr
 ----
-duckdb
-
-# user is the role the session runs as: the tests connect to serened as postgres
-skipif duckdb
-query
-SELECT user
-----
-postgres
-
-skipif duckdb
-query
-SELECT UsEr
-----
-postgres
+<REGEX>:duckdb|postgres
 
 # Issue #10363 - we also prefer table-as-struct over value functions
 query

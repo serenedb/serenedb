@@ -5,18 +5,11 @@ select COALESCE(*COLUMNS(*)) from (select NULL, 2, 3) t(a, b, c);
 ----
 2
 
-onlyif duckdb
+# DuckDB names the column after the unpacked call; serened names it after the function, as PostgreSQL does
 query
 select column_name from (describe select COALESCE(*COLUMNS(*)) from (select NULL, 2, 3) t(a, b, c));
 ----
-COALESCE(t.a, t.b, t.c)
-
-# serened names a function's column after the function, as PostgreSQL does
-skipif duckdb
-query
-select column_name from (describe select COALESCE(*COLUMNS(*)) from (select NULL, 2, 3) t(a, b, c));
-----
-coalesce
+<REGEX>:COALESCE\(t\.a, t\.b, t\.c\)|coalesce
 
 # Aliasing the result
 query

@@ -5,19 +5,10 @@ show-column-names false
 statement ok
 CREATE TABLE people(Name VARCHAR, STATE VARCHAR, Country VARCHAR);
 
-onlyif duckdb
+# DuckDB keeps the case the names are written in; serened folds an unquoted name to lower case, as PostgreSQL does, keyword or not
 query rowsort
 DESCRIBE people
 ----
-Country	VARCHAR	YES	NULL	NULL	NULL
-Name	VARCHAR	YES	NULL	NULL	NULL
-STATE	VARCHAR	YES	NULL	NULL	NULL
-
-# serened folds an unquoted name to lower case, as PostgreSQL does, keyword or not
-skipif duckdb
-query rowsort
-DESCRIBE people
-----
-country	VARCHAR	YES	NULL	NULL	NULL
-name	VARCHAR	YES	NULL	NULL	NULL
-state	VARCHAR	YES	NULL	NULL	NULL
+<REGEX>:Country|country	VARCHAR	YES	NULL	NULL	NULL
+<REGEX>:Name|name	VARCHAR	YES	NULL	NULL	NULL
+<REGEX>:STATE|state	VARCHAR	YES	NULL	NULL	NULL

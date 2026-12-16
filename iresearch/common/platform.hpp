@@ -13,12 +13,6 @@
 #include <string>
 #include <string_view>
 
-// duplicated from string_util.h to avoid linking issues
-#ifndef DUCKDB_QUOTE_DEFINE
-#define DUCKDB_QUOTE_DEFINE_IMPL(x) #x
-#define DUCKDB_QUOTE_DEFINE(x)      DUCKDB_QUOTE_DEFINE_IMPL(x)
-#endif
-
 #if defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__)
 #else
 #if !defined(_GNU_SOURCE)
@@ -39,13 +33,6 @@
 namespace duckdb {
 
 std::string DuckDBPlatform() { // NOLINT: allow definition in header
-#if defined(DUCKDB_CUSTOM_PLATFORM)
-	return DUCKDB_QUOTE_DEFINE(DUCKDB_CUSTOM_PLATFORM);
-#else
-#if defined(DUCKDB_WASM_VERSION)
-	// DuckDB-Wasm requires CUSTOM_PLATFORM to be defined
-	static_assert(0, "DUCKDB_WASM_VERSION should rely on CUSTOM_PLATFORM being provided");
-#endif
 	std::string_view os = "linux";
 #if INTPTR_MAX == INT64_MAX
 	std::string_view arch = "amd64";
@@ -79,12 +66,7 @@ std::string DuckDBPlatform() { // NOLINT: allow definition in header
 #ifdef __MINGW32__
 	postfix = "_mingw";
 #endif
-// this is used for the windows R builds which use `mingw` equivalent extensions
-#ifdef DUCKDB_PLATFORM_RTOOLS
-	postfix = "_mingw";
-#endif
 	return absl::StrCat(os, "_", arch, postfix);
-#endif
 }
 
 } // namespace duckdb

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3038
 show-column-names false
 
 hash-threshold 12
@@ -114,16 +113,16 @@ INSERT INTO table2 VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (100, 100, 100), (200
 statement ok
 INSERT INTO table3 VALUES (1, 4, 4), (2, 6, 7), (8, 8, 8);
 
-# update with a cross product: each row of table3 joins with every row of table2, but UPDATE ... FROM now
-# updates each target row at most once (one arbitrary match), so RETURNING yields one row per target row and
-# the winning c3 is one of the matching t2.c2 values (which one is unspecified).
+# update with a cross product: serened updates each row of table3 once, as PostgreSQL does, so RETURNING gives one row for each
 query rowsort
 UPDATE table3
 SET c3 = t2.c2
 FROM table2 AS t2
 RETURNING a3, b3, c3 IN (1, 2, 3, 100, 200);
 ----
-45 values hashing to 7bcaa473d4b5b07482345b334e1ccf7f
+1	4	t
+2	6	t
+8	8	t
 
 # the stored c3 is one of the matching t2.c2 values (which one is unspecified)
 query rowsort

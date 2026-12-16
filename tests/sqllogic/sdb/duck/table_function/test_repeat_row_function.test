@@ -11,23 +11,14 @@ SELECT * FROM repeat_row(0, num_rows=3)
 0
 0
 
-onlyif duckdb
-query rowsort
-SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
-----
-NULL	1	52	t
-NULL	1	52	t
-
-# "52" is a column name: serened, like PostgreSQL, doesn't turn an unknown name in a table function's arguments
-# into a string
-skipif duckdb
+# "52" is a column name in serened, as in PostgreSQL: a bare name in a table function's arguments is a column
 statement error
 SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
 ----
 db error: ERROR: Referenced column "52" not found in FROM clause!
 
 
-# the string '52' gives both engines the row
+# the string '52' gives the rows that DuckDB's test gets from the bare name
 query rowsort
 SELECT * FROM repeat_row(NULL, 1, '52', true, num_rows=2)
 ----

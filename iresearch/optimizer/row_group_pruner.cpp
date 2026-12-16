@@ -63,8 +63,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 		}
 		if (op_type == LogicalOperatorType::LOGICAL_FILTER ||
 		    op_type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
-		    op_type == LogicalOperatorType::LOGICAL_DISTINCT || op_type == LogicalOperatorType::LOGICAL_UNNEST ||
-		    op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
+		    op_type == LogicalOperatorType::LOGICAL_WINDOW || op_type == LogicalOperatorType::LOGICAL_DISTINCT ||
+		    op_type == LogicalOperatorType::LOGICAL_UNNEST || op_type == LogicalOperatorType::LOGICAL_SAMPLE) {
 			row_limit.SetInvalid();
 			row_offset.SetInvalid();
 			push_limit = false;
@@ -172,7 +172,8 @@ optional_ptr<LogicalGet> RowGroupPruner::FindLogicalGet(LogicalOperator &child, 
 	column.probe_column_index = key.Binding();
 	std::vector<JoinFilterPushdownColumn> columns {std::move(column)};
 	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets, true);
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, std::move(columns), pushdown_targets,
+	                                                      EqualityPropagation::DISABLED, true);
 
 	if (pushdown_targets.size() != 1) {
 		return nullptr;

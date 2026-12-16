@@ -26,8 +26,8 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <string_view>
@@ -65,8 +65,7 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
   std::string data;
   try {
     data = irs::ReadWhole<std::string>(
-      duckdb::QueryContext{},
-      irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+      duckdb::QueryContext{}, irs::Runtime::Get().Db().GetInternalFileSystem(),
       corpus.string());
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot read the docs corpus '", corpus.string(),

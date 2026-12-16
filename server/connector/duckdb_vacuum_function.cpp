@@ -36,6 +36,7 @@
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 
 #include "catalog/catalog.h"
@@ -272,7 +273,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                              progress);
     } else if (const auto& search = step.search_data) {
       const auto status = search->VacuumCompact(
-        context, GetIntSetting(context, "sdb_compact_target_segments"));
+        context, irs::GetIntSetting(context, "sdb_compact_target_segments"));
       if (!status.ok()) {
         context.InterruptCheck();
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -307,7 +308,7 @@ void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
     progress.relid,
     static_cast<int64_t>(options.scope == duckdb::VacuumScope::TABLE
                            ? target->oid
-                           : pg::kInvalidOid));
+                           : irs::pg::kInvalidOid));
   DispatchStores(context, conn_ctx, database, options, target, progress);
 }
 

@@ -1,23 +1,48 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 # description: Test hex string literals being converted to blob
 
+onlyif postgres
 query
 SELECT pg_typeof(X'FF');
 ----
 pg_typeof
 bit
 
+# X'...' is a BYTEA in serened, where PostgreSQL reads a bit string
+skipif postgres
+query
+SELECT pg_typeof(X'FF');
+----
+pg_typeof
+bytea
+
+onlyif postgres
 query
 SELECT X'41'::VARCHAR;
 ----
 varchar
 01000001
 
+# so its text is the hex form of the bytes, and the cast names its column text, serened's VARCHAR
+skipif postgres
+query
+SELECT X'41'::VARCHAR;
+----
+text
+\\x41
+
+onlyif postgres
 query
 SELECT X'48656C6C6F'::VARCHAR;
 ----
 varchar
 0100100001100101011011000110110001101111
+
+skipif postgres
+query
+SELECT X'48656C6C6F'::VARCHAR;
+----
+text
+\\x48656c6c6f
 
 query
 SELECT octet_length(X'DEADBEEF');

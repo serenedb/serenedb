@@ -36,10 +36,10 @@
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
@@ -112,8 +112,7 @@ class OracleTerms final : public irs::TermIterator {
 };
 
 uint64_t CacheMisses() {
-  return duckdb::ExternalFileCache::Get(
-           irs::DuckDBEngine::Instance().instance())
+  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db())
     .GetStatistics()
     .misses;
 }

@@ -49,7 +49,7 @@ void RegisterFloatConstructors(TypeConstructorSet &set) {
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindDefaultDecimalType(BindLogicalTypeInput &input) {
 	if (input.context && Catalog::DefaultCompatibility(*input.context) == SqlCompatibility::POSTGRES) {
-		return LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, 10);
+		return DefaultTypeGenerator::PostgresNumericType();
 	}
 	return LogicalType::DECIMAL(18, 3);
 }
@@ -544,6 +544,10 @@ optional_ptr<const DefaultType> TryGetDefaultTypeEntry(const Identifier &name) {
 //----------------------------------------------------------------------------------------------------------------------
 // Default Type Generator
 //----------------------------------------------------------------------------------------------------------------------
+LogicalType DefaultTypeGenerator::PostgresNumericType() {
+	return LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL, 10);
+}
+
 LogicalType DefaultTypeGenerator::GetDefaultType(const Identifier &name) {
 	auto entry = TryGetDefaultTypeEntry(name);
 	if (entry) {

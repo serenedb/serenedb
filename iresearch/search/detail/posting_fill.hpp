@@ -92,6 +92,38 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       });
   }
 
+  uint64_t CountIn(doc_id_t min, doc_id_t max,
+                   const uint64_t* IRS_RESTRICT live, doc_id_t origin) {
+    const uint64_t from = min - origin;
+    uint64_t total = 0;
+    Walk(
+      min, max,
+      [&](size_t offset) IRS_FORCE_INLINE {
+        const auto bit = from + offset;
+        total +=
+          static_cast<uint64_t>(CheckBit(live[bit / kBits], bit % kBits));
+      },
+      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
+        total += CountBitRange(live, from + lo, from + hi);
+      },
+      [&] {
+        if (Inside(min, max)) {
+          total += CountBlock(live, _cursor.base + 1 - origin, _bitset, _words);
+          return;
+        }
+        const auto* const head = live + from / kBits;
+        const auto shift = static_cast<uint32_t>(from % kBits);
+        Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+          auto word = head[w] >> shift;
+          if (shift != 0 && (bits >> (kBits - shift)) != 0) {
+            word |= head[w + 1] << (kBits - shift);
+          }
+          total += static_cast<uint64_t>(std::popcount(word & bits));
+        });
+      });
+    return total;
+  }
+
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return Walk(
       min, max,

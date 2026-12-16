@@ -826,7 +826,7 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryP
 				}
 				// Reset the interrupted flag, this was set by the task that found the error
 				// Next statements should not be bothered by that interruption
-				interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+				ClearInterrupt();
 				return current_result;
 			}
 			// now append the result to the list of results
@@ -1020,6 +1020,7 @@ void ClientContext::Interrupt() {
 	ClientInterruptState expected = ClientInterruptState::NOT_INTERRUPTED;
 	if (interrupt_state.compare_exchange_strong(expected, ClientInterruptState::INTERRUPTED)) {
 		Notify();
+		scheduler_account->interrupts.Interrupt();
 	}
 }
 
@@ -1043,6 +1044,7 @@ bool ClientContext::IsInterrupted() const {
 
 void ClientContext::ClearInterrupt() {
 	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+	scheduler_account->interrupts.Clear();
 }
 
 void ClientContext::SuppressInterrupts() {
@@ -1180,7 +1182,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 	if (require_new_transaction) {
 		D_ASSERT(!active_query);
 		transaction.BeginTransaction();
-		interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+		ClearInterrupt();
 	}
 	try {
 		fun();

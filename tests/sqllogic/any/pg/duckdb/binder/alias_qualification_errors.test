@@ -14,6 +14,14 @@ statement error (42P01)
 SELECT alias.nope;
 
 # alias to a subquery inside an aggregate should error
+onlyif postgres
+statement error (42P01)
+SELECT (SELECT 1) AS x, sum(alias.x)
+----
+db error: ERROR: missing FROM-clause entry for table "alias"
+
+
+skipif postgres
 statement error (0A000)
 SELECT (SELECT 1) AS x, sum(alias.x)
 ----

@@ -30,4 +30,4 @@ def abbreviation_lines():
 
 
 def generate(gen):
-    gen.write('time_zone_abbreviations.gen.inc', abbreviation_lines())
+    gen.write_types('time_zone_abbreviations.gen.inc', abbreviation_lines())

@@ -26,7 +26,7 @@
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/time_point.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <thread>
 #include <tuple>
 
@@ -48,7 +48,7 @@ TEST(DrainGateTest, CloseWaitsForPassesInFlight) {
   DrainGate gate;
   auto pass = gate.TryEnter();
   ASSERT_TRUE(pass);
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
 
   auto close = std::async(std::launch::async,
                           [&] { return gate.Close(*connection->context); });
@@ -67,10 +67,10 @@ TEST(DrainGateTest, CloseWaitsForPassesInFlight) {
 
 TEST(DrainGateTest, EnterWaitsWhileClosed) {
   DrainGate gate;
-  auto closer = irs::DuckDBEngine::Instance().CreateConnection();
+  auto closer = irs::Runtime::Get().CreateConnection();
   auto closed = gate.Close(*closer->context);
 
-  auto entrant = irs::DuckDBEngine::Instance().CreateConnection();
+  auto entrant = irs::Runtime::Get().CreateConnection();
   auto enter = std::async(std::launch::async,
                           [&] { return gate.Enter(*entrant->context); });
   EXPECT_NE(enter.wait_for(kBlocked), std::future_status::ready);
@@ -82,10 +82,10 @@ TEST(DrainGateTest, EnterWaitsWhileClosed) {
 
 TEST(DrainGateTest, ClosersShareTheGate) {
   DrainGate gate;
-  auto first = irs::DuckDBEngine::Instance().CreateConnection();
+  auto first = irs::Runtime::Get().CreateConnection();
   auto closed = gate.Close(*first->context);
 
-  auto second = irs::DuckDBEngine::Instance().CreateConnection();
+  auto second = irs::Runtime::Get().CreateConnection();
   auto reclosed = gate.Close(*second->context);
   ASSERT_TRUE(reclosed);
 
@@ -99,12 +99,12 @@ TEST(DrainGateTest, AnInterruptedCloserLeavesTheOtherClosed) {
   DrainGate gate;
   auto pass = gate.TryEnter();
   ASSERT_TRUE(pass);
-  auto first = irs::DuckDBEngine::Instance().CreateConnection();
+  auto first = irs::Runtime::Get().CreateConnection();
   auto close_first =
     std::async(std::launch::async, [&] { return gate.Close(*first->context); });
   WaitClosed(gate);
 
-  auto second = irs::DuckDBEngine::Instance().CreateConnection();
+  auto second = irs::Runtime::Get().CreateConnection();
   auto& context = *second->context;
   auto close_second =
     std::async(std::launch::async, [&] { return gate.Close(context); });
@@ -127,10 +127,10 @@ TEST(DrainGateTest, AnInterruptedCloserLeavesTheOtherClosed) {
 
 TEST(DrainGateTest, InterruptEndsEnter) {
   DrainGate gate;
-  auto closer = irs::DuckDBEngine::Instance().CreateConnection();
+  auto closer = irs::Runtime::Get().CreateConnection();
   const auto closed = gate.Close(*closer->context);
 
-  auto entrant = irs::DuckDBEngine::Instance().CreateConnection();
+  auto entrant = irs::Runtime::Get().CreateConnection();
   auto& context = *entrant->context;
   auto enter =
     std::async(std::launch::async, [&] { return gate.Enter(context); });
@@ -146,7 +146,7 @@ TEST(DrainGateTest, InterruptEndsCloseAndReopens) {
   DrainGate gate;
   auto pass = gate.TryEnter();
   ASSERT_TRUE(pass);
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   auto& context = *connection->context;
 
   auto close =
@@ -164,7 +164,7 @@ TEST(DrainGateTest, InterruptEndsCloseAndReopens) {
 TEST(DrainGateTest, CloseEndsAtTheStatementDeadline) {
   DrainGate gate;
   const auto pass = gate.TryEnter();
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   auto& context = *connection->context;
   context.query_deadline = duckdb::optional_idx{static_cast<duckdb::idx_t>(
     duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(50'000'000))};
@@ -177,7 +177,7 @@ TEST(DrainGateTest, CloseEndsAtTheStatementDeadline) {
 TEST(DrainGateTest, AnInterruptBeforeAWaitEndsIt) {
   DrainGate gate;
   const auto pass = gate.TryEnter();
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   auto& context = *connection->context;
   context.Interrupt();
 
@@ -187,7 +187,7 @@ TEST(DrainGateTest, AnInterruptBeforeAWaitEndsIt) {
 
 TEST(DrainGateTest, AWaitThatNeedsNoBlockingIgnoresAnInterrupt) {
   DrainGate gate;
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   auto& context = *connection->context;
   context.Interrupt();
 

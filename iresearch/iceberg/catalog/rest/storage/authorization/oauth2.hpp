@@ -62,8 +62,8 @@ public:
 public:
 	static std::unique_ptr<OAuth2Authorization> FromAttachOptions(AttachedDatabase &db, ClientContext &context,
 	                                                         IcebergAttachOptions &input);
-	std::unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
-	                                 const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+	irs::http::Response Request(irs::http::Method method, ClientContext &context,
+	                                 const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
 	                                 const std::string &data = "") override ABSL_LOCKS_EXCLUDED(token_mutex);
 	static void SetCatalogSecretParameters(CreateSecretFunction &function);
 	static std::unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);

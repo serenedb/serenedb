@@ -35,7 +35,7 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,9 +54,7 @@ namespace sdb::test {
 
 inline constexpr connector::ColumnId kValueColumn{1};
 
-inline duckdb::DatabaseInstance& EngineDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+inline duckdb::DatabaseInstance& EngineDb() { return irs::Runtime::Get().Db(); }
 
 inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
   static auto gTokenizer = std::make_shared<catalog::Tokenizer>(

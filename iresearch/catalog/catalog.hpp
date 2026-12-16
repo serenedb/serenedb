@@ -37,6 +37,7 @@
 
 #include <absl/functional/function_ref.h>
 #include <functional>
+#include <initializer_list>
 
 namespace duckdb {
 struct AttachOptions;
@@ -610,7 +611,8 @@ public:
 	                                                                   const std::string &catalog_name);
 	DUCKDB_API static std::vector<std::reference_wrapper<SchemaCatalogEntry>>
 	GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidden = false,
-	              const std::function<bool(AttachedDatabase &)> &needs_database = nullptr);
+	              const std::function<bool(AttachedDatabase &)> &needs_database = nullptr,
+	              std::initializer_list<CatalogType> listed = {});
 	DUCKDB_API static void ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCatalogEntry &schema,
 	                                         CatalogType type, const std::function<void(CatalogEntry &)> &callback);
 

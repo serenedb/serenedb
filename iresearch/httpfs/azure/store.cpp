@@ -496,28 +496,16 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
   std::string body;
   std::string next;
   struct Sink {
-    std::string& body;
+    http::StringSink body;
     std::string& next;
-    size_t committed = 0;
 
     bool OnHead(const http::Head& head) {
       next = head.headers.Find("x-ms-continuation").value_or("");
-      body.clear();
-      committed = 0;
-      return true;
+      return body.OnHead(head);
     }
-    std::span<char> Body(uint64_t size) {
-      const auto grow = size == http::kUnknownSize
-                          ? std::max<size_t>(16 * 1024, committed)
-                          : static_cast<size_t>(size);
-      body.resize(committed + grow);
-      return {body.data() + committed, grow};
-    }
-    void Commit(size_t size) {
-      committed += size;
-      body.resize(committed);
-    }
-  } sink{body, next};
+    std::span<char> Body(uint64_t size) { return body.Body(size); }
+    void Commit(size_t size) { body.Commit(size); }
+  } sink{{body}, next};
   Failure failure;
   page = {};
   if (!Execute(call, sink, failure)) {

@@ -301,6 +301,15 @@ class BodyReader {
   bool _failed = false;
 };
 
+struct StringSink {
+  std::string& out;
+  size_t committed = 0;
+
+  bool OnHead(const Head& head);
+  std::span<char> Body(uint64_t size);
+  void Commit(size_t size);
+};
+
 struct Response {
   uint16_t status = 0;
   std::string url;

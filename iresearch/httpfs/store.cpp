@@ -145,7 +145,7 @@ std::string Store::Explain(const Call&, const Failure& failure) const {
 }
 
 bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
-  StringSink sink{body};
+  http::StringSink sink{body};
   return Execute(call, sink, failure);
 }
 

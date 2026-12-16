@@ -278,31 +278,6 @@ class Capture {
   bool _passing = false;
 };
 
-struct StringSink {
-  std::string& out;
-  size_t committed = 0;
-
-  bool OnHead(const http::Head& head) {
-    out.clear();
-    committed = 0;
-    if (head.content_length) {
-      out.reserve(*head.content_length);
-    }
-    return true;
-  }
-  std::span<char> Body(uint64_t size) {
-    const auto grow = size == http::kUnknownSize
-                        ? std::max<size_t>(16 * 1024, committed)
-                        : static_cast<size_t>(size);
-    out.resize(committed + grow);
-    return {out.data() + committed, grow};
-  }
-  void Commit(size_t size) {
-    committed += size;
-    out.resize(committed);
-  }
-};
-
 struct HeadSink {
   ObjectMeta& meta;
   char scratch[256];

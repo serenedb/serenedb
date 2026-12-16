@@ -1198,37 +1198,45 @@ ptrdiff_t BodyReader::Read(std::span<char> into) {
   return 0;
 }
 
+bool StringSink::OnHead(const Head& head) {
+  out.clear();
+  committed = 0;
+  if (head.content_length) {
+    out.reserve(*head.content_length);
+  }
+  return true;
+}
+
+std::span<char> StringSink::Body(uint64_t size) {
+  const auto grow = size == kUnknownSize
+                      ? std::max<size_t>(kBufferSize, committed)
+                      : static_cast<size_t>(size);
+  out.resize_and_overwrite(committed + grow, [](char*, size_t n) { return n; });
+  return {out.data() + committed, grow};
+}
+
+void StringSink::Commit(size_t size) {
+  committed += size;
+  out.resize(committed);
+}
+
 Response Fetch(const Request& request, const Options& options) {
   struct Sink {
     Response& response;
-    size_t committed = 0;
+    StringSink body{response.body};
 
     bool OnHead(const Head& head) {
       response.headers.clear();
-      response.body.clear();
-      committed = 0;
       for (size_t i = 0; i != head.headers.size(); ++i) {
         const auto header = head.headers[i];
         response.headers.emplace_back(header.name, header.value);
       }
-      if (head.content_length) {
-        response.body.reserve(*head.content_length);
-      }
-      return true;
+      return body.OnHead(head);
     }
 
-    std::span<char> Body(uint64_t size) {
-      const auto grow = size == kUnknownSize
-                          ? std::max<size_t>(kBufferSize, committed)
-                          : static_cast<size_t>(size);
-      response.body.resize(committed + grow);
-      return {response.body.data() + committed, grow};
-    }
+    std::span<char> Body(uint64_t size) { return body.Body(size); }
 
-    void Commit(size_t written) {
-      committed += written;
-      response.body.resize(committed);
-    }
+    void Commit(size_t written) { body.Commit(written); }
   };
   Response response;
   response.url = request.url;

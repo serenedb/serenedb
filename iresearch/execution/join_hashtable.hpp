@@ -21,6 +21,7 @@
 #include <memory>
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 #include "iresearch/parallel/sharded_counter.hpp"
@@ -299,6 +300,8 @@ public:
 		Vector hashes;
 		Vector ht_offsets_and_salts_v;
 		Vector hashes_dense_v;
+		//! Executes the hash table's hash expression over the probe keys
+		std::unique_ptr<ExpressionExecutor> hash_executor;
 		std::unique_ptr<DataChunk> spill_hashes;
 		SelectionVector spill_false_sel;
 		//! Allocated only when the operator gates the compressed-probe paths on; null otherwise
@@ -432,6 +435,13 @@ public:
 	const std::vector<JoinCondition> &conditions;
 	//! The types of the keys used in equality comparison
 	std::vector<LogicalType> equality_types;
+	//! "hash(#0, #1, ...)" over the equality keys
+	std::unique_ptr<Expression> hash_expression;
+	//! "hash(#i)" for every equality key i, for the per-key-column filters
+	std::vector<std::unique_ptr<Expression>> key_hash_expressions;
+	//! Executors of the build side, which is thread-local
+	std::unique_ptr<ExpressionExecutor> build_hash_executor;
+	std::unique_ptr<ExpressionExecutor> build_key_hash_executor;
 	//! The types of the keys
 	std::vector<LogicalType> condition_types;
 	//! The types of all conditions
@@ -538,7 +548,8 @@ private:
 
 	void InitializeScanStructure(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
 	                             optional_ptr<const SelectionVector> &current_sel);
-	void Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes);
+	//! Hash all rows of the equality keys, creating the executor if it does not exist yet
+	void Hash(DataChunk &keys, std::unique_ptr<ExpressionExecutor> &executor, Vector &hashes) const;
 
 	bool TryProbePerfectHashTable(ScanStructure &scan_structure, DataChunk &keys);
 	bool CanUsePerfectDictionaryLookup() const;
@@ -823,6 +834,7 @@ private:
 		explicit KeyFilterBuildScratch(JoinHashTable &ht);
 		DataChunk keys;
 		Vector hashes;
+		ExpressionExecutor key_hash_executor;
 	};
 	//! Gathers one key column of a chunk of materialized rows
 	void GatherKeyColumn(TupleDataChunkState &chunk_state, idx_t count, idx_t key_idx, Vector &result);

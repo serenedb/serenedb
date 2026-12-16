@@ -209,8 +209,7 @@ class ColFilterChain {
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
-  bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                        const irs::ScanColumn& output);
+  bool AttachOutputSlot(const ColumnstoreProjection& projection);
   void FinishBind();
 
   // The filter chain over one block window [anchor, anchor+span): narrows

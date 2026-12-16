@@ -29,9 +29,12 @@
 
 namespace irs::column_internal {
 
-inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment) {
+inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment,
+                                ColumnOutput produced) {
   return segment.codec == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
-         segment.type.InternalType() == duckdb::PhysicalType::VARCHAR;
+         segment.type.InternalType() == duckdb::PhysicalType::VARCHAR &&
+         (produced == ColumnOutput::Values ||
+          produced == ColumnOutput::Substring);
 }
 
 inline void FetchSegmentRows(const codecs::ColumnSegment& segment,

@@ -225,7 +225,8 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.type = std::move(type);
   cf.null_check = DetectNullCheck(expr);
   cf.not_null = MakeNotNullReplacement(filter, cf.type);
-  cf.split = irs::ScanFilter::Of(expr);
+  cf.split =
+    cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : irs::ScanFilter{};
 }
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
@@ -289,9 +290,6 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
         }
       }
       BindExpressionFilter(cf, entry.Filter(), std::move(type));
-      if (!cf.extract_path.empty()) {
-        cf.split = {};
-      }
       if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(expr)) {
         const auto& per_row = state.dynamic_filters.emplace_back(
           std::make_unique<duckdb::ExpressionFilter>(

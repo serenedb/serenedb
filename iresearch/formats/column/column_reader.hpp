@@ -424,11 +424,8 @@ class ColumnReader {
 
   static duckdb::TableFilterState& FilteredState(
     ScanState& s, duckdb::TableFilterState& filter_state) noexcept {
-    return s.st.filtered.Derived() &&
-               ScanColumn::Provides(s.st.column.Output(),
-                                    s.st.filtered.Output())
-             ? *s.split_state
-             : filter_state;
+    return s.st.filtered.Derived() && s.st.column.Derived() ? *s.split_state
+                                                            : filter_state;
   }
 
   template<typename Fill>

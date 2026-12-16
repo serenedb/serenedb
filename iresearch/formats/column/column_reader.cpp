@@ -79,11 +79,6 @@ bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
            : file.IsResident(offset, size);
 }
 
-uint64_t PrefixRowBytes(uint64_t bytes, uint64_t rows) noexcept {
-  const auto n = std::max<uint64_t>(1, rows);
-  return std::max<uint64_t>(1, ((bytes << kPrefixRowBits) + n - 1) / n);
-}
-
 struct GatherBands {
   uint32_t flat;
   uint32_t native;
@@ -460,7 +455,9 @@ uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
   const auto bytes = m.codec->decompression.prefix_bytes(
     file.Data() + m.file_offset, m.byte_size);
   if (bytes != m.byte_size) {
-    const auto measured = PrefixRowBytes(bytes, m.tuple_count);
+    const auto rows = std::max<uint64_t>(1, m.tuple_count);
+    const auto measured =
+      std::max<uint64_t>(1, ((bytes << kPrefixRowBits) + rows - 1) / rows);
     auto known = _prefix_row_bytes.load(std::memory_order_relaxed);
     while (known < measured && !_prefix_row_bytes.compare_exchange_weak(
                                  known, measured, std::memory_order_relaxed)) {
@@ -507,13 +504,13 @@ void ColumnReader::SetOutput(ScanState& s, ScanColumn output,
                              ScanColumn filtered,
                              const duckdb::TableFilter* split,
                              duckdb::TableFilterState* split_state) const {
-  const auto produced = filtered.Output();
-  if (produced == ColumnOutput::Invalid) {
+  const auto read = filtered.Output();
+  const auto produced = output.Output();
+  if (read == ColumnOutput::Invalid || read == produced ||
+      (read == ColumnOutput::Emptiness && ScanColumn::IsLength(produced))) {
     s.st.column = output;
-  } else if (output.Output() == ColumnOutput::FilterOnly) {
+  } else if (produced == ColumnOutput::FilterOnly) {
     s.st.column = filtered;
-  } else if (ScanColumn::Provides(output.Output(), produced)) {
-    s.st.column = output;
   } else {
     s.st.column = ScanColumn::Values(_type);
   }
@@ -555,7 +552,7 @@ struct ScannedStrings final : duckdb::AuxiliaryDataHolder {
 void CertifyStrings(const ColumnReader::ScanState& s,
                     const codecs::ColumnSegment& segment,
                     duckdb::Vector& result) {
-  SDB_ASSERT(BorrowsBlockStrings(segment));
+  SDB_ASSERT(BorrowsBlockStrings(segment, s.st.column.Output()));
   if (s.ctx.use_count() == 0) {
     return;
   }
@@ -688,10 +685,7 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
                    : result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
       segment.function.scan(segment, s.st, scan_count, result, result_offset,
                             scan_type);
-      if (const auto produced = s.st.column.Output();
-          BorrowsBlockStrings(segment) && (produced == ColumnOutput::Values ||
-                                           produced == ColumnOutput::Substring))
-        [[unlikely]] {
+      if (BorrowsBlockStrings(segment, s.st.column.Output())) [[unlikely]] {
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;

@@ -631,14 +631,15 @@ void EmitAs(const duckdb::BaseStatistics& stats, State& state,
   const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
   ResolveFor<ScannedAxis>(
     state.column.Output(), ascii, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-      using Out = decltype(Derive<O>(duckdb::string_t{}, OutputArgs{}, ascii));
+      using Out = decltype(ScanColumn::Derive<O>(duckdb::string_t{},
+                                                 OutputArgs{}, ascii));
       auto* out = duckdb::FlatVector::GetDataMutable<Out>(result);
       auto& heap = std::is_same_v<Out, duckdb::string_t>
                      ? result
                      : Scratch(state.values, duckdb::LogicalType::VARCHAR);
       emit(heap, [out, args = state.column.Args(), ascii](
                    idx_t at, duckdb::string_t value) IRS_FORCE_INLINE {
-        out[at] = Derive<O>(value, args, ascii);
+        out[at] = ScanColumn::Derive<O>(value, args, ascii);
       });
     });
 }

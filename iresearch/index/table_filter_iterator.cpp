@@ -240,17 +240,20 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
   return nullptr;
 }
 
-bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                                      const irs::ScanColumn& output) {
+bool ColFilterChain::AttachOutputSlot(const ColumnstoreProjection& projection) {
+  if (projection.IsExtract()) {
+    return false;
+  }
+  const auto& output = projection.output;
   for (auto& c : _cols) {
-    if (c.field != field || !c.extract_path.empty() ||
+    if (c.field != projection.column_id || !c.extract_path.empty() ||
         (output.Derived() && c.nested)) {
       continue;
     }
     auto attached =
       output.Derived() ? output : irs::ScanColumn::Values(c.reader->Type());
     if (c.output_slots.empty() || c.output == attached) {
-      c.output_slots.push_back(slot);
+      c.output_slots.push_back(projection.output_slot);
       c.output = std::move(attached);
       return true;
     }

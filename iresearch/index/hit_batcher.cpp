@@ -131,9 +131,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       _absent.push_back(p.output_slot);
       continue;
     }
-    if (!p.IsExtract() &&
-        _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
-                                  p.output_slot, p.output)) {
+    if (_filters.AttachOutputSlot(p)) {
       if (!_rg_col) {
         _rg_col = r;
       }

@@ -130,13 +130,13 @@ template<typename T, ColumnOutput O, typename Write>
 void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
                duckdb::Vector& result, OutputArgs args, Write&& write) {
   if constexpr (kStored<T>) {
-    const auto value =
-      Derive<O>(bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                          static_cast<uint32_t>(segment.size)}
-                      : T{},
-                args,
-                O == ColumnOutput::Substring &&
-                  !duckdb::StringStats::CanContainUnicode(segment.stats));
+    const auto value = ScanColumn::Derive<O>(
+      bytes ? T{duckdb::const_char_ptr_cast(bytes->Ptr()),
+                static_cast<uint32_t>(segment.size)}
+            : T{},
+      args,
+      O == ColumnOutput::Substring &&
+        !duckdb::StringStats::CanContainUnicode(segment.stats));
     if constexpr (std::is_same_v<std::remove_const_t<decltype(value)>, T>) {
       write(value.IsInlined()
               ? value

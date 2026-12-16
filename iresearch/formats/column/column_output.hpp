@@ -151,12 +151,6 @@ class ScanColumn {
            output == ColumnOutput::Emptiness;
   }
 
-  static constexpr bool Provides(ColumnOutput produced,
-                                 ColumnOutput read) noexcept {
-    return produced == read ||
-           (read == ColumnOutput::Emptiness && IsLength(produced));
-  }
-
   static constexpr ColumnOutput ForSegment(ColumnOutput output,
                                            bool ascii) noexcept {
     return output == ColumnOutput::Utf8Length && ascii
@@ -173,21 +167,29 @@ class ScanColumn {
   void Apply(const duckdb::Vector& values, duckdb::idx_t count, From from,
              To to, duckdb::Vector& out, bool ascii) const {
     SDB_ASSERT(IsDerived(_output));
+    if (_output == ColumnOutput::Substring) {
+      duckdb::StringVector::AddHeapReference(out, values);
+    }
     irs::Resolve<ScannedAxis>(
       ForSegment(_output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
-        if constexpr (O == ColumnOutput::Substring) {
-          duckdb::StringVector::AddHeapReference(out, values);
-          Map<duckdb::string_t>(
-            values, count, from, to, out,
-            [args = _args, ascii](duckdb::string_t value)
-              IRS_FORCE_INLINE { return Slices::Of(value, args, ascii); });
-        } else if constexpr (IsDerived(O)) {
-          Map<int64_t>(values, count, from, to, out,
-                       [](duckdb::string_t value) IRS_FORCE_INLINE {
-                         return irs::Output<O>::Of(value);
-                       });
+        if constexpr (IsDerived(O)) {
+          Map(values, count, from, to, out,
+              [args = _args, ascii](duckdb::string_t value)
+                IRS_FORCE_INLINE { return Derive<O>(value, args, ascii); });
         }
       });
+  }
+
+  template<ColumnOutput O>
+  IRS_FORCE_INLINE static auto Derive(duckdb::string_t value, OutputArgs args,
+                                      bool ascii) noexcept {
+    if constexpr (O == ColumnOutput::Substring) {
+      return Slices::Of(value, args, ascii);
+    } else if constexpr (IsDerived(O)) {
+      return irs::Output<O>::Of(value);
+    } else {
+      return value;
+    }
   }
 
   void Copy(const duckdb::Vector& source, duckdb::idx_t from,
@@ -205,9 +207,10 @@ class ScanColumn {
   bool operator==(const ScanColumn&) const = default;
 
  private:
-  template<typename T, typename From, typename To, typename F>
+  template<typename From, typename To, typename F>
   static void Map(const duckdb::Vector& values, duckdb::idx_t count, From from,
                   To to, duckdb::Vector& out, F&& map) {
+    using T = decltype(map(duckdb::string_t{}));
     auto* data = duckdb::FlatVector::GetDataMutable<T>(out);
     auto& validity = duckdb::FlatVector::ValidityMutable(out);
     if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
@@ -245,18 +248,6 @@ template<typename A = AxisOf<ColumnOutput>, typename F>
 IRS_FORCE_INLINE decltype(auto) ResolveFor(ColumnOutput output, bool ascii,
                                            F&& f) {
   return Resolve<A>(ScanColumn::ForSegment(output, ascii), std::forward<F>(f));
-}
-
-template<ColumnOutput O>
-IRS_FORCE_INLINE auto Derive(duckdb::string_t value, OutputArgs args,
-                             bool ascii) noexcept {
-  if constexpr (O == ColumnOutput::Substring) {
-    return Slices::Of(value, args, ascii);
-  } else if constexpr (ScanColumn::IsDerived(O)) {
-    return Output<O>::Of(value);
-  } else {
-    return value;
-  }
 }
 
 struct ScanFilter {

@@ -80,10 +80,7 @@ FullScanner::FullScanner(
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
-    if (!projection.IsExtract() &&
-        _filters.AttachOutputSlot(
-          static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot, projection.output)) {
+    if (_filters.AttachOutputSlot(projection)) {
       continue;
     }
     auto& b = _bound.emplace_back();

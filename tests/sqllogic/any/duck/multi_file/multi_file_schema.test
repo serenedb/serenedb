@@ -70,25 +70,13 @@ SELECT id, parse_filename(filename) FROM read_csv('${__TEST_DIR__}/schema_*.csv'
 1	schema_1.csv
 2	schema_2.csv
 
-onlyif duckdb
+# both engines refuse it; serened's message names hive_partitioning too, which can't be combined with 'schema' either
 statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schema=map {
 	'a': {name: 'id', type: 'BIGINT', default_value: NULL}
 })
 ----
-Binder Error: 'schema' cannot be combined with union_by_name=true
-
-<slt:ignore>
-
-
-# serened's message names hive_partitioning too, which can't be combined with 'schema' either
-skipif duckdb
-statement error
-SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schema=map {
-	'a': {name: 'id', type: 'BIGINT', default_value: NULL}
-})
-----
-db error: ERROR: 'schema' cannot be combined with union_by_name=true or hive_partitioning=true
+<REGEX>:.*'schema' cannot be combined with union_by_name=true.*
 
 
 statement error 'schema' expects a value of type MAP, not INTEGER

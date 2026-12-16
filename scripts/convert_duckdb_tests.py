@@ -634,6 +634,7 @@ def rename_catalogs(sql, aliases):
 
 def rename_memory(sql):
     sql = re.sub(r"(?<![\w$.])memory\.main\b", "${__DATABASE__}.public", sql, flags=re.I)
+    sql = re.sub(r"\b(COPY\s+FROM\s+DATABASE\s+)memory\b", r"\1${__DATABASE__}", sql, flags=re.I)
     return re.sub(r"^(\s*USE\s+)memory(\s*;?\s*)$", r"\1${__DATABASE__}\2", sql, flags=re.I)
 
 
@@ -1157,6 +1158,8 @@ class Converter:
         for o in self.out.records:
             if "restart" in o.tags:
                 sessions = set()
+            if o.kind == "statement" and re.match(r"\s*SET\s+(?:SESSION\s+)?explain_output_format\b", o.sql, re.I):
+                sessions.add(o.connection)
             if "explain" in o.tags and o.connection not in sessions:
                 if not sessions:
                     self.change(o.src, "serened's EXPLAIN returns DuckDB's two columns, plan key and plan")

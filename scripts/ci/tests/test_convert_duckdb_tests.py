@@ -715,6 +715,17 @@ def test_a_write_to_duckdbs_data_goes_to_the_tests_directory(conv, tmp_path):
     assert out.data == {"data/csv/b.csv"}
 
 
+def test_a_session_that_sets_its_own_explain_format_keeps_it(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET explain_output_format = 'SERVER';\n\n"
+                                       "query II\nEXPLAIN SELECT 1\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n")
+    assert [o.sql for o in out.records if "explain_output_format" in o.sql] == ["SET explain_output_format = 'SERVER';"]
+
+
+def test_a_copy_from_duckdbs_memory_database_copies_from_the_files_database(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCOPY FROM DATABASE memory TO db1\n")
+    assert sql_of(conv, out) == ["COPY FROM DATABASE ${__DATABASE__} TO db1"]
+
+
 def test_each_session_that_checks_a_plan_gets_duckdbs_explain_columns(conv, tmp_path):
     out = convert_text(conv, tmp_path, "query II\nEXPLAIN SELECT 1\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n\n"
                                        "query II con1\nEXPLAIN SELECT 2\n----\nphysical_plan\t<REGEX>:.*PROJECTION.*\n\n"

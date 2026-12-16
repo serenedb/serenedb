@@ -1,10 +1,25 @@
-mode skip https://github.com/serenedb/serenedb/issues/3033
 show-column-names false
 
 # description: Test analyze and vacuum statements in peg parser
 
+onlyif duckdb
 query
 select 1 OPERATOR(main.+) 2;
+----
+3
+
+# serened has no schema main, so main.+ calls + on a column named main
+skipif duckdb
+statement error
+select 1 OPERATOR(main.+) 2;
+----
+db error: ERROR: Referenced column "main" was not found because the FROM clause is missing
+
+
+# serened's operators are in pg_catalog, as in PostgreSQL
+skipif duckdb
+query
+select 1 OPERATOR(pg_catalog.+) 2;
 ----
 3
 

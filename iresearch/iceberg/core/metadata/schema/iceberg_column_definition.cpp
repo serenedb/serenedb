@@ -9,6 +9,7 @@
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
@@ -148,14 +149,14 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 	if (type_str == "uuid") {
 		return LogicalType::UUID;
 	}
-	if (StringUtil::StartsWith(type_str, "fixed")) {
+	if (absl::StartsWith(type_str, "fixed")) {
 		// FIXME: use fixed size type in DuckDB
 		return LogicalType::BLOB;
 	}
 	if (type_str == "binary") {
 		return LogicalType::BLOB;
 	}
-	if (StringUtil::StartsWith(type_str, "decimal")) {
+	if (absl::StartsWith(type_str, "decimal")) {
 		return ParseDecimalType(type_str);
 	}
 	if (type_str == "variant") {
@@ -164,7 +165,7 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 	if (type_str == "unknown") {
 		return LogicalType::SQLNULL;
 	}
-	if (StringUtil::StartsWith(type_str, "geometry")) {
+	if (absl::StartsWith(type_str, "geometry")) {
 		// Geometry is an Iceberg v3 type stored as WKB binary in parquet.
 		// The type string may include a CRS parameter: geometry(<crs>)
 		if (type_str == "geometry") {
@@ -174,14 +175,14 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(const string &type
 		if (type_str.size() > 9 && type_str[8] == '(' && type_str.back() == ')') {
 			auto crs_str = type_str.substr(9, type_str.size() - 10);
 			// Catalogs can serialize the default CRS as either geometry or geometry(ogc:crs84).
-			if (StringUtil::CIEquals(crs_str, IcebergConstants::DefaultGeometryCRS)) {
+			if (absl::EqualsIgnoreCase(crs_str, IcebergConstants::DefaultGeometryCRS)) {
 				return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
 			}
 			return LogicalType::GEOMETRY(crs_str);
 		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Invalid geometry type format: ", type_str));
 	}
-	if (StringUtil::StartsWith(type_str, "geography")) {
+	if (absl::StartsWith(type_str, "geography")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Geography support"));
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unrecognized primitive type: ", type_str));
@@ -453,7 +454,7 @@ static bool DefaultsAreEqual(const unique_ptr<Value> &a, const unique_ptr<Value>
 
 void IcebergColumnDefinition::RemoveChild(const string &name) {
 	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
-		return StringUtil::CIEquals(child->name, name);
+		return absl::EqualsIgnoreCase(child->name, name);
 	});
 	if (it == children.end()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -511,7 +512,7 @@ void IcebergColumnDefinition::RewriteType() {
 
 optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const string &name) const {
 	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
-		return StringUtil::CIEquals(child->name, name);
+		return absl::EqualsIgnoreCase(child->name, name);
 	});
 	if (it == children.end()) {
 		return nullptr;

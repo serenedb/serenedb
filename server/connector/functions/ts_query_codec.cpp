@@ -47,6 +47,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -76,10 +77,10 @@ bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out) {
 
 uint16_t CheckedSlop(int64_t value) {
   SDB_ASSERT(value >= 0);
-  if (value > kMaxSlop) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("::slop too large: ", value, " (at most ", kMaxSlop, ")"));
+  if (value > irs::ByPhraseOptions::kMaxSlop) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("::slop too large: ", value, " (at most ",
+                            irs::ByPhraseOptions::kMaxSlop, ")"));
   }
   return static_cast<uint16_t>(value);
 }

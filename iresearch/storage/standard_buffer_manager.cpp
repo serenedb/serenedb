@@ -18,6 +18,7 @@
 #include "iresearch/parallel/callback_async_task.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -881,7 +882,7 @@ vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles() {
 		if (is_dir) {
 			return;
 		}
-		if (!StringUtil::EndsWith(name, ".block")) {
+		if (!absl::EndsWith(name, ".block")) {
 			return;
 		}
 

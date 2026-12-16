@@ -18,6 +18,8 @@
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 static unique_ptr<Expression> CastWindowExpression(unique_ptr<Expression> bound, const LogicalType &type) {
@@ -94,7 +96,7 @@ static void RewriteFilteredCountStar(WindowExpression &window) {
 	// COUNT(*) reaches here as COUNT with no argument; the star is what the parser drops
 	const auto &spelled = qualified.Name().GetIdentifierName();
 	if (!qualified.Catalog().empty() || !qualified.Schema().empty() ||
-	    (!StringUtil::CIEquals(spelled, CountFun::Name) && !StringUtil::CIEquals(spelled, CountStarFun::Name))) {
+	    (!absl::EqualsIgnoreCase(spelled, CountFun::Name) && !absl::EqualsIgnoreCase(spelled, CountStarFun::Name))) {
 		return;
 	}
 

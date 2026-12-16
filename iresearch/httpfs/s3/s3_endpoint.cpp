@@ -3,6 +3,7 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -19,7 +20,7 @@ static bool IsValidIPv4Address(std::string_view address) {
 		}
 		idx_t value = 0;
 		for (idx_t i = position; i < component_end; i++) {
-			if (!StringUtil::CharacterIsDigit(address[i])) {
+			if (!absl::ascii_isdigit(address[i])) {
 				return false;
 			}
 			value = value * 10 + NumericCast<idx_t>(address[i] - '0');
@@ -58,7 +59,7 @@ static bool IsValidIPv6Section(std::string_view section, bool allow_ipv4, idx_t 
 				return false;
 			}
 			for (const auto character : group) {
-				if (!StringUtil::CharacterIsHex(character)) {
+				if (!absl::ascii_isxdigit(character)) {
 					return false;
 				}
 			}
@@ -92,7 +93,7 @@ static bool IsValidIPv6Address(std::string_view address) {
 
 static void ValidateEndpointHost(std::string_view host) {
 	for (const auto character : host) {
-		if (!StringUtil::CharacterIsAlphaNumeric(character) && character != '-' && character != '.' &&
+		if (!absl::ascii_isalnum(character) && character != '-' && character != '.' &&
 		    character != '_') {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid S3 endpoint host"));
 		}
@@ -104,8 +105,8 @@ static void ValidateEndpointBasePath(string &base_path) {
 		if (base_path[i] == '\\') {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths cannot contain backslashes"));
 		}
-		if (base_path[i] == '%' && (i + 2 >= base_path.size() || !StringUtil::CharacterIsHex(base_path[i + 1]) ||
-		                            !StringUtil::CharacterIsHex(base_path[i + 2]))) {
+		if (base_path[i] == '%' && (i + 2 >= base_path.size() || !absl::ascii_isxdigit(base_path[i + 1]) ||
+		                            !absl::ascii_isxdigit(base_path[i + 2]))) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("S3 endpoint paths contain an invalid percent escape"));
 		}
 	}
@@ -156,12 +157,12 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 	auto scheme_end = input.find("://");
 	if (scheme_end != string::npos && (first_slash == string::npos || scheme_end < first_slash)) {
 		const auto scheme = input.substr(0, scheme_end);
-		if (StringUtil::CIEquals(scheme, "http")) {
+		if (absl::EqualsIgnoreCase(scheme, "http")) {
 			result.scheme = Scheme::HTTP;
-		} else if (StringUtil::CIEquals(scheme, "https")) {
+		} else if (absl::EqualsIgnoreCase(scheme, "https")) {
 			result.scheme = Scheme::HTTPS;
 		} else {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unsupported S3 endpoint scheme '", StringUtil::Lower(scheme), "'"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unsupported S3 endpoint scheme '", absl::AsciiStrToLower(scheme), "'"));
 		}
 		authority_start = scheme_end + 3;
 	}
@@ -181,7 +182,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 		if (bracket == string::npos || bracket == 1 || !IsValidIPv6Address(authority.substr(1, bracket - 1))) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid bracketed IPv6 S3 endpoint"));
 		}
-		result.host = StringUtil::Lower(authority.substr(1, bracket - 1));
+		result.host = absl::AsciiStrToLower(authority.substr(1, bracket - 1));
 		result.is_ipv6 = true;
 		if (bracket + 1 < authority.size()) {
 			if (authority[bracket + 1] != ':') {
@@ -261,7 +262,7 @@ bool NormalizedS3Endpoint::IsDefaultPort() const {
 }
 
 void NormalizedS3Endpoint::SetHost(string host_p) {
-	host = StringUtil::Lower(std::move(host_p));
+	host = absl::AsciiStrToLower(std::move(host_p));
 	is_ipv6 = false;
 }
 

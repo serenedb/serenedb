@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4_utils.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 namespace duckdb {
@@ -35,12 +36,12 @@ unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedD
 
 	unordered_map<string, Value> remaining_options;
 	for (auto &entry : input.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			if (!result->secret.empty()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Duplicate 'secret' option detected!"));
 			}
-			result->secret = StringUtil::Lower(entry.second.ToString());
+			result->secret = absl::AsciiStrToLower(entry.second.ToString());
 		} else if (lower_name == "sigv4_service") {
 			result->sigv4_service = entry.second.ToString();
 		} else if (lower_name == "sigv4_region") {

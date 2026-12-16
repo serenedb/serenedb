@@ -10,6 +10,7 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -222,7 +223,7 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, annotated_lock_guard<annotated_mu
 			                                       .FileMatchesFilter(manifest_file, manifest_entry)) {
 				continue;
 			}
-			if (StringUtil::CIEquals(data_file.file_format, "puffin")) {
+			if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
 				continue;
 			}
 			data_manifest_entries.push_back(bound_entry);

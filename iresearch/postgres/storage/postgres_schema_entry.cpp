@@ -1,5 +1,6 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -34,10 +35,10 @@ PostgresSchemaEntry::PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &inf
 }
 
 bool PostgresSchemaEntry::SchemaIsInternal(const string &name) {
-	if (StringUtil::StartsWith(name, "pg_temp_")) {
+	if (absl::StartsWith(name, "pg_temp_")) {
 		return false;
 	}
-	if (name == "information_schema" || StringUtil::StartsWith(name, "pg_")) {
+	if (name == "information_schema" || absl::StartsWith(name, "pg_")) {
 		return true;
 	}
 	return false;

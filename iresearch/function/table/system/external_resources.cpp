@@ -11,6 +11,8 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -50,7 +52,7 @@ static unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &context, Ta
                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
 	auto result = make_uniq<ExternalResourcesBindData>();
 	for (auto &np : input.named_parameters) {
-		if (StringUtil::Lower(np.first.GetIdentifierName()) == "discover" && !np.second.IsNull()) {
+		if (absl::EqualsIgnoreCase(np.first.GetIdentifierName(), "discover") && !np.second.IsNull()) {
 			result->discover = BooleanValue::Get(np.second);
 		}
 	}
@@ -116,7 +118,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,
 	      state_idx = DConstants::INVALID_INDEX;
 	for (idx_t c = 0; c < res->GetNames().size(); c++) {
-		auto col = StringUtil::Lower(res->ColumnName(c).GetIdentifierName());
+		auto col = absl::AsciiStrToLower(res->ColumnName(c).GetIdentifierName());
 		if (col == "handle") {
 			handle_idx = c;
 		} else if (col == "reference") {
@@ -250,7 +252,7 @@ static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &cont
 	resource.handle = input.inputs[2];
 	resource.deleter_payload = input.inputs[2];
 	for (auto &np : input.named_parameters) {
-		auto key = StringUtil::Lower(np.first.GetIdentifierName());
+		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
 		if (np.second.IsNull()) {
 			continue;
 		}

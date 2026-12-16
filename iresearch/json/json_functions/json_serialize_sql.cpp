@@ -10,6 +10,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 

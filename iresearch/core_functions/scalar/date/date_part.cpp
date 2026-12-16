@@ -3,6 +3,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include <absl/strings/ascii.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -70,7 +71,7 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 		break;
 	}
 
-	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
+	const auto type_name = absl::AsciiStrToLower(magic_enum::enum_name(type.id()));
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 	                ERR_MSG("\"", type_name, "\" units \"", specifier, "\" not recognized"));
 }

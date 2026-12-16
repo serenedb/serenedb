@@ -25,6 +25,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/load_credentials_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 
+#include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
 
 #include <chrono>
@@ -482,7 +483,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			for (auto delete_idx : task.delete_file_references) {
 				auto &delete_file = accumulator.delete_files[delete_idx].file;
 				refs.insert({delete_file.file_path, delete_file.content_offset});
-				if (StringUtil::CIEquals(delete_file.file_format, "puffin")) {
+				if (absl::EqualsIgnoreCase(delete_file.file_format, "puffin")) {
 					if (delete_file.referenced_data_file &&
 					    *delete_file.referenced_data_file != task.data_file.file.file_path) {
 						THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Iceberg REST scan plan references one Puffin deletion vector from multiple data files"));

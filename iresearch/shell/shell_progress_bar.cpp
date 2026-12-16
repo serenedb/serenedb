@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_progress_bar.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
@@ -166,7 +167,7 @@ string ShellProgressBar::GenerateProgressBar(ShellState &state, idx_t terminal_w
 	for (auto &component : components) {
 		auto text = component->GeneratePrompt(state);
 		if (!component->does_not_contain.empty()) {
-			if (StringUtil::Contains(text, component->does_not_contain)) {
+			if (absl::StrContains(text, component->does_not_contain)) {
 				continue;
 			}
 		}

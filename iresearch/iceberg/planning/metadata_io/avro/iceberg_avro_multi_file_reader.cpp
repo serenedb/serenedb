@@ -21,6 +21,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/schema.hpp"
 #include "iresearch/common/json_document.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
@@ -624,7 +625,7 @@ ReaderInitializeType IcebergAvroMultiFileReader::InitializeReader(
 		}
 		for (auto &partition_spec : avro_scan_info.metadata.partition_specs) {
 			for (auto &spec_field : partition_spec.second.fields) {
-				if (StringUtil::CIEquals(spec_field.transform.RawType(), "day")) {
+				if (absl::EqualsIgnoreCase(spec_field.transform.RawType(), "day")) {
 					has_day_transform = true;
 					break;
 				}

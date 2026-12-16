@@ -37,8 +37,10 @@
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/string_view.h>
 
 #include <cmath>
@@ -1723,7 +1725,7 @@ string Value::ToSQLString() const {
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";
 		}
-		return absl::StrCat("'", StringUtil::Replace(std::move(str_val), "'", "''"), "'");
+		return absl::StrCat("'", absl::StrReplaceAll(str_val, {{"'", "''"}}), "'");
 	}
 	case LogicalTypeId::VARIANT: {
 		Vector tmp(*this, count_t(1));
@@ -2367,9 +2369,9 @@ static string SanitizeValue(string input) {
 	// with spaces to 10 in the rendering. We don't do that here yet as we
 	// are looking at internal structures. So just ignore any extra spaces
 	// on the right
-	StringUtil::RTrim(input);
+	absl::StripTrailingAsciiWhitespace(&input);
 	// for result checking code, replace null bytes with their escaped value (\0)
-	return StringUtil::Replace(std::move(input), std::string_view("\0", 1), "\\0");
+	return absl::StrReplaceAll(input, {{std::string_view("\0", 1), "\\0"}});
 }
 
 bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input, const Value &result_value,

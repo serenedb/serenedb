@@ -1,6 +1,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -94,8 +95,8 @@ KeywordParseResult &FirstKeyword(ParseResult &node) {
 }
 
 optional_ptr<const RoleOptionKeyword> RoleOptionOf(ParseResult &option, bool &on) {
-	const auto keyword = StringUtil::Upper(FirstKeyword(option).keyword);
-	on = !StringUtil::StartsWith(keyword, "NO");
+	const auto keyword = absl::AsciiStrToUpper(FirstKeyword(option).keyword);
+	on = !absl::StartsWith(keyword, "NO");
 	const auto name = std::string_view(keyword).substr(on ? 0 : 2);
 	auto named = absl::c_find_if(ROLE_OPTIONS, [&](const RoleOptionKeyword &option) { return option.keyword == name; });
 	return named == std::end(ROLE_OPTIONS) ? nullptr : named;
@@ -104,7 +105,7 @@ optional_ptr<const RoleOptionKeyword> RoleOptionOf(ParseResult &option, bool &on
 std::string_view TransformPassword(ParseResult &opt) {
 	auto &list = opt.Cast<ListParseResult>();
 	auto &encryption = list.Child<OptionalParseResult>(0);
-	if (encryption.HasResult() && StringUtil::Upper(FirstKeyword(encryption.GetResult()).keyword) == "UNENCRYPTED") {
+	if (encryption.HasResult() && absl::EqualsIgnoreCase(FirstKeyword(encryption.GetResult()).keyword, "UNENCRYPTED")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"),
 		                ERR_HINT("Remove UNENCRYPTED to store the password in encrypted form instead."));
 	}
@@ -120,7 +121,7 @@ int32_t TransformOptionBool(ParseResult &option_list, idx_t bool_child) {
 		return -1;
 	}
 	auto &kw = FirstKeyword(opt.GetResult());
-	return StringUtil::Upper(kw.keyword) == "TRUE" ? 1 : 0;
+	return absl::EqualsIgnoreCase(kw.keyword, "TRUE") ? 1 : 0;
 }
 
 RoleSpec TransformGrantee(PEGTransformer &transformer, ParseResult &grantee_list) {
@@ -150,7 +151,7 @@ bool TransformCascade(ParseResult &list, idx_t child) {
 		return false;
 	}
 	auto &kw = FirstKeyword(opt.GetResult());
-	return StringUtil::Upper(kw.keyword) == "CASCADE";
+	return absl::EqualsIgnoreCase(kw.keyword, "CASCADE");
 }
 
 // Render a SET <guc> value expression to the plain text PG stores in setconfig
@@ -220,7 +221,7 @@ CatalogType GrantObjectType(const string &keyword) {
 string ObjectTypeKeyword(ParseResult &objtype) {
 	auto &chosen = objtype.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
 	if (chosen.type == ParseResultType::KEYWORD) {
-		return StringUtil::Upper(chosen.Cast<KeywordParseResult>().keyword);
+		return absl::AsciiStrToUpper(chosen.Cast<KeywordParseResult>().keyword);
 	}
 	auto result = absl::StrJoin(chosen.Cast<ListParseResult>().GetChildren(), " ",
 	                            [](std::string *out, const reference<ParseResult> &child) {
@@ -251,7 +252,7 @@ pair<string, Value> PEGTransformerFactory::TransformDatabaseConnectionLimit(PEGT
 pair<string, Value> PEGTransformerFactory::TransformDatabaseAllowConnections(PEGTransformer &transformer,
                                                                              ParseResult &parse_result) {
 	auto &value = FirstKeyword(parse_result.Cast<ListParseResult>().GetChild(2));
-	return {"allow_connections", Value::BOOLEAN(StringUtil::Upper(value.keyword) == "TRUE")};
+	return {"allow_connections", Value::BOOLEAN(absl::EqualsIgnoreCase(value.keyword, "TRUE"))};
 }
 
 void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, ParseResult &config,
@@ -308,7 +309,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateRoleStatement(PEG
 	auto &role_or_user =
 	    list_pr.GetChild(1).Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult().Cast<KeywordParseResult>();
 	info->options = RoleOption::Inherit;
-	if (StringUtil::Upper(role_or_user.keyword) == "USER") {
+	if (absl::EqualsIgnoreCase(role_or_user.keyword, "USER")) {
 		info->options = info->options | RoleOption::Login;
 	}
 
@@ -563,7 +564,7 @@ static void TransformPrivilegeList(PEGTransformer &transformer, ParseResult &pri
 		if (!Permissions::TryParsePrivilege(keyword, acl_class, mode)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
 			                ERR_MSG("invalid privilege type ", keyword, " for ",
-			                        StringUtil::Lower(CatalogTypeToString(acl_class))));
+			                        absl::AsciiStrToLower(CatalogTypeToString(acl_class))));
 		}
 		if (!columns) {
 			info.privileges |= mode;
@@ -608,7 +609,7 @@ static vector<ObjectReference> TransformGrantTarget(PEGTransformer &transformer,
 	auto &target = chosen.Cast<ListParseResult>();
 	vector<ObjectReference> names;
 	if (chosen.Name() == "GrantAllInSchema") {
-		auto kind = StringUtil::Upper(target.GetChild(1)
+		auto kind = absl::AsciiStrToUpper(target.GetChild(1)
 		                                  .Cast<ListParseResult>()
 		                                  .Child<ChoiceParseResult>(0)
 		                                  .GetResult()
@@ -737,7 +738,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterGroupStatement(PEG
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 	auto alter = make_uniq<AlterRoleInfo>(Identifier());
 	alter->granted_roles.push_back(TransformOwnerRoleSpec(transformer, list_pr.GetChild(2)));
-	alter->revoke = StringUtil::Upper(FirstKeyword(list_pr.GetChild(3)).keyword) == "DROP";
+	alter->revoke = absl::EqualsIgnoreCase(FirstKeyword(list_pr.GetChild(3)).keyword, "DROP");
 	alter->alter_group = true;
 	for (auto &member : ExtractParseResultsFromList(list_pr.GetChild(5))) {
 		alter->members.push_back(TransformOwnerRoleSpec(transformer, member.get()));
@@ -765,7 +766,7 @@ static unique_ptr<SQLStatement> BuildGrant(PEGTransformer &transformer, ChoicePa
 	if (form.Name() == "RevokeAdminOptionFor") {
 		auto &option = form.Cast<ListParseResult>().Child<ListParseResult>(0).Child<ChoiceParseResult>(0).GetResult();
 		return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 3, true,
-		                      StringUtil::Upper(option.Cast<KeywordParseResult>().keyword));
+		                      absl::AsciiStrToUpper(option.Cast<KeywordParseResult>().keyword));
 	}
 
 	return BuildGrantRole(transformer, form.Cast<ListParseResult>(), 0, revoke, {});
@@ -817,7 +818,7 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterDefaultPrivilegesS
 		               .Child<ChoiceParseResult>(0)
 		               .GetResult()
 		               .Cast<KeywordParseResult>();
-		return GrantObjectType(StringUtil::Upper(kw.keyword));
+		return GrantObjectType(absl::AsciiStrToUpper(kw.keyword));
 	};
 	idx_t grantees_child;
 	if (!info.revoke) {

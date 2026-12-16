@@ -83,12 +83,12 @@ static void OverlaySecretParams(optional_ptr<SecretEntry> secret_entry, ClickHou
 	}
 	Value secure_val = kv_secret.TryGetValue("secure");
 	if (!secure_val.IsNull()) {
-		auto lvalue = StringUtil::Lower(secure_val.ToString());
+		auto lvalue = absl::AsciiStrToLower(secure_val.ToString());
 		params.secure = lvalue == "true" || lvalue == "1" || lvalue == "yes" || lvalue == "on";
 	}
 	Value compression_val = kv_secret.TryGetValue("compression");
 	if (!compression_val.IsNull()) {
-		auto lvalue = StringUtil::Lower(compression_val.ToString());
+		auto lvalue = absl::AsciiStrToLower(compression_val.ToString());
 		if (lvalue == "none") {
 			params.compression = clickhouse::CompressionMethod::None;
 		} else if (lvalue == "zstd") {
@@ -161,7 +161,7 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 	bool secure_override = false;
 	bool secure_overridden = false;
 	for (auto &entry : attach_options.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			secret_name = entry.second.ToString();
 		} else if (lower_name == "database" || lower_name == "dbname") {
@@ -192,7 +192,7 @@ static unique_ptr<Catalog> ClickHouseAttach(optional_ptr<StorageExtensionInfo> s
 					continue;
 				}
 				auto eq_pos = trimmed.find('=');
-				auto lkey = StringUtil::Lower(absl::StripAsciiWhitespace(trimmed.substr(0, eq_pos)));
+				auto lkey = absl::AsciiStrToLower(absl::StripAsciiWhitespace(trimmed.substr(0, eq_pos)));
 				if (lkey == "host" || lkey == "hostname") {
 					params.host = path_params.host;
 				} else if (lkey == "port") {

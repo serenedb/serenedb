@@ -16,6 +16,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -443,7 +444,7 @@ bool S3FileSystem::ListDirectory(const string &directory, const std::function<vo
 	auto session = S3RequestExecutor::CreateSession(opener, path, auth_params);
 	auto context = FileOpener::TryGetClientContext(opener);
 	auto child_name = [&](const string &key) {
-		if (!StringUtil::StartsWith(key, prefix)) {
+		if (!absl::StartsWith(key, prefix)) {
 			throw IOException("Malformed S3 list response for \"%s\": \"%s\" is not below it", directory, key);
 		}
 		return key.substr(prefix.size());

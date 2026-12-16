@@ -9,6 +9,8 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 static void FromWKBFunction(DataChunk &input, ExpressionState &state, Vector &result) {
@@ -309,7 +311,7 @@ struct VertexExtractBindData final : public FunctionData {
 
 static auto VertexExtractBind(BindScalarFunctionInput &input) -> unique_ptr<FunctionData> {
 	const auto vertex_val = input.GetNonNullConstant(1);
-	const auto vertex_str = StringUtil::Lower(StringValue::Get(vertex_val));
+	const auto vertex_str = absl::AsciiStrToLower(StringValue::Get(vertex_val));
 	if (vertex_str == "x") {
 		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(0));
 	}

@@ -48,6 +48,7 @@
 #include <utility>
 
 #include "query/config.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
@@ -85,11 +86,10 @@ bool IsRetryable(uint16_t status) {
 }
 
 bool IsQuotaExhausted(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::object error;
-  if (doc["error"].get_object().get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get_object().get(error) != simdjson::SUCCESS) {
     return false;
   }
   auto is_quota = [&](std::string_view key) {
@@ -168,11 +168,10 @@ std::string ReadableText(std::string_view text) {
 }
 
 std::string ProviderError(std::string_view body) {
-  const simdjson::padded_string padded{body};
-  simdjson::ondemand::parser parser;
-  auto doc = parser.iterate(padded);
+  utils::JsonParser json;
   simdjson::ondemand::value error;
-  if (doc["error"].get(error) != simdjson::SUCCESS) {
+  if (json.Parse(body) != simdjson::SUCCESS ||
+      json.Document()["error"].get(error) != simdjson::SUCCESS) {
     return ReadableText(body);
   }
   std::string_view message;
@@ -365,13 +364,9 @@ class Sender {
       const auto size = response.body.size();
       response.body.append(simdjson::SIMDJSON_PADDING, '\0');
       const std::string_view raw{response.body.data(), size};
-      simdjson::ondemand::document doc;
       simdjson::ondemand::object reply;
-      if (_parser
-              .iterate(simdjson::padded_string_view{raw.data(), size,
-                                                    response.body.size()})
-              .get(doc) != simdjson::SUCCESS ||
-          doc.get_object().get(reply) != simdjson::SUCCESS) {
+      if (_json.Parse(raw, response.body.size()) != simdjson::SUCCESS ||
+          _json.Document().get_object().get(reply) != simdjson::SUCCESS) {
         ThrowBadReply(endpoint.fn, "response is not valid JSON", raw);
       }
       if (!endpoint.usage_key.empty()) {
@@ -399,7 +394,7 @@ class Sender {
 
   const AIExecution& _exec;
   duckdb::unique_ptr<duckdb::HTTPClient> _client;
-  simdjson::ondemand::parser _parser;
+  utils::JsonParser _json;
 };
 
 struct FetchState {

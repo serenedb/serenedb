@@ -24,6 +24,7 @@
 
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -808,7 +809,7 @@ static void PlaceArguments(ClientContext &context, const T &function,
 			if (!option_ptr) {
 				// only the options that resemble the name - listing every option buries the one that was meant
 				const double similarity_threshold = 0.8;
-				auto lower_name = StringUtil::Lower(argument_name.GetIdentifierName());
+				auto lower_name = absl::AsciiStrToLower(argument_name.GetIdentifierName());
 				vector<pair<string, double>> scores;
 				for (auto &option_name : option_schema->GetNames()) {
 					auto score = StringUtil::SimilarityRating(option_name.GetIdentifierName(), lower_name);

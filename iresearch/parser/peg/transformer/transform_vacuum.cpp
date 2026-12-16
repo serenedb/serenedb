@@ -4,6 +4,8 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PEGTransformer &transformer,
@@ -66,26 +68,26 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 	options.vacuum = true;
 	bool any_standard_option = false;
 	for (auto &option : vacuum_option) {
-		if (StringUtil::CIEquals(option, "disable_page_skipping")) {
+		if (absl::EqualsIgnoreCase(option, "disable_page_skipping")) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Disable Page Skipping vacuum option"));
 		}
-		if (StringUtil::CIEquals(option, "freeze")) {
+		if (absl::EqualsIgnoreCase(option, "freeze")) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FREEZE is not yet implemented"));
 		}
-		if (StringUtil::CIEquals(option, "full")) {
+		if (absl::EqualsIgnoreCase(option, "full")) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FULL is not yet implemented"));
 		}
-		if (StringUtil::CIEquals(option, "verbose")) {
+		if (absl::EqualsIgnoreCase(option, "verbose")) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VERBOSE is not yet implemented"));
 		}
-		if (StringUtil::CIEquals(option, "analyze")) {
+		if (absl::EqualsIgnoreCase(option, "analyze")) {
 			options.analyze = true;
 			any_standard_option = true;
 			continue;
 		}
 		const char *matched = nullptr;
 		for (const auto *candidate : kSerenedbOptions) {
-			if (StringUtil::CIEquals(option, candidate)) {
+			if (absl::EqualsIgnoreCase(option, candidate)) {
 				matched = candidate;
 				break;
 			}

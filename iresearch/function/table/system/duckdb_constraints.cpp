@@ -14,6 +14,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -184,10 +185,10 @@ ExtraConstraintInfo GetExtraConstraintInfo(const TableCatalogEntry &table, const
 string GetConstraintName(const TableCatalogEntry &table, Constraint &constraint, const ExtraConstraintInfo &info) {
 	string columns;
 	for (auto &col : info.column_names) {
-		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
+		absl::StrAppend(&columns, absl::AsciiStrToLower(col.GetIdentifierName()), "_");
 	}
 	for (auto &col : info.referenced_columns) {
-		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
+		absl::StrAppend(&columns, absl::AsciiStrToLower(col.GetIdentifierName()), "_");
 	}
 	const auto kind = [&]() -> std::string_view {
 		switch (constraint.type) {

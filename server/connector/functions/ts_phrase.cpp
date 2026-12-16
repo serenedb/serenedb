@@ -35,6 +35,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/type_limits.hpp>
 #include <optional>
 #include <utility>
 
@@ -63,6 +64,9 @@ irs::analysis::ShingleTokenizer* QueryShingle(
 
 namespace {
 
+constexpr int64_t kMaxDistance = irs::pos_limits::max();
+constexpr int64_t kMaxGap = kMaxDistance - 1;
+
 PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
                          std::string_view hint,
                          std::optional<size_t> arg_index = std::nullopt) {
@@ -84,6 +88,9 @@ PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
     if (raw < 0) {
       error(" gap must be >= 0, got ", raw);
     }
+    if (raw > kMaxGap) {
+      error(" gap too large: ", raw, " (at most ", kMaxGap, ")");
+    }
     return raw;
   };
 
@@ -95,6 +102,10 @@ PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
             children.size(), " elements");
     }
     auto min = coerce(children[0]);
+    if (children[1].IsNull()) {
+      return {.min = static_cast<size_t>(min) + 1,
+              .max = irs::pos_limits::kOpenGap};
+    }
     auto max = coerce(children[1]);
     if (min > max) {
       error(" interval gap must satisfy 0 <= min <= max, got [", min, ", ", max,
@@ -279,6 +290,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
                 const SearchColumnInfo& column_info,
                 irs::ByPhraseOptions&& options, std::string_view label,
                 std::string_view hint) {
+  options.CheckWidth();
   if (auto term = PlanPhrase(QueryShingle(ctx, column_info), column_info,
                              options, label, hint, ctx.client_context)) {
     AddTerm(MaybeNegated(parent, ctx, column_info), column_info.field_id,
@@ -432,11 +444,12 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
                       ERR_MSG("ts_phrase slop must be >= 0, got ", slop_raw),
                       ERR_HINT(kSyntaxHint));
     }
-    if (slop_raw > kMaxSlop) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase slop too large: ", slop_raw,
-                              " (at most ", kMaxSlop, ")"),
-                      ERR_HINT(kSyntaxHint));
+    if (slop_raw > irs::ByPhraseOptions::kMaxSlop) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase slop too large: ", slop_raw, " (at most ",
+                irs::ByPhraseOptions::kMaxSlop, ")"),
+        ERR_HINT(kSyntaxHint));
     }
     arg_slop = slop_raw;
   }
@@ -453,17 +466,13 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
 
   const auto slop =
     arg_slop ? static_cast<irs::PosAttr::value_t>(*arg_slop) : ctx.slop;
-  if (slop > 0) {
-    for (const auto& info : options) {
-      if (info.offs_min != info.offs_max) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
-          ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
-      }
-    }
-    options.set_slop(slop);
+  if (slop > 0 && options.HasIntervals()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
+      ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
   }
+  options.set_slop(slop);
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
 }
@@ -558,6 +567,12 @@ PhraseGap ParseTsqueryPhraseDistance(const duckdb::Expression& expr) {
   if (raw < 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("tsquery_phrase distance must be >= 1, got ", raw),
+                    ERR_HINT(kHint));
+  }
+  if (raw > kMaxDistance) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("tsquery_phrase distance too large: ", raw,
+                            " (at most ", kMaxDistance, ")"),
                     ERR_HINT(kHint));
   }
   return {.min = static_cast<size_t>(raw), .max = static_cast<size_t>(raw)};

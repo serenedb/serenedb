@@ -17,6 +17,8 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/common/printer.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <complex>
@@ -166,7 +168,7 @@ void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_
 
 	vector<string> to_remove;
 	for (const auto &it : config_copy) {
-		auto key = StringUtil::Lower(it.first);
+		auto key = absl::AsciiStrToLower(it.first);
 		if (key == "delim") {
 			changed_writer_settings = true;
 			reader_options->dialect_options.state_machine_options.delimiter = CSVOption<string>(it.second.ToString());
@@ -246,10 +248,10 @@ void CSVLogStorage::FlushChunk(LoggingTargetTable table, DataChunk &chunk) {
 
 void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	for (const auto &it : config) {
-		if (StringUtil::Lower(it.first) == "buffer_size") {
+		if (absl::EqualsIgnoreCase(it.first, "buffer_size")) {
 			buffer_limit = it.second.GetValue<uint64_t>();
 			ResetAllBuffers();
-		} else if (StringUtil::Lower(it.first) == "only_flush_on_full_buffer") {
+		} else if (absl::EqualsIgnoreCase(it.first, "only_flush_on_full_buffer")) {
 			// This is a debug option used during testing. It disables the manual
 			only_flush_on_full_buffer = it.second.GetValue<bool>();
 		} else {
@@ -407,7 +409,7 @@ void FileLogStorage::SetPaths(const string &base_path) {
 		    fs.JoinPath(base_path, config.SystemObjectName("log_contexts.csv"));
 		tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
 	} else {
-		if (StringUtil::EndsWith(base_path, ".csv")) {
+		if (absl::EndsWith(base_path, ".csv")) {
 			tables[LoggingTargetTable::ALL_LOGS].path = base_path;
 		} else {
 			tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
@@ -426,12 +428,12 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 
 	vector<string> to_remove;
 	for (const auto &it : config_copy) {
-		auto key = StringUtil::Lower(it.first);
+		auto key = absl::AsciiStrToLower(it.first);
 		if (key == "path") {
 			path_provided = true;
 			auto path_value = it.second.ToString();
 			//! We implicitly set normalize to false when a path ending in .csv is specified
-			if (!normalize_set_explicitly && StringUtil::EndsWith(path_value, ".csv")) {
+			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
 				normalize_contexts_new_value = false;
 			}
 			new_path = path_value;
@@ -445,7 +447,7 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 		}
 	}
 
-	if (StringUtil::EndsWith(new_path, ".csv") && normalize_contexts_new_value) {
+	if (absl::EndsWith(new_path, ".csv") && normalize_contexts_new_value) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("Can not set path to '", new_path,
 		                        "' while normalize is true. Normalize writes multiple log files to more efficiently "

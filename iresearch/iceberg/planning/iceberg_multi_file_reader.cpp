@@ -23,13 +23,14 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 
+#include <absl/strings/match.h>
 #include <cstdint>
 
 namespace duckdb {
 
 OpenFileInfo IcebergMultiFileReader::FileInfo(const string &path, const string &format, int64_t size,
                                               optional<int64_t> first_row_id, optional<int64_t> sequence_number) {
-	if (!StringUtil::CIEquals(format, "parquet")) {
+	if (!absl::EqualsIgnoreCase(format, "parquet")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG("File format '", format, "' not supported, only supports 'parquet' currently"));
 	}

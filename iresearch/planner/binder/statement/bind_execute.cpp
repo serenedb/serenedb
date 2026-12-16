@@ -12,12 +12,14 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 static bool OnlyPositionalParameters(const identifier_map_t<idx_t> &parameters) {
 	for (auto &entry : parameters) {
 		for (auto c : entry.first.GetIdentifierName()) {
-			if (!StringUtil::CharacterIsDigit(c)) {
+			if (!absl::ascii_isdigit(c)) {
 				return false;
 			}
 		}

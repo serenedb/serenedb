@@ -10,6 +10,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cerrno>
@@ -217,7 +218,7 @@ std::string_view MemoryFileSystem::Normalize(std::string_view path) {
 }
 
 bool MemoryFileSystem::CanHandleFile(const string &fpath) {
-	return StringUtil::StartsWith(fpath, PREFIX);
+	return absl::StartsWith(fpath, PREFIX);
 }
 
 string MemoryFileSystem::GetName() const {

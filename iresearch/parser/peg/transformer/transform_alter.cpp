@@ -1,3 +1,4 @@
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/constraints/unique_constraint.hpp"
@@ -687,7 +688,7 @@ unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformDropDefault(PEGTransf
 
 unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformChangeNullability(PEGTransformer &transformer,
                                                                              const string &drop_or_set) {
-	if (StringUtil::CIEquals(drop_or_set, "drop")) {
+	if (absl::EqualsIgnoreCase(drop_or_set, "drop")) {
 		return make_uniq<DropNotNullInfo>(AlterEntryData(), vector<Identifier> {});
 	} else {
 		return make_uniq<SetNotNullInfo>(AlterEntryData(), vector<Identifier> {});

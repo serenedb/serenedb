@@ -185,7 +185,6 @@ class RefTq {
       return;
     }
     if (_o.rot == "hd3") {
-      std::vector<float> tmp(_rd);
       for (int r = 0; r < 3; ++r) {
         for (uint32_t i = 0; i < _rd; ++i) {
           out[i] *= _signs[(i * (r + 1) * 7919 + r) % _rd];
@@ -659,7 +658,6 @@ int Main(int argc, char** argv) {
     double gather_ns = 0.0;
     {
       std::mt19937 rng{7};
-      std::vector<uint32_t> ids(32);
       std::vector<float> out(32);
       const size_t kQ = 200;
       const size_t kBatches = 256;

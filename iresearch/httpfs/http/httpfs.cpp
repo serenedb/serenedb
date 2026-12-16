@@ -27,6 +27,7 @@
 #include "iresearch/httpfs/http/http_state.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -223,8 +224,8 @@ unique_ptr<HTTPFSParams> HTTPFSUtil::InitializeRawParameters(HTTPFSUtil &http_ut
 }
 
 static bool IsStrongETag(string etag) {
-	StringUtil::Trim(etag);
-	if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"' || StringUtil::StartsWith(etag, "W/")) {
+	absl::StripAsciiWhitespace(&etag);
+	if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"' || absl::StartsWith(etag, "W/")) {
 		return false;
 	}
 	for (idx_t i = 1; i + 1 < etag.size(); i++) {
@@ -281,7 +282,7 @@ HTTPReadConfig HTTPFileHandle::BuildReadConfig() const {
 	if (result.validate_etag && IsStrongETag(result.etag)) {
 		result.condition.type = HTTPReadConditionType::ETAG;
 		result.condition.value = result.etag;
-		StringUtil::Trim(result.condition.value);
+		absl::StripAsciiWhitespace(&result.condition.value);
 	}
 	return result;
 }
@@ -769,7 +770,7 @@ static std::span<const string> GetCacheControlValues(const HTTPHeaders &headers)
 static bool HasCacheControlDirective(const HTTPHeaders &headers, std::string_view name) {
 	for (const auto &header_value : GetCacheControlValues(headers)) {
 		for (const auto directive : absl::StrSplit(header_value, ',')) {
-			if (StringUtil::CIEquals(absl::StripAsciiWhitespace(directive.substr(0, directive.find('='))), name)) {
+			if (absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(directive.substr(0, directive.find('='))), name)) {
 				return true;
 			}
 		}
@@ -791,7 +792,7 @@ static bool VaryProhibitsReuse(const HTTPHeaders &headers, const unordered_map<s
 				return true;
 			}
 			for (const auto &request_header : request_headers) {
-				if (StringUtil::CIEquals(field, request_header.first)) {
+				if (absl::EqualsIgnoreCase(field, request_header.first)) {
 					return true;
 				}
 			}
@@ -809,7 +810,7 @@ static bool TryGetCacheControlSeconds(const HTTPHeaders &headers, std::string_vi
 			if (separator == std::string_view::npos) {
 				continue;
 			}
-			if (!StringUtil::CIEquals(absl::StripAsciiWhitespace(directive.substr(0, separator)), name)) {
+			if (!absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(directive.substr(0, separator)), name)) {
 				continue;
 			}
 			if (found) {
@@ -1091,7 +1092,7 @@ HTTPMetadataCacheEntry HTTPFileHandle::ReadFileInfo(const HTTPResponse &response
 	result.object_version = ReadObjectVersion(response.headers);
 	if (response.headers.HasHeader("Accept-Ranges")) {
 		const auto accept_ranges = absl::StripAsciiWhitespace(response.headers.GetHeaderValue("Accept-Ranges"));
-		if (StringUtil::CIEquals(accept_ranges, "bytes")) {
+		if (absl::EqualsIgnoreCase(accept_ranges, "bytes")) {
 			file_state->MarkRangeRequestsSupported();
 		}
 	}

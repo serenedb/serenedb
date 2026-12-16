@@ -51,6 +51,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/logging/logger.hpp"
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -1891,7 +1892,7 @@ bool Catalog::HasConflictingAttachOptions(const string &path, const AttachOption
 	// Normalize through the extension alias table so that equivalent forms
 	auto canonical_actual = StorageExtension::ApplyAlias(GetCatalogType());
 	auto canonical_requested = StorageExtension::ApplyAlias(db_type);
-	return GetDBPath() != path || !StringUtil::CIEquals(canonical_actual, canonical_requested);
+	return GetDBPath() != path || !absl::EqualsIgnoreCase(canonical_actual, canonical_requested);
 }
 
 } // namespace duckdb

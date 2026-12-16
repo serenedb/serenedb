@@ -24,6 +24,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -508,7 +509,7 @@ public:
 				return found;
 			}
 			for (auto &subset : config.subsets) {
-				if (!StringUtil::CIEquals(subset.name, name)) {
+				if (!absl::EqualsIgnoreCase(subset.name, name)) {
 					continue;
 				}
 				for (auto &member : subset.members) {

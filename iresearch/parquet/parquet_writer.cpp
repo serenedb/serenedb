@@ -2,6 +2,7 @@
 #include "iresearch/parquet/parquet_codecs.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
@@ -1051,7 +1052,7 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 
 		vector<Value> type_strings;
 		for (const auto &type : types.ToString(true)) {
-			type_strings.push_back(Value(StringUtil::Lower(type)));
+			type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 		}
 
 		return Value::STRUCT({{"bbox", bbox_value}, {"types", Value::LIST(type_strings)}}).ToString();
@@ -1319,7 +1320,7 @@ void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_
 			if (!types.IsEmpty()) {
 				vector<Value> type_strings;
 				for (const auto &type : types.ToString(true)) {
-					type_strings.push_back(Value(StringUtil::Lower(type)));
+					type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 				}
 				column_stats["geo_types"] = Value::LIST(type_strings);
 			}

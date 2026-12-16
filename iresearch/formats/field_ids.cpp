@@ -6,6 +6,7 @@
 #include "iresearch/common/unordered_set.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -55,7 +56,8 @@ bool HasNamedChildren(const LogicalType &type) {
 }
 
 void CheckReservedName(const string &name) {
-	if (StringUtil::CIEquals(name, FieldID::DUCKDB_FIELD_ID) || StringUtil::CIEquals(name, FieldID::DUCKDB_NULLABLE)) {
+	if (absl::EqualsIgnoreCase(name, FieldID::DUCKDB_FIELD_ID) ||
+	    absl::EqualsIgnoreCase(name, FieldID::DUCKDB_NULLABLE)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
 		                ERR_MSG("Cannot have a column named \"", name, "\" when writing FIELD_IDS"));
 	}
@@ -190,7 +192,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, unord
 ChildFieldIDs FieldID::Parse(const Value &input, const vector<Identifier> &names, const vector<LogicalType> &types,
                              const char *element) {
 	ChildFieldIDs result;
-	if (input.type().id() == LogicalTypeId::VARCHAR && StringUtil::CIEquals(StringValue::Get(input), "auto")) {
+	if (input.type().id() == LogicalTypeId::VARCHAR && absl::EqualsIgnoreCase(StringValue::Get(input), "auto")) {
 		D_ASSERT(names.size() == types.size());
 		result.ids->reserve(names.size());
 		idx_t field_id = 0;

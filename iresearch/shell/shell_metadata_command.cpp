@@ -1,6 +1,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -241,12 +242,12 @@ MetadataResult ToggleHighlightResult(ShellState &state, const vector<string> &ar
 
 MetadataResult ShowHelp(ShellState &state, const vector<string> &args) {
 	if (args.size() >= 2) {
-		if (duckdb::StringUtil::CIEquals(args[1], "agent")) {
+		if (absl::EqualsIgnoreCase(args[1], "agent")) {
 			state.PrintAgentHelp(PrintOutput::STDOUT, false);
 			return MetadataResult::SUCCESS;
 		}
 #ifdef HAVE_LINENOISE
-		if (duckdb::StringUtil::CIEquals(args[1], "shortcuts")) {
+		if (absl::EqualsIgnoreCase(args[1], "shortcuts")) {
 			auto shortcuts = duckdb::GetShellShortcuts();
 			const char *current_category = nullptr;
 			for (auto &entry : shortcuts) {
@@ -526,7 +527,7 @@ MetadataResult RunShellCommand(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	const auto zCmd = absl::StrJoin(args.begin() + 1, args.end(), " ", [](string *out, const string &arg) {
-		if (StringUtil::Contains(arg, ' ')) {
+		if (absl::StrContains(arg, ' ')) {
 			absl::StrAppend(out, arg);
 		} else {
 			absl::StrAppend(out, "\"", arg, "\"");
@@ -747,7 +748,7 @@ idx_t FindColorGroup(const vector<vector<string>> &groups, const string &name) {
 	optional_idx group_idx;
 	for (idx_t grp_idx = 0; grp_idx < groups.size(); grp_idx++) {
 		for (auto &group_name : groups[grp_idx]) {
-			if (StringUtil::Contains(name, group_name)) {
+			if (absl::StrContains(name, group_name)) {
 				group_idx = grp_idx;
 				break;
 			}
@@ -1068,7 +1069,7 @@ bool ShouldPrintCommand(const MetadataCommand &command, const string &glob_patte
 	if (!command.extra_description) {
 		return false;
 	}
-	if (StringUtil::Contains(command.description, "DEPRECATED")) {
+	if (absl::StrContains(command.description, "DEPRECATED")) {
 		return false;
 	}
 	// check if the command matches the pattern

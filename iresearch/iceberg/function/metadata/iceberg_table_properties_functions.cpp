@@ -17,6 +17,7 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 
+#include <absl/strings/match.h>
 #include <string>
 
 namespace duckdb {
@@ -81,7 +82,7 @@ static void VerifyNotReservedProperty(const string &key, const string &function_
 	if (RESERVED_TABLE_PROPERTIES.find(key) == RESERVED_TABLE_PROPERTIES.end()) {
 		return;
 	}
-	if (StringUtil::CIEquals(key, "format-version")) {
+	if (absl::EqualsIgnoreCase(key, "format-version")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG("Cannot change 'format-version' with ", function_name,
 		                        "(), use ALTER TABLE ... SET ('format-version' = ...) to upgrade the table"));

@@ -2,6 +2,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -51,7 +52,7 @@ void ParserTokenizerBehavior::OnLastToken(const Tokenizer &tokenizer, TokenizeSt
 void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
 	const auto text = sql.substr(start, end - start);
 	if (text.size() == 2 || (text.size() == 3 && text[2] == '_')) {
-		const auto prefix = StringUtil::CharacterToLower(text[1]);
+		const auto prefix = absl::ascii_tolower(text[1]);
 		const auto base = prefix == 'x' ? "hexadecimal" : prefix == 'o' ? "octal" : "binary";
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid ", base, " integer at or near \"", text, "\""),
 		                CURSOR_POS(QueryLocation(start, 0)));

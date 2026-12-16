@@ -1,5 +1,6 @@
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/common/exception.hpp"
@@ -81,9 +82,9 @@ vector<Identifier> QualifiedName::ParseComponents(std::string_view input, Identi
 				entry += input[idx];
 			}
 			if (mode == IdentifierCaseMode::LOWERCASE) {
-				entry = StringUtil::Lower(entry);
+				entry = absl::AsciiStrToLower(entry);
 			} else if (mode == IdentifierCaseMode::UPPERCASE) {
-				entry = StringUtil::Upper(entry);
+				entry = absl::AsciiStrToUpper(entry);
 			}
 		}
 		result.emplace_back(std::move(entry));

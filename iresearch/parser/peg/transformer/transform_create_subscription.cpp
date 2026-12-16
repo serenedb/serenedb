@@ -12,6 +12,8 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 static ParseResult &SubscriptionUnwrap(ParseResult &node) {
@@ -33,7 +35,7 @@ static string SubscriptionKeyword(ParseResult &node) {
 	if (unwrapped.type == ParseResultType::LIST) {
 		return SubscriptionKeyword(unwrapped.Cast<ListParseResult>().GetChild(0));
 	}
-	return StringUtil::Lower(unwrapped.Cast<KeywordParseResult>().keyword);
+	return absl::AsciiStrToLower(unwrapped.Cast<KeywordParseResult>().keyword);
 }
 
 static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &def_arg) {
@@ -57,7 +59,7 @@ static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &d
 static void SubscriptionOptionInto(PEGTransformer &transformer, ParseResult &option,
                                    case_insensitive_map_t<Value> &options) {
 	auto &option_list = option.Cast<ListParseResult>();
-	auto name = StringUtil::Lower(transformer.Transform<string>(option_list.GetChild(0)));
+	auto name = absl::AsciiStrToLower(transformer.Transform<string>(option_list.GetChild(0)));
 	auto &arg = option_list.Child<OptionalParseResult>(1);
 	auto value = arg.HasResult()
 	                 ? SubscriptionOptionValue(transformer, arg.GetResult().Cast<ListParseResult>().GetChild(1))

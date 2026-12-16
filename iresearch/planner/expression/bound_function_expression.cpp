@@ -9,6 +9,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -82,7 +83,7 @@ string BoundFunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
 		if (children.size() == 1) {
-			if (StringUtil::Contains(function_name, "__postfix")) {
+			if (absl::StrContains(function_name, "__postfix")) {
 				return absl::StrCat("((", children[0]->ToString(), ")",
 				                    absl::StrReplaceAll(function_name, {{"__postfix", ""}}), ")");
 			}

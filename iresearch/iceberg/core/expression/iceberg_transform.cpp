@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -158,10 +159,10 @@ static int32_t TransformParameter(const string &transform, std::string_view name
 IcebergTransform::IcebergTransform(const string &transform) : raw_transform(transform) {
 	if (transform == "identity") {
 		type = IcebergTransformType::IDENTITY;
-	} else if (StringUtil::StartsWith(transform, "bucket")) {
+	} else if (absl::StartsWith(transform, "bucket")) {
 		type = IcebergTransformType::BUCKET;
 		modulo = TransformParameter(transform, "bucket");
-	} else if (StringUtil::StartsWith(transform, "truncate")) {
+	} else if (absl::StartsWith(transform, "truncate")) {
 		type = IcebergTransformType::TRUNCATE;
 		width = TransformParameter(transform, "truncate");
 	} else if (transform == "year") {

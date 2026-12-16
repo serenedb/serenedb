@@ -14,6 +14,7 @@
 #include <chrono>
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -32,7 +33,7 @@ uint16_t ParseClickHousePort(std::string_view value) {
 }
 
 static void ApplyParam(ClickHouseConnectionParams &result, std::string_view key, std::string_view value) {
-	auto lkey = StringUtil::Lower(key);
+	auto lkey = absl::AsciiStrToLower(key);
 	if (lkey == "host" || lkey == "hostname") {
 		result.host = value;
 	} else if (lkey == "port") {
@@ -44,10 +45,10 @@ static void ApplyParam(ClickHouseConnectionParams &result, std::string_view key,
 	} else if (lkey == "database" || lkey == "dbname" || lkey == "db") {
 		result.database = value;
 	} else if (lkey == "secure" || lkey == "ssl") {
-		auto lvalue = StringUtil::Lower(value);
+		auto lvalue = absl::AsciiStrToLower(value);
 		result.secure = lvalue == "true" || lvalue == "1" || lvalue == "yes" || lvalue == "on";
 	} else if (lkey == "compression") {
-		auto lvalue = StringUtil::Lower(value);
+		auto lvalue = absl::AsciiStrToLower(value);
 		if (lvalue == "none") {
 			result.compression = clickhouse::CompressionMethod::None;
 		} else if (lvalue == "zstd") {
@@ -69,7 +70,7 @@ static ClickHouseConnectionParams ParseURI(std::string_view connection_string) {
 
 	auto rest = connection_string;
 	auto scheme_end = rest.find("://");
-	auto scheme = StringUtil::Lower(rest.substr(0, scheme_end));
+	auto scheme = absl::AsciiStrToLower(rest.substr(0, scheme_end));
 	if (scheme == "clickhouses" || scheme == "https") {
 		result.secure = true;
 	}

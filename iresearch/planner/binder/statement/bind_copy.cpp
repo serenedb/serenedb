@@ -40,6 +40,8 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/common/algorithm.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -220,7 +222,7 @@ static idx_t ParseBytesArg(const Identifier &name, Value &arg) {
 	if (!cast_arg) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("Unable to parse bytes from \"", arg.ToString(), "\" for copy option \"",
-		                        StringUtil::Upper(name.GetIdentifierName()), "\" "));
+		                        absl::AsciiStrToUpper(name.GetIdentifierName()), "\" "));
 	}
 	return cast_arg->GetValue<idx_t>();
 }
@@ -911,10 +913,10 @@ vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &option
 namespace {
 // Derive the COPY format from a file extension (after stripping a .gz/.zst suffix).
 string ExtractFormat(const string &file_path) {
-	auto format = StringUtil::Lower(file_path);
-	if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+	auto format = absl::AsciiStrToLower(file_path);
+	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		format = format.substr(0, format.size() - 3);
-	} else if (StringUtil::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
+	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
 		format = format.substr(0, format.size() - 4);
 	}
 	size_t dot_pos = format.rfind('.');
@@ -972,7 +974,7 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 				                ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'"));
 			}
-			info.format = StringUtil::Lower(inputs[0].ToString());
+			info.format = absl::AsciiStrToLower(inputs[0].ToString());
 			info.is_format_auto_detected = false;
 			continue;
 		}

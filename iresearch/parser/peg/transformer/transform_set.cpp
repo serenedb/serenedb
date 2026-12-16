@@ -1,5 +1,6 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -89,9 +90,9 @@ SettingInfo PEGTransformerFactory::TransformResetAliasedSetting(PEGTransformer &
 	auto &first_kw = choice_result.Cast<ListParseResult>().Child<KeywordParseResult>(0).keyword;
 
 	SettingInfo info;
-	if (StringUtil::CIEquals(first_kw, "TRANSACTION")) {
+	if (absl::EqualsIgnoreCase(first_kw, "TRANSACTION")) {
 		info.name = "transaction_isolation";
-	} else if (StringUtil::CIEquals(first_kw, "SESSION")) {
+	} else if (absl::EqualsIgnoreCase(first_kw, "SESSION")) {
 		info.name = "session_authorization";
 	} else {
 		info.name = "timezone";

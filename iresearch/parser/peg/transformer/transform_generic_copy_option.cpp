@@ -6,6 +6,8 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 vector<GenericCopyOption>
@@ -98,7 +100,7 @@ static unique_ptr<ParsedExpression> CreateExpressionRowFunction(vector<OrderByNo
 static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_option_name,
                                                 optional<GenericCopyOptionValue> generic_copy_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(StringUtil::Lower(generic_copy_option_name.GetIdentifierName()));
+	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
 	if (!has_value && copy_option.name == "PARTITION_PATH") {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PARTITION_PATH expects an expression"));

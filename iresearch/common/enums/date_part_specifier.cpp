@@ -2,10 +2,12 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 bool TryGetDatePartSpecifier(std::string_view specifier_p, DatePartSpecifier &result) {
-	auto specifier = StringUtil::Lower(specifier_p);
+	auto specifier = absl::AsciiStrToLower(specifier_p);
 	if (specifier == "year" || specifier == "yr" || specifier == "y" || specifier == "years" || specifier == "yrs") {
 		result = DatePartSpecifier::YEAR;
 	} else if (specifier == "month" || specifier == "mon" || specifier == "months" || specifier == "mons") {

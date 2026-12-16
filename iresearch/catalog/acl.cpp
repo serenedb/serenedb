@@ -6,23 +6,24 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <bit>
 
 namespace duckdb {
 
 AclMode FindPrivilege(std::string_view keyword) {
-	if (StringUtil::CIEquals(keyword, "TEMP")) {
+	if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
 		return AclMode::CreateTemp;
 	}
 	auto privilege = absl::c_find_if(ACL_PRIVILEGES, [&](const AclPrivilege &candidate) {
-		return StringUtil::CIEquals(keyword, candidate.keyword);
+		return absl::EqualsIgnoreCase(keyword, candidate.keyword);
 	});
 	return privilege == std::end(ACL_PRIVILEGES) ? AclMode::NoRights : privilege->mode;
 }
 
 bool Permissions::TryParsePrivilege(std::string_view keyword, CatalogType acl_class, AclMode &result) {
 	const auto allowed = ObjectKindOf(acl_class).privileges;
-	if (StringUtil::CIEquals(keyword, "ALL")) {
+	if (absl::EqualsIgnoreCase(keyword, "ALL")) {
 		result = allowed;
 		return true;
 	}

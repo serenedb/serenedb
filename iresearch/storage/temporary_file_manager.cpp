@@ -1,5 +1,6 @@
 #include "iresearch/storage/temporary_file_manager.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/exception.hpp"
@@ -728,7 +729,7 @@ static bool TryParseDecimal(const string &text, uint64_t &result) {
 }
 
 bool TryParseTemporaryFileOwner(const string &file_prefix, const string &file_name, TemporaryFileOwner &owner) {
-	if (!StringUtil::StartsWith(file_name, file_prefix)) {
+	if (!absl::StartsWith(file_name, file_prefix)) {
 		return false;
 	}
 	auto pid_end = file_name.find('_', file_prefix.size());

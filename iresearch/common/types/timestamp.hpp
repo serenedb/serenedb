@@ -17,6 +17,8 @@
 #include "iresearch/common/types/timestamp_base.hpp"
 #include "iresearch/common/winapi.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 enum class TimestampCastResult : uint8_t {
@@ -96,7 +98,7 @@ public:
 
 	//! Is the character a valid part of a time zone name?
 	static inline bool CharacterIsTimeZone(char c) {
-		return StringUtil::CharacterIsAlpha(c) || StringUtil::CharacterIsDigit(c) || c == '_' || c == '/' || c == '+' ||
+		return absl::ascii_isalpha(c) || absl::ascii_isdigit(c) || c == '_' || c == '/' || c == '+' ||
 		       c == '-' || c == ':';
 	}
 

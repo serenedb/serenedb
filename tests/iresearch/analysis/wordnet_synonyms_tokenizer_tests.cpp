@@ -80,7 +80,6 @@ TEST(wordnet_synonyms_tests, test_masking) {
   {
     std::string data0 = "come";
     std::string data1 = "advance";
-    WordnetSynonymsTokenizer::SynonymsGroups group{"100000002"};
 
     WordnetSynonymsTokenizer stream(StateFromMap({{"come", {"100000002"}}}));
     ASSERT_EQ(irs::Type<WordnetSynonymsTokenizer>::id(), stream.type());

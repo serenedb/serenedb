@@ -16,6 +16,7 @@
 #include "iresearch/tpcds/dsdgen/dsdgen-c/parallel.h"
 #include "iresearch/tpcds/dsdgen/dsdgen-c/tables.h"
 
+#include <absl/strings/ascii.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -836,7 +837,7 @@ static string ScaleQ9Thresholds(const string &query, double sf) {
 		start += 4;
 		auto end = start;
 		int64_t threshold = 0;
-		while (end < query.size() && StringUtil::CharacterIsDigit(query[end])) {
+		while (end < query.size() && absl::ascii_isdigit(query[end])) {
 			threshold = threshold * 10 + (query[end] - '0');
 			end++;
 		}

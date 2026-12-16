@@ -36,6 +36,7 @@
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -208,30 +209,6 @@ in_comment:
 end:
 	return ReplaceUnicodeSpaces(query_str, new_query, unicode_spaces);
 }
-
-// vector<string> SplitQueries(const string &input_query) {
-// 	vector<string> queries;
-// 	auto tokenized_input = Parser::Tokenize(input_query);
-// 	size_t last_split = 0;
-//
-// 	for (const auto &token : tokenized_input) {
-// 		if (token.type == SimplifiedTokenType::SIMPLIFIED_TOKEN_OPERATOR && input_query[token.start] == ';') {
-// 			string segment = input_query.substr(last_split, token.start - last_split);
-// 			StringUtil::Trim(segment);
-// 			if (!segment.empty()) {
-// 				segment.append(";");
-// 				queries.push_back(std::move(segment));
-// 			}
-// 			last_split = token.start + 1;
-// 		}
-// 	}
-// 	string final_segment = input_query.substr(last_split);
-// 	StringUtil::Trim(final_segment);
-// 	if (!final_segment.empty()) {
-// 		queries.push_back(std::move(final_segment));
-// 	}
-// 	return queries;
-// }
 
 std::string_view Parser::NormalizeSQLString(std::string_view query, vector<char> &stripped) {
 	// Validate before strip: StripUnicodeSpaces walks multi-byte sequences and assumes valid UTF-8.
@@ -449,18 +426,18 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 
 	vector<SimplifiedToken> tokens;
 	// find "XXX Error:" - this marks the start of the error message
-	auto error = StringUtil::Find(error_msg, "Error:");
-	if (error.IsValid()) {
+	const auto error = error_msg.find("Error:");
+	if (error != string::npos) {
 		SimplifiedToken token;
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR_EMPHASIS;
 		token.start = 0;
 		tokens.push_back(token);
 
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR;
-		token.start = error.GetIndex() + 6;
+		token.start = error + 6;
 		tokens.push_back(token);
 
-		error_start = error.GetIndex() + 6;
+		error_start = error + 6;
 	} else {
 		SimplifiedToken token;
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR;
@@ -469,10 +446,10 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 	}
 
 	// find "LINE (number)" - this marks the end of the message
-	auto line_pos = StringUtil::Find(error_msg, "\nLINE ");
-	if (line_pos.IsValid()) {
+	const auto line_pos = error_msg.find("\nLINE ");
+	if (line_pos != string::npos) {
 		// tokenize between
-		error_end = line_pos.GetIndex();
+		error_end = line_pos;
 	}
 
 	// now iterate over the
@@ -508,16 +485,16 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 		// unterminated quotes at the end of the error - pop back the quoted state
 		tokens.pop_back();
 	}
-	if (line_pos.IsValid()) {
+	if (line_pos != string::npos) {
 		SimplifiedToken token;
-		token.start = line_pos.GetIndex() + 1;
+		token.start = line_pos + 1;
 		token.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_ERROR_EMPHASIS;
 		tokens.push_back(token);
 
 		// tokenize the LINE part
 		idx_t query_start;
-		for (query_start = line_pos.GetIndex() + 6; query_start < error_msg.size(); query_start++) {
-			if (error_msg[query_start] != ':' && !StringUtil::CharacterIsDigit(error_msg[query_start])) {
+		for (query_start = line_pos + 6; query_start < error_msg.size(); query_start++) {
+			if (error_msg[query_start] != ':' && !absl::ascii_isdigit(error_msg[query_start])) {
 				break;
 			}
 		}
@@ -541,7 +518,7 @@ vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 					if (error_msg[i] == '^') {
 						// found the caret
 						// to get the caret position in the query we need to
-						caret_position = i - caret_start - ((query_start - line_pos.GetIndex()) - 1);
+						caret_position = i - caret_start - ((query_start - line_pos) - 1);
 						place_caret = true;
 						break;
 					}

@@ -12,6 +12,7 @@
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {

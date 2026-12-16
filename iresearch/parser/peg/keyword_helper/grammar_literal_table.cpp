@@ -5,6 +5,8 @@
 #include "iresearch/parser/peg/matcher_token.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 static uint32_t NextLiteralTableId() {
@@ -47,7 +49,7 @@ void GrammarLiteralTable::Register(std::string_view text, keyword_categories_t c
 	}
 	entry->second.AddCategories(categories);
 	if (text.size() == 1 && static_cast<uint8_t>(text[0]) < SINGLE_BYTE_LITERALS) {
-		single_byte_literals[static_cast<uint8_t>(StringUtil::CharacterToLower(text[0]))] = entry->second;
+		single_byte_literals[static_cast<uint8_t>(absl::ascii_tolower(text[0]))] = entry->second;
 	}
 }
 

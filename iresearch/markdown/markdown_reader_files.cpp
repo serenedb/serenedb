@@ -13,6 +13,8 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -33,7 +35,7 @@ static string PathFileName(const string &path) {
 static string LowerExtension(const string &file_name) {
 	// ASCII-only: a path byte >= 0x80 is negative as a signed char, which ::tolower
 	// is not defined for.
-	auto name = StringUtil::Lower(file_name);
+	auto name = absl::AsciiStrToLower(file_name);
 	for (auto &compression : {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
 		if (IsFileCompressed(name, compression)) {
 			name.resize(name.size() - CompressionExtensionFromType(compression).size());
@@ -125,7 +127,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		}
 
 		// Third: if it looks like a directory, try to glob out all of the markdown children
-		if (StringUtil::EndsWith(markdown_path, "/")) {
+		if (absl::EndsWith(markdown_path, "/")) {
 			addDirectory(markdown_path);
 			return;
 		}

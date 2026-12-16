@@ -1,6 +1,7 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/common/exception.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -457,7 +458,7 @@ bool JSONCommon::PointerIndex(std::string_view token, idx_t &index) {
 	}
 	index = 0;
 	for (auto c : token) {
-		if (!StringUtil::CharacterIsDigit(c) || index > NumericLimits<uint32_t>::Maximum()) {
+		if (!absl::ascii_isdigit(c) || index > NumericLimits<uint32_t>::Maximum()) {
 			return false;
 		}
 		index = index * 10 + static_cast<idx_t>(c - '0');

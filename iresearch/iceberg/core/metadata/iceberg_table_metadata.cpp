@@ -10,6 +10,7 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -298,11 +299,11 @@ string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const strin
 
 	auto &table_version = options.table_version;
 
-	if (StringUtil::EndsWith(path, ".json")) {
+	if (absl::EndsWith(path, ".json")) {
 		// We've been given a real metadata path. Nothing else to do.
 		return path;
 	}
-	if (StringUtil::EndsWith(table_version, ".text") || StringUtil::EndsWith(table_version, ".txt")) {
+	if (absl::EndsWith(table_version, ".text") || absl::EndsWith(table_version, ".txt")) {
 		// We were given a hint filename
 		version_hint = GetTableVersionFromHint(meta_path, fs, table_version);
 		return GenerateMetaDataUrl(fs, meta_path, version_hint, options);
@@ -385,7 +386,7 @@ int32_t IcebergTableMetadata::GetLastPartitionFieldId() const {
 rest_api_objects::TableMetadata IcebergTableMetadata::Parse(const string &path, FileSystem &fs,
                                                             const string &metadata_compression_codec) {
 	string json_content;
-	if (metadata_compression_codec == "gzip" || StringUtil::EndsWith(path, "gz.metadata.json")) {
+	if (metadata_compression_codec == "gzip" || absl::EndsWith(path, "gz.metadata.json")) {
 		json_content = IcebergUtils::GzFileToString(path, fs);
 	} else {
 		json_content = IcebergUtils::FileToString(path, fs);

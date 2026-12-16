@@ -31,6 +31,7 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -1666,7 +1667,7 @@ uintptr_t CastToPointer::Operation(string_t input) {
 	}
 	uint64_t address = 0;
 	for (idx_t i = 2; i < size; i++) {
-		if (!StringUtil::CharacterIsHex(data[i]) || address > (NumericLimits<uint64_t>::Maximum() >> 4)) {
+		if (!absl::ascii_isxdigit(data[i]) || address > (NumericLimits<uint64_t>::Maximum() >> 4)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 			                ERR_MSG("Could not convert string '", input.AsView(), "' to a pointer"));
 		}

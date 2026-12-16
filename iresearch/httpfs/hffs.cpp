@@ -8,6 +8,7 @@
 
 #include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -357,7 +358,7 @@ static void ThrowParseError(const string &url) {
 ParsedHFUrl HuggingFaceFileSystem::HFUrlParse(const string &url) {
 	ParsedHFUrl result;
 
-	if (!StringUtil::StartsWith(url, "hf://")) {
+	if (!absl::StartsWith(url, "hf://")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Not an hf url"));
 	}
 

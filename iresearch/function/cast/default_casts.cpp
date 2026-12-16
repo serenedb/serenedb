@@ -18,6 +18,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -103,19 +105,19 @@ namespace {
 
 int StringToDecimalSqlstate(string_t input, char decimal_separator) {
 	std::string_view text(input.GetData(), input.GetSize());
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.front())) {
+	while (!text.empty() && absl::ascii_isspace(text.front())) {
 		text.remove_prefix(1);
 	}
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.back())) {
+	while (!text.empty() && absl::ascii_isspace(text.back())) {
 		text.remove_suffix(1);
 	}
-	if (StringUtil::CIEquals(text, "nan")) {
+	if (absl::EqualsIgnoreCase(text, "nan")) {
 		return ERRCODE_FEATURE_NOT_SUPPORTED;
 	}
 	if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
 		text.remove_prefix(1);
 	}
-	if (StringUtil::CIEquals(text, "infinity") || StringUtil::CIEquals(text, "inf")) {
+	if (absl::EqualsIgnoreCase(text, "infinity") || absl::EqualsIgnoreCase(text, "inf")) {
 		return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
 	}
 	if (TextParse::DecimalSyntax(input.GetData(), input.GetSize(), decimal_separator)) {

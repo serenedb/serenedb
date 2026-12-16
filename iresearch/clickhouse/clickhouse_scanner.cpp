@@ -1,6 +1,7 @@
 #include "iresearch/duckdb.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -754,7 +755,7 @@ static double ClickHouseScanProgress(ClientContext &context, const FunctionData 
 // appending its own Projections/Filters sections after these keys.
 static InsertionOrderPreservingMap<string> ClickHouseScanToString(TableFunctionToStringInput &input) {
 	InsertionOrderPreservingMap<string> result;
-	result["Function"] = StringUtil::Upper(input.table_function.GetName().GetIdentifierName());
+	result["Function"] = absl::AsciiStrToUpper(input.table_function.GetName().GetIdentifierName());
 	if (!input.bind_data) {
 		return result;
 	}

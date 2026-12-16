@@ -11,6 +11,7 @@
 #include <azure/core/http/raw_response.hpp>
 #include <azure/core/io/body_stream.hpp>
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
@@ -98,7 +99,7 @@ std::unique_ptr<Azure::Core::Http::RawResponse> DuckDBTransport::Send(Azure::Cor
 	HTTPHeaders headers;
 	std::string content_type;
 	for (const auto &header : request.GetHeaders()) {
-		if (sends_body && StringUtil::CIEquals(header.first, "content-type")) {
+		if (sends_body && absl::EqualsIgnoreCase(header.first, "content-type")) {
 			content_type = header.second;
 			continue;
 		}

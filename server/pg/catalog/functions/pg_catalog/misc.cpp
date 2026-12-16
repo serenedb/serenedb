@@ -2076,7 +2076,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
   duckdb::PlannerExtensionInput&, const std::string& column_name,
   duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
-  if (duckdb::StringUtil::CIEquals(column_name, "system_user")) {
+  if (absl::EqualsIgnoreCase(column_name, "system_user")) {
     result = duckdb::FunctionExpression::Builtin(
       duckdb::Identifier{"system_user"},
       duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});

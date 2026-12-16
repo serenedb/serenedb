@@ -20,6 +20,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -276,7 +278,7 @@ static bool BoundByLambda(optional_ptr<vector<DummyBinding>> lambda_bindings, co
 //! CLASSIFIER(), with or without a variable in front of it
 static bool IsClassifier(const ParsedExpression &expr) {
 	return expr.GetExpressionType() == ExpressionType::FUNCTION &&
-	       StringUtil::CIEquals(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName(), "classifier") &&
+	       absl::EqualsIgnoreCase(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName(), "classifier") &&
 	       expr.Cast<FunctionExpression>().GetArguments().size() <= 1;
 }
 
@@ -367,7 +369,7 @@ static bool FindUniversalReference(const ParsedExpression &expr, const case_inse
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
 		if (function.GetArguments().empty() &&
-		    StringUtil::CIEquals(function.FunctionName().GetIdentifierName(), "classifier")) {
+		    absl::EqualsIgnoreCase(function.FunctionName().GetIdentifierName(), "classifier")) {
 			spelled = "CLASSIFIER()";
 			return true;
 		}
@@ -409,7 +411,7 @@ unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(const stri
 
 static bool ContainsStep(const ParsedExpression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-		auto name = StringUtil::Upper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+		auto name = absl::AsciiStrToUpper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
 		if (name == "PREV" || name == "NEXT") {
 			return true;
 		}
@@ -422,7 +424,7 @@ static bool ContainsStep(const ParsedExpression &expr) {
 
 static bool ContainsNavigation(const ParsedExpression &expr) {
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
-		auto name = StringUtil::Upper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+		auto name = absl::AsciiStrToUpper(expr.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
 		if (name == "PREV" || name == "NEXT" || name == "FIRST" || name == "LAST") {
 			return true;
 		}
@@ -438,7 +440,7 @@ static bool ContainsNavigation(const ParsedExpression &expr) {
 void MatchRecognizeRejectNavigationInAggregate(const ParsedExpression &argument, const string &function_name) {
 	if (ContainsNavigation(argument)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-		                ERR_MSG(StringUtil::Upper(function_name),
+		                ERR_MSG(absl::AsciiStrToUpper(function_name),
 		                        "() aggregates the rows of the match, so a row pattern navigation cannot be nested "
 		                        "inside it"),
 		                CURSOR_POS(argument.GetQueryLocation()));
@@ -469,7 +471,7 @@ MatchRecognizeSteppedNavigation MatchRecognizePeelStep(unique_ptr<ParsedExpressi
 	}
 	if (inner->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &navigation = inner->Cast<FunctionExpression>();
-		auto name = StringUtil::Upper(navigation.FunctionName().GetIdentifierName());
+		auto name = absl::AsciiStrToUpper(navigation.FunctionName().GetIdentifierName());
 		if ((name == "FIRST" || name == "LAST") && !navigation.GetArguments().empty() &&
 		    navigation.GetArguments().size() <= 2) {
 			result.navigated = true;
@@ -551,7 +553,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 	auto &expr = *expr_ptr;
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		auto function_name = absl::AsciiStrToUpper(function.FunctionName().GetIdentifierName());
 		// A condition is decided while the match is still being assembled, so running is the only
 		// semantics it has: RUNNING may be written for clarity, FINAL asks for a match that is not
 		// there yet
@@ -613,7 +615,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 		auto &names = colref.ColumnNames();
 		const auto qualifier =
 		    names.size() >= 2 && !BoundByLambda(lambda_bindings, names[0]) ? names[0].GetIdentifierName() : string();
-		if (!qualifier.empty() && StringUtil::CIEquals(qualifier, define_name)) {
+		if (!qualifier.empty() && absl::EqualsIgnoreCase(qualifier, define_name)) {
 			// the variable being defined is the row being tested, so it is the row itself
 			expr_ptr = MatchRecognizeWithoutQualifier(colref);
 			return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
@@ -630,7 +632,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(unique_ptr<ParsedExpressio
 
 BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function,
                                                      idx_t depth) {
-	const auto function_name = StringUtil::Upper(expr.FunctionName().GetIdentifierName());
+	const auto function_name = absl::AsciiStrToUpper(expr.FunctionName().GetIdentifierName());
 	if (scope != MatchRecognizeScope::CANDIDATE_ROW) {
 		return BindResult(
 		    ERROR_DATA(ERR_CODE(ERRCODE_GROUPING_ERROR),
@@ -778,7 +780,7 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 	// naming it therefore reads exactly what a step naming nothing reads, and can be the same plain
 	// window rather than a position the matcher resolves per candidate row.
 	const bool own_row =
-	    !variable.empty() && StringUtil::CIEquals(variable, define_name) && stepped.last && stepped.offset_value == 0;
+	    !variable.empty() && absl::EqualsIgnoreCase(variable, define_name) && stepped.last && stepped.offset_value == 0;
 	if ((variable.empty() && !stepped.navigated) || own_row) {
 		expr_ptr = std::move(neighbour);
 		// it is a window like any other from here on, so it is bound like one
@@ -865,7 +867,7 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(unique_ptr<ParsedExpressi
 	auto &expr = *expr_ptr;
 	if (expr.GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
-		auto function_name = StringUtil::Upper(function.FunctionName().GetIdentifierName());
+		auto function_name = absl::AsciiStrToUpper(function.FunctionName().GetIdentifierName());
 		// RUNNING and FINAL choose how much of the match the measure sees, which ONE ROW PER MATCH
 		// makes the same thing: its current row is the last one
 		const auto is_running = function.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER;

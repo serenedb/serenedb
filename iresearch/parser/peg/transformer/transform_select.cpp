@@ -34,6 +34,8 @@
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/copy_query_node.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 static bool IsDMLCTEQueryNode(QueryNodeType type) {
@@ -729,7 +731,7 @@ unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(PEGTransformer
 	// resolve the join type name against the JoinType enum (case-insensitive); accept an optional `_join` suffix,
 	// so e.g. `mark` and `mark_join` are equivalent.
 	auto type_name = col_label;
-	if (StringUtil::CIEndsWith(type_name, "_join")) {
+	if (absl::EndsWithIgnoreCase(type_name, "_join")) {
 		type_name = type_name.substr(0, type_name.size() - 5);
 	}
 	result->type = EnumFromString<JoinType>(type_name);
@@ -1030,7 +1032,7 @@ GroupByExpressionInfo
 PEGTransformerFactory::TransformCubeOrRollupClause(PEGTransformer &transformer, const string &cube_or_rollup,
                                                    optional<vector<unique_ptr<ParsedExpression>>> expression) {
 	GroupByExpressionInfo result;
-	result.type = StringUtil::CIEquals(cube_or_rollup, "CUBE") ? GroupByExpressionInfoType::CUBE
+	result.type = absl::EqualsIgnoreCase(cube_or_rollup, "CUBE") ? GroupByExpressionInfoType::CUBE
 	                                                           : GroupByExpressionInfoType::ROLLUP;
 	if (expression) {
 		result.expressions = std::move(*expression);

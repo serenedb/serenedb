@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -138,7 +139,7 @@ public:
 		if (name.empty()) {
 			return false;
 		}
-		return !StringUtil::CharacterIsDigit(name[0]);
+		return !absl::ascii_isdigit(name[0]);
 	}
 
 	template <class PAYLOAD>

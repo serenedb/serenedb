@@ -27,6 +27,7 @@
 #include <azure/storage/blobs/blob_batch.hpp>
 #include <azure/storage/blobs/blob_options.hpp>
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -425,7 +426,7 @@ vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOp
 
 		// Ensure that the retrieved element match the expected pattern
 		for (const auto &key : res.Blobs) {
-			if (StringUtil::EndsWith(key.Name, "/")) {
+			if (absl::EndsWith(key.Name, "/")) {
 				continue;
 			}
 			vector<std::string_view> key_splits = absl::StrSplit(key.Name, '/', absl::SkipEmpty());
@@ -544,7 +545,7 @@ void AzureBlobStorageFileSystem::LoadRemoteFileInfo(AzureFileHandle &handle) {
 			return truncate_file();
 		}
 		// NOTE: honor convention for S3/Azure "foo/" empty file -> "foo" dir marker
-		auto is_dir = StringUtil::EndsWith(afh.GetPath(), "/");
+		auto is_dir = absl::EndsWith(afh.GetPath(), "/");
 		if (!is_dir) {
 			// NOTE: IFF blob proto connection to ADLSv2, check header `X-Ms-Meta-Hdi_isfolder` in raw resp
 			// for is_dir;

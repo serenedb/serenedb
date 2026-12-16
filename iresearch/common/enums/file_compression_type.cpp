@@ -2,6 +2,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 const FileCompressionType FileCompressionType::AUTO_DETECT = FileCompressionType("auto_detect");
@@ -16,7 +19,7 @@ FileCompressionType::FileCompressionType() : compression("uncompressed") {
 }
 
 FileCompressionType::FileCompressionType(string compression_p) : compression(std::move(compression_p)) {
-	compression = StringUtil::Lower(compression);
+	compression = absl::AsciiStrToLower(compression);
 	if (compression == "infer" || compression == "auto") {
 		compression = "auto_detect";
 	} else if (compression == "none" || compression == "null" || compression.empty()) {
@@ -62,11 +65,11 @@ string CompressionExtensionFromType(const FileCompressionType &type) {
 bool IsFileCompressed(string path, const FileCompressionType &type) {
 	auto extension = CompressionExtensionFromType(type);
 	std::size_t question_mark_pos = std::string::npos;
-	if (!StringUtil::StartsWith(path, "\\\\?\\")) {
+	if (!absl::StartsWith(path, "\\\\?\\")) {
 		question_mark_pos = path.find('?');
 	}
 	path = path.substr(0, question_mark_pos);
-	if (StringUtil::EndsWith(path, extension)) {
+	if (absl::EndsWith(path, extension)) {
 		return true;
 	}
 	return false;

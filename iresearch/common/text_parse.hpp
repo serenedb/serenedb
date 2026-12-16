@@ -23,6 +23,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/strings/ascii.h>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -491,19 +492,19 @@ private:
 		const idx_t start_pos = NEGATIVE || *buf == '+' ? 1 : 0;
 		idx_t pos = start_pos;
 		while (pos < len) {
-			if (!StringUtil::CharacterIsDigit(buf[pos])) {
+			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
 					const bool number_before_period = pos > start_pos;
 					pos++;
 					const idx_t start_digit = pos;
-					while (pos < len && StringUtil::CharacterIsDigit(buf[pos])) {
+					while (pos < len && absl::ascii_isdigit(buf[pos])) {
 						if (!OP::template HandleDecimal<STATE, NEGATIVE>(state, static_cast<uint8_t>(buf[pos] - '0'))) {
 							return false;
 						}
 						pos++;
 						if (pos != len && buf[pos] == '_') {
 							pos++;
-							if (pos == len || !StringUtil::CharacterIsDigit(buf[pos])) {
+							if (pos == len || !absl::ascii_isdigit(buf[pos])) {
 								return false;
 							}
 						}
@@ -515,9 +516,9 @@ private:
 						break;
 					}
 				}
-				if (StringUtil::CharacterIsSpace(buf[pos])) {
+				if (absl::ascii_isspace(buf[pos])) {
 					while (++pos < len) {
-						if (!StringUtil::CharacterIsSpace(buf[pos])) {
+						if (!absl::ascii_isspace(buf[pos])) {
 							return false;
 						}
 					}
@@ -545,7 +546,7 @@ private:
 			}
 			if (pos != len && buf[pos] == '_') {
 				pos++;
-				if (pos == len || !StringUtil::CharacterIsDigit(buf[pos])) {
+				if (pos == len || !absl::ascii_isdigit(buf[pos])) {
 					return false;
 				}
 			}
@@ -556,7 +557,7 @@ private:
 public:
 	template <class OP, class STATE>
 	static bool ScanNumberText(const char *buf, idx_t len, char separator, bool is_signed, STATE &state) {
-		while (len > 0 && StringUtil::CharacterIsSpace(*buf)) {
+		while (len > 0 && absl::ascii_isspace(*buf)) {
 			buf++;
 			len--;
 		}
@@ -786,12 +787,12 @@ private:
 	}
 
 	[[gnu::always_inline]] static bool LeadingZero(const char *value, idx_t size) {
-		return size > 1 && value[0] == '0' && StringUtil::CharacterIsDigit(value[1]);
+		return size > 1 && value[0] == '0' && absl::ascii_isdigit(value[1]);
 	}
 
 	static uint64_t DigitIn(char c, uint64_t base) {
 		const auto lower = static_cast<uint8_t>(c | 0x20);
-		const uint64_t digit = StringUtil::CharacterIsDigit(c) ? static_cast<uint64_t>(c - '0')
+		const uint64_t digit = absl::ascii_isdigit(c) ? static_cast<uint64_t>(c - '0')
 		                       : lower >= 'a' && lower <= 'f'  ? static_cast<uint64_t>(lower - 'a' + 10)
 		                                                       : base;
 		return digit < base ? digit : base;
@@ -836,7 +837,7 @@ private:
 		using M = IntegerMagnitude<T>;
 		const char *const end = value + size;
 		const char *ptr = value;
-		while (ptr != end && StringUtil::CharacterIsSpace(*ptr)) {
+		while (ptr != end && absl::ascii_isspace(*ptr)) {
 			ptr++;
 		}
 		if (ptr == end) {
@@ -872,7 +873,7 @@ private:
 				base = 2;
 			} else if (!STRICT && kind == 'o') {
 				base = 8;
-			} else if (STRICT && StringUtil::CharacterIsDigit(ptr[1])) {
+			} else if (STRICT && absl::ascii_isdigit(ptr[1])) {
 				return Failed(TextFailure::SYNTAX, ptr + 1 - value);
 			}
 			if (base != 10) {
@@ -888,7 +889,7 @@ private:
 				if (__builtin_mul_overflow(magnitude, base, &magnitude) ||
 				    __builtin_add_overflow(magnitude, digit, &magnitude) || magnitude > bound) {
 					if constexpr (PREFIX) {
-						while (ptr != end && StringUtil::CharacterIsDigit(*ptr)) {
+						while (ptr != end && absl::ascii_isdigit(*ptr)) {
 							ptr++;
 						}
 					} else if constexpr (!POSTGRES && !STRICT) {
@@ -926,7 +927,7 @@ private:
 			return Parsed(ptr - value);
 		}
 		if (!STRICT || base == 10) {
-			while (ptr != end && StringUtil::CharacterIsSpace(*ptr)) {
+			while (ptr != end && absl::ascii_isspace(*ptr)) {
 				ptr++;
 			}
 		}
@@ -1197,7 +1198,7 @@ private:
 			if (parsed.ec != std::errc() && parsed.ec != std::errc::result_out_of_range) {
 				return Failed(TextFailure::SYNTAX, ptr - value);
 			}
-			while (ptr != end && StringUtil::CharacterIsSpace(*ptr)) {
+			while (ptr != end && absl::ascii_isspace(*ptr)) {
 				ptr++;
 			}
 			if (ptr != end) {
@@ -1210,7 +1211,7 @@ private:
 		} else {
 			constexpr bool STRICT = STRICT_FORM<FORM>;
 			const char *ptr = value;
-			while (ptr != end && StringUtil::CharacterIsSpace(*ptr)) {
+			while (ptr != end && absl::ascii_isspace(*ptr)) {
 				ptr++;
 			}
 			if (ptr == end) {
@@ -1230,7 +1231,7 @@ private:
 			const bool number = parsed.ec == std::errc() || parsed.ec == std::errc::result_out_of_range;
 			const char *stop = parsed.ptr;
 			if (number && !STRICT) {
-				while (stop != end && StringUtil::CharacterIsSpace(*stop)) {
+				while (stop != end && absl::ascii_isspace(*stop)) {
 					stop++;
 				}
 			}
@@ -1247,8 +1248,8 @@ private:
 					digits += *it;
 					continue;
 				}
-				if (it == ptr || it + 1 == end || !StringUtil::CharacterIsDigit(it[-1]) ||
-				    !StringUtil::CharacterIsDigit(it[1])) {
+				if (it == ptr || it + 1 == end || !absl::ascii_isdigit(it[-1]) ||
+				    !absl::ascii_isdigit(it[1])) {
 					return Failed(TextFailure::SYNTAX, it - value);
 				}
 			}
@@ -1306,7 +1307,7 @@ private:
 		    duckdb::Date::TryConvertDate(value, length, pos, out, special, STRICT, false, &month_range, bc);
 		const idx_t date_end = pos;
 		if (result == DateCastResult::SUCCESS) {
-			while (pos < length && StringUtil::CharacterIsSpace(value[pos])) {
+			while (pos < length && absl::ascii_isspace(value[pos])) {
 				pos++;
 			}
 			if (pos == length) {

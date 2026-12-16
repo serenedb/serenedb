@@ -54,6 +54,8 @@
 #include "iresearch/common/string_format.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
@@ -459,7 +461,7 @@ ShellState::~ShellState() {
 }
 
 bool ShellState::IsSpace(char c) {
-	return duckdb::StringUtil::CharacterIsSpace(c);
+	return absl::ascii_isspace(c);
 }
 
 bool ShellState::IsDigit(char c) {
@@ -693,7 +695,7 @@ int64_t ShellState::StringToInt(const string &arg) {
 		}
 	}
 	for (i = 0; i < ArraySize(aMult); i++) {
-		if (StringUtil::CIEquals(aMult[i].zSuffix, zArg)) {
+		if (absl::EqualsIgnoreCase(aMult[i].zSuffix, zArg)) {
 			v *= aMult[i].iMult;
 			break;
 		}
@@ -1073,7 +1075,7 @@ bool ShellState::TryForwardClusterDdl(const duckdb::SQLStatement &statement, con
 		auto &info = *statement.Cast<duckdb::AttachStatement>().info;
 		auto entry = info.options.find("type");
 		forward = entry != info.options.end() && !entry->second.IsNull() &&
-		          duckdb::StringUtil::CIEquals(entry->second.ToString(), "serenedb");
+		          absl::EqualsIgnoreCase(entry->second.ToString(), "serenedb");
 		break;
 	}
 	case duckdb::StatementType::CREATE_STATEMENT:
@@ -1472,10 +1474,10 @@ bool ShellState::StringToBool(const string &zArg) {
 	if (i > 0 && zArg[i] == 0) {
 		return bool(ShellState::StringToInt(zArg) & 0xffffffff);
 	}
-	if (StringUtil::CIEquals(zArg, "on") || StringUtil::CIEquals(zArg, "yes")) {
+	if (absl::EqualsIgnoreCase(zArg, "on") || absl::EqualsIgnoreCase(zArg, "yes")) {
 		return true;
 	}
-	if (StringUtil::CIEquals(zArg, "off") || StringUtil::CIEquals(zArg, "no")) {
+	if (absl::EqualsIgnoreCase(zArg, "off") || absl::EqualsIgnoreCase(zArg, "no")) {
 		return false;
 	}
 	Print(PrintOutput::STDERR, absl::StrCat("ERROR: Not a boolean value: \"", zArg, "\". Assuming \"no\".\n"));
@@ -1526,7 +1528,7 @@ FILE *ShellState::OpenOutputFile(const char *zFile, int bTextMode) {
 }
 
 string ShellState::EnvironmentVariable(const char *name) const {
-	return absl::StrCat(StringUtil::Upper(engine.name), "_", name);
+	return absl::StrCat(absl::AsciiStrToUpper(engine.name), "_", name);
 }
 
 string ShellState::InitFileName() const {
@@ -1740,7 +1742,7 @@ static string ErrorToJSON(const string &message) {
 			text = message.substr(prefix_pos + 8);
 		}
 	}
-	StringUtil::RTrim(text);
+	absl::StripTrailingAsciiWhitespace(&text);
 	ErrorData error(type, text);
 	error.ConvertErrorToJSON();
 	return error.Message();
@@ -1968,7 +1970,7 @@ bool ShellState::ImportData(const vector<string> &args) {
 		for (auto &entry : function_map) {
 			for (auto &compression_suffix : compression_suffixes) {
 				auto suffix = entry.first + compression_suffix;
-				if (StringUtil::EndsWith(file_name, suffix)) {
+				if (absl::EndsWith(file_name, suffix)) {
 					function = entry.second;
 					break;
 				}
@@ -3178,7 +3180,7 @@ int ShellState::ProcessInput(InputMode mode) {
 		} else {
 			numCtrlC = 0;
 		}
-		if (mode == InputMode::DUCKDB_RC && !StringUtil::StartsWith(zLine, ".startup_text")) {
+		if (mode == InputMode::DUCKDB_RC && !absl::StartsWith(zLine, ".startup_text")) {
 			if (startup_text == StartupText::ALL) {
 				ShellHighlight highlight(*this);
 				highlight.PrintText(absl::StrCat("-- Loading resources from ", duckdb_rc_path, "\n"),
@@ -3781,16 +3783,16 @@ bool ShellState::DetectAgentEnvironment(string &agent_name, string &marker) {
 static OptionType AgentModeFromEnvironment(ShellState &state) {
 	auto variable = state.EnvironmentVariable("AGENT_MODE");
 	auto value = getenv(variable.c_str());
-	if (!value || !value[0] || StringUtil::CIEquals(value, "auto")) {
+	if (!value || !value[0] || absl::EqualsIgnoreCase(value, "auto")) {
 		return OptionType::DEFAULT;
 	}
 	for (auto on : {"1", "on", "true", "yes"}) {
-		if (StringUtil::CIEquals(value, on)) {
+		if (absl::EqualsIgnoreCase(value, on)) {
 			return OptionType::ON;
 		}
 	}
 	for (auto off : {"0", "off", "false", "no"}) {
-		if (StringUtil::CIEquals(value, off)) {
+		if (absl::EqualsIgnoreCase(value, off)) {
 			return OptionType::OFF;
 		}
 	}
@@ -3904,7 +3906,7 @@ static void CollectScanEstimates(duckdb::ClientContext &context, duckdb::Logical
 		ScanEstimate scan;
 		auto table = get.GetTable();
 		scan.name =
-		    table ? table->name.GetIdentifierName() : StringUtil::Lower(get.function.GetName().GetIdentifierName());
+		    table ? table->name.GetIdentifierName() : absl::AsciiStrToLower(get.function.GetName().GetIdentifierName());
 		scan.rows = get.EstimateCardinality(context);
 		scans.push_back(std::move(scan));
 	}

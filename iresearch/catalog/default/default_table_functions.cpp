@@ -11,6 +11,7 @@
 #include "iresearch/common/mutex.hpp"
 #include "iresearch/common/unordered_map.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -204,7 +205,7 @@ unique_ptr<CatalogEntry> DefaultTableFunctionGenerator::CreateDefaultEntry(Clien
 vector<Identifier> DefaultTableFunctionGenerator::GetDefaultEntries() {
 	vector<Identifier> result;
 	for (idx_t index = 0; internal_table_macros[index].name != nullptr; index++) {
-		if (StringUtil::Lower(internal_table_macros[index].name) != internal_table_macros[index].name) {
+		if (absl::AsciiStrToLower(internal_table_macros[index].name) != internal_table_macros[index].name) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("Default macro name ", internal_table_macros[index].name, " should be lowercase"));
 		}

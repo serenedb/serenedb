@@ -6,6 +6,8 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -44,7 +46,7 @@ public:
 	unique_ptr<BaseSecret> Create() {
 		S3SecretConfig::ApplySecretDefaults(input, *secret);
 		for (const auto &option : input.options) {
-			ApplyOption(StringUtil::Lower(option.first), option.second);
+			ApplyOption(absl::AsciiStrToLower(option.first), option.second);
 		}
 		return std::move(secret);
 	}
@@ -57,7 +59,7 @@ private:
 		} else if (name == "region" || name == "session_token" || name == "endpoint" || name == "kms_key_id") {
 			secret->secret_map[Identifier(name)] = value.ToString();
 		} else if (name == "url_style") {
-			auto url_style = StringUtil::Lower(value.ToString());
+			auto url_style = absl::AsciiStrToLower(value.ToString());
 			S3AuthURLParams::ParseStyle(url_style);
 			secret->secret_map[Identifier(name)] = std::move(url_style);
 		} else if (name == "use_ssl" || name == "verify_ssl" || name == "url_compatibility_mode" ||
@@ -89,11 +91,11 @@ private:
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 			                ERR_MSG("Can not set `refresh` and `refresh_info` at the same time"));
 		}
-		refresh = StringUtil::Lower(value.GetValue<string>()) == "auto";
+		refresh = absl::EqualsIgnoreCase(value.GetValue<string>(), "auto");
 		secret->secret_map["refresh"] = Value("auto");
 		child_list_t<Value> struct_fields;
 		for (const auto &option : input.options) {
-			struct_fields.emplace_back(StringUtil::Lower(option.first), option.second);
+			struct_fields.emplace_back(absl::AsciiStrToLower(option.first), option.second);
 		}
 		secret->redact_keys.insert("refresh_info");
 		secret->secret_map["refresh_info"] = Value::STRUCT(struct_fields);
@@ -303,7 +305,7 @@ unique_ptr<BaseSecret> CreateBearerTokenFunctions::CreateBearerSecretFromConfig(
 	string token;
 
 	for (const auto &named_param : input.options) {
-		auto lower_name = StringUtil::Lower(named_param.first);
+		auto lower_name = absl::AsciiStrToLower(named_param.first);
 		if (lower_name == "token") {
 			token = named_param.second.ToString();
 		}

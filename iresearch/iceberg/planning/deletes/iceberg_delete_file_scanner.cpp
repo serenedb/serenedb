@@ -17,6 +17,7 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <variant>
@@ -376,7 +377,7 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteE
 	vector<reference<const IcebergDeleteScanEntry>> equality_delete_entries;
 	for (auto &scan_entry : entries) {
 		auto &data_file = scan_entry.file;
-		if (StringUtil::CIEquals(data_file.file_format, "parquet")) {
+		if (absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
 			switch (data_file.content) {
 			case IcebergManifestEntryContentType::POSITION_DELETES:
 				positional_delete_entries.emplace_back(scan_entry);
@@ -389,7 +390,7 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(const IcebergDeleteE
 				                ERR_MSG("Delete manifest references Parquet file '", data_file.file_path,
 				                        "' with content type ", static_cast<uint8_t>(data_file.content)));
 			}
-		} else if (StringUtil::CIEquals(data_file.file_format, "puffin")) {
+		} else if (absl::EqualsIgnoreCase(data_file.file_format, "puffin")) {
 			ScanPuffinFile(context, scan_entry);
 		} else {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

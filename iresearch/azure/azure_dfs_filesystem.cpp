@@ -23,6 +23,7 @@
 #include <azure/storage/files/datalake/datalake_file_system_client.hpp>
 #include <azure/storage/files/datalake/datalake_options.hpp>
 #include <azure/storage/files/datalake/datalake_responses.hpp>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <cstddef>
 #include <filesystem>
@@ -371,7 +372,7 @@ bool AzureDfsStorageFileSystem::ListFilesExtended(const string &path_in,
 	auto fs = storage_context->As<AzureDfsContextState>().GetDfsFileSystemClient(url.container);
 	auto dir_client = fs.GetDirectoryClient(url.path);
 
-	auto child_strip_len = url.path.size() + (StringUtil::EndsWith(url.path, "/") ? 0 : 1);
+	auto child_strip_len = url.path.size() + (absl::EndsWith(url.path, "/") ? 0 : 1);
 	bool rv = false;
 	for (auto page = dir_client.ListPaths(listing.recursive); page.HasPage(); page.MoveToNextPage()) {
 		for (auto &child : page.Paths) {
@@ -447,7 +448,7 @@ void AzureDfsStorageFileSystem::LoadRemoteFileInfo(AzureFileHandle &handle) {
 			return truncate_file();
 		}
 		// NOTE: honor convention for S3/Azure "foo/" empty file -> "foo" dir marker
-		auto is_dir = StringUtil::EndsWith(afh.GetPath(), "/") || res_props.Value.IsDirectory;
+		auto is_dir = absl::EndsWith(afh.GetPath(), "/") || res_props.Value.IsDirectory;
 		return set_props(is_dir, res_props.Value.FileSize, ToTimestamp(res_props.Value.LastModified),
 		                 res_props.Value.ETag.ToString());
 	} catch (const Azure::Storage::StorageException &e) {

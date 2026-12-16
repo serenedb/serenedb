@@ -10,6 +10,7 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 
+#include <absl/strings/ascii.h>
 #include <string>
 
 namespace duckdb {
@@ -56,7 +57,7 @@ static unique_ptr<FunctionData> IcebergSnapshotsBind(ClientContext &context, Tab
 	auto bind_data = make_uniq<IcebergSnaphotsBindData>();
 	IcebergOptions options;
 	for (auto &kv : input.named_parameters) {
-		auto loption = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		if (loption == "metadata_compression_codec") {
 			options.metadata_compression_codec = StringValue::Get(kv.second);
 		} else if (loption == "version") {

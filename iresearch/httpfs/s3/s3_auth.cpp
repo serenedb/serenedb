@@ -7,6 +7,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
@@ -48,9 +50,9 @@ bool S3SSECustomerKey::operator==(const S3SSECustomerKey &other) const {
 void AWSEnvironmentCredentialsProvider::SetExtensionOptionValue(const Identifier &key, const char *env_var_name) {
 	const auto env_value = std::getenv(env_var_name);
 	if (env_value) {
-		if (StringUtil::CIEquals(env_value, "false")) {
+		if (absl::EqualsIgnoreCase(env_value, "false")) {
 			this->config.SetOption(key, Value(false));
-		} else if (StringUtil::CIEquals(env_value, "true")) {
+		} else if (absl::EqualsIgnoreCase(env_value, "true")) {
 			this->config.SetOption(key, Value(true));
 		} else {
 			this->config.SetOption(key, Value(env_value));
@@ -106,7 +108,7 @@ S3AuthParams S3AuthResolver::Resolve(S3KeyValueReader &secret_reader, const stri
 static void SetEndpoint(S3AuthConfig &config, string endpoint) {
 	config.endpoint = std::move(endpoint);
 	auto trimmed_endpoint = config.endpoint;
-	StringUtil::Trim(trimmed_endpoint);
+	absl::StripAsciiWhitespace(&trimmed_endpoint);
 	config.endpoint_mode = trimmed_endpoint.empty() ? S3EndpointMode::AUTOMATIC : S3EndpointMode::EXPLICIT;
 }
 
@@ -162,13 +164,13 @@ static bool EndpointIsAWS(const NormalizedS3Endpoint &endpoint) {
 	if (endpoint.IsEmpty()) {
 		return true;
 	}
-	return StringUtil::StartsWith(endpoint.GetHost(), "s3.") &&
-	       StringUtil::EndsWith(endpoint.GetHost(), ".amazonaws.com");
+	return absl::StartsWith(endpoint.GetHost(), "s3.") &&
+	       absl::EndsWith(endpoint.GetHost(), ".amazonaws.com");
 }
 
 static bool EndpointIsUnresolved(const string &endpoint) {
 	auto trimmed_endpoint = endpoint;
-	StringUtil::Trim(trimmed_endpoint);
+	absl::StripAsciiWhitespace(&trimmed_endpoint);
 	return trimmed_endpoint.empty();
 }
 

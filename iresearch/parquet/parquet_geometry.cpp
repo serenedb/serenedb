@@ -2,6 +2,7 @@
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 
+#include <absl/strings/match.h>
 #include <utility>
 #include <vector>
 
@@ -65,7 +66,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			}
 
 			const auto version = version_val->GetString();
-			if (StringUtil::StartsWith(version, "3")) {
+			if (absl::StartsWith(version, "3")) {
 				// Guard against a breaking future 3.0 version
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 				                ERR_MSG("Geoparquet version ", version, " is not supported"));
@@ -162,7 +163,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column, const string &column_name,
                        const CoordinateReferenceSystem &crs, GeoParquetVersion version) {
 	// This is the default in GeoParquet
-	if (StringUtil::CIEquals("OGC:CRS84", crs.GetIdentifier())) {
+	if (absl::EqualsIgnoreCase("OGC:CRS84", crs.GetIdentifier())) {
 		// Dont write the default
 		return;
 	}

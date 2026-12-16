@@ -26,6 +26,7 @@
 #include "iresearch/formats/copy_rows_writer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -71,7 +72,7 @@ bool IsAvroIdentifier(const string &name) {
 	}
 	for (idx_t i = 0; i < name.size(); i++) {
 		const auto c = name[i];
-		if (!(StringUtil::CharacterIsAlpha(c) || c == '_' || (i && StringUtil::CharacterIsDigit(c)))) {
+		if (!(absl::ascii_isalpha(c) || c == '_' || (i && absl::ascii_isdigit(c)))) {
 			return false;
 		}
 	}

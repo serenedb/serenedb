@@ -1,3 +1,4 @@
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/limits.hpp"
@@ -201,7 +202,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			    order.orders[0].expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 				auto &colref = order.orders[0].expression->Cast<ColumnRefExpression>();
 				if (colref.ColumnNames().size() == 1 &&
-				    StringUtil::CIEquals(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
+				    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
 					auto matching = bind_context.GetMatchingBindings("all");
 					if (matching.empty()) {
 						auto order_type = config.ResolveOrder(context, order.orders[0].type);
@@ -649,7 +650,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	    group_expressions.size() == 1 && group_expressions[0]->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &colref = group_expressions[0]->Cast<ColumnRefExpression>();
 		if (colref.ColumnNames().size() == 1 &&
-		    StringUtil::CIEquals(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
+		    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
 			auto matching = bind_context.GetMatchingBindings("all");
 			if (matching.empty()) {
 				statement.aggregate_handling = AggregateHandling::FORCE_AGGREGATES;

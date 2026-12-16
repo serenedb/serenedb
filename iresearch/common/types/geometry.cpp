@@ -14,6 +14,7 @@
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -127,7 +128,7 @@ public:
 
 	bool TryMatch(const char *str) {
 		auto ptr = pos;
-		while (*str && pos < end && StringUtil::CharacterToLower(*pos) == StringUtil::CharacterToLower(*str)) {
+		while (*str && pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(*str)) {
 			pos++;
 			str++;
 		}
@@ -140,7 +141,7 @@ public:
 	}
 
 	bool TryMatch(char c) {
-		if (pos < end && StringUtil::CharacterToLower(*pos) == StringUtil::CharacterToLower(c)) {
+		if (pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(c)) {
 			pos++;
 			SkipWhitespace(); // remove trailing whitespace
 			return true;      // matched
@@ -221,7 +222,7 @@ public:
 	}
 
 	void SkipWhitespace() {
-		while (pos < end && StringUtil::CharacterIsSpace(*pos)) {
+		while (pos < end && absl::ascii_isspace(*pos)) {
 			pos++;
 		}
 	}

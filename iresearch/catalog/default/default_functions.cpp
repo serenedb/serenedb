@@ -11,6 +11,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -344,7 +345,7 @@ unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientCont
 vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
 	vector<Identifier> result;
 	auto add_entry = [&](const DefaultMacro &macro) {
-		if (StringUtil::Lower(macro.name) != macro.name) {
+		if (absl::AsciiStrToLower(macro.name) != macro.name) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 			                ERR_MSG("Default macro name ", macro.name, " should be lowercase"));
 		}

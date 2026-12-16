@@ -74,6 +74,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -923,14 +924,14 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
 								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 								                ERR_MSG("return type mismatch in function declared to return ",
-								                        StringUtil::Lower(resolved.ToString())),
+								                        absl::AsciiStrToLower(resolved.ToString())),
 								                ERR_DETAIL("Actual return type is ",
-								                           StringUtil::Lower(bound.types[0].ToString()), "."));
+								                           absl::AsciiStrToLower(bound.types[0].ToString()), "."));
 							}
 							if (bound.types.size() != 1) {
 								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 								                ERR_MSG("return type mismatch in function declared to return ",
-								                        StringUtil::Lower(resolved.ToString())),
+								                        absl::AsciiStrToLower(resolved.ToString())),
 								                ERR_DETAIL("Final statement must return exactly one column."));
 							}
 						}
@@ -950,8 +951,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (!types_compatible(actual, resolved)) {
 							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 							                ERR_MSG("return type mismatch in function declared to return ",
-							                        StringUtil::Lower(resolved.ToString())),
-							                ERR_DETAIL("Actual return type is ", StringUtil::Lower(actual.ToString()), "."));
+							                        absl::AsciiStrToLower(resolved.ToString())),
+							                ERR_DETAIL("Actual return type is ", absl::AsciiStrToLower(actual.ToString()), "."));
 						}
 					}
 				}
@@ -995,14 +996,14 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
 							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 							                ERR_MSG("return type mismatch in function declared to return ",
-							                        StringUtil::Lower(declared[0].ToString())),
-							                ERR_DETAIL("Actual return type is ", StringUtil::Lower(bound.types[0].ToString()),
-							                           "."));
+							                        absl::AsciiStrToLower(declared[0].ToString())),
+							                ERR_DETAIL("Actual return type is ",
+							                           absl::AsciiStrToLower(bound.types[0].ToString()), "."));
 						}
 						if (bound.types.size() != 1) {
 							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 							                ERR_MSG("return type mismatch in function declared to return ",
-							                        StringUtil::Lower(declared[0].ToString())),
+							                        absl::AsciiStrToLower(declared[0].ToString())),
 							                ERR_DETAIL("Final statement must return exactly one column."));
 						}
 					} else if (is_table) {
@@ -1011,8 +1012,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
 								                ERR_MSG("return type mismatch in function declared to return record"),
 								                ERR_DETAIL("Final statement returns ",
-								                           StringUtil::Lower(bound.types[i].ToString()), " instead of ",
-								                           StringUtil::Lower(declared[i].ToString()), " at column ", i + 1,
+								                           absl::AsciiStrToLower(bound.types[i].ToString()), " instead of ",
+								                           absl::AsciiStrToLower(declared[i].ToString()), " at column ", i + 1,
 								                           "."));
 							}
 						}
@@ -1589,14 +1590,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
 			provider_string =
-			    StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
 		}
 		if (info.type) {
 			auto bound_type = default_binder.Bind(info.type);
 			if (bound_type->HasParameter()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
-			type_string = StringUtil::Lower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
+			type_string =
+			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
 		}
 		if (info.scope) {
 			auto bound_scope = default_binder.Bind(info.scope);

@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -193,12 +194,12 @@ static bool SectionMatchesFilter(std::string_view section_id, std::string_view s
 		return true;
 	}
 	// Check if section_path starts with filter (is a child of the filtered section)
-	if (StringUtil::StartsWith(section_path, absl::StrCat(filter, "/"))) {
+	if (absl::StartsWith(section_path, absl::StrCat(filter, "/"))) {
 		return true;
 	}
 	// Check if section_path contains the filter as a component
 	if (section_path.find(absl::StrCat("/", filter, "/")) != string::npos ||
-	    StringUtil::EndsWith(section_path, absl::StrCat("/", filter))) {
+	    absl::EndsWith(section_path, absl::StrCat("/", filter))) {
 		return true;
 	}
 	return false;

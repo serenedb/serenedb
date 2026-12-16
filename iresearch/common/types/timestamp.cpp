@@ -14,6 +14,7 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/windows.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <ctime>
@@ -26,14 +27,14 @@ atomic<TimeZoneNames::known_t> TimeZoneNames::known {nullptr};
 atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations {nullptr};
 
 static bool CanStartTimestampSuffix(char c, bool zone_names) {
-	return c == 'Z' || c == '+' || c == '-' || StringUtil::CharacterIsSpace(c) ||
-	       (zone_names && StringUtil::CharacterIsAlpha(c));
+	return c == 'Z' || c == '+' || c == '-' || absl::ascii_isspace(c) ||
+	       (zone_names && absl::ascii_isalpha(c));
 }
 
 static bool DateTookEra(const char *str, idx_t pos) {
 	bool bc = false;
 	return pos >= 3 && (str[pos - 1] == ')' ||
-	                    (StringUtil::CharacterIsSpace(str[pos - 3]) && Date::TryParseEra(str + pos - 2, 2, bc)));
+	                    (absl::ascii_isspace(str[pos - 3]) && Date::TryParseEra(str + pos - 2, 2, bc)));
 }
 
 // timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for time
@@ -90,7 +91,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 	const auto zone_check = TimeZoneNames::Check();
 	auto time_len = Time::FieldsEnd(str + pos, len - pos);
 	if (time_len == 0 && pos < len &&
-	    (str[pos] == '+' || str[pos] == '-' || (zone_check && StringUtil::CharacterIsAlpha(str[pos])))) {
+	    (str[pos] == '+' || str[pos] == '-' || (zone_check && absl::ascii_isalpha(str[pos])))) {
 		time = dtime_t(0);
 	} else {
 		idx_t time_pos = 0;
@@ -129,9 +130,9 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		}
 		const bool spaced = zone_pos > pos;
 		const bool sign = zone_pos < len && (str[zone_pos] == '+' || str[zone_pos] == '-');
-		const bool name_after_z = zone_check && zone_pos + 1 < len && StringUtil::CharacterIsAlpha(str[zone_pos + 1]);
+		const bool name_after_z = zone_check && zone_pos + 1 < len && absl::ascii_isalpha(str[zone_pos + 1]);
 		if (zone_pos < len && str[zone_pos] == 'Z' &&
-		    ((!spaced && !name_after_z) || zone_pos + 1 == len || StringUtil::CharacterIsSpace(str[zone_pos + 1]))) {
+		    ((!spaced && !name_after_z) || zone_pos + 1 == len || absl::ascii_isspace(str[zone_pos + 1]))) {
 			// skip a "Z" at the end (as per the ISO8601 specs)
 			pos = zone_pos + 1;
 			has_offset = true;
@@ -166,7 +167,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		}
 
 		// skip any spaces at the end
-		while (pos < len && StringUtil::CharacterIsSpace(str[pos])) {
+		while (pos < len && absl::ascii_isspace(str[pos])) {
 			pos++;
 		}
 		if (pos < len) {
@@ -299,7 +300,7 @@ static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, in
 	const auto read_digits = [&](int64_t &value) {
 		const auto start = curpos;
 		value = 0;
-		while (curpos < len && StringUtil::CharacterIsDigit(str[curpos])) {
+		while (curpos < len && absl::ascii_isdigit(str[curpos])) {
 			if (value <= NumericLimits<int32_t>::Maximum()) {
 				value = value * 10 + (str[curpos] - '0');
 			}
@@ -363,12 +364,12 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 		return false;
 	}
 	curpos++;
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected H
 		return false;
 	}
 	hh = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected HH
 		return false;
 	}
@@ -387,14 +388,14 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	if (colons_used) {
 		curpos++;
 	}
-	if (curpos + 2 > len || !StringUtil::CharacterIsDigit(str[curpos])) {
+	if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
 		// no MM specifier
 		pos = curpos;
 		return colons_used ? false : true;
 	}
 	// we have an MM specifier: parse it
 	mm = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected MM
 		return false;
 	}
@@ -411,14 +412,14 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	}
 	// Skip colon and read seconds
 	curpos++;
-	if (curpos + 2 > len || !StringUtil::CharacterIsDigit(str[curpos])) {
+	if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
 		// no SS specifier
 		pos = curpos;
 		return colons_used ? false : true;
 	}
 	// we have an SS specifier: parse it
 	ss = (str[curpos++] - '0');
-	if (!StringUtil::CharacterIsDigit(str[curpos])) {
+	if (!absl::ascii_isdigit(str[curpos])) {
 		// expected SS
 		return false;
 	}

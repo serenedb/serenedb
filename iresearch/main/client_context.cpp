@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/catalog/catalog.hpp"
@@ -1050,8 +1051,8 @@ void ClientContext::CheckFileAccess(const string &requested, RoleCapability suff
 		if (granted == path) {
 			return true;
 		}
-		if (!granted.empty() && StringUtil::StartsWith(path, granted) &&
-		    (StringUtil::EndsWith(granted, "/") || path[granted.size()] == '/')) {
+		if (!granted.empty() && absl::StartsWith(path, granted) &&
+		    (absl::EndsWith(granted, "/") || path[granted.size()] == '/')) {
 			return true;
 		}
 		return FileSystem::HasGlob(granted) && Glob(path.c_str(), path.size(), granted.c_str(), granted.size());

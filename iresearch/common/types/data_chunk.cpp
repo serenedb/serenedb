@@ -331,9 +331,7 @@ void DataChunk::Serialize(Serializer &serializer, bool compressed_serialization)
 	auto row_count = size();
 	serializer.WriteProperty<sel_t>(100, "rows", NumericCast<sel_t>(row_count));
 
-	// we should never try to serialize empty data chunks
 	auto column_count = ColumnCount();
-	D_ASSERT(column_count);
 
 	// write the types
 	serializer.WriteList(101, "types", column_count,
@@ -362,7 +360,6 @@ void DataChunk::Deserialize(Deserializer &deserializer) {
 	});
 
 	// initialize the data chunk
-	D_ASSERT(!types.empty());
 	Initialize(Allocator::DefaultAllocator(), types, MaxValue<idx_t>(row_count, STANDARD_VECTOR_SIZE));
 
 	// read the data

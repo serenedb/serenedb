@@ -15,6 +15,7 @@
 #include "iresearch/utils/pg/sql_exception.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ const irs::pg::SqlErrorData &ErrorData::NoError() {
 }
 
 string ErrorData::SanitizeErrorMessage(string error) {
-	return StringUtil::Replace(std::move(error), std::string_view("\0", 1), "\\0");
+	return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 
 string ErrorData::ConstructFinalMessage(std::string_view query) const {

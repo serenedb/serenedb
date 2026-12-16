@@ -19,8 +19,6 @@
 
 #include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
-#include <absl/strings/match.h>
-#include <absl/strings/str_join.h>
 #include <cstring>
 
 namespace duckdb {
@@ -48,7 +46,6 @@ struct string_t;
 class StringUtil {
 public:
 	static uint8_t GetHexValue(char c);
-	static bool CharacterIsHex(char c);
 
 	static uint8_t GetBinaryValue(char c) {
 		if (c >= '0' && c <= '1') {
@@ -58,32 +55,8 @@ public:
 		                ERR_MSG("Invalid input for binary digit: ", std::string_view(&c, 1)));
 	}
 
-	static bool CharacterIsSpace(char c) {
-		return c == ' ' || (c >= '\t' && c <= '\r');
-	}
 	static bool CharacterIsNewline(char c) {
 		return c == '\n' || c == '\r';
-	}
-	static bool CharacterIsDigit(char c) {
-		return c >= '0' && c <= '9';
-	}
-	static char CharacterToUpper(char c) {
-		if (c >= 'a' && c <= 'z') {
-			return UnsafeNumericCast<char>(c - ('a' - 'A'));
-		}
-		return c;
-	}
-	static char CharacterToLower(char c) {
-		if (c >= 'A' && c <= 'Z') {
-			return UnsafeNumericCast<char>(c + ('a' - 'A'));
-		}
-		return c;
-	}
-	static bool CharacterIsAlpha(char c) {
-		return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-	}
-	static bool CharacterIsAlphaNumeric(char c) {
-		return CharacterIsAlpha(c) || CharacterIsDigit(c);
 	}
 	static bool CharacterIsOperator(char c) {
 		if (c == '_') {
@@ -103,22 +76,6 @@ public:
 		}
 		return false;
 	}
-
-	//! Returns true if the needle string exists in the haystack
-	DUCKDB_API static bool Contains(std::string_view haystack, std::string_view needle);
-	DUCKDB_API static bool Contains(std::string_view haystack, char needle_char);
-
-	//! Returns the position of needle string within the haystack
-	DUCKDB_API static optional_idx Find(std::string_view haystack, std::string_view needle);
-
-	//! Returns true if the target string starts with the given prefix
-	DUCKDB_API static bool StartsWith(std::string_view str, std::string_view prefix);
-
-	//! Returns true if the target string ends with the given suffix
-	DUCKDB_API static bool EndsWith(std::string_view str, std::string_view suffix);
-
-	//! Returns the size in bytes of the longest common prefix
-	DUCKDB_API static idx_t GetCommonPrefixSize(std::string_view left, std::string_view right);
 
 	//! Replaces a prefix with its exclusive upper bound in byte order
 	DUCKDB_API static bool FindNextPrefix(string &prefix);
@@ -165,12 +122,6 @@ public:
 
 	DUCKDB_API static idx_t ParseFormattedBytes(const string &arg);
 
-	//! Convert a string to UPPERCASE
-	DUCKDB_API static string Upper(std::string_view str);
-
-	//! Convert a string to lowercase
-	DUCKDB_API static string Lower(std::string_view str);
-
 	//! Convert a string to Title Case
 	DUCKDB_API static string Title(std::string_view str);
 
@@ -183,26 +134,6 @@ public:
 	}
 	static uint64_t CIHash(const char *str, idx_t size) {
 		return absl::hash_internal::CaseInsensitiveHash64(str, size);
-	}
-
-	//! Case insensitive equals
-	static bool CIEquals(std::string_view l1, std::string_view l2) {
-		return absl::EqualsIgnoreCase(l1, l2);
-	}
-
-	//! Case insensitive equals (null-terminated strings)
-	static bool CIEquals(const char *l1, idx_t l1_size, const char *l2, idx_t l2_size) {
-		return absl::EqualsIgnoreCase({l1, l1_size}, {l2, l2_size});
-	}
-
-	//! Case insensitive starts-with
-	static bool CIStartsWith(std::string_view str, std::string_view prefix) {
-		return absl::StartsWithIgnoreCase(str, prefix);
-	}
-
-	//! Case insensitive ends-with
-	static bool CIEndsWith(std::string_view str, std::string_view suffix) {
-		return absl::EndsWithIgnoreCase(str, suffix);
 	}
 
 	//! Case insensitive compare
@@ -219,14 +150,8 @@ public:
 	//! Split the input string into a vector of strings based on the split string
 	DUCKDB_API static vector<string> Split(std::string_view input, std::string_view split);
 
-	//! Remove the whitespace char in the right end of the string
-	DUCKDB_API static void RTrim(string &str);
 	//! Remove the all chars from chars_to_trim char in the right end of the string
 	DUCKDB_API static void RTrim(string &str, std::string_view chars_to_trim);
-	//! Remove the whitespace char in the left and right end of the string
-	DUCKDB_API static void Trim(string &str);
-
-	DUCKDB_API static string Replace(string source, std::string_view from, std::string_view to);
 
 	//! Get the levenshtein distance from two strings
 	//! The not_equal_penalty is the penalty given when two characters in a string are not equal

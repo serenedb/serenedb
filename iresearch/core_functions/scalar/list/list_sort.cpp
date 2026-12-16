@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <span>
 
@@ -335,7 +336,7 @@ static unique_ptr<FunctionData> ListSortBind(ClientContext &context, BoundScalar
 
 template <class T>
 static T GetOrder(const Value &order_value) {
-	auto order_name = StringUtil::Upper(order_value.ToString());
+	auto order_name = absl::AsciiStrToUpper(order_value.ToString());
 	return EnumFromString<T>(order_name);
 }
 

@@ -24,6 +24,8 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/base/attributes.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -207,14 +209,14 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 			auto function_expr = unique_ptr_cast<ParsedExpression, FunctionExpression>(std::move(indirection_expr));
 			function_expr->GetArgumentsMutable().insert(function_expr->GetArgumentsMutable().begin(), std::move(expr));
 			// A method-chained call names a function too, so it takes the same rewrites.
-			auto lowercase_name = StringUtil::Lower(function_expr->FunctionName().GetIdentifierName());
+			auto lowercase_name = absl::AsciiStrToLower(function_expr->FunctionName().GetIdentifierName());
 			const bool distinct = function_expr->Distinct();
 			const bool has_order_by = function_expr->OrderBy() && !function_expr->OrderBy()->orders.empty();
 			if (auto rewritten = TransformParserFunctionRewrite(lowercase_name, function_expr->GetArgumentsMutable(),
 			                                                    ParserRewriteCallForm::METHOD_CHAIN)) {
 				// The method grammar accepts DISTINCT and ORDER BY for every call, but a rewrite yields a
 				// syntax node with nowhere to put them. Reject rather than drop them silently.
-				auto upper_name = StringUtil::Upper(lowercase_name);
+				auto upper_name = absl::AsciiStrToUpper(lowercase_name);
 				if (distinct) {
 					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 					                ERR_MSG("DISTINCT is not supported in ", upper_name, " expressions"));
@@ -318,7 +320,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpression(
 		// COUNT(*) gets converted into COUNT()
 		function_children.clear();
 	}
-	auto lowercase_name = StringUtil::Lower(qualified_function.Name().GetIdentifierName());
+	auto lowercase_name = absl::AsciiStrToLower(qualified_function.Name().GetIdentifierName());
 
 	if (over_clause) {
 		if (transformer.in_window_definition) {
@@ -366,7 +368,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpression(
 		    function_children[1].GetExpression().GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			auto &colref = function_children[1].GetExpression().Cast<ColumnRefExpression>();
 			if (!colref.IsQualified()) {
-				auto form = StringUtil::Upper(colref.GetColumnName().GetIdentifierName());
+				auto form = absl::AsciiStrToUpper(colref.GetColumnName().GetIdentifierName());
 				if (form == "NFC" || form == "NFD" || form == "NFKC" || form == "NFKD") {
 					function_children[1].GetExpressionMutable() = ConstantExpression::String(form);
 				}
@@ -1107,7 +1109,7 @@ static bool TryRemoveRegexOperatorNegation(Identifier &function_name) {
 
 static bool TryRemoveRegexCaseInsensitiveSuffix(string &function_name) {
 	constexpr std::string_view REGEX_CASE_INSENSITIVE_SUFFIX = "__case_insensitive";
-	if (!StringUtil::EndsWith(function_name, REGEX_CASE_INSENSITIVE_SUFFIX)) {
+	if (!absl::EndsWith(function_name, REGEX_CASE_INSENSITIVE_SUFFIX)) {
 		return false;
 	}
 	function_name.resize(function_name.size() - REGEX_CASE_INSENSITIVE_SUFFIX.size());
@@ -1512,7 +1514,7 @@ static std::string_view BuiltinOperatorName(std::string_view operator_name ABSL_
 	if (split_operator.size() <= 1) {
 		return operator_name;
 	}
-	if (split_operator.size() == 2 && StringUtil::CIEquals(split_operator.front(), "pg_catalog")) {
+	if (split_operator.size() == 2 && absl::EqualsIgnoreCase(split_operator.front(), "pg_catalog")) {
 		return split_operator.back();
 	}
 	return {};
@@ -2061,7 +2063,7 @@ static int64_t TransformParameterNumber(ParseResult &parse_result, const char *s
 	int64_t param_number = 0;
 	bool overflow = false;
 	for (const char c : text) {
-		if (!StringUtil::CharacterIsDigit(c)) {
+		if (!absl::ascii_isdigit(c)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 			                ERR_MSG("trailing junk after parameter at or near \"", sigil, text, "\""),
 			                CURSOR_POS(parse_result.GetLocation()));
@@ -2539,7 +2541,7 @@ PEGTransformerFactory::TransformWindowFrameNameContents(PEGTransformer &transfor
 		return window_frame_contents;
 	}
 	const auto &window_name = base_window_name->GetIdentifierName();
-	auto lower_name = StringUtil::Lower(window_name);
+	auto lower_name = absl::AsciiStrToLower(window_name);
 	if (lower_name == "partition" || lower_name == "range" || lower_name == "rows" || lower_name == "groups") {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Invalid window name \"", window_name, "\""));
 	}
@@ -2624,7 +2626,7 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 		                ERR_MSG("Frame starting from following row cannot have preceding rows"));
 	}
 	for (auto &frame : frame_extent) {
-		if (StringUtil::CIEquals(framing, "rows")) {
+		if (absl::EqualsIgnoreCase(framing, "rows")) {
 			if (frame.boundary == WindowBoundary::CURRENT_ROW_RANGE) {
 				frame.boundary = WindowBoundary::CURRENT_ROW_ROWS;
 			} else if (frame.boundary == WindowBoundary::EXPR_PRECEDING_RANGE) {
@@ -2634,7 +2636,7 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 			} else if (frame.boundary == WindowBoundary::INVALID) {
 				frame.boundary = WindowBoundary::CURRENT_ROW_ROWS;
 			}
-		} else if (StringUtil::CIEquals(framing, "groups")) {
+		} else if (absl::EqualsIgnoreCase(framing, "groups")) {
 			if (frame.boundary == WindowBoundary::CURRENT_ROW_RANGE) {
 				frame.boundary = WindowBoundary::CURRENT_ROW_GROUPS;
 			} else if (frame.boundary == WindowBoundary::EXPR_PRECEDING_RANGE) {
@@ -2644,7 +2646,7 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 			} else if (frame.boundary == WindowBoundary::INVALID) {
 				frame.boundary = WindowBoundary::CURRENT_ROW_GROUPS;
 			}
-		} else if (StringUtil::CIEquals(framing, "range")) {
+		} else if (absl::EqualsIgnoreCase(framing, "range")) {
 			if (frame.boundary == WindowBoundary::INVALID) {
 				frame.boundary = WindowBoundary::CURRENT_ROW_RANGE;
 			}

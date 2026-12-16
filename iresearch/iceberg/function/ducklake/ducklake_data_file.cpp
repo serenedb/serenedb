@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -14,7 +15,7 @@ DuckLakeDataFile::DuckLakeDataFile(const IcebergManifestEntry &manifest_entry_p,
     : manifest_entry(manifest_entry_p), partition(partition) {
 	auto &data_file = manifest_entry.data_file;
 	path = data_file.file_path;
-	if (!StringUtil::CIEquals(data_file.file_format, "parquet")) {
+	if (!absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG("Can't convert Iceberg table (name: ", table_name,
 		                        ") to DuckLake, because it contains a data file with file_format '",

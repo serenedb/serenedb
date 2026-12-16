@@ -1,5 +1,7 @@
 #include "iresearch/postgres/postgres_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
@@ -138,7 +140,7 @@ LogicalType PostgresUtils::RemoveAlias(const LogicalType &type) {
 	if (!type.HasAlias()) {
 		return type;
 	}
-	if (StringUtil::CIEquals(type.GetAlias(), "json")) {
+	if (absl::EqualsIgnoreCase(type.GetAlias(), "json")) {
 		return type;
 	}
 	switch (type.id()) {
@@ -187,7 +189,7 @@ string PostgresUtils::GetCustomStalenessQuery(ClientContext &context) {
 string PostgresUtils::DataTypeToTypeName(const string &data_type) {
 	// Map SQL-standard information_schema.columns.data_type values to the
 	// pg_type.typname
-	auto type_name = StringUtil::Lower(data_type);
+	auto type_name = absl::AsciiStrToLower(data_type);
 	if (type_name == "boolean") {
 		return "bool";
 	} else if (type_name == "smallint") {
@@ -284,7 +286,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 	auto &pgtypename = type_info.type_name;
 
 	// postgres array types start with an _
-	if (StringUtil::StartsWith(pgtypename, "_")) {
+	if (absl::StartsWith(pgtypename, "_")) {
 		if (type_config.array_as_varchar) {
 			postgres_type.info = PostgresTypeAnnotation::CAST_TO_VARCHAR;
 			return LogicalType::VARCHAR;
@@ -731,16 +733,16 @@ uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 PostgresVersion PostgresUtils::ExtractPostgresVersion(const string &version_str) {
 	PostgresVersion result;
 	idx_t pos = 0;
-	if (!StringUtil::Contains(version_str, "PostgreSQL")) {
+	if (!absl::StrContains(version_str, "PostgreSQL")) {
 		result.type_v = PostgresInstanceType::UNKNOWN;
 	}
 	// scan for the first digit
-	while (pos < version_str.size() && !StringUtil::CharacterIsDigit(version_str[pos])) {
+	while (pos < version_str.size() && !absl::ascii_isdigit(version_str[pos])) {
 		pos++;
 	}
 	for (idx_t version_idx = 0; version_idx < 3; version_idx++) {
 		idx_t digit_start = pos;
-		while (pos < version_str.size() && StringUtil::CharacterIsDigit(version_str[pos])) {
+		while (pos < version_str.size() && absl::ascii_isdigit(version_str[pos])) {
 			pos++;
 		}
 		if (digit_start == pos) {

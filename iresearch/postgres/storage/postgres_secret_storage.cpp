@@ -1,5 +1,6 @@
 #include "iresearch/postgres/storage/postgres_secret_storage.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/substitute.h>
@@ -304,7 +305,7 @@ SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string
 
 	auto query_result = postgres_transaction.Query(absl::StrCat("SELECT secret_name, serialized_secret FROM ",
 	                                                            secrets_table_name, " WHERE LOWER(secret_type) = ",
-	                                                            SQLString::ToString(StringUtil::Lower(type))));
+	                                                            SQLString::ToString(absl::AsciiStrToLower(type))));
 
 	for (idx_t i = 0; i < query_result->Count(); i++) {
 		auto secret_name = query_result->GetString(i, 0);

@@ -12,6 +12,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/common/json_document.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <chrono>
@@ -261,7 +262,7 @@ static void VerifyDeleteRetryability(const IcebergTable &table_info,
 	//! abort, since a concurrent append can add rows matching the delete predicate that a silent re-apply
 	//! would leave behind.
 	auto isolation_level = table_info.table_metadata.GetTableProperty(WRITE_DELETE_ISOLATION_LEVEL);
-	if (StringUtil::CIEquals(isolation_level, "snapshot") &&
+	if (absl::EqualsIgnoreCase(isolation_level, "snapshot") &&
 	    DeleteCanReapply(table_info.table_metadata, scan_snapshot_id, tip_snapshot_id)) {
 		return;
 	}

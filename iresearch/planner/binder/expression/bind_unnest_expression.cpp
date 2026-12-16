@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -221,7 +222,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Parameter not allowed in unnest parameter"),
 			                CURSOR_POS(args[i].GetExpression().GetQueryLocation()));
 		}
-		auto alias = StringUtil::Lower(args[i].GetName().GetIdentifierName());
+		auto alias = absl::AsciiStrToLower(args[i].GetName().GetIdentifierName());
 		auto const_child = expression_binder.BindChild(args[i].GetExpressionMutable(), depth, error);
 		if (error.HasError()) {
 			return BindResult(std::move(error));

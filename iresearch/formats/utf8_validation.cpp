@@ -5,16 +5,18 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 Utf8Validation ParseUtf8Validation(const string &value) {
-	if (StringUtil::CIEquals(value, "strict")) {
+	if (absl::EqualsIgnoreCase(value, "strict")) {
 		return Utf8Validation::STRICT_UTF8;
 	}
-	if (StringUtil::CIEquals(value, "replace")) {
+	if (absl::EqualsIgnoreCase(value, "replace")) {
 		return Utf8Validation::REPLACE_UTF8;
 	}
-	if (StringUtil::CIEquals(value, "ignore")) {
+	if (absl::EqualsIgnoreCase(value, "ignore")) {
 		return Utf8Validation::IGNORE_UTF8;
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

@@ -19,6 +19,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -87,7 +89,7 @@ static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 	}
 
 	for (auto &option : input.options) {
-		auto key = StringUtil::Lower(option.first);
+		auto key = absl::AsciiStrToLower(option.first);
 		if (key == "account_id") {
 			continue;
 		}
@@ -231,8 +233,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 }
 
 bool IcebergTableSecretProvider::SupportsStorageType(const string &storage_type) {
-	return StringUtil::CIEquals(storage_type, "s3") || StringUtil::CIEquals(storage_type, "gcs") ||
-	       StringUtil::CIEquals(storage_type, "r2");
+	return absl::EqualsIgnoreCase(storage_type, "s3") || absl::EqualsIgnoreCase(storage_type, "gcs") ||
+	       absl::EqualsIgnoreCase(storage_type, "r2");
 }
 
 unique_ptr<BaseSecret> IcebergTableSecretProvider::CreateSecret(ClientContext &context, CreateSecretInput &input) {

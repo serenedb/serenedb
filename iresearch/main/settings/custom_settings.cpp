@@ -46,6 +46,7 @@
 #include "iresearch/storage/block_allocator.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -399,7 +400,7 @@ void DefaultCollationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Default Null Order
 //===----------------------------------------------------------------------===//
 void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	if (parameter == "nulls_first" || parameter == "nulls first" || parameter == "null first" || parameter == "first") {
 		input = Value("NULLS_FIRST");
@@ -421,7 +422,7 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 // Default Order
 //===----------------------------------------------------------------------===//
 void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 	if (parameter == "ascending" || parameter == "asc") {
 		input = Value("ASC");
 	} else if (parameter == "descending" || parameter == "desc") {
@@ -458,8 +459,8 @@ void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig
 	}
 	vector<CompressionType> disabled_compression_methods;
 	for (auto entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -526,8 +527,8 @@ static set<OptimizerType> ParseDisabledOptimizers(const Value &input) {
 	}
 	set<OptimizerType> disabled_optimizers;
 	for (auto entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -902,7 +903,7 @@ void DisabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 // Enable Profiling
 //===----------------------------------------------------------------------===//
 void EnableProfilingSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	auto &config = ClientConfig::GetConfig(context);
 
@@ -1003,7 +1004,7 @@ void ExternalThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Force Compression
 //===----------------------------------------------------------------------===//
 void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	auto compression = StringUtil::Lower(input.ToString());
+	auto compression = absl::AsciiStrToLower(input.ToString());
 	if (compression == "none" || compression == "auto") {
 		input = "auto";
 	} else {
@@ -1297,7 +1298,7 @@ void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Va
 	unordered_map<string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
 		auto &key_value = StructValue::GetChildren(entry);
-		new_settings[StringUtil::Lower(key_value[0].ToString())] = key_value[1];
+		new_settings[absl::AsciiStrToLower(key_value[0].ToString())] = key_value[1];
 	}
 	// eagerly configure the renderer of the current profiler format to validate the setting values
 	auto renderer = QueryProfiler::Get(context).GetRenderer();

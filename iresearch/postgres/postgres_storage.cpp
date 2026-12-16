@@ -5,6 +5,7 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/settings.hpp"
@@ -110,7 +111,7 @@ static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 		return BooleanValue::Get(value) ? PostgresTextProtocolMode::TEXT : PostgresTextProtocolMode::BINARY;
 	}
 	auto param = value.ToString();
-	auto lparam = StringUtil::Lower(param);
+	auto lparam = absl::AsciiStrToLower(param);
 	if (lparam == "auto") {
 		return PostgresTextProtocolMode::AUTO;
 	}
@@ -145,14 +146,14 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 	string connection_options;
 	string credentials;
 	for (auto &entry : attach_options.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			secret_name = entry.second.ToString();
 		} else if (lower_name == "schema") {
 			schemas_to_load = ExtractSchemas(entry.second);
 		} else if (lower_name == "isolation_level") {
 			auto param = entry.second.ToString();
-			auto lparam = StringUtil::Lower(param);
+			auto lparam = absl::AsciiStrToLower(param);
 			if (lparam == "read committed") {
 				isolation_level = PostgresIsolationLevel::READ_COMMITTED;
 			} else if (lparam == "repeatable read") {

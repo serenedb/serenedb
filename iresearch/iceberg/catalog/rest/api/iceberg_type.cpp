@@ -14,6 +14,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -93,7 +94,7 @@ string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
 			return absl::StrCat("geometry(", GeoType::GetCRS(type).GetIdentifier(), ")");
 		}
 		// use default coordinate system
-		return absl::StrCat("geometry(", StringUtil::Lower(IcebergConstants::DefaultGeometryCRS), ")");
+		return absl::StrCat("geometry(", absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS), ")");
 	}
 	case LogicalTypeId::SQLNULL: {
 		return "unknown";

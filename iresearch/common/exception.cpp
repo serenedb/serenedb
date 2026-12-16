@@ -1,4 +1,5 @@
 #include "iresearch/common/exception.hpp"
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"

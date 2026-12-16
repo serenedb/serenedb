@@ -26,8 +26,11 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
 #include <utility>
@@ -103,7 +106,7 @@ bool QueryProfiler::PrintOptimizerOutput() const {
 	// Fall back to checking tracked_metrics patterns directly
 	auto &config = ClientConfig::GetConfig(context);
 	for (const auto &pattern : config.tracked_metrics) {
-		if (pattern == "*" || StringUtil::StartsWith(pattern, "optimizer")) {
+		if (pattern == "*" || absl::StartsWith(pattern, "optimizer")) {
 			return true;
 		}
 	}
@@ -320,14 +323,14 @@ static string StripExplainPrefix(const string &sql) {
 		start++;
 	}
 	string rest = sql.substr(start);
-	if (!StringUtil::StartsWith(StringUtil::Upper(rest), "EXPLAIN")) {
+	if (!absl::StartsWith(absl::AsciiStrToUpper(rest), "EXPLAIN")) {
 		return sql;
 	}
 	idx_t pos = 7; // past "EXPLAIN"
 	while (pos < rest.size() && is_space(rest[pos])) {
 		pos++;
 	}
-	if (StringUtil::StartsWith(StringUtil::Upper(rest.substr(pos)), "ANALYZE")) {
+	if (absl::StartsWith(absl::AsciiStrToUpper(rest.substr(pos)), "ANALYZE")) {
 		pos += 7;
 		while (pos < rest.size() && is_space(rest[pos])) {
 			pos++;
@@ -679,9 +682,9 @@ Value QueryProfiler::JSONSanitize(const Value &input) {
 		auto &struct_children = StructValue::GetChildren(child);
 		auto key = struct_children[0].GetValue<string>();
 
-		if (StringUtil::StartsWith(key, "__")) {
-			key = StringUtil::Replace(std::move(key), "__", "");
-			key = StringUtil::Replace(std::move(key), "_", " ");
+		if (absl::StartsWith(key, "__")) {
+			absl::StrReplaceAll({{"__", ""}}, &key);
+			absl::StrReplaceAll({{"_", " "}}, &key);
 			key = StringUtil::Title(key);
 		}
 		result[key] = struct_children[1].GetValue<string>();

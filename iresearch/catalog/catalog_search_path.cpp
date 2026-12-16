@@ -19,6 +19,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -64,7 +65,7 @@ string CatalogSearchEntry::WriteOptionallyQuoted(const Identifier &input_p) {
 		}
 	}
 	if (needs_quote) {
-		return absl::StrCat("\"", StringUtil::Replace(input, "\"", "\"\""), "\"");
+		return absl::StrCat("\"", absl::StrReplaceAll(input, {{"\"", "\"\""}}), "\"");
 	}
 	return input;
 }

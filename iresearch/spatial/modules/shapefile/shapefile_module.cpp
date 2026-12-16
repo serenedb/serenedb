@@ -12,6 +12,8 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "utf8proc_wrapper.hpp"
@@ -357,7 +359,7 @@ struct ST_ReadSHP {
 		auto cpg_file = absl::StrCat(base_name, ".cpg");
 		if (fs.FileExists(cpg_file)) {
 			auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
-			auto cpg_type = StringUtil::Lower(cpg_handle->ReadLine());
+			auto cpg_type = absl::AsciiStrToLower(cpg_handle->ReadLine());
 			if (cpg_type == "utf-8") {
 				result->attribute_encoding = AttributeEncoding::UTF8;
 			} else if (cpg_type == "iso-8859-1") {
@@ -370,7 +372,7 @@ struct ST_ReadSHP {
 
 		for (auto &kv : input.named_parameters) {
 			if (kv.first == "encoding") {
-				auto encoding = StringUtil::Lower(StringValue::Get(kv.second));
+				auto encoding = absl::AsciiStrToLower(StringValue::Get(kv.second));
 				if (encoding == "utf-8") {
 					result->attribute_encoding = AttributeEncoding::UTF8;
 				} else if (encoding == "iso-8859-1") {
@@ -914,7 +916,7 @@ struct ST_ReadSHP {
 	                                               optional_ptr<ReplacementScanData> data) {
 		auto &table_name = input.table_name;
 		// Check if the table name ends with .shp
-		if (!StringUtil::EndsWith(StringUtil::Lower(table_name), ".shp")) {
+		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
 			return nullptr;
 		}
 
@@ -995,7 +997,7 @@ struct Shapefile_Meta {
 		auto file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
 
 		for (auto &file : file_list->Files()) {
-			if (StringUtil::EndsWith(StringUtil::Lower(file.path), ".shp")) {
+			if (absl::EndsWith(absl::AsciiStrToLower(file.path), ".shp")) {
 				result->files.push_back(file);
 			}
 		}

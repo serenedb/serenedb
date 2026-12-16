@@ -6,6 +6,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -20,7 +21,7 @@ const CastFunctionSet &TypeManager::GetCastFunctions() const {
 }
 
 static LogicalType TransformStringToUnboundType(std::string_view str, ClientContext &context) {
-	if (StringUtil::CIEquals(str, "null")) {
+	if (absl::EqualsIgnoreCase(str, "null")) {
 		return LogicalType::SQLNULL;
 	}
 	ColumnList column_list;

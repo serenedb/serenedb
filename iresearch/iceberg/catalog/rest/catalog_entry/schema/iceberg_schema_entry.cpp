@@ -29,6 +29,7 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -812,7 +813,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 				                ERR_MSG("NULL is not supported as a valid option for '", key, "'"));
 			}
 
-			if (StringUtil::CIEquals(key, "format-version")) {
+			if (absl::EqualsIgnoreCase(key, "format-version")) {
 				auto casted_val = val.DefaultTryCastAs(LogicalType::INTEGER, nullptr, true);
 				if (!casted_val) {
 					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

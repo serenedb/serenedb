@@ -13,6 +13,7 @@
 #include "iresearch/common/types/value.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -260,7 +261,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 
 Literal Literal::Number(std::string_view text) {
 	idx_t pos = 0;
-	while (pos < text.size() && StringUtil::CharacterIsDigit(text[pos])) {
+	while (pos < text.size() && absl::ascii_isdigit(text[pos])) {
 		pos++;
 	}
 	uint32_t digit_bits = 0;
@@ -295,7 +296,7 @@ Literal Literal::Hex(string text, QueryLocation location) {
 		                ERR_MSG("Hex string literal must have an even number of hex digits"), CURSOR_POS(location));
 	}
 	for (auto &c : text) {
-		if (!StringUtil::CharacterIsHex(c)) {
+		if (!absl::ascii_isxdigit(c)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 			                ERR_MSG("Hex string literal contains a non-hexadecimal character '", std::string_view(&c, 1),
 			                        "'"),

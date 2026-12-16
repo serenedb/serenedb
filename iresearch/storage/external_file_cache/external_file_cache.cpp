@@ -1352,9 +1352,14 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 		return;
 	}
 	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+	const auto account = TaskScheduler::CurrentAccount();
 	for_each_piece([&](idx_t piece_first, std::span<optional_ptr<BlockMemory>> claimed, std::span<FilePin> out) {
-		executor.ScheduleTask([this, &file, piece_first, claimed, out]() { Fetch(file, piece_first, claimed, out); },
-		                      "ExternalFileCacheFetchTask");
+		executor.ScheduleTask(
+		    [this, &file, &account, piece_first, claimed, out]() {
+			    TaskScheduler::InterruptScope interrupts(account);
+			    Fetch(file, piece_first, claimed, out);
+		    },
+		    "ExternalFileCacheFetchTask");
 	});
 	executor.WorkOnTasks();
 }
@@ -1534,7 +1539,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 		read_piece(offset, size);
 		return;
 	}
-	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	for (idx_t done = 0; done < size; done += piece_bytes) {
 		executor.ScheduleTask(
 		    [&read_piece, piece_offset = offset + done, piece_size = MinValue(piece_bytes, size - done)]() {

@@ -8,10 +8,11 @@ import pytest
 from fake_s3 import FakeS3
 
 
-def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server) -> None:
+@pytest.mark.parametrize("read", ["direct", "cached", "pieces"])
+def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server, tmp_path,
+                                                             read: str) -> None:
     rows = 2_000_000
     with FakeS3() as fake:
-        fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * rows)
         held_at: list[float] = []
         try:
             with psycopg.connect(own_server.dsn(), autocommit=True) as conn:
@@ -20,16 +21,31 @@ def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server) -> None:
                     f"SECRET 'secret', ENDPOINT '{fake.endpoint}', "
                     "URL_STYLE 'path', USE_SSL false)")
                 conn.execute("SET http_timeout = 60")
-                query = "SELECT count(*) FROM read_csv('s3://bucket/data.csv')"
-                assert conn.execute(query).fetchone() == (rows,)
-                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                if read == "pieces":
+                    local = tmp_path / "data.parquet"
+                    conn.execute(
+                        "COPY (SELECT hash(i) AS x FROM range(2000000) t(i)) "
+                        f"TO '{local}' (FORMAT parquet)")
+                    expected = conn.execute(f"SELECT sum(x) FROM '{local}'").fetchone()
+                    fake.replace("bucket", "data.parquet", local.read_bytes())
+                    conn.execute("SET GLOBAL external_file_cache_remote_max_block_size = 262144")
+                    name = "data.parquet"
+                    query = "SELECT sum(x) FROM 's3://bucket/data.parquet'"
+                else:
+                    fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * rows)
+                    expected = (rows,)
+                    name = "data.csv"
+                    query = "SELECT count(*) FROM read_csv('s3://bucket/data.csv')"
+                if read == "direct":
+                    assert conn.execute(query).fetchone() == expected
+                    conn.execute("SET GLOBAL enable_external_file_cache = false")
 
                 def cancel() -> None:
                     if fake.read_held.wait(30):
                         held_at.append(time.monotonic())
                         conn.cancel()
 
-                fake.hold_read("data.csv", 1024)
+                fake.hold_read(name, 64 * 1024, every=read == "pieces")
                 canceller = threading.Thread(target=cancel)
                 canceller.start()
                 with pytest.raises(psycopg.errors.QueryCanceled):
@@ -40,7 +56,7 @@ def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server) -> None:
                 assert fake.read_held.is_set()
                 assert returned - held_at[0] < 5
                 fake.read_resumed.set()
-                assert conn.execute(query).fetchone() == (rows,)
+                assert conn.execute(query).fetchone() == expected
         finally:
             fake.read_resumed.set()
 

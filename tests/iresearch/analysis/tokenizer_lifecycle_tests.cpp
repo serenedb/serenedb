@@ -114,11 +114,12 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
-  const auto pool = std::make_shared<TokenizerPool>(
-    *db.instance,
-    ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
-                   *conn.context),
-    2);
+  const auto pool =
+    std::shared_ptr<TokenizerPool>{new (TestAccount()) TokenizerPool(
+      TestAccount(), *db.instance,
+      ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
+                     *conn.context),
+      2)};
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 5; ++i) {
     leases.push_back(TokenizerPool::Acquire(pool, *conn.context));

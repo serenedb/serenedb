@@ -68,6 +68,7 @@ static_assert(BOOST_PFR_ENABLED);
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/std.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::utils {
 namespace detail {
@@ -207,7 +208,8 @@ void WriteString(Sink& sink, std::string_view v) {
 
 template<typename Source, typename Char, typename Traits, typename Alloc>
 void ReadString(Source& src, std::basic_string<Char, Traits, Alloc>& out) {
-  if constexpr (std::is_same_v<Char, char>) {
+  if constexpr (std::is_same_v<std::basic_string<Char, Traits, Alloc>,
+                               std::string>) {
     out = src.ReadString();
   } else {
     const auto s = src.ReadString();
@@ -254,7 +256,8 @@ inline constexpr bool kIsSharedPtr = kIsSpecialization<T, std::shared_ptr>;
 
 template<typename T>
 inline constexpr bool kIsPointer =
-  kIsUniquePtr<T> || kIsSharedPtr<T> || std::is_pointer_v<T>;
+  kIsUniquePtr<T> || kIsSharedPtr<T> || std::is_pointer_v<T> ||
+  requires { typename T::NullableTag; };
 
 template<typename T>
 inline constexpr bool kIsNullable =
@@ -453,7 +456,7 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       value.reset();
       const bool present = src.OnNullableBegin();
       if (present) {
-        value = std::make_shared<typename T::element_type>();
+        value = MakeTrackedShared<typename T::element_type>(GlobalAccount());
         self(*value, src);
       }
       src.OnNullableEnd();
@@ -706,7 +709,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
     } else if constexpr (kIsSharedPtr<T>) {
       value.reset();
       if (src.OnNullableBegin()) {
-        value = std::make_shared<typename T::element_type>();
+        value = MakeTrackedShared<typename T::element_type>(GlobalAccount());
         self(*value);
       }
     } else if constexpr (kIsVariant<T>) {

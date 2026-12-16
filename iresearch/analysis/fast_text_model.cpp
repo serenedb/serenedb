@@ -39,4 +39,19 @@ duckdb::optional_idx Model::GetEstimatedCacheMemory() const {
   return MatrixBytes(getInputMatrix()) + MatrixBytes(getOutputMatrix());
 }
 
+fasttext::MemoryAllocator Memory(TrackedAllocator<> alloc) noexcept {
+  return {
+    .allocate = [](void* opaque, size_t size) -> void* {
+      return TrackedAllocator<std::byte>{BudgetRef::FromOpaque(opaque)}
+        .allocate(size);
+    },
+    .deallocate =
+      [](void* opaque, void* p, size_t size) {
+        TrackedAllocator<std::byte>{BudgetRef::FromOpaque(opaque)}.deallocate(
+          static_cast<std::byte*>(p), size);
+      },
+    .opaque = alloc.Budget().Opaque(),
+  };
+}
+
 }  // namespace irs::fast_text

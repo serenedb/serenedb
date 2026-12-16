@@ -44,18 +44,18 @@ public:
 
 struct GlobalUngroupedAggregateState {
 public:
-	GlobalUngroupedAggregateState(Allocator &client_allocator, const std::vector<std::unique_ptr<Expression>> &aggregates)
+	GlobalUngroupedAggregateState(irs::TrackedAllocator<> client_allocator, const std::vector<std::unique_ptr<Expression>> &aggregates)
 	    : client_allocator(client_allocator), allocator(client_allocator), state(aggregates) {
 	}
 	~GlobalUngroupedAggregateState();
 
 	mutable absl::Mutex lock;
 	//! Client allocator
-	Allocator &client_allocator;
+	irs::TrackedAllocator<> client_allocator;
 	//! Global arena allocator
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 	//! Allocator pool
-	mutable std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
+	mutable std::vector<std::unique_ptr<irs::ArenaAllocator>> stored_allocators;
 	//! The global aggregate state
 	UngroupedAggregateState state;
 
@@ -67,7 +67,7 @@ public:
 private:
 	struct PendingState {
 		PendingState *next = nullptr;
-		std::unique_ptr<ArenaAllocator> allocator;
+		std::unique_ptr<irs::ArenaAllocator> allocator;
 		UngroupedAggregateState state;
 	};
 
@@ -80,9 +80,9 @@ struct LocalUngroupedAggregateState {
 public:
 	explicit LocalUngroupedAggregateState(GlobalUngroupedAggregateState &gstate);
 
-	std::unique_ptr<ArenaAllocator> owned_allocator;
+	std::unique_ptr<irs::ArenaAllocator> owned_allocator;
 	//! Local arena allocator
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	//! The local aggregate state
 	UngroupedAggregateState state;
 	//! Reusable flat state-pointer vector for generic update callbacks

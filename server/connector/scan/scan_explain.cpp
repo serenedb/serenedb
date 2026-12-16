@@ -429,7 +429,7 @@ void ScanBindData::AppendSummary(
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const {
   const auto& bind = *this;
   const auto& vector = score.vector;
-  std::unique_ptr<irs::Scorer> query_scorer;
+  irs::Scorer::ptr query_scorer;
   const auto name_of = MakeFieldNameResolver(bind);
   const auto type_of = MakeFieldTypeResolver(bind);
   const auto key_of = MakeFieldKeyResolver(bind);

@@ -81,6 +81,7 @@
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
@@ -90,6 +91,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -221,7 +223,7 @@ struct BodyField {
   bool Write(duckdb::WriteStream&) const { return true; }
 
   std::string value;
-  mutable irs::analysis::DelimitedTokenizer stream{" "};
+  mutable irs::analysis::DelimitedTokenizer stream{TestAccount(), " "};
 };
 
 struct Index {
@@ -276,14 +278,14 @@ const Index& IndexOf(size_t docs, bool zipf = false) {
 }
 
 irs::Filter::ptr Term(std::string_view term) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = kBodyId;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
 }
 
 irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   filter->Add(Term(lhs), irs::Occur::Must);
   filter->Add(Term(rhs), irs::Occur::Must);
   return filter;
@@ -292,17 +294,27 @@ irs::Filter::ptr Both(std::string_view lhs, std::string_view rhs) {
 // Prepared once per benchmark, outside the timed loop: what is being measured
 // is posting iteration, not filter preparation.
 struct Prepared {
+  irs::LocalBudget budget{TestAccount()};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   irs::QueryBuilder::ptr query;
 
   Prepared(const irs::SegmentView& segment, const irs::Filter& filter)
-    : query{filter.PrepareSegment(segment, {})} {}
+    : query{filter.PrepareSegment(segment, {.memory = query_memory})} {}
 
-  irs::lead::Node::ptr Lead() const { return query->PlanLead({}); }
+  irs::lead::Node::ptr Lead() {
+    plan_memory.Rewind();
+    return query->PlanLead({.memory = plan_memory});
+  }
 
-  irs::docs::Root::ptr Docs() const { return irs::docs::MakeRoot(*query); }
+  irs::docs::Root::ptr Docs() {
+    plan_memory.Rewind();
+    return irs::docs::MakeRoot(*query, {.memory = plan_memory});
+  }
 
-  irs::fill::Node::ptr Fill() const {
-    return query->PlanFill({}, irs::ScoreMergeType::Noop);
+  irs::fill::Node::ptr Fill() {
+    plan_memory.Rewind();
+    return query->PlanFill({.memory = plan_memory}, irs::ScoreMergeType::Noop);
   }
 };
 
@@ -359,7 +371,7 @@ size_t Window(const irs::fill::Node::ptr& docs) {
 void BmNext(benchmark::State& state, std::string_view term) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto filter = Term(term);
-  const Prepared prepared{index.reader[0], *filter};
+  Prepared prepared{index.reader[0], *filter};
 
   size_t docs = 0;
   for (auto _ : state) {
@@ -371,7 +383,7 @@ void BmNext(benchmark::State& state, std::string_view term) {
 void BmEmit(benchmark::State& state, std::string_view term) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto filter = Term(term);
-  const Prepared prepared{index.reader[0], *filter};
+  Prepared prepared{index.reader[0], *filter};
 
   size_t docs = 0;
   for (auto _ : state) {
@@ -384,7 +396,7 @@ void BmEmit(benchmark::State& state, std::string_view term) {
 void BmWindow(benchmark::State& state, std::string_view term) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto filter = Term(term);
-  const Prepared prepared{index.reader[0], *filter};
+  Prepared prepared{index.reader[0], *filter};
 
   size_t docs = 0;
   for (auto _ : state) {
@@ -419,7 +431,7 @@ void BmSeek(benchmark::State& state, std::string_view term, double density) {
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Term(term);
-  const Prepared prepared{segment, *filter};
+  Prepared prepared{segment, *filter};
   const auto n = static_cast<irs::doc_id_t>(state.range(0));
   const auto blocks = static_cast<double>(state.range(1));
   const auto kStride = static_cast<irs::doc_id_t>(
@@ -454,7 +466,7 @@ void BmConj(benchmark::State& state, std::string_view lhs,
   const auto& index = IndexOf(static_cast<size_t>(state.range(0)));
   const auto& segment = index.reader[0];
   const auto filter = Both(lhs, rhs);
-  const Prepared prepared{segment, *filter};
+  Prepared prepared{segment, *filter};
 
   size_t docs = 0;
   for (auto _ : state) {
@@ -503,10 +515,16 @@ void BmText(benchmark::State& state, uint32_t lhs, uint32_t rhs) {
   const auto rhs_term = ZipfTerm(rhs);
   const auto filter = Both(lhs_term, rhs_term);
 
+  irs::LocalBudget budget{TestAccount()};
+  irs::QueryMemory query_memory{budget};
+  irs::PlanMemory plan_memory{budget};
   size_t docs = 0;
   for (auto _ : state) {
-    auto query = filter->PrepareSegment(segment, {});
-    auto plan = query ? irs::count::MakeRoot(*query) : irs::count::Root::ptr{};
+    query_memory.Rewind();
+    plan_memory.Rewind();
+    auto query = filter->PrepareSegment(segment, {.memory = query_memory});
+    auto plan = query ? irs::count::MakeRoot(*query, {.memory = plan_memory})
+                      : irs::count::Root::ptr{};
     docs +=
       plan ? plan->Run(irs::doc_limits::min(), irs::doc_limits::eof()) : 0;
   }

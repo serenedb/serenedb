@@ -28,7 +28,7 @@
 namespace irs::offsets {
 
 template<typename Leaf>
-class Impl : public Root {
+class Impl final : public Root {
  public:
   template<typename... Args>
   explicit Impl(Args&&... args) : _leaf{std::forward<Args>(args)...} {}

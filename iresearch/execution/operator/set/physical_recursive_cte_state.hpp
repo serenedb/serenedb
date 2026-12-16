@@ -41,7 +41,7 @@ public:
 		idx_t next;
 	};
 
-	RecursiveCTEPartialKeyIndex(Allocator &allocator, const std::vector<LogicalType> &full_key_types,
+	RecursiveCTEPartialKeyIndex(irs::TrackedAllocator<> allocator, const std::vector<LogicalType> &full_key_types,
 	                            std::vector<idx_t> key_indices);
 
 	//! Key and address selections can differ when addresses have already been compacted.

@@ -7,7 +7,7 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/blob.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/assert.hpp"
@@ -57,7 +57,7 @@ std::string ParquetKeys::GetObjectType() {
 	return ObjectType();
 }
 
-ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(Allocator &allocator)
+ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(irs::TrackedAllocator<> allocator)
     : AdditionalAuthenticatedData(allocator) {
 }
 
@@ -219,7 +219,7 @@ public:
 
 	AllocatedData ReadAll() {
 		D_ASSERT(transport_remaining == total_bytes - ParquetCrypto::NONCE_BYTES);
-		auto result = Allocator::DefaultAllocator().Allocate(transport_remaining - ParquetCrypto::TAG_BYTES);
+		auto result = AllocatedData(irs::GlobalAccount(), transport_remaining - ParquetCrypto::TAG_BYTES);
 		Read(result.get(), transport_remaining - ParquetCrypto::TAG_BYTES);
 		Finalize();
 		return result;
@@ -381,7 +381,7 @@ int16_t ParquetCrypto::GetFinalPageOrdinal(const ColumnChunk &chunk, uint8_t mod
 	}
 }
 
-void ParquetCrypto::GenerateAdditionalAuthenticatedData(Allocator &allocator, CryptoMetaData &aad_crypto_metadata) {
+void ParquetCrypto::GenerateAdditionalAuthenticatedData(irs::TrackedAllocator<> allocator, CryptoMetaData &aad_crypto_metadata) {
 	if (aad_crypto_metadata.IsEmpty()) {
 		// no aad, old duckdb-parquet crypto implementation
 		aad_crypto_metadata.ClearAdditionalAuthenticatedData();
@@ -430,7 +430,7 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 	}
 }
 
-CryptoMetaData::CryptoMetaData(Allocator &allocator) {
+CryptoMetaData::CryptoMetaData(irs::TrackedAllocator<> allocator) {
 	additional_authenticated_data = std::make_unique<ParquetAdditionalAuthenticatedData>(allocator);
 }
 

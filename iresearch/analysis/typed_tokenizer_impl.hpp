@@ -122,7 +122,7 @@ template<typename Impl>
 bool TypedTokenStage<Impl>::ProcessTokens(TokenBatch& batch, BatchCtx& ctx) {
   auto& impl = static_cast<Impl&>(*this);
   uint64_t* const valid = ctx.valid;
-  duckdb::ArenaAllocator& arena = ctx.arena;
+  ArenaAllocator& arena = ctx.arena;
   SDB_ASSERT(valid);
   return DispatchFill(
     impl, TokenLayout::Terms, ctx.traits,

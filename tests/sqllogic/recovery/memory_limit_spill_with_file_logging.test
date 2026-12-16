@@ -1,0 +1,33 @@
+# A sort spills at the memory limit while the log records file operations: a log
+# entry that needs memory frees some by writing data of the sort to the temporary
+# directory, which must not wait for the log entry being written.
+
+statement ok
+CREATE TABLE unsorted AS SELECT md5(i::VARCHAR) AS k, repeat(md5((i + 1)::VARCHAR), 4) AS v FROM range(2000000) t(i)
+
+statement ok
+ALTER TABLE unsorted SET (compaction_interval = 0)
+
+statement ok
+VACUUM (COMPACT_TABLE) unsorted
+
+statement ok
+CALL enable_logging('FileSystem')
+
+statement ok
+SET GLOBAL memory_limit = '200MB'
+
+statement ok
+SET threads = 4
+
+query
+SELECT count(*) AS n, min(k) AS k FROM (SELECT k, v, row_number() OVER (ORDER BY k, v) AS r FROM unsorted) WHERE r % 2 = 0
+----
+n k
+1000000 0000104cd168386a335ba6bf6e32219d
+
+statement ok
+CALL disable_logging()
+
+statement ok
+RESET GLOBAL memory_limit

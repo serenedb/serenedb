@@ -25,8 +25,9 @@
 
 namespace irs::analysis {
 
-SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts) noexcept
-  : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
+SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(TrackedAllocator<> alloc,
+                                                   Options opts) noexcept
+  : TypedTokenizer{alloc, ResolveTraits(opts)}, _options{opts} {}
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
                                     ScanSink& sink, BlockTraits known) {

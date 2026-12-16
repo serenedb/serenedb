@@ -15,7 +15,7 @@ namespace duckdb {
 
 class PartitionKeyTracker {
 public:
-	PartitionKeyTracker(Allocator &allocator, const std::vector<LogicalType> &key_types);
+	PartitionKeyTracker(irs::TrackedAllocator<> allocator, const std::vector<LogicalType> &key_types);
 
 	void Reset(idx_t radix_bits);
 	bool CanBypass(idx_t hash_bin) const;
@@ -50,7 +50,7 @@ private:
 
 class RepartitionKeyTracker : public PartitionedTupleDataRepartitionKeyTracker {
 public:
-	RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker, const std::vector<LogicalType> &key_types,
+	RepartitionKeyTracker(irs::TrackedAllocator<> allocator, PartitionKeyTracker &tracker, const std::vector<LogicalType> &key_types,
 	                      const std::vector<column_t> &partition_key_ids);
 
 	void RepartitionChunk(TupleDataCollection &source_partition, TupleDataChunkState &source_chunk,

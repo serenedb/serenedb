@@ -28,7 +28,7 @@ public:
 	PhysicalSet(PhysicalPlan &physical_plan, const Identifier &name_p, Value value_p, SetScope scope_p,
 	            idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::SET, {LogicalType::BOOLEAN}, estimated_cardinality),
-	      name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())), value(std::move(value_p)),
+	      name(physical_plan.MakeString(name_p.GetIdentifierName())), value(std::move(value_p)),
 	      scope(scope_p) {
 	}
 

@@ -140,7 +140,8 @@ DistanceText DistanceTextOf(const VectorScorerOptions& vs,
   };
 }
 
-irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
+irs::explain::Node ExplainDistance(irs::ArenaAllocator& arena,
+                                   const VectorScorerOptions& vs,
                                    const DistanceText& text,
                                    std::optional<irs::score_t> returned,
                                    std::optional<irs::score_t> stored) {
@@ -148,6 +149,7 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
     .role = irs::explain::Role::Weight,
     .scorer = text.function,
     .subject = {.field = vs.field_id},
+    .arena = &arena,
   };
   if (!stored) {
     out.value = std::numeric_limits<irs::score_t>::quiet_NaN();
@@ -168,19 +170,21 @@ irs::explain::Node ExplainDistance(const VectorScorerOptions& vs,
 
 DistanceExplainer::DistanceExplainer(const irs::SegmentView& segment,
                                      const VectorScorerOptions& vs,
-                                     std::string_view column)
+                                     std::string_view column,
+                                     irs::TrackedAllocator<> alloc)
   : _vs{vs},
     _text{DistanceTextOf(vs, column)},
-    _reader{StoredVectors(segment, vs)} {
+    _reader{StoredVectors(segment, vs), alloc} {
   const auto& stored = *segment.Column(vs.field_id);
   if (irs::detail::MayHaveNullRows(stored)) {
-    _validity.emplace(segment.Base().Reader(), stored);
+    _validity.emplace(segment.Base().Reader(), stored, alloc);
   }
 }
 
 irs::explain::Node DistanceExplainer::Explain(
-  irs::doc_id_t doc, std::optional<irs::score_t> returned) {
-  return ExplainDistance(_vs, _text, returned, Stored(doc));
+  irs::ArenaAllocator& arena, irs::doc_id_t doc,
+  std::optional<irs::score_t> returned) {
+  return ExplainDistance(arena, _vs, _text, returned, Stored(doc));
 }
 
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {

@@ -30,7 +30,7 @@ constexpr bytes_view kDotAllFlag{kDotAllFlagBytes, std::size(kDotAllFlagBytes)};
 
 }  // namespace
 
-bytes_view UnescapeRegexp(bytes_view in, bstring& out) {
+bytes_view UnescapeRegexp(bytes_view in, TrackedBstring& out) {
   out.clear();
   out.reserve(in.size());
 

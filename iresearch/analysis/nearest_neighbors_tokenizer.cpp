@@ -45,12 +45,20 @@ Tokenizer::ptr NearestNeighborsTokenizer::Make(const Options& opts,
   }
   auto model = irs::fast_text::GetOrBuildModel<fasttext::ImmutableFastText>(
     ctx.cache, opts.model_location);
-  return std::make_unique<NearestNeighborsTokenizer>(opts, std::move(model));
+  return MakeTrackedObject<NearestNeighborsTokenizer>(ctx.alloc, opts,
+                                                      std::move(model));
 }
 
-NearestNeighborsTokenizer::NearestNeighborsTokenizer(const Options& options,
+NearestNeighborsTokenizer::NearestNeighborsTokenizer(TrackedAllocator<> alloc,
+                                                     const Options& options,
                                                      model_ptr model) noexcept
-  : TypedTokenizer{kTraits}, _model{std::move(model)}, _top_k{options.top_k} {
+  : TypedTokenizer{alloc, kTraits},
+    _model{std::move(model)},
+    _line_token_ids{fast_text::MakeVector<int32_t>(Scratch())},
+    _line_token_label_ids{fast_text::MakeVector<int32_t>(Scratch())},
+    _neighbors{
+      fast_text::MakeVector<std::pair<fasttext::real, int32_t>>(Scratch())},
+    _top_k{options.top_k} {
   SDB_ASSERT(_model);
 
   _model_dict = _model->getDictionary();
@@ -66,13 +74,13 @@ bool NearestNeighborsTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
 
   uint32_t pos = 0;
   for (const auto token_id : _line_token_ids) {
-    const auto neighbors =
-      _model->getNN(_model_dict->getWord(token_id), _top_k);
-    if (neighbors.empty()) {
+    _model->getNearestWords(_model_dict->getWord(token_id), _top_k, _neighbors);
+    if (_neighbors.empty()) {
       continue;
     }
     ++pos;
-    for (const auto& [score, word] : neighbors) {
+    for (const auto& [score, id] : _neighbors) {
+      const auto& word = _model_dict->getWord(id);
       sink.Emit<Layout>(word.data(), static_cast<uint32_t>(word.size()), pos);
     }
   }

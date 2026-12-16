@@ -52,7 +52,9 @@ TEST(nearest_neighbors_tokenizer_test, model_is_shared_between_instances) {
     return irs::analysis::NearestNeighborsTokenizer::Make(
       irs::analysis::NearestNeighborsTokenizer::Options{
         .model_location = ModelLocation(), .top_k = 2},
-      {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
+      {.input = duckdb::LogicalTypeId::VARCHAR,
+       .cache = cache,
+       .alloc = TestAccount()});
   };
   ASSERT_EQ(0u, cache.GetEntryCount());
   const auto a = make();

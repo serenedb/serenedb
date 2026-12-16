@@ -12,7 +12,7 @@
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
@@ -70,15 +70,15 @@ public:
 
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
+	GroupedAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator, std::vector<LogicalType> group_types,
 	                          std::vector<LogicalType> payload_types, const std::vector<BoundAggregateExpression *> &aggregates,
 	                          idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
+	GroupedAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator, std::vector<LogicalType> group_types,
 	                          std::vector<LogicalType> payload_types, std::vector<AggregateObject> aggregates,
 	                          idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
+	GroupedAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator, std::vector<LogicalType> group_types,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 	~GroupedAggregateHashTable() override;
 
@@ -151,7 +151,7 @@ public:
 	std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement = nullptr);
 	void Abandon();
 	void Repartition();
-	std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
+	std::shared_ptr<irs::ArenaAllocator> GetAggregateAllocator();
 
 	//! Resize the HT to the specified size. Must be larger than the current size.
 	void Resize(idx_t size);
@@ -250,13 +250,13 @@ private:
 	HyperLogLog hll;
 
 	//! The active arena allocator used by the aggregates for their internal state
-	std::shared_ptr<ArenaAllocator> aggregate_allocator;
+	std::shared_ptr<irs::ArenaAllocator> aggregate_allocator;
 	//! Owning arena allocators that this HT has data from
-	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::shared_ptr<irs::ArenaAllocator>> stored_allocators;
 
 	//! Append state
 	struct AggregateHTAppendState : public AggregateHTProbeState {
-		explicit AggregateHTAppendState(ArenaAllocator &allocator);
+		explicit AggregateHTAppendState(irs::ArenaAllocator &allocator);
 
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;

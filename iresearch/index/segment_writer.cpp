@@ -25,8 +25,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/storage/buffer_manager.hpp>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -36,14 +36,15 @@
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
                          std::shared_ptr<SegmentReader>&& reader,
-                         SegmentNorms norms, PostingsInputs&& postings,
+                         WrittenNorms norms, PostingsInputs&& postings,
                          std::shared_ptr<const DocumentMask> deleted) {
-  uint64_t bytes = tracker.Bytes() + reader->PieceBytes();
+  uint64_t bytes = tracker.Bytes() + reader->ReaderBytes();
   for (const auto* column : reader->Columns()) {
     bytes += utils::downCast<HotColumnReader>(*column).Bytes();
   }
@@ -51,8 +52,8 @@ WrittenSegment MakePiece(FileTracker& tracker, uint64_t id, doc_id_t docs,
   reader->OpenNorms(std::move(norms));
   tracker.Remove();
   return {
-    .segment =
-      std::make_shared<const Segment>(id, docs, bytes, std::move(reader)),
+    .segment = MakeTrackedShared<const Segment>(GlobalAccount(), id, docs,
+                                                bytes, std::move(reader)),
     .deleted = std::move(deleted),
   };
 }
@@ -67,13 +68,12 @@ SegmentWriter::Batch::~Batch() noexcept {
 }
 
 SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
-                             const SegmentWriterOptions& options)
-  : _directory{std::move(directory)},
+                             const SegmentWriterOptions& options,
+                             TrackedAllocator<> alloc)
+  : _budget{alloc},
+    _directory{std::move(directory)},
     _options{options},
-    _fields{
-      InverterMemory{duckdb::BufferManager::GetBufferManager(_directory->Db())
-                       .GetBufferAllocator(),
-                     IResourceManager::gNoop}} {}
+    _fields{TrackedAlloc()} {}
 
 SegmentWriter::~SegmentWriter() { ResetState(); }
 
@@ -115,16 +115,15 @@ void SegmentWriter::Start(uint64_t id) {
   ResetState();
   _id = id;
   if (!_field_writer) {
-    _field_writer = std::make_unique<term_dict::FieldWriter>(
-      /*compaction=*/false);
+    _field_writer.emplace(/*compaction=*/false, TrackedAlloc());
   }
   const auto* active = ActiveFieldOptions();
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
-  _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
+  _col_writer.emplace(_directory->Db(), tracker, TrackedAlloc());
   _col_writer->SetDeferredSeal(_deferred);
   _col_writer->SetFieldOptions(active);
-  _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
+  _fields.SetNormsWriter(&_norms_writer.emplace(tracker, TrackedAlloc()));
   _fields.SetFieldOptions(active);
 }
 
@@ -140,7 +139,8 @@ std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
   if (_removed.Empty()) {
     return nullptr;
   }
-  return std::make_shared<const DocumentMask>(std::move(_removed).Finish());
+  return MakeTrackedShared<const DocumentMask>(GlobalAccount(),
+                                               std::move(_removed).Finish());
 }
 
 WrittenSegment SegmentWriter::Flush() {
@@ -154,24 +154,29 @@ WrittenSegment SegmentWriter::Flush() {
     _col_writer.reset();
   }
 
-  IndexInputs index;
-  if (!KeepsIndex()) {
+  auto index = [&]() -> IndexInputs {
+    if (KeepsIndex()) {
+      return {.meta = SegmentMeta{TrackedAlloc()}};
+    }
     const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
     const auto& workers = _options.workers ? *_options.workers : serial;
-    IndexWriter idx{*_tracker};
+    IndexWriter idx{*_tracker, TrackedAlloc()};
     idx.BuildVectors(KeepsColumns() ? _kept.from->Reader() : *columns,
                      ActiveFieldOptions(), {}, _directory->Hnsw(), workers,
                      [] { return true; });
     auto norms = _norms_writer->Commit(_docs);
+    const auto& readable =
+      norms.readable.emplace(GlobalAccount(), norms.file, norms.specs);
     PostingsInputs postings;
     if (_docs != 0) {
       FlushState state{
         .tracker = *_tracker,
-        .norms = &norms.norms,
+        .norms = &readable,
         .scorer = _options.scorer,
         .doc_count = _docs,
         .index = &idx,
         .clusters = idx.Clusters(),
+        .alloc = TrackedAlloc(),
       };
       try {
         _fields.Flush(*_field_writer, state);
@@ -181,10 +186,10 @@ WrittenSegment SegmentWriter::Flush() {
       }
       postings = _field_writer->TakePostings();
     }
-    index = idx.Commit(std::move(postings), std::move(norms));
-  }
+    return idx.Commit(std::move(postings), std::move(norms));
+  }();
   WrittenSegment written{
-    .segment = OpenWritten(_directory, *_tracker, _id, _docs,
+    .segment = OpenWritten(TrackedAlloc(), _directory, *_tracker, _id, _docs,
                            std::move(columns), std::move(index), _kept),
     .deleted = TakeRemoved(),
   };
@@ -197,19 +202,26 @@ WrittenSegment SegmentWriter::Seal() {
              !_kept.from);
   _fields.FinalizeNorms();
   auto norms = _norms_writer->Commit(_docs);
-  std::vector<std::unique_ptr<ColumnReader>> columns;
-  HotChunkStats stats;
-  for (auto& column : _col_writer->Snapshot(_docs)) {
-    columns.push_back(
-      HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
-  }
-  auto reader =
-    std::make_shared<SegmentReader>(_directory->Db(), std::move(columns));
-  PieceFieldWriter field_writer{*reader, /*compaction=*/false};
-  FlushState state{.tracker = *_tracker, .doc_count = _docs};
+  HotChunkStats stats{TrackedAlloc()};
+  const TrackedAllocator<> account{TrackedAlloc().Budget().Account()};
+  auto reader = MakeTrackedShared<SegmentReader>(
+    account, account, _directory->Db(), [&](ArenaAllocator& arena) {
+      auto staged = _col_writer->Snapshot(_docs, arena);
+      return SegmentReader::Readers{
+        arena, staged.size(), [&](ColumnReader::Owned& column, size_t i) {
+          column = HotColumnReader::Make(_directory->Db(), std::move(staged[i]),
+                                         &stats, arena);
+        }};
+    });
+  PieceFieldWriter field_writer{*reader, /*compaction=*/false, TrackedAlloc()};
+  FlushState state{
+    .tracker = *_tracker,
+    .doc_count = _docs,
+    .alloc = TrackedAlloc(),
+  };
   _fields.Flush(field_writer, state);
   auto written =
-    MakePiece(*_tracker, _id, _docs, std::move(reader), std::move(norms.norms),
+    MakePiece(*_tracker, _id, _docs, std::move(reader), std::move(norms),
               field_writer.TakePostings(), TakeRemoved());
   ResetState();
   return written;
@@ -250,12 +262,10 @@ void SegmentWriter::CopyColumns() {
         if (!writer) {
           writer = &_col_writer->OpenColumn(id, column->Type());
         }
-        if (!from) {
-          context.emplace(run.source.Base().Reader());
+        if (!from || &from->Column() != column) {
+          from.reset();
+          context.emplace(run.source.Base().Reader(), TrackedAlloc());
           from.emplace(*column, *context);
-        } else if (&from->Column() != column) {
-          context.emplace(run.source.Base().Reader());
-          from->Reset(*column, *context);
         }
         [[maybe_unused]] const bool copied =
           writer->CopyRows(row, *from, run.first,
@@ -295,6 +305,7 @@ void SegmentWriter::ResetState() noexcept {
     _col_writer->Rollback();
     _col_writer.reset();
   }
+  _fields.SetNormsWriter(nullptr);
   _norms_writer.reset();
   _copied_columns.clear();
   _copied_rows.clear();
@@ -303,6 +314,7 @@ void SegmentWriter::ResetState() noexcept {
     _tracker->Remove();
     _tracker.reset();
   }
+  _budget.Trim();
 }
 
 void SegmentWriter::Clear() noexcept {

@@ -7,7 +7,6 @@ add_subdirectory(table)
 add_library_unity(
   duckdb_storage
   OBJECT
-  arena_allocator.cpp
   buffer_manager.cpp
   temporary_memory_manager.cpp
   block.cpp

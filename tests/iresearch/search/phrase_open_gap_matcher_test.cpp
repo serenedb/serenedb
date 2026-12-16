@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/search/detail/phrase_open_gap_matcher.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <random>
 #include <span>
@@ -33,6 +34,7 @@
 #include <vector>
 
 #include "phrase_reference.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -74,7 +76,8 @@ std::string Describe(const Slots& slots, const Gaps& gaps) {
 irs::detail::MatchResult MatchOf(const Slots& slots, const Gaps& gaps,
                                  bool early_exit, Spans& spans) {
   spans.clear();
-  irs::detail::slop::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::detail::slop::MatchScratch scratch{arena, slots.size()};
   irs::detail::slop::SpanCursors cursors{slots, scratch};
   std::vector<ord::Slot<false>> chains(slots.size());
   return ord::Match<false, false>(cursors, std::span{chains}, GapOf(gaps),
@@ -84,7 +87,8 @@ irs::detail::MatchResult MatchOf(const Slots& slots, const Gaps& gaps,
 }
 
 bool Exists(const Slots& slots, const Gaps& gaps) {
-  irs::detail::slop::MatchScratch scratch;
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  irs::detail::slop::MatchScratch scratch{arena, slots.size()};
   irs::detail::slop::SpanCursors cursors{slots, scratch};
   return ord::Exists(cursors, slots.size(), GapOf(gaps));
 }
@@ -165,7 +169,11 @@ class BoostedCursors {
 irs::detail::MatchResult MatchBoosted(const BoostedSlots& slots,
                                       const Gaps& gaps) {
   BoostedCursors cursors{slots};
-  std::vector<ord::Slot<true>> chains(slots.size());
+  std::vector<ord::Slot<true>> chains;
+  chains.reserve(slots.size());
+  for (size_t i = 0; i != slots.size(); ++i) {
+    chains.emplace_back(TestAlloc());
+  }
   return ord::Match<false, true>(cursors, std::span{chains}, GapOf(gaps), false,
                                  [](const ord::Chain&) {});
 }

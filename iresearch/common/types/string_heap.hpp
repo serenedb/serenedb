@@ -10,7 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 //! A string heap is the owner of a set of strings, strings can be inserted into
@@ -18,7 +18,7 @@ namespace duckdb {
 //! returned pointer will remain valid until the StringHeap is destroyed
 class StringHeap {
 public:
-	DUCKDB_API explicit StringHeap(Allocator &allocator = Allocator::DefaultAllocator());
+	DUCKDB_API explicit StringHeap(irs::TrackedAllocator<> allocator = irs::GlobalAccount());
 
 	DUCKDB_API void Destroy();
 	DUCKDB_API void Move(StringHeap &other);
@@ -87,13 +87,13 @@ public:
 	//! Total allocation size (cached)
 	DUCKDB_API idx_t AllocationSize() const;
 
-	DUCKDB_API ArenaAllocator &GetAllocator() {
+	DUCKDB_API irs::ArenaAllocator &GetAllocator() {
 		return allocator;
 	}
 
 private:
 private:
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 };
 
 } // namespace duckdb

@@ -4,12 +4,12 @@
 
 namespace duckdb {
 
-MemoryStream::MemoryStream(Allocator &allocator_p, idx_t capacity_p)
-    : allocator(&allocator_p), capacity(capacity_p), data(allocator_p.AllocateData(capacity_p)) {
+MemoryStream::MemoryStream(irs::TrackedAllocator<> allocator_p, idx_t capacity_p)
+    : allocator(allocator_p), capacity(capacity_p), data(allocator_p.AllocateData(capacity_p)) {
 	D_ASSERT(capacity_p != 0 && IsPowerOfTwo(capacity_p));
 }
 
-MemoryStream::MemoryStream(idx_t capacity) : MemoryStream(Allocator::DefaultAllocator(), capacity) {
+MemoryStream::MemoryStream(idx_t capacity) : MemoryStream(irs::GlobalAccount(), capacity) {
 }
 
 MemoryStream::MemoryStream(data_ptr_t buffer, idx_t capacity_p) : capacity(capacity_p), data(buffer) {
@@ -30,7 +30,7 @@ MemoryStream::MemoryStream(MemoryStream &&other) noexcept {
 
 	// Reset the other stream
 	other.Park(0);
-	other.allocator = nullptr;
+	other.allocator.reset();
 	other.data = nullptr;
 	other.capacity = 0;
 }
@@ -50,7 +50,7 @@ MemoryStream &MemoryStream::operator=(MemoryStream &&other) noexcept {
 
 		// Reset the other stream
 		other.Park(0);
-		other.allocator = nullptr;
+		other.allocator.reset();
 		other.data = nullptr;
 		other.capacity = 0;
 	}

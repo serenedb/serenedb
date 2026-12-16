@@ -14,7 +14,7 @@ std::unique_ptr<CachedFileHandle> CachedFile::TryGetHandle() {
 	return std::make_unique<CachedFileHandle>(cached_data);
 }
 
-std::unique_ptr<CachedFileDownload> CachedFile::StartDownload(Allocator &allocator) {
+std::unique_ptr<CachedFileDownload> CachedFile::StartDownload(irs::TrackedAllocator<> allocator) {
 	absl::MutexLock guard(lock);
 	auto downloaded = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
 		return !downloading;
@@ -48,7 +48,7 @@ const HTTPMetadataCacheEntry &CachedFileHandle::GetMetadata() const {
 	return file->metadata;
 }
 
-CachedFileDownload::CachedFileDownload(std::shared_ptr<CachedFile> file_p, Allocator &allocator_p)
+CachedFileDownload::CachedFileDownload(std::shared_ptr<CachedFile> file_p, irs::TrackedAllocator<> allocator_p)
     : file(std::move(file_p)), allocator(allocator_p) {
 }
 
@@ -60,7 +60,7 @@ void CachedFileDownload::ReserveInternal(idx_t capacity) {
 	if (capacity <= this->capacity) {
 		return;
 	}
-	auto new_data = allocator.Allocate(capacity);
+	auto new_data = AllocatedData(allocator, capacity);
 	if (size > 0) {
 		memcpy(new_data.get(), data.get(), size);
 	}

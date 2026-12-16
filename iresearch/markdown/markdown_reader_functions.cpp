@@ -397,6 +397,8 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 			state.rows = state.blocks.size();
 			break;
 		}
+	} catch (const OutOfMemoryException &) {
+		throw;
 	} catch (const std::exception &e) {
 		HandleUnreadableFile(context, options, file_path, e);
 		state.rows = 0;

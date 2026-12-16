@@ -62,6 +62,7 @@
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
@@ -73,6 +74,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
 #include "utf8proc_wrapper.hpp"
@@ -658,7 +660,7 @@ const Corpus& GetFarApartCorpus() {
 
 irs::ByPhrase MakeSlopPhrase(std::string_view t0, std::string_view t1,
                              irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -670,7 +672,7 @@ irs::ByPhrase MakeSlopPhrase(std::string_view t0, std::string_view t1,
 
 irs::ByPhrase MakeSlopPhrase3(std::string_view t0, std::string_view t1,
                               std::string_view t2, irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -685,7 +687,7 @@ irs::ByPhrase MakeSlopPhrase3(std::string_view t0, std::string_view t1,
 irs::ByPhrase MakeSlopPhrase4(std::string_view t0, std::string_view t1,
                               std::string_view t2, std::string_view t3,
                               irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -710,7 +712,7 @@ irs::ByPhrase MakeSlopPhraseGap(std::string_view t0, std::string_view t1,
                                 irs::PosAttr::value_t gap,
                                 irs::PosAttr::value_t slop) {
   SDB_ASSERT(gap >= 1);
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(t0);
@@ -725,7 +727,7 @@ irs::ByPhrase MakeSlopPhraseGap(std::string_view t0, std::string_view t1,
 void AppendFixedPhrase(irs::BooleanFilter& or_filter, std::string_view first,
                        std::string_view second, irs::PosAttr::value_t gap) {
   SDB_ASSERT(gap >= 1);
-  auto phrase = std::make_unique<irs::ByPhrase>();
+  auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *phrase->mutable_field_id() = kFieldId;
   phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(first);
@@ -742,7 +744,7 @@ void AppendFixedPhrase(irs::BooleanFilter& or_filter, std::string_view first,
 irs::BooleanFilter MakeDisjunctionEquivalent(std::string_view t0,
                                              std::string_view t1,
                                              irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   for (irs::PosAttr::value_t g = 1; g <= slop + 1; ++g) {
     AppendFixedPhrase(q, t0, t1, g);
   }
@@ -791,7 +793,7 @@ void AppendSlopPhraseVariants(irs::BooleanFilter& or_filter,
     if (max_shift - min_shift > slop) {
       return;
     }
-    auto phrase = std::make_unique<irs::ByPhrase>();
+    auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
     *phrase->mutable_field_id() = kFieldId;
     phrase->mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(terms[perm[0]]);
@@ -824,33 +826,17 @@ void AppendSlopPhraseVariants(irs::BooleanFilter& or_filter,
 
 irs::BooleanFilter MakeDisjunctionEquivalentN(
   const std::vector<std::string_view>& terms, irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, terms, slop);
   return q;
 }
-
-// Tracks peak allocated bytes; reset between iterations.
-struct MaxMemoryCounter final : irs::IResourceManager {
-  void Reset() noexcept {
-    current = 0;
-    max = 0;
-  }
-
-  void Increase(size_t value) final {
-    current += value;
-    max = std::max(max, current);
-  }
-
-  void Decrease(size_t value) noexcept final { current -= value; }
-
-  size_t current{0};
-  size_t max{0};
-};
 
 // Per-segment prepared queries for unscored execution: the NoCollector shape
 // of tests::PreparedFilter, inlined here because the bench target has no
 // access to the test helpers.
 struct BenchPrepared {
+  std::unique_ptr<irs::QueryMemory> memory =
+    std::make_unique<irs::QueryMemory>(TestAlloc().Budget());
   std::vector<irs::QueryBuilder::ptr> queries;
 
   bool AnyNull() const noexcept {
@@ -859,16 +845,12 @@ struct BenchPrepared {
 };
 
 template<typename Filter>
-BenchPrepared Prepare(
-  const Filter& q, const tests::Reader& rdr,
-  irs::IResourceManager& memory = irs::IResourceManager::gNoop) {
+BenchPrepared Prepare(const Filter& q, const tests::Reader& rdr) {
   BenchPrepared out;
   out.queries.reserve(rdr.size());
   for (const auto& sub : rdr) {
-    out.queries.emplace_back(q.PrepareSegment(sub, {
-                                                     .collector = nullptr,
-                                                     .memory = memory,
-                                                   }));
+    out.queries.emplace_back(
+      q.PrepareSegment(sub, {.memory = *out.memory, .collector = nullptr}));
   }
   return out;
 }
@@ -885,15 +867,20 @@ void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
     }
   }
 
-  MaxMemoryCounter counter;
+  int64_t max = 0;
   for (auto _ : state) {
-    counter.Reset();
+    state.PauseTiming();
+    const auto base = TrackedMemory();
+    state.ResumeTiming();
     auto q = make();
-    auto prepared = Prepare(q, rdr, counter);
+    auto prepared = Prepare(q, rdr);
+    state.PauseTiming();
+    max = std::max(max, TrackedMemory() - base);
+    state.ResumeTiming();
     benchmark::DoNotOptimize(prepared);
   }
 
-  state.counters["prepare_mem_bytes"] = static_cast<double>(counter.max);
+  state.counters["prepare_mem_bytes"] = static_cast<double>(max);
 }
 
 template<typename MakeFn>
@@ -906,6 +893,7 @@ template<typename MakeFn>
     return;
   }
 
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   size_t per_iter = 0;
 #ifdef SLOP_PROFILE
   // Collect callgrind counts only over the timed loop (index build and
@@ -915,7 +903,8 @@ template<typename MakeFn>
   for (auto _ : state) {
     per_iter = 0;
     for (const auto& query : prepared.queries) {
-      auto plan = irs::count::MakeRoot(*query);
+      plan_memory.Rewind();
+      auto plan = irs::count::MakeRoot(*query, {.memory = plan_memory});
       if (plan) {
         per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
       }
@@ -937,14 +926,13 @@ template<typename MakeFn>
 // by MergedPosStream). Variadic counterpart of the skewed the_commission
 // shape.
 irs::ByPhrase MakeSlopPhraseVariadic2(irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view("the"));
   auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("commission")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("council")));
+  st.terms.push_back("commission");
+  st.terms.push_back("council");
   q.mutable_options()->set_slop(slop);
   return q;
 }
@@ -953,7 +941,7 @@ irs::ByPhrase MakeSlopPhraseVariadic2(irs::PosAttr::value_t slop) {
 // expansions ("the commission" variants OR "the council" variants).
 irs::BooleanFilter MakeDisjunctionEquivalentVariadic2(
   irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, {"the", "commission"}, slop);
   AppendSlopPhraseVariants(q, {"the", "council"}, slop);
   return q;
@@ -963,24 +951,22 @@ irs::BooleanFilter MakeDisjunctionEquivalentVariadic2(
 // expansion count K doubles relative to the two-term set while the
 // bind/merge machinery must stay flat.
 irs::ByPhrase MakeSlopPhraseVariadic4(irs::PosAttr::value_t slop) {
-  irs::ByPhrase q;
+  irs::ByPhrase q{TestAccount()};
   *q.mutable_field_id() = kFieldId;
   q.mutable_options()->push_back<irs::ByTermOptions>().term =
     irs::ViewCast<irs::byte_type>(std::string_view("the"));
   auto& st = q.mutable_options()->push_back<irs::TermSetOptions>();
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("commission")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("council")));
-  st.terms.emplace(
-    irs::ViewCast<irs::byte_type>(std::string_view("parliament")));
-  st.terms.emplace(irs::ViewCast<irs::byte_type>(std::string_view("union")));
+  st.terms.push_back("commission");
+  st.terms.push_back("council");
+  st.terms.push_back("parliament");
+  st.terms.push_back("union");
   q.mutable_options()->set_slop(slop);
   return q;
 }
 
 irs::BooleanFilter MakeDisjunctionEquivalentVariadic4(
   irs::PosAttr::value_t slop) {
-  irs::BooleanFilter q;
+  irs::BooleanFilter q{TestAccount()};
   AppendSlopPhraseVariants(q, {"the", "commission"}, slop);
   AppendSlopPhraseVariants(q, {"the", "council"}, slop);
   AppendSlopPhraseVariants(q, {"the", "parliament"}, slop);
@@ -1017,6 +1003,7 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
     doc_buf;
   std::array<irs::offsets::Range, 256> range_buf;
 
+  irs::PlanMemory plan_memory{TestAlloc().Budget()};
   size_t docs_per_iter = 0;
   size_t matches_per_iter = 0;
 #ifdef SLOP_PROFILE
@@ -1028,8 +1015,10 @@ template<typename PhraseQueryT = irs::FixedPhraseQuery, typename MakeFn>
     docs_per_iter = 0;
     matches_per_iter = 0;
     for (size_t seg = 0; seg != prepared.queries.size(); ++seg) {
-      auto docs = irs::docs::MakeRoot(*prepared.queries[seg]);
-      auto offs = irs::offsets::Make(*phrase_queries[seg]);
+      plan_memory.Rewind();
+      auto docs =
+        irs::docs::MakeRoot(*prepared.queries[seg], {.memory = plan_memory});
+      auto offs = irs::offsets::Make(plan_memory, *phrase_queries[seg]);
       if (!docs || !offs) {
         continue;
       }

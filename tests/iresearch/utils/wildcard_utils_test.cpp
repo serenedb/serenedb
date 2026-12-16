@@ -35,7 +35,8 @@ class WildcardUtilsTest : public TestBase {
   }
 
   static irs::RegexpAcceptor FromWildcard(std::string_view pattern) {
-    return irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{}, B(pattern)};
+    return irs::RegexpAcceptor{TestAccount(),
+                               irs::RegexpAcceptor::WildcardTag{}, B(pattern)};
   }
 
   static bool Accepts(const irs::RegexpAcceptor& a, std::string_view term) {

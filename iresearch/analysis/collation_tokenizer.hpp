@@ -46,7 +46,7 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
     return "collate_tokens";
   }
 
-  explicit CollationTokenizer(const Options& options);
+  CollationTokenizer(TrackedAllocator<> alloc, const Options& options);
 
   size_t MemoryUsage() const noexcept final {
     return _buffer.text.capacity() * sizeof(uint32_t) +

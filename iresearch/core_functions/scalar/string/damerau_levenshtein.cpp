@@ -50,8 +50,8 @@ static idx_t DamerauLevenshteinDistance(ExpressionState &state, const string_t &
 		small_distance.resize(cell_count);
 		distance = small_distance.data();
 	} else {
-		auto &allocator = state.HasContext() ? BufferAllocator::Get(state.GetContext()) : Allocator::DefaultAllocator();
-		large_distance = allocator.Allocate(cell_count * sizeof(idx_t));
+		auto allocator = state.HasContext() ? BufferAllocator::Get(state.GetContext()) : irs::GlobalAccount();
+		large_distance = AllocatedData(allocator, cell_count * sizeof(idx_t));
 		distance = reinterpret_cast<idx_t *>(large_distance.get());
 	}
 	auto cell = [&](idx_t source_pos, idx_t target_pos) -> idx_t & {

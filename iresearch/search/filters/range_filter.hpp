@@ -26,6 +26,7 @@
 #include "iresearch/search/detail/search_range.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -33,7 +34,9 @@ class ByRange;
 struct FilterVisitor;
 
 struct ByRangeFilterOptions {
-  using range_type = SearchRange<bstring>;
+  using range_type = SearchRange<TrackedBstring>;
+
+  explicit ByRangeFilterOptions(TrackedAllocator<> alloc) : range{alloc} {}
 
   range_type range;
 
@@ -45,6 +48,9 @@ struct ByRangeFilterOptions {
 struct ByRangeOptions : ByRangeFilterOptions {
   using FilterType = ByRange;
   using filter_options = ByRangeFilterOptions;
+
+  explicit ByRangeOptions(TrackedAllocator<> alloc)
+    : ByRangeFilterOptions{alloc} {}
 
   ScoreMergeType merge{ScoreMergeType::Max};
 
@@ -96,10 +102,13 @@ struct RangeAcceptor {
 
 class ByRange : public FilterWithField<ByRangeOptions> {
  public:
-  ByRange() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit ByRange(TrackedAllocator<> alloc) noexcept : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
   static void visit(const SegmentView& segment, const TermReader& reader,
-                    const ByRangeOptions& options, FilterVisitor& visitor);
+                    const ByRangeOptions& options, FilterVisitor& visitor,
+                    ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -114,7 +123,8 @@ class ByRange : public FilterWithField<ByRangeOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
 }  // namespace irs

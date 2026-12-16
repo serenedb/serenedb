@@ -297,7 +297,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 	if (bind_data.markdown_mode == WriteMarkdownBindData::MarkdownMode::TABLE) {
 		// Table mode: render rows
 		const auto count = input.size();
-		lstate.cell_arena.Reset();
+		lstate.cell_arena.Rewind();
 		std::vector<Vector> texts;
 		texts.reserve(input.ColumnCount());
 		ValueTextFraming framing;
@@ -489,7 +489,7 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState &lstate, message
 	JSONTreeParser parser;
 	const auto text = MdBlockFunctions::RenderMdBlocksToMarkdown(parser, lstate.blocks);
 	lstate.blocks.clear();
-	lstate.block_arena.Reset();
+	lstate.block_arena.Rewind();
 	message::Writer writer(out);
 	writer.Write(text);
 	writer.Commit(false);

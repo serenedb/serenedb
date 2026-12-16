@@ -53,7 +53,7 @@ IRS_FORCE_INLINE void DocLenImpl(
 }
 
 template<bool HasScale>
-struct RawDLScore : public ScoreOperatorOf<RawDLScore<HasScale>> {
+struct RawDLScore final : public ScoreOperatorOf<RawDLScore<HasScale>> {
   RawDLScore(score_t boost, const uint32_t* norm, const score_t* scale) noexcept
     : norm{norm}, scale{scale}, boost{boost} {
     SDB_ASSERT(this->norm);
@@ -93,7 +93,8 @@ ScoreFunction RawDL::PrepareScorer(const ScoreContext& ctx) const {
   const auto* scale = ScaleOf(ctx);
 
   return Resolve(scale != nullptr, [&]<bool HasScale>() {
-    return ScoreFunction::Make<RawDLScore<HasScale>>(ctx.boost, norm, scale);
+    return ScoreFunction::Make<RawDLScore<HasScale>>(ctx.memory, ctx.boost,
+                                                     norm, scale);
   });
 }
 

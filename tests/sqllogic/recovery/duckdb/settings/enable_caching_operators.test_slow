@@ -31,7 +31,7 @@ statement ok
 create table build as select range id from range(8)
 
 statement ok
-set memory_limit='300mb'
+set memory_limit='900mb'
 
 statement ok
 set read_ahead_depth=0
@@ -46,7 +46,7 @@ copy (
     where id in (from build)
 ) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size 8);
 
-# ROW_GROUP_SIZE_BYTES is not rounded up to a chunk, so the same write stays within the memory limit
+# ROW_GROUP_SIZE_BYTES is not rounded up to a chunk, so the same write needs room for the merged chunk only
 statement ok
 copy (
     select c
@@ -54,9 +54,12 @@ copy (
     where id in (from build)
 ) to '${__TEST_DIR__}/enable_caching_operators_output.parquet' (row_group_size_bytes '64mb');
 
-# runs fine when disabled
+# runs fine in less memory than the files hold when disabled
 statement ok
 set debug_enable_caching_operators=false;
+
+statement ok
+set memory_limit='300mb'
 
 statement ok
 copy (

@@ -128,7 +128,7 @@ public:
 	ClientContext &client;
 
 	//! Global allocator
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 
 	//! The aggregator data
 	const WindowAggregator &aggregator;
@@ -168,7 +168,7 @@ public:
 	virtual void Finalize(ExecutionContext &context, WindowAggregatorGlobalState &gastate, CollectionPtr collection);
 
 	//! Global allocator
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 
 	//! The state used for reading the collection
 	std::unique_ptr<WindowCursor> cursor;

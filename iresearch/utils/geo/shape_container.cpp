@@ -263,7 +263,7 @@ bool ShapeContainer::intersects(const ShapeContainer& other) const {
   return false;
 }
 
-void ShapeContainer::reset(std::unique_ptr<S2Region> data, Type type,
+void ShapeContainer::reset(TrackedUniquePtr<S2Region> data, Type type,
                            coding::Options options) noexcept {
   SDB_ASSERT(!data == (type == Type::Empty));
   SDB_ASSERT(!data || type != Type::S2Point ||
@@ -282,10 +282,16 @@ void ShapeContainer::reset(S2Point point, coding::Options options) {
     auto& region = utils::downCast<S2PointRegion>(*_data);
     region = S2PointRegion{point};
   } else {
-    _data = std::make_unique<S2PointRegion>(point);
+    _data = MakeTrackedUnique<S2PointRegion>(_alloc, point);
     _type = Type::S2Point;
   }
   _options = options;
+}
+
+void ShapeContainer::clear() noexcept {
+  _data.reset();
+  _type = Type::Empty;
+  _options = coding::Options::Invalid;
 }
 
 bool ShapeContainer::equals(const ShapeContainer& other) const {
@@ -381,9 +387,12 @@ void ShapeContainer::decodeImpl(Decoder& decoder) {
   if (_type != TypeT) [[unlikely]] {
     if constexpr (std::is_same_v<T, S2PointRegion>) {
       // Any S2Point, but should be unit length
-      _data = std::make_unique<T>(S2Point{1, 0, 0});
+      _data = MakeTrackedUnique<T>(_alloc, S2Point{1, 0, 0});
+    } else if constexpr (std::is_same_v<T, S2MultiPointRegion> ||
+                         std::is_same_v<T, S2MultiPolylineRegion>) {
+      _data = MakeTrackedUnique<T>(_alloc, _alloc);
     } else {
-      auto data = std::make_unique<T>();
+      auto data = MakeTrackedUnique<T>(_alloc);
       if constexpr (std::is_same_v<T, S2Polyline> ||
                     std::is_same_v<T, S2Polygon>) {
         data->set_s2debug_override(S2Debug::DISABLE);
@@ -394,7 +403,7 @@ void ShapeContainer::decodeImpl(Decoder& decoder) {
   }
 }
 
-bool ShapeContainer::Decode(Decoder& decoder, std::vector<S2Point>& cache) {
+bool ShapeContainer::Decode(Decoder& decoder, TrackedVector<S2Point>& cache) {
   if (decoder.avail() < sizeof(uint8_t)) {
     return false;
   }

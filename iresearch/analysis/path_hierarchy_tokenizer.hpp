@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <string>
 
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -31,8 +32,8 @@ class PathHierarchyTokenizer {
  public:
   struct Options {
     using Owner = PathHierarchyTokenizer;
-    std::string delimiter = "/";
-    std::string replacement = "/";
+    TrackedString delimiter{"/", TrackedAllocator<char>{GlobalAccount()}};
+    TrackedString replacement{"/", TrackedAllocator<char>{GlobalAccount()}};
     size_t skip = 0;
     bool reverse = false;
   };

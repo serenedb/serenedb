@@ -1669,20 +1669,6 @@ interval_t Value::GetValueUnsafe() const {
 //===--------------------------------------------------------------------===//
 // Hash
 //===--------------------------------------------------------------------===//
-hash_t Value::Hash() const {
-	if (IsNull()) {
-		return 0;
-	}
-	Vector input(*this, count_t(1));
-	Vector result(LogicalType::HASH, 1);
-	VectorOperations::Hash(input, result);
-
-	if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		return *ConstantVector::GetData<hash_t>(result);
-	}
-	return FlatVector::GetData<hash_t>(result)[0];
-}
-
 std::string Value::ToString() const {
 	if (IsNull()) {
 		return "NULL";

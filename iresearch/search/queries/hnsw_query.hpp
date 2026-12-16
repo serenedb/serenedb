@@ -21,10 +21,7 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <span>
-#include <utility>
-#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
@@ -33,22 +30,23 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
-  HnswQuery(const SegmentView& segment, const HnswData& data,
-            const VectorFilterOptions& opts, uint32_t record_size,
-            HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
-            QueryBuilder::ptr&& index_part, AnnQueryCache* cache);
+  HnswQuery(QueryMemory& memory, const SegmentView& segment,
+            const HnswData& data, const VectorFilterOptions& opts,
+            uint32_t record_size, HnswSearchLimits limits, score_t boost,
+            QueryBuilder::ptr inner, QueryBuilder::ptr index_part,
+            AnnQueryCache* cache);
 
-  std::vector<ScoreDoc> RunSearch(
-    detail::TableFilter* table = nullptr,
-    detail::TableFilter* columns = nullptr,
-    std::vector<score_t>* spreads = nullptr) const;
+  std::span<ScoreDoc> RunSearch(PlanMemory& memory,
+                                detail::TableFilter* table = nullptr,
+                                detail::TableFilter* columns = nullptr,
+                                std::span<score_t>* spreads = nullptr) const;
 
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
@@ -60,36 +58,29 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
  private:
   template<typename Dist>
-  void RunRadius(Dist& dist, detail::TableFilter* table,
+  void RunRadius(PlanMemory& memory, Dist& dist, detail::TableFilter* table,
                  HnswSearchScratch& scratch) const;
 
   template<typename Dist>
-  void RunFiltered(Dist& dist, detail::TableFilter* table,
+  void RunFiltered(PlanMemory& memory, Dist& dist, detail::TableFilter* table,
                    detail::TableFilter* columns,
                    HnswSearchScratch& scratch) const;
 
-  struct PreparedDistance {
-    std::shared_ptr<const PanoramaQuery> panorama;
-    std::shared_ptr<const QuantizerCodebook> codebook;
-  };
-
-  const PreparedDistance& Distance() const;
-
   bool ScansByColumn() const;
 
-  void ScanColumn(HnswSearchScratch& scratch) const;
+  void ScanColumn(PlanMemory& memory, HnswSearchScratch& scratch) const;
 
-  void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-             std::vector<score_t>& spreads) const;
+  std::span<score_t> Widen(QuantizerReader& reader,
+                           HnswSearchScratch& scratch) const;
 
   const HnswData* _data;
-  Lazy<PreparedDistance> _distance;
-  AnnQueryCache* _cache;
+  std::shared_ptr<const PanoramaQuery> _panorama;
+  std::shared_ptr<const QuantizerCodebook> _codebook;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;
   uint64_t _index_part_postings;
   const ColumnReader* _exact;
-  containers::Fixed<float> _query;
+  std::span<float> _query;
   VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;

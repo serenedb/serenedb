@@ -102,8 +102,11 @@ class Targeter {
  public:
   using State = typename A::State;
 
-  Targeter(const A& a, size_t k)
-    : _a{&a}, _states(k + 1, a.Start()), _ranges(k + 1) {}
+  Targeter(const A& a, size_t k, TrackedAllocator<> alloc)
+    : _a{&a},
+      _states(k + 1, a.Start(), TrackedAllocator<State>{alloc}),
+      _ranges(k + 1, TrackedAllocator<LabelRange>{alloc}),
+      _target{alloc} {}
 
   const State& StateAt(size_t depth) const noexcept { return _states[depth]; }
   void SetState(size_t depth, const State& state) {
@@ -221,8 +224,8 @@ class Targeter {
 
   const A* _a;
   size_t _ranged = 0;
-  containers::SmallVector<State, 64> _states;
-  containers::SmallVector<LabelRange, 64> _ranges;
+  containers::TrackedSmallVector<State, 64> _states;
+  containers::TrackedSmallVector<LabelRange, 64> _ranges;
   PaddedKey _target;
 };
 

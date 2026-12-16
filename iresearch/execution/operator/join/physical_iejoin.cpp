@@ -421,7 +421,7 @@ public:
 
 	{
 		auto &op = gsource.op;
-		auto &allocator = Allocator::Get(client);
+		auto allocator = Allocator::Get(client);
 		unprojected.InitializeEmpty(op.unprojected_types);
 		lpayload.Initialize(allocator, op.children[0].get().GetTypes());
 		rpayload.Initialize(allocator, op.children[1].get().GetTypes());

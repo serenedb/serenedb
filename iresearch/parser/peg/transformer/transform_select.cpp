@@ -92,7 +92,7 @@ void PEGTransformerFactory::InitializeSelectStatementInternalTrampoline(PEGTrans
 	PushSelectStatementInternalRemainder(transformer, process);
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizeSelectStatementInternalTrampoline(PEGTransformer &transformer,
                                                                  GeneratedTransformProcess &process) {
 	if (process.manual_state == 0) {
@@ -291,7 +291,7 @@ void PEGTransformerFactory::InitializeSimpleSelectTrampoline(PEGTransformer &tra
 	PushSimpleSelectRemainder(process);
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizeSimpleSelectTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process) {
 	if (process.manual_state == 0) {
 		process.TakeResult<std::vector<std::unique_ptr<ParsedExpression>>>(4);
@@ -416,7 +416,7 @@ void PEGTransformerFactory::InitializeTableRefTrampoline(PEGTransformer &transfo
 	process.PushChild({list_pr.GetChild(0)}, 0);
 }
 
-arena_ptr<TransformResultValue> PEGTransformerFactory::FinalizeTableRefTrampoline(PEGTransformer &transformer,
+irs::ArenaUniquePtr<TransformResultValue> PEGTransformerFactory::FinalizeTableRefTrampoline(PEGTransformer &transformer,
                                                                                   GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
 	auto inner_table_ref = process.TakeResult<std::unique_ptr<TableRef>>(0);
@@ -1050,7 +1050,7 @@ void PEGTransformerFactory::InitializeWithClauseTrampoline(PEGTransformer &trans
 	}
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizeWithClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
 	bool is_recursive = list_pr.Child<OptionalParseResult>(1).HasResult();
@@ -1150,7 +1150,7 @@ void PEGTransformerFactory::InitializeWindowDefinitionTrampoline(PEGTransformer 
 	process.PushChild({list_pr.GetChild(2)}, 0);
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizeWindowDefinitionTrampoline(PEGTransformer &transformer,
                                                           GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();

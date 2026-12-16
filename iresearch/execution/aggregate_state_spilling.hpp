@@ -34,11 +34,11 @@ public:
 	//! Serializes native rows into hash-partitioned column collections
 	static void ExportStates(ClientContext &context, const TupleDataLayout &layout, const AggregateStateSpillPlan &plan,
 	                         TupleDataCollection &source, std::vector<std::unique_ptr<ColumnDataCollection>> &exported,
-	                         idx_t exported_radix_bits, ArenaAllocator &allocator);
+	                         idx_t exported_radix_bits, irs::ArenaAllocator &allocator);
 	//! Imports and combines one chunk of exported states at a time
 	static void ImportStates(ClientContext &context, const std::shared_ptr<TupleDataLayout> &layout,
 	                         const AggregateStateSpillPlan &plan, ColumnDataCollection &exported,
-	                         ArenaAllocator &allocator, const std::function<void(TupleDataCollection &)> &combine);
+	                         irs::ArenaAllocator &allocator, const std::function<void(TupleDataCollection &)> &combine);
 };
 
 } // namespace duckdb

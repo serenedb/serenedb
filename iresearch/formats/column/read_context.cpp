@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/column/read_context.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
@@ -54,7 +55,7 @@ class ColMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
-class PinnedColBlock final : public duckdb::Block {
+class PinnedColBlock final : public duckdb::Block, public Tracked {
  public:
   PinnedColBlock(duckdb::BlockAllocator& allocator, duckdb::block_id_t id,
                  duckdb::MemoryMappedFile& bytes, uint64_t size,
@@ -68,23 +69,30 @@ class PinnedColBlock final : public duckdb::Block {
 
 }  // namespace
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db)
-  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0},
+ReadContext::ReadContext(duckdb::DatabaseInstance& db, TrackedAllocator<> alloc)
+  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, /*block_header_size=*/0, alloc},
     _cache{&db.GetObjectCache()} {}
 
-ReadContext::ReadContext(const SegmentReader& reader, bool random_access)
-  : ReadContext{reader.Database()} {
+ReadContext::ReadContext(const SegmentReader& reader, TrackedAllocator<> alloc,
+                         bool random_access)
+  : ReadContext{reader.Database(), alloc} {
   ResetFile(reader.File());
   _random_access = random_access;
 }
 
 ReadContext::ReadContext(duckdb::DatabaseInstance& db,
-                         const duckdb::InputFile* file)
-  : ReadContext{db} {
+                         const duckdb::InputFile* file,
+                         TrackedAllocator<> alloc)
+  : ReadContext{db, alloc} {
   ResetFile(file);
 }
 
-ReadContext::~ReadContext() = default;
+ReadContext::~ReadContext() {
+  SDB_ASSERT(absl::c_none_of(_sizes, [&](const auto& range) {
+    return static_cast<bool>(
+      TryGetBlock(static_cast<duckdb::block_id_t>(range.first)));
+  }));
+}
 
 void ReadContext::Reset(const SegmentReader& reader) {
   SDB_ASSERT(_db == &reader.Database(),
@@ -170,9 +178,9 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   }
   const auto [offset, size] = *range;
   if (Maps(offset, size)) {
-    return std::make_unique<duckdb::Block>(*_allocator, block_id, *_mapping,
-                                           offset, size,
-                                           /*block_header_size=*/0);
+    return std::unique_ptr<duckdb::Block>{
+      new (_alloc) TrackedBlock(*_allocator, block_id, *_mapping, offset, size,
+                                /*block_header_size=*/0)};
   }
   duckdb::FilePin pinned;
   if (Wraps(offset, size)) {
@@ -184,8 +192,8 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
     pinned = File()->PinCopy(offset, size);
   }
   ColMapping bytes{pinned.Ptr(), size};
-  return std::make_unique<PinnedColBlock>(*_allocator, block_id, bytes, size,
-                                          std::move(pinned));
+  return std::unique_ptr<duckdb::Block>{new (_alloc) PinnedColBlock(
+    *_allocator, block_id, bytes, size, std::move(pinned))};
 }
 
 void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {

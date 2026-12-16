@@ -20,8 +20,7 @@
 
 #pragma once
 
-#include <string>
-
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
@@ -41,7 +40,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     return "strip_html";
   }
 
-  explicit HtmlStripTokenizer(Options opts) noexcept;
+  HtmlStripTokenizer(TrackedAllocator<> alloc, Options opts) noexcept;
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 
@@ -50,7 +49,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
 
  private:
   Options _options;
-  std::string _word;
+  TrackedScratchVector<char> _word;
 };
 
 extern template class TypedTokenizer<HtmlStripTokenizer>;

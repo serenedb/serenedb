@@ -26,17 +26,19 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <list>
+#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -65,11 +67,13 @@ constexpr PatternKind WildcardPattern(bool bytes) noexcept {
   return bytes ? PatternKind::WildcardBytes : PatternKind::Wildcard;
 }
 
-void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
+void AppendUnionPart(TrackedBstring& key, RegexpAcceptor::PartKind kind,
                      bytes_view pattern);
-bstring UnionKey(std::span<const RegexpAcceptor::Part> parts);
-std::vector<RegexpAcceptor::Part> UnionParts(bytes_view key);
-std::string DescribeUnion(bytes_view key);
+TrackedBstring UnionKey(std::span<const RegexpAcceptor::Part> parts,
+                        TrackedAllocator<> alloc);
+TrackedVector<RegexpAcceptor::Part> UnionParts(bytes_view key,
+                                               TrackedAllocator<> alloc);
+std::string DescribeUnion(bytes_view key, TrackedAllocator<> alloc);
 
 class PatternCache {
  public:
@@ -77,8 +81,14 @@ class PatternCache {
 
   static PatternCache& Instance();
 
+  explicit PatternCache(TrackedAllocator<> alloc) noexcept
+    : _alloc{alloc}, _budget{alloc} {}
+
+  ~PatternCache();
+
   std::shared_ptr<const RegexpAcceptor> Get(bytes_view pattern,
-                                            PatternKind kind);
+                                            PatternKind kind,
+                                            TrackedAllocator<> alloc);
 
   void SetCapacity(size_t bytes);
   size_t Capacity() const;
@@ -87,22 +97,58 @@ class PatternCache {
   void Clear();
 
  private:
-  struct Entry {
-    std::string key;
-    std::shared_ptr<const RegexpAcceptor> acceptor;
-    size_t bytes;
+  struct PatternKey {
+    PatternKind kind;
+    bytes_view pattern;
   };
 
-  using Entries = std::list<Entry>;
+  struct KeyHash {
+    using is_transparent = void;
 
-  std::shared_ptr<const RegexpAcceptor> TouchLocked(Entries::iterator entry)
+    size_t operator()(PatternKey key) const noexcept;
+    size_t operator()(const duckdb::string_t& key) const noexcept;
+  };
+
+  struct KeyEq {
+    using is_transparent = void;
+
+    bool operator()(const duckdb::string_t& lhs,
+                    const duckdb::string_t& rhs) const noexcept {
+      return lhs == rhs;
+    }
+    bool operator()(const duckdb::string_t& lhs, PatternKey rhs) const noexcept;
+    bool operator()(PatternKey lhs,
+                    const duckdb::string_t& rhs) const noexcept {
+      return (*this)(rhs, lhs);
+    }
+  };
+
+  struct Entry;
+  using Node = std::pair<const duckdb::string_t, Entry>;
+
+  struct Entry {
+    std::shared_ptr<const RegexpAcceptor> acceptor;
+    size_t bytes = 0;
+    Node* prev = nullptr;
+    Node* next = nullptr;
+  };
+
+  using Index = containers::NodeHashMap<duckdb::string_t, Entry, KeyHash, KeyEq,
+                                        TrackedAllocator<Node>>;
+
+  void Unlink(Node& node) noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void PushFront(Node& node) noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::shared_ptr<const RegexpAcceptor> TouchLocked(Node& node)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void EvictLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void ClearLocked() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   mutable absl::Mutex _mutex;
-  Entries _entries ABSL_GUARDED_BY(_mutex);
-  containers::FlatHashMap<std::string_view, Entries::iterator> _index
-    ABSL_GUARDED_BY(_mutex);
+  TrackedAllocator<> _alloc;
+  LocalBudget _budget;
+  Node* _head ABSL_GUARDED_BY(_mutex) = nullptr;
+  Node* _tail ABSL_GUARDED_BY(_mutex) = nullptr;
+  Index _index ABSL_GUARDED_BY(_mutex){TrackedAllocator<Node>{_budget}};
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
 };

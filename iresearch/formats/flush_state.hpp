@@ -30,6 +30,7 @@
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -43,6 +44,7 @@ struct FlushState {
   IndexFeatures index_features{IndexFeatures::None};
   IndexWriter* index = nullptr;
   std::span<const BasicTermReader* const> clusters;
+  TrackedAllocator<> alloc;
 };
 
 }  // namespace irs

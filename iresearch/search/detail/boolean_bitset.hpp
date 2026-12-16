@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 #include <span>
 #include <utility>
@@ -38,8 +40,7 @@
 
 namespace irs::detail {
 
-inline bool ClauseTerms(const QueryBuilder& child,
-                        std::vector<PostingClause>& terms) {
+inline bool ClauseTerms(const QueryBuilder& child, BitsetBuckets& out) {
   if (child.Kind() != QueryKind::Terms) {
     return false;
   }
@@ -49,11 +50,10 @@ inline bool ClauseTerms(const QueryBuilder& child,
   if (!field) {
     return false;
   }
-  terms.reserve(state.TermsSize());
-  for (const auto& entry : state.Terms()) {
-    SDB_ASSERT(entry.cookie.docs_count != 0);
-    terms.emplace_back(TermState{field, entry.cookie});
-  }
+  SDB_ASSERT(absl::c_none_of(state.Terms(), [](const auto& entry) {
+    return entry.cookie.docs_count == 0;
+  }));
+  out.must.emplace_back(ClausesOf(*out.arena, state.Terms(), field));
   return true;
 }
 
@@ -61,26 +61,25 @@ template<typename Term>
 bool CollectConjunctionBuckets(std::span<const Term> terms,
                                std::span<const QueryBuilder::ptr> filters,
                                const TermReader* field, BitsetBuckets& out) {
-  out.must.reserve(terms.size() + filters.size());
   return VisitOrderedOf(
     terms, filters, true, 0, std::numeric_limits<size_t>::max(),
     [&](const Term& term) {
-      out.must.emplace_back().emplace_back(ClauseOf(term, field));
+      out.must.emplace_back(
+        ClausesOf(*out.arena, std::span<const Term>{&term, 1}, field));
       return true;
     },
-    [&](const QueryBuilder& child) {
-      return ClauseTerms(child, out.must.emplace_back());
-    });
+    [&](const QueryBuilder& child) { return ClauseTerms(child, out); });
 }
 
 template<typename Result, typename P = NoPins, typename Term>
-Result MakeConjunctionBitset(std::span<const Term> terms,
+Result MakeConjunctionBitset(PlanMemory& memory, std::span<const Term> terms,
                              std::span<const QueryBuilder::ptr> filters,
                              const TermReader* field,
                              const SegmentView& segment, TableFilter* table) {
   SDB_ASSERT(terms.size() + filters.size() > 1);
   const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets;
+  auto local = ArenaAllocator{memory.Account()};
+  BitsetBuckets buckets{BucketsArena<Result>(memory, local)};
   if (!CollectConjunctionBuckets(terms, filters, field, buckets)) {
     return {};
   }
@@ -89,11 +88,14 @@ Result MakeConjunctionBitset(std::span<const Term> terms,
                            HeadEstimate(terms, filters))) {
     return {};
   }
-  return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count, table);
+  return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc, docs_count,
+                                   table);
 }
 
 struct ExcludeFills {
-  std::vector<const QueryBuilder*> children;
+  explicit ExcludeFills(ArenaAllocator& arena) : children{arena} {}
+
+  ArenaAppender<const QueryBuilder*> children;
   double cost = 0;
 };
 
@@ -102,7 +104,6 @@ void CollectExcludeBuckets(std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
                            const TermReader* field, doc_id_t docs_count,
                            BitsetBuckets& out, ExcludeFills& fills) {
-  out.must_not.reserve(out.must_not.size() + terms.size());
   for (size_t i = 0; i != terms.size(); ++i) {
     out.must_not.emplace_back(ClauseOf(terms[i], field));
   }
@@ -117,10 +118,10 @@ void CollectExcludeBuckets(std::span<const Term> terms,
   }
 }
 
-inline bool PlanExcludeFills(const ExcludeFills& fills, BitsetBuckets& out) {
-  out.exclude_fills.reserve(fills.children.size());
-  for (const auto* child : fills.children) {
-    auto node = child->PlanFill({}, ScoreMergeType::Noop);
+inline bool PlanExcludeFills(PlanMemory& memory, const ExcludeFills& fills,
+                             BitsetBuckets& out) {
+  for (const auto* child : fills.children.View()) {
+    auto node = child->PlanFill({.memory = memory}, ScoreMergeType::Noop);
     if (!node) {
       return false;
     }
@@ -140,44 +141,44 @@ inline bool TakeExclusionFold(const BitsetBuckets& buckets,
   }
   const auto words = static_cast<double>(SegmentWords(docs_count));
   const auto docs = static_cast<double>(candidates);
-  const bool single =
-    buckets.must.size() == 1 && buckets.must.front().size() == 1;
+  const auto must = buckets.must.View();
+  const bool single = must.size() == 1 && must.front().size() == 1;
   double cost = words * kFoldWordCost;
   if (single) {
-    cost +=
-      PostingBuildCost(buckets.must.front().front().state.cookie.docs_count,
-                       docs_count, kSeedBuildCost);
+    cost += PostingBuildCost(must.front().front().state.cookie.docs_count,
+                             docs_count, kSeedBuildCost);
   } else {
-    cost += static_cast<double>(FoldConjunctionCost(
-      buckets.must, 0, buckets.Seed(docs_count), docs_count));
+    cost += static_cast<double>(
+      FoldConjunctionCost(must, 0, buckets.Seed(docs_count), docs_count));
   }
-  for (const auto& clause : buckets.must_not) {
+  for (const auto& clause : buckets.must_not.View()) {
     cost +=
       PostingBuildCost(clause.state.cookie.docs_count, docs_count, kClearCost);
   }
   cost += fills.cost + emit.word * words +
           (emit.docs ? DocsEmitCost(docs, words) : 0.0);
-  double walk =
-    static_cast<double>(WalkConjunctionCost(buckets.must, 0, candidates)) +
-    exclusion.Sparse(emit.sparse_lead);
+  double walk = static_cast<double>(WalkConjunctionCost(must, 0, candidates)) +
+                exclusion.Sparse(emit.sparse_lead);
   if (single) {
     walk = std::min(walk, exclusion.WindowLead(docs, emit.docs, true));
   }
   size_t terms = buckets.must_not.size();
-  for (const auto& clause : buckets.must) {
+  for (const auto& clause : must) {
     terms += clause.size();
   }
   return TakeFold(cost < walk, terms, doc, docs_count);
 }
 
 template<typename Result, typename P = NoPins>
-Result MakeBooleanBitset(const BooleanGroups& groups,
+Result MakeBooleanBitset(PlanMemory& memory, const BooleanGroups& groups,
                          const SegmentView& segment, TableFilter* table,
                          doc_id_t span) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
   if (span < docs_count) {
     return {};
   }
+  auto local = ArenaAllocator{memory.Account()};
+  auto& arena = BucketsArena<Result>(memory, local);
   if (groups.must.empty() && groups.must_filters.empty()) {
     if (groups.should.empty() || !groups.must_not.empty() ||
         !groups.must_not_filters.empty() ||
@@ -188,12 +189,13 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
     if (!TakeBitset<Result>(groups.should, doc, docs_count)) {
       return {};
     }
-    auto buckets = DisjunctionBuckets(groups.should, nullptr);
+    auto buckets = DisjunctionBuckets(arena, groups.should, nullptr);
     if (groups.should_fills != nullptr) {
-      buckets.fills = std::move(*groups.should_fills);
+      buckets.fills =
+        std::exchange(*groups.should_fills, ArenaVector<FillNode::ptr>{memory});
     }
-    return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count,
-                                     table);
+    return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc,
+                                     docs_count, table);
   }
   if (!groups.should.empty() || !groups.should_filters.empty()) {
     return {};
@@ -201,7 +203,7 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
   SDB_ASSERT(groups.must.size() + groups.must_filters.size() > 1 ||
              !groups.must_not.empty() || !groups.must_not_filters.empty());
   const auto* const doc = SegmentDoc(segment);
-  BitsetBuckets buckets;
+  BitsetBuckets buckets{arena};
   if (!CollectConjunctionBuckets(groups.must, groups.must_filters, nullptr,
                                  buckets)) {
     return {};
@@ -211,13 +213,13 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
                              HeadEstimate(groups.must, groups.must_filters))) {
       return {};
     }
-    return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count,
-                                     table);
+    return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc,
+                                     docs_count, table);
   }
   const auto candidates =
     IncludeCandidates(groups.must, groups.must_filters, segment);
   const auto split = SplitMask(groups.must_not_filters);
-  ExcludeFills fills;
+  ExcludeFills fills{local};
   CollectExcludeBuckets(groups.must_not, split.rest, nullptr, docs_count,
                         buckets, fills);
   if (split.masked) {
@@ -229,10 +231,11 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
     docs_count,      ExcludeUse::PerDoc};
   if (!TakeExclusionFold(buckets, fills, kFoldEmit<Result>, exclusion, doc,
                          docs_count, candidates) ||
-      !PlanExcludeFills(fills, buckets)) {
+      !PlanExcludeFills(memory, fills, buckets)) {
     return {};
   }
-  return MakeBitsetNode<Result, P>(std::move(buckets), doc, docs_count, table);
+  return MakeBitsetNode<Result, P>(memory, std::move(buckets), doc, docs_count,
+                                   table);
 }
 
 }  // namespace irs::detail

@@ -39,6 +39,7 @@
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
 
@@ -54,7 +55,7 @@ namespace {
 
 irs::analysis::Tokenizer::ptr MakeDelimiter(std::string_view delim) {
   return irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = std::string(delim)},
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(delim)},
     tests::MakeCtx());
 }
 
@@ -104,8 +105,8 @@ class PipelineTestAnalyzer
     private irs::util::Noncopyable {
  public:
   PipelineTestAnalyzer(bool has_offset, irs::bytes_view /*payload*/)
-    : TypedTokenizer{
-        irs::TokenTraits{.explicit_pos = true, .offsets = has_offset}} {}
+    : TypedTokenizer{TestAccount(), irs::TokenTraits{.explicit_pos = true,
+                                                     .offsets = has_offset}} {}
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -249,10 +250,12 @@ class CopyThroughStage final
 }  // namespace
 
 TEST(pipeline_token_stream_test, stage_may_build_a_term_from_its_input_slot) {
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(MakeDelimiter(","));
-  pipeline_options.emplace_back(std::make_unique<CopyThroughStage>());
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  pipeline_options.emplace_back(
+    irs::MakeTrackedUnique<CopyThroughStage>(TestAccount()));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
 
   const auto terms = tests::AnalyzeTerms(pipe, "abc,de,f,ghijklmnopqrstuvwxyz");
   ASSERT_TRUE(terms.has_value());
@@ -271,11 +274,12 @@ TEST(pipeline_token_stream_test, empty_pipeline) {
 }
 
 TEST(pipeline_token_stream_test, a_text_stage_reads_binary_terms) {
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(MakeCollation("en_US.UTF-8"));
   pipeline_options.emplace_back(MakeDelimiter(" "));
 
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
   const auto tokens = tests::Analyze(pipe, "b a");
   ASSERT_TRUE(tokens.has_value());
   EXPECT_FALSE(tokens->empty());
@@ -287,13 +291,14 @@ TEST(pipeline_token_stream_test, many_tokenizers) {
   auto text = MakeText("en_US.UTF-8", irs::Case::None, /*stemming=*/false);
   auto ngram = MakeNGram(2, 2, /*preserve_original=*/true);
 
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(std::move(delimiter));
   pipeline_options.emplace_back(std::move(delimiter2));
   pipeline_options.emplace_back(std::move(text));
   pipeline_options.emplace_back(std::move(ngram));
 
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
   ASSERT_EQ(irs::Type<irs::analysis::PipelineTokenizer>::id(), pipe.type());
 
   std::string data = "quick broWn,, FOX  jumps,  over lazy dog";
@@ -313,16 +318,16 @@ TEST(pipeline_token_stream_test, many_tokenizers) {
 }
 
 TEST(pipeline_token_stream_test, keeps_ascii_requires_every_stage) {
-  const auto keeps = [](std::vector<irs::analysis::Tokenizer::ptr> stages) {
-    return irs::analysis::PipelineTokenizer{std::move(stages)}
+  const auto keeps = [](irs::analysis::Tokenizers stages) {
+    return irs::analysis::PipelineTokenizer{TestAccount(), std::move(stages)}
       .Traits()
       .keeps_ascii;
   };
-  std::vector<irs::analysis::Tokenizer::ptr> kept;
+  irs::analysis::Tokenizers kept{TestAccount()};
   kept.emplace_back(MakeDelimiter(","));
   kept.emplace_back(MakeNorm("en", irs::Case::Lower));
   EXPECT_TRUE(keeps(std::move(kept)));
-  std::vector<irs::analysis::Tokenizer::ptr> lost;
+  irs::analysis::Tokenizers lost{TestAccount()};
   lost.emplace_back(MakeDelimiter(","));
   lost.emplace_back(MakeCollation("en_US.UTF-8"));
   EXPECT_FALSE(keeps(std::move(lost)));
@@ -332,10 +337,11 @@ TEST(pipeline_token_stream_test, overlapping_ngrams) {
   auto ngram = MakeNGram(6, 7, /*preserve_original=*/false);
   auto ngram2 = MakeNGram(2, 3, /*preserve_original=*/false);
 
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(std::move(ngram));
   pipeline_options.emplace_back(std::move(ngram2));
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
 
   std::string data = "ABCDEFJH";
   const AnalyzerTokens expected{
@@ -368,19 +374,21 @@ TEST(pipeline_token_stream_test, case_ngrams) {
   {
     auto ngram = MakeNGram(3, 3, /*preserve_original=*/false);
     auto norm = MakeNorm("en", irs::Case::Upper);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(ngram));
     pipeline_options.emplace_back(std::move(norm));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
   {
     auto ngram = MakeNGram(3, 3, /*preserve_original=*/false);
     auto norm = MakeNorm("en", irs::Case::Upper);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(norm));
     pipeline_options.emplace_back(std::move(ngram));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
 }
@@ -392,10 +400,11 @@ TEST(pipeline_token_stream_test, no_tokenizers) {
   const AnalyzerTokens expected{
     {"quick", 0, 5, 0},
   };
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(std::move(norm1));
   pipeline_options.emplace_back(std::move(norm2));
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
   AssertPipeline(&pipe, data, expected);
 }
 
@@ -408,27 +417,30 @@ TEST(pipeline_token_stream_test, source_modification_tokenizer) {
   {
     auto text = MakeText("en_US.UTF-8", irs::Case::None, /*stemming=*/true);
     auto norm = MakeNorm("en", irs::Case::Lower);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(text));
     pipeline_options.emplace_back(std::move(norm));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
   {
     auto text = MakeText("en_US.UTF-8", irs::Case::None, /*stemming=*/true);
     auto norm = MakeNorm("en", irs::Case::Lower);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(norm));
     pipeline_options.emplace_back(std::move(text));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
 }
 
 TEST(pipeline_token_stream_test, signle_tokenizer) {
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    tests::TextChainConfig({.convert = irs::Case::Lower})));
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children =
+      tests::Stages(tests::TextChainConfig({.convert = irs::Case::Lower})),
+  };
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -442,13 +454,12 @@ TEST(pipeline_token_stream_test, signle_tokenizer) {
 }
 
 TEST(pipeline_token_stream_test, signle_non_tokenizer) {
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
-      irs::analysis::NormalizingTokenizer::Options{
-        .locale = duckdb::text::Locale::FromName("en"),
-        .case_convert = irs::Case::Lower,
-      }}));
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children = tests::Stages(irs::analysis::NormalizingTokenizer::Options{
+      .locale = duckdb::text::Locale::FromName("en"),
+      .case_convert = irs::Case::Lower,
+    }),
+  };
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -467,30 +478,33 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer) {
   {
     auto ngram = MakeNGram(2, 3, /*preserve_original=*/true);
     auto norm = MakeNorm("en", irs::Case::Lower);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(ngram));
     pipeline_options.emplace_back(std::move(norm));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
   {
     auto ngram = MakeNGram(2, 3, /*preserve_original=*/true);
     auto norm = MakeNorm("en", irs::Case::Lower);
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(norm));
     pipeline_options.emplace_back(std::move(ngram));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
 }
 
 TEST(pipeline_token_stream_test, filter_after_stacked_ngrams_keeps_positions) {
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(MakeDelimiter(" "));
   pipeline_options.emplace_back(MakeNGram(2, 3, /*preserve_original=*/false));
   pipeline_options.emplace_back(irs::analysis::FilterTokensTokenizer::Make(
     {.min_length = 3}, tests::MakeCtx()));
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
   const AnalyzerTokens expected{
     {"sea", 0, 3, 0},  {"ear", 1, 4, 1},  {"arc", 2, 5, 2},  {"rch", 3, 6, 3},
     {"eng", 7, 10, 4}, {"ngi", 8, 11, 5}, {"gin", 9, 12, 6}, {"ine", 10, 13, 7},
@@ -499,15 +513,16 @@ TEST(pipeline_token_stream_test, filter_after_stacked_ngrams_keeps_positions) {
 }
 
 TEST(pipeline_token_stream_test, stopword_after_synonyms_keeps_positions) {
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(MakeDelimiter(" "));
   pipeline_options.emplace_back(irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "a, alpha\n"}, tests::MakeCtx()));
+    {.synonyms_text = TestString("a, alpha\n")}, tests::MakeCtx()));
   irs::analysis::StopwordsTokenizer::Options stop;
-  stop.mask = {"a"};
+  stop.mask = tests::Strings("a");
   pipeline_options.emplace_back(
     irs::analysis::StopwordsTokenizer::Make(std::move(stop), tests::MakeCtx()));
-  irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+  irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                        std::move(pipeline_options));
   const AnalyzerTokens expected{{"vitamin", 0, 7, 0}, {"alpha", 8, 9, 1}};
   AssertPipeline(&pipe, "vitamin a", expected);
 }
@@ -522,9 +537,9 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, true};
     std::vector<bool> resets{true};
     std::vector<irs::bytes_view> terms{term};
-    tokenizer1.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer1 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
   irs::analysis::Tokenizer::ptr tokenizer2;
   {
@@ -534,9 +549,9 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, true, false, true, true};
     std::vector<bool> resets{true, true};
     std::vector<irs::bytes_view> terms{term};
-    tokenizer2.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer2 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
   irs::analysis::Tokenizer::ptr tokenizer3;
   {
@@ -545,38 +560,34 @@ TEST(pipeline_token_stream_test, hold_position_tokenizer2) {
     std::vector<bool> nexts{true, false, false, false, true};
     std::vector<bool> resets{true, true, true, true};
     std::vector<irs::bytes_view> terms{term, term};
-    tokenizer3.reset(new PipelineTestAnalyzer2(
-      std::move(offsets), std::move(increments), std::move(nexts),
-      std::move(resets), std::move(terms)));
+    tokenizer3 = irs::MakeTrackedUnique<PipelineTestAnalyzer2>(
+      TestAccount(), std::move(offsets), std::move(increments),
+      std::move(nexts), std::move(resets), std::move(terms));
   }
 
   const AnalyzerTokens expected{{data, 0, 5, 0}, {data, 2, 3, 1}};
   {
-    std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
     pipeline_options.emplace_back(std::move(tokenizer1));
     pipeline_options.emplace_back(std::move(tokenizer2));
     pipeline_options.emplace_back(std::move(tokenizer3));
-    irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
     AssertPipeline(&pipe, data, expected);
   }
 }
 
 TEST(pipeline_token_stream_test, test_construct) {
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = "A"}}));
-
-  opts.children.push_back(
-    std::make_unique<irs::analysis::TokenizerOptions>(tests::TextChainConfig(
-      {.convert = irs::Case::Lower, .accent = false, .stopwords = {"fox"}})));
-
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children = tests::Stages(
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString("A")},
+      tests::TextChainConfig(
+        {.convert = irs::Case::Lower, .accent = false, .stopwords = {"fox"}}),
       irs::analysis::NormalizingTokenizer::Options{
         .locale = duckdb::text::Locale::FromName("en_US.UTF-8"),
         .case_convert = irs::Case::Upper,
-      }}));
+      }),
+  };
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -607,10 +618,10 @@ TEST(pipeline_token_stream_test, test_construct_invalid_child) {
   // fed an UNKNOWN type into the JSON parser. With the typed Options
   // API the equivalent is a child whose `Make` returns nullptr -- e.g.
   // a `PatternTokenizer` with an empty pattern.
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
-      irs::analysis::PatternTokenizer::Options{.pattern = ""}}));
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children = tests::Stages(
+      irs::analysis::PatternTokenizer::Options{.pattern = TestString()}),
+  };
 
   ASSERT_ANY_THROW(
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)}));
@@ -620,29 +631,31 @@ TEST(pipeline_token_stream_test, analyzers_with_payload_offset) {
   irs::byte_type p1[] = {0x1, 0x2, 0x3};
   irs::byte_type p2[] = {0x11, 0x22, 0x33};
 
-  const auto assert_pipe =
-    [](bool first_offset, irs::bytes_view first_payload, bool second_offset,
-       irs::bytes_view second_payload, bool expected_offsets) {
-      std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
-      pipeline_options.emplace_back(
-        std::make_unique<PipelineTestAnalyzer>(first_offset, first_payload));
-      pipeline_options.emplace_back(
-        std::make_unique<PipelineTestAnalyzer>(second_offset, second_payload));
-      irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
-      ASSERT_EQ(expected_offsets, pipe.Traits().offsets);
-      const auto tokens =
-        tests::Analyze(pipe, "A",
-                       expected_offsets ? irs::TokenLayout::TermsPosOffs
-                                        : irs::TokenLayout::TermsPos);
-      ASSERT_TRUE(tokens.has_value());
-      ASSERT_EQ(1U, tokens->size());
-      ASSERT_EQ("A", (*tokens)[0].term);
-      ASSERT_EQ(1U, (*tokens)[0].pos);
-      if (expected_offsets) {
-        ASSERT_EQ(0U, (*tokens)[0].offs_start);
-        ASSERT_EQ(1U, (*tokens)[0].offs_end);
-      }
-    };
+  const auto assert_pipe = [](bool first_offset, irs::bytes_view first_payload,
+                              bool second_offset,
+                              irs::bytes_view second_payload,
+                              bool expected_offsets) {
+    irs::analysis::Tokenizers pipeline_options{TestAccount()};
+    pipeline_options.emplace_back(irs::MakeTrackedUnique<PipelineTestAnalyzer>(
+      TestAccount(), first_offset, first_payload));
+    pipeline_options.emplace_back(irs::MakeTrackedUnique<PipelineTestAnalyzer>(
+      TestAccount(), second_offset, second_payload));
+    irs::analysis::PipelineTokenizer pipe(TestAccount(),
+                                          std::move(pipeline_options));
+    ASSERT_EQ(expected_offsets, pipe.Traits().offsets);
+    const auto tokens =
+      tests::Analyze(pipe, "A",
+                     expected_offsets ? irs::TokenLayout::TermsPosOffs
+                                      : irs::TokenLayout::TermsPos);
+    ASSERT_TRUE(tokens.has_value());
+    ASSERT_EQ(1U, tokens->size());
+    ASSERT_EQ("A", (*tokens)[0].term);
+    ASSERT_EQ(1U, (*tokens)[0].pos);
+    if (expected_offsets) {
+      ASSERT_EQ(0U, (*tokens)[0].offs_start);
+      ASSERT_EQ(1U, (*tokens)[0].offs_end);
+    }
+  };
 
   assert_pipe(true, irs::bytes_view{p1, std::size(p1)}, true, {}, true);
   assert_pipe(true, {}, true, irs::bytes_view{p1, std::size(p1)}, true);
@@ -662,31 +675,32 @@ TEST(pipeline_token_stream_test, members_visitor) {
   std::vector<irs::TypeInfo::type_id> expected{delimiter->type(), norm->type()};
   std::vector<irs::TypeInfo::type_id> expected_nested{
     delimiter->type(), norm->type(), text->type(), ngram->type()};
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options;
+  irs::analysis::Tokenizers pipeline_options{TestAccount()};
   pipeline_options.emplace_back(std::move(delimiter));
   pipeline_options.emplace_back(std::move(norm));
-  auto pipe = std::make_unique<irs::analysis::PipelineTokenizer>(
-    std::move(pipeline_options));
+  auto pipe = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(pipeline_options));
   AssertPipelineMembers(*pipe, expected);
 
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options2;
+  irs::analysis::Tokenizers pipeline_options2{TestAccount()};
   pipeline_options2.emplace_back(std::move(text));
   pipeline_options2.emplace_back(std::move(ngram));
 
-  auto pipe2 = std::make_unique<irs::analysis::PipelineTokenizer>(
-    std::move(pipeline_options2));
+  auto pipe2 = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(pipeline_options2));
 
-  std::vector<irs::analysis::Tokenizer::ptr> pipeline_options3;
+  irs::analysis::Tokenizers pipeline_options3{TestAccount()};
   pipeline_options3.emplace_back(std::move(pipe));
   pipeline_options3.emplace_back(std::move(pipe2));
-  irs::analysis::PipelineTokenizer pipe3(std::move(pipeline_options3));
+  irs::analysis::PipelineTokenizer pipe3(TestAccount(),
+                                         std::move(pipeline_options3));
   AssertPipelineMembers(pipe3, expected_nested);
 }
 
 namespace {
 
-std::vector<irs::analysis::Tokenizer::ptr> MakePipeSubs() {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+irs::analysis::Tokenizers MakePipeSubs() {
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeDelimiter(" "));
   subs.push_back(MakeNGram(2, 3, /*preserve_original=*/true));
   return subs;
@@ -715,10 +729,10 @@ std::vector<PulledTok> SingleFill(irs::analysis::Tokenizer& stream,
 }  // namespace
 
 TEST(pipeline_token_stream_test, native_fill_matches_pull) {
-  auto pull_stream =
-    std::make_unique<irs::analysis::PipelineTokenizer>(MakePipeSubs());
-  auto fill_stream =
-    std::make_unique<irs::analysis::PipelineTokenizer>(MakePipeSubs());
+  auto pull_stream = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakePipeSubs());
+  auto fill_stream = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakePipeSubs());
 
   const std::vector<std::string> values = {"quick brown", "", "a", "the lazy"};
   for (const auto& v : values) {
@@ -750,10 +764,10 @@ TEST(pipeline_token_stream_test, native_fill_matches_pull) {
 }
 
 TEST(pipeline_token_stream_test, column_fill_matches_pull) {
-  auto pull_stream =
-    std::make_unique<irs::analysis::PipelineTokenizer>(MakePipeSubs());
-  auto fill_stream =
-    std::make_unique<irs::analysis::PipelineTokenizer>(MakePipeSubs());
+  auto pull_stream = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakePipeSubs());
+  auto fill_stream = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakePipeSubs());
 
   const std::vector<std::string> raw = {"quick brown fox", "", "a b c",
                                         "the lazy dog"};
@@ -793,17 +807,12 @@ namespace {
 
 irs::analysis::Tokenizer::ptr MakeStopwords(
   std::initializer_list<std::string_view> words) {
-  std::vector<std::string> mask;
-  for (const auto w : words) {
-    mask.emplace_back(w);
-  }
-  return irs::analysis::StopwordsTokenizer::Make({.mask = std::move(mask)},
-                                                 tests::MakeCtx());
+  return irs::analysis::StopwordsTokenizer::Make(
+    {.mask = tests::StringsOf(words)}, tests::MakeCtx());
 }
 
-std::vector<irs::analysis::Tokenizer::ptr> MakeDropFilterChildren(
-  bool two_filters = false) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+irs::analysis::Tokenizers MakeDropFilterChildren(bool two_filters = false) {
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeDelimiter(","));
   if (two_filters) {
     subs.push_back(MakeStopwords({"the"}));
@@ -814,10 +823,10 @@ std::vector<irs::analysis::Tokenizer::ptr> MakeDropFilterChildren(
   return subs;
 }
 
-std::unique_ptr<irs::analysis::PipelineTokenizer> MakeDropFilterPipe(
+irs::TrackedUniquePtr<irs::analysis::PipelineTokenizer> MakeDropFilterPipe(
   bool two_filters = false) {
-  return std::make_unique<irs::analysis::PipelineTokenizer>(
-    MakeDropFilterChildren(two_filters));
+  return irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakeDropFilterChildren(two_filters));
 }
 
 const std::vector<std::string>& DropFilterValues() {
@@ -972,14 +981,15 @@ namespace {
 
 irs::analysis::Tokenizer::ptr MakeSolrSyn() {
   return irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "quick, fast, speedy\nbig => large\n"}, tests::MakeCtx());
+    {.synonyms_text = TestString("quick, fast, speedy\nbig => large\n")},
+    tests::MakeCtx());
 }
 
 irs::analysis::Tokenizer::ptr MakeWordnetSyn() {
   return irs::analysis::WordnetSynonymsTokenizer::Make(
-    {.synonyms_text = "s(100,1,'quick',a,1,0).\n"
-                      "s(300,2,'quick',a,1,0).\n"
-                      "s(200,1,'brown',a,1,0).\n"},
+    {.synonyms_text = TestString("s(100,1,'quick',a,1,0).\n"
+                                 "s(300,2,'quick',a,1,0).\n"
+                                 "s(200,1,'brown',a,1,0).\n")},
     tests::MakeCtx());
 }
 
@@ -989,28 +999,26 @@ irs::analysis::Tokenizer::ptr MakeKeywordChild() {
 
 using SubFactory = irs::analysis::Tokenizer::ptr (*)();
 
-std::vector<irs::analysis::Tokenizer::ptr> MakeChainChildren(
+irs::analysis::Tokenizers MakeChainChildren(
   std::initializer_list<SubFactory> factories) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   for (const auto f : factories) {
     subs.push_back(f());
   }
   return subs;
 }
 
-std::unique_ptr<irs::analysis::PipelineTokenizer> MakeChainPipe(
+irs::TrackedUniquePtr<irs::analysis::PipelineTokenizer> MakeChainPipe(
   std::initializer_list<SubFactory> factories) {
-  return std::make_unique<irs::analysis::PipelineTokenizer>(
-    MakeChainChildren(factories));
+  return irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakeChainChildren(factories));
 }
 
 irs::analysis::Tokenizer::ptr MakeCommaDelim() { return MakeDelimiter(","); }
 
 irs::analysis::Tokenizer::ptr MakeCommaMultiDelim() {
   return irs::analysis::MultiDelimitedTokenizer::Make(
-    {.delimiters = {irs::bstring{reinterpret_cast<const irs::byte_type*>(","),
-                                 1}}},
-    tests::MakeCtx());
+    {.delimiters = tests::Strings(",")}, tests::MakeCtx());
 }
 
 irs::analysis::Tokenizer::ptr MakeChainStopwords() {
@@ -1236,11 +1244,11 @@ class FailOnMarkerExpander final
 }  // namespace
 
 TEST(pipeline_token_stream_test, kernel_self_passthrough) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeCommaDelim());
-  subs.push_back(std::make_unique<SelfPassthroughStage>());
-  auto pipe =
-    std::make_unique<irs::analysis::PipelineTokenizer>(std::move(subs));
+  subs.push_back(irs::MakeTrackedUnique<SelfPassthroughStage>(TestAccount()));
+  auto pipe = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(subs));
   const auto tokens = tests::Analyze(*pipe, "aa,FAIL,bb");
   ASSERT_TRUE(tokens.has_value());
   const std::vector<tests::AnalyzerToken> expected = {
@@ -1252,11 +1260,11 @@ TEST(pipeline_token_stream_test, kernel_self_passthrough) {
 }
 
 TEST(pipeline_token_stream_test, chain_kernel_failure_drops_token) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeCommaDelim());
-  subs.push_back(std::make_unique<FailOnMarkerExpander>());
-  auto pipe =
-    std::make_unique<irs::analysis::PipelineTokenizer>(std::move(subs));
+  subs.push_back(irs::MakeTrackedUnique<FailOnMarkerExpander>(TestAccount()));
+  auto pipe = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(subs));
   const auto tokens = tests::Analyze(*pipe, "aa,FAIL,bb");
   ASSERT_TRUE(tokens.has_value());
   const std::vector<tests::AnalyzerToken> expected = {
@@ -1352,13 +1360,13 @@ TEST(pipeline_token_stream_test, expander_matches_reference) {
 
 TEST(pipeline_token_stream_test, column_fill_producer_arena_terms_stable) {
   const auto make_children = [] {
-    std::vector<irs::analysis::Tokenizer::ptr> subs;
+    irs::analysis::Tokenizers subs{TestAccount()};
     subs.push_back(MakeNorm("en", irs::Case::Lower));
     subs.push_back(MakeStopwords({"unused"}));
     return subs;
   };
-  auto fast =
-    std::make_unique<irs::analysis::PipelineTokenizer>(make_children());
+  auto fast = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), make_children());
   const auto children = make_children();
   std::vector<std::string> raw;
   for (int i = 0; i < 8; ++i) {
@@ -1411,11 +1419,12 @@ class RejectValueTokenizer final
   }
 };
 
-std::unique_ptr<irs::analysis::PipelineTokenizer> MakeRejectPipe() {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
-  subs.push_back(std::make_unique<RejectValueTokenizer>());
+irs::TrackedUniquePtr<irs::analysis::PipelineTokenizer> MakeRejectPipe() {
+  irs::analysis::Tokenizers subs{TestAccount()};
+  subs.push_back(irs::MakeTrackedUnique<RejectValueTokenizer>(TestAccount()));
   subs.push_back(MakeStopwords({"zzz"}));
-  return std::make_unique<irs::analysis::PipelineTokenizer>(std::move(subs));
+  return irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), std::move(subs));
 }
 
 class BigFanoutTokenizer final
@@ -1440,10 +1449,10 @@ class BigFanoutTokenizer final
 }  // namespace
 
 TEST(pipeline_token_stream_test, chain_token_failure_keeps_flushed_prefix) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeCommaDelim());
-  subs.push_back(std::make_unique<BigFanoutTokenizer>());
-  irs::analysis::PipelineTokenizer pipe{std::move(subs)};
+  subs.push_back(irs::MakeTrackedUnique<BigFanoutTokenizer>(TestAccount()));
+  irs::analysis::PipelineTokenizer pipe{TestAccount(), std::move(subs)};
   const auto tokens = tests::Analyze(pipe, "aa,BIGFAIL,bb");
   ASSERT_TRUE(tokens.has_value());
   constexpr size_t kFlushed = irs::TokenBatch::kCapacity - 3;
@@ -1551,12 +1560,11 @@ TEST(pipeline_token_stream_test, collation_long_token_kept) {
 }
 
 TEST(pipeline_token_stream_test, keyword_child_dropped_by_make) {
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","}}));
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{irs::KeywordTokenizer::Options{}}));
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children = tests::Stages(
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")},
+      irs::KeywordTokenizer::Options{}),
+  };
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -1569,10 +1577,10 @@ TEST(pipeline_token_stream_test, keyword_child_dropped_by_make) {
 }
 
 TEST(pipeline_token_stream_test, sole_stage_unwrapped_by_make) {
-  irs::analysis::PipelineTokenizer::Options opts;
-  opts.children.push_back(std::make_unique<irs::analysis::TokenizerOptions>(
-    irs::analysis::TokenizerOptions{
-      irs::analysis::DelimitedTokenizer::Options{.delimiter = ","}}));
+  irs::analysis::PipelineTokenizer::Options opts{
+    .children = tests::Stages(
+      irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(",")}),
+  };
 
   auto stream =
     tests::MakeBound(irs::analysis::TokenizerOptions{std::move(opts)});
@@ -1580,8 +1588,8 @@ TEST(pipeline_token_stream_test, sole_stage_unwrapped_by_make) {
   ASSERT_EQ(irs::Type<irs::analysis::DelimitedTokenizer>::id(), stream->type());
 }
 
-std::vector<irs::analysis::Tokenizer::ptr> MakeStableChildren() {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+irs::analysis::Tokenizers MakeStableChildren() {
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(irs::analysis::TextTokenizer::Make(
     {.convert = irs::Case::None}, tests::MakeCtx()));
   subs.push_back(MakeStopwords({"the", "and", "of", "a"}));
@@ -1593,8 +1601,8 @@ TEST(pipeline_token_stream_test, stable_producer_filter_matches_reference) {
   ASSERT_TRUE(children.front()->Traits().stable);
   ASSERT_TRUE(children.back()->Traits().stable);
 
-  auto fast =
-    std::make_unique<irs::analysis::PipelineTokenizer>(MakeStableChildren());
+  auto fast = irs::MakeTrackedObject<irs::analysis::PipelineTokenizer>(
+    TestAccount(), MakeStableChildren());
   ASSERT_TRUE(fast->Traits().stable);
 
   for (const auto& value : ChainValues()) {
@@ -1621,6 +1629,43 @@ TEST(pipeline_token_stream_test, memory_usage_reports_chain) {
   ASSERT_GE(base, sizeof(irs::TokenSink));
   ASSERT_TRUE(tests::Analyze(*pipe, "ab,cd").has_value());
   ASSERT_GE(pipe->MemoryUsage(), base + sizeof(irs::TokenSink));
+}
+
+namespace {
+
+class ThrowingHeadTokenizer final
+  : public tests::MockTokenizer<ThrowingHeadTokenizer> {
+ public:
+  static constexpr std::string_view type_name() noexcept {
+    return "throwing_head_tokenizer";
+  }
+
+  template<irs::TokenLayout Layout>
+  bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
+    sink.Emit<Layout>(duckdb::string_t{"head", 4});
+    if (raw.AsView() == "!") {
+      throw duckdb::OutOfMemoryException("test");
+    }
+    sink.Emit<Layout>(raw);
+    return true;
+  }
+};
+
+}  // namespace
+
+TEST(pipeline_token_stream_test, unbind_drops_a_failed_fill) {
+  irs::analysis::Tokenizers stages{TestAccount()};
+  stages.push_back(
+    irs::MakeTrackedUnique<ThrowingHeadTokenizer>(TestAccount()));
+  stages.push_back(
+    irs::MakeTrackedObject<irs::KeywordTokenizer>(TestAccount()));
+  irs::analysis::PipelineTokenizer pipe{TestAccount(), std::move(stages)};
+
+  EXPECT_THROW(tests::AnalyzeTerms(pipe, "!"), duckdb::OutOfMemoryException);
+  pipe.Unbind();
+  const auto terms = tests::AnalyzeTerms(pipe, "next");
+  ASSERT_TRUE(terms);
+  EXPECT_EQ((std::vector<std::string>{"head", "next"}), *terms);
 }
 
 TEST(pipeline_token_stream_test, traits_derivation) {
@@ -1655,11 +1700,11 @@ TEST(pipeline_token_stream_test, traits_derivation) {
     EXPECT_FALSE(traits.unique);
   }
   {
-    std::vector<irs::analysis::Tokenizer::ptr> subs;
+    irs::analysis::Tokenizers subs{TestAccount()};
     subs.push_back(MakeCommaDelim());
     subs.push_back(MakeText("en_US.UTF-8", irs::Case::Lower, false));
     const auto traits =
-      irs::analysis::PipelineTokenizer{std::move(subs)}.Traits();
+      irs::analysis::PipelineTokenizer{TestAccount(), std::move(subs)}.Traits();
     // Plain text fans out but emits dense child positions, so the chain still
     // produces a ramp; only explicit child positions make it non-dense.
     EXPECT_FALSE(traits.explicit_pos);
@@ -1668,11 +1713,11 @@ TEST(pipeline_token_stream_test, traits_derivation) {
 }
 
 TEST(pipeline_token_stream_test, traits_propagate_ends) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeNormLowerEn());
   subs.push_back(MakeCollation("en_US.UTF-8"));
   const auto traits =
-    irs::analysis::PipelineTokenizer{std::move(subs)}.Traits();
+    irs::analysis::PipelineTokenizer{TestAccount(), std::move(subs)}.Traits();
   EXPECT_TRUE(traits.unique);
   EXPECT_FALSE(traits.explicit_pos);
 }
@@ -1693,9 +1738,10 @@ class StoreProducingAnalyzer
 }  // namespace
 
 TEST(pipeline_token_stream_test, store_producing_member_rejected) {
-  std::vector<irs::analysis::Tokenizer::ptr> subs;
+  irs::analysis::Tokenizers subs{TestAccount()};
   subs.push_back(MakeCommaDelim());
-  subs.push_back(std::make_unique<StoreProducingAnalyzer>());
-  ASSERT_THROW(irs::analysis::PipelineTokenizer pipe(std::move(subs)),
-               irs::SqlException);
+  subs.push_back(irs::MakeTrackedUnique<StoreProducingAnalyzer>(TestAccount()));
+  ASSERT_THROW(
+    irs::analysis::PipelineTokenizer pipe(TestAccount(), std::move(subs)),
+    irs::SqlException);
 }

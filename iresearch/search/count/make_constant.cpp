@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <vector>
+#include <span>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/count/constant.hpp"
@@ -33,11 +33,12 @@
 #include "iresearch/search/lead/plan.hpp"
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/memory.hpp"
 
 namespace irs::count {
 
-Root::ptr MakeConstant(uint64_t count) {
-  return memory::make_managed<Constant>(count);
+Root::ptr MakeConstant(PlanMemory& memory, uint64_t count) {
+  return MakeArenaUnique<Constant>(memory, count);
 }
 
 namespace {
@@ -107,10 +108,11 @@ class TermRange : public detail::PostingBatch<InputType, false> {
   uint32_t _cached = 0;
 };
 
-class TermCount : public Root {
+class TermCount final : public Root {
  public:
-  TermCount(const detail::PostingClause& posting, bool partial) noexcept
-    : _posting{posting}, _partial{partial} {}
+  TermCount(PlanMemory& memory, const detail::PostingClause& posting,
+            bool partial) noexcept
+    : _memory{memory}, _posting{posting}, _partial{partial} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     if (!_partial) {
@@ -161,8 +163,9 @@ class TermCount : public Root {
     return _rank;
   }
 
-  struct RankSource {
+  struct RankSource : memory::ArenaOnly {
     virtual ~RankSource() = default;
+
     virtual uint64_t AtLeast(doc_id_t doc) = 0;
   };
 
@@ -177,8 +180,8 @@ class TermCount : public Root {
       const auto& own = *_posting.state.reader;
       const auto* const doc = detail::DocOf(own);
       _ranks = Resolve(
-        detail::DocOf(own), [&]<typename Input> -> std::unique_ptr<RankSource> {
-          auto out = std::make_unique<RankSourceOf<Input>>();
+        detail::DocOf(own), [&]<typename Input> -> ArenaUniquePtr<RankSource> {
+          auto out = MakeArenaUnique<RankSourceOf<Input>>(_memory);
           out->impl.Prepare(_posting.state.cookie, doc, detail::LayoutOf(own),
                             detail::BoundsOf(own), detail::FreqOf(own));
           return out;
@@ -187,8 +190,9 @@ class TermCount : public Root {
     return *_ranks;
   }
 
+  PlanMemory& _memory;
   detail::PostingClause _posting;
-  std::unique_ptr<RankSource> _ranks;
+  ArenaUniquePtr<RankSource> _ranks;
   doc_id_t _rank_doc = doc_limits::invalid();
   uint64_t _rank = 0;
   doc_id_t _pending_begin = doc_limits::invalid();
@@ -196,7 +200,7 @@ class TermCount : public Root {
   bool _partial;
 };
 
-class AllCount : public Root {
+class AllCount final : public Root {
  public:
   explicit AllCount(doc_id_t count) noexcept
     : _end{doc_limits::min() + count} {}
@@ -210,9 +214,9 @@ class AllCount : public Root {
   doc_id_t _end;
 };
 
-class Sum : public Root {
+class Sum final : public Root {
  public:
-  explicit Sum(std::vector<Root::ptr> parts) noexcept
+  explicit Sum(containers::Fixed<Root::ptr>&& parts) noexcept
     : _parts{std::move(parts)} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
@@ -232,36 +236,36 @@ class Sum : public Root {
   }
 
  private:
-  std::vector<Root::ptr> _parts;
+  containers::Fixed<Root::ptr> _parts;
 };
 
 }  // namespace
 
-Root::ptr MakeAllCount(doc_id_t count) {
-  return memory::make_managed<AllCount>(count);
+Root::ptr MakeAllCount(PlanMemory& memory, doc_id_t count) {
+  return MakeArenaUnique<AllCount>(memory, count);
 }
 
-Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial) {
-  return memory::make_managed<TermCount>(posting, partial);
+Root::ptr MakeTermCount(PlanMemory& memory,
+                        const detail::PostingClause& posting, bool partial) {
+  return MakeArenaUnique<TermCount>(memory, memory, posting, partial);
 }
 
-Root::ptr MakeSum(std::vector<Root::ptr> parts) {
-  return memory::make_managed<Sum>(std::move(parts));
+Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root::ptr>&& parts) {
+  return MakeArenaUnique<Sum>(memory, std::move(parts));
 }
 
-Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
-  std::vector<Root::ptr> parts;
-  parts.reserve(2);
-  parts.push_back(std::move(lhs));
-  parts.push_back(std::move(rhs));
-  return MakeSum(std::move(parts));
+Root::ptr MakeSum(PlanMemory& memory, Root::ptr lhs, Root::ptr rhs) {
+  containers::Fixed<Root::ptr> parts{memory, 2};
+  parts[0] = std::move(lhs);
+  parts[1] = std::move(rhs);
+  return MakeSum(memory, std::move(parts));
 }
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
                               const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
   if (ctx.table == nullptr) {
-    return MakeTermCount(posting, ctx.partial);
+    return MakeTermCount(ctx.memory, posting, ctx.partial);
   }
   return MakeTermWalk(posting, ctx);
 }
@@ -269,8 +273,8 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
   if (!ctx.table && segment.LiveDocs() == segment.Docs()) {
-    return memory::make_managed<AllCount>(
-      static_cast<doc_id_t>(segment.Docs()));
+    return MakeArenaUnique<AllCount>(ctx.memory,
+                                     static_cast<doc_id_t>(segment.Docs()));
   }
   return MakeShape<Walk, lead::AllDocs>(ctx, segment);
 }

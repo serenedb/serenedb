@@ -22,7 +22,7 @@ CSVFileHandle::CSVFileHandle(ClientContext &context_p, std::unique_ptr<FileHandl
 	compression_type = file_handle->GetFileCompressionType();
 }
 
-std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
+std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, irs::TrackedAllocator<> allocator, const OpenFileInfo &file,
                                                      FileCompressionType compression, CachingMode caching_mode) {
 	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS | std::move(compression);
 	flags.SetCachingMode(caching_mode);
@@ -36,7 +36,7 @@ std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Alloca
 std::unique_ptr<CSVFileHandle> CSVFileHandle::OpenFile(ClientContext &context, const OpenFileInfo &file,
                                                   const CSVReaderOptions &options, CachingMode caching_mode) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	auto file_handle = OpenFileHandle(fs, allocator, file, options.compression, caching_mode);
 	return std::make_unique<CSVFileHandle>(context, std::move(file_handle), file, options);
 }

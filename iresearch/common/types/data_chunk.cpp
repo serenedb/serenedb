@@ -43,7 +43,7 @@ void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> 
 	Initialize(Allocator::Get(context), types, capacity_p);
 }
 
-void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, idx_t capacity_p) {
+void DataChunk::Initialize(irs::TrackedAllocator<> allocator, std::span<const LogicalType> types, idx_t capacity_p) {
 	auto initialize = std::vector<bool>(types.size(), true);
 	Initialize(allocator, types, initialize, capacity_p);
 }
@@ -53,7 +53,7 @@ void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> 
 	Initialize(Allocator::Get(context), types, initialize, capacity_p);
 }
 
-void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
+void DataChunk::Initialize(irs::TrackedAllocator<> allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
                            idx_t capacity) {
 	D_ASSERT(types.size() == initialize.size());
 	D_ASSERT(data.empty());
@@ -355,7 +355,7 @@ void DataChunk::Deserialize(Deserializer &deserializer) {
 	});
 
 	// initialize the data chunk
-	Initialize(Allocator::DefaultAllocator(), types, MaxValue<idx_t>(row_count, STANDARD_VECTOR_SIZE));
+	Initialize(irs::GlobalAccount(), types, MaxValue<idx_t>(row_count, STANDARD_VECTOR_SIZE));
 
 	// read the data
 	deserializer.ReadList(102, "columns", [&](Deserializer::List &list, idx_t i) {
@@ -486,8 +486,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		}
 
 		// verify that we can round-trip chunk serialization
-		Allocator allocator;
-		MemoryStream mem_stream(allocator);
+		MemoryStream mem_stream(irs::GlobalAccount());
 
 		// this is the way we can ensure that the `Serialize` and `Deserialize` methods of a `DataChunk` are consistent
 		// with each other within the current and previous versions of the code. This is an internal round-trip sanity

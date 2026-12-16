@@ -57,7 +57,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
     return "custom_sort";
   }
 
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : document_attrs(ctx.doc_attrs),
         stats(ctx.stats),
@@ -106,7 +106,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
       _prepare_scorer(ctx);
     }
 
-    return irs::ScoreFunction::Make<CustomSort::Scorer>(*this, ctx);
+    return irs::ScoreFunction::Make<CustomSort::Scorer>(ctx.memory, *this, ctx);
   }
 
   std::function<void(irs::byte_type*, const irs::FieldCollector*,
@@ -124,7 +124,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
 
 TEST(GeoDistanceFilterTest, options) {
   const S2RegionTermIndexer::Options s2opts;
-  const GeoDistanceFilterOptions opts;
+  const GeoDistanceFilterOptions opts{TestAccount()};
   ASSERT_TRUE(opts.prefix.empty());
   ASSERT_EQ(0., opts.range.min);
   ASSERT_EQ(irs::BoundType::Unbounded, opts.range.min_type);
@@ -142,17 +142,17 @@ TEST(GeoDistanceFilterTest, options) {
 }
 
 TEST(GeoDistanceFilterTest, ctor) {
-  GeoDistanceFilter q;
+  GeoDistanceFilter q{TestAccount()};
   ASSERT_EQ(irs::Type<GeoDistanceFilter>::id(), q.type());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 #ifndef SDB_DEV
-  ASSERT_EQ(GeoDistanceFilterOptions{}, q.options());
+  ASSERT_EQ(GeoDistanceFilterOptions{TestAccount()}, q.options());
 #endif
 }
 
 TEST(GeoDistanceFilterTest, equal) {
-  GeoDistanceFilter q;
+  GeoDistanceFilter q{TestAccount()};
   q.mutable_options()->origin = S2Point{1., 0., 0.};
   q.mutable_options()->range.min = 5000.;
   q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -161,7 +161,7 @@ TEST(GeoDistanceFilterTest, equal) {
   *q.mutable_field_id() = kFieldFieldId;
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -173,7 +173,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.SetBoost(1.5);
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
@@ -186,7 +186,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.SetBoost(1.5);
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
@@ -199,7 +199,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Exclusive;
@@ -211,7 +211,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 6000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -223,7 +223,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -235,7 +235,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{1., 0., 0.};
     q1.mutable_options()->range.min = 5000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -247,7 +247,7 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 
   {
-    GeoDistanceFilter q1;
+    GeoDistanceFilter q1{TestAccount()};
     q1.mutable_options()->origin = S2Point{0., 1., 0.};
     q1.mutable_options()->range.min = 5000.;
     q1.mutable_options()->range.min_type = irs::BoundType::Exclusive;
@@ -261,21 +261,21 @@ TEST(GeoDistanceFilterTest, equal) {
 
 TEST(GeoDistanceFilterTest, plan_kinds) {
   using Kind = GeoPlan::Kind;
-  GeoDistanceFilterOptions options;
+  GeoDistanceFilterOptions options{TestAccount()};
   options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
   options.range.max = -1.;
   options.range.max_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
   options.range.max = 0.;
   options.range.max_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::Empty, PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
   options.range.max = 1000.;
   options.range.max_type = BoundType::Inclusive;
-  const auto within = PlanGeo(options);
+  const auto within = PlanGeo(options, LocalBudget{TestAccount()});
   EXPECT_EQ(Kind::Cells, within->kind);
   EXPECT_FALSE(within->terms.empty());
   EXPECT_TRUE(
@@ -283,25 +283,42 @@ TEST(GeoDistanceFilterTest, plan_kinds) {
 
   options.range.min = 0.;
   options.range.min_type = BoundType::Inclusive;
-  const auto ring = PlanGeo(options);
+  const auto ring = PlanGeo(options, LocalBudget{TestAccount()});
   EXPECT_EQ(Kind::Cells, ring->kind);
   EXPECT_TRUE((std::holds_alternative<GeoDistanceRangeAcceptor<true, true>>(
     ring->acceptor)));
 
   options.range.max_type = BoundType::Unbounded;
   options.range.min_type = BoundType::Exclusive;
-  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::AllButCentre,
+            PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
   options.range.min_type = BoundType::Inclusive;
-  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+  EXPECT_EQ(Kind::All, PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
   options.plan = within;
-  EXPECT_EQ(within, PlanGeo(options));
+  EXPECT_EQ(within, PlanGeo(options, LocalBudget{TestAccount()}));
+}
+
+TEST(GeoDistanceFilterTest, plan_charges_its_terms) {
+  GeoDistanceFilterOptions options{TestAccount()};
+  options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
+  options.range.max = 1000.;
+  options.range.max_type = BoundType::Inclusive;
+  const auto base = TrackedMemory();
+  {
+    const auto plan = PlanGeo(options, LocalBudget{TestAccount()});
+    ASSERT_FALSE(plan->terms.empty());
+    EXPECT_LE(base + static_cast<int64_t>(plan->terms.size() *
+                                          sizeof(duckdb::string_t)),
+              TrackedMemory());
+  }
+  EXPECT_EQ(base, TrackedMemory());
 }
 
 TEST(GeoDistanceFilterTest, boost) {
   {
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->origin =
       S2LatLng::FromDegrees(-41.69642, 77.91159).ToPoint();
     q.mutable_options()->range.min = 5000.;
@@ -316,7 +333,7 @@ TEST(GeoDistanceFilterTest, boost) {
   }
 
   {
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->origin =
       S2LatLng::FromDegrees(-41.69642, 77.91159).ToPoint();
     q.mutable_options()->range.min = 5000.;
@@ -335,7 +352,7 @@ TEST(GeoDistanceFilterTest, boost) {
 
   {
     irs::score_t boost = 1.5f;
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->origin =
       S2LatLng::FromDegrees(-41.69642, 77.91159).ToPoint();
     q.mutable_options()->range.min = 5000.;
@@ -355,7 +372,7 @@ TEST(GeoDistanceFilterTest, boost) {
 
   {
     irs::score_t boost = 1.5f;
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->origin =
       S2LatLng::FromDegrees(-41.69642, 77.91159).ToPoint();
     q.mutable_options()->options.set_max_cells(50);
@@ -450,32 +467,13 @@ TEST(GeoDistanceFilterTest, query) {
   ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](GeoDistanceFilter q,
-                                 const std::vector<uint64_t>& costs,
-                                 size_t at_least = 0) {
+                                 const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
     auto optimized = ::tests::Optimized(std::move(q));
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    reader, nullptr, counter};
+                                                    reader, nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -533,8 +531,6 @@ TEST(GeoDistanceFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GE(counter.max, at_least);
 
     return actual_results;
   };
@@ -542,7 +538,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     const std::set<std::string> expected{"Q", "R"};
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -551,13 +547,13 @@ TEST(GeoDistanceFilterTest, query) {
     range.max_type = irs::BoundType::Inclusive;
     range.max = 300;
 
-    ASSERT_EQ(expected, execute_query(q, {1, 1}, 1));
+    ASSERT_EQ(expected, execute_query(q, {1, 1}));
   }
 
   {
     const std::set<std::string> expected{"Q"};
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -574,7 +570,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     const std::set<std::string> expected{};
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -591,7 +587,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     const std::set<std::string> expected{};
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -608,7 +604,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     const std::set<std::string> expected{};
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -628,7 +624,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -652,7 +648,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -666,8 +662,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs, rhs;
-    std::vector<S2LatLng> cache;
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
@@ -684,7 +680,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -699,8 +695,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs, rhs;
-    std::vector<S2LatLng> cache;
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
@@ -717,7 +713,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -734,7 +730,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     std::set<std::string> expected;
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -751,7 +747,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     std::set<std::string> expected;
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -770,7 +766,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -786,7 +782,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -803,7 +799,7 @@ TEST(GeoDistanceFilterTest, query) {
   {
     std::set<std::string> expected;
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -818,8 +814,8 @@ TEST(GeoDistanceFilterTest, query) {
   }
 
   {
-    irs::geo::ShapeContainer lhs, rhs;
-    std::vector<S2LatLng> cache;
+    irs::geo::ShapeContainer lhs{TestAccount()}, rhs{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(docs[7].geometry).value(), lhs, cache,
       irs::geo::coding::Options::Invalid, nullptr));
@@ -836,7 +832,7 @@ TEST(GeoDistanceFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -852,7 +848,7 @@ TEST(GeoDistanceFilterTest, query) {
 
   {
     std::set<std::string> expected;
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -868,7 +864,7 @@ TEST(GeoDistanceFilterTest, query) {
 
   {
     std::set<std::string> expected;
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -963,8 +959,8 @@ TEST(GeoDistanceFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher fetcher;
+      TestFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);
@@ -1029,7 +1025,7 @@ TEST(GeoDistanceFilterTest, checkScorer) {
   };
 
   {
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->origin =
@@ -1077,7 +1073,7 @@ TEST(GeoDistanceFilterTest, checkScorer) {
   }
 
   {
-    GeoDistanceFilter q;
+    GeoDistanceFilter q{TestAccount()};
     q.SetBoost(1.5f);
     q.mutable_options()->store_field_id = kGeo;
     *q.mutable_field_id() = kGeo;

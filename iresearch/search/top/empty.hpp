@@ -24,7 +24,7 @@
 
 namespace irs::top {
 
-class Empty : public Root {
+class Empty final : public Root {
  public:
   void Run(doc_id_t, doc_id_t, LoserScoreCollector&) final {}
 };

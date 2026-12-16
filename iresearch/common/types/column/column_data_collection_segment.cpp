@@ -26,7 +26,7 @@ void ColumnDataCollectionSegment::Reset() {
 	chunk_data.clear();
 	vector_data.clear();
 	child_indices.clear();
-	heap->GetAllocator().Reset();
+	heap->GetAllocator().Rewind();
 }
 
 idx_t ColumnDataCollectionSegment::GetDataSize(idx_t type_size) {

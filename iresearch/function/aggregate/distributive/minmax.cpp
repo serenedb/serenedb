@@ -462,7 +462,7 @@ public:
 	UnaryAggregateHeap<T, COMPARATOR> heap;
 	bool is_initialized = false;
 
-	void Initialize(ArenaAllocator &allocator, idx_t nval) {
+	void Initialize(irs::ArenaAllocator &allocator, idx_t nval) {
 		heap.Initialize(allocator, nval);
 		is_initialized = true;
 	}

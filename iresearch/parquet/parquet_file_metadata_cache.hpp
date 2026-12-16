@@ -33,7 +33,7 @@ enum class ParquetCacheValidity { VALID, INVALID, UNKNOWN };
 
 //! A decoded footer: its views point into its bytes and its arena, which it owns
 struct ParquetFooterView {
-	explicit ParquetFooterView(Allocator &allocator) : arena(allocator) {
+	explicit ParquetFooterView(irs::TrackedAllocator<> allocator) : arena(allocator) {
 	}
 
 	//! The footer's bytes: a pin of them where they were read, or a copy where they span pins or fill little of
@@ -42,7 +42,7 @@ struct ParquetFooterView {
 	AllocatedData copy;
 	const_data_ptr_t data = nullptr;
 	idx_t size = 0;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	duckdb_parquet::FileMetaData root;
 	//! The crypto metadata of an encrypted footer, and the bytes it points into
 	ResizeableBuffer crypto_bytes;
@@ -76,6 +76,9 @@ public:
 	static std::string ObjectType();
 	std::string GetObjectType() override;
 	optional_idx GetEstimatedCacheMemory() const override;
+	bool CountsOwnMemory() const override {
+		return true;
+	}
 
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,

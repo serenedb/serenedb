@@ -26,7 +26,7 @@
 namespace irs::detail {
 namespace {
 
-class WindowScore : public ScoreOperatorOf<WindowScore, false> {
+class WindowScore final : public ScoreOperatorOf<WindowScore, false> {
  public:
   explicit WindowScore(const score_t* gathered) noexcept : _gathered{gathered} {
     SDB_ASSERT(_gathered);
@@ -45,7 +45,7 @@ class WindowScore : public ScoreOperatorOf<WindowScore, false> {
 };
 
 template<ScoreMergeType Inner>
-class WindowConstScore
+class WindowConstScore final
   : public ScoreOperatorOf<WindowConstScore<Inner>, false> {
   static_assert(Inner != ScoreMergeType::Noop);
 
@@ -78,18 +78,18 @@ class WindowConstScore
 
 }  // namespace
 
-ScoreFunction MakeWindowScore(ScoreMergeType inner, const score_t* gathered,
-                              score_t constant) {
+ScoreFunction MakeWindowScore(PlanMemory& memory, ScoreMergeType inner,
+                              const score_t* gathered, score_t constant) {
   if (constant == 0) {
-    return ScoreFunction::Make<WindowScore>(gathered);
+    return ScoreFunction::Make<WindowScore>(memory, gathered);
   }
   if (inner == ScoreMergeType::Max) {
-    return ScoreFunction::Make<WindowConstScore<ScoreMergeType::Max>>(gathered,
-                                                                      constant);
+    return ScoreFunction::Make<WindowConstScore<ScoreMergeType::Max>>(
+      memory, gathered, constant);
   }
   SDB_ASSERT(inner == ScoreMergeType::Sum);
-  return ScoreFunction::Make<WindowConstScore<ScoreMergeType::Sum>>(gathered,
-                                                                    constant);
+  return ScoreFunction::Make<WindowConstScore<ScoreMergeType::Sum>>(
+    memory, gathered, constant);
 }
 
 }  // namespace irs::detail

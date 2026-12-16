@@ -166,6 +166,14 @@ void CheckDependencies(SessionTransaction& transaction) {
 
 template<typename Apply>
 void PastTick(duckdb::transaction_t commit, Apply&& apply) noexcept {
+  SDB_IF_FAILURE("refuse_memory_past_tick") {
+    duckdb::FaultPoints::Arm("irs::ReserveMemory");
+  }
+  absl::Cleanup allow = [] {
+    SDB_IF_FAILURE("refuse_memory_past_tick") {
+      duckdb::FaultPoints::Disarm("irs::ReserveMemory");
+    }
+  };
   try {
     std::forward<Apply>(apply)();
   } catch (const std::exception& e) {
@@ -589,6 +597,7 @@ void Transactions::Commit(SessionTransaction& transaction,
       CheckDependencies(transaction);
     }
     record = WriteRecord(context, transaction, writes);
+    writes.Stage(context, layouts);
     const bool logged = record && _log && !_replaying;
     if (logged) {
       SDB_IF_FAILURE("crash_before_catalog_commit") { SDB_IMMEDIATE_ABORT(); }
@@ -635,7 +644,7 @@ void Transactions::Commit(SessionTransaction& transaction,
         }
         dropped.OnDrop();
       }
-      writes.Apply(context, commit, layouts);
+      writes.Apply(commit, layouts);
     });
   }
   PastTick(commit, [&] {
@@ -1041,6 +1050,14 @@ void SessionTransaction::Commit(duckdb::ClientContext& context) {
 
 void SessionTransaction::Rollback(
   duckdb::optional_ptr<duckdb::ClientContext> context) noexcept {
+  SDB_IF_FAILURE("refuse_memory_in_rollback") {
+    duckdb::FaultPoints::Arm("irs::ReserveMemory");
+  }
+  absl::Cleanup allow = [] {
+    SDB_IF_FAILURE("refuse_memory_in_rollback") {
+      duckdb::FaultPoints::Disarm("irs::ReserveMemory");
+    }
+  };
   for (auto it = _changes.rbegin(); it != _changes.rend(); ++it) {
     it->set->Undo(*it->version, it->kind);
   }

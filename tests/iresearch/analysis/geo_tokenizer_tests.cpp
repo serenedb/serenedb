@@ -109,8 +109,9 @@ struct GeoAnalysis {
 
 std::optional<GeoAnalysis> AnalyzeGeo(irs::analysis::Tokenizer& tokenizer,
                                       std::string_view value) {
-  irs::ValueAnalyzer value_analyzer;
-  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits()};
+  irs::ValueAnalyzer value_analyzer{TestAlloc()};
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits(),
+                                                      TestAlloc()};
   if (!value_analyzer.Analyze(
         tokenizer,
         duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())},
@@ -391,8 +392,9 @@ TEST(GeoTokenizerTests, geojson_wkb_column_fill_matches_per_value) {
 
 TEST(GeoPointTokenizerTests, geopoint_column_fill_matches_per_value) {
   const auto object_opts = [] {
-    return GeoPointTokenizer::Options{.latitude = {"location", "lat"},
-                                      .longitude = {"location", "lng"}};
+    return GeoPointTokenizer::Options{
+      .latitude = tests::Strings("location", "lat"),
+      .longitude = tests::Strings("location", "lng")};
   };
   const std::vector<std::string> wkb_values = {
     PointWkb(2.0, 1.0), PointWkb(-73.9, 40.7), "not-wkb", PointWkb(13.4, 52.5)};
@@ -449,9 +451,10 @@ TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
   EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
             via_array->terms);
 
-  auto object_stream = GeoPointTokenizer::Make(
-    {.latitude = {"location", "lat"}, .longitude = {"location", "lng"}},
-    tests::MakeCtx());
+  auto object_stream =
+    GeoPointTokenizer::Make({.latitude = tests::Strings("location", "lat"),
+                             .longitude = tests::Strings("location", "lng")},
+                            tests::MakeCtx());
   const auto via_object =
     AnalyzeGeo(*object_stream, R"({"location":{"lat":1.0,"lng":2.0}})");
   ASSERT_TRUE(via_object.has_value());
@@ -484,7 +487,7 @@ TEST(GeoPointTokenizerTests, rejects_invalid_input) {
   EXPECT_FALSE(AnalyzeGeo(*wkb_stream, PolygonWkb(ring)).has_value());
 
   auto mismatched = [] {
-    return GeoPointTokenizer::Make({.latitude = {"lat"}, .longitude = {}},
+    return GeoPointTokenizer::Make({.latitude = tests::Strings("lat")},
                                    tests::MakeCtx());
   };
   EXPECT_ANY_THROW(mismatched());
@@ -606,8 +609,8 @@ TEST(GeoPointTokenizerTests, json_array_sample_matches_oracle) {
 
 TEST(GeoTokenizerTests, term_encoding_is_marker_plus_big_endian_cell) {
   const S2CellId cell{S2LatLng::FromDegrees(1.0, 2.0).ToPoint()};
-  const auto plain = irs::geo_terms::Term({}, cell, false, '$');
-  const auto covering = irs::geo_terms::Term({}, cell, true, '$');
+  const auto plain = irs::tests::GeoTerm({}, cell, false, '$');
+  const auto covering = irs::tests::GeoTerm({}, cell, true, '$');
   ASSERT_EQ(8, plain.size());
   ASSERT_EQ(9, covering.size());
   EXPECT_EQ('$', covering.front());
@@ -617,7 +620,7 @@ TEST(GeoTokenizerTests, term_encoding_is_marker_plus_big_endian_cell) {
   EXPECT_EQ(cell.id(), std::byteswap(be));
   EXPECT_EQ(static_cast<unsigned char>(cell.id() >> 56),
             static_cast<unsigned char>(plain[0]));
-  const auto prefixed = irs::geo_terms::Term("ab", cell, true, '#');
+  const auto prefixed = irs::tests::GeoTerm("ab", cell, true, '#');
   EXPECT_EQ("ab#" + plain, prefixed);
 }
 
@@ -655,14 +658,14 @@ TEST(GeoTokenizerTests, query_terms_match_s2_oracle) {
         coverer.GetInteriorCovering(polygon));
 
       EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(point, {})),
-                irs::geo_terms::QueryTerms(options, point, {}));
+                irs::tests::GeoQueryTerms(options, point, {}));
       EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(polygon, {})),
-                irs::geo_terms::QueryTerms(options, polygon, {}));
+                irs::tests::GeoQueryTerms(options, polygon, {}));
       EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(ring_union, {})),
-                irs::geo_terms::QueryTerms(options, ring_union, {}));
+                irs::tests::GeoQueryTerms(options, ring_union, {}));
       EXPECT_EQ(
         irs::tests::BinaryTerms(oracle.GetQueryTerms(point, "p:"), '$', "p:"),
-        irs::geo_terms::QueryTerms(options, point, "p:"));
+        irs::tests::GeoQueryTerms(options, point, "p:"));
     }
   }
 }

@@ -55,7 +55,7 @@ private:
 	void WriteFooter();
 
 	ClientProperties options;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	ArrowIpcCompressionOptions compression;
 	std::vector<LogicalType> logical_types;
 	bool file_format;

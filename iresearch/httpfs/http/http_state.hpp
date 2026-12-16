@@ -114,7 +114,7 @@ class CachedFile : public std::enable_shared_from_this<CachedFile> {
 
 public:
 	std::unique_ptr<CachedFileHandle> TryGetHandle();
-	std::unique_ptr<CachedFileDownload> StartDownload(Allocator &allocator);
+	std::unique_ptr<CachedFileDownload> StartDownload(irs::TrackedAllocator<> allocator);
 	void Invalidate();
 
 private:
@@ -158,7 +158,7 @@ class CachedFileDownload {
 	friend class CachedFile;
 
 private:
-	CachedFileDownload(std::shared_ptr<CachedFile> file_p, Allocator &allocator_p);
+	CachedFileDownload(std::shared_ptr<CachedFile> file_p, irs::TrackedAllocator<> allocator_p);
 
 public:
 	~CachedFileDownload();
@@ -179,7 +179,7 @@ private:
 
 private:
 	std::shared_ptr<CachedFile> file;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	AllocatedData data;
 	idx_t capacity = 0;
 	idx_t size = 0;
@@ -196,7 +196,7 @@ public:
 	std::unique_ptr<CachedFileHandle> TryGetCachedFileHandle() {
 		return cached_file->TryGetHandle();
 	}
-	std::unique_ptr<CachedFileDownload> StartCachedFileDownload(Allocator &allocator) {
+	std::unique_ptr<CachedFileDownload> StartCachedFileDownload(irs::TrackedAllocator<> allocator) {
 		return cached_file->StartDownload(allocator);
 	}
 	void InvalidateCachedFile() {

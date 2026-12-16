@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
@@ -27,7 +27,7 @@ template <class T>
 struct HeapEntry {
 	T value;
 
-	void Assign(ArenaAllocator &allocator, const T &val) {
+	void Assign(irs::ArenaAllocator &allocator, const T &val) {
 		value = val;
 	}
 };
@@ -60,7 +60,7 @@ struct HeapEntry<string_t> {
 		return *this;
 	}
 
-	void Assign(ArenaAllocator &allocator, const string_t &new_val) {
+	void Assign(irs::ArenaAllocator &allocator, const string_t &new_val) {
 		if (new_val.IsInlined()) {
 			value = new_val;
 			return;
@@ -104,11 +104,11 @@ class UnaryAggregateHeap {
 public:
 	UnaryAggregateHeap() = default;
 
-	UnaryAggregateHeap(ArenaAllocator &allocator, idx_t capacity_p) {
+	UnaryAggregateHeap(irs::ArenaAllocator &allocator, idx_t capacity_p) {
 		Initialize(allocator, capacity_p);
 	}
 
-	void Initialize(ArenaAllocator &allocator, const idx_t capacity_p) {
+	void Initialize(irs::ArenaAllocator &allocator, const idx_t capacity_p) {
 		capacity = capacity_p;
 		auto ptr = allocator.AllocateAligned(capacity * sizeof(HeapEntry<T>));
 		memset(ptr, 0, capacity * sizeof(HeapEntry<T>));
@@ -126,7 +126,7 @@ public:
 		return capacity;
 	}
 
-	void Insert(ArenaAllocator &allocator, const T &value) {
+	void Insert(irs::ArenaAllocator &allocator, const T &value) {
 		D_ASSERT(capacity != 0); // must be initialized
 
 		// If the heap is not full, insert the value into a new slot
@@ -148,7 +148,7 @@ public:
 		D_ASSERT(std::is_heap(heap, heap + size, Compare()));
 	}
 
-	void Insert(ArenaAllocator &allocator, const UnaryAggregateHeap &other) {
+	void Insert(irs::ArenaAllocator &allocator, const UnaryAggregateHeap &other) {
 		for (idx_t slot = 0; slot < other.Size(); slot++) {
 			Insert(allocator, other.heap[slot].value);
 		}
@@ -189,11 +189,11 @@ class BinaryAggregateHeap {
 public:
 	BinaryAggregateHeap() = default;
 
-	BinaryAggregateHeap(ArenaAllocator &allocator, idx_t capacity_p) {
+	BinaryAggregateHeap(irs::ArenaAllocator &allocator, idx_t capacity_p) {
 		Initialize(allocator, capacity_p);
 	}
 
-	void Initialize(ArenaAllocator &allocator, const idx_t capacity_p) {
+	void Initialize(irs::ArenaAllocator &allocator, const idx_t capacity_p) {
 		capacity = capacity_p;
 		allocated_capacity = 0;
 		heap = nullptr;
@@ -210,7 +210,7 @@ public:
 		return capacity;
 	}
 
-	void Insert(ArenaAllocator &allocator, const K &key, const V &value) {
+	void Insert(irs::ArenaAllocator &allocator, const K &key, const V &value) {
 		D_ASSERT(capacity != 0); // must be initialized
 
 		// If the heap is not full, insert the value into a new slot
@@ -238,7 +238,7 @@ public:
 		D_ASSERT(std::is_heap(heap, heap + size, Compare()));
 	}
 
-	void Insert(ArenaAllocator &allocator, const BinaryAggregateHeap &other) {
+	void Insert(irs::ArenaAllocator &allocator, const BinaryAggregateHeap &other) {
 		for (idx_t slot = 0; slot < other.Size(); slot++) {
 			Insert(allocator, other.heap[slot].first.value, other.heap[slot].second.value);
 		}
@@ -254,7 +254,7 @@ public:
 	}
 
 private:
-	void Grow(ArenaAllocator &allocator) {
+	void Grow(irs::ArenaAllocator &allocator) {
 		D_ASSERT(allocated_capacity < capacity);
 		const auto old_allocated_capacity = allocated_capacity;
 		if (allocated_capacity == 0) {
@@ -272,7 +272,7 @@ private:
 		if (!TryMultiplyOperator::Operation(allocated_capacity, static_cast<idx_t>(sizeof(STORAGE_TYPE)), new_size)) {
 			throw OutOfRangeException("Overflow of 'new_size' in BinaryAggregateHeap::Grow");
 		}
-		auto ptr = heap ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(heap), old_size, new_size)
+		auto ptr = heap ? allocator.Reallocate(heap, old_size, new_size)
 		                : allocator.AllocateAligned(new_size);
 		memset(ptr + old_size, 0, new_size - old_size);
 		heap = reinterpret_cast<STORAGE_TYPE *>(ptr);

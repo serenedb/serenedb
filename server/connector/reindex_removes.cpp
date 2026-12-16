@@ -225,7 +225,9 @@ class SegmentRemoves {
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::ReadContext ctx{segment.Base().Reader()};
+    irs::LocalBudget budget{irs::GlobalAccount()};
+    irs::ReadContext ctx{segment.Base().Reader(),
+                         irs::TrackedAllocator<>{budget}};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
     _rows = &key->StructField(1);

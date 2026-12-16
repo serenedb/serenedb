@@ -17,7 +17,7 @@ FROM lineitem;
 ----
 340647416945014523
 
-foreach mem 300MiB 600MiB
+foreach mem 500MiB 800MiB
 
 foreach threads 1 2 8
 

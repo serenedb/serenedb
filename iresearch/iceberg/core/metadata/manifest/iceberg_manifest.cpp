@@ -646,7 +646,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	auto manifest_metadata = GetManifestMetadataMap(table_metadata, entry_metadata);
 	auto manifest_format_version = entry_metadata.format_version;
 	D_ASSERT(!manifest_entries.empty());
-	auto &allocator = db.GetBufferManager().GetBufferAllocator();
+	auto allocator = db.GetBufferManager().GetBufferAllocator();
 	auto &path = manifest_file.manifest_path;
 
 	//! Create the types for the DataChunk

@@ -28,7 +28,7 @@ OperatorResultType VerifyEmitConstantVectors(const DataChunk &input, DataChunk &
 
 	// Ensure that we don't alter the input data while another thread is still using it.
 	DataChunk copied_input;
-	copied_input.Initialize(Allocator::DefaultAllocator(), input.GetTypes());
+	copied_input.Initialize(irs::GlobalAccount(), input.GetTypes());
 	input.Copy(copied_input);
 
 	// emit constant vectors at the current index
@@ -104,7 +104,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk &input_p, DataChunk 
 
 	// FIXME: work-around for variant bug...
 	DataChunk input;
-	input.Initialize(Allocator::DefaultAllocator(), input_p.GetTypes());
+	input.Initialize(irs::GlobalAccount(), input_p.GetTypes());
 	input_p.Copy(input);
 
 	// find the longest length sequence or constant vector to emit

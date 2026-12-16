@@ -493,7 +493,7 @@ ColumnDataCollection &ParquetWriteTransformData::ApplyTransform(ColumnDataCollec
 ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWriterOptions &&options_p,
                              const std::vector<std::pair<std::string, std::string>> &kv_metadata)
     : context(context), options(std::move(options_p)),
-      arena(std::make_shared<ArenaAllocator>(BufferAllocator::Get(context))) {
+      arena(std::make_shared<irs::ArenaAllocator>(BufferAllocator::Get(context))) {
 	BlockCodec block_codec;
 	if (TryGetParquetBlockCodec(options.codec, block_codec)) {
 		compressors = std::make_unique<BlockCompressorPool>(block_codec, NumericCast<int>(options.compression_level));

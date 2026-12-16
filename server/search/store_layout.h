@@ -33,6 +33,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -74,6 +75,7 @@ class StoreLayout {
   void MergeIndexConfig(
     duckdb::idx_t index_oid,
     std::shared_ptr<const catalog::InvertedIndexConfig> config);
+  void PrepareIndexRemoval(duckdb::idx_t index_oid);
   void RemoveIndexConfig(duckdb::idx_t index_oid);
   void ReleaseRetiredConfig(duckdb::idx_t index_oid) noexcept;
 
@@ -92,7 +94,6 @@ class StoreLayout {
   std::shared_ptr<const catalog::InvertedIndexConfig> OwnScanConfig(
     duckdb::transaction_t owner) const;
   void CommitLayout(duckdb::transaction_t owner) noexcept;
-  void PublishLayout(Tick commit);
   Exclusive ExclusiveClaim() const;
 
   uint64_t SchemaEpoch() const noexcept { return _schema_epoch.load(); }
@@ -192,12 +193,19 @@ class StoreLayout {
     catalog::CompressionByColumn compression;
     std::vector<catalog::ConstraintKey> constraint_keys;
   };
+  struct ConfigUndo {
+    std::vector<IndexConfig> configs;
+    std::shared_ptr<const catalog::InvertedIndexConfig> config;
+    std::shared_ptr<const catalog::InvertedIndexConfig> scan_config;
+  };
   struct Layout {
     duckdb::transaction_t owner = kNoLayoutOwner;
     Exclusive exclusive = Exclusive::None;
     std::optional<SchemaUndo> schema_undo;
+    ConfigUndo config_undo;
     std::vector<IndexConfig> configs;
     std::vector<IndexConfig> retired;
+    std::vector<duckdb::idx_t> dropping;
     std::optional<duckdb::idx_t> building_index;
     bool compaction_stale = false;
     bool owner_changed = false;
@@ -205,6 +213,7 @@ class StoreLayout {
     std::shared_ptr<const catalog::InvertedIndexConfig> scan_config;
     std::shared_ptr<const catalog::InvertedIndexConfig> published_config;
     std::shared_ptr<const catalog::InvertedIndexConfig> compaction_config;
+    std::shared_ptr<const catalog::InvertedIndexConfig> kept_config;
   };
 
   Store& Self() noexcept;
@@ -214,7 +223,7 @@ class StoreLayout {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_layout_mutex);
   std::shared_ptr<const catalog::InvertedIndexConfig> MergeConfigs(
     std::span<const IndexConfig> configs, std::span<const IndexConfig> retired,
-    std::optional<duckdb::idx_t> skip) const
+    std::span<const duckdb::idx_t> skip = {}) const
     ABSL_SHARED_LOCKS_REQUIRED(_layout_mutex);
   void FinishIndexBuild(duckdb::idx_t index_oid) noexcept;
   void AbortIndexBuild(duckdb::idx_t index_oid) noexcept;

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/tracked_strings.hpp"
+#include "iresearch/utils/tracked_strings_serde.hpp"
 #include "tokenizer.hpp"
 
 namespace irs {
@@ -29,7 +31,7 @@ class MultiDelimitedTokenizer : private util::Noncopyable {
  public:
   struct Options {
     using Owner = MultiDelimitedTokenizer;
-    std::vector<bstring> delimiters;
+    containers::TrackedStrings delimiters{GlobalAccount()};
   };
 
   static constexpr std::string_view type_name() noexcept {

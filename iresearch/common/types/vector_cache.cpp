@@ -11,7 +11,7 @@ namespace duckdb {
 
 class VectorCacheEntry {
 public:
-	explicit VectorCacheEntry(Allocator &allocator, const LogicalType &type_p, idx_t capacity_p = STANDARD_VECTOR_SIZE)
+	explicit VectorCacheEntry(irs::TrackedAllocator<> allocator, const LogicalType &type_p, idx_t capacity_p = STANDARD_VECTOR_SIZE)
 	    : type(type_p), capacity(capacity_p) {
 		auto internal_type = type.InternalType();
 		switch (internal_type) {
@@ -115,7 +115,7 @@ private:
 VectorCache::VectorCache() {
 }
 
-VectorCache::VectorCache(Allocator &allocator, const LogicalType &type_p, const idx_t capacity_p) {
+VectorCache::VectorCache(irs::TrackedAllocator<> allocator, const LogicalType &type_p, const idx_t capacity_p) {
 	cache_entry = std::make_unique<VectorCacheEntry>(allocator, type_p, capacity_p);
 }
 

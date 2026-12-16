@@ -35,7 +35,8 @@
 namespace irs::top {
 
 template<typename InputType, typename Excludes, typename Table>
-class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
+class PrunedPosting final : public Root,
+                            public PrunedLeafBase<InputType, true> {
   using Base = PrunedLeafBase<InputType, true>;
 
   using Base::_doc;

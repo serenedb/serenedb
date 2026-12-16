@@ -135,7 +135,7 @@ class PgSerializeArrayTest : public ::testing::Test {
                            sdb::pg::VarFormat format) {
     if (format == sdb::pg::VarFormat::Text) {
       duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+      chunk.Initialize(irs::GlobalAccount(),
                        std::span<const duckdb::LogicalType>{&type, 1}, 1);
       chunk.data[0].SetValue(0, value);
       chunk.SetCardinalityUnsafe(1);

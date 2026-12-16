@@ -452,7 +452,7 @@ void FastText::test(std::istream& in, int32_t k, real threshold, Meter& meter)
 
 void FastText::predict(
     int32_t k,
-    const std::vector<int32_t>& words,
+    std::span<const int32_t> words,
     Predictions& predictions,
     real threshold) const {
   if (words.empty()) {
@@ -485,6 +485,58 @@ bool FastText::predictLine(
   }
 
   return true;
+}
+
+bool FastText::predictLine(
+    std::istream& in,
+    Ids& words,
+    Ids& labels,
+    Predictions& predictions,
+    int32_t k,
+    real threshold) const {
+  predictions.clear();
+  if (in.peek() == EOF) {
+    return false;
+  }
+  dict_->getLine(in, words, labels);
+  predict(k, words, predictions, threshold);
+  return true;
+}
+
+void FastText::getNearestWords(
+    const std::string& word,
+    int32_t k,
+    Predictions& neighbors) const {
+  const auto closer = [](const std::pair<real, int32_t>& l,
+                         const std::pair<real, int32_t>& r) {
+    return l.first > r.first;
+  };
+  neighbors.clear();
+  assert(wordVectors_);
+  Vector query(args_->dim);
+  getWordVector(query, word);
+
+  real queryNorm = query.norm();
+  if (std::abs(queryNorm) < 1e-8) {
+    queryNorm = 1;
+  }
+
+  for (int32_t i = 0; i < dict_->nwords(); i++) {
+    if (dict_->getWord(i) == word) {
+      continue;
+    }
+    real similarity = wordVectors_->dotRow(query, i) / queryNorm;
+    if (neighbors.size() == k && similarity < neighbors.front().first) {
+      continue;
+    }
+    neighbors.push_back(std::make_pair(similarity, i));
+    std::push_heap(neighbors.begin(), neighbors.end(), closer);
+    if (neighbors.size() > k) {
+      std::pop_heap(neighbors.begin(), neighbors.end(), closer);
+      neighbors.pop_back();
+    }
+  }
+  std::sort_heap(neighbors.begin(), neighbors.end(), closer);
 }
 
 void FastText::getSentenceVector(std::istream& in, fasttext::Vector& svec) {

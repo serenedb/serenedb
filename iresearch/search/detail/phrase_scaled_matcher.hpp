@@ -24,14 +24,15 @@
 #include <cstdint>
 #include <numeric>
 #include <utility>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -122,7 +123,7 @@ class ScaledPhraseMatcher {
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
     requires(Offs)
   {
-    const auto& occurrence = _occurrences[_occurrence];
+    const auto& occurrence = _occurrences.View()[_occurrence];
     return {occurrence.start_offset, occurrence.end_offset};
   }
 
@@ -133,7 +134,8 @@ class ScaledPhraseMatcher {
   }
 
  protected:
-  explicit ScaledPhraseMatcher(size_t size) : _pos{size} {}
+  ScaledPhraseMatcher(PlanMemory& memory, size_t size)
+    : _pos{memory, size}, _occurrences{memory} {}
 
   void Reset() noexcept {
     if constexpr (Offs) {
@@ -160,7 +162,8 @@ class ScaledPhraseMatcher {
   }
 
   Positions _pos;
-  [[no_unique_address]] utils::Need<Offs, std::vector<Occurrence>> _occurrences;
+  [[no_unique_address]] utils::Need<Offs, ArenaAppender<Occurrence>>
+    _occurrences;
 
  private:
   [[no_unique_address]] utils::Need<Offs, size_t> _occurrence{};

@@ -49,7 +49,8 @@ constexpr idx_t SnappyMaxUncompressedLength(idx_t compressed_size) {
 	return (compressed_size / SNAPPY_COPY_BYTES + 1) * SNAPPY_MAX_COPY;
 }
 
-data_ptr_t GrowAllocatedData(Allocator &allocator, AllocatedData &data, idx_t used, idx_t size, idx_t padding = 0);
+data_ptr_t GrowAllocatedData(irs::TrackedAllocator<> allocator, AllocatedData &data, idx_t used, idx_t size,
+                             idx_t padding = 0);
 
 struct ZstdFrame {
 	idx_t compressed = 0;
@@ -64,7 +65,7 @@ class BlockDecompressor {
 public:
 	bool TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, data_ptr_t dst, idx_t dst_size,
 	                   std::string &error);
-	bool TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Allocator &allocator, idx_t padding,
+	bool TryDecompress(BlockCodec codec, const_data_ptr_t src, idx_t src_size, irs::TrackedAllocator<> allocator, idx_t padding,
 	                   AllocatedData &out, idx_t &size, std::string &error);
 
 private:

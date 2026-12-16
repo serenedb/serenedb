@@ -37,14 +37,15 @@ template<typename Owner>
 Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
                             const MakeContext& ctx) {
   duckdb::MD5Context digest;
-  digest.Add(options.synonyms_text);
+  digest.Add(duckdb::string_t{std::string_view{options.synonyms_text}});
   char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
   digest.FinishHex(hex);
   const auto key = absl::StrCat(Owner::State::ObjectType(), ":",
                                 std::string_view{hex, sizeof(hex)});
-  auto state = ctx.cache.GetOrBuild<typename Owner::State>(
-    key, [&] { return Owner::MakeState(options.synonyms_text); });
-  return std::make_unique<Owner>(std::move(state));
+  auto state = ctx.cache.GetOrBuild<typename Owner::State>(key, [&] {
+    return Owner::MakeState(GlobalAccount(), options.synonyms_text);
+  });
+  return MakeTrackedObject<Owner>(ctx.alloc, std::move(state));
 }
 
 class ChainPos {

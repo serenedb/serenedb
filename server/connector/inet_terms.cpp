@@ -66,8 +66,10 @@ Bytes ApplyHostBits(const Inet& value, uint32_t bits, bool set) {
   return out;
 }
 
-irs::bstring ToBString(const uint8_t* data, size_t size) {
-  return irs::bstring{reinterpret_cast<const irs::byte_type*>(data), size};
+irs::TrackedBstring ToBString(const uint8_t* data, size_t size) {
+  return irs::TrackedBstring{
+    reinterpret_cast<const irs::byte_type*>(data), size,
+    irs::TrackedAllocator<irs::byte_type>{irs::GlobalAccount()}};
 }
 
 std::string Format(Family family, const uint8_t* address, uint32_t mask) {
@@ -105,7 +107,7 @@ std::optional<Inet> FromSortKey(std::string_view key) {
   return value;
 }
 
-irs::bstring ToBString(const duckdb::string_t& term) {
+irs::TrackedBstring ToBString(const duckdb::string_t& term) {
   return ToBString(reinterpret_cast<const uint8_t*>(term.GetData()),
                    term.GetSize());
 }
@@ -132,9 +134,14 @@ class EncodedTerms {
   EncodedTerms(const EncodedTerms&) = delete;
   EncodedTerms& operator=(const EncodedTerms&) = delete;
 
-  irs::bstring operator[](uint32_t i) const {
+  irs::TrackedBstring operator[](uint32_t i) const {
     SDB_ASSERT(i < _count);
     return ToBString(_terms[i]);
+  }
+
+  std::string_view View(uint32_t i) const {
+    SDB_ASSERT(i < _count);
+    return _terms[i].AsView();
   }
 
  private:
@@ -248,14 +255,16 @@ uint32_t MinMaskOf(Family family, const Bytes& network) {
   return 0;
 }
 
-irs::bstring ExactTermOf(const Inet& value) { return EncodedTerms{value}[0]; }
+irs::TrackedBstring ExactTermOf(const Inet& value) {
+  return EncodedTerms{value}[0];
+}
 
-irs::bstring FirstExactTermOf(Family family, const Bytes& network) {
+irs::TrackedBstring FirstExactTermOf(Family family, const Bytes& network) {
   return ExactPrefixOf(family, network,
                        static_cast<uint16_t>(MinMaskOf(family, network)));
 }
 
-irs::bstring LastExactTermOf(Family family, const Bytes& network) {
+irs::TrackedBstring LastExactTermOf(Family family, const Bytes& network) {
   return ExactPrefixOf(family, network, static_cast<uint16_t>(MaxBits(family)));
 }
 
@@ -300,36 +309,52 @@ std::vector<NetworkPiece> SplitNetworks(Family family, const Bytes& first,
   return pieces;
 }
 
-irs::bstring LevelTermOf(Family family, uint32_t level, const Bytes& network) {
+irs::TrackedBstring LevelTermOf(Family family, uint32_t level,
+                                const Bytes& network) {
   return EncodedTerms{NetworkValue(family, network, MaxBits(family))}[level];
 }
 
-irs::bstring MaskTermOf(Family family, uint8_t mask) {
+irs::TrackedBstring MaskTermOf(Family family, uint8_t mask) {
   duckdb::string_t term;
   WriteMaskTerm(family, mask, term);
   return ToBString(term);
 }
 
-irs::bstring ExactPrefixOf(Family family, const Bytes& network) {
+irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network) {
   auto prefix = ExactTermOf(NetworkValue(family, network, MaxBits(family)));
   prefix.resize(kTagSize + Width(family));
   return prefix;
 }
 
-irs::bstring ExactPrefixOf(Family family, const Bytes& network, uint16_t mask) {
+irs::TrackedBstring ExactPrefixOf(Family family, const Bytes& network,
+                                  uint16_t mask) {
   auto prefix = ExactTermOf(NetworkValue(family, network, mask));
   SDB_ASSERT(prefix.size() == ShortExactSize(family));
   return prefix;
 }
 
-irs::bstring ExactUpperOf(Family family, const Bytes& network) {
+irs::TrackedBstring ExactUpperOf(Family family, const Bytes& network) {
   auto upper = ExactPrefixOf(family, network);
   upper.append(LongExactSize(family) - upper.size(), irs::byte_type{kAllBits});
   return upper;
 }
 
-irs::bstring CoarsestLevelPrefixOf(Family family) {
-  return irs::bstring(1, LevelTag(family, LevelCount(family)));
+void AppendExactTerm(const Inet& value,
+                     irs::containers::TrackedStrings& terms) {
+  terms.push_back(EncodedTerms{value}.View(0));
+}
+
+void AppendExactPrefix(Family family, const Bytes& network, uint16_t mask,
+                       irs::containers::TrackedStrings& prefixes) {
+  const EncodedTerms terms{NetworkValue(family, network, mask)};
+  SDB_ASSERT(terms.View(0).size() == ShortExactSize(family));
+  prefixes.push_back(terms.View(0));
+}
+
+irs::TrackedBstring CoarsestLevelPrefixOf(Family family) {
+  return irs::TrackedBstring(
+    1, LevelTag(family, LevelCount(family)),
+    irs::TrackedAllocator<irs::byte_type>{irs::GlobalAccount()});
 }
 
 std::string Describe(irs::bytes_view term) {

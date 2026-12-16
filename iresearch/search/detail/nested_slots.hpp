@@ -27,6 +27,7 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/filters/nested_filter.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/scorers/make_window.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/query_memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -56,15 +58,18 @@ class PlainChild {
   void Take(doc_id_t) noexcept {}
 
  private:
-  lead::Node::ptr _child;
+  lead::Node::ptr _child = nullptr;
   doc_id_t _doc = doc_limits::invalid();
 };
 
 class ScoredChild {
  public:
-  ScoredChild(lead::Node::ptr child, std::unique_ptr<ColumnArgsFetcher> fetcher,
-              ScoreMergeType merge)
-    : _child{std::move(child)}, _fetcher{std::move(fetcher)}, _merge{merge} {
+  ScoredChild(PlanMemory& memory, lead::Node::ptr child,
+              ArenaUniquePtr<ColumnArgsFetcher> fetcher, ScoreMergeType merge)
+    : _child{std::move(child)},
+      _fetcher{std::move(fetcher)},
+      _memory{&memory},
+      _merge{merge} {
     SDB_ASSERT(_child);
     SDB_ASSERT(_fetcher);
     SDB_ASSERT(_merge != ScoreMergeType::Noop);
@@ -102,7 +107,7 @@ class ScoredChild {
   }
 
   ScoreFunction PrepareScore() {
-    return detail::MakeWindowScore(_merge, _parents);
+    return detail::MakeWindowScore(*_memory, _merge, _parents);
   }
 
  private:
@@ -119,8 +124,9 @@ class ScoredChild {
   ABSL_CACHELINE_ALIGNED score_t _parents[kScoreBlock]{};
   ABSL_CACHELINE_ALIGNED score_t _batch[kScoreBlock];
   ABSL_CACHELINE_ALIGNED doc_id_t _docs[kScoreBlock];
-  lead::Node::ptr _child;
-  std::unique_ptr<ColumnArgsFetcher> _fetcher;
+  lead::Node::ptr _child = nullptr;
+  ArenaUniquePtr<ColumnArgsFetcher> _fetcher;
+  PlanMemory* _memory;
   ScoreFunction _score;
   doc_id_t _doc = doc_limits::invalid();
   score_t _sum = 0;
@@ -247,7 +253,7 @@ class PredRule {
   }
 
  private:
-  lead::Node::ptr _pred;
+  lead::Node::ptr _pred = nullptr;
 };
 
 template<typename Child, typename Rule>
@@ -289,7 +295,7 @@ class NestedSlots {
  private:
   Child _child;
   [[no_unique_address]] Rule _rule;
-  ParentDocs::ptr _parent;
+  ParentDocs::ptr _parent = nullptr;
   doc_id_t _doc = doc_limits::invalid();
 };
 

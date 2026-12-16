@@ -24,7 +24,8 @@
 
 namespace irs {
 
-KeywordTokenizer::KeywordTokenizer() noexcept : TypedTokenizer{kTraits} {}
+KeywordTokenizer::KeywordTokenizer(TrackedAllocator<> alloc) noexcept
+  : TypedTokenizer{alloc, kTraits} {}
 
 template class analysis::TypedTokenizer<KeywordTokenizer>;
 

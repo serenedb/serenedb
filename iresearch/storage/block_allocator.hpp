@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class Allocator;
 class AttachedDatabase;
 class DatabaseInstance;
 struct BlockQueue;
@@ -26,7 +25,7 @@ class BlockAllocator {
 	friend class BlockAllocatorThreadLocalState;
 
 public:
-	BlockAllocator(Allocator &allocator, idx_t block_size, idx_t virtual_memory_size, idx_t physical_memory_size);
+	BlockAllocator(idx_t block_size, idx_t virtual_memory_size, idx_t physical_memory_size);
 	~BlockAllocator();
 
 public:
@@ -68,8 +67,6 @@ private:
 private:
 	//! Identifier
 	const hugeint_t uuid;
-	//! Fallback allocator
-	Allocator &allocator;
 	//! Memory freed since the last flush
 	mutable std::atomic<idx_t> deallocated_since_flush {0};
 

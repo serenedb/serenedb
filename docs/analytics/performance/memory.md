@@ -50,6 +50,8 @@ This lasts until the server stops. The `--cpu_threads` flag of `serened` sets th
 
 When grouping, joins, sorts and window functions run out of memory, they write part of their data to the [temporary directory](../../reference/settings.md#temp-directory-for-spilling-data-to-disk) and continue. `serenedb shell` does the same, although its database is in memory. These queries take longer, and they depend on a fast disk. With much less than 125 MB per thread, large joins and aggregations can fail with an out-of-memory error.
 
+An `UPDATE` does not use the temporary directory: one that changes more values than fit in memory fails. [Large updates](../../reference/sql/statements/update.md#large-updates) tells how to split it.
+
 [Larger-than-memory workloads](./index.md#larger-than-memory-workloads-out-of-core-processing) explains this in detail, and [Out-of-memory errors](#out-of-memory-errors) helps when a query fails.
 
 ## Out-of-memory errors

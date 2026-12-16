@@ -59,7 +59,7 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 struct LimitedDistinctLocalSinkState : public LocalSinkState {
 	LimitedDistinctLocalSinkState(const PhysicalLimitedDistinct &op, ExecutionContext &context)
 	    : group_executor(context.client, op.groups), payload_executor(context.client) {
-		auto &allocator = Allocator::Get(context.client);
+		auto allocator = Allocator::Get(context.client);
 
 		auto aggregate_objects = GetAggregateObjects(op.aggregates);
 		auto payload_types = GetPayloadTypes(op.aggregates);

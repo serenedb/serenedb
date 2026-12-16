@@ -22,12 +22,15 @@
 
 #include <iresearch/duckdb.hpp>
 #include <memory>
+#include <optional>
 
 namespace irs {
 
 class DuckDBEngine {
  public:
   static DuckDBEngine& Instance();
+
+  ~DuckDBEngine() { Shutdown(); }
 
   using DBConfigMutator = void (*)(duckdb::DBConfig&);
   static void NoopMutator(duckdb::DBConfig&) noexcept {}
@@ -49,10 +52,15 @@ class DuckDBEngine {
   duckdb::DatabaseInstance& instance();
   std::unique_ptr<duckdb::Connection> CreateConnection();
 
+  static TrackedAllocator<> TrackingAllocator() noexcept {
+    return *gBufferAllocator;
+  }
+
  private:
   DuckDBEngine() = default;
 
   std::shared_ptr<duckdb::DatabaseInstance> _instance;
+  inline static constinit std::optional<TrackedAllocator<>> gBufferAllocator;
 };
 
 }  // namespace irs

@@ -31,14 +31,18 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 // Implementation of MinHash variant with a single hash function.
 class MinHash {
  public:
-  explicit MinHash(size_t size)
-    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {
+  MinHash(TrackedAllocator<> alloc, size_t size)
+    : _min_hashes{alloc},
+      _dedup{alloc},
+      _max_size{std::max(size, size_t{1})},
+      _left{_max_size} {
     _min_hashes.reserve(_left);
 
     // +1 because we insert a new hash
@@ -78,9 +82,8 @@ class MinHash {
   }
 
  private:
-  std::vector<uint64_t> _min_hashes;
-  containers::FlatHashSet<uint64_t>
-    _dedup;  // guard against duplicated hash values
+  TrackedVector<uint64_t> _min_hashes;
+  containers::TrackedFlatHashSet<uint64_t> _dedup;
   size_t _max_size;
   size_t _left;
 };

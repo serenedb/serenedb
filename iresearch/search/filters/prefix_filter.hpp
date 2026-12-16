@@ -22,12 +22,14 @@
 
 #pragma once
 
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -35,7 +37,10 @@ class ByPrefix;
 struct FilterVisitor;
 
 struct ByPrefixFilterOptions {
-  bstring term;
+  explicit ByPrefixFilterOptions(TrackedAllocator<> alloc)
+    : term{TrackedAllocator<byte_type>{alloc}} {}
+
+  TrackedBstring term;
 
   bool operator==(const ByPrefixFilterOptions& rhs) const noexcept {
     return term == rhs.term;
@@ -45,6 +50,9 @@ struct ByPrefixFilterOptions {
 struct ByPrefixOptions : ByPrefixFilterOptions {
   using FilterType = ByPrefix;
   using filter_options = ByPrefixFilterOptions;
+
+  explicit ByPrefixOptions(TrackedAllocator<> alloc)
+    : ByPrefixFilterOptions{alloc} {}
 
   ScoreMergeType merge{ScoreMergeType::Max};
 
@@ -63,17 +71,22 @@ struct PrefixAcceptor {
 
 class ByPrefix : public FilterWithField<ByPrefixOptions> {
  public:
-  ByPrefix() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit ByPrefix(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
   static void visit(const SegmentView& segment, const TermReader& reader,
-                    const ByPrefixOptions& options, FilterVisitor& visitor);
+                    const ByPrefixOptions& options, FilterVisitor& visitor,
+                    ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
-                                          const ByPrefixOptions& options);
+                                          bytes_view prefix,
+                                          ScoreMergeType merge);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -81,33 +94,45 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
 class ByPrefixes;
 
 class ByPrefixesFilterOptions {
  public:
-  void SetPrefixes(std::vector<bstring> prefixes);
+  explicit ByPrefixesFilterOptions(TrackedAllocator<> alloc)
+    : _prefixes{alloc} {}
 
-  std::span<const bstring> Prefixes() const noexcept { return _prefixes; }
+  void SetPrefixes(containers::TrackedStrings prefixes);
+
+  std::span<const duckdb::string_t> Prefixes() const noexcept {
+    return {_prefixes.begin(), _prefixes.end()};
+  }
 
   bool operator==(const ByPrefixesFilterOptions&) const = default;
 
  private:
-  std::vector<bstring> _prefixes;
+  containers::TrackedStrings _prefixes;
 };
 
 struct ByPrefixesOptions : ByPrefixesFilterOptions {
   using FilterType = ByPrefixes;
   using filter_options = ByPrefixesFilterOptions;
 
+  explicit ByPrefixesOptions(TrackedAllocator<> alloc)
+    : ByPrefixesFilterOptions{alloc} {}
+
   bool operator==(const ByPrefixesOptions&) const = default;
 };
 
 class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
  public:
-  ByPrefixes() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit ByPrefixes(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -118,7 +143,8 @@ class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
 }  // namespace irs

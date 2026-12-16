@@ -37,6 +37,7 @@
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis::classify {
 
@@ -386,6 +387,6 @@ IRS_FORCE_INLINE void ForEachRun(const byte_type* data, size_t size,
 }
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         std::vector<uint32_t>& out);
+                         TrackedVector<uint32_t>& out);
 
 }  // namespace irs::analysis::classify

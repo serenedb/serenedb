@@ -344,7 +344,8 @@ CsvDocGenerator::CsvDocGenerator(const std::filesystem::path& file,
                                  DocTemplate& doc)
   : _doc(doc),
     _ifs(file.native(), std::ifstream::in | std::ifstream::binary),
-    _stream(std::make_unique<irs::analysis::DelimitedTokenizer>(",")) {
+    _stream(irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+      TestAccount(), ",")) {
   _doc.init();
   _doc.reset();
 }
@@ -354,8 +355,9 @@ const Document* CsvDocGenerator::next() {
     return nullptr;
   }
 
-  irs::ValueAnalyzer analyzer;
-  irs::ValueTokens tokens;
+  irs::LocalBudget budget{TestAccount()};
+  irs::ValueAnalyzer analyzer{irs::TrackedAllocator<>{budget}};
+  irs::ValueTokens tokens{irs::TrackedAllocator<>{budget}};
   if (!analyzer.Analyze(*_stream, _line, tokens)) {
     return nullptr;
   }

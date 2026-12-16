@@ -52,27 +52,28 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
-                 std::span<const TermReaderImpl> levels = {});
+  TermReaderImpl(SegmentReader& owner, const FieldHead& head, bytes_view prefix,
+                 std::span<const TermReaderImpl* const> levels = {});
 
   using TermReader::iterator;
-  SeekTermIterator::ptr iterator() const final;
-  SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& a) const final;
-  SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
+  SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr IteratorUntil(bytes_view upper,
+                                      ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
+                                 ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a,
+                                 ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor& a,
+                                 ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr iterator(const RegexpConjunction& a,
+                                 ArenaAllocator& arena) const final;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
+                                 ArenaAllocator& arena) const final;
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
-  }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
+  using TermReader::ReadDocs;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
 
@@ -91,20 +92,21 @@ class TermReaderImpl final : public TermReader {
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
   const BlockStore& Store() const noexcept;
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
+  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                           PostingsSlot& slot) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
-  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
+  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst; }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
   uint32_t FirstRecord() const noexcept { return _first_record; }
   uint32_t LastEntry() const noexcept { return _last_entry; }
   bytes_view Block(size_t block, PinnedRange& pinned) const;
   void HintBlock(uint32_t block) const noexcept;
   uint64_t BlockOffset(size_t block) const noexcept;
-  std::span<const TermReaderImpl> RangeLevels() const noexcept {
+  TrackedAllocator<> Account() const noexcept;
+  std::span<const TermReaderImpl* const> RangeLevels() const noexcept {
     return _range_levels;
   }
 
@@ -123,8 +125,8 @@ class TermReaderImpl final : public TermReader {
   uint32_t _last_entry = 0;
   bool _has_score_bounds;
   FreqAttr _freq;
-  std::span<const TermReaderImpl> _range_levels;
-  std::unique_ptr<duckdb_fsst_decoder_t> _fsst;
+  std::span<const TermReaderImpl* const> _range_levels;
+  const duckdb_fsst_decoder_t* _fsst = nullptr;
 };
 
 }  // namespace irs::term_dict

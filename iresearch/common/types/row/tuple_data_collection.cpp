@@ -25,11 +25,11 @@ namespace duckdb {
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
 TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
-                                         MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
+                                         MemoryTag tag_p, std::shared_ptr<irs::ArenaAllocator> stl_allocator_p,
                                          QueryContext context)
     : scheduler(TaskScheduler::GetScheduler(buffer_manager.GetDatabase())),
       stl_allocator(stl_allocator_p ? std::move(stl_allocator_p)
-                                    : std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
+                                    : std::make_shared<irs::ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p),
       allocator(std::make_shared<TupleDataAllocator>(buffer_manager, layout_ptr, tag, stl_allocator, context)),
       segments(*stl_allocator), scatter_functions(*stl_allocator), gather_functions(*stl_allocator) {
@@ -37,7 +37,7 @@ TupleDataCollection::TupleDataCollection(BufferManager &buffer_manager, std::sha
 }
 
 TupleDataCollection::TupleDataCollection(ClientContext &context, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-                                         std::shared_ptr<ArenaAllocator> stl_allocator)
+                                         std::shared_ptr<irs::ArenaAllocator> stl_allocator)
     : TupleDataCollection(BufferManager::GetBufferManager(context), std::move(layout_ptr), tag,
                           std::move(stl_allocator), context) {
 }
@@ -249,7 +249,7 @@ void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, s
 void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDataPinProperties properties) {
 	pin_state.properties = properties;
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(irs::MakeArenaUnique<TupleDataSegment>(*stl_allocator, allocator));
 	}
 }
 
@@ -298,7 +298,7 @@ void TupleDataCollection::InitializeChunkState(TupleDataChunkState &chunk_state,
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    std::make_unique<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			    std::make_unique<VectorCache>(irs::GlobalAccount(), cast_type));
 			chunk_state.cached_cast_vectors.push_back(std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();
@@ -429,7 +429,7 @@ void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(irs::MakeArenaUnique<TupleDataSegment>(*stl_allocator, allocator));
 	}
 	CommitCursor(cursor);
 	auto &segment = *segments.back();
@@ -569,7 +569,7 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 	other.Reset();
 }
 
-void TupleDataCollection::AddSegment(arena_ptr<TupleDataSegment> segment) {
+void TupleDataCollection::AddSegment(irs::ArenaUniquePtr<TupleDataSegment> segment) {
 	count += segment->count;
 	data_size += segment->data_size;
 	segments.emplace_back(std::move(segment));
@@ -652,7 +652,7 @@ void TupleDataCollection::InitializeScan(TupleDataScanState &state, std::vector<
 		if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
 			auto cast_type = ArrayType::ConvertToList(type);
 			chunk_state.cached_cast_vector_cache.push_back(
-			    std::make_unique<VectorCache>(Allocator::DefaultAllocator(), cast_type));
+			    std::make_unique<VectorCache>(irs::GlobalAccount(), cast_type));
 			chunk_state.cached_cast_vectors.push_back(std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
 		} else {
 			chunk_state.cached_cast_vectors.emplace_back();

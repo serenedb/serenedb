@@ -24,7 +24,7 @@
 
 namespace irs::docs {
 
-class Empty : public Root {
+class Empty final : public Root {
  public:
   uint32_t Run(doc_id_t, doc_id_t, doc_id_t*) final { return 0; }
 };

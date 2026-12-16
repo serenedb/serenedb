@@ -50,7 +50,7 @@ const duckdb::OrderModifiers kKeyOrder{duckdb::OrderType::ASCENDING,
 std::vector<duckdb::Value> DecodeKey(
   std::string_view key, const std::vector<duckdb::LogicalType>& types) {
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, 1);
+  chunk.Initialize(irs::GlobalAccount(), types, 1);
   std::vector<duckdb::OrderModifiers> modifiers(types.size(), kKeyOrder);
   duckdb::CreateSortKeyHelpers::DecodeSortKey(duckdb::string_t::Unsafe(key),
                                               chunk, 0, modifiers);
@@ -134,7 +134,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
     prepared.executor.AddExpression(*part);
     prepared.parts.push_back(std::move(part));
   }
-  auto& allocator = duckdb::Allocator::Get(*_context);
+  auto allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
   prepared.encoder.emplace(allocator, types);
   prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});
@@ -191,7 +191,7 @@ std::optional<std::string> ConstraintKeyText(
   return out;
 }
 
-KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
+KeyEncoder::KeyEncoder(irs::TrackedAllocator<> allocator,
                        const std::vector<duckdb::LogicalType>& types)
   : _modifiers(types.size(), kKeyOrder) {
   std::vector<duckdb::LogicalType> intervals;

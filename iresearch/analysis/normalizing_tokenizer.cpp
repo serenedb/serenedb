@@ -51,7 +51,7 @@ class TermOutput final : public duckdb::text::TransformOutput {
 };
 
 template<sz_normal_form_t Form>
-void ComposeInto(std::string_view in, std::string& out) {
+void ComposeInto(std::string_view in, TrackedString& out) {
   out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
                            [&](char* p, size_t) IRS_FORCE_INLINE {
                              return normalize::Compose<Form>(in, p);
@@ -116,7 +116,7 @@ duckdb::text::TransformOptions MakeTransformOptions(
                                                         : CaseFolding::DEFAULT,
     .strip_marks = !options.accent,
     .strip_before_case = fast,
-    .keep_marks = options.keep_marks,
+    .keep_marks = {options.keep_marks.begin(), options.keep_marks.end()},
   };
 }
 
@@ -145,11 +145,22 @@ TokenTraits NormalizingTokenizer::ResolveTraits(const Options& opts) {
   };
 }
 
-NormalizingTokenizer::NormalizingTokenizer(Options options,
+NormalizingTokenizer::NormalizingTokenizer(TrackedAllocator<> alloc,
+                                           const Options& options,
                                            duckdb::SharedObjectCache& cache)
-  : TypedTokenizer{ResolveTraits(options)},
-    _options{std::move(options)},
-    _transform{MakeTransformOptions(_options), cache} {
+  : TypedTokenizer{alloc, ResolveTraits(options)},
+    _options{
+      .locale = options.locale,
+      .case_convert = options.case_convert,
+      .accent = options.accent,
+      .form = options.form,
+      .fold = options.fold,
+      .keep_marks = {options.keep_marks.begin(), options.keep_marks.end(),
+                     TrackedAllocator<uint32_t>{alloc}},
+    },
+    _transform{MakeTransformOptions(_options), cache},
+    _norm_buf{Scratch()},
+    _decompose_buf{Scratch()} {
   _case_path = PathFor(_options);
   if (_options.fold) {
     _options.case_convert = Case::Lower;
@@ -189,7 +200,7 @@ size_t NormalizingTokenizer::ConvertCase(std::string_view bytes,
 
 Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
                                           const MakeContext& ctx) {
-  return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
+  return MakeTrackedObject<NormalizingTokenizer>(ctx.alloc, opts, ctx.cache);
 }
 
 template<TokenLayout Layout, typename Sink>

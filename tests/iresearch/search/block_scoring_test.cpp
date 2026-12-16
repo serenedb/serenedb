@@ -122,8 +122,8 @@ using namespace tests;
 class DelimitedField : public tests::FieldBase {
  public:
   DelimitedField(std::string_view name, std::string_view delimiter)
-    : _tokenizer(
-        std::make_unique<irs::analysis::DelimitedTokenizer>(delimiter)) {
+    : _tokenizer(irs::MakeTrackedObject<irs::analysis::DelimitedTokenizer>(
+        TestAccount(), delimiter)) {
     this->name = name;
     index_features = irs::IndexFeatures::Freq;
   }
@@ -141,7 +141,7 @@ class DelimitedField : public tests::FieldBase {
   }
 
  private:
-  mutable std::unique_ptr<irs::analysis::DelimitedTokenizer> _tokenizer;
+  mutable irs::TrackedUniquePtr<irs::analysis::DelimitedTokenizer> _tokenizer;
   std::string _value;
 };
 
@@ -327,7 +327,7 @@ class BlockScoringTestCase : public IndexTestBase {
   // queries to the default field, which is unsuitable for these tests.
   irs::Filter::ptr ParseQuery(std::string_view query,
                               irs::field_id default_field = kContentId) {
-    auto root = std::make_unique<irs::BooleanFilter>();
+    auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
 
     size_t pos = 0;
     while (pos < query.size()) {
@@ -367,7 +367,7 @@ class BlockScoringTestCase : public IndexTestBase {
       root->Add(
         irs::TermClause{
           .field = field_id,
-          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          .term = term,
         },
         occur);
     }
@@ -422,7 +422,7 @@ TEST(LoserScoreCollectorPredicate, FiltersAndPreservesThreshold) {
   std::vector<irs::ScoreDoc> hits(kTopK);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector(threshold, std::span{hits});
+  irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
 
   for (irs::doc_id_t doc = 1; doc <= 20; ++doc) {
     if (accept(doc)) {
@@ -454,7 +454,7 @@ TEST(LoserScoreCollectorPredicate, FiltersBatchedAddDocsAcrossChunks) {
   std::vector<irs::ScoreDoc> hits(kTopK);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector(threshold, std::span{hits});
+  irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
 
   // A batch of survivors spanning more than kScoreBlock (32) docs in a single
   // AddDocs call exercises the batched collection path across chunk boundaries.
@@ -503,7 +503,7 @@ TEST(LoserScoreCollectorWindow, MatchesBruteForceTopK) {
     std::vector<irs::ScoreDoc> hits(kTopK);
     std::atomic<irs::score_t> threshold{
       std::numeric_limits<irs::score_t>::lowest()};
-    irs::LoserScoreCollector collector(threshold, std::span{hits});
+    irs::LoserScoreCollector collector(threshold, std::span{hits}, TestAlloc());
     std::vector<irs::ScoreDoc> expected;
     std::vector<irs::score_t> scores(kWindowDocs);
     std::vector<uint64_t> mask(kWords);
@@ -570,7 +570,8 @@ TEST(LoserScoreCollectorSort, MatchesBruteForceTopK) {
       std::vector<irs::ScoreDoc> hits(k);
       std::atomic<irs::score_t> threshold{
         std::numeric_limits<irs::score_t>::lowest()};
-      irs::LoserScoreCollector collector{threshold, std::span{hits}};
+      irs::LoserScoreCollector collector{threshold, std::span{hits},
+                                         TestAlloc()};
       for (const auto& candidate : candidates) {
         collector.SetSegment(candidate.segment_idx);
         collector.Add(candidate.score, candidate.doc);

@@ -154,16 +154,16 @@ void ExplainParts(const SlotStats* stats, Node& out, ExplainPart describe) {
 
 void ExplainLanguageModel(const ScoreContext& ctx,
                           std::span<const score_t> shares,
-                          const SlotStats* stats, Node parameter,
-                          std::string_view expression, TermFormula score,
-                          Node& out) {
+                          const SlotStats* stats, std::string_view parameter,
+                          score_t value, std::string_view expression,
+                          TermFormula score, Node& out) {
   if (!FreqOf(ctx) || shares.empty()) {
     ExplainNoFreq(ctx, false, out);
     return;
   }
   if (shares.size() == 1) {
     AddBoost(out, ctx.boost);
-    out.details.push_back(std::move(parameter));
+    AddDetail(out, parameter, value);
     AddCollectionShare(out, shares.front(), stats);
     AddFreq(out, ctx);
     AddLength(out, ctx);
@@ -173,7 +173,7 @@ void ExplainLanguageModel(const ScoreContext& ctx,
   ExplainParts(
     stats, out, [&](Node& part, const TermStats& term, score_t share) {
       AddBoost(part, ctx.boost);
-      part.details.push_back(parameter);
+      AddDetail(part, parameter, value);
       AddShare(part, share, term.total_term_freq, stats->total_term_freq);
       const auto tf = AddFreq(part, ctx);
       const auto dl = TermCountToScore(AddLength(part, ctx));

@@ -171,7 +171,7 @@ void JSONStructureNode::InitializeCandidateTypes(const idx_t max_depth, const bo
 }
 
 void JSONStructureNode::RefineCandidateTypes(const JSONNode *vals[], const idx_t val_count, Vector &string_vector,
-                                             ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
+                                             irs::ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
                                              const bool user_specified_timestamp_format) {
 	if (descriptions.size() != 1) {
 		// We can't refine types if we have more than 1 description (yet), defaults to JSON type for now
@@ -197,7 +197,7 @@ void JSONStructureNode::RefineCandidateTypes(const JSONNode *vals[], const idx_t
 }
 
 void JSONStructureNode::RefineCandidateTypesArray(const JSONNode *vals[], const idx_t val_count, Vector &string_vector,
-                                                  ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
+                                                  irs::ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
                                                   const bool user_specified_timestamp_format) {
 	D_ASSERT(descriptions.size() == 1 && descriptions[0].type == LogicalTypeId::LIST);
 	auto &desc = descriptions[0];
@@ -228,7 +228,7 @@ void JSONStructureNode::RefineCandidateTypesArray(const JSONNode *vals[], const 
 }
 
 void JSONStructureNode::RefineCandidateTypesObject(const JSONNode *vals[], const idx_t val_count, Vector &string_vector,
-                                                   ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
+                                                   irs::ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
                                                    const bool user_specified_timestamp_format) {
 	D_ASSERT(descriptions.size() == 1 && descriptions[0].type == LogicalTypeId::STRUCT);
 	auto &desc = descriptions[0];

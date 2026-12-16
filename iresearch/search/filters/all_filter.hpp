@@ -49,6 +49,8 @@ extern template class QueryBuilderImpl<AllQuery>;
 
 class All : public Filter {
  public:
+  using Filter::Filter;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -59,10 +61,11 @@ class All : public Filter {
   TypeInfo::type_id type() const noexcept final { return irs::Type<All>::id(); }
 
   TermPredicate::ptr CompileTermPredicate() const final {
-    return MakeTermPredicate(AcceptAllTerms{});
+    return MakeTermPredicate(get_allocator(), AcceptAllTerms{});
   }
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
 QueryBuilder::ptr MakeAllQuery(const SegmentView& segment,

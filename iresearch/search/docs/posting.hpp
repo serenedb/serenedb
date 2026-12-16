@@ -32,7 +32,8 @@
 namespace irs::docs {
 
 template<typename InputType>
-class Posting : public Root, public detail::PostingBatch<InputType, false> {
+class Posting final : public Root,
+                      public detail::PostingBatch<InputType, false> {
   using Base = detail::PostingBatch<InputType, false>;
 
   using Base::_last;

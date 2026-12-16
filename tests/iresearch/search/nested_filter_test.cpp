@@ -46,11 +46,13 @@ inline constexpr irs::field_id kDate = 5;
 inline constexpr irs::field_id kCustomer = 6;
 inline constexpr irs::field_id kChild = 99;
 
-struct ChildIterator : irs::lead::Node {
+struct ChildIterator final : irs::lead::Node {
  public:
-  ChildIterator(std::unique_ptr<tests::LeadCursor> it,
+  ChildIterator(std::unique_ptr<tests::PreparedFilter> prepared,
                 std::set<irs::doc_id_t> parents)
-    : _it{std::move(it)}, _parents{std::move(parents)} {
+    : _prepared{std::move(prepared)},
+      _it{_prepared->Execute(0)},
+      _parents{std::move(parents)} {
     SDB_ASSERT(_it);
   }
 
@@ -75,14 +77,15 @@ struct ChildIterator : irs::lead::Node {
   }
 
  private:
+  std::unique_ptr<tests::PreparedFilter> _prepared;
   std::unique_ptr<tests::LeadCursor> _it;
   std::set<irs::doc_id_t> _parents;
   irs::doc_id_t _doc = irs::doc_limits::invalid();
 };
 
-class PrevDocWrapper : public irs::ParentDocs {
+class PrevDocWrapper final : public irs::ParentDocs {
  public:
-  explicit PrevDocWrapper(irs::lead::Node::ptr&& it) noexcept
+  explicit PrevDocWrapper(irs::lead::Node::ptr it) noexcept
     : _it{std::move(it)} {
     SDB_ASSERT(_it);
   }
@@ -96,11 +99,11 @@ class PrevDocWrapper : public irs::ParentDocs {
   irs::doc_id_t Prev() const noexcept final { return _doc; }
 
  private:
-  irs::lead::Node::ptr _it;
+  irs::lead::Node::ptr _it = nullptr;
   irs::doc_id_t _doc = irs::doc_limits::invalid();
 };
 
-class VectorDocs : public irs::lead::Node {
+class VectorDocs final : public irs::lead::Node {
  public:
   explicit VectorDocs(std::vector<irs::doc_id_t>&& docs) noexcept
     : _docs{std::move(docs)} {}
@@ -132,7 +135,7 @@ struct DocIdScorer : public irs::ScorerBase<void> {
     return irs::IndexFeatures::None;
   }
 
-  struct ScorerContext : irs::ScoreOperator {
+  struct ScorerContext final : irs::ScoreOperator {
     explicit ScorerContext(const tests::DocBlockAttr* doc) noexcept
       : doc{doc} {}
 
@@ -163,14 +166,14 @@ struct DocIdScorer : public irs::ScorerBase<void> {
     auto* doc = irs::get<tests::DocBlockAttr>(ctx.doc_attrs);
     EXPECT_NE(nullptr, doc);
 
-    return irs::ScoreFunction::Make<ScorerContext>(doc);
+    return irs::ScoreFunction::Make<ScorerContext>(ctx.memory, doc);
   }
 };
 
 // Stream over a sorted vector of parent doc-ids whose `Prev` names the
 // *previous* parent (so a join can compute the first candidate child as
 // `prev_parent + 1`).
-class ParentDocIterator : public irs::ParentDocs {
+class ParentDocIterator final : public irs::ParentDocs {
  public:
   explicit ParentDocIterator(std::vector<irs::doc_id_t>&& parents)
     : _parents{std::move(parents)} {}
@@ -208,7 +211,8 @@ class ParentDocIterator : public irs::ParentDocs {
 };
 
 auto MakeParentProvider(irs::field_id id) {
-  return [id](const irs::SegmentView& segment) -> irs::ParentDocs::ptr {
+  return [id](irs::PlanMemory& memory,
+              const irs::SegmentView& segment) -> irs::ParentDocs::ptr {
     const auto* col = segment.Column(id);
     if (col == nullptr) {
       return nullptr;
@@ -219,14 +223,13 @@ auto MakeParentProvider(irs::field_id id) {
                                   parents.push_back(doc);
                                   return true;
                                 });
-    return irs::memory::make_managed<irs::ParentDocs, ParentDocIterator>(
-      std::move(parents));
+    return irs::MakeArenaUnique<ParentDocIterator>(memory, std::move(parents));
   };
 }
 
 // field == value
 auto MakeByTerm(irs::field_id field, std::string_view value) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = field;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
   return filter;
@@ -235,14 +238,14 @@ auto MakeByTerm(irs::field_id field, std::string_view value) {
 // Matches every doc holding a term in `field`: an unbounded range walks
 // the whole term dictionary of that field.
 auto MakeFieldPresence(irs::field_id field) {
-  auto filter = std::make_unique<irs::ByRange>();
+  auto filter = irs::MakeTrackedObject<irs::ByRange>(TestAccount());
   *filter->mutable_field_id() = field;
   return filter;
 }
 
 // field == value
 auto MakeByNumericTerm(irs::field_id field, int32_t value) {
-  auto filter = std::make_unique<irs::ByTerm>();
+  auto filter = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   *filter->mutable_field_id() = field;
   *filter->mutable_dict() = irs::NumericLayout::kNumbers;
 
@@ -256,15 +259,12 @@ auto MakeByNumericTerm(irs::field_id field, int32_t value) {
 // field == value && range_field <= upper_bound
 auto MakeByTermAndRange(irs::field_id field, std::string_view value,
                         irs::field_id range_field, int32_t upper_bound) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   // field == value
-  root->Add(
-    irs::TermClause{.field = field,
-                    .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}},
-    irs::Occur::Must);
+  root->Add(irs::TermClause{.field = field, .term = value}, irs::Occur::Must);
   // range_field <= upper_bound
   {
-    auto filter = std::make_unique<irs::ByGranularRange>();
+    auto filter = irs::MakeTrackedObject<irs::ByGranularRange>(TestAccount());
     *filter->mutable_field_id() = range_field;
 
     auto& range = filter->mutable_options()->range;
@@ -288,9 +288,10 @@ irs::ByNestedFilter MakeScoredNestedFilter(
     irs::Filter::ptr _child;
   };
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
-  opts.child = std::make_unique<OwnedFilterWrapper>(std::move(child));
+  opts.child =
+    irs::MakeTrackedUnique<OwnedFilterWrapper>(TestAccount(), std::move(child));
   opts.parent = std::move(parent);
   opts.merge_type = merge_type;
   opts.match = std::move(match);
@@ -306,7 +307,7 @@ auto MakeOptions(irs::field_id parent, irs::field_id child,
   opts.match = match;
   opts.merge_type = merge_type;
   opts.parent = MakeParentProvider(parent);
-  opts.child = std::make_unique<irs::ByTerm>();
+  opts.child = irs::MakeTrackedObject<irs::ByTerm>(TestAccount());
   auto& child_filter = static_cast<irs::ByTerm&>(*opts.child);
   *child_filter.mutable_field_id() = child;
   child_filter.mutable_options()->term =
@@ -350,7 +351,7 @@ TEST(NestedFilterTest, CheckOptions) {
 }
 
 TEST(NestedFilterTest, ConstructFilter) {
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   ASSERT_EQ(irs::ByNestedOptions{}, filter.options());
   ASSERT_EQ(irs::kNoBoost, filter.GetBoost());
 }
@@ -459,19 +460,19 @@ TEST_P(NestedFilterTestCase, EmptyFilter) {
   auto reader = open_reader();
 
   {
-    irs::ByNestedFilter filter;
+    irs::ByNestedFilter filter{TestAccount()};
     CheckQuery(filter, Docs{}, Costs{0}, reader, SOURCE_LOCATION);
   }
 
   {
-    irs::ByNestedFilter filter;
+    irs::ByNestedFilter filter{TestAccount()};
     auto& opts = *filter.mutable_options();
-    opts.child = std::make_unique<irs::All>();
+    opts.child = irs::MakeTrackedObject<irs::All>(TestAccount());
     CheckQuery(filter, Docs{}, Costs{0}, reader, SOURCE_LOCATION);
   }
 
   {
-    irs::ByNestedFilter filter;
+    irs::ByNestedFilter filter{TestAccount()};
     auto& opts = *filter.mutable_options();
     opts.parent = MakeParentProvider(kParent);
     CheckQuery(filter, Docs{}, Costs{0}, reader, SOURCE_LOCATION);
@@ -482,7 +483,7 @@ TEST_P(NestedFilterTestCase, JoinAny0) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Keyboard");
   opts.parent = MakeParentProvider(kParent);
@@ -494,7 +495,7 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
@@ -512,7 +513,8 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
     auto filter = MakeScoredNestedFilter(MakeByTerm(kItem, "Mouse"),
                                          MakeParentProvider(kParent));
 
-    std::array<irs::Scorer::ptr, 1> scorers{std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 1> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Seek{6}, 6, {2.f}},
@@ -529,8 +531,9 @@ TEST_P(NestedFilterTestCase, JoinAny1) {
     auto filter = MakeScoredNestedFilter(MakeByTerm(kItem, "Mouse"),
                                          MakeParentProvider(kParent));
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {2.f}},
@@ -576,7 +579,7 @@ TEST_P(NestedFilterTestCase, JoinAny2) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTermAndRange(kItem, "Mouse", kPrice, 11);
   opts.parent = MakeParentProvider(kParent);
@@ -588,7 +591,7 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
@@ -600,8 +603,9 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
                                          MakeParentProvider(kParent),
                                          irs::ScoreMergeType::Max);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {3.f}},
@@ -616,8 +620,9 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {2.f}},
@@ -634,8 +639,9 @@ TEST_P(NestedFilterTestCase, JoinAny3) {
                                          MakeParentProvider(kParent),
                                          irs::ScoreMergeType::Noop);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -652,32 +658,29 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
   InitDataSet();
   auto reader = open_reader();
 
-  MaxMemoryCounter counter;
-
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
-  opts.match = [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
-    const irs::All all;
-    tests::PreparedFilter prepared{all, segment, nullptr, counter};
-    return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
-      prepared.Execute(0), std::set{6U, 13U, 15U, 20U});
+  opts.match = [&](irs::PlanMemory& memory,
+                   const irs::SegmentView& segment) -> irs::lead::Node::ptr {
+    const irs::All all{TestAccount()};
+    return irs::MakeArenaUnique<ChildIterator>(
+      memory, std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
+      std::set{6U, 13U, 15U, 20U});
   };
 
   {
     CheckQuery(filter, Docs{13, 20}, Costs{20}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   auto make_match = [&]() -> irs::ByNestedOptions::MatchType {
-    return [&](const irs::SegmentView& segment) -> irs::lead::Node::ptr {
-      const irs::All all;
-      tests::PreparedFilter prepared{all, segment, nullptr, counter};
-      return irs::memory::make_managed<irs::lead::Node, ChildIterator>(
-        prepared.Execute(0), std::set{6U, 13U, 15U, 20U});
+    return [&](irs::PlanMemory& memory,
+               const irs::SegmentView& segment) -> irs::lead::Node::ptr {
+      const irs::All all{TestAccount()};
+      return irs::MakeArenaUnique<ChildIterator>(
+        memory, std::make_unique<tests::PreparedFilter>(all, segment, nullptr),
+        std::set{6U, 13U, 15U, 20U});
     };
   };
 
@@ -686,8 +689,9 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, make_match());
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {12.f}},
@@ -696,16 +700,14 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {9.f}},
@@ -714,9 +716,6 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 
   {
@@ -724,8 +723,9 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, make_match());
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {}},
@@ -734,9 +734,6 @@ TEST_P(NestedFilterTestCase, JoinAll0) {
     };
 
     CheckQuery(filter, scorers, {tests}, reader, SOURCE_LOCATION);
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
   }
 }
 
@@ -744,7 +741,7 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
@@ -757,8 +754,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {12.f}},
@@ -772,8 +770,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {9.f}},
@@ -789,8 +788,9 @@ TEST_P(NestedFilterTestCase, JoinMin0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {}},
@@ -806,7 +806,7 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 1);
   opts.parent = MakeParentProvider(kParent);
@@ -819,8 +819,9 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {5.f}},
@@ -833,8 +834,9 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {1.f}},
@@ -849,8 +851,9 @@ TEST_P(NestedFilterTestCase, JoinMin1) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -865,7 +868,7 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 1);
   opts.parent = MakeParentProvider(kParent);
@@ -878,8 +881,9 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{0});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {5.f}},
@@ -895,8 +899,9 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {0.f}},
@@ -914,8 +919,9 @@ TEST_P(NestedFilterTestCase, JoinMin2) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{0});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -933,7 +939,7 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 42);  // Empty child filter
   opts.parent = MakeParentProvider(kParent);
@@ -946,8 +952,9 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
       MakeByNumericTerm(kCount, 42), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{0});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {0.f}},
@@ -963,8 +970,9 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {0.f}},
@@ -982,8 +990,9 @@ TEST_P(NestedFilterTestCase, JoinMin3) {
       MakeByNumericTerm(kCount, 42), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{0});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -1001,7 +1010,7 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
@@ -1014,8 +1023,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{3, 5});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {12.f}},
@@ -1029,8 +1039,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {9.f}},
@@ -1046,8 +1057,9 @@ TEST_P(NestedFilterTestCase, JoinRange0) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{3, 5});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 13, {}},
@@ -1063,7 +1075,7 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 1);
   opts.parent = MakeParentProvider(kParent);
@@ -1076,8 +1088,9 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{3, 3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {5.f}},
@@ -1090,8 +1103,9 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {1.f}},
@@ -1106,8 +1120,9 @@ TEST_P(NestedFilterTestCase, JoinRange1) {
       MakeByNumericTerm(kCount, 1), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{3, 3});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -1122,7 +1137,7 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByNumericTerm(kCount, 2);
   opts.parent = MakeParentProvider(kParent);
@@ -1135,8 +1150,9 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::Match{0, 5});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {3.f}},
@@ -1152,8 +1168,9 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {2.f}},
@@ -1171,8 +1188,9 @@ TEST_P(NestedFilterTestCase, JoinRange2) {
       MakeByNumericTerm(kCount, 2), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::Match{0, 5});
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -1190,7 +1208,7 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
@@ -1203,8 +1221,9 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
       MakeByTerm(kItem, "Mouse"), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::kMatchNone);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {1.f}},
@@ -1217,8 +1236,9 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {1.f}},
@@ -1233,8 +1253,9 @@ TEST_P(NestedFilterTestCase, JoinNone0) {
       MakeByTerm(kItem, "Mouse"), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::kMatchNone);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {}},
@@ -1249,7 +1270,7 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
@@ -1263,8 +1284,9 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
       MakeByTerm(kItem, "Mouse"), MakeParentProvider(kParent),
       irs::ScoreMergeType::Max, irs::kMatchNone, 0.5f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {0.5f}},
@@ -1277,8 +1299,9 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {0.5f}},
@@ -1293,8 +1316,9 @@ TEST_P(NestedFilterTestCase, JoinNone1) {
       MakeByTerm(kItem, "Mouse"), MakeParentProvider(kParent),
       irs::ScoreMergeType::Noop, irs::kMatchNone, 0.5f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 8, {}},
@@ -1309,9 +1333,9 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
-  opts.child = std::make_unique<irs::Empty>();
+  opts.child = irs::MakeTrackedObject<irs::Empty>(TestAccount());
   opts.parent = MakeParentProvider(kParent);
   opts.match = irs::kMatchNone;
   filter.SetBoost(1.f);
@@ -1319,12 +1343,14 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
   CheckQuery(filter, Docs{6, 8, 13, 20}, Costs{20}, reader, SOURCE_LOCATION);
 
   {
-    auto filter = MakeScoredNestedFilter(
-      std::make_unique<irs::Empty>(), MakeParentProvider(kParent),
-      irs::ScoreMergeType::Max, irs::kMatchNone, 1.f);
+    auto filter =
+      MakeScoredNestedFilter(irs::MakeTrackedObject<irs::Empty>(TestAccount()),
+                             MakeParentProvider(kParent),
+                             irs::ScoreMergeType::Max, irs::kMatchNone, 1.f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {1.f}},
@@ -1340,8 +1366,9 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {1.f}},
@@ -1355,12 +1382,14 @@ TEST_P(NestedFilterTestCase, JoinNone2) {
   }
 
   {
-    auto filter = MakeScoredNestedFilter(
-      std::make_unique<irs::Empty>(), MakeParentProvider(kParent),
-      irs::ScoreMergeType::Noop, irs::kMatchNone, 1.f);
+    auto filter =
+      MakeScoredNestedFilter(irs::MakeTrackedObject<irs::Empty>(TestAccount()),
+                             MakeParentProvider(kParent),
+                             irs::ScoreMergeType::Noop, irs::kMatchNone, 1.f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -1378,14 +1407,15 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
-  opts.child = std::make_unique<irs::Empty>();
+  opts.child = irs::MakeTrackedObject<irs::Empty>(TestAccount());
 
-  opts.parent = [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
-    return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-      irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-        std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+  opts.parent = [](irs::PlanMemory& memory,
+                   const irs::SegmentView&) -> irs::ParentDocs::ptr {
+    return irs::MakeArenaUnique<PrevDocWrapper>(
+      memory, irs::MakeArenaUnique<VectorDocs>(
+                memory, std::vector<irs::doc_id_t>{6, 8, 13, 20}));
   };
 
   MakeParentProvider(kParent);
@@ -1396,20 +1426,22 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
              reader, SOURCE_LOCATION);
 
   auto make_parent = []() -> irs::ParentProvider {
-    return [](const irs::SegmentView&) -> irs::ParentDocs::ptr {
-      return irs::memory::make_managed<irs::ParentDocs, PrevDocWrapper>(
-        irs::memory::make_managed<irs::lead::Node, VectorDocs>(
-          std::vector<irs::doc_id_t>{6, 8, 13, 20}));
+    return [](irs::PlanMemory& memory,
+              const irs::SegmentView&) -> irs::ParentDocs::ptr {
+      return irs::MakeArenaUnique<PrevDocWrapper>(
+        memory, irs::MakeArenaUnique<VectorDocs>(
+                  memory, std::vector<irs::doc_id_t>{6, 8, 13, 20}));
     };
   };
 
   {
-    auto scored =
-      MakeScoredNestedFilter(std::make_unique<irs::Empty>(), make_parent(),
-                             irs::ScoreMergeType::Max, irs::kMatchNone, 0.5f);
+    auto scored = MakeScoredNestedFilter(
+      irs::MakeTrackedObject<irs::Empty>(TestAccount()), make_parent(),
+      irs::ScoreMergeType::Max, irs::kMatchNone, 0.5f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {0.5f}},
@@ -1425,8 +1457,9 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
   if constexpr (false) {
     // opts.merge_type = irs::ScoreMergeType::Min;
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {0.5f}},
@@ -1440,12 +1473,13 @@ TEST_P(NestedFilterTestCase, JoinNone3) {
   }
 
   {
-    auto scored =
-      MakeScoredNestedFilter(std::make_unique<irs::Empty>(), make_parent(),
-                             irs::ScoreMergeType::Noop, irs::kMatchNone, 0.5f);
+    auto scored = MakeScoredNestedFilter(
+      irs::MakeTrackedObject<irs::Empty>(TestAccount()), make_parent(),
+      irs::ScoreMergeType::Noop, irs::kMatchNone, 0.5f);
 
-    std::array<irs::Scorer::ptr, 2> scorers{std::make_unique<DocIdScorer>(),
-                                            std::make_unique<DocIdScorer>()};
+    std::array<irs::Scorer::ptr, 2> scorers{
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount()),
+      irs::MakeTrackedUnique<DocIdScorer>(TestAccount())};
 
     const Tests tests = {
       {Next{}, 6, {}},
@@ -1476,7 +1510,7 @@ TEST_P(NestedFilterFormatsTestCase, JoinAny0) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   opts.child = MakeByTerm(kItem, "Mouse");
   opts.parent = MakeParentProvider(kParent);
@@ -1489,9 +1523,9 @@ TEST_P(NestedFilterFormatsTestCase, JoinAnyAll) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
-  opts.child = std::make_unique<irs::All>();
+  opts.child = irs::MakeTrackedObject<irs::All>(TestAccount());
   opts.parent = MakeParentProvider(kParent);
 
   const auto expected = HasPrevDocSupport() ? Docs{6, 8, 13, 20} : Docs{};
@@ -1503,7 +1537,7 @@ TEST_P(NestedFilterFormatsTestCase, JoinAnyParent) {
   InitDataSet();
   auto reader = open_reader();
 
-  irs::ByNestedFilter filter;
+  irs::ByNestedFilter filter{TestAccount()};
   auto& opts = *filter.mutable_options();
   // Only docs with a customer term -- exactly the provider's parents
   // (order 15 has neither a customer nor a kParent column entry).

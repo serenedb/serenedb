@@ -20,38 +20,38 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
-#include <array>
 #include <magic_enum/magic_enum.hpp>
-#include <string>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 template<typename E>
 std::string_view SnakeCaseName(E value) {
   static const auto kNames = [] {
-    std::array<std::string, magic_enum::enum_count<E>()> names;
-    absl::c_transform(magic_enum::enum_names<E>(), names.begin(),
-                      [](std::string_view name) {
-                        std::string snake;
-                        for (const auto c : name) {
-                          if (absl::ascii_isupper(c) && !snake.empty()) {
-                            snake += '_';
-                          }
-                          snake += absl::ascii_tolower(c);
-                        }
-                        return snake;
-                      });
+    containers::TrackedStrings names{GlobalAccount()};
+    names.reserve(magic_enum::enum_count<E>());
+    for (const std::string_view name : magic_enum::enum_names<E>()) {
+      containers::OwnedString snake{names.get_allocator()};
+      for (const auto c : name) {
+        if (absl::ascii_isupper(c) && !snake.empty()) {
+          snake.push_back('_');
+        }
+        snake.push_back(absl::ascii_tolower(c));
+      }
+      names.push_back(std::move(snake));
+    }
     return names;
   }();
   const auto index = magic_enum::enum_index(value);
   SDB_ASSERT(index);
-  return kNames[*index];
+  return kNames[*index].AsView();
 }
 
 }  // namespace irs

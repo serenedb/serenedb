@@ -28,6 +28,9 @@ namespace irs::analysis::delim {
 
 re2::RE2::Options RegexOptions(int group);
 
-PatternFinder FinderFor(const re2::RE2& pattern, int group);
+re2::RE2::Options RegexOptions(int group, TrackedAllocator<> alloc);
+
+PatternFinder FinderFor(const re2::RE2& pattern, int group,
+                        TrackedAllocator<> alloc);
 
 }  // namespace irs::analysis::delim

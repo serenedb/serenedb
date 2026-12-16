@@ -25,7 +25,7 @@
 
 namespace irs::docs {
 
-class SinglePosting : public Root {
+class SinglePosting final : public Root {
  public:
   explicit SinglePosting(doc_id_t doc) noexcept : _doc{doc} {
     SDB_ASSERT(doc_limits::valid(doc));

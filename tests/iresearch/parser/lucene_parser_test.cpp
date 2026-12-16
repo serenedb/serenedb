@@ -67,7 +67,7 @@ const irs::Clauses& SubExcluded(const irs::Filter& f) {
 void AssertTerm(const irs::TermClause& clause, irs::field_id field,
                 std::string_view value, float boost = 0.0f) {
   EXPECT_EQ(field, clause.field);
-  EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{clause.term}));
+  EXPECT_EQ(value, clause.term.AsView());
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, clause.boost);
   }
@@ -161,7 +161,7 @@ class AnyField final : public irs::ParserContext::FieldProvider {
 
 class LuceneParserTest : public ::testing::Test {
  protected:
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
     irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
   AnyField any_field{*tokenizer};
@@ -299,7 +299,7 @@ class NamedFields final : public irs::ParserContext::FieldProvider {
 
 irs::field_id FieldOf(const irs::Clauses& clauses, std::string_view term) {
   const auto it = absl::c_find_if(clauses.terms, [&](const auto& clause) {
-    return irs::ViewCast<char>(irs::bytes_view{clause.term}) == term;
+    return clause.term.AsView() == term;
   });
   return it == clauses.terms.end() ? irs::field_limits::invalid() : it->field;
 }
@@ -500,7 +500,7 @@ TEST_F(LuceneParserTest, FuzzyInPhraseReadsDistanceAsTerm) {
   };
   for (const auto& [query, term, distance, starts_with] : kCases) {
     SCOPED_TRACE(query);
-    irs::BooleanFilter parsed;
+    irs::BooleanFilter parsed{TestAccount()};
     irs::ParserContext parser{parsed, kFieldId, irs::StringLayout::kStrings,
                               *tokenizer};
     ASSERT_TRUE(irs::ParseQuery(parser, query));
@@ -1263,8 +1263,7 @@ TEST_F(LuceneParserTest, ManyImplicitOr) {
 
   const char* expected[] = {"a", "b", "c", "d", "e"};
   for (size_t i = 0; i < 5; ++i) {
-    EXPECT_EQ(expected[i],
-              irs::ViewCast<char>(irs::bytes_view{Optional().terms[i].term}));
+    EXPECT_EQ(expected[i], Optional().terms[i].term.AsView());
   }
 }
 
@@ -2258,7 +2257,7 @@ TEST_F(LuceneParserTest, PhraseGapOutOfRangeIsRefused) {
         "\"a 99999999999-1 b\"", "\"a 0-4294967295 b\"", "\"a 0-2147483648 b\"",
         "\"a 5-2 b\""}) {
     SCOPED_TRACE(query);
-    irs::BooleanFilter fresh;
+    irs::BooleanFilter fresh{TestAccount()};
     irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                  *tokenizer};
     fresh_ctx.fields = &any_field;
@@ -2268,7 +2267,7 @@ TEST_F(LuceneParserTest, PhraseGapOutOfRangeIsRefused) {
 
 TEST_F(LuceneParserTest, PhraseTooWideIsRefused) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"a 2147483647-2147483647 b\""));
-  irs::BooleanFilter fresh;
+  irs::BooleanFilter fresh{TestAccount()};
   irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                *tokenizer};
   fresh_ctx.fields = &any_field;
@@ -2283,7 +2282,7 @@ TEST_F(LuceneParserTest, NumberOutOfRangeIsRefused) {
         "fn:atLeast(4294967296 a b)", "fn:fuzzyTerm(a 4294967296)",
         "fn:ngram(4294967296 a b)"}) {
     SCOPED_TRACE(query);
-    irs::BooleanFilter fresh;
+    irs::BooleanFilter fresh{TestAccount()};
     irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                  *tokenizer};
     fresh_ctx.fields = &any_field;
@@ -2298,7 +2297,7 @@ TEST_F(LuceneParserTest, SlopOutOfRangeIsRefused) {
         "\"a 1-3 b\"~2147483647", "\"a b\"^2~2147483647",
         "\"a b\"~999999999999999999999999999999999999999"}) {
     SCOPED_TRACE(query);
-    irs::BooleanFilter fresh;
+    irs::BooleanFilter fresh{TestAccount()};
     irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                  *tokenizer};
     fresh_ctx.fields = &any_field;
@@ -2316,7 +2315,7 @@ TEST_F(LuceneParserTest, FloatOutOfRangeIsRefused) {
        {"a^999999999999999999999999999999999999999.5",
         "fn:ngram(999999999999999999999999999999999999999.5 a b)"}) {
     SCOPED_TRACE(query);
-    irs::BooleanFilter fresh;
+    irs::BooleanFilter fresh{TestAccount()};
     irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                  *tokenizer};
     fresh_ctx.fields = &any_field;
@@ -2409,7 +2408,7 @@ TEST_F(LuceneParserTest, PhraseDigitsDashStarIsAGapUnlessEscaped) {
   EXPECT_EQ(19, cases.offs_min);
   EXPECT_EQ(irs::pos_limits::kOpenGap, cases.offs_max);
 
-  irs::BooleanFilter fresh;
+  irs::BooleanFilter fresh{TestAccount()};
   irs::ParserContext fresh_ctx{fresh, kFieldId, irs::StringLayout::kStrings,
                                *tokenizer};
   fresh_ctx.fields = &any_field;
@@ -2448,9 +2447,7 @@ std::vector<std::string> SetTerms(
   std::vector<std::string> terms;
   absl::c_transform(
     std::get<irs::TermSetOptions>(part).terms, std::back_inserter(terms),
-    [](const irs::bstring& term) {
-      return std::string{irs::ViewCast<char>(irs::bytes_view{term})};
-    });
+    [](const duckdb::string_t& term) { return std::string{term.AsView()}; });
   return terms;
 }
 
@@ -2458,7 +2455,7 @@ std::vector<std::string> SetTerms(
 
 TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
+    {.synonyms_text = TestString("car, automobile, auto")}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"red car\""));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2466,8 +2463,7 @@ TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
     irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
   ASSERT_EQ(2, phrase.options().size());
   const auto& red = *phrase.options().begin();
-  EXPECT_EQ("red", irs::ViewCast<char>(irs::bytes_view{
-                     std::get<irs::ByTermOptions>(red.part).term}));
+  EXPECT_EQ("red", std::get<irs::ByTermOptions>(red.part).term.View());
   const auto& car = *std::next(phrase.options().begin());
   EXPECT_EQ(1, car.offs_min);
   EXPECT_EQ(1, car.offs_max);
@@ -2477,7 +2473,7 @@ TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
 
 TEST_F(LuceneParserTest, FnOrderedStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
+    {.synonyms_text = TestString("car, automobile, auto")}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ordered(red car)"));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2791,7 +2787,7 @@ enum class ParseOutcome : uint8_t {
 };
 
 ParseOutcome ParseOnce(std::string_view query) {
-  irs::BooleanFilter root;
+  irs::BooleanFilter root{TestAccount()};
   auto tokenizer = irs::analysis::TextTokenizer::Make(
     irs::analysis::TextTokenizer::Options{}, tests::MakeCtx());
   irs::ParserContext ctx{root, kFieldId, irs::StringLayout::kStrings,

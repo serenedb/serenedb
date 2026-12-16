@@ -27,13 +27,14 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/wildcard_utils.hpp"
 
 namespace irs {
 
 class ByWildcard;
 
-inline bytes_view Unescape(bytes_view in, bstring& out) {
+inline bytes_view Unescape(bytes_view in, TrackedBstring& out) {
   out.reserve(in.size());
 
   bool copy = true;
@@ -48,7 +49,7 @@ inline bytes_view Unescape(bytes_view in, bstring& out) {
 }
 
 template<typename Term, typename Prefix, typename WildCard>
-auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
+auto ExecuteWildcard(TrackedBstring& buf, bytes_view term, bool bytes, Term&& t,
                      Prefix&& p, WildCard&& w) {
   switch (ComputeWildcardType(term, bytes)) {
     case WildcardType::TermEscaped:
@@ -66,12 +67,14 @@ auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
 }
 
 struct ByWildcardFilterOptions {
-  bstring term;
+  TrackedBstring term;
   bool bytes{false};
 
-  ByWildcardFilterOptions() = default;
-  explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
-    : term{pattern}, bytes{bytes} {}
+  explicit ByWildcardFilterOptions(TrackedAllocator<> alloc)
+    : term{TrackedAllocator<byte_type>{alloc}} {}
+  ByWildcardFilterOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                          bool bytes = false)
+    : term{pattern, TrackedAllocator<byte_type>{alloc}}, bytes{bytes} {}
 
   bool operator==(const ByWildcardFilterOptions& rhs) const noexcept {
     return term == rhs.term && bytes == rhs.bytes;
@@ -88,15 +91,20 @@ struct ByWildcardOptions : ByWildcardFilterOptions {
   bool operator==(const ByWildcardOptions& rhs) const noexcept = default;
 };
 
-Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
+Filter::ptr CreateByWildcard(TrackedAllocator<> alloc, irs::field_id id,
+                             DictRef dict, bytes_view term,
                              score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost);
+Filter::ptr LowerWildcard(TrackedAllocator<> alloc, irs::field_id id,
+                          DictRef dict, const ByWildcardOptions& options,
+                          score_t boost);
 
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:
-  ByWildcard() noexcept { SetScorer(&DefaultConstScore()); }
+  explicit ByWildcard(TrackedAllocator<> alloc) noexcept
+    : FilterWithField{alloc} {
+    SetScorer(&DefaultConstScore());
+  }
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;

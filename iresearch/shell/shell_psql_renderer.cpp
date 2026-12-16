@@ -101,7 +101,7 @@ public:
 		}
 		auto text = std::make_unique<duckdb::DataChunk>();
 		std::vector<duckdb::LogicalType> types(chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
-		text->Initialize(duckdb::Allocator::DefaultAllocator(), types);
+		text->Initialize(irs::GlobalAccount(), types);
 		render_text(*state.conn->context, chunk, *text);
 		text->SetChildCardinality(chunk.size());
 		text->Flatten();

@@ -38,6 +38,7 @@
 #include "insert_field.hpp"
 #include "search/store_version.h"
 #include "search_test_utils.h"
+#include "test_alloc.hpp"
 
 namespace sdb::test {
 namespace {
@@ -53,7 +54,7 @@ struct KeywordField {
   irs::field_id id;
   std::string_view value;
   irs::IndexFeatures features = irs::IndexFeatures::None;
-  mutable irs::KeywordTokenizer tokenizer;
+  mutable irs::KeywordTokenizer tokenizer{TestAccount()};
 };
 
 void CommitNames(const ::tests::IndexDir& dir,

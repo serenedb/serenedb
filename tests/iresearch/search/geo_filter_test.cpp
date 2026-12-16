@@ -56,7 +56,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
     return "custom_sort";
   }
 
-  struct Scorer : public irs::ScoreOperator {
+  struct Scorer final : public irs::ScoreOperator {
     Scorer(const CustomSort& sort, const irs::ScoreContext& ctx)
       : document_attrs(ctx.doc_attrs),
         stats(ctx.stats),
@@ -105,7 +105,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
       _prepare_scorer(ctx);
     }
 
-    return irs::ScoreFunction::Make<CustomSort::Scorer>(*this, ctx);
+    return irs::ScoreFunction::Make<CustomSort::Scorer>(ctx.memory, *this, ctx);
   }
 
   std::function<void(irs::byte_type*, const irs::FieldCollector*,
@@ -122,7 +122,7 @@ struct CustomSort final : public irs::ScorerBase<void> {
 
 TEST(GeoFilterTest, options) {
   const S2RegionTermIndexer::Options s2opts;
-  const GeoFilterOptions opts;
+  const GeoFilterOptions opts{TestAccount()};
   ASSERT_TRUE(opts.prefix.empty());
   ASSERT_TRUE(opts.shape.empty());
   ASSERT_EQ(s2opts.level_mod(), opts.options.level_mod());
@@ -137,92 +137,114 @@ TEST(GeoFilterTest, options) {
 }
 
 TEST(GeoFilterTest, ctor) {
-  GeoFilter q;
+  GeoFilter q{TestAccount()};
   ASSERT_EQ(irs::Type<GeoFilter>::id(), q.type());
   ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 #ifndef SDB_DEV
-  ASSERT_EQ(GeoFilterOptions{}, q.options());
+  ASSERT_EQ(GeoFilterOptions{TestAccount()}, q.options());
 #endif
 }
 
 TEST(GeoFilterTest, equal) {
-  GeoFilter q;
+  GeoFilter q{TestAccount()};
   q.mutable_options()->type = GeoFilterType::Intersects;
   q.mutable_options()->shape.reset(
-    std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+    MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
     irs::geo::ShapeContainer::Type::S2Point);
   *q.mutable_field_id() = 1;
 
   {
-    GeoFilter q1;
+    GeoFilter q1{TestAccount()};
     q1.mutable_options()->type = GeoFilterType::Intersects;
     q1.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q1.mutable_field_id() = 1;
     ASSERT_EQ(q, q1);
   }
 
   {
-    GeoFilter q1;
+    GeoFilter q1{TestAccount()};
     q1.SetBoost(1.5);
     q1.mutable_options()->type = GeoFilterType::Intersects;
     q1.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q1.mutable_field_id() = 1;
     ASSERT_EQ(q, q1);
   }
 
   {
-    GeoFilter q1;
+    GeoFilter q1{TestAccount()};
     q1.mutable_options()->type = GeoFilterType::Intersects;
     q1.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q1.mutable_field_id() = 2;
     ASSERT_NE(q, q1);
   }
 
   {
-    GeoFilter q1;
+    GeoFilter q1{TestAccount()};
     q1.mutable_options()->type = GeoFilterType::Contains;
     q1.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q1.mutable_field_id() = 1;
     ASSERT_NE(q, q1);
   }
 
   {
-    GeoFilter q1;
+    GeoFilter q1{TestAccount()};
     q1.mutable_options()->type = GeoFilterType::Contains;
     q1.mutable_options()->shape.reset(
-      std::make_unique<S2Polygon>(), irs::geo::ShapeContainer::Type::S2Polygon);
+      MakeTrackedUnique<S2Polygon>(TestAccount()),
+      irs::geo::ShapeContainer::Type::S2Polygon);
     *q1.mutable_field_id() = 1;
     ASSERT_NE(q, q1);
   }
 }
 
 TEST(GeoFilterTest, empty_shapes_plan_nothing) {
-  GeoFilterOptions options;
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  GeoFilterOptions options{TestAccount()};
+  EXPECT_EQ(GeoPlan::Kind::Empty,
+            PlanGeo(options, LocalBudget{TestAccount()})->kind);
 
-  options.shape.reset(std::make_unique<S2Polygon>(),
+  options.shape.reset(MakeTrackedUnique<S2Polygon>(TestAccount()),
                       irs::geo::ShapeContainer::Type::S2Polygon);
-  EXPECT_EQ(GeoPlan::Kind::Empty, PlanGeo(options)->kind);
+  EXPECT_EQ(GeoPlan::Kind::Empty,
+            PlanGeo(options, LocalBudget{TestAccount()})->kind);
 }
 
 TEST(GeoFilterTest, parser_of_stored_type) {
-  GeoFilterOptions options;
-  EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(ParserOf(options)));
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  GeoFilterOptions options{TestAccount()};
+  EXPECT_TRUE(std::holds_alternative<SourceJsonParser>(
+    ParserOf(options, arena, TestAlloc())));
+  options.source_is_point = true;
+  options.point_latitude.push_back("location_of_the_point");
+  options.point_latitude.push_back("lat");
+  options.point_longitude.push_back("lng");
+  {
+    const auto parser = ParserOf(options, arena, TestAlloc());
+    ASSERT_TRUE(std::holds_alternative<SourcePointParser>(parser));
+    const auto& point = std::get<SourcePointParser>(parser);
+    ASSERT_EQ(2, point.latitude.size());
+    EXPECT_EQ("location_of_the_point", point.latitude[0].AsView());
+    EXPECT_EQ("lat", point.latitude[1].AsView());
+    ASSERT_EQ(1, point.longitude.size());
+    EXPECT_EQ("lng", point.longitude[0].AsView());
+  }
   options.stored = StoredType::S2Region;
-  EXPECT_TRUE(std::holds_alternative<S2ShapeParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2ShapeParser>(
+    ParserOf(options, arena, TestAlloc())));
   options.stored = StoredType::S2Point;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2PointParser>(
+    ParserOf(options, arena, TestAlloc())));
   options.stored = StoredType::S2Centroid;
-  EXPECT_TRUE(std::holds_alternative<S2PointParser>(ParserOf(options)));
+  EXPECT_TRUE(std::holds_alternative<S2PointParser>(
+    ParserOf(options, arena, TestAlloc())));
 }
 
 TEST(GeoFilterTest, check_reads_the_stored_shape) {
@@ -280,7 +302,7 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
         ]
     ]
   })");
-  GeoFilter q;
+  GeoFilter q{TestAccount()};
   q.mutable_options()->type = GeoFilterType::Intersects;
   irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
   *q.mutable_field_id() = kGeo;
@@ -322,10 +344,10 @@ TEST(GeoFilterTest, check_reads_the_stored_shape) {
 TEST(GeoFilterTest, boost) {
   // no boost
   {
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.mutable_options()->type = GeoFilterType::Intersects;
     q.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q.mutable_field_id() = 1;
     q.mutable_options()->store_field_id = kGeo;
@@ -338,10 +360,10 @@ TEST(GeoFilterTest, boost) {
   // with boost
   {
     irs::score_t boost = 1.5f;
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.mutable_options()->type = GeoFilterType::Intersects;
     q.mutable_options()->shape.reset(
-      std::make_unique<S2PointRegion>(S2Point{1., 0., 0.}),
+      MakeTrackedUnique<S2PointRegion>(TestAccount(), S2Point{1., 0., 0.}),
       irs::geo::ShapeContainer::Type::S2Point);
     *q.mutable_field_id() = 1;
     q.mutable_options()->store_field_id = kGeo;
@@ -432,26 +454,8 @@ TEST(GeoFilterTest, query) {
                                  const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, q, reader,
-                                                    nullptr, counter};
+                                                    nullptr};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -509,8 +513,6 @@ TEST(GeoFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
 
     return actual_results;
   };
@@ -523,7 +525,7 @@ TEST(GeoFilterTest, query) {
       "coordinates": [ 37.610235, 55.709754 ]
     })");
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.mutable_options()->type = GeoFilterType::Intersects;
     irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Point,
@@ -550,7 +552,7 @@ TEST(GeoFilterTest, query) {
       ]
     })");
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.mutable_options()->type = GeoFilterType::Intersects;
     irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon,
@@ -568,10 +570,10 @@ TEST(GeoFilterTest, query) {
     const auto& origin = docs[7];
     std::set<std::string> expected{origin.name};
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
-    std::vector<S2LatLng> cache;
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(origin.geometry).value(), q.mutable_options()->shape,
       cache, coding::Options::Invalid, nullptr));
@@ -585,10 +587,10 @@ TEST(GeoFilterTest, query) {
     const auto& origin = docs[7];
     std::set<std::string> expected{origin.name};
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
-    std::vector<S2LatLng> cache;
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(origin.geometry).value(), q.mutable_options()->shape,
       cache, coding::Options::Invalid, nullptr));
@@ -602,10 +604,10 @@ TEST(GeoFilterTest, query) {
     const auto& origin = docs[7];
     std::set<std::string> expected{origin.name};
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
-    std::vector<S2LatLng> cache;
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
       irs::tests::FromJson(origin.geometry).value(), q.mutable_options()->shape,
       cache, coding::Options::Invalid, nullptr));
@@ -629,9 +631,9 @@ TEST(GeoFilterTest, query) {
       ]
     })");
 
-    irs::geo::ShapeContainer shape;
-    irs::geo::ShapeContainer point;
-    std::vector<S2LatLng> cache;
+    irs::geo::ShapeContainer shape{TestAccount()};
+    irs::geo::ShapeContainer point{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::GeoJson>(
       shape_json.value(), shape, cache, coding::Options::Invalid, nullptr));
     std::set<std::string> expected;
@@ -645,7 +647,7 @@ TEST(GeoFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::GeoJson>(
@@ -671,9 +673,9 @@ TEST(GeoFilterTest, query) {
       ]
     })");
 
-    irs::geo::ShapeContainer shape;
-    irs::geo::ShapeContainer point;
-    std::vector<S2LatLng> cache;
+    irs::geo::ShapeContainer shape{TestAccount()};
+    irs::geo::ShapeContainer point{TestAccount()};
+    TrackedVector<S2LatLng> cache{TestAccount()};
     ASSERT_TRUE(ParseShape<irs::geo::Parsing::GeoJson>(
       shape_json.value(), shape, cache, coding::Options::Invalid, nullptr));
     std::set<std::string> expected;
@@ -687,7 +689,7 @@ TEST(GeoFilterTest, query) {
       expected.emplace(doc_entry.name);
     }
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
     ASSERT_TRUE(ParseShape<Parsing::GeoJson>(
@@ -712,12 +714,12 @@ TEST(GeoFilterTest, query) {
       ]
     })");
 
-    ShapeContainer shape;
-    ShapeContainer point;
+    ShapeContainer shape{TestAccount()};
+    ShapeContainer point{TestAccount()};
     std::set<std::string> expected;
-    std::vector<S2LatLng> cache;
+    TrackedVector<S2LatLng> cache{TestAccount()};
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     *q.mutable_field_id() = kGeo;
     q.mutable_options()->store_field_id = kGeo;
     ASSERT_TRUE(ParseShape<Parsing::GeoJson>(
@@ -809,8 +811,8 @@ TEST(GeoFilterTest, checkScorer) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
-      irs::ColumnArgsFetcher seek_fetcher;
+      TestFetcher fetcher;
+      TestFetcher seek_fetcher;
       auto it = prepared.ExecuteScored(i, fetcher);
       EXPECT_NE(nullptr, it);
       auto seek_it = prepared.ExecuteScored(i, seek_fetcher);
@@ -880,7 +882,7 @@ TEST(GeoFilterTest, checkScorer) {
       ]
     })");
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.mutable_options()->type = GeoFilterType::Intersects;
     irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
     ASSERT_EQ(ShapeContainer::Type::S2Polygon,
@@ -941,7 +943,7 @@ TEST(GeoFilterTest, checkScorer) {
       ]
     })");
 
-    GeoFilter q;
+    GeoFilter q{TestAccount()};
     q.SetBoost(1.5f);
     q.mutable_options()->type = GeoFilterType::Intersects;
     irs::tests::ParseRegion(json.value(), q.mutable_options()->shape);
@@ -1036,7 +1038,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
           ]
       ]
     })");
-    auto q = std::make_unique<GeoFilter>();
+    auto q = irs::MakeTrackedObject<GeoFilter>(TestAccount());
     q->mutable_options()->type = GeoFilterType::Intersects;
     irs::tests::ParseRegion(json.value(), q->mutable_options()->shape);
     *q->mutable_field_id() = kGeo;
@@ -1051,7 +1053,7 @@ TEST(GeoFilterTest, per_node_scorer_override) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
-      irs::ColumnArgsFetcher fetcher;
+      TestFetcher fetcher;
       auto it = prepared.ExecuteScored(i++, fetcher);
       EXPECT_NE(nullptr, it);
       const auto score = it->PrepareScore();

@@ -1,0 +1,14 @@
+# Term, phrase, boolean, pattern, scored and nearest-neighbour queries on an
+# inverted index, aggregates, windows, a pivot, joins, a geometry check, a
+# catalog listing and a Markdown file, each run once for every memory charge it
+# makes with that charge and the ones after it failing: a query either returns
+# the right rows or fails with out-of-memory, and the next run of it returns the
+# right rows.
+
+control substitution on
+
+system ok
+port=$(tr '\0' '\n' < /proc/$PPID/cmdline | grep -A1 -x -- --port | tail -1); python3 recovery/memory_pressure.py "$port" '$__DATABASE__' '$__TEST_DIR__' queries
+----
+queries: ok
+restart: ok

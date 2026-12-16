@@ -39,7 +39,7 @@
 namespace irs::hits {
 
 template<typename Lead, typename Optional, typename Excludes>
-class BooleanWindow
+class BooleanWindow final
   : public Root,
     irs::detail::WindowClauses<Lead, utils::Empty, Optional, Excludes> {
   using Clauses =

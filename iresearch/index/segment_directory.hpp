@@ -35,6 +35,7 @@
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -72,7 +73,7 @@ class SegmentDirectory {
   bool _pack;
 };
 
-class SegmentPartRefs {
+class SegmentPartRefs final : public Tracked {
  public:
   explicit SegmentPartRefs(uint8_t parts) noexcept
     : _parts{static_cast<uint32_t>(std::popcount(parts))} {

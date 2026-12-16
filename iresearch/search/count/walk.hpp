@@ -34,7 +34,7 @@
 namespace irs::count {
 
 template<lead::Type Node, typename Table>
-class Walk : public Root {
+class Walk final : public Root {
  public:
   static constexpr bool kTable = !std::is_same_v<Table, utils::Empty>;
   static constexpr uint32_t kRun = 2048;

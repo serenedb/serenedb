@@ -35,7 +35,7 @@ public:
 	};
 
 	//! A scheduler lets the reads of one fetch of a remote file run at the same time
-	IPCFileStreamReader(FileSystem &fs, std::unique_ptr<FileHandle> handle, Allocator &allocator,
+	IPCFileStreamReader(FileSystem &fs, std::unique_ptr<FileHandle> handle, irs::TrackedAllocator<> allocator,
 	                    optional_ptr<TaskScheduler> scheduler = nullptr, std::shared_ptr<MappedRowSource> rows = nullptr,
 	                    std::shared_ptr<RowSource> host = nullptr, QueryContext context = QueryContext());
 
@@ -152,7 +152,8 @@ private:
 	//! Counting reads headers only, so regular files seek past the bodies
 	bool skip_bodies = false;
 	//! Stands in for skipped bodies, untouched and outside the memory limit
-	AllocatedData unread_body;
+	std::unique_ptr<data_t[]> unread_body;
+	idx_t unread_body_size = 0;
 	//! Whether a column without dictionaries bounds a batch's length, so a count reads no body
 	bool countable = false;
 	idx_t count_column = 0;

@@ -42,21 +42,22 @@
 namespace irs::top {
 
 template<typename Leaf, typename Excludes, typename Table>
-class PrunedDisjunction : public Root {
+class PrunedDisjunction final : public Root {
  public:
   static constexpr doc_id_t kExhaustiveWindowsMin = 2;
   static constexpr doc_id_t kExhaustiveWindowsMax = 16;
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
 
   template<typename Init, typename ExcludesArgs>
-  PrunedDisjunction(Table table, size_t size, doc_id_t docs, Init&& init,
-                    ExcludesArgs&& excludes)
-    : _entries{size,
+  PrunedDisjunction(Table table, PlanMemory& memory, size_t size, doc_id_t docs,
+                    Init&& init, ExcludesArgs&& excludes)
+    : _entries{memory, size,
                [&](Entry& entry, size_t i) {
                  entry.cost = std::max<uint32_t>(1, init(entry.leaf, i));
                }},
-      _sorted{size, [this](Entry*& entry,
-                           size_t i) noexcept { entry = &_entries[i]; }},
+      _sorted{
+        memory, size,
+        [this](Entry*& entry, size_t i) noexcept { entry = &_entries[i]; }},
       _excludes{
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table},

@@ -60,8 +60,8 @@ class SplitTokenizer final
   : public TypedTokenizer<SplitTokenizer<Owner, Finder>> {
  public:
   template<typename... Args>
-  explicit SplitTokenizer(Args&&... args)
-    : TypedTokenizer<SplitTokenizer<Owner, Finder>>{Owner::kTraits},
+  explicit SplitTokenizer(TrackedAllocator<> alloc, Args&&... args)
+    : TypedTokenizer<SplitTokenizer<Owner, Finder>>{alloc, Owner::kTraits},
       _finder{std::forward<Args>(args)...} {}
 
   template<TokenLayout Layout>
@@ -75,14 +75,14 @@ class SplitTokenizer final
 };
 
 template<typename Owner, typename Finders>
-Tokenizer::ptr Make(Finders&& finder) {
+Tokenizer::ptr Make(Finders&& finder, TrackedAllocator<> alloc) {
   return std::visit(
-    []<typename F>(F&& f) -> Tokenizer::ptr {
+    [&]<typename F>(F&& f) -> Tokenizer::ptr {
       if constexpr (std::is_same_v<std::remove_cvref_t<F>, std::monostate>) {
         return nullptr;
       } else {
-        return std::make_unique<SplitTokenizer<Owner, std::remove_cvref_t<F>>>(
-          std::move(f));
+        return MakeTrackedObject<SplitTokenizer<Owner, std::remove_cvref_t<F>>>(
+          alloc, std::move(f));
       }
     },
     std::forward<Finders>(finder));

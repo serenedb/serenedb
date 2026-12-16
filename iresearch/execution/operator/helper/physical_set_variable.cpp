@@ -8,7 +8,7 @@ PhysicalSetVariable::PhysicalSetVariable(PhysicalPlan &physical_plan, const Iden
                                          idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::SET_VARIABLE, {LogicalType::BOOLEAN},
                        estimated_cardinality),
-      name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())) {
+      name(physical_plan.MakeString(name_p.GetIdentifierName())) {
 }
 
 SourceResultType PhysicalSetVariable::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

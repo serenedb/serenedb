@@ -23,7 +23,9 @@
 #pragma once
 
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -34,7 +36,9 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept;
 struct ByNGramSimilarityOptions {
   using FilterType = ByNGramSimilarity;
 
-  std::vector<bstring> ngrams;
+  explicit ByNGramSimilarityOptions(TrackedAllocator<> alloc) : ngrams{alloc} {}
+
+  containers::TrackedStrings ngrams;
   float threshold{1.F};
 
   bool operator==(const ByNGramSimilarityOptions& rhs) const noexcept {
@@ -44,10 +48,12 @@ struct ByNGramSimilarityOptions {
 
 class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   static QueryBuilder::ptr PrepareSegment(
     const SegmentView& segment, const PrepareContext& ctx,
     irs::field_id field_name, DictRef dict,
-    const std::vector<irs::bstring>& ngrams, float threshold, score_t boost);
+    const containers::TrackedStrings& ngrams, float threshold, score_t boost);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {

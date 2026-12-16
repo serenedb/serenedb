@@ -15,7 +15,7 @@ const FileOpenFlags AsyncFileWriter::DEFAULT_OPEN_FLAGS =
 class CopiedAsyncWriteBuffer : public AsyncWriteBuffer {
 public:
 	CopiedAsyncWriteBuffer(ClientContext &context, idx_t capacity_p)
-	    : data(BufferAllocator::Get(context).Allocate(capacity_p)), capacity(capacity_p) {
+	    : data(AllocatedData(BufferAllocator::Get(context), capacity_p)), capacity(capacity_p) {
 	}
 
 	data_ptr_t Ptr() override {

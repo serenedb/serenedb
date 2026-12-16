@@ -159,7 +159,7 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, Fi
 		return absl::StrCat("Puffin file '", path, "' is too small to be valid");
 	}
 
-	auto trailer_buffer = Allocator::DefaultAllocator().Allocate(FOOTER_TRAILER_SIZE);
+	auto trailer_buffer = AllocatedData(irs::GlobalAccount(), FOOTER_TRAILER_SIZE);
 	auto trailer = trailer_buffer.get();
 	fs.Read(handle, trailer, FOOTER_TRAILER_SIZE, file_size - FOOTER_TRAILER_SIZE);
 	if (memcmp(trailer + sizeof(int32_t) + sizeof(uint32_t), PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC)) != 0) {
@@ -191,7 +191,7 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, Fi
 		return absl::StrCat("Puffin file '", path, "' has an invalid footer payload offset");
 	}
 
-	auto footer_buffer = Allocator::DefaultAllocator().Allocate(sizeof(PUFFIN_MAGIC) + result.footer_payload_size);
+	auto footer_buffer = AllocatedData(irs::GlobalAccount(), sizeof(PUFFIN_MAGIC) + result.footer_payload_size);
 	auto footer = footer_buffer.get();
 	fs.Read(handle, footer, sizeof(PUFFIN_MAGIC) + result.footer_payload_size,
 	        footer_payload_start - static_cast<int64_t>(sizeof(PUFFIN_MAGIC)));

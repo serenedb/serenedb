@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 
 namespace irs {
 namespace analysis {
@@ -31,8 +32,8 @@ class ShingleTokenizer;
 
 }  // namespace analysis
 
-std::optional<bstring> ShingleTerm(const analysis::ShingleTokenizer& tokenizer,
-                                   const ByPhraseOptions& phrase);
+std::optional<containers::OwnedString> ShingleTerm(
+  const analysis::ShingleTokenizer& tokenizer, const ByPhraseOptions& phrase);
 
 std::optional<ByPhraseOptions> ShingleCover(
   const analysis::ShingleTokenizer& tokenizer, const ByPhraseOptions& phrase,

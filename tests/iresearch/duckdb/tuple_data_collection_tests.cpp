@@ -95,8 +95,7 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
 
   const std::string first_value = "a string that fills the first chunk";
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   {duckdb::LogicalType::VARCHAR});
+  chunk.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
     chunk.data[0].SetValue(i, duckdb::Value{first_value});
   }
@@ -112,8 +111,7 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
     "a third string longer than twelve bytes"};
   constexpr duckdb::idx_t kRows = 1000;
   duckdb::DataChunk row;
-  row.Initialize(duckdb::Allocator::DefaultAllocator(),
-                 {duckdb::LogicalType::VARCHAR});
+  row.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::VARCHAR});
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
     row.Reset();
     row.data[0].SetValue(0, duckdb::Value{values[i % values.size()]});
@@ -150,7 +148,7 @@ TEST(TupleDataCollection, ResetAfterCombineLeavesTheArenaOfTheOtherDataAlone) {
   const auto append = [&](duckdb::PartitionedTupleData& data,
                           duckdb::hash_t hash, duckdb::idx_t chunks) {
     duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    chunk.Initialize(irs::GlobalAccount(), types);
     auto* hashes =
       duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(chunk.data[1]);
     for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
@@ -202,7 +200,7 @@ TEST(TupleDataCollection,
   std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
   for (duckdb::idx_t chunk_index = 0; chunk_index < kChunks; ++chunk_index) {
     auto& chunk = *chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    chunk.Initialize(irs::GlobalAccount(), types);
     auto* hashes =
       duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(chunk.data[2]);
     for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {

@@ -33,7 +33,7 @@ size_t SignatureSize(const irs::MinHash& mh) {
 }  // namespace
 
 TEST(MinHashTest, ConstructEmpty) {
-  irs::MinHash mh{0};
+  irs::MinHash mh{TestAccount(), 0};
   ASSERT_EQ(std::begin(mh), std::end(mh));
   mh.Insert(5);
   mh.Insert(3);
@@ -44,7 +44,7 @@ TEST(MinHashTest, ConstructEmpty) {
 TEST(MinHashTest, InsertClear) {
   constexpr size_t kNumHashes = 42;
 
-  irs::MinHash mh{kNumHashes};
+  irs::MinHash mh{TestAccount(), kNumHashes};
   ASSERT_EQ(std::begin(mh), std::end(mh));
 
   // Insert 100 values

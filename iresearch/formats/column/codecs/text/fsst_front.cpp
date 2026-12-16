@@ -34,7 +34,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -57,6 +56,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::fsst {
 namespace {
@@ -67,11 +67,15 @@ struct Fsst12 {
 
   using Encoding = duckdb_fsst12_encoder_t;
   using Table = duckdb_fsst12_decoder_t;
-  using Exported = std::vector<unsigned char>;
+  using Exported = TrackedVector<unsigned char>;
+
+  static Exported MakeExported(TrackedAllocator<> alloc) noexcept {
+    return Exported{alloc};
+  }
 
   static Encoding* Create(size_t n, size_t* lengths,
                           const unsigned char** strings) {
-    return duckdb_fsst12_create(n, lengths, strings, 0);
+    return Created(duckdb_fsst12_create(n, lengths, strings, 0));
   }
 
   static void Destroy(Encoding* encoder) noexcept {
@@ -108,7 +112,8 @@ struct Fsst12 {
       imported = Imported{slot->decoded, &held.decoder};
       return true;
     }
-    auto fresh = std::make_shared<ImportedTable>();
+    auto fresh = std::allocate_shared<ImportedTable>(
+      TrackedAllocator<ImportedTable>{segment.ctx.Allocator()});
     if (duckdb_fsst12_import(
           &fresh->decoder, reinterpret_cast<const unsigned char*>(table.data()),
           table.size()) != table.size()) {
@@ -183,7 +188,8 @@ uint64_t ChainCapacity(PackedReader& lengths, PackedReader& lcps,
 
 template<typename Impl>
 uint64_t DecodeSuffix(const fsst::Decoder<Impl>& fsst, const char* in,
-                      uint64_t enc, uint64_t lcp, std::string& buf) {
+                      uint64_t enc, uint64_t lcp,
+                      TrackedScratchVector<char>& buf) {
   const auto room = enc * fsst::kMaxExpansion;
   auto* at = Reserve(buf, lcp + room) + lcp;
   const auto dec = enc == 0 ? 0 : fsst.Decode(in, enc, at, room);
@@ -260,7 +266,7 @@ template<typename Impl, typename Visit>
 uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
                      PackedReader& lengths, PackedReader& lcps, uint32_t first,
                      uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                     std::string& buf, Visit&& visit) {
+                     TrackedScratchVector<char>& buf, Visit&& visit) {
   uint64_t len = 0;
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == first ? 0 : lcps.At(e);
@@ -287,7 +293,7 @@ template<typename Impl>
 ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
                            PackedReader& lengths, PackedReader& lcps,
                            uint32_t restart, uint32_t entry, uint64_t enc_off,
-                           uint64_t enc_end, std::string& buf,
+                           uint64_t enc_end, TrackedScratchVector<char>& buf,
                            uint64_t& walked) {
   const uint32_t n = entry - restart + 1;
   SDB_ASSERT(n <= kChainRestart);
@@ -335,7 +341,7 @@ ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
 template<typename Impl>
 void ImportSymbols(fsst::Decoder<Impl>& decoder, const ColumnSegment& segment,
                    const Header& h, duckdb::const_data_ptr_t base,
-                   std::string& copy) {
+                   TrackedScratchVector<char>& copy) {
   const auto table = SymbolTable(segment, h, base, copy);
   if (table.empty()) {
     return;
@@ -356,7 +362,13 @@ struct Scan {
 
   template<typename Frames>
   Scan(const ColumnSegment& segment, const Frames& s)
-    : lcps{s.base + s.header.off_lcps, s.header.lcp_width} {
+    : lcps{s.base + s.header.off_lcps, s.header.lcp_width},
+      groups{segment.ctx.Allocator()},
+      group_decoded{segment.ctx.Allocator()},
+      group_rows{segment.ctx.Allocator()},
+      prefixes{segment.ctx.Allocator()},
+      probe{segment.ctx.Allocator()},
+      chain{segment.ctx.Allocator()} {
     ImportSymbols(decoder, segment, s.header, s.base, probe);
     groups.Reset(s);
     group_decoded.assign(groups.Count(), 0);
@@ -434,7 +446,7 @@ struct Scan {
                  .prev_len = 0},
                 end, enc_end, out, capacity,
                 [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(capacity - chain.written);
+    arena.Shrink(out, capacity, chain.written);
     group_heap_bytes += chain.written;
     const auto done = end == s.FrameEnd(f)
                         ? groups.Groups(f)
@@ -502,7 +514,7 @@ struct Scan {
       }
       written = chain.written;
     }
-    arena.ShrinkHead(capacity - written);
+    arena.Shrink(out, capacity, written);
   }
 
   template<typename Frames, typename Entry>
@@ -610,8 +622,7 @@ struct Scan {
   template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void DecodeRows(Frames& s, uint32_t f, uint32_t g,
                                    uint32_t rows, uint32_t kept,
-                                   duckdb::ArenaAllocator& arena,
-                                   Visit&& visit) {
+                                   ArenaAllocator& arena, Visit&& visit) {
     const auto restart = s.frames[f].first_entry + g * kChainRestart;
     const uint32_t n = std::bit_width(rows);
     SDB_ASSERT(n != 0 && n <= kChainRestart && restart + n <= s.FrameEnd(f));
@@ -710,7 +721,7 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    arena.ShrinkHead(capacity + kCopyChunk - written);
+    arena.Shrink(out, capacity + kCopyChunk, written);
   }
 
   template<typename Frames>
@@ -772,18 +783,20 @@ struct Scan {
   fsst::Decoder<Impl> decoder;
   PackedReader lcps{nullptr, 0};
   ChainGroups groups;
-  std::vector<uint8_t> group_decoded;
-  std::vector<uint16_t> group_rows;
-  std::vector<ChainEnd> prefixes;
+  TrackedVector<uint8_t> group_decoded;
+  TrackedVector<uint16_t> group_rows;
+  TrackedVector<ChainEnd> prefixes;
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   uint64_t group_heap_bytes = 0;
   uint32_t group_frame = kNoFrame;
-  std::string probe;
-  std::string chain;
+  TrackedScratchVector<char> probe;
+  TrackedScratchVector<char> chain;
 };
 
 template<typename Impl>
 struct Fetch {
+  explicit Fetch(TrackedAllocator<> alloc) : groups{alloc}, chain{alloc} {}
+
   void Reset(const Header& h, duckdb::data_ptr_t base) {
     decoder.reset();
     groups.Clear();
@@ -819,7 +832,7 @@ struct Fetch {
       *decoder, {chain.data(), tail.lcp}, tail.in, tail.enc, heap);
     const duckdb::string_t value{decoded};
     if (value.IsInlined()) {
-      heap.ShrinkHead(decoded.size());
+      heap.Shrink(decoded.data(), decoded.size(), 0);
     }
     out[result_idx] = value;
   }
@@ -835,7 +848,7 @@ struct Fetch {
   PackedReader lcps{nullptr, 0};
   PackedReader offsets{nullptr, 0};
   ChainGroups groups;
-  std::string chain;
+  TrackedScratchVector<char> chain;
   uint64_t walked = 0;
 };
 
@@ -847,9 +860,11 @@ class CompressionState final : public SortedCompressionState<Rows> {
   static constexpr ByteCodec kCodec = Impl::kCodec;
 
   CompressionState(ColumnDataCheckpointData& data, DedupScratch& dedup)
-    : Base{kCodec, data.type, dedup, data.tuning.strings,
-           data.params.segment_target},
-      _codec{data.Get<fsst::SharedEncoder<Impl>>().encoder} {}
+    : Base{data.alloc,          kCodec,
+           data.type,           dedup,
+           data.tuning.strings, data.params.segment_target},
+      _codec{data.Get<fsst::SharedEncoder<Impl>>().encoder},
+      _lcp_stream{data.alloc} {}
 
   void FinalizeCompress();
 
@@ -860,7 +875,7 @@ class CompressionState final : public SortedCompressionState<Rows> {
   using Base::_target;
 
   fsst::Encoder<Impl>& _codec;
-  std::vector<uint32_t> _lcp_stream;
+  TrackedVector<uint32_t> _lcp_stream;
 };
 
 template<typename Impl, typename Rows>

@@ -52,16 +52,17 @@ TokenizerOptions FilterTokensTokenizer::Bind(Options def,
   return {.config = std::move(def), .term_type = term_type};
 }
 
-FilterTokensTokenizer::FilterTokensTokenizer(const Options& options,
+FilterTokensTokenizer::FilterTokensTokenizer(TrackedAllocator<> alloc,
+                                             const Options& options,
                                              const MakeContext& ctx)
-  : TypedTokenizer{kTraits},
+  : TypedTokenizer{alloc, kTraits},
     _min{options.min_length},
     _max{options.max_length == 0 ? std::numeric_limits<size_t>::max()
                                  : options.max_length},
     _by_length{options.min_length != 0 || options.max_length != 0} {
   if (options.bound) {
-    _predicate =
-      std::make_unique<SqlPredicate>(type_name(), options.bound, ctx.input);
+    _predicate = MakeTrackedUnique<SqlPredicate>(
+      Scratch(), type_name(), options.bound, ctx.input, Scratch());
   }
 }
 

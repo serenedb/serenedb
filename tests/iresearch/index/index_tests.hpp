@@ -107,9 +107,9 @@ typedef std::tuple<tests::DirParam> index_test_context;
 // one sees documents the segment no longer has. Only a plan knows about the
 // segment's mask, and a test that drives the postings directly builds none.
 inline std::unique_ptr<PostingsCursor> MaskPostings(
-  const irs::SegmentView& segment, irs::TermPostings::ptr&& postings,
+  const irs::SegmentView& segment, irs::TermPostings& postings,
   irs::IndexFeatures features = irs::IndexFeatures::None) {
-  return std::make_unique<PostingsCursor>(std::move(postings), features,
+  return std::make_unique<PostingsCursor>(postings, features,
                                           segment.Deleted());
 }
 

@@ -37,8 +37,8 @@ class IDF final : public irs::ScorerBase<IDF, IDFStats> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<IDF> Make(const Options&) {
-    return std::make_unique<IDF>();
+  static TrackedUniquePtr<IDF> Make(TrackedAllocator<> alloc, const Options&) {
+    return MakeTrackedUnique<IDF>(alloc);
   }
 
   void collect(byte_type* stats_buf, const irs::FieldCollector* field,

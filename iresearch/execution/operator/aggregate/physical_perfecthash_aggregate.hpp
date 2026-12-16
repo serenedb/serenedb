@@ -58,7 +58,7 @@ public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	//! Create a perfect aggregate hash table for this node
-	std::unique_ptr<PerfectAggregateHashTable> CreateHT(Allocator &allocator, ClientContext &context) const;
+	std::unique_ptr<PerfectAggregateHashTable> CreateHT(irs::TrackedAllocator<> allocator, ClientContext &context) const;
 
 	bool IsSink() const override {
 		return true;

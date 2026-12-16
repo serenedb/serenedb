@@ -74,7 +74,7 @@ public:
 	GetOrCreateEqualityDeleteFastFilter(const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>> &delete_files,
 	                                    const IcebergEqualityDeleteReadState &read_state,
 	                                    const std::set<int32_t> &local_field_ids, ClientContext &context,
-	                                    Allocator &allocator);
+	                                    irs::TrackedAllocator<> allocator);
 
 private:
 	mutable absl::Mutex equality_delete_read_state_lock;

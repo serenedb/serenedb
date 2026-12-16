@@ -1085,6 +1085,47 @@ ts_lexize
 {616263}
 
 
+# 696e...6e = 'internationalization', longer than an inlined string
+statement ok
+CREATE TEXT SEARCH DICTIONARY stopwords_hex_long AS
+    remove_stopwords(['696e7465726e6174696f6e616c697a6174696f6e', '616263'], hex := true)
+
+
+query
+SELECT ts_lexize('stopwords_hex_long', 'internationalization');
+----
+ts_lexize
+{}
+
+
+query
+SELECT ts_lexize('stopwords_hex_long', 'abc');
+----
+ts_lexize
+{}
+
+
+query
+SELECT ts_lexize('stopwords_hex_long', 'internationalizatio');
+----
+ts_lexize
+{internationalizatio}
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY stopwords_hex_odd AS
+    remove_stopwords(['61626'], hex := true)
+----
+db error: ERROR: invalid hex stopword
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY stopwords_hex_not_hex AS
+    remove_stopwords(['6g'], hex := true)
+----
+db error: ERROR: invalid hex stopword
+
+
 # FEATURES (norm, frequency, position, offset)
 
 statement error

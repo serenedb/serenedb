@@ -38,7 +38,7 @@ public:
 
 class ColumnDataAllocator {
 public:
-	explicit ColumnDataAllocator(Allocator &allocator);
+	explicit ColumnDataAllocator(irs::TrackedAllocator<> allocator);
 	explicit ColumnDataAllocator(BufferManager &buffer_manager,
 	                             ColumnDataCollectionLifetime lifetime = ColumnDataCollectionLifetime::REGULAR);
 	ColumnDataAllocator(ClientContext &context, ColumnDataAllocatorType allocator_type,
@@ -48,7 +48,7 @@ public:
 
 	//! Returns an allocator object to allocate with. This returns the allocator in IN_MEMORY_ALLOCATOR, and a buffer
 	//! allocator in case of BUFFER_MANAGER_ALLOCATOR.
-	Allocator &GetAllocator();
+	irs::TrackedAllocator<> GetAllocator();
 	//! Returns the buffer manager, if this is not an in-memory allocation.
 	BufferManager &GetBufferManager();
 	//! Returns the allocator type
@@ -117,9 +117,9 @@ private:
 	ColumnDataAllocatorType type;
 	union {
 		//! The allocator object (if this is a IN_MEMORY_ALLOCATOR)
-		Allocator *allocator;
+		irs::TrackedAllocator<> allocator;
 		//! The buffer manager (if this is a BUFFER_MANAGER_ALLOCATOR)
-		BufferManager *buffer_manager;
+		BufferManager *buffer_manager = nullptr;
 	} alloc;
 	//! The set of blocks used by the column data collection
 	std::vector<BlockMetaData> blocks;

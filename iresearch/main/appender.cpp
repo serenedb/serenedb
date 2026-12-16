@@ -30,7 +30,7 @@
 
 namespace duckdb {
 
-BaseAppender::BaseAppender(Allocator &allocator_p, std::vector<LogicalType> types_p, const AppenderType type_p,
+BaseAppender::BaseAppender(irs::TrackedAllocator<> allocator_p, std::vector<LogicalType> types_p, const AppenderType type_p,
                            const idx_t flush_count_p)
     : allocator(allocator_p), types(std::move(types_p)), collection(std::make_unique<ColumnDataCollection>(allocator, types)),
       column(0), appender_type(type_p), flush_count(flush_count_p) {
@@ -264,7 +264,7 @@ void BaseAppender::Flush() {
 //===--------------------------------------------------------------------===//
 InternalAppender::InternalAppender(ClientContext &context_p, TableCatalogEntry &table_p, const idx_t flush_count_p,
                                    const idx_t flush_memory_threshold_p)
-    : BaseAppender(Allocator::DefaultAllocator(), table_p.GetTypes(), AppenderType::PHYSICAL, flush_count_p),
+    : BaseAppender(irs::GlobalAccount(), table_p.GetTypes(), AppenderType::PHYSICAL, flush_count_p),
       context(context_p), table(table_p) {
 	flush_memory_threshold = (flush_memory_threshold_p == DConstants::INVALID_INDEX)
 	                             ? optional_idx::Invalid()

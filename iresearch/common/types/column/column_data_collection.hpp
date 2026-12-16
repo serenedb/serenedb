@@ -26,9 +26,9 @@ class ColumnDataRowCollection;
 class ColumnDataCollection {
 public:
 	//! Constructs an in-memory column data collection from an allocator
-	DUCKDB_API ColumnDataCollection(Allocator &allocator, std::vector<LogicalType> types);
+	DUCKDB_API ColumnDataCollection(irs::TrackedAllocator<> allocator, std::vector<LogicalType> types);
 	//! Constructs an empty (but valid) in-memory column data collection from an allocator
-	DUCKDB_API explicit ColumnDataCollection(Allocator &allocator);
+	DUCKDB_API explicit ColumnDataCollection(irs::TrackedAllocator<> allocator);
 	//! Constructs a buffer-managed column data collection
 	DUCKDB_API
 	ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types,
@@ -73,7 +73,7 @@ public:
 	void SetPartitionIndex(idx_t index);
 
 	//! Get the allocator
-	DUCKDB_API Allocator &GetAllocator() const;
+	DUCKDB_API irs::TrackedAllocator<> GetAllocator() const;
 
 	//! Initializes an Append state - useful for optimizing many appends made to the same column data collection
 	DUCKDB_API void InitializeAppend(ColumnDataAppendState &state);
@@ -82,7 +82,7 @@ public:
 
 	//! Initializes a chunk with the correct types that can be used to call Scan
 	DUCKDB_API void InitializeScanChunk(DataChunk &chunk) const;
-	DUCKDB_API void InitializeScanChunk(Allocator &allocator, DataChunk &chunk) const;
+	DUCKDB_API void InitializeScanChunk(irs::TrackedAllocator<> allocator, DataChunk &chunk) const;
 	//! Initializes a chunk with the correct types for a given scan state
 	DUCKDB_API void InitializeScanChunk(ColumnDataScanState &state, DataChunk &chunk) const;
 	//! Initializes a Scan state for scanning all columns

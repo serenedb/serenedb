@@ -454,7 +454,7 @@ struct JSONTexts {
 
 class JSONTextsWriter {
 public:
-	JSONTextsWriter(ArenaAllocator &offset_arena, ArenaAllocator &arena, idx_t count, idx_t size)
+	JSONTextsWriter(irs::ArenaAllocator &offset_arena, irs::ArenaAllocator &arena, idx_t count, idx_t size)
 	    : offsets(reinterpret_cast<idx_t *>(offset_arena.AllocateAligned(sizeof(idx_t) * (count + 1)))) {
 		const auto capacity = size + STRING_COPY_SLACK;
 		buffer.Into(char_ptr_cast(arena.Allocate(capacity)), capacity, &arena);
@@ -486,7 +486,7 @@ struct JSONEncodeContext {
 	      zone(options_p.context ? lstate.Zone(*options_p.context.get_mutable()) : nullptr) {
 	}
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 	JSONTreeParser &parser;
 	JSONStringWriter &writer;
 	const JSONCopyFormatOptions &options;
@@ -505,9 +505,9 @@ struct JSONMember {
 
 static void EncodeStructMembers(JSONEncodeContext &ctx, Vector &value_v, idx_t count, std::vector<JSONMember> &members);
 
-static JSONTexts EncodeValues(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena);
+static JSONTexts EncodeValues(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena);
 
-static JSONTexts EncodeNulls(JSONEncodeContext &ctx, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeNulls(JSONEncodeContext &ctx, idx_t count, irs::ArenaAllocator &text_arena) {
 	JSONTextsWriter texts(ctx.arena, text_arena, count, count * 4);
 	for (idx_t i = 0; i < count; i++) {
 		texts.EndRow(i, WriteNull(texts.Next()));
@@ -538,7 +538,7 @@ struct JSONValueText {
 };
 
 static TextColumn BindJSONText(JSONValueText &text, const LogicalType &type, const UnifiedVectorFormat &data,
-                               const ValueTextFraming &framing, ArenaAllocator &arena) {
+                               const ValueTextFraming &framing, irs::ArenaAllocator &arena) {
 	if (type.id() != LogicalTypeId::VARCHAR) {
 		return text.value.Bind<TextForm::Json>(type, data, framing);
 	}
@@ -548,7 +548,7 @@ static TextColumn BindJSONText(JSONValueText &text, const LogicalType &type, con
 	return BindTextStrings<JSONStringEscape>(text.strings);
 }
 
-static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	UnifiedVectorFormat value_data;
 	value_v.ToUnifiedFormat(value_data);
 	JSONValueText value_text;
@@ -578,7 +578,7 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t
 
 template <class WRITE>
 static JSONTexts EncodeStringValues(JSONEncodeContext &ctx, const Vector &value_v, idx_t count,
-                                    ArenaAllocator &text_arena, WRITE &&write) {
+                                    irs::ArenaAllocator &text_arena, WRITE &&write) {
 	UnifiedVectorFormat value_data;
 	value_v.ToUnifiedFormat(value_data);
 	const auto values = UnifiedVectorFormat::GetData<string_t>(value_data);
@@ -601,14 +601,14 @@ static char *WriteVerbatim(JSONTextsWriter &texts, std::string_view text) {
 }
 
 static JSONTexts EncodeRawStrings(JSONEncodeContext &ctx, const Vector &value_v, idx_t count,
-                                  ArenaAllocator &text_arena) {
+                                  irs::ArenaAllocator &text_arena) {
 	return EncodeStringValues(ctx, value_v, count, text_arena, [](JSONTextsWriter &texts, const string_t &value) {
 		return WriteVerbatim(texts, std::string_view(value.GetData(), value.GetSize()));
 	});
 }
 
 static JSONTexts EncodeJSONStrings(JSONEncodeContext &ctx, const Vector &value_v, idx_t count,
-                                   ArenaAllocator &text_arena) {
+                                   irs::ArenaAllocator &text_arena) {
 	return EncodeStringValues(ctx, value_v, count, text_arena, [&](JSONTextsWriter &texts, const string_t &value) {
 		const auto capacity = JSONStringWriter::RewriteReserve(value.GetSize());
 		char *out = texts.Reserve(capacity);
@@ -622,7 +622,7 @@ static JSONTexts EncodeJSONStrings(JSONEncodeContext &ctx, const Vector &value_v
 	});
 }
 
-static JSONTexts EncodeGeoJSON(JSONEncodeContext &ctx, const Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeGeoJSON(JSONEncodeContext &ctx, const Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	return EncodeStringValues(ctx, value_v, count, text_arena, [&](JSONTextsWriter &texts, const string_t &value) {
 		const auto capacity = JSONStringWriter::RewriteReserve(4 * value.GetSize());
 		char *out = texts.Reserve(capacity);
@@ -635,20 +635,20 @@ static JSONTexts EncodeGeoJSON(JSONEncodeContext &ctx, const Vector &value_v, id
 	});
 }
 
-static JSONTexts EncodeCastStrings(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeCastStrings(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	Vector string_vector(LogicalTypeId::VARCHAR, count);
 	VectorOperations::DefaultCast(value_v, string_vector, count);
 	return EncodeValueTexts(ctx, string_vector, count, text_arena);
 }
 
 template <class FILL>
-static JSONTexts EncodeFormatted(JSONEncodeContext &ctx, idx_t count, ArenaAllocator &text_arena, FILL &&fill_strings) {
+static JSONTexts EncodeFormatted(JSONEncodeContext &ctx, idx_t count, irs::ArenaAllocator &text_arena, FILL &&fill_strings) {
 	Vector string_vector(LogicalType::VARCHAR, count);
 	fill_strings(string_vector);
 	return EncodeValueTexts(ctx, string_vector, count, text_arena);
 }
 
-static JSONTexts EncodeDates(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeDates(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &options = ctx.options;
 	if (!options.date_format) {
 		return EncodeValueTexts(ctx, value_v, count, text_arena);
@@ -658,7 +658,7 @@ static JSONTexts EncodeDates(JSONEncodeContext &ctx, Vector &value_v, idx_t coun
 	});
 }
 
-static JSONTexts EncodeTimestamps(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeTimestamps(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &options = ctx.options;
 	if (options.timestamp_format && value_v.GetType().id() != LogicalTypeId::TIMESTAMP) {
 		Vector timestamp_vector(LogicalType::TIMESTAMP, count);
@@ -673,7 +673,7 @@ static JSONTexts EncodeTimestamps(JSONEncodeContext &ctx, Vector &value_v, idx_t
 	});
 }
 
-static JSONTexts EncodeTimestampsNS(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeTimestampsNS(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &options = ctx.options;
 	if (!options.timestamp_format) {
 		return EncodeValueTexts(ctx, value_v, count, text_arena);
@@ -683,7 +683,7 @@ static JSONTexts EncodeTimestampsNS(JSONEncodeContext &ctx, Vector &value_v, idx
 	});
 }
 
-static JSONTexts EncodeTimestampsTZ(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeTimestampsTZ(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &options = ctx.options;
 	if (!options.timestamp_format) {
 		return EncodeValueTexts(ctx, value_v, count, text_arena);
@@ -831,7 +831,7 @@ struct JSONMemberColumns {
 
 static JSONTexts AssembleMembers(JSONEncodeContext &ctx, const std::vector<JSONMember> &members, idx_t count, char open,
                                  char close, optional_ptr<const UnifiedVectorFormat> parent,
-                                 ArenaAllocator &text_arena) {
+                                 irs::ArenaAllocator &text_arena) {
 	JSONMemberColumns member_columns(ctx, members, count);
 	auto &columns = member_columns.columns;
 	TextRowShape shape;
@@ -866,7 +866,7 @@ static void EncodeStructMembers(JSONEncodeContext &ctx, Vector &value_v, idx_t c
 	}
 }
 
-static JSONTexts EncodeStructs(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeStructs(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	std::vector<JSONMember> members;
 	EncodeStructMembers(ctx, value_v, count, members);
 	UnifiedVectorFormat struct_data;
@@ -874,7 +874,7 @@ static JSONTexts EncodeStructs(JSONEncodeContext &ctx, Vector &value_v, idx_t co
 	return AssembleMembers(ctx, members, count, '{', '}', struct_data, text_arena);
 }
 
-static JSONTexts EncodeTuples(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeTuples(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	auto &entries = StructVector::GetEntries(value_v);
 	std::vector<JSONMember> members(entries.size());
 	for (idx_t m = 0; m < entries.size(); m++) {
@@ -888,7 +888,7 @@ static JSONTexts EncodeTuples(JSONEncodeContext &ctx, Vector &value_v, idx_t cou
 
 template <class ENTRY>
 static JSONTexts AssembleLists(JSONEncodeContext &ctx, const JSONTexts &children, const UnifiedVectorFormat &list_data,
-                               idx_t count, ArenaAllocator &text_arena, ENTRY &&get_entry) {
+                               idx_t count, irs::ArenaAllocator &text_arena, ENTRY &&get_entry) {
 	JSONTextsWriter texts(ctx.arena, text_arena, count, count * 4);
 	for (idx_t i = 0; i < count; i++) {
 		const auto idx = list_data.sel->get_index(i);
@@ -911,7 +911,7 @@ static JSONTexts AssembleLists(JSONEncodeContext &ctx, const JSONTexts &children
 	return texts.Texts();
 }
 
-static JSONTexts EncodeLists(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeLists(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	auto &child_v = ListVector::GetChildMutable(value_v);
 	const auto children = EncodeValues(ctx, child_v, ListVector::GetListSize(value_v), ctx.arena);
 	UnifiedVectorFormat list_data;
@@ -920,7 +920,7 @@ static JSONTexts EncodeLists(JSONEncodeContext &ctx, Vector &value_v, idx_t coun
 	return AssembleLists(ctx, children, list_data, count, text_arena, [&](idx_t idx) { return entries[idx]; });
 }
 
-static JSONTexts EncodeArrays(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeArrays(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	value_v.Flatten();
 	auto &child_v = ArrayVector::GetChildMutable(value_v);
 	const auto array_size = ArrayType::GetSize(value_v.GetType());
@@ -949,7 +949,7 @@ static JSONTexts EncodeMapKeys(JSONEncodeContext &ctx, Vector &value_v, idx_t co
 	}
 }
 
-static JSONTexts EncodeMaps(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeMaps(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto entry_count = ListVector::GetListSize(value_v);
 	const auto keys = EncodeMapKeys(ctx, MapVector::GetKeys(value_v), entry_count);
 	const auto values = EncodeValues(ctx, MapVector::GetValues(value_v), entry_count, ctx.arena);
@@ -988,7 +988,7 @@ static JSONTexts EncodeMaps(JSONEncodeContext &ctx, Vector &value_v, idx_t count
 	return texts.Texts();
 }
 
-static JSONTexts EncodeUnions(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeUnions(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &type = value_v.GetType();
 	std::vector<JSONMember> members(UnionType::GetMemberCount(type));
 	for (idx_t m = 0; m < members.size(); m++) {
@@ -1022,7 +1022,7 @@ static JSONTexts EncodeUnions(JSONEncodeContext &ctx, Vector &value_v, idx_t cou
 	return texts.Texts();
 }
 
-static JSONTexts EncodeValues(JSONEncodeContext &ctx, Vector &value_v, idx_t count, ArenaAllocator &text_arena) {
+static JSONTexts EncodeValues(JSONEncodeContext &ctx, Vector &value_v, idx_t count, irs::ArenaAllocator &text_arena) {
 	const auto &type = value_v.GetType();
 	if (EncodesAsValueText(ctx, type)) {
 		return EncodeValueTexts(ctx, value_v, count, text_arena);
@@ -1289,7 +1289,7 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext &context, const FunctionD
 	if (count == 0) {
 		return;
 	}
-	lstate.arena.Reset();
+	lstate.arena.Rewind();
 	auto &info = geojson.Cast<JSONCopyToGeoJSONFunctionData>();
 	auto options = info.formats->GetFormatOptions(context);
 	options.geometry_format = JSONGeometryFormat::GEOJSON;
@@ -1491,7 +1491,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext &context, const FunctionData
 	if (count == 0) {
 		return;
 	}
-	lstate.arena.Reset();
+	lstate.arena.Rewind();
 	const auto options = formats.Cast<JSONCopyToJSONFunctionData>().GetFormatOptions(context);
 	JSONEncodeContext ctx(lstate, options);
 	std::vector<JSONMember> members;
@@ -1595,7 +1595,7 @@ struct NestedToJSONLocalState : public JSONFunctionLocalState {
 
 static std::unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(CastLocalStateParameters &parameters) {
 	auto result = parameters.context ? std::make_unique<NestedToJSONLocalState>(*parameters.context)
-	                                 : std::make_unique<NestedToJSONLocalState>(Allocator::DefaultAllocator());
+	                                 : std::make_unique<NestedToJSONLocalState>(irs::GlobalAccount());
 	auto &json_type_cast = parameters.cast_data->Cast<NestedToJSONCastData>().json_type_cast;
 	if (json_type_cast.HasFunction() && json_type_cast.HasInitLocalState()) {
 		CastLocalStateParameters json_type_parameters(parameters, json_type_cast.GetCastData());
@@ -1606,7 +1606,7 @@ static std::unique_ptr<FunctionLocalState> InitNestedToJSONLocalState(CastLocalS
 
 static bool AnyToJSONCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	auto &lstate = parameters.local_state->Cast<NestedToJSONLocalState>();
-	lstate.arena.Reset();
+	lstate.arena.Rewind();
 	auto &cast_data = parameters.cast_data->Cast<NestedToJSONCastData>();
 
 	JSONCopyFormatOptions options;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <type_traits>
 
@@ -12,7 +12,7 @@ public:
 	static_assert(std::is_trivially_destructible<T>::value, "T must be trivially destructible");
 
 public:
-	explicit ArenaLinkedList(ArenaAllocator &arena) : arena(arena) {
+	explicit ArenaLinkedList(irs::ArenaAllocator &arena) : arena(arena) {
 	}
 
 	ArenaLinkedList(const ArenaLinkedList &) = delete;
@@ -42,7 +42,7 @@ public:
 	}
 
 	void push_back(const T &value) {
-		auto node = arena.Make<Node>(value);
+		auto node = irs::ArenaNew<Node>(arena, value);
 		auto ptr = head ? &tail->next : &head;
 		*ptr = node;
 		tail = node;
@@ -51,7 +51,7 @@ public:
 
 	template <class... ARGS>
 	void emplace_back(ARGS &&... args) {
-		auto node = arena.Make<Node>(std::forward<ARGS>(args)...);
+		auto node = irs::ArenaNew<Node>(arena, std::forward<ARGS>(args)...);
 		auto ptr = head ? &tail->next : &head;
 		*ptr = node;
 		tail = node;
@@ -98,7 +98,7 @@ private:
 		T value;
 	};
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 	Node *head = nullptr;
 	Node *tail = nullptr;
 	idx_t _size = 0;

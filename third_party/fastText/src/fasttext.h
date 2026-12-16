@@ -18,6 +18,7 @@
 #include <memory>
 #include <queue>
 #include <set>
+#include <span>
 #include <tuple>
 
 #include "args.h"
@@ -132,7 +133,7 @@ class FastText {
 
   void predict(
       int32_t k,
-      const std::vector<int32_t>& words,
+      std::span<const int32_t> words,
       Predictions& predictions,
       real threshold = 0.0) const;
 
@@ -141,6 +142,19 @@ class FastText {
       std::vector<std::pair<real, std::string>>& predictions,
       int32_t k,
       real threshold) const;
+
+  bool predictLine(
+      std::istream& in,
+      Ids& words,
+      Ids& labels,
+      Predictions& predictions,
+      int32_t k,
+      real threshold) const;
+
+  void getNearestWords(
+      const std::string& word,
+      int32_t k,
+      Predictions& neighbors) const;
 
   std::vector<std::pair<std::string, Vector>> getNgramVectors(
       const std::string& word) const;

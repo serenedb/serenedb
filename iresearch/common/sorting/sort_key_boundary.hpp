@@ -58,7 +58,7 @@ private:
 
 class SortKeyBoundaryFilter {
 public:
-	SortKeyBoundaryFilter(Allocator &allocator, const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers);
+	SortKeyBoundaryFilter(irs::TrackedAllocator<> allocator, const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers);
 
 	bool Refresh(const SortKeyBoundary &boundary);
 	idx_t Select(DataChunk &keys, bool inclusive, SelectionVector &sel, idx_t &before);

@@ -105,11 +105,11 @@ uint64_t CodesBytes(uint64_t rows, uint64_t entries, double ratio) noexcept {
 }  // namespace
 
 void CompressCodes(
-  std::span<uint32_t> codes, double& ratio,
+  TrackedAllocator<> alloc, std::span<uint32_t> codes, double& ratio,
   absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
     write) {
   uint64_t written = 0;
-  CompressAutoCodes(codes,
+  CompressAutoCodes(alloc, codes,
                     [&](duckdb::CompressionType codec, std::string_view bytes) {
                       written += bytes.size();
                       write(codec, bytes);
@@ -275,7 +275,7 @@ void PlainRows::Write(const EncodedFrames& frames, Segment& out) {
 }
 
 void DictionaryRows::Write(const EncodedFrames& frames, Segment& out) {
-  CompressCodes(_codes, _codes_ratio,
+  CompressCodes(_codes.get_allocator(), _codes, _codes_ratio,
                 [&](duckdb::CompressionType codec, std::string_view codes) {
                   Assemble(frames, codec, codes, _sorted, out);
                 });

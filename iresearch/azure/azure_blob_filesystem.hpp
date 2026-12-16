@@ -20,7 +20,7 @@ namespace duckdb {
 class AzureWriteBlock {
 public:
 	void Hold(const_data_ptr_t data, idx_t count, std::unique_ptr<FileWriteHold> hold);
-	idx_t Copy(Allocator &allocator, idx_t block_size, const_data_ptr_t data, idx_t count);
+	idx_t Copy(irs::TrackedAllocator<> allocator, idx_t block_size, const_data_ptr_t data, idx_t count);
 	idx_t Size() const {
 		return size;
 	}

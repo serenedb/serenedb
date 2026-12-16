@@ -21,6 +21,8 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -30,6 +32,7 @@
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -37,11 +40,25 @@
 #include <vector>
 
 #include "iresearch/analysis/text/term_view.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis::dict {
+
+struct WordRef {
+  explicit WordRef(std::string_view word) : chars{word} {}
+
+  bool operator==(const WordRef& rhs) const noexcept {
+    return chars == rhs.chars;
+  }
+
+  mutable duckdb::string_t chars;
+};
+
 namespace detail {
 
 static_assert(std::endian::native == std::endian::little);
@@ -173,15 +190,49 @@ IRS_FORCE_INLINE inline size_t TableOf(std::string_view word) noexcept {
                                             : kTableOf<Key<3>>;
 }
 
-template<template<typename...> typename Table, typename LongKey,
-         typename... Mapped>
+struct WordRefHash : containers::StringKeyHash {
+  using containers::StringKeyHash::operator();
+
+  size_t operator()(const WordRef& word) const noexcept {
+    return (*this)(word.chars);
+  }
+};
+
+struct WordRefEq : containers::StringKeyEq {
+  using containers::StringKeyEq::operator();
+
+  bool operator()(const WordRef& lhs, const WordRef& rhs) const noexcept {
+    return (*this)(lhs.chars, rhs.chars);
+  }
+  bool operator()(const WordRef& lhs, std::string_view rhs) const noexcept {
+    return (*this)(lhs.chars, rhs);
+  }
+};
+
+template<typename Table, typename Inserted>
+void CopyLongKey(Table& table, Inserted it, const WordRef& key,
+                 ArenaAllocator& bytes) {
+  absl::Cleanup forget = [&] { table.erase(it); };
+  key.chars = ArenaString(bytes, key.chars.AsView());
+  std::move(forget).Cancel();
+}
+
+template<typename Table, typename Inserted>
+void CopyLongKey(Table& table, Inserted it, const WordRef& key,
+                 TrackedAllocator<> bytes) {
+  absl::Cleanup forget = [&] { table.erase(it); };
+  key.chars = containers::CopyString(bytes, key.chars.AsView());
+  std::move(forget).Cancel();
+}
+
+template<template<typename...> typename Table, typename... Mapped>
 class StringTable {
   static_assert(sizeof...(Mapped) <= 1);
 
  protected:
   template<size_t N>
   using FixedTable = Table<Key<N>, Mapped...>;
-  using LongTable = Table<LongKey, Mapped...>;
+  using LongTable = Table<WordRef, Mapped..., WordRefHash, WordRefEq>;
 
   static constexpr const auto& KeyOf(const auto& entry) noexcept {
     if constexpr (sizeof...(Mapped) == 0) {
@@ -219,14 +270,29 @@ class StringTable {
     return size;
   }
 
-  void EraseHalf() {
+  void Clear() {
+    ForEachTable([](auto& table) { table.clear(); });
+  }
+
+  void EraseHalf(TrackedAllocator<> bytes) noexcept {
     size_t remove = Size() / 2;
     ForEachTable([&](auto& table) {
       const auto count = std::min(remove, table.size());
-      table.erase(table.begin(),
-                  std::next(table.begin(), static_cast<ptrdiff_t>(count)));
+      const auto end = std::next(table.begin(), static_cast<ptrdiff_t>(count));
+      if constexpr (std::is_same_v<std::decay_t<decltype(table)>, LongTable>) {
+        for (auto it = table.begin(); it != end; ++it) {
+          containers::FreeString(bytes, KeyOf(*it).chars);
+        }
+      }
+      table.erase(table.begin(), end);
       remove -= count;
     });
+  }
+
+  void FreeLongKeys(TrackedAllocator<> bytes) noexcept {
+    for (const auto& entry : std::get<kFixedClasses>(_tables)) {
+      containers::FreeString(bytes, KeyOf(entry).chars);
+    }
   }
 
   void Reserve(size_t words) {
@@ -251,9 +317,6 @@ class StringTable {
       size += table.capacity() *
               sizeof(typename std::decay_t<decltype(table)>::value_type);
     });
-    for (const auto& entry : std::get<kFixedClasses>(_tables)) {
-      size += KeyOf(entry).size();
-    }
     return size;
   }
 
@@ -261,10 +324,12 @@ class StringTable {
     return _tables == rhs._tables;
   }
 
-  void Hash(
-    std::span<char, duckdb::MD5Context::MD5_HASH_LENGTH_TEXT> hex) const {
-    std::vector<__uint128_t> inline_words;
-    std::vector<std::string_view> long_words;
+  void Hash(std::span<char, duckdb::MD5Context::MD5_HASH_LENGTH_TEXT> hex,
+            TrackedAllocator<> alloc) const {
+    TrackedVector<__uint128_t> inline_words{
+      TrackedAllocator<__uint128_t>{alloc}};
+    TrackedVector<std::string_view> long_words{
+      TrackedAllocator<std::string_view>{alloc}};
     ForEachTable([&](const auto& table) {
       for (const auto& entry : table) {
         const auto& key = KeyOf(entry);
@@ -274,7 +339,7 @@ class StringTable {
         } else if constexpr (std::is_same_v<K, Key<3>>) {
           long_words.push_back(ViewOf(key));
         } else {
-          const std::string_view word{key};
+          const auto word = key.chars.AsView();
           if (word.size() <= duckdb::string_t::INLINE_LENGTH) {
             inline_words.push_back(
               std::bit_cast<__uint128_t>(MakeTermView(word)));
@@ -303,6 +368,9 @@ class StringTable {
 
  protected:
   StringTable() = default;
+  template<typename Alloc>
+  explicit StringTable(const Alloc& alloc)
+    : _tables{FixedTable<2>{alloc}, FixedTable<3>{alloc}, LongTable{alloc}} {}
   StringTable(StringTable&&) = default;
   StringTable& operator=(StringTable&&) = default;
 
@@ -311,47 +379,74 @@ class StringTable {
 
 }  // namespace detail
 
-template<typename LongKey>
-class StringSet
-  : public detail::StringTable<irs::containers::FlatHashSet, LongKey> {
+struct TermList {
+  std::span<const std::string_view> terms;
+
+  auto begin() const noexcept { return terms.begin(); }
+  auto end() const noexcept { return terms.end(); }
+
+  bool operator==(const TermList& rhs) const noexcept {
+    return absl::c_equal(terms, rhs.terms);
+  }
+};
+
+template<template<typename...> typename Table = irs::containers::FlatHashSet>
+class StringSet : public detail::StringTable<Table> {
  public:
+  StringSet() = default;
+  template<typename Alloc>
+  explicit StringSet(const Alloc& alloc) : detail::StringTable<Table>{alloc} {}
+
   void Insert(const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
       this->TableFor(key).emplace(key);
     });
   }
 
-  void Insert(LongKey&& word) {
+  void Insert(ArenaAllocator& bytes, const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
+      auto& table = this->TableFor(key);
       if constexpr (detail::kIsLongKey<decltype(key)>) {
-        this->TableFor(key).emplace(std::move(word));
+        const auto [it, inserted] = table.emplace(key);
+        if (inserted) {
+          detail::CopyLongKey(table, it, *it, bytes);
+        }
       } else {
-        this->TableFor(key).emplace(key);
+        table.emplace(key);
       }
     });
   }
 };
 
-template<typename LongKey, typename Mapped>
-class StringMap final
-  : public detail::StringTable<irs::containers::FlatHashMap, LongKey, Mapped> {
+template<typename Mapped,
+         template<typename...> typename Table = irs::containers::FlatHashMap>
+class StringMap final : public detail::StringTable<Table, Mapped> {
  public:
+  StringMap() = default;
+  template<typename Alloc>
+  explicit StringMap(const Alloc& alloc)
+    : detail::StringTable<Table, Mapped>{alloc} {}
+
   Mapped& operator[](const auto& word) {
     return detail::Dispatch(
       detail::TermOf(word),
       [&](const auto& key) -> Mapped& { return this->TableFor(key)[key]; });
   }
 
-  Mapped& operator[](LongKey&& word) {
-    return detail::Dispatch(detail::TermOf(word),
-                            [&](const auto& key) -> Mapped& {
-                              auto& table = this->TableFor(key);
-                              if constexpr (detail::kIsLongKey<decltype(key)>) {
-                                return table[std::move(word)];
-                              } else {
-                                return table[key];
-                              }
-                            });
+  Mapped& Emplace(TrackedAllocator<> bytes, const auto& word) {
+    return detail::Dispatch(
+      detail::TermOf(word), [&](const auto& key) -> Mapped& {
+        auto& table = this->TableFor(key);
+        if constexpr (detail::kIsLongKey<decltype(key)>) {
+          const auto [it, inserted] = table.try_emplace(key);
+          if (inserted) {
+            detail::CopyLongKey(table, it, it->first, bytes);
+          }
+          return it->second;
+        } else {
+          return table[key];
+        }
+      });
   }
 
   IRS_FORCE_INLINE const Mapped* Find(this const auto& self,

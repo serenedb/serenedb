@@ -13,8 +13,8 @@ struct ListReduceLocalState final : public FunctionLocalState {
 	ListReduceLocalState(ExpressionState &state, const ListLambdaBindData &info, const BoundFunctionExpression &expr)
 	    : expr_executor(state, *info.lambda_expr),
 	      captures(state, expr, (info.has_index ? 1 : 0) + 2, info.has_initial ? 3 : 2) {
-		odd_result_chunk.Initialize(Allocator::DefaultAllocator(), {info.lambda_expr->GetReturnType()});
-		even_result_chunk.Initialize(Allocator::DefaultAllocator(), {info.lambda_expr->GetReturnType()});
+		odd_result_chunk.Initialize(irs::GlobalAccount(), {info.lambda_expr->GetReturnType()});
+		even_result_chunk.Initialize(irs::GlobalAccount(),{info.lambda_expr->GetReturnType()});
 	}
 
 	ExpressionExecutor expr_executor;

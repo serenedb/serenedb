@@ -267,7 +267,7 @@ static void ParseParquetFooter(const_data_ptr_t buffer, const std::string &file_
 }
 
 static std::shared_ptr<ParquetFileMetadataCache>
-LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &file_handle,
+LoadMetadata(ClientContext &context, irs::TrackedAllocator<> allocator, CachingFileHandle &file_handle,
              const std::shared_ptr<const ParquetEncryptionConfig> &encryption_config,
              std::shared_ptr<EncryptionUtil> &encryption_util, optional_idx footer_size) {
 	auto file_transport = CreateThriftFileTransport(context, file_handle, false);
@@ -370,7 +370,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		if (footer->pin.IsValid()) {
 			footer->data = footer->pin.Ptr();
 		} else {
-			footer->copy = allocator.Allocate(footer_len);
+			footer->copy = AllocatedData(allocator, footer_len);
 			read_head->CopyTo(footer->copy.get(), offset, footer_len);
 		}
 		footer->size = footer_len;

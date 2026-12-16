@@ -22,16 +22,20 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
 struct Separators {
-  bstring arena;
-  std::vector<uint32_t> offsets{0};
+  explicit Separators(TrackedAllocator<> alloc)
+    : arena{alloc}, offsets(1, 0, alloc) {}
+
+  TrackedScratchVector<byte_type> arena;
+  TrackedVector<uint32_t> offsets;
 };
 
 inline constexpr uint32_t kNoSeparators[]{0};
@@ -41,17 +45,17 @@ struct SeparatorsView {
   std::span<const uint32_t> offsets{kNoSeparators};
 };
 
-inline SeparatorsView Slice(const Separators& separators, size_t from,
+inline SeparatorsView Slice(SeparatorsView separators, size_t from,
                             size_t count) noexcept {
   SDB_ASSERT(from + count < separators.offsets.size());
   return {
-    .arena = separators.arena.data(),
-    .offsets = std::span{separators.offsets}.subspan(from, count + 1),
+    .arena = separators.arena,
+    .offsets = separators.offsets.subspan(from, count + 1),
   };
 }
 
 inline SeparatorsView Slice(const Separators& separators) noexcept {
-  return Slice(separators, 0, separators.offsets.size() - 1);
+  return {.arena = separators.arena.data(), .offsets = separators.offsets};
 }
 
 inline bytes_view SeparatorAt(SeparatorsView separators, size_t i) noexcept {

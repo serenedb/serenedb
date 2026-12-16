@@ -56,7 +56,7 @@ OpenFileInfo IcebergMultiFileReader::FileInfo(const std::string &path, const std
 IcebergEqualityDeleteFastFilter::BuildResult IcebergMultiFileReaderGlobalState::GetOrCreateEqualityDeleteFastFilter(
     const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>> &delete_files,
     const IcebergEqualityDeleteReadState &read_state, const std::set<int32_t> &local_field_ids, ClientContext &context,
-    Allocator &allocator) {
+    irs::TrackedAllocator<> allocator) {
 	return equality_delete_fast_filter_cache.GetOrCreate(delete_files, read_state.field_indexes, read_state.types,
 	                                                     local_field_ids, context, allocator);
 }

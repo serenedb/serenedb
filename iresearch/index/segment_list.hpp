@@ -27,13 +27,13 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -109,7 +109,7 @@ SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
 
 std::string WriteSegmentList(std::span<const Segment* const> segments);
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view json);
 

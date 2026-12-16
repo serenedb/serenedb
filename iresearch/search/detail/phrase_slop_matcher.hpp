@@ -29,7 +29,6 @@
 #include <cstdint>
 #include <limits>
 #include <span>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/iterator_pos.hpp"
@@ -39,17 +38,41 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs {
 namespace detail::slop {
 
 struct MatchScratch {
-  std::vector<int64_t> shift;
-  std::vector<size_t> cursor;
-  std::vector<PosAttr::value_t> snap;
-  std::vector<uint32_t> snap_start;
-  std::vector<uint32_t> snap_end;
-  std::vector<score_t> snap_boost;
+  static constexpr size_t Bytes(size_t n) noexcept {
+    return n * (sizeof(int64_t) + sizeof(size_t) + sizeof(PosAttr::value_t) +
+                2 * sizeof(uint32_t) + sizeof(score_t));
+  }
+
+  MatchScratch(std::byte* memory, size_t n)
+    : shift{reinterpret_cast<int64_t*>(memory), n},
+      cursor{reinterpret_cast<size_t*>(shift.data() + n), n},
+      snap{reinterpret_cast<PosAttr::value_t*>(cursor.data() + n), n},
+      snap_start{reinterpret_cast<uint32_t*>(snap.data() + n), n},
+      snap_end{snap_start.data() + n, n},
+      snap_boost{reinterpret_cast<score_t*>(snap_end.data() + n), n} {
+    static_assert(alignof(int64_t) >= alignof(size_t) &&
+                  alignof(size_t) >= alignof(PosAttr::value_t) &&
+                  alignof(PosAttr::value_t) >= alignof(uint32_t) &&
+                  alignof(uint32_t) >= alignof(score_t));
+  }
+
+  MatchScratch(ArenaAllocator& arena, size_t n)
+    : MatchScratch{reinterpret_cast<std::byte*>(
+                     arena.AllocateAligned(Bytes(n), alignof(int64_t))),
+                   n} {}
+
+  std::span<int64_t> shift;
+  std::span<size_t> cursor;
+  std::span<PosAttr::value_t> snap;
+  std::span<uint32_t> snap_start;
+  std::span<uint32_t> snap_end;
+  std::span<score_t> snap_boost;
 };
 
 struct GroupPair {
@@ -66,8 +89,8 @@ uint32_t FindGroup(Parent&& parent, uint32_t x) noexcept {
   return x;
 }
 
-template<typename Group>
-void BuildGroupPairs(size_t n, Group&& group, std::vector<GroupPair>& out) {
+template<typename Group, typename Pairs>
+void BuildGroupPairs(size_t n, Group&& group, Pairs& out) {
   out.clear();
   for (size_t a = 0; a != n; ++a) {
     for (size_t b = a + 1; b != n; ++b) {
@@ -92,7 +115,7 @@ MatchResult SweepOf(Cursors& cur, std::span<const int64_t> offsets,
     if constexpr (kStatic) {
       return inplace;
     } else {
-      scratch.shift.resize(n);
+      SDB_ASSERT(scratch.shift.size() >= n);
       return scratch.shift;
     }
   }();
@@ -244,54 +267,53 @@ MatchResult Sweep(Cursors& cur, std::span<const int64_t> offsets, int64_t slop,
                            std::forward<Collect>(collect));
 }
 
+template<typename Slots>
 class SpanCursors {
  public:
-  SpanCursors(const std::vector<std::vector<PosAttr::value_t>>& slots,
-              MatchScratch& scratch)
-    : _slots{&slots}, _idx{&scratch.cursor}, _snap{&scratch.snap} {
-    _idx->assign(slots.size(), 0);
-    _snap->resize(slots.size());
+  SpanCursors(const Slots& slots, MatchScratch& scratch)
+    : _slots{&slots},
+      _idx{scratch.cursor.first(slots.size())},
+      _snap{scratch.snap.first(slots.size())} {
+    absl::c_fill(_idx, 0);
   }
 
   PosAttr::value_t Start(size_t i) {
-    (*_idx)[i] = 0;
+    _idx[i] = 0;
     const auto& slot = (*_slots)[i];
     return slot.empty() ? pos_limits::eof() : slot.front();
   }
 
   PosAttr::value_t Advance(size_t i) {
     const auto& slot = (*_slots)[i];
-    const auto idx = ++(*_idx)[i];
+    const auto idx = ++_idx[i];
     return idx < slot.size() ? slot[idx] : pos_limits::eof();
   }
 
   PosAttr::value_t Seek(size_t i, PosAttr::value_t target) {
     const auto& slot = (*_slots)[i];
-    auto& idx = (*_idx)[i];
+    auto& idx = _idx[i];
     while (idx != slot.size() && slot[idx] < target) {
       ++idx;
     }
     return idx != slot.size() ? slot[idx] : pos_limits::eof();
   }
 
-  PosAttr::value_t Value(size_t i) const { return (*_slots)[i][(*_idx)[i]]; }
+  PosAttr::value_t Value(size_t i) const { return (*_slots)[i][_idx[i]]; }
 
   void Capture() {
-    for (size_t i = 0; i != _slots->size(); ++i) {
-      (*_snap)[i] = Value(i);
+    for (size_t i = 0; i != _snap.size(); ++i) {
+      _snap[i] = Value(i);
     }
   }
 
   score_t Boost() const noexcept { return kNoBoost; }
 
-  const std::vector<PosAttr::value_t>& Snapshot() const noexcept {
-    return *_snap;
-  }
+  std::span<const PosAttr::value_t> Snapshot() const noexcept { return _snap; }
 
  private:
-  const std::vector<std::vector<PosAttr::value_t>>* _slots;
-  std::vector<size_t>* _idx;
-  std::vector<PosAttr::value_t>* _snap;
+  const Slots* _slots;
+  std::span<size_t> _idx;
+  std::span<PosAttr::value_t> _snap;
 };
 
 struct MatchSpan {
@@ -303,7 +325,7 @@ struct MatchSpan {
   uint32_t rightmost_slot;
 };
 
-inline MatchSpan SpanOf(const std::vector<PosAttr::value_t>& snap) noexcept {
+inline MatchSpan SpanOf(std::span<const PosAttr::value_t> snap) noexcept {
   SDB_ASSERT(!snap.empty());
   MatchSpan span{snap[0], snap[0], 0, 0};
   for (size_t i = 1; i != snap.size(); ++i) {
@@ -326,31 +348,30 @@ class IterCursors : public PositionCursors<Positions> {
  public:
   static constexpr bool kSnapshots = Offs || HasBoost;
 
-  IterCursors(Positions& pos, MatchScratch& scratch)
-    : Base{pos}, _scratch{&scratch} {
+  IterCursors(Positions& pos, MatchScratch& scratch) : Base{pos} {
     if constexpr (kSnapshots) {
-      scratch.snap.resize(pos.size());
+      _snap = scratch.snap.first(pos.size());
     }
     if constexpr (Offs) {
-      scratch.snap_start.resize(pos.size());
-      scratch.snap_end.resize(pos.size());
+      _snap_start = scratch.snap_start.first(pos.size());
+      _snap_end = scratch.snap_end.first(pos.size());
     }
     if constexpr (HasBoost) {
-      scratch.snap_boost.resize(pos.size());
+      _snap_boost = scratch.snap_boost.first(pos.size());
     }
   }
 
   void Capture() {
     if constexpr (kSnapshots) {
       for (size_t i = 0; i != _pos->size(); ++i) {
-        _scratch->snap[i] = Base::Value(i);
+        _snap[i] = Base::Value(i);
         if constexpr (Offs) {
           const auto& offs = Base::Offsets(i);
-          _scratch->snap_start[i] = offs.start;
-          _scratch->snap_end[i] = offs.end;
+          _snap_start[i] = offs.start;
+          _snap_end[i] = offs.end;
         }
         if constexpr (HasBoost) {
-          _scratch->snap_boost[i] = Base::Boost(i);
+          _snap_boost[i] = Base::Boost(i);
         }
       }
     }
@@ -358,30 +379,31 @@ class IterCursors : public PositionCursors<Positions> {
 
   score_t Boost() const noexcept {
     if constexpr (HasBoost) {
-      return *absl::c_min_element(_scratch->snap_boost);
+      return *absl::c_min_element(_snap_boost);
     } else {
       return kNoBoost;
     }
   }
 
-  const std::vector<PosAttr::value_t>& Snapshot() const noexcept {
-    return _scratch->snap;
-  }
+  std::span<const PosAttr::value_t> Snapshot() const noexcept { return _snap; }
 
   uint32_t StartOffset(uint32_t slot) const noexcept
     requires(Offs)
   {
-    return _scratch->snap_start[slot];
+    return _snap_start[slot];
   }
 
   uint32_t EndOffset(uint32_t slot) const noexcept
     requires(Offs)
   {
-    return _scratch->snap_end[slot];
+    return _snap_end[slot];
   }
 
  private:
-  MatchScratch* _scratch;
+  std::span<PosAttr::value_t> _snap;
+  std::span<uint32_t> _snap_start;
+  std::span<uint32_t> _snap_end;
+  std::span<score_t> _snap_boost;
 };
 
 #ifdef SDB_DEV
@@ -415,8 +437,12 @@ class PhraseSlopMatcher
  public:
   using TermPosition = Base::TermPosition;
 
-  PhraseSlopMatcher(size_t size, PosAttr::value_t max_slop)
-    : Base{size}, _max_slop{max_slop}, _offsets{size} {}
+  PhraseSlopMatcher(PlanMemory& memory, size_t size, PosAttr::value_t max_slop)
+    : Base{memory, size},
+      _max_slop{max_slop},
+      _offsets{memory, size},
+      _arena{&memory},
+      _match_scratch{memory, size} {}
 
   void Finish() {
     SDB_ASSERT(_pos.size() >= 2);
@@ -426,8 +452,10 @@ class PhraseSlopMatcher
       SDB_ASSERT(_pos[i].second.lead_offset >= first);
       _offsets[i] = _pos[i].second.lead_offset - first;
     }
+    ArenaAppender<detail::slop::GroupPair> pairs{*_arena};
     detail::slop::BuildGroupPairs(
-      _pos.size(), [&](size_t i) { return _pos[i].second.term_group; }, _pairs);
+      _pos.size(), [&](size_t i) { return _pos[i].second.term_group; }, pairs);
+    _pairs = pairs.Finish();
   }
 
   IRS_FORCE_INLINE bool Match() {
@@ -472,14 +500,15 @@ class PhraseSlopMatcher
         }
       });
     if constexpr (Offs) {
-      absl::c_sort(_occurrences);
+      absl::c_sort(_occurrences.View());
     }
     return Base::Take(res);
   }
 
   PosAttr::value_t _max_slop;
   containers::Fixed<int64_t, N> _offsets;
-  std::vector<detail::slop::GroupPair> _pairs;
+  ArenaAllocator* _arena;
+  std::span<const detail::slop::GroupPair> _pairs;
   detail::slop::MatchScratch _match_scratch;
 };
 

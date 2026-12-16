@@ -17,7 +17,8 @@
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -196,43 +197,11 @@ struct JSONWalkFrame {
 
 static_assert(JSONTreeParser::PADDING >= simdjson::SIMDJSON_PADDING, "JSONTreeParser::PADDING covers simdjson's");
 
-template <class T>
-struct JSONStateAllocator {
-	using value_type = T;
-
-	explicit JSONStateAllocator(Allocator &allocator_p) : allocator(&allocator_p) {
-	}
-	template <class U>
-	JSONStateAllocator(const JSONStateAllocator<U> &other) : allocator(other.allocator) {
-	}
-
-	T *allocate(size_t count) {
-		return reinterpret_cast<T *>(allocator->AllocateData(count * sizeof(T)));
-	}
-	void deallocate(T *pointer, size_t count) {
-		allocator->FreeData(data_ptr_cast(pointer), count * sizeof(T));
-	}
-	template <class U>
-	bool operator==(const JSONStateAllocator<U> &other) const {
-		return allocator == other.allocator;
-	}
-	template <class U>
-	void construct(U *pointer) {
-		::new (static_cast<void *>(pointer)) U;
-	}
-	template <class U, class... ARGS>
-	void construct(U *pointer, ARGS &&... args) {
-		::new (static_cast<void *>(pointer)) U(std::forward<ARGS>(args)...);
-	}
-
-	Allocator *allocator;
-};
-
-using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
+using JSONNodes = irs::TrackedScratchVector<JSONNode>;
 
 struct JSONTreeParserState {
-	explicit JSONTreeParserState(Allocator &allocator)
-	    : buffers(allocator), nodes(JSONStateAllocator<JSONNode>(allocator)), strings(allocator) {
+	explicit JSONTreeParserState(irs::TrackedAllocator<> allocator)
+	    : buffers(allocator), nodes(allocator), strings(allocator, irs::kBatchChunks) {
 		parser.set_allocator(&buffers.callbacks);
 	}
 
@@ -249,7 +218,7 @@ struct JSONTreeParserState {
 	JSONNodes nodes;
 	std::vector<JSONBuildFrame> frames;
 	std::vector<idx_t> open;
-	ArenaAllocator strings;
+	irs::ArenaAllocator strings;
 	std::vector<uint32_t> active;
 	std::vector<uint64_t> stamps;
 	uint64_t stamp = 0;
@@ -296,7 +265,7 @@ struct JSONBuildContext {
 	JSONReadFlags flags;
 	JSONNodes &nodes;
 	std::vector<JSONBuildFrame> &frames;
-	optional_ptr<ArenaAllocator> keep;
+	optional_ptr<irs::ArenaAllocator> keep;
 	const char *input;
 	const char *input_end;
 	bool borrowed = false;
@@ -770,7 +739,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
                               bool append, bool borrowed, JSONParseError &error,
                               optional_ptr<idx_t> consumed = nullptr);
 
-JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator &allocator)
+JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, irs::TrackedAllocator<> allocator)
     : flags(flags_p), state(std::make_unique<JSONTreeParserState>(allocator)) {
 	SetFlags(flags_p);
 }
@@ -792,7 +761,7 @@ idx_t JSONTreeParser::NodeCount() const {
 
 void JSONTreeParser::Clear() {
 	state->nodes.clear();
-	state->strings.Reset();
+	state->strings.Rewind();
 }
 
 const JSONNode *JSONTreeParser::Node(idx_t index) const {
@@ -1142,7 +1111,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
 static const char *PadJSONInput(JSONTreeParserState &st, const char *data, idx_t len) {
 	const idx_t readable = len + JSONTreeParser::PADDING;
 	if (readable > st.input.GetSize()) {
-		st.input = st.buffers.allocator.Allocate(MaxValue<idx_t>(readable, st.input.GetSize() * 2));
+		st.input = AllocatedData(st.buffers.allocator, MaxValue<idx_t>(readable, st.input.GetSize() * 2));
 	}
 	auto input = char_ptr_cast(st.input.get());
 	CopyPaddedJSON(input, data, len);
@@ -1341,8 +1310,8 @@ bool JSONRewritePadded(JSONTreeParser &parser, JSONStringWriter &writer, const c
                        AllocatedData &out, idx_t &size, JSONParseError &error) {
 	const idx_t offset = wrap ? 1 : 0;
 	const idx_t capacity = JSONStringWriter::RewriteReserve(len);
-	auto &allocator = Allocator::DefaultAllocator();
-	out = allocator.Allocate(capacity + 2 * offset + JSONTreeParser::PADDING);
+	auto allocator = irs::GlobalAccount();
+	out = AllocatedData(allocator, capacity + 2 * offset + JSONTreeParser::PADDING);
 	bool in_place;
 	if (!JSONWriteInto(writer, char_ptr_cast(out.get()) + offset, capacity, in_place,
 	                   [&]() { return parser.Write(json, len, writer, error); })) {
@@ -1350,7 +1319,7 @@ bool JSONRewritePadded(JSONTreeParser &parser, JSONStringWriter &writer, const c
 	}
 	size = writer.Size();
 	if (!in_place) {
-		out = allocator.Allocate(size + 2 * offset + JSONTreeParser::PADDING);
+		out = AllocatedData(allocator, size + 2 * offset + JSONTreeParser::PADDING);
 		memcpy(char_ptr_cast(out.get()) + offset, writer.View().data(), size);
 	}
 	if (wrap) {
@@ -1504,21 +1473,21 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+DUCKDB_NOINLINE static string_t CopyJSONText(irs::ArenaAllocator &arena, std::string_view text) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
 	auto copy = char_ptr_cast(arena.Allocate(size));
 	memcpy(copy, text.data(), size);
 	return string_t(copy, size);
 }
 
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
+static inline string_t KeepJSONText(irs::ArenaAllocator &arena, std::string_view text, bool borrow) {
 	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
 		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
 	}
 	return CopyJSONText(arena, text);
 }
 
-static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
+static simdjson::error_code KeepMinifiedJSON(irs::ArenaAllocator &arena, std::string_view text, string_t &result,
                                              bool borrow) {
 	if (!JSONHasWhitespace(text)) {
 		result = KeepJSONText(arena, text, borrow);
@@ -1900,7 +1869,7 @@ struct JSONPathCapture {
 		return code;
 	}
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 	const JSONSource &source;
 	JSONPathMatches<T> &matches;
 	optional_ptr<std::vector<idx_t>> trailing;
@@ -3406,7 +3375,7 @@ char *JSONStringWriter::WriteString(char *out, std::string_view value, JSONWrite
 	return WriteEscapedString(out, value);
 }
 
-JSONBuilder::JSONBuilder(ArenaAllocator &arena_p) : arena(arena_p) {
+JSONBuilder::JSONBuilder(irs::ArenaAllocator &arena_p) : arena(arena_p) {
 }
 
 JSONBuildValue *JSONBuilder::Make(JSONValueType type) {
@@ -3647,8 +3616,8 @@ JSONDocument::~JSONDocument() = default;
 JSONDocument::JSONDocument(JSONDocument &&other) noexcept = default;
 
 std::unique_ptr<JSONDocument> JSONDocument::TryParse(const char *data, idx_t len, JSONParseError &error,
-                                                JSONReadFlags flags) {
-	auto parser = std::make_unique<JSONTreeParser>(flags);
+                                                JSONReadFlags flags, irs::TrackedAllocator<> allocator) {
+	auto parser = std::make_unique<JSONTreeParser>(flags, allocator);
 	auto root = parser->Parse(data, len, error);
 	if (!root) {
 		return nullptr;
@@ -3701,10 +3670,10 @@ void JSONMutableValue::AppendString(std::string_view text) {
 }
 
 struct JSONWriter::State {
-	State() : arena(Allocator::DefaultAllocator()), builder(arena) {
+	State() : arena(irs::GlobalAccount()), builder(arena) {
 	}
 
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	JSONBuilder builder;
 	JSONBuildValue *root = nullptr;
 };

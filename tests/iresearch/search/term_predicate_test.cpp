@@ -38,6 +38,8 @@
 #include <string>
 #include <string_view>
 
+#include "test_alloc.hpp"
+
 namespace {
 
 irs::bytes_view B(std::string_view s) {
@@ -49,21 +51,21 @@ bool Accepts(const irs::TermPredicate& pred, std::string_view term) {
 }
 
 irs::TermClause Term(std::string_view term) {
-  return irs::TermClause{.term = irs::bstring{B(term)}};
+  return irs::TermClause{.term = term};
 }
 
 irs::Filter::ptr Prefix(std::string_view term) {
-  auto f = std::make_unique<irs::ByPrefix>();
+  auto f = irs::MakeTrackedObject<irs::ByPrefix>(TestAccount());
   f->mutable_options()->term = irs::bstring{B(term)};
   return f;
 }
 
 irs::Filter::ptr NotCompilable() {
-  return std::make_unique<irs::AutomatonFilter>();
+  return irs::MakeTrackedObject<irs::AutomatonFilter>(TestAccount());
 }
 
 TEST(term_predicate_test, by_term) {
-  irs::ByTerm f;
+  irs::ByTerm f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("abc")};
 
   const auto pred = f.CompileTermPredicate();
@@ -75,7 +77,7 @@ TEST(term_predicate_test, by_term) {
 }
 
 TEST(term_predicate_test, should_terms) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Term("abc"), irs::Occur::Should);
   f.Add(Term("xyz"), irs::Occur::Should);
   f.SetMinShouldMatch(1);
@@ -90,7 +92,7 @@ TEST(term_predicate_test, should_terms) {
 }
 
 TEST(term_predicate_test, should_terms_min_match_accepts_nothing) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Term("abc"), irs::Occur::Should);
   f.Add(Term("xyz"), irs::Occur::Should);
   f.SetMinShouldMatch(2);
@@ -104,7 +106,7 @@ TEST(term_predicate_test, should_terms_min_match_accepts_nothing) {
 }
 
 TEST(term_predicate_test, by_prefix) {
-  irs::ByPrefix f;
+  irs::ByPrefix f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("ab")};
 
   const auto pred = f.CompileTermPredicate();
@@ -118,7 +120,7 @@ TEST(term_predicate_test, by_prefix) {
 
 TEST(term_predicate_test, by_range) {
   {
-    irs::ByRange f;
+    irs::ByRange f{TestAccount()};
     auto& rng = f.mutable_options()->range;
     rng.min = irs::bstring{B("b")};
     rng.min_type = irs::BoundType::Inclusive;
@@ -135,7 +137,7 @@ TEST(term_predicate_test, by_range) {
     EXPECT_FALSE(Accepts(*pred, "e"));
   }
   {
-    irs::ByRange f;
+    irs::ByRange f{TestAccount()};
     auto& rng = f.mutable_options()->range;
     rng.min = irs::bstring{B("b")};
     rng.min_type = irs::BoundType::Exclusive;
@@ -147,7 +149,7 @@ TEST(term_predicate_test, by_range) {
     EXPECT_TRUE(Accepts(*pred, "zzz"));
   }
   {
-    irs::ByRange f;
+    irs::ByRange f{TestAccount()};
     auto& rng = f.mutable_options()->range;
     rng.max = irs::bstring{B("b")};
     rng.max_type = irs::BoundType::Inclusive;
@@ -161,9 +163,9 @@ TEST(term_predicate_test, by_range) {
 }
 
 TEST(term_predicate_test, automaton) {
-  irs::AutomatonFilter f;
+  irs::AutomatonFilter f{TestAccount()};
   *f.mutable_options() =
-    irs::AutomatonOptions{B("a%b"), irs::PatternKind::Wildcard};
+    irs::AutomatonOptions{TestAccount(), B("a%b"), irs::PatternKind::Wildcard};
 
   const auto pred = f.CompileTermPredicate();
   ASSERT_NE(nullptr, pred);
@@ -174,25 +176,27 @@ TEST(term_predicate_test, automaton) {
 }
 
 TEST(term_predicate_test, automaton_without_compiled_not_compilable) {
-  irs::AutomatonFilter f;
+  irs::AutomatonFilter f{TestAccount()};
   ASSERT_EQ(nullptr, f.CompileTermPredicate());
 }
 
 TEST(term_predicate_test, automaton_fused_kind) {
-  auto source = irs::MakePatternSource(B("a%b"), irs::PatternKind::Wildcard);
+  auto source =
+    irs::MakePatternSource(B("a%b"), irs::PatternKind::Wildcard, TestAccount());
   ASSERT_NE(nullptr, source);
 
-  const irs::AutomatonOptions fused{B("a%b AND %b"), source};
+  const irs::AutomatonOptions fused{TestAccount(), B("a%b AND %b"), source};
   EXPECT_EQ(irs::PatternKind::Fused, fused.kind);
   EXPECT_EQ(source, fused.source);
 
-  const irs::AutomatonOptions wildcard{B("a%b AND %b"),
+  const irs::AutomatonOptions wildcard{TestAccount(), B("a%b AND %b"),
                                        irs::PatternKind::Wildcard};
   EXPECT_EQ(irs::PatternKind::Wildcard, wildcard.kind);
   EXPECT_NE(fused, wildcard);
-  EXPECT_EQ(fused, (irs::AutomatonOptions{B("a%b AND %b"), source}));
+  EXPECT_EQ(fused,
+            (irs::AutomatonOptions{TestAccount(), B("a%b AND %b"), source}));
 
-  irs::AutomatonFilter f;
+  irs::AutomatonFilter f{TestAccount()};
   *f.mutable_options() = fused;
   const auto pred = f.CompileTermPredicate();
   ASSERT_NE(nullptr, pred);
@@ -203,7 +207,7 @@ TEST(term_predicate_test, automaton_fused_kind) {
 }
 
 TEST(term_predicate_test, not_negates) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Term("abc"), irs::Occur::MustNot);
 
   const auto pred = f.CompileTermPredicate();
@@ -213,12 +217,12 @@ TEST(term_predicate_test, not_negates) {
 }
 
 TEST(term_predicate_test, empty_boolean_not_compilable) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   ASSERT_EQ(nullptr, f.CompileTermPredicate());
 }
 
 TEST(term_predicate_test, and_conjunction) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("ab"), irs::Occur::Must);
   f.Add(Term("abc"), irs::Occur::MustNot);
 
@@ -231,7 +235,7 @@ TEST(term_predicate_test, and_conjunction) {
 }
 
 TEST(term_predicate_test, or_disjunction) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Term("xyz"), irs::Occur::Should);
   f.Add(Prefix("ab"), irs::Occur::Should);
   f.SetMinShouldMatch(1);
@@ -244,7 +248,7 @@ TEST(term_predicate_test, or_disjunction) {
 }
 
 TEST(term_predicate_test, or_min_match_counts) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Term("a"), irs::Occur::Should);
   f.Add(Term("b"), irs::Occur::Should);
   f.Add(Prefix("a"), irs::Occur::Should);
@@ -258,7 +262,7 @@ TEST(term_predicate_test, or_min_match_counts) {
 }
 
 TEST(term_predicate_test, should_without_min_match_not_compilable) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("a"), irs::Occur::Must);
   f.Add(Term("a"), irs::Occur::Should);
   f.Add(Term("b"), irs::Occur::Should);
@@ -268,13 +272,13 @@ TEST(term_predicate_test, should_without_min_match_not_compilable) {
 
 TEST(term_predicate_test, non_acceptor_leaf_poisons_tree) {
   {
-    irs::BooleanFilter f;
+    irs::BooleanFilter f{TestAccount()};
     f.Add(Prefix("ab"), irs::Occur::Must);
     f.Add(NotCompilable(), irs::Occur::Must);
     ASSERT_EQ(nullptr, f.CompileTermPredicate());
   }
   {
-    irs::BooleanFilter f;
+    irs::BooleanFilter f{TestAccount()};
     f.Add(Prefix("ab"), irs::Occur::Should);
     f.Add(NotCompilable(), irs::Occur::Should);
     f.SetMinShouldMatch(1);
@@ -283,24 +287,24 @@ TEST(term_predicate_test, non_acceptor_leaf_poisons_tree) {
 }
 
 TEST(term_predicate_test, all_is_neutral_in_conjunction) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("ab"), irs::Occur::Must);
-  f.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+  f.Add(irs::MakeTrackedObject<irs::All>(TestAccount()), irs::Occur::Must);
 
   const auto pred = f.CompileTermPredicate();
   ASSERT_NE(nullptr, pred);
   EXPECT_TRUE(Accepts(*pred, "abc"));
   EXPECT_FALSE(Accepts(*pred, "xyz"));
 
-  irs::BooleanFilter n;
-  n.Add(std::make_unique<irs::All>(), irs::Occur::MustNot);
+  irs::BooleanFilter n{TestAccount()};
+  n.Add(irs::MakeTrackedObject<irs::All>(TestAccount()), irs::Occur::MustNot);
   const auto none = n.CompileTermPredicate();
   ASSERT_NE(nullptr, none);
   EXPECT_FALSE(Accepts(*none, "anything"));
 }
 
 TEST(term_predicate_test, wildcard) {
-  irs::ByWildcard f;
+  irs::ByWildcard f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("a%b")};
 
   const auto pred = f.CompileTermPredicate();
@@ -312,7 +316,7 @@ TEST(term_predicate_test, wildcard) {
 }
 
 TEST(term_predicate_test, wildcard_matches_its_lowering) {
-  irs::ByWildcard prefix;
+  irs::ByWildcard prefix{TestAccount()};
   prefix.mutable_options()->term = irs::bstring{B("ab%")};
   const auto starts = prefix.CompileTermPredicate();
   ASSERT_NE(nullptr, starts);
@@ -323,7 +327,7 @@ TEST(term_predicate_test, wildcard_matches_its_lowering) {
                       "c"));
   EXPECT_FALSE(Accepts(*starts, "a"));
 
-  irs::ByWildcard term;
+  irs::ByWildcard term{TestAccount()};
   term.mutable_options()->term = irs::bstring{B("a\\%b")};
   const auto exact = term.CompileTermPredicate();
   ASSERT_NE(nullptr, exact);
@@ -332,7 +336,7 @@ TEST(term_predicate_test, wildcard_matches_its_lowering) {
 }
 
 TEST(term_predicate_test, regexp_matches_its_lowering) {
-  irs::ByRegexp prefix;
+  irs::ByRegexp prefix{TestAccount()};
   prefix.mutable_options()->pattern = irs::bstring{B("(?s)ab.*")};
   const auto starts = prefix.CompileTermPredicate();
   ASSERT_NE(nullptr, starts);
@@ -340,20 +344,20 @@ TEST(term_predicate_test, regexp_matches_its_lowering) {
   EXPECT_TRUE(Accepts(*starts, "ab\xFF"));
   EXPECT_FALSE(Accepts(*starts, "a"));
 
-  irs::ByRegexp term;
+  irs::ByRegexp term{TestAccount()};
   term.mutable_options()->pattern = irs::bstring{B("abc")};
   const auto exact = term.CompileTermPredicate();
   ASSERT_NE(nullptr, exact);
   EXPECT_TRUE(Accepts(*exact, "abc"));
   EXPECT_FALSE(Accepts(*exact, "abcd"));
 
-  irs::ByRegexp broken;
+  irs::ByRegexp broken{TestAccount()};
   broken.mutable_options()->pattern = irs::bstring{B("a(b")};
   EXPECT_THROW(broken.CompileTermPredicate(), irs::SqlException);
 }
 
 TEST(term_predicate_test, regexp) {
-  irs::ByRegexp f;
+  irs::ByRegexp f{TestAccount()};
   f.mutable_options()->pattern = irs::bstring{B("a.*b")};
 
   const auto pred = f.CompileTermPredicate();
@@ -365,7 +369,7 @@ TEST(term_predicate_test, regexp) {
 }
 
 TEST(term_predicate_test, edit_distance) {
-  irs::ByEditDistance f;
+  irs::ByEditDistance f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("abc")};
   f.mutable_options()->max_distance = 1;
 
@@ -380,7 +384,7 @@ TEST(term_predicate_test, edit_distance) {
 }
 
 TEST(term_predicate_test, edit_distance_zero_is_term_match) {
-  irs::ByEditDistance f;
+  irs::ByEditDistance f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("abc")};
 
   const auto pred = f.CompileTermPredicate();
@@ -390,7 +394,7 @@ TEST(term_predicate_test, edit_distance_zero_is_term_match) {
 }
 
 TEST(term_predicate_test, edit_distance_compares_bytes) {
-  irs::ByEditDistance f;
+  irs::ByEditDistance f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
   f.mutable_options()->max_distance = 1;
   f.mutable_options()->bytes = true;
@@ -404,7 +408,7 @@ TEST(term_predicate_test, edit_distance_compares_bytes) {
 }
 
 TEST(term_predicate_test, edit_distance_starts_with_compares_bytes) {
-  irs::ByEditDistance f;
+  irs::ByEditDistance f{TestAccount()};
   f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
   f.mutable_options()->max_distance = 1;
   f.mutable_options()->starts_with = true;
@@ -418,13 +422,13 @@ TEST(term_predicate_test, edit_distance_starts_with_compares_bytes) {
 }
 
 TEST(term_predicate_test, all_and_empty) {
-  irs::All all;
+  irs::All all{TestAccount()};
   const auto all_pred = all.CompileTermPredicate();
   ASSERT_NE(nullptr, all_pred);
   EXPECT_TRUE(Accepts(*all_pred, "anything"));
   EXPECT_TRUE(Accepts(*all_pred, ""));
 
-  irs::Empty empty;
+  irs::Empty empty{TestAccount()};
   const auto empty_pred = empty.CompileTermPredicate();
   ASSERT_NE(nullptr, empty_pred);
   EXPECT_FALSE(Accepts(*empty_pred, "anything"));
@@ -432,7 +436,7 @@ TEST(term_predicate_test, all_and_empty) {
 }
 
 TEST(term_predicate_test, exclusion) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("ab"), irs::Occur::Must);
   f.Add(Term("abc"), irs::Occur::MustNot);
 
@@ -445,7 +449,7 @@ TEST(term_predicate_test, exclusion) {
 }
 
 TEST(term_predicate_test, exclusion_without_include_is_negation) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("ab"), irs::Occur::MustNot);
 
   const auto pred = f.CompileTermPredicate();
@@ -457,7 +461,7 @@ TEST(term_predicate_test, exclusion_without_include_is_negation) {
 }
 
 TEST(term_predicate_test, exclusion_with_non_compilable_exclude) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("ab"), irs::Occur::Must);
   f.Add(NotCompilable(), irs::Occur::MustNot);
 
@@ -465,15 +469,15 @@ TEST(term_predicate_test, exclusion_with_non_compilable_exclude) {
 }
 
 TEST(term_predicate_test, nested_tree) {
-  auto inner = std::make_unique<irs::BooleanFilter>();
+  auto inner = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   inner->Add(Term("ab"), irs::Occur::Should);
-  auto range = std::make_unique<irs::ByRange>();
+  auto range = irs::MakeTrackedObject<irs::ByRange>(TestAccount());
   range->mutable_options()->range.min = irs::bstring{B("ax")};
   range->mutable_options()->range.min_type = irs::BoundType::Inclusive;
   inner->Add(std::move(range), irs::Occur::Should);
   inner->SetMinShouldMatch(1);
 
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("a"), irs::Occur::Must);
   f.Add(std::move(inner), irs::Occur::Must);
 
@@ -487,10 +491,10 @@ TEST(term_predicate_test, nested_tree) {
 }
 
 TEST(term_predicate_test, and_prefix_with_wildcard) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("a"), irs::Occur::Must);
   {
-    auto w = std::make_unique<irs::ByWildcard>();
+    auto w = irs::MakeTrackedObject<irs::ByWildcard>(TestAccount());
     w->mutable_options()->term = irs::bstring{B("%e")};
     f.Add(std::move(w), irs::Occur::Must);
   }
@@ -506,7 +510,7 @@ TEST(term_predicate_test, and_prefix_with_wildcard) {
 }
 
 TEST(term_predicate_test, and_disjoint_accepts_nothing) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("a"), irs::Occur::Must);
   f.Add(Term("b"), irs::Occur::Must);
 
@@ -519,7 +523,7 @@ TEST(term_predicate_test, and_disjoint_accepts_nothing) {
 
 irs::Filter::ptr RangeOf(const char* min, const char* max, bool min_inclusive,
                          bool max_inclusive) {
-  auto f = std::make_unique<irs::ByRange>();
+  auto f = irs::MakeTrackedObject<irs::ByRange>(TestAccount());
   auto& rng = f->mutable_options()->range;
   if (min) {
     rng.min = irs::bstring{B(min)};
@@ -643,7 +647,7 @@ TEST(term_predicate_test, range_utf8_bytewise_order) {
 }
 
 TEST(term_predicate_test, and_range_with_prefix) {
-  irs::BooleanFilter f;
+  irs::BooleanFilter f{TestAccount()};
   f.Add(Prefix("a"), irs::Occur::Must);
   f.Add(RangeOf("ap", "az", true, true), irs::Occur::Must);
 
@@ -655,7 +659,7 @@ TEST(term_predicate_test, and_range_with_prefix) {
 }
 
 TEST(acceptor_fusion_test, union_of_prefixes) {
-  irs::ByRegexp f;
+  irs::ByRegexp f{TestAccount()};
   f.mutable_options()->pattern = irs::bstring{B("(?:ax.*)|(?:ban.*)")};
 
   const auto pred = f.CompileTermPredicate();
@@ -669,7 +673,7 @@ TEST(acceptor_fusion_test, union_of_prefixes) {
 }
 
 TEST(acceptor_fusion_test, union_regexp_with_regexp) {
-  irs::ByRegexp f;
+  irs::ByRegexp f{TestAccount()};
   f.mutable_options()->pattern = irs::bstring{B("(?:.*x.*)|(?:a.*e)")};
 
   const auto pred = f.CompileTermPredicate();
@@ -680,7 +684,7 @@ TEST(acceptor_fusion_test, union_regexp_with_regexp) {
 }
 
 TEST(acceptor_fusion_test, union_regexp_with_prefix) {
-  irs::ByRegexp f;
+  irs::ByRegexp f{TestAccount()};
   f.mutable_options()->pattern = irs::bstring{B("(?:.*x.*)|(?:ban.*)")};
 
   const auto pred = f.CompileTermPredicate();
@@ -698,7 +702,7 @@ TEST(acceptor_fusion_test, union_large_fan_in) {
     pattern += "[0-9]{3}.*)";
   }
 
-  irs::ByRegexp f;
+  irs::ByRegexp f{TestAccount()};
   f.mutable_options()->pattern = irs::bstring{B(pattern)};
 
   const auto pred = f.CompileTermPredicate();
@@ -714,7 +718,7 @@ TEST(acceptor_fusion_test, union_large_fan_in) {
 
 TEST(term_bounds_test, upper_bound_of) {
   const auto upper = [](std::string_view prefix) {
-    const auto bound = irs::UpperBoundOf(B(prefix));
+    const auto bound = irs::UpperBoundOf(B(prefix), TestAccount());
     return std::string{irs::ViewCast<char>(irs::bytes_view{bound})};
   };
 
@@ -733,7 +737,7 @@ TEST(term_bounds_test, upper_bound_of) {
     "bu", "bur", "burden", "bus",    "\xFF",  "\xFF\xFF",
   };
   for (const auto prefix : kPrefixes) {
-    const auto bound = irs::UpperBoundOf(B(prefix));
+    const auto bound = irs::UpperBoundOf(B(prefix), TestAccount());
     for (const auto key : kKeys) {
       const bool in_range = B(key) >= B(prefix) &&
                             (bound.empty() || B(key) < irs::bytes_view{bound});

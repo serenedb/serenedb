@@ -43,15 +43,15 @@ irs::score_t ExpectedIdf(double docs_with_field, double docs_with_term) {
 TEST(idf_test, consts) { static_assert("idf" == irs::Type<irs::IDF>::name()); }
 
 TEST(idf_test, load) {
-  auto scorer = irs::IDF::Make(irs::IDF::Options{});
+  auto scorer = irs::IDF::Make(TestAccount(), irs::IDF::Options{});
   ASSERT_NE(nullptr, scorer);
   ASSERT_EQ(irs::Type<irs::IDF>::id(), scorer->type());
   ASSERT_EQ(irs::IndexFeatures::None, scorer->GetIndexFeatures());
 }
 
 TEST(idf_test, equals) {
-  auto a = std::make_unique<irs::IDF>();
-  auto b = std::make_unique<irs::IDF>();
+  auto a = irs::MakeTrackedUnique<irs::IDF>(TestAccount());
+  auto b = irs::MakeTrackedUnique<irs::IDF>(TestAccount());
   ASSERT_TRUE(a->equals(*b));
 }
 
@@ -125,19 +125,18 @@ void IdfIndexTest::BuildKeyword() {
 
 std::map<irs::doc_id_t, irs::score_t> IdfIndexTest::Score(
   std::string_view term) {
-  auto impl = std::make_unique<irs::IDF>();
+  auto impl = irs::MakeTrackedUnique<irs::IDF>(TestAccount());
 
   auto index = open_reader();
   EXPECT_EQ(1, index.size());
 
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kBodyId;
   filter.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, impl.get(), counter};
+  tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

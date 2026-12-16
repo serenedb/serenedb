@@ -829,18 +829,22 @@ void PgWireSession<Kind>::ReportChangedParameters() {
   if (version == _reported_settings_version) {
     return;
   }
-  _reported_settings_version = version;
-  for (const auto name : kReportParams) {
-    const auto value = _connection_ctx->Get(name);
-    if (!value) {
-      continue;
+  try {
+    for (const auto name : kReportParams) {
+      const auto value = _connection_ctx->Get(name);
+      if (!value) {
+        continue;
+      }
+      const auto it = _reported_params.find(name);
+      if (it != _reported_params.end() && it->second == *value) {
+        continue;
+      }
+      ReportParameter(name, *value);
     }
-    const auto it = _reported_params.find(name);
-    if (it != _reported_params.end() && it->second == *value) {
-      continue;
-    }
-    ReportParameter(name, *value);
+  } catch (const duckdb::OutOfMemoryException&) {
+    return;
   }
+  _reported_settings_version = version;
 }
 
 template<SocketKind Kind>

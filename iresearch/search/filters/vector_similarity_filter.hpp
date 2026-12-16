@@ -33,6 +33,9 @@ class ByVectorSimilarity;
 struct ByVectorSimilarityOptions : VectorFilterOptions {
   using FilterType = ByVectorSimilarity;
 
+  explicit ByVectorSimilarityOptions(TrackedAllocator<> alloc)
+    : VectorFilterOptions{alloc} {}
+
   uint32_t nprobe = 1;
 
   bool operator==(const ByVectorSimilarityOptions& rhs) const noexcept =
@@ -42,6 +45,8 @@ struct ByVectorSimilarityOptions : VectorFilterOptions {
 class ByVectorSimilarity final
   : public FilterWithField<ByVectorSimilarityOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -50,7 +55,7 @@ class ByVectorSimilarity final
                                           uint32_t threads) const final;
 
  private:
-  mutable AnnQueryCache _cache;
+  mutable AnnQueryCache _cache{get_allocator()};
 };
 
 }  // namespace irs

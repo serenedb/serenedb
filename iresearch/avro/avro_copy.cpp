@@ -1032,7 +1032,7 @@ std::unique_ptr<AvroColumnEncoder> CreateAvroEncoder(const AvroWriteSchema &sche
 
 class AvroCopyEncoder final : public CopyRowsEncoder {
 public:
-	AvroCopyEncoder(Allocator &allocator, const WriteAvroBindData &bind_data)
+	AvroCopyEncoder(irs::TrackedAllocator<> allocator, const WriteAvroBindData &bind_data)
 	    : bind_data(bind_data), block(allocator), compressor(bind_data.codec, bind_data.level) {
 		for (auto &column : bind_data.columns) {
 			columns.push_back(CreateAvroEncoder(column));

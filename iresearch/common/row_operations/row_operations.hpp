@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -16,8 +17,6 @@
 namespace duckdb {
 
 struct ClusteredAggr;
-
-class ArenaAllocator;
 struct AggregateObject;
 struct AggregateFilterData;
 struct AggregateFilterDataSet;
@@ -28,10 +27,10 @@ class StringHeap;
 struct UnifiedVectorFormat;
 
 struct RowOperationsState {
-	explicit RowOperationsState(ArenaAllocator &allocator) : allocator(allocator) {
+	explicit RowOperationsState(irs::ArenaAllocator &allocator) : allocator(allocator) {
 	}
 
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	std::unique_ptr<Vector> addresses; // Re-usable vector for row_aggregate.cpp
 	//! Per-aggregate slots in which the aggregates can cache state across finalize calls
 	std::vector<std::unique_ptr<FunctionLocalState>> local_states;

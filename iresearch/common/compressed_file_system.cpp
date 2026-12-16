@@ -118,7 +118,7 @@ std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, in
 
 data_ptr_t CompressedPiece::Reserve(idx_t count) {
 	if (data.GetSize() - size < count) {
-		GrowAllocatedData(Allocator::DefaultAllocator(), data, size, MaxValue(size + count, 2 * data.GetSize()));
+		GrowAllocatedData(irs::GlobalAccount(), data, size, MaxValue(size + count, 2 * data.GetSize()));
 	}
 	return data.get() + size;
 }

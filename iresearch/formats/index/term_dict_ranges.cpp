@@ -83,7 +83,8 @@ class RangeAhead final : public ColdBlocks {
       return;
     }
     const auto& field = *_field;
-    const uint32_t end = std::max(field.Index().BlockEnd(_to), block + 1);
+    const uint32_t end =
+      std::max(field.Index().BlockEnd(_to, field.Account()), block + 1);
     const uint64_t offset = field.BlockOffset(block);
     const uint64_t size =
       std::min(field.BlockOffset(end) - offset, duckdb::InputFile::MAX_HINT);
@@ -145,7 +146,7 @@ class StartBuffer {
 template<size_t Width>
 class LevelWalk {
  public:
-  LevelWalk(std::span<const TermReaderImpl> levels, bytes_view from,
+  LevelWalk(std::span<const TermReaderImpl* const> levels, bytes_view from,
             bytes_view to, RangeVisitor visit) noexcept
     : _levels{levels}, _visit{visit}, _from{from}, _to{to} {
     SDB_ASSERT(!_levels.empty());
@@ -193,8 +194,8 @@ class LevelWalk {
   bool Seek(size_t level, bytes_view key, bytes_view end) {
     auto& slot = _cursors[level];
     if (!slot) {
-      slot.emplace(_levels[level]);
-      _ahead[level].emplace(_levels[level]);
+      slot.emplace(*_levels[level], _levels[level]->Account());
+      _ahead[level].emplace(*_levels[level]);
     }
     auto& cursor = *slot;
     _ahead[level]->Arm(cursor, end);
@@ -242,7 +243,7 @@ class LevelWalk {
     }
   }
 
-  std::span<const TermReaderImpl> _levels;
+  std::span<const TermReaderImpl* const> _levels;
   std::array<std::optional<Cursor>, kMaxRangeLevels> _cursors;
   std::array<std::optional<RangeAhead>, kMaxRangeLevels> _ahead;
   std::array<Entry, kMaxRangeLevels> _entries;
@@ -255,7 +256,7 @@ class LevelWalk {
 template<size_t Width>
 bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
            TermReader::TermVisitor visit) {
-  Cursor cursor{field};
+  Cursor cursor{field, field.Account()};
   RangeAhead ahead{field};
   byte_type lower[kMaxStride];
   byte_type upper[kMaxStride];
@@ -333,7 +334,7 @@ void RangeWriter::Push(size_t level, const Child& child) {
     Close(level);
     Release(level);
     auto& held = range.held;
-    held.key.assign(child.key);
+    held.key.assign(child.key.begin(), child.key.end());
     held.docs.clear();
     held.meta = child.meta;
     held.docs_count = child.docs_count;
@@ -343,7 +344,7 @@ void RangeWriter::Push(size_t level, const Child& child) {
   }
   auto& group = range.group;
   if (range.children == 0) {
-    group.key.assign(child.key);
+    group.key.assign(child.key.begin(), child.key.end());
     group.meta = child.meta;
   }
   if (level != 0) {
@@ -389,12 +390,12 @@ void RangeWriter::Release(size_t level) {
       posting.meta);
     posting.docs_count = posting.meta.docs_count;
   }
-  range.starts.append(posting.key);
+  range.starts.append_range(posting.key);
   range.metas.emplace_back(posting.meta);
   ++range.count;
   if (level + 1 != kMaxRangeLevels) {
     Push(level + 1, {
-                      .key = posting.key,
+                      .key = {posting.key.data(), posting.key.size()},
                       .meta = posting.meta,
                       .docs = posting.docs,
                       .docs_count = posting.docs_count,
@@ -423,7 +424,7 @@ RangeWriter::Entry RangeWriter::At(size_t level, uint32_t i) const noexcept {
   const auto& range = _levels[level];
   SDB_ASSERT(i < range.count);
   const size_t width = range.starts.size() / range.count;
-  return {.key = bytes_view{range.starts}.substr(i * width, width),
+  return {.key = {range.starts.data() + i * width, width},
           .meta = range.metas[i]};
 }
 
@@ -440,6 +441,15 @@ void RangeWriter::Clear() noexcept {
   }
   _pw = nullptr;
   _height = 0;
+}
+
+void RangeWriter::Shrink() noexcept {
+  Clear();
+  for (auto& range : _levels) {
+    range.group.docs =
+      TrackedVector<doc_id_t>{range.group.docs.get_allocator()};
+    range.held.docs = TrackedVector<doc_id_t>{range.held.docs.get_allocator()};
+  }
 }
 
 bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to,

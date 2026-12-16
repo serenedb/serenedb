@@ -117,7 +117,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			// unsupported statement for serialization
 			return;
 		}
-		Allocator allocator;
+		auto allocator = irs::GlobalAccount();
 		MemoryStream stream(allocator);
 		SerializationOptions options;
 		options.storage_compatibility = StorageCompatibility::SereneDBLatest();

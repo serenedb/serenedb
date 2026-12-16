@@ -21,6 +21,7 @@
 #include "connector/functions/ts_query_codec.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -212,6 +213,8 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
       return nullptr;
     }
     return std::move(exprs[0]);
+  } catch (const duckdb::OutOfMemoryException&) {
+    throw;
   } catch (const std::exception&) {
     return nullptr;
   }
@@ -808,10 +811,17 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   if (begin_transaction) {
     try {
       context.transaction.BeginTransaction();
+    } catch (const duckdb::OutOfMemoryException&) {
+      throw;
     } catch (const std::exception&) {
       return nullptr;
     }
   }
+  absl::Cleanup rollback = [&] {
+    if (begin_transaction) {
+      context.transaction.Rollback(nullptr);
+    }
+  };
   std::unique_ptr<duckdb::Expression> bound;
   try {
     auto binder = duckdb::Binder::CreateBinder(context);
@@ -821,16 +831,18 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
       FoldStructuredConstants(context, bound);
     }
   } catch (const irs::SqlException&) {
-    if (begin_transaction) {
-      context.transaction.Rollback(nullptr);
-    }
+    throw;
+  } catch (const duckdb::OutOfMemoryException&) {
     throw;
   } catch (const std::exception&) {
     bound = nullptr;
   }
+  std::move(rollback).Cancel();
   if (begin_transaction) {
     try {
       context.transaction.Commit();
+    } catch (const duckdb::OutOfMemoryException&) {
+      throw;
     } catch (const std::exception&) {
       bound = nullptr;
     }

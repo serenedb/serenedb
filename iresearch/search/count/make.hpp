@@ -22,40 +22,42 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs::count {
 
-Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx = {});
+Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);
 
-Root::ptr MakeConstant(uint64_t count);
+Root::ptr MakeConstant(PlanMemory& memory, uint64_t count);
 
-Root::ptr MakeAllCount(doc_id_t count);
+Root::ptr MakeAllCount(PlanMemory& memory, doc_id_t count);
 
-Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial);
+Root::ptr MakeTermCount(PlanMemory& memory,
+                        const detail::PostingClause& posting, bool partial);
 
-Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs);
+Root::ptr MakeSum(PlanMemory& memory, Root::ptr lhs, Root::ptr rhs);
 
-Root::ptr MakeSum(std::vector<Root::ptr> parts);
+Root::ptr MakeSum(PlanMemory& memory, containers::Fixed<Root::ptr>&& parts);
 
 template<typename Term>
 Root::ptr MakeTermsSum(std::span<const Term> terms, const TermReader* field,
                        const Context& ctx) {
-  std::vector<Root::ptr> counts;
-  counts.reserve(terms.size());
-  for (const auto& term : terms) {
-    counts.push_back(MakeTermCount(detail::ClauseOf(term, field), ctx.partial));
-  }
-  return MakeSum(std::move(counts));
+  containers::Fixed<Root::ptr> counts{
+    ctx.memory, terms.size(), [&](Root::ptr& count, size_t i) {
+      count = MakeTermCount(ctx.memory, detail::ClauseOf(terms[i], field),
+                            ctx.partial);
+    }};
+  return MakeSum(ctx.memory, std::move(counts));
 }
 
-Root::ptr MakeLiveTerm(const detail::PostingClause& term,
+Root::ptr MakeLiveTerm(PlanMemory& memory, const detail::PostingClause& term,
                        const SegmentView& segment);
 
 }  // namespace irs::count

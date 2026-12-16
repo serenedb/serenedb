@@ -750,10 +750,10 @@ static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, co
 
 AvroSource::AvroSource(ClientContext &context, OpenFileInfo file_p)
     : ScanFile(context, file_p, OpenAvroFile(context, file_p)) {
-	auto &allocator = BufferAllocator::Get(context);
+	auto allocator = BufferAllocator::Get(context);
 	idx_t want = HEADER_READ_BYTES;
 	while (true) {
-		auto buffer = allocator.Allocate(want);
+		auto buffer = AllocatedData(allocator, want);
 		const idx_t got = Rows().ReadFully(char_ptr_cast(buffer.get()), want, 0);
 		if (AvroParseHeader(const_char_ptr_cast(buffer.get()), got, header)) {
 			skipped = header.size;

@@ -38,8 +38,9 @@ namespace irs::count {
 
 template<typename Lead, typename Others, typename Optional, typename Excludes,
          typename Table>
-class BooleanWindow : public Root,
-                      detail::WindowClauses<Lead, Others, Optional, Excludes> {
+class BooleanWindow final
+  : public Root,
+    detail::WindowClauses<Lead, Others, Optional, Excludes> {
   using Clauses = detail::WindowClauses<Lead, Others, Optional, Excludes>;
   using Clauses::_excludes;
   using Clauses::_lead;

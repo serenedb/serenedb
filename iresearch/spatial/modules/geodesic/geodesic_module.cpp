@@ -73,14 +73,14 @@ struct GeodesicBindData final : FunctionData {
 
 struct GeodesicLocalState final : FunctionLocalState {
 
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	GeometryAllocator alloc;
 	geod_geodesic geod = {};
 	geod_polygon poly = {};
 	double accum = 0;
 
 	explicit GeodesicLocalState(ClientContext &context, bool is_line)
-	    : arena(BufferAllocator::Get(context)), alloc(arena) {
+	    : arena(BufferAllocator::Get(context), irs::kBatchChunks), alloc(arena) {
 
 		// Initialize the geodesic object for earth
 		geod_init(&geod, EARTH_A, EARTH_F);
@@ -99,7 +99,7 @@ struct GeodesicLocalState final : FunctionLocalState {
 
 	static GeodesicLocalState &ResetAndGet(ExpressionState &state) {
 		auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<GeodesicLocalState>();
-		local_state.arena.Reset();
+		local_state.arena.Rewind();
 		return local_state;
 	}
 

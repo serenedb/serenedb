@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/types/string.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -38,7 +39,7 @@ struct RecursiveCTEPlanningInfo {
 
 class PhysicalPlan {
 public:
-	explicit PhysicalPlan(Allocator &allocator) : arena(allocator) {};
+	explicit PhysicalPlan(irs::TrackedAllocator<> allocator) : arena(allocator) {};
 
 	~PhysicalPlan() {
 		// Call the destructor of each physical operator.
@@ -52,7 +53,7 @@ public:
 	template <class T, class... ARGS>
 	PhysicalOperator &Make(ARGS &&... args) {
 		static_assert(std::is_base_of<PhysicalOperator, T>::value, "T must be a physical operator");
-		auto ptr = arena.Make<T>(*this, std::forward<ARGS>(args)...);
+		auto ptr = ::new (arena.Allocate<T>(1)) T(*this, std::forward<ARGS>(args)...);
 		ops.push_back(*ptr);
 		return *ptr;
 	}
@@ -64,14 +65,23 @@ public:
 	void SetRoot(PhysicalOperator &op) {
 		root = op;
 	}
+	String MakeString(std::string_view text) {
+		if (String::CanBeInlined(text.size())) {
+			return String::Reference(text.data(), static_cast<uint32_t>(text.size()));
+		}
+		auto data = arena.Allocate<char>(text.size() + 1);
+		memcpy(data, text.data(), text.size());
+		data[text.size()] = '\0';
+		return String::Reference(data, static_cast<uint32_t>(text.size()));
+	}
 	//! Get a reference to the arena.
-	ArenaAllocator &ArenaRef() {
+	irs::ArenaAllocator &ArenaRef() {
 		return arena;
 	}
 
 private:
 	//! The arena allocator storing the physical operator memory.
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	//! References to the physical operators.
 	std::vector<std::reference_wrapper<PhysicalOperator>> ops;
 	//! The root of the physical plan.

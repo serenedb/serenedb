@@ -23,10 +23,10 @@
 #pragma once
 
 #include <span>
-#include <vector>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -54,8 +54,8 @@ class ParametricDescription {
   ParametricDescription() = default;
 
   /// @brief creates description
-  ParametricDescription(std::vector<transition_t>&& transitions,
-                        std::vector<byte_type>&& distance,
+  ParametricDescription(TrackedVector<transition_t>&& transitions,
+                        TrackedVector<byte_type>&& distance,
                         uint8_t max_distance) noexcept;
 
   /// @return transition from 'from' state matching a provided
@@ -108,12 +108,14 @@ class ParametricDescription {
   }
 
  private:
-  std::vector<transition_t> _transitions;  // transition table
-  std::vector<byte_type> _distance;        // distances per state and offset
-  uint32_t _chi_size{};                    // 2*max_distance_+1
-  uint64_t _chi_max{};                     // 1 << chi_size
-  size_t _num_states{};                    // number of parametric states
-  uint8_t _max_distance{};                 // max allowed distance
+  TrackedVector<transition_t> _transitions{
+    GlobalAccount()};  // transition table
+  TrackedVector<byte_type> _distance{
+    GlobalAccount()};       // distances per state and offset
+  uint32_t _chi_size{};     // 2*max_distance_+1
+  uint64_t _chi_max{};      // 1 << chi_size
+  size_t _num_states{};     // number of parametric states
+  uint8_t _max_distance{};  // max allowed distance
 };
 
 /// @brief builds parametric description of Levenshtein automaton
@@ -121,6 +123,7 @@ class ParametricDescription {
 /// @param with_transposition count transpositions
 /// @returns parametric description of Levenshtein automaton for supplied args
 ParametricDescription MakeParametricDescription(uint8_t max_distance,
-                                                bool with_transposition);
+                                                bool with_transposition,
+                                                TrackedAllocator<> alloc);
 
 }  // namespace irs

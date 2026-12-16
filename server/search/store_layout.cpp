@@ -109,7 +109,10 @@ std::shared_ptr<const catalog::InvertedIndexConfig>
 StoreLayout::CompactionConfig() {
   absl::MutexLock lock{&_layout_mutex};
   if (_layout.compaction_stale) {
-    RebuildConfig(_layout.configs, _layout.building_index);
+    _layout.compaction_config =
+      _layout.retired.empty() ? _layout.config
+                              : MergeConfigs(_layout.configs, _layout.retired);
+    _layout.compaction_stale = false;
   }
   return _layout.compaction_config;
 }
@@ -158,7 +161,7 @@ bool StoreLayout::IsCurrentConfig(const irs::IndexFieldOptions* options) const {
 
 std::shared_ptr<const catalog::InvertedIndexConfig> StoreLayout::MergeConfigs(
   std::span<const IndexConfig> configs, std::span<const IndexConfig> retired,
-  std::optional<duckdb::idx_t> skip) const {
+  std::span<const duckdb::idx_t> skip) const {
   std::vector<catalog::InvertedIndexKey> keys;
   catalog::InvertedIndexFields fields;
   auto constraint_keys = _constraint_keys;
@@ -173,7 +176,7 @@ std::shared_ptr<const catalog::InvertedIndexConfig> StoreLayout::MergeConfigs(
                            index.config->constraint_keys.end());
   };
   for (const auto& index : configs) {
-    if (index.oid != skip && index.oid != _id) {
+    if (index.oid != _id && !absl::c_contains(skip, index.oid)) {
       add(index);
     }
   }
@@ -202,13 +205,14 @@ std::shared_ptr<const catalog::InvertedIndexConfig> StoreLayout::MergeConfigs(
 template<typename Configs>
 void StoreLayout::RebuildConfig(Configs&& configs,
                                 std::optional<duckdb::idx_t> building_index) {
-  auto config = MergeConfigs(configs, {}, std::nullopt);
+  auto config = MergeConfigs(configs, {});
   auto scan_config =
-    building_index ? MergeConfigs(configs, {}, building_index) : config;
+    building_index ? MergeConfigs(configs, {}, {&*building_index, 1}) : config;
   auto compaction_config =
-    _layout.retired.empty()
-      ? config
-      : MergeConfigs(configs, _layout.retired, std::nullopt);
+    _layout.retired.empty() ? config : MergeConfigs(configs, _layout.retired);
+  auto kept_config = _layout.dropping.empty()
+                       ? nullptr
+                       : MergeConfigs(configs, {}, _layout.dropping);
   SDB_IF_FAILURE("SearchTable::RebuildConfig") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
@@ -218,6 +222,7 @@ void StoreLayout::RebuildConfig(Configs&& configs,
   _layout.scan_config = std::move(scan_config);
   _layout.compaction_config = std::move(compaction_config);
   _layout.compaction_stale = false;
+  _layout.kept_config = std::move(kept_config);
   ScanConfigChanged();
 }
 
@@ -279,7 +284,14 @@ bool StoreLayout::AcquireLayout(duckdb::transaction_t owner,
       ERR_MSG("table \"", name, "\" is being changed by another transaction"),
       ERR_HINT("Retry once that transaction commits or rolls back."));
   }
-  _layout.owner = owner;
+  if (acquired) {
+    _layout.config_undo = {
+      .configs = _layout.configs,
+      .config = _layout.config,
+      .scan_config = _layout.scan_config,
+    };
+    _layout.owner = owner;
+  }
   if (change == TableChange::Schema) {
     SDB_ASSERT(IsSearchTable());
     if (!_layout.schema_undo) {
@@ -307,13 +319,25 @@ void StoreLayout::ReleaseLayout(duckdb::transaction_t owner,
   _layout.owner = kNoLayoutOwner;
   _layout.exclusive = Exclusive::None;
   _layout.owner_changed = false;
-  auto undo = std::exchange(_layout.schema_undo, std::nullopt);
-  if (undo && !committed) {
-    _schema_epoch.store(undo->epoch);
-    _table_columns = std::move(undo->table_columns);
-    _compression = std::move(undo->compression);
-    _constraint_keys = std::move(undo->constraint_keys);
-    RebuildConfig(_layout.configs, _layout.building_index);
+  _layout.dropping.clear();
+  _layout.kept_config.reset();
+  auto schema = std::exchange(_layout.schema_undo, std::nullopt);
+  auto undo = std::exchange(_layout.config_undo, {});
+  if (committed) {
+    return;
+  }
+  if (_layout.config != undo.config) {
+    _layout.configs = std::move(undo.configs);
+    _layout.config = std::move(undo.config);
+    _layout.scan_config = std::move(undo.scan_config);
+    _layout.compaction_config.reset();
+    _layout.compaction_stale = true;
+  }
+  if (schema) {
+    _schema_epoch.store(schema->epoch);
+    _table_columns = std::move(schema->table_columns);
+    _compression = std::move(schema->compression);
+    _constraint_keys = std::move(schema->constraint_keys);
     _version.fetch_add(1);
   }
 }
@@ -329,12 +353,6 @@ void StoreLayout::CommitLayout(duckdb::transaction_t owner) noexcept {
   absl::MutexLock lock{&_layout_mutex};
   if (_layout.owner == owner) {
     AdoptOwnConfig();
-  }
-}
-
-void StoreLayout::PublishLayout(Tick commit) {
-  if (Self().HasVersions()) {
-    Self().PublishConfig(commit);
   }
 }
 
@@ -472,6 +490,19 @@ bool StoreLayout::HasIndexes() const {
   });
 }
 
+void StoreLayout::PrepareIndexRemoval(duckdb::idx_t index_oid) {
+  absl::MutexLock lock{&_layout_mutex};
+  if (absl::c_none_of(_layout.configs, [&](const IndexConfig& index) {
+        return index.oid == index_oid;
+      })) {
+    return;
+  }
+  auto dropping = _layout.dropping;
+  dropping.push_back(index_oid);
+  _layout.kept_config = MergeConfigs(_layout.configs, {}, dropping);
+  _layout.dropping = std::move(dropping);
+}
+
 void StoreLayout::RemoveIndexConfig(duckdb::idx_t index_oid) {
   absl::MutexLock lock{&_layout_mutex};
   const auto it = absl::c_find_if(
@@ -485,13 +516,19 @@ void StoreLayout::RemoveIndexConfig(duckdb::idx_t index_oid) {
   if (_layout.building_index == index_oid) {
     _layout.building_index.reset();
   }
-  // only for remove we want removal to stay in case of merge configs failure
-  // as this is DROP INDEX / Rollback and catalog already marked index as gone
-  // so nobody will repeat this removal. This will leave field config not
-  // updated but at least any next DLL will fix this and "stalled" fields will
-  // be not emitted anymore. If we leave _configs without deletion this will be
-  // not fixed until restart.
-  RebuildConfig(_layout.configs, _layout.building_index);
+  if (_layout.owner == kNoLayoutOwner) {
+    RebuildConfig(_layout.configs, _layout.building_index);
+    return;
+  }
+  if (std::erase(_layout.dropping, index_oid) == 0 ||
+      !_layout.dropping.empty()) {
+    return;
+  }
+  _layout.config = std::move(_layout.kept_config);
+  _layout.scan_config = _layout.config;
+  _layout.compaction_config.reset();
+  _layout.compaction_stale = true;
+  ScanConfigChanged();
 }
 
 void StoreLayout::ReleaseRetiredConfig(duckdb::idx_t index_oid) noexcept {

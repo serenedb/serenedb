@@ -134,15 +134,16 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
     this->SetRecipe(segment, field, args);
     _cost = meta.docs_count;
 
-    auto source = args.scorer->PrepareScoreBoundSource();
+    SDB_ASSERT(args.memory);
+    auto source = args.scorer->PrepareScoreBoundSource(*args.memory);
     if (source) {
       _bound_func =
         irs::detail::PrepareScore(args, segment, field.meta(), *source);
       _bound_source = std::move(source);
     } else {
-      _bound_func =
-        ScoreFunction::Constant(std::numeric_limits<score_t>::max());
-      _bound_source = std::make_unique<NoBoundSource>();
+      _bound_func = ScoreFunction::Constant(
+        *args.memory, std::numeric_limits<score_t>::max());
+      _bound_source = MakeArenaUnique<NoBoundSource>(*args.memory);
     }
 
     this->MakeScore(segment, field, args);
@@ -474,7 +475,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   ScoreFunction _bound_func;
-  ScoreBoundSource::ptr _bound_source;
+  ScoreBoundSource::ptr _bound_source = nullptr;
   std::array<uint32_t, kCachedBlocks> _cached;
   std::array<score_t, kCachedBlocks> _cached_scores;
   std::array<uint32_t, kCachedRuns> _cached_runs;

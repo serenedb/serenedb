@@ -46,7 +46,8 @@ struct SharedResourcesTest : ::testing::Test {
 
   std::shared_ptr<const StopwordSet> Stopwords(std::vector<std::string> words) {
     return StopwordSet::GetOrBuild(
-      cache, std::make_unique<StopwordSet>(std::move(words)));
+      cache, std::unique_ptr<StopwordSet>{new (TestAccount()) StopwordSet{
+               TestAccount(), tests::StringsOf(words)}});
   }
 };
 
@@ -70,17 +71,22 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 }
 
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
-  const auto before = pool.GetUsedMemory();
+  const auto reserved = pool.GetUsedMemory();
+  const auto tracked = [before = TrackedMemory()] {
+    return static_cast<size_t>(TrackedMemory() - before);
+  };
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
   const auto bytes = a->GetEstimatedCacheMemory().GetIndex();
   ASSERT_GT(bytes, 0u);
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
+  const auto used = tracked();
+  EXPECT_LE(bytes, used);
+  EXPECT_EQ(reserved, pool.GetUsedMemory());
   EXPECT_EQ(bytes, cache.GetMemoryUsage());
   auto b = a;
   a.reset();
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
+  EXPECT_EQ(used, tracked());
   b.reset();
-  EXPECT_EQ(before, pool.GetUsedMemory());
+  EXPECT_EQ(0u, tracked());
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_EQ(0u, cache.GetMemoryUsage());
 }
@@ -141,7 +147,8 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
   const auto small =
-    std::make_shared<TokenizerPool>(*db.instance, KeywordConfig(), 2);
+    std::shared_ptr<TokenizerPool>{new (TestAccount()) TokenizerPool(
+      TestAccount(), *db.instance, KeywordConfig(), 2)};
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 3; ++i) {
     leases.push_back(TokenizerPool::Acquire(small, nullptr));

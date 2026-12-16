@@ -31,11 +31,13 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::compression {
 
@@ -61,18 +63,25 @@ constexpr Method Strip(uint32_t slots) noexcept {
 
 inline constexpr uint32_t kFrameBytes = uint32_t{4} << 20;
 inline constexpr uint32_t kMaxFrameBytes = uint32_t{256} << 20;
+inline constexpr ArenaChunks kSizeChunks{.first = 256, .keep = 0};
 
 struct Frames {
   Codec codec = Codec::Zstd;
   uint64_t raw_bytes = 0;
   uint32_t frame_bytes = kFrameBytes;
-  absl::InlinedVector<uint32_t, 1> sizes;
-  absl::InlinedVector<uint32_t, 1> raw_sizes;
+  std::span<const uint32_t> sizes;
+  std::span<const uint32_t> raw_sizes;
 };
 
 struct Compressed {
+  Compressed() : budget{GlobalAccount()} {}
+  Compressed(TrackedAllocator<> account, size_t bytes, size_t sizes);
+  Compressed(Compressed&& other) noexcept;
+  Compressed& operator=(Compressed&& other) noexcept;
+
   Frames frames;
-  std::unique_ptr<byte_type[]> slots;
+  LocalBudget budget;
+  TrackedUniquePtr<byte_type[]> slots;
 };
 
 struct Packed {
@@ -85,41 +94,48 @@ struct FrameStart {
   uint64_t raw = 0;
 };
 
+size_t FrameCount(uint64_t raw_bytes, uint32_t frame_bytes) noexcept;
+
 uint64_t StoredBytes(const Frames& frames) noexcept;
 
-absl::InlinedVector<FrameStart, 1> FrameStarts(const Frames& frames);
+using FrameStartList =
+  absl::InlinedVector<FrameStart, 2, TrackedAllocator<FrameStart>>;
+
+FrameStartList FrameStarts(const Frames& frames, TrackedAllocator<> alloc);
 
 using FrameVisitor = absl::FunctionRef<void(bytes_view)>;
 using FrameSource = absl::FunctionRef<void(FrameVisitor)>;
 
-Compressed Compress(Method method, bytes_view raw,
+Compressed Compress(Method method, bytes_view raw, TrackedAllocator<> alloc,
                     uint32_t frame_bytes = kFrameBytes,
                     Parallel parallel = Serial);
 
-std::vector<Compressed> Compress(
+using CompressedBlobs = containers::StableVector<Compressed>;
+
+CompressedBlobs Compress(
   Method method, uint32_t frame_bytes, size_t blobs,
   absl::FunctionRef<void(size_t blob, FrameVisitor visit)> frames,
-  Parallel parallel = Serial);
+  TrackedAllocator<> alloc, Parallel parallel = Serial);
 
 Frames Compress(Method method, bytes_view raw, uint32_t frame_bytes,
-                std::span<byte_type> slots, Parallel parallel = Serial);
+                std::span<byte_type> slots, std::span<uint32_t> sizes,
+                TrackedAllocator<> alloc, Parallel parallel = Serial);
 
 void ForEachStored(const Frames& frames, const byte_type* slots,
                    absl::FunctionRef<void(bytes_view)> visit);
 
 void Decompress(const Frames& frames, bytes_view stored,
-                std::span<byte_type> raw, Parallel parallel = Serial);
+                std::span<byte_type> raw, TrackedAllocator<> alloc,
+                Parallel parallel = Serial);
 
 void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
-                Parallel parallel = Serial);
-
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel = Serial);
+                TrackedAllocator<> alloc, Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 
-Frames ReadFrames(duckdb::BinaryDeserializer& deserializer);
+Frames ReadFrames(duckdb::BinaryDeserializer& deserializer,
+                  ArenaAllocator& sizes);
 
 void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed);
 
@@ -132,9 +148,9 @@ void KeepPlain(Compressed& packed, FrameSource frames);
 bool IsPlain(const Compressed& packed) noexcept;
 
 Packed ReadPacked(duckdb::BinaryDeserializer& object,
-                  duckdb::MemoryStream& stream);
+                  duckdb::MemoryStream& stream, ArenaAllocator& sizes);
 
 Packed ReadPacked(duckdb::BinaryDeserializer& object,
-                  duckdb::InputFileReader& stream);
+                  duckdb::InputFileReader& stream, ArenaAllocator& sizes);
 
 }  // namespace irs::compression

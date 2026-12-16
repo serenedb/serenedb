@@ -40,7 +40,7 @@ TEST_P(EmptyFilterTestCase, empty) {
 
   std::vector<uint64_t> cost{0};
 
-  CheckQuery(irs::Empty{}, Docs{}, cost, rdr);
+  CheckQuery(irs::Empty{TestAccount()}, Docs{}, cost, rdr);
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

@@ -23,7 +23,7 @@
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
-#include <memory>
+#include <optional>
 #include <vector>
 
 #include "pg/options_parser.h"
@@ -35,7 +35,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
                       duckdb::CreateTokenizerInfo& info);
 
 using TokenizerOptionsList =
-  std::vector<std::unique_ptr<irs::analysis::TokenizerOptions>>;
+  std::vector<std::optional<irs::analysis::TokenizerOptions>>;
 
 irs::analysis::TokenizerOptions BuildStage(std::string_view type,
                                            Options options,

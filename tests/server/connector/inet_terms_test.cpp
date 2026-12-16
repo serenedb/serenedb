@@ -71,11 +71,13 @@ std::vector<irs::bstring> TermsOf(std::string_view text) {
 size_t TermCount(std::string_view text) { return TermsOf(text).size(); }
 
 std::vector<irs::bstring> ExactAndLevelTermsOf(const inet_terms::Inet& value) {
-  std::vector<irs::bstring> terms{inet_terms::ExactTermOf(value)};
+  std::vector<irs::bstring> terms{
+    irs::bstring{irs::bytes_view{inet_terms::ExactTermOf(value)}}};
   const auto network = inet_terms::Network(value, value.mask);
   for (uint32_t level = 1; level <= inet_terms::LevelCount(value.family);
        ++level) {
-    terms.push_back(inet_terms::LevelTermOf(value.family, level, network));
+    terms.emplace_back(
+      irs::bytes_view{inet_terms::LevelTermOf(value.family, level, network)});
   }
   return terms;
 }
@@ -86,8 +88,8 @@ void ExpectTermsMatchHelpers(inet_terms::Family family, uint64_t upper,
   ASSERT_TRUE(value.has_value());
   auto expected = ExactAndLevelTermsOf(*value);
   if (mask < inet_terms::MaxBits(value->family)) {
-    expected.push_back(
-      inet_terms::MaskTermOf(value->family, static_cast<uint8_t>(mask)));
+    expected.emplace_back(irs::bytes_view{
+      inet_terms::MaskTermOf(value->family, static_cast<uint8_t>(mask))});
   }
   EXPECT_EQ(expected, TermsOf(family, upper, lower, mask))
     << int{std::to_underlying(family)} << " " << upper << " " << lower << "/"

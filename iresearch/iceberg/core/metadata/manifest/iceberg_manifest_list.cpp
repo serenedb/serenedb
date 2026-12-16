@@ -642,7 +642,7 @@ static Value FieldSummaryFieldIds() {
 
 void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestList &manifest_list,
                  CopyFunction &copy, DatabaseInstance &db, ClientContext &context) {
-	auto &allocator = db.GetBufferManager().GetBufferAllocator();
+	auto allocator = db.GetBufferManager().GetBufferAllocator();
 
 	//! Create the types for the DataChunk
 

@@ -63,11 +63,11 @@ public:
 	               const idx_t file_idx_start_p, const idx_t file_idx_end_p)
 	    : BaseExecutorTask(executor), auto_detect_state(auto_detect_state), node(node_p),
 	      file_idx_start(file_idx_start_p), file_idx_end(file_idx_end_p),
-	      allocator(BufferAllocator::Get(auto_detect_state.context)), string_vector(LogicalType::VARCHAR) {
+	      allocator(BufferAllocator::Get(auto_detect_state.context), irs::kBatchChunks), string_vector(LogicalType::VARCHAR) {
 	}
 
 	static idx_t ExecuteInternal(AutoDetectState &auto_detect_state, JSONStructureNode &node, const idx_t file_idx,
-	                             ArenaAllocator &allocator, Vector &string_vector, idx_t remaining) {
+	                             irs::ArenaAllocator &allocator, Vector &string_vector, idx_t remaining) {
 		auto &context = auto_detect_state.context;
 		auto &files = auto_detect_state.files;
 		auto &json_data = auto_detect_state.json_data;
@@ -85,7 +85,7 @@ public:
 		JsonScan scan(global);
 		const auto file_size = source->FileSize();
 		while (remaining != 0) {
-			allocator.Reset();
+			allocator.Rewind();
 			const JSONNode **values = nullptr;
 			idx_t read_size = 0;
 			auto read_count = scan.Sample(values, read_size);
@@ -139,7 +139,7 @@ private:
 	const idx_t file_idx_start;
 	const idx_t file_idx_end;
 
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 	Vector string_vector;
 };
 

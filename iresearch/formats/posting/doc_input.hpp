@@ -29,17 +29,19 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 inline constexpr size_t kPrefetchedExtents = 64;
 
 using FileRanges =
-  containers::SmallVector<duckdb::FileRange, kPrefetchedExtents>;
+  containers::TrackedSmallVector<duckdb::FileRange, kPrefetchedExtents>;
 
 template<typename Metas>
-void PrefetchDocExtents(const duckdb::InputFile& file, Metas&& metas) {
-  FileRanges extents;
+void PrefetchDocExtents(const duckdb::InputFile& file, Metas&& metas,
+                        TrackedAllocator<> alloc) {
+  FileRanges extents{TrackedAllocator<duckdb::FileRange>{alloc}};
   for (const PostingMeta& meta : metas) {
     if (const auto extent = DocExtent(meta); extent != 0) {
       extents.push_back({.offset = meta.doc_start, .size = extent});

@@ -222,7 +222,9 @@ void IndexTestBase::add_segment_batched(tests::DocGeneratorBase& gen,
 // spared.
 irs::PostingMeta PostingMetaOf(const irs::TermReader& field,
                                irs::bytes_view term) {
-  auto it = field.iterator();
+  irs::LocalBudget arena_budget{TestAccount()};
+  irs::ArenaAllocator arena{arena_budget};
+  auto it = field.iterator(arena);
   return it && it->seek(term) ? it->cookie() : irs::PostingMeta{};
 }
 
@@ -256,6 +258,8 @@ class IndexTestCase : public tests::IndexTestBase {
     size_t thread_count = 16;                         // arbitrary value > 1
     std::vector<const tests::Field*> expected_terms;  // used to validate terms
                                                       // used to validate docs
+    irs::LocalBudget arena_budget{TestAccount()};
+    irs::ArenaAllocator arena{arena_budget};
     std::vector<irs::SeekTermIterator::ptr> expected_term_itrs;
 
     auto& actual_segment = actual_reader[0];
@@ -267,7 +271,7 @@ class IndexTestCase : public tests::IndexTestBase {
       ASSERT_NE(expected_index[0].fields().end(), field);
       expected_terms.emplace_back(&field->second);
       ASSERT_TRUE(nullptr != expected_terms.back());
-      expected_term_itrs.emplace_back(expected_terms.back()->iterator());
+      expected_term_itrs.emplace_back(expected_terms.back()->iterator(arena));
       ASSERT_FALSE(!expected_term_itrs.back());
     }
 
@@ -290,8 +294,10 @@ class IndexTestCase : public tests::IndexTestBase {
               std::lock_guard lock(mutex);
             }
 
-            auto act_term_itr = act_terms->iterator();
-            auto exp_terms_itr = exp_terms->iterator();
+            irs::LocalBudget arena_budget{TestAccount()};
+            irs::ArenaAllocator arena{arena_budget};
+            auto act_term_itr = act_terms->iterator(arena);
+            auto exp_terms_itr = exp_terms->iterator(arena);
             ASSERT_FALSE(!act_term_itr);
             ASSERT_FALSE(!exp_terms_itr);
 
@@ -310,7 +316,7 @@ class IndexTestCase : public tests::IndexTestBase {
 
     // validate docs async
     {
-      auto actual_term_itr = actual_terms->iterator();
+      auto actual_term_itr = actual_terms->iterator(arena);
 
       while (actual_term_itr->next()) {
         for (size_t i = 0; i < thread_count; ++i) {
@@ -328,10 +334,13 @@ class IndexTestCase : public tests::IndexTestBase {
             auto& exp_term_itr = expected_term_itrs[i];
 
             threads.emplace_back(
-              [&mutex, &act_term_itr, &exp_term_itr]() -> void {
+              [&mutex, &actual_terms, &act_term_itr, &exp_term_itr]() -> void {
                 constexpr irs::IndexFeatures kFeatures =
                   irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                   irs::IndexFeatures::Offs;
+                irs::LocalBudget thread_budget{TestAccount()};
+                irs::ArenaAllocator thread_arena{thread_budget};
+                irs::SeekTermIterator::ptr own_term_itr;
                 std::unique_ptr<tests::PostingsCursor> act_docs_itr;
                 std::unique_ptr<tests::PostingsCursor> exp_docs_itr;
 
@@ -340,8 +349,10 @@ class IndexTestCase : public tests::IndexTestBase {
                   std::lock_guard lock(mutex);
 
                   // iterators are not thread-safe
+                  own_term_itr = actual_terms->iterator(thread_arena);
+                  ASSERT_TRUE(own_term_itr->seek(act_term_itr->value()));
                   act_docs_itr =
-                    tests::Docs(act_term_itr->postings(kFeatures), kFeatures);
+                    tests::Docs(own_term_itr->postings(kFeatures), kFeatures);
                   exp_docs_itr =
                     tests::Docs(exp_term_itr->postings(kFeatures), kFeatures);
                 }
@@ -402,7 +413,7 @@ class IndexTestCase : public tests::IndexTestBase {
     // slot acquisition and poisons the batch.
     struct FieldT {
       irs::IndexFeatures features;
-      mutable irs::KeywordTokenizer token_stream;
+      mutable irs::KeywordTokenizer token_stream{TestAccount()};
 
       irs::field_id Id() const { return 424242; }
       irs::IndexFeatures GetIndexFeatures() const { return features; }
@@ -445,7 +456,9 @@ class IndexTestCase : public tests::IndexTestBase {
     irs::tests::BlobPointReader values{segment, *column};
     auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::LocalBudget arena_budget{TestAccount()};
+    irs::ArenaAllocator arena{arena_budget};
+    auto term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
     // skip docs deleted during batch rollback
     auto docs_itr = tests::MaskPostings(
@@ -475,13 +488,15 @@ class IndexTestCase : public tests::IndexTestBase {
     // 2-nd iteration: cached
     for (size_t i = 0; i < 2; ++i) {
       auto read_columns = [&expected_docs, &reader] {
+        irs::LocalBudget budget{TestAccount()};
         size_t i = 0;
         for (auto& segment : reader) {
           auto* column = segment.Column(kNameColumnId);
           if (!column) {
             return false;
           }
-          irs::tests::BlobPointReader values{segment, *column};
+          irs::tests::BlobPointReader values{segment, *column,
+                                             irs::TrackedAllocator<>{budget}};
           for (irs::doc_id_t doc = (irs::doc_limits::min)(),
                              max = segment.Docs();
                doc <= max; ++doc) {
@@ -544,7 +559,7 @@ class IndexTestCase : public tests::IndexTestBase {
     class Field {
      public:
       Field(irs::field_id id, const std::string_view& value)
-        : _stream(std::make_unique<irs::KeywordTokenizer>()),
+        : _stream(irs::MakeTrackedObject<irs::KeywordTokenizer>(TestAccount())),
           _id(id),
           _value(value) {}
       Field(Field&& other) noexcept
@@ -559,7 +574,7 @@ class IndexTestCase : public tests::IndexTestBase {
       }
 
      private:
-      mutable std::unique_ptr<irs::KeywordTokenizer> _stream;
+      mutable irs::TrackedUniquePtr<irs::KeywordTokenizer> _stream;
       irs::field_id _id;
       std::string_view _value;
     };
@@ -601,7 +616,9 @@ class IndexTestCase : public tests::IndexTestBase {
         ASSERT_NE(nullptr, field);
         ASSERT_EQ(1, field->size());
         ASSERT_EQ(2, field->docs_count());
-        auto term = field->iterator();
+        irs::LocalBudget arena_budget{TestAccount()};
+        irs::ArenaAllocator arena{arena_budget};
+        auto term = field->iterator(arena);
         ASSERT_TRUE(term->next());
         ASSERT_EQ(0, term->value().size());
         ASSERT_FALSE(term->next());
@@ -612,7 +629,9 @@ class IndexTestCase : public tests::IndexTestBase {
         ASSERT_NE(nullptr, field);
         ASSERT_EQ(1, field->size());
         ASSERT_EQ(1, field->docs_count());
-        auto term = field->iterator();
+        irs::LocalBudget arena_budget{TestAccount()};
+        irs::ArenaAllocator arena{arena_budget};
+        auto term = field->iterator(arena);
         ASSERT_TRUE(term->next());
         ASSERT_EQ(0, term->value().size());
         ASSERT_FALSE(term->next());
@@ -663,13 +682,15 @@ TEST_P(IndexTestCase, s2sequence) {
   auto* field = segment.Field(kValueFieldId);
   ASSERT_NE(nullptr, field);
   auto& expected_field = index().front().fields().at(kValueFieldId);
+  irs::LocalBudget arena_budget{TestAccount()};
+  irs::ArenaAllocator arena{arena_budget};
 
   {
-    auto terms = field->iterator();
+    auto terms = field->iterator(arena);
     ASSERT_NE(nullptr, terms);
     // The counts come from the term the iterator stands on.
 
-    auto expected_term = expected_field.iterator();
+    auto expected_term = expected_field.iterator(arena);
     ASSERT_NE(nullptr, expected_term);
 
     for (std::string_view term : sequence) {
@@ -688,11 +709,11 @@ TEST_P(IndexTestCase, s2sequence) {
   }
 
   {
-    auto terms = field->iterator();
+    auto terms = field->iterator(arena);
     ASSERT_NE(nullptr, terms);
     // The counts come from the term the iterator stands on.
 
-    auto expected_term = expected_field.iterator();
+    auto expected_term = expected_field.iterator(arena);
     ASSERT_NE(nullptr, expected_term);
 
     for (std::string_view term : sequence) {
@@ -711,11 +732,11 @@ TEST_P(IndexTestCase, s2sequence) {
   }
 
   {
-    auto terms = field->iterator();
+    auto terms = field->iterator(arena);
     ASSERT_NE(nullptr, terms);
     // The counts come from the term the iterator stands on.
 
-    auto expected_term = expected_field.iterator();
+    auto expected_term = expected_field.iterator(arena);
     ASSERT_NE(nullptr, expected_term);
 
     for (std::string_view term : sequence) {
@@ -808,7 +829,8 @@ TEST_P(IndexTestCase, europarl_docs_automaton) {
 
   for (const auto pattern : kPatterns) {
     SCOPED_TRACE(testing::Message("Pattern: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     assert_index(0, &acceptor);
@@ -847,7 +869,8 @@ TEST_P(IndexTestCase, europarl_docs_big_automaton) {
 
   for (const auto pattern : kPatterns) {
     SCOPED_TRACE(testing::Message("Pattern: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     assert_index(0, &acceptor);
@@ -1235,7 +1258,8 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   // Per-field norm column is exposed through SegmentView::Norms()
   // (point reads only -- no iterator). Make sure the segment
   // actually surfaces it before we move on to the cs read-back path.
-  ASSERT_NE(nullptr, segment.Norms(field->meta().norm));
+  irs::PlanMemory norms_memory{TestAlloc().Budget()};
+  ASSERT_NE(nullptr, segment.Norms(norms_memory, field->meta().norm));
 
   const auto* column = segment.Column(kNameColumnId);
   ASSERT_NE(nullptr, column);
@@ -1244,7 +1268,9 @@ TEST_P(IndexTestCase, segment_column_user_system) {
             segment.Docs());  // total count of documents (+1 for doc0)
   auto terms = segment.Field(kSameFieldId);
   ASSERT_NE(nullptr, terms);
-  auto term_itr = terms->iterator();
+  irs::LocalBudget arena_budget{TestAccount()};
+  irs::ArenaAllocator arena{arena_budget};
+  auto term_itr = terms->iterator(arena);
   ASSERT_TRUE(term_itr->next());
 
   for (auto docs_itr =
@@ -1312,7 +1338,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -1337,7 +1365,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -1380,7 +1410,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1405,7 +1437,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1448,7 +1482,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::LocalBudget arena_budget{TestAccount()};
+    irs::ArenaAllocator arena{arena_budget};
+    auto term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     const auto* column = segment.Column(kNameColumnId);
@@ -1490,7 +1526,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1514,7 +1552,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_EQ(expected_name.size(), segment.Docs());
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1560,7 +1600,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::LocalBudget arena_budget{TestAccount()};
+    irs::ArenaAllocator arena{arena_budget};
+    auto term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     const auto* column = segment.Column(kNameColumnId);
@@ -1608,7 +1650,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                                   // B, C, D masked)
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1633,7 +1677,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1679,7 +1725,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
               segment.Docs());  // total count of documents
     auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
-    auto term_itr = terms->iterator();
+    irs::LocalBudget arena_budget{TestAccount()};
+    irs::ArenaAllocator arena{arena_budget};
+    auto term_itr = terms->iterator(arena);
     ASSERT_TRUE(term_itr->next());
 
     const auto* column = segment.Column(kNameColumnId);
@@ -1726,7 +1774,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents (+1 == B masked)
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1751,7 +1801,9 @@ TEST_P(IndexTestCase, segment_compact_policy) {
                 segment.Docs());  // total count of documents (+1 == D masked)
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       const auto* column = segment.Column(kNameColumnId);
@@ -1951,7 +2003,9 @@ TEST_P(IndexTestCase, segment_options) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -1976,7 +2030,9 @@ TEST_P(IndexTestCase, segment_options) {
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -2015,7 +2071,9 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_EQ(expected_name.size(), segment.Docs());
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -2040,7 +2098,9 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_EQ(expected_name.size(), segment.Docs());
       auto terms = segment.Field(kSameFieldId);
       ASSERT_NE(nullptr, terms);
-      auto term_itr = terms->iterator();
+      irs::LocalBudget arena_budget{TestAccount()};
+      irs::ArenaAllocator arena{arena_budget};
+      auto term_itr = terms->iterator(arena);
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
@@ -2141,7 +2201,8 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
     const auto norm = field_reader->meta().norm;
     ASSERT_TRUE(irs::field_limits::valid(norm));
 
-    auto norm_reader = segment.Norms(norm);
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    auto norm_reader = segment.Norms(memory, norm);
     ASSERT_NE(nullptr, norm_reader);
     EXPECT_EQ(norm_reader->Get(1), 0);
     EXPECT_EQ(norm_reader->Get(2), 1);

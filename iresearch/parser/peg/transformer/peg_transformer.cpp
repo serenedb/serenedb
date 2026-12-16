@@ -198,7 +198,7 @@ TransformStep TransformStep::Child(TransformInput input) {
 	return TransformStep(input, nullptr);
 }
 
-TransformStep TransformStep::Complete(arena_ptr<TransformResultValue> result) {
+TransformStep TransformStep::Complete(irs::ArenaUniquePtr<TransformResultValue> result) {
 	D_ASSERT(result);
 	return TransformStep(std::nullopt, std::move(result));
 }
@@ -207,7 +207,7 @@ std::optional<TransformInput> TransformStep::GetChild() {
 	return child;
 }
 
-arena_ptr<TransformResultValue> TransformStep::TakeResult() {
+irs::ArenaUniquePtr<TransformResultValue> TransformStep::TakeResult() {
 	D_ASSERT(!child);
 	D_ASSERT(result);
 	return std::move(result);
@@ -230,14 +230,14 @@ GeneratedTransformProcess::~GeneratedTransformProcess() {
 
 void GeneratedTransformProcess::ResizeChildSlots(idx_t count) {
 	auto data =
-	    transformer.allocator.AllocateAligned(count * (sizeof(arena_ptr<TransformResultValue>) + sizeof(PendingChild)));
-	auto slots = reinterpret_cast<arena_ptr<TransformResultValue> *>(data);
-	auto pending = reinterpret_cast<PendingChild *>(data + count * sizeof(arena_ptr<TransformResultValue>));
+	    transformer.allocator.AllocateAligned(count * (sizeof(irs::ArenaUniquePtr<TransformResultValue>) + sizeof(PendingChild)));
+	auto slots = reinterpret_cast<irs::ArenaUniquePtr<TransformResultValue> *>(data);
+	auto pending = reinterpret_cast<PendingChild *>(data + count * sizeof(irs::ArenaUniquePtr<TransformResultValue>));
 	for (idx_t i = 0; i < count; i++) {
 		if (i < child_results.count) {
-			new (slots + i) arena_ptr<TransformResultValue>(std::move(child_results.slots[i]));
+			new (slots + i) irs::ArenaUniquePtr<TransformResultValue>(std::move(child_results.slots[i]));
 		} else {
-			new (slots + i) arena_ptr<TransformResultValue>();
+			new (slots + i) irs::ArenaUniquePtr<TransformResultValue>();
 		}
 	}
 	for (idx_t i = 0; i < child_results.count; i++) {
@@ -260,7 +260,7 @@ void GeneratedTransformProcess::ThrowUnexpectedResult(idx_t slot) const {
 	throw InternalException("Unexpected transformer result type for slot %llu in rule '%s'", slot, info.name);
 }
 
-void GeneratedTransformProcess::SetChildResult(idx_t slot, arena_ptr<TransformResultValue> result) {
+void GeneratedTransformProcess::SetChildResult(idx_t slot, irs::ArenaUniquePtr<TransformResultValue> result) {
 	if (slot >= child_results.size()) {
 		throw InternalException("Invalid transformer result slot %llu for rule '%s'", slot, info.name);
 	}
@@ -300,7 +300,7 @@ TransformStep GeneratedTransformProcess::NextStep() {
 	return NextStep();
 }
 
-arena_ptr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &transformer,
+irs::ArenaUniquePtr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &transformer,
                                                                 ParseResult &parse_result) const {
 	if (!transform_process) {
 		throw NotImplementedException("No transform process found for rule '%s'", parse_result.Name());
@@ -312,7 +312,7 @@ arena_ptr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &
 	return result;
 }
 
-TransformStep GeneratedTransformProcess::Resume(arena_ptr<TransformResultValue> child_result) {
+TransformStep GeneratedTransformProcess::Resume(irs::ArenaUniquePtr<TransformResultValue> child_result) {
 	D_ASSERT(!completed);
 	D_ASSERT(child_result_slot.IsValid() == bool(child_result));
 	if (child_result) {
@@ -341,7 +341,7 @@ void TransformStack::InitializeFrame(TransformStackFrame &frame) {
 	frame.process = frame.rule->StartTransform(transformer, frame.parse_result);
 }
 
-arena_ptr<TransformResultValue> TransformStack::ExecuteFrame(TransformStackFrame &frame) {
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::ExecuteFrame(TransformStackFrame &frame) {
 	transformer.running_frame = frame;
 	if (!frame.process) {
 		InitializeFrame(frame);
@@ -356,8 +356,8 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteFrame(TransformStackFrame
 	return nullptr;
 }
 
-arena_ptr<TransformResultValue>
-TransformStack::FinishFrame(TransformStackFrame &frame, arena_ptr<TransformResultValue> result, idx_t &result_height) {
+irs::ArenaUniquePtr<TransformResultValue>
+TransformStack::FinishFrame(TransformStackFrame &frame, irs::ArenaUniquePtr<TransformResultValue> result, idx_t &result_height) {
 	result_height = frame.height + 1;
 #ifdef D_ASSERT_IS_ENABLED
 	transformer.VerifyResultHeight(frame.parse_result, *result, result_height);
@@ -367,8 +367,8 @@ TransformStack::FinishFrame(TransformStackFrame &frame, arena_ptr<TransformResul
 }
 
 template <class PROCESS>
-arena_ptr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, TransformStackFrame &frame, idx_t depth) {
-	arena_ptr<TransformResultValue> child_result;
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, TransformStackFrame &frame, idx_t depth) {
+	irs::ArenaUniquePtr<TransformResultValue> child_result;
 	while (true) {
 		transformer.running_frame = frame;
 		auto step = process.Resume(std::move(child_result));
@@ -382,7 +382,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, Tra
 	}
 }
 
-arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformProcess &process,
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformProcess &process,
                                                            TransformStackFrame &frame, idx_t depth) {
 	while (true) {
 		while (process.HasPendingChild()) {
@@ -405,7 +405,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformPro
 	}
 }
 
-arena_ptr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput input, idx_t depth,
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput input, idx_t depth,
                                                                  idx_t &result_height) {
 	if (depth >= MAX_RECURSION_DEPTH) {
 		return ExecuteFrames(input, result_height);
@@ -415,7 +415,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput 
 		throw InternalException("No registered data exists for rule '%s'", frame.parse_result.Name());
 	}
 	transformer.running_frame = frame;
-	arena_ptr<TransformResultValue> result;
+	irs::ArenaUniquePtr<TransformResultValue> result;
 	auto generated_transform = frame.rule->generated_transform;
 	if (generated_transform.IsValid()) {
 		GeneratedTransformProcess process(transformer, TransformInput {frame.parse_result},
@@ -428,7 +428,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput 
 	return FinishFrame(frame, std::move(result), result_height);
 }
 
-arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput input, idx_t &result_height) {
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput input, idx_t &result_height) {
 	D_ASSERT(frames.empty());
 	if (frames.capacity() == 0) {
 		frames.reserve(INITIAL_FRAME_CAPACITY);
@@ -455,7 +455,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput inp
 	throw InternalException("Transformer stack completed without a result");
 }
 
-arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
+irs::ArenaUniquePtr<TransformResultValue> TransformStack::Execute(TransformInput input) {
 	D_ASSERT(frames.empty());
 	return ExecuteRecursive(input, 0, height);
 }
@@ -463,7 +463,7 @@ arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
 #ifdef DEBUG
 #endif
 
-arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &parse_result) {
+irs::ArenaUniquePtr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &parse_result) {
 	auto rule = parse_result.GetRule();
 	if (!rule) {
 		throw InternalException("No registered data exists for rule '%s'", parse_result.Name());
@@ -481,7 +481,7 @@ arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &p
 	return result;
 }
 
-PEGTransformer::PEGTransformer(ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
+PEGTransformer::PEGTransformer(irs::ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
                                const CompiledGrammar &grammar_p)
     : allocator(allocator), token_iterator(token_iterator), options(options_p), grammar(grammar_p) {
 }

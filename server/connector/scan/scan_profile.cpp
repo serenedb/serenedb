@@ -157,7 +157,7 @@ ScanProfile::ScanProfile(irs::FilterTree filter, ScanChecks checks,
   : _filter{std::move(filter)},
     _checks{std::move(checks)},
     _lookup_source{std::move(lookup_source)},
-    _query{FiltersOf(_filter), nested},
+    _query{irs::GlobalAccount(), FiltersOf(_filter), nested},
     _snapshot_ticks{snapshot_ticks} {}
 
 void ScanProfile::FinishInit() {

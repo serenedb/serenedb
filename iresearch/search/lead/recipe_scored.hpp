@@ -76,7 +76,7 @@ class RecipeScored {
       detail::NoAttributes());
   }
 
-  void CollectScorers(std::vector<ScoreFunction>& out) {
+  void CollectScorers(ArenaAppender<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());
   }
 

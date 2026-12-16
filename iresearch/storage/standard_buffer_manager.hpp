@@ -108,7 +108,7 @@ public:
 
 	void SetTemporaryDirectory(const std::string &new_dir) final;
 
-	DUCKDB_API Allocator &GetBufferAllocator() final;
+	DUCKDB_API irs::TrackedAllocator<> GetBufferAllocator() final;
 
 	const DatabaseInstance &GetDatabase() const override {
 		return db;
@@ -175,10 +175,6 @@ protected:
 
 	const char *InMemoryWarning();
 
-	static data_ptr_t BufferAllocatorAllocate(PrivateAllocatorData *private_data, idx_t size);
-	static void BufferAllocatorFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
-	static data_ptr_t BufferAllocatorRealloc(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-	                                         idx_t size);
 	//! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for this BlockHandle and
 	//! overwrites the data within with garbage. Any readers that do not hold the pin will notice
 	void VerifyZeroReaders(BlockLock &l, BlockMemory &memory);
@@ -219,10 +215,8 @@ protected:
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers
 	ABSL_CACHELINE_ALIGNED std::atomic<block_id_t> temporary_id;
-	//! Allocator associated with the buffer manager, that passes all allocations through this buffer manager
-	ABSL_CACHELINE_ALIGNED Allocator buffer_allocator;
 	//! Block manager for temp data
-	std::unique_ptr<BlockManager> temp_block_manager;
+	ABSL_CACHELINE_ALIGNED std::unique_ptr<BlockManager> temp_block_manager;
 	//! Temporary evicted memory data per tag
 	std::atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
 	//! Buffers written to and read back from temporary files per tag, since start

@@ -644,7 +644,7 @@ void SortedRunMergerLocalState::TemplatedMergePartition(SortedRunMergerGlobalSta
 
 	if (!merged_partition.IsSet()) {
 		merged_partition =
-		    BufferAllocator::Get(gstate.context).Allocate(gstate.merger.partition_size * sizeof(SORT_KEY));
+		    AllocatedData(BufferAllocator::Get(gstate.context), gstate.merger.partition_size * sizeof(SORT_KEY));
 	}
 	auto merged_partition_keys = reinterpret_cast<SORT_KEY *>(merged_partition.get());
 	merged_partition_count = 0;

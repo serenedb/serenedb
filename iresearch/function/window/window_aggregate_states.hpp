@@ -47,7 +47,7 @@ struct WindowAggregateStates {
 	//! The size of each state
 	const idx_t state_size;
 	//! The allocator to use
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 	//! Data pointer that contains the state data
 	std::vector<data_t> states;
 	//! Reused result state container for the window functions

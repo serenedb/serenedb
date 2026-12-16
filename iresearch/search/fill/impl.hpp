@@ -35,7 +35,7 @@
 namespace irs::fill {
 
 template<typename Leaf>
-class Impl : public Node {
+class Impl final : public Node {
  public:
   static constexpr bool kRestricts = Type<Leaf>;
   static_assert(Producer<Leaf> || ScoredType<Leaf>);
@@ -159,7 +159,7 @@ class Erased {
   IRS_FORCE_INLINE bool Valid() const noexcept { return _node != nullptr; }
 
  private:
-  Node::ptr _node;
+  Node::ptr _node = nullptr;
 };
 
 }  // namespace irs::fill

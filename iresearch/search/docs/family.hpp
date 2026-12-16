@@ -93,8 +93,8 @@ struct Family : detail::RootFamily<Context> {
 
   static Result Make(const ExactVectorQuery& query, const Context& ctx);
 
-  static Result Make(const EmptyQueryBuilder&, const Context&) {
-    return memory::make_managed<Empty>();
+  static Result Make(const EmptyQueryBuilder&, const Context& ctx) {
+    return MakeArenaUnique<Empty>(ctx.memory);
   }
 };
 

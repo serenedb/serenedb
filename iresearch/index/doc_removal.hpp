@@ -30,8 +30,10 @@
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -53,11 +55,15 @@ struct DocRemoval {
     DocumentMask docs;
   };
 
-  std::vector<Group> groups;
+  containers::StableVector<Group> groups{GlobalAccount()};
 };
 
 class DocRemovalBuilder {
  public:
+  DocRemovalBuilder() = default;
+  DocRemovalBuilder(const DocRemovalBuilder& other);
+  DocRemovalBuilder(DocRemovalBuilder&&) noexcept = default;
+
   void Add(uint32_t index, doc_id_t doc);
   void AddRange(uint32_t index, doc_id_t first, doc_id_t last);
   DocumentMaskBuilder& Group(uint32_t index);
@@ -65,15 +71,24 @@ class DocRemovalBuilder {
                                  Parallel parallel = Serial);
 
   bool Empty() const noexcept {
-    return absl::c_all_of(
-      _groups, [](const auto& group) { return group.second.Empty(); });
+    return absl::c_all_of(_builders,
+                          [](const auto& builder) { return builder.Empty(); });
   }
 
   std::shared_ptr<const DocRemoval> Finish(
     std::span<const SegmentView> segments, Parallel parallel = Serial) &&;
 
  private:
-  std::vector<std::pair<uint32_t, DocumentMaskBuilder>> _groups;
+  struct Slot {
+    uint32_t index = 0;
+    uint32_t builder = 0;
+  };
+
+  DocumentMaskBuilder& Append(uint32_t index, DocumentMaskBuilder&& builder);
+  void Clear() noexcept;
+
+  TrackedVector<Slot> _slots{GlobalAccount()};
+  containers::StableVector<DocumentMaskBuilder> _builders{GlobalAccount()};
   size_t _last = 0;
 };
 
@@ -86,6 +101,6 @@ struct MappedRow {
 };
 
 void MapRows(const DocMap& map, std::span<const uint64_t> rows,
-             std::vector<MappedRow>& out);
+             TrackedVector<MappedRow>& out);
 
 }  // namespace irs

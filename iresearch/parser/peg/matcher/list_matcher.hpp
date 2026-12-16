@@ -16,7 +16,7 @@ public:
 	explicit ListMatcher(std::vector<std::reference_wrapper<Matcher>> matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
 
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
+	DUCKDB_API irs::ArenaUniquePtr<MatchProcess> StartMatch(MatchState &state) const override;
 
 	//! The child that can stand in for this rule's own result, or nullptr when the rule has to build one
 	static optional_ptr<ParseResult> FindCollapsibleResult(std::span<const std::reference_wrapper<ParseResult>> children);

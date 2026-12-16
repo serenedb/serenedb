@@ -25,10 +25,10 @@
 #include <s2/s2point.h>
 #include <s2/s2region.h>
 
-#include <memory>
-#include <vector>
+#include <utility>
 
 #include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 class S2Polyline;
 class S2LatLngRect;
@@ -52,12 +52,15 @@ class ShapeContainer final {
     S2Multipolyline = 5,
   };
 
+  using allocator_type = TrackedAllocator<>;
+
   ShapeContainer(const ShapeContainer& other) = delete;
   ShapeContainer& operator=(const ShapeContainer& other) = delete;
 
-  ShapeContainer() noexcept = default;
+  explicit ShapeContainer(TrackedAllocator<> alloc) noexcept : _alloc{alloc} {}
   ShapeContainer(ShapeContainer&& other) noexcept
     : _data{std::move(other._data)},
+      _alloc{other._alloc},
       _type{std::exchange(other._type, Type::Empty)},
       _options{std::exchange(other._options, coding::Options::Invalid)} {}
   ShapeContainer& operator=(ShapeContainer&& other) noexcept {
@@ -66,6 +69,8 @@ class ShapeContainer final {
     std::swap(_options, other._options);
     return *this;
   }
+
+  TrackedAllocator<> get_allocator() const noexcept { return _alloc; }
 
   bool empty() const noexcept { return _type == Type::Empty; }
 
@@ -82,13 +87,14 @@ class ShapeContainer final {
   const S2Region* region() const noexcept { return _data.get(); }
   Type type() const noexcept { return _type; }
 
-  void reset(std::unique_ptr<S2Region> region, Type type,
+  void reset(TrackedUniquePtr<S2Region> region, Type type,
              coding::Options options = coding::Options::Invalid) noexcept;
   void reset(S2Point point, coding::Options options = coding::Options::Invalid);
+  void clear() noexcept;
 
   // Using s2 Encode/Decode
   void Encode(Encoder& encoder, coding::Options options) const;
-  bool Decode(Decoder& decoder, std::vector<S2Point>& cache);
+  bool Decode(Decoder& decoder, TrackedVector<S2Point>& cache);
 
   void setCoding(coding::Options options) noexcept { _options = options; }
 
@@ -96,7 +102,8 @@ class ShapeContainer final {
   template<ShapeContainer::Type Type, typename T>
   void decodeImpl(Decoder& decoder);
 
-  std::unique_ptr<S2Region> _data;
+  TrackedUniquePtr<S2Region> _data;
+  TrackedAllocator<> _alloc;
   Type _type{Type::Empty};
   coding::Options _options{coding::Options::Invalid};
 };

@@ -59,6 +59,11 @@
 namespace irs::optimizer {
 namespace {
 
+using FieldSet = containers::TrackedFlatHashSet<field_id>;
+
+template<typename T, size_t N>
+using Inlined = absl::InlinedVector<T, N, TrackedAllocator<T>>;
+
 struct BooleanNormalizeTermsRule {
   static constexpr std::string_view kName = "boolean_normalize_terms";
   static constexpr std::array kTargets{Type<BooleanFilter>::id()};
@@ -172,10 +177,7 @@ void PushDown(BooleanFilter& node) {
 }
 
 void MoveClauses(BooleanFilter& to, Occur occur, Clauses& from) {
-  for (auto& term : from.terms) {
-    to.Add(std::move(term), occur);
-  }
-  from.terms.clear();
+  to.MoveTerms(from.terms, occur);
   for (auto& filter : from.filters) {
     to.Add(std::move(filter), occur);
   }
@@ -201,36 +203,11 @@ bool Overlaps(const Clauses& lhs, const Clauses& rhs) {
   });
 }
 
-size_t DedupTerms(std::vector<TermClause>& terms, ScoreMergeType merge,
-                  bool scored) {
-  if (terms.size() < 2) {
-    return 0;
-  }
-  const auto same = [scored](const TermClause& lhs, const TermClause& rhs) {
-    return scored ? !TermClauseLess{}(lhs, rhs) : !TermPostingLess{}(lhs, rhs);
-  };
-  size_t kept = 0;
-  for (size_t i = 1; i != terms.size(); ++i) {
-    if (same(terms[kept], terms[i])) {
-      if (scored) {
-        MergeBoost(terms[kept].boost, terms[i].boost, merge);
-      }
-      continue;
-    }
-    if (++kept != i) {
-      terms[kept] = std::move(terms[i]);
-    }
-  }
-  const auto dropped = terms.size() - (kept + 1);
-  terms.resize(kept + 1);
-  return dropped;
-}
-
 bool Unreachable(const BooleanFilter& node) noexcept {
   return node.MinShouldMatch() > node.Size(Occur::Should);
 }
 
-size_t DedupFilters(std::vector<Filter::ptr>& filters) {
+size_t DedupFilters(TrackedVector<Filter::ptr>& filters) {
   const auto before = filters.size();
   for (size_t i = 0; i < filters.size(); ++i) {
     const auto& keep = *filters[i];
@@ -256,16 +233,16 @@ bool NormalizeTerms(BooleanFilter& node, bool scored) {
     if (tail == filters.end()) {
       continue;
     }
-    std::vector<Filter::ptr> terms{std::make_move_iterator(tail),
-                                   std::make_move_iterator(filters.end())};
+    TrackedVector<Filter::ptr> terms{std::make_move_iterator(tail),
+                                     std::make_move_iterator(filters.end()),
+                                     filters.get_allocator()};
     filters.erase(tail, filters.end());
     for (auto& term : terms) {
       node.Add(std::move(term), occur);
     }
     if (occur != Occur::Should || node.MinShouldMatch() <= 1) {
-      DedupTerms(node.Bucket(occur).terms,
-                 occur == Occur::MustNot ? ScoreMergeType::Noop : merge,
-                 scored);
+      node.Bucket(occur).terms.Dedup(
+        occur == Occur::MustNot ? ScoreMergeType::Noop : merge, scored);
     }
     changed = true;
   }
@@ -290,13 +267,14 @@ bool BooleanMinShouldMatchRule::Apply(Filter::ptr& slot,
   const auto min_should_match = node.MinShouldMatch();
   const auto size = node.Size(Occur::Should);
   if (min_should_match > size) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
   if (min_should_match == 0 || min_should_match != size) {
     return false;
   }
-  auto should = std::exchange(node.Bucket(Occur::Should), Clauses{});
+  auto should =
+    std::exchange(node.Bucket(Occur::Should), Clauses{node.get_allocator()});
   node.SetMinShouldMatch(0);
   MoveClauses(node, Occur::Must, should);
   return true;
@@ -306,12 +284,12 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& node = irs::utils::downCast<BooleanFilter>(*slot);
   if (AnyFilter(node.Filters(Occur::Must), IsEmptyFilter) ||
       AnyFilter(node.Filters(Occur::MustNot), IsAllDocs)) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
   if (node.Size(Occur::MustNot) != 0 && node.Size(Occur::Must) == 0 &&
       (node.MinShouldMatch() == 0 || node.Size(Occur::Should) == 0)) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
   bool changed =
@@ -319,7 +297,7 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   changed |=
     EraseFilters(node.Bucket(Occur::Should).filters, IsEmptyFilter) != 0;
   if (Unreachable(node)) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
 
@@ -355,11 +333,11 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
       std::min<uint32_t>(min_should_match, static_cast<uint32_t>(dropped));
     if (dropped != 0 && min_should_match == 0 &&
         node.Size(Occur::MustNot) != 0 && node.Size(Occur::Must) == 0) {
-      node.Add(std::make_unique<All>(), Occur::Must);
+      node.Add(MakeTrackedObject<All>(node.get_allocator()), Occur::Must);
       changed = true;
     }
     if (min_should_match == 0 && node.Size(Occur::Should) != 0) {
-      node.Bucket(Occur::Should) = {};
+      node.Bucket(Occur::Should) = Clauses{node.get_allocator()};
       changed = true;
     }
     if (min_should_match != node.MinShouldMatch()) {
@@ -370,7 +348,7 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 
   if (changed && node.MinShouldMatch() == 0 && node.Size(Occur::Must) == 0 &&
       node.Size(Occur::Should) == 0 && node.Size(Occur::MustNot) == 0) {
-    auto all = std::make_unique<All>();
+    auto all = MakeTrackedObject<All>(node.get_allocator());
     all->SetBoost(node.GetBoost());
     all->SetScorer(node.GetScorer());
     slot = std::move(all);
@@ -382,7 +360,7 @@ bool BooleanAbsorbRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& node = irs::utils::downCast<BooleanFilter>(*slot);
   if (Overlaps(node.Bucket(Occur::Must), node.Bucket(Occur::MustNot))) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
 
@@ -399,25 +377,19 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     auto& other = node.Bucket(occur);
     size_t dropped = 0;
 
-    auto out = should.terms.begin();
-    auto match = other.terms.begin();
-    for (auto it = should.terms.begin(); it != should.terms.end(); ++it) {
-      while (match != other.terms.end() && less(*match, *it)) {
+    auto* match = other.terms.begin();
+    dropped += should.terms.EraseIf([&](const TermClause& term) {
+      while (match != other.terms.end() && less(*match, term)) {
         ++match;
       }
-      if (match != other.terms.end() && !less(*it, *match)) {
-        if (by_scorer) {
-          MergeBoost(match->boost, it->boost, node.MergeType());
-        }
-        ++dropped;
-        continue;
+      if (match == other.terms.end() || less(term, *match)) {
+        return false;
       }
-      if (out != it) {
-        *out = std::move(*it);
+      if (by_scorer) {
+        MergeBoost(match->boost, term.boost, node.MergeType());
       }
-      ++out;
-    }
-    should.terms.erase(out, should.terms.end());
+      return true;
+    });
 
     dropped += EraseFilters(should.filters, [&](const Filter& child) {
       const auto survivor =
@@ -449,18 +421,18 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   }
 
   if (Unreachable(node)) {
-    slot = std::make_unique<Empty>();
+    slot = MakeTrackedObject<Empty>(slot->get_allocator());
     return true;
   }
 
   const auto merge = node.MergeType();
   const bool scores = !ScoreIsIgnored(node, ctx);
-  changed |= DedupTerms(node.Bucket(Occur::Must).terms, merge, scores) != 0;
+  changed |= node.Bucket(Occur::Must).terms.Dedup(merge, scores) != 0;
   if (node.MinShouldMatch() <= 1) {
-    const auto dropped = DedupTerms(should.terms, merge, scores);
+    const auto dropped = should.terms.Dedup(merge, scores);
     changed |= dropped != 0;
     if (Unreachable(node)) {
-      slot = std::make_unique<Empty>();
+      slot = MakeTrackedObject<Empty>(slot->get_allocator());
       return true;
     }
   }
@@ -471,7 +443,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     if (node.MinShouldMatch() <= 1) {
       changed |= DedupFilters(should.filters) != 0;
       if (Unreachable(node)) {
-        slot = std::make_unique<Empty>();
+        slot = MakeTrackedObject<Empty>(slot->get_allocator());
         return true;
       }
     }
@@ -508,18 +480,15 @@ bool IsNullMarker(DictRef dict) noexcept {
   return dict.member == DictMember::Nulls;
 }
 
-void AddAnchor(field_id field, DictRef dict,
-               irs::containers::FlatHashSet<field_id>& out) {
+void AddAnchor(field_id field, DictRef dict, FieldSet& out) {
   if (field_limits::valid(field) && !IsNullMarker(dict)) {
     out.insert(field);
   }
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<field_id>& out);
+void CollectAnchors(const Filter& node, FieldSet& out);
 
-void CollectBucketAnchors(const BooleanFilter& node,
-                          irs::containers::FlatHashSet<field_id>& out) {
+void CollectBucketAnchors(const BooleanFilter& node, FieldSet& out) {
   const auto& must = node.Bucket(Occur::Must);
   for (const auto& term : must.terms) {
     AddAnchor(term.field, term.dict, out);
@@ -532,8 +501,8 @@ void CollectBucketAnchors(const BooleanFilter& node,
   if (node.MinShouldMatch() < 1 || should.empty()) {
     return;
   }
-  irs::containers::FlatHashSet<field_id> common;
-  irs::containers::FlatHashSet<field_id> branch;
+  FieldSet common{TrackedAllocator<field_id>{node.get_allocator()}};
+  FieldSet branch{TrackedAllocator<field_id>{node.get_allocator()}};
   bool first = true;
   const auto fold = [&](auto&& collect) {
     if (!first && common.empty()) {
@@ -558,8 +527,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
   out.insert(common.begin(), common.end());
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<field_id>& out) {
+void CollectAnchors(const Filter& node, FieldSet& out) {
   if (node.type() == Type<BooleanFilter>::id()) {
     CollectBucketAnchors(irs::utils::downCast<BooleanFilter>(node), out);
     return;
@@ -576,7 +544,7 @@ bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   if (excluded.empty()) {
     return false;
   }
-  irs::containers::FlatHashSet<field_id> anchors;
+  FieldSet anchors{TrackedAllocator<field_id>{node.get_allocator()}};
   bool ready = false;
   const auto vacuous = [&](field_id field, DictRef dict) {
     if (!IsNullMarker(dict) || !field_limits::valid(field)) {
@@ -590,7 +558,7 @@ bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   };
 
   const auto before = excluded.size();
-  std::erase_if(excluded.terms, [&](const TermClause& clause) {
+  excluded.terms.EraseIf([&](const TermClause& clause) {
     return vacuous(clause.field, clause.dict);
   });
   std::erase_if(excluded.filters, [&](const Filter::ptr& child) {
@@ -617,7 +585,9 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     SDB_UNREACHABLE();
   };
 
-  absl::InlinedVector<std::pair<Occur, Filter::ptr>, 4> nested;
+  using NestedChild = std::pair<Occur, Filter::ptr>;
+  Inlined<NestedChild, 4> nested{
+    TrackedAllocator<NestedChild>{node.get_allocator()}};
   for (const auto occur : kAllOccur) {
     for (auto& child : node.Bucket(occur).filters) {
       const auto* inner = AsNested(*child, node, occur, ctx);
@@ -656,7 +626,8 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
       MoveClauses(node, Occur::Must, excluded);
       continue;
     }
-    inner.Bucket(Occur::Should) = std::exchange(excluded, Clauses{});
+    inner.Bucket(Occur::Should) =
+      std::exchange(excluded, Clauses{inner.get_allocator()});
     inner.SetMinShouldMatch(1);
     node.Add(std::move(child), Occur::Must);
   }
@@ -683,10 +654,10 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
   auto& bucket = node.Bucket(occur);
   if (!bucket.terms.empty()) {
     auto& clause = bucket.terms.front();
-    auto by_term = std::make_unique<ByTerm>();
+    auto by_term = MakeTrackedObject<ByTerm>(node.get_allocator());
     *by_term->mutable_field_id() = clause.field;
     *by_term->mutable_dict() = clause.dict;
-    by_term->mutable_options()->term = std::move(clause.term);
+    by_term->mutable_options()->term = bucket.terms.Take(0);
     by_term->SetBoost(node.GetBoost() * clause.boost);
     by_term->SetScorer(ResolveScorer(clause.scorer, node.GetScorer()));
     slot = std::move(by_term);
@@ -695,7 +666,8 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
   auto& child = *bucket.filters.front();
   FoldBoost(child, node.GetBoost(), ctx.scored);
   child.SetScorer(ResolveScorer(child.GetScorer(), node.GetScorer()));
-  slot = std::move(bucket.filters.front());
+  auto lifted = std::move(bucket.filters.front());
+  slot = std::move(lifted);
   return true;
 }
 
@@ -717,7 +689,7 @@ struct OrAcceptorFusionRule {
   };
 
   static std::optional<AcceptorInfo> InfoOf(const Filter& child);
-  static bool AppendParts(bstring& key, const Filter& child);
+  static bool AppendParts(TrackedBstring& key, const Filter& child);
 };
 
 struct AndAcceptorFusionRule {
@@ -727,13 +699,14 @@ struct AndAcceptorFusionRule {
   struct Operand {
     field_id field;
     DictRef dict;
-    bstring pattern;
+    TrackedBstring pattern;
     TermBounds bounds;
     TermAcceptorSource::ptr exact;
     std::shared_ptr<const LevenshteinAcceptor> fuzzy;
   };
 
-  static std::optional<Operand> OperandOf(const TermClause& term);
+  static std::optional<Operand> OperandOf(const TermClause& term,
+                                          TrackedAllocator<> alloc);
   static std::optional<Operand> OperandOf(const Filter& child);
 };
 
@@ -799,7 +772,8 @@ std::optional<OrAcceptorFusionRule::AcceptorInfo> OrAcceptorFusionRule::InfoOf(
   return std::nullopt;
 }
 
-bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
+bool OrAcceptorFusionRule::AppendParts(TrackedBstring& key,
+                                       const Filter& child) {
   using Kind = RegexpAcceptor::PartKind;
   const auto part = [&key](Kind kind) {
     return [&key, kind](bytes_view pattern) {
@@ -809,13 +783,14 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   };
   const auto type = child.type();
   if (type == Type<ByTerm>::id()) {
-    return part(Kind::Term)(irs::utils::downCast<ByTerm>(child).options().term);
+    return part(Kind::Term)(
+      irs::utils::downCast<ByTerm>(child).options().term.AsBytesView());
   }
   if (type == Type<ByPrefix>::id()) {
     return part(Kind::Prefix)(
       irs::utils::downCast<ByPrefix>(child).options().term);
   }
-  bstring buf;
+  TrackedBstring buf{key.get_allocator()};
   if (type == Type<ByWildcard>::id()) {
     const auto& options = irs::utils::downCast<ByWildcard>(child).options();
     return ExecuteWildcard(
@@ -916,23 +891,25 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
     return false;
   }
 
-  bstring key;
+  const auto alloc = node.get_allocator();
+  TrackedBstring key{TrackedAllocator<byte_type>{alloc}};
   for (const auto& term : terms) {
-    AppendUnionPart(key, RegexpAcceptor::PartKind::Term, term.term);
+    AppendUnionPart(key, RegexpAcceptor::PartKind::Term,
+                    term.term.AsBytesView());
   }
   for (const auto& child : filters) {
     if (!AppendParts(key, *child)) {
       return false;
     }
   }
-  AutomatonOptions options{key, PatternKind::Union};
+  AutomatonOptions options{alloc, key, PatternKind::Union};
   if (!options.source->ok()) {
     return false;
   }
   if (scores) {
     options.merge = node.MergeType();
   }
-  auto fused = std::make_unique<AutomatonFilter>();
+  auto fused = MakeTrackedObject<AutomatonFilter>(alloc);
   *fused->mutable_field_id() = field;
   *fused->mutable_dict() = dict;
   *fused->mutable_options() = std::move(options);
@@ -943,20 +920,28 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
 }
 
 std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
-  const TermClause& term) {
-  return Operand{term.field, term.dict, term.term,
-                 TermBounds{term.term, AfterKey(term.term)}, nullptr};
+  const TermClause& term, TrackedAllocator<> alloc) {
+  const TrackedAllocator<byte_type> byte_alloc{alloc};
+  const auto bytes = term.term.AsBytesView();
+  return Operand{
+    term.field, term.dict, TrackedBstring{bytes, byte_alloc},
+    TermBounds{TrackedBstring{bytes, byte_alloc}, AfterKey(bytes, alloc)},
+    nullptr};
 }
 
 std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
   const Filter& child) {
   const auto leaf = RequiringLeafFieldOf(child);
   const auto type = child.type();
+  const auto alloc = child.get_allocator();
+  const TrackedAllocator<byte_type> byte_alloc{alloc};
   if (type == Type<ByTerm>::id()) {
     const auto& filter = irs::utils::downCast<ByTerm>(child);
-    const auto& term = filter.options().term;
-    return Operand{filter.field_id(), leaf.dict, term,
-                   TermBounds{term, AfterKey(term)}, nullptr};
+    const auto term = filter.options().term.AsBytesView();
+    return Operand{
+      filter.field_id(), leaf.dict, TrackedBstring{term, byte_alloc},
+      TermBounds{TrackedBstring{term, byte_alloc}, AfterKey(term, alloc)},
+      nullptr};
   }
   if (type == Type<ByPrefix>::id()) {
     const auto& filter = irs::utils::downCast<ByPrefix>(child);
@@ -964,12 +949,12 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     auto pattern = prefix;
     pattern += static_cast<byte_type>('%');
     return Operand{filter.field_id(), leaf.dict, std::move(pattern),
-                   TermBounds{prefix, UpperBoundOf(prefix)}, nullptr};
+                   TermBounds{prefix, UpperBoundOf(prefix, alloc)}, nullptr};
   }
   if (type == Type<ByRange>::id()) {
     const auto& filter = irs::utils::downCast<ByRange>(child);
     const auto& range = filter.options().range;
-    bstring pattern;
+    TrackedBstring pattern{byte_alloc};
     pattern += static_cast<byte_type>(
       range.min_type == BoundType::Exclusive ? '(' : '[');
     pattern += range.min;
@@ -978,7 +963,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     pattern += range.max;
     pattern += static_cast<byte_type>(
       range.max_type == BoundType::Exclusive ? ')' : ']');
-    TermBounds bounds;
+    TermBounds bounds{alloc};
     if (range.min_type != BoundType::Unbounded) {
       bounds.lower = range.min;
     }
@@ -997,8 +982,8 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     if (!options.source) {
       return std::nullopt;
     }
-    return Operand{filter.field_id(), leaf.dict, options.pattern, TermBounds{},
-                   options.source};
+    return Operand{filter.field_id(), leaf.dict, options.pattern,
+                   TermBounds{alloc}, options.source};
   }
   if (type == Type<LevenshteinAutomatonFilter>::id()) {
     const auto& filter =
@@ -1014,7 +999,8 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     return Operand{filter.field_id(),
                    leaf.dict,
                    std::move(pattern),
-                   TermBounds{bstring{prefix}, UpperBoundOf(prefix)},
+                   TermBounds{TrackedBstring{prefix, byte_alloc},
+                              UpperBoundOf(prefix, alloc)},
                    nullptr,
                    options.parametric};
   }
@@ -1034,6 +1020,7 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
     return false;
   }
   auto& must = node.Bucket(Occur::Must);
+  const auto alloc = node.get_allocator();
 
   const auto term_count = must.terms.size();
   const auto is_term = [&](size_t index) { return index < term_count; };
@@ -1041,11 +1028,12 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
     if (!is_term(index)) {
       return OperandOf(*must.filters[index - term_count]);
     }
-    return OperandOf(must.terms[index]);
+    return OperandOf(must.terms[index], alloc);
   };
 
-  absl::InlinedVector<size_t, 8> ranks;
-  absl::InlinedVector<size_t, 8> order;
+  const TrackedAllocator<size_t> sizes{alloc};
+  Inlined<size_t, 8> ranks{sizes};
+  Inlined<size_t, 8> order{sizes};
   ranks.reserve(must.size());
   order.reserve(must.size());
   for (size_t i = 0; i < must.size(); ++i) {
@@ -1070,15 +1058,15 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
   auto pattern = std::move(driver->pattern);
   auto bounds = std::move(driver->bounds);
   auto exact = std::move(driver->exact);
-  absl::InlinedVector<std::shared_ptr<const RegexpAcceptor>,
-                      RegexpConjunction::kMaxPatterns>
-    patterns;
+  using Pattern = std::shared_ptr<const RegexpAcceptor>;
+  Inlined<Pattern, RegexpConjunction::kMaxPatterns> patterns{
+    TrackedAllocator<Pattern>{alloc}};
   if (driver_rank == kPatternRank) {
     patterns.emplace_back(exact->Automaton());
   }
   std::shared_ptr<const LevenshteinAcceptor> fuzzy;
-  absl::InlinedVector<size_t, 8> checked;
-  absl::InlinedVector<size_t, 8> joined;
+  Inlined<size_t, 8> checked{sizes};
+  Inlined<size_t, 8> joined{sizes};
   for (const auto index : std::span{order}.subspan(1)) {
     auto operand = operand_of(index);
     if (!operand || operand->field != driver->field ||
@@ -1120,14 +1108,15 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
     checked.emplace_back(order.front());
   }
   if (patterns.size() > 1 || fuzzy) {
-    exact = MakeJointSource(patterns, std::move(fuzzy));
+    exact = MakeJointSource(patterns, std::move(fuzzy), alloc);
   }
   Filter::ptr residual;
   if (!checked.empty()) {
-    auto conjunction = std::make_unique<BooleanFilter>();
+    auto conjunction = MakeTrackedObject<BooleanFilter>(alloc);
     for (const auto index : checked) {
       if (is_term(index)) {
-        conjunction->Add(std::move(must.terms[index]), Occur::Must);
+        const auto clause = must.terms[index];
+        conjunction->Add(clause, must.terms.Take(index), Occur::Must);
       } else {
         conjunction->Add(std::move(must.filters[index - term_count]),
                          Occur::Must);
@@ -1136,30 +1125,23 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
     residual = std::move(conjunction);
   }
 
-  auto fused_filter = std::make_unique<AutomatonFilter>();
+  auto fused_filter = MakeTrackedObject<AutomatonFilter>(alloc);
   *fused_filter->mutable_field_id() = driver->field;
   *fused_filter->mutable_dict() = driver->dict;
-  *fused_filter->mutable_options() = AutomatonOptions{
-    pattern, MakeConjunctionSource(std::move(exact), std::move(bounds),
-                                   std::move(residual))};
+  *fused_filter->mutable_options() =
+    AutomatonOptions{alloc, pattern,
+                     MakeConjunctionSource(std::move(exact), std::move(bounds),
+                                           std::move(residual), alloc)};
 
-  std::vector<bool> dead(must.size(), false);
+  TrackedVector<bool> dead(must.size(), false, TrackedAllocator<bool>{alloc});
   for (const auto index : checked) {
     dead[index] = true;
   }
   for (const auto index : joined) {
     dead[index] = true;
   }
-  auto terms_out = must.terms.begin();
-  for (size_t i = 0; i != term_count; ++i) {
-    if (!dead[i]) {
-      if (terms_out != must.terms.begin() + static_cast<ptrdiff_t>(i)) {
-        *terms_out = std::move(must.terms[i]);
-      }
-      ++terms_out;
-    }
-  }
-  must.terms.erase(terms_out, must.terms.end());
+  size_t term_index = 0;
+  must.terms.EraseIf([&](const TermClause&) { return dead[term_index++]; });
   auto filters_out = must.filters.begin();
   for (size_t i = 0; i != must.filters.size(); ++i) {
     if (!dead[term_count + i]) {

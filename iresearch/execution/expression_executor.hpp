@@ -15,7 +15,6 @@
 #include "iresearch/common/enums/debug_vector_verification.hpp"
 
 namespace duckdb {
-class Allocator;
 class ClientContext;
 class ExecutionContext;
 
@@ -48,7 +47,7 @@ public:
 	bool HasContext();
 	ClientContext &GetContext();
 	optional_ptr<ClientContext> GetContextPtr();
-	Allocator &GetAllocator();
+	irs::TrackedAllocator<> GetAllocator();
 
 	//! Add an expression to the set of to-be-executed expressions of the executor
 	DUCKDB_API void AddExpression(const Expression &expr);

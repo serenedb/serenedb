@@ -66,7 +66,7 @@ struct StoreWrites {
   std::shared_ptr<Store> store;
   const duckdb::CatalogEntry* owner = nullptr;
   const catalog::SearchTableEntry* table = nullptr;
-  std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
+  std::vector<irs::SegmentSession> transactions;
   LocalTableChangesEntry changes;
   std::vector<irs::WrittenSegment> own_segments;
   std::optional<uint64_t> version;
@@ -96,6 +96,7 @@ struct StoreWrites {
   std::vector<ChangedRows> changed;
   LoggedRows rows;
   StoreCommit commit;
+  StagedVersion staged;
   bool prepared = false;
   bool dropping = false;
   // The keys the table enforces, and what this transaction's rows were
@@ -272,7 +273,7 @@ class Writes {
                std::shared_ptr<const StoreVersion> state, bool newer);
 
   void AddOwnSegments(const std::shared_ptr<Store>& store,
-                      std::unique_ptr<irs::SegmentSession> trx,
+                      irs::SegmentSession trx,
                       std::span<const irs::WrittenSegment> flushed,
                       uint64_t version);
 
@@ -335,10 +336,12 @@ class Writes {
 
   void PrepareCommit(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
+  void Stage(duckdb::ClientContext& context,
+             std::span<const std::shared_ptr<Store>> layouts);
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
-  void Apply(duckdb::ClientContext& context, Tick tick,
+  void Apply(Tick tick,
              std::span<const std::shared_ptr<Store>> layouts) noexcept;
   void BeforePublish() noexcept;
   void Finish() noexcept;
@@ -397,6 +400,7 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::vector<ReferenceCheck> _reference_checks;
+  std::vector<StagedVersion> _staged_layouts;
   Tick _conflict = 0;
   // Node-based: the entry is well past FlatHashMap's size cut-off, and the
   // buffer is held by reference across a statement, so the nodes must not

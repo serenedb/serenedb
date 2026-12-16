@@ -24,15 +24,14 @@ namespace duckdb {
 class ClientContext;
 
 struct BufferPoolPayload {
-	explicit BufferPoolPayload(std::unique_ptr<TempBufferPoolReservation> &&res) : reservation(std::move(res)) {
-	}
-	~BufferPoolPayload() {
-		reservation->Resize(0);
+	BufferPoolPayload(idx_t weight, TempBufferPoolReservation &&reservation)
+	    : weight(weight), reservation(std::move(reservation)) {
 	}
 	idx_t GetWeight() const {
-		return reservation->size;
+		return weight;
 	}
-	std::unique_ptr<BufferPoolReservation> reservation;
+	idx_t weight;
+	TempBufferPoolReservation reservation;
 };
 
 // Forward declaration.
@@ -49,12 +48,9 @@ public:
 	//! Get the rough cache memory usage in bytes for this entry.
 	//! Used for eviction decisions. Return invalid index to prevent eviction.
 	virtual optional_idx GetEstimatedCacheMemory() const = 0;
-};
 
-struct CleanupBufferPool {
-	void operator()(std::unique_ptr<BufferPoolReservation> &buffer) {
-		D_ASSERT(buffer);
-		buffer->Resize(0);
+	virtual bool CountsOwnMemory() const {
+		return false;
 	}
 };
 
@@ -78,11 +74,7 @@ public:
 
 	std::shared_ptr<ObjectCacheEntry> GetObject(std::string_view key) {
 		const absl::MutexLock lock(lock_mutex);
-		auto non_evictable_it = non_evictable_entries.find(key);
-		if (non_evictable_it != non_evictable_entries.end()) {
-			return non_evictable_it->second;
-		}
-		return lru_cache.Get(key);
+		return FindObject(key);
 	}
 
 	template <class T>
@@ -96,40 +88,20 @@ public:
 
 	template <class T, class... ARGS>
 	std::shared_ptr<T> GetOrCreate(std::string_view key, ARGS &&... args) {
-		const absl::MutexLock lock(lock_mutex);
-
-		// Check non-evictable entries first
-		auto non_evictable_it = non_evictable_entries.find(key);
-		if (non_evictable_it != non_evictable_entries.end()) {
-			auto &existing = non_evictable_it->second;
-			if (existing->GetObjectType() != T::ObjectType()) {
-				return nullptr;
+		auto object = GetObject(key);
+		if (!object) {
+			auto created = std::make_shared<T>(std::forward<ARGS>(args)...);
+			const absl::MutexLock lock(lock_mutex);
+			object = FindObject(key);
+			if (!object) {
+				PutObject(std::string(key), created);
+				return created;
 			}
-			return irs::utils::downCast<T>(existing);
 		}
-
-		// Check evictable cache
-		auto existing = lru_cache.Get(key);
-		if (existing) {
-			if (existing->GetObjectType() != T::ObjectType()) {
-				return nullptr;
-			}
-			return irs::utils::downCast<T>(existing);
+		if (object->GetObjectType() != T::ObjectType()) {
+			return nullptr;
 		}
-
-		// Create new entry while holding lock
-		auto value = std::make_shared<T>(std::forward<ARGS>(args)...);
-		const auto estimated_memory = value->GetEstimatedCacheMemory();
-		const bool is_evictable = estimated_memory.IsValid();
-		if (!is_evictable) {
-			non_evictable_entries.emplace(key, value);
-			return value;
-		}
-
-		auto reservation =
-		    std::make_unique<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, buffer_pool, estimated_memory.GetIndex());
-		lru_cache.Put(std::string(key), value, std::move(reservation));
-		return value;
+		return irs::utils::downCast<T>(object);
 	}
 
 	void Put(std::string key, std::shared_ptr<ObjectCacheEntry> value) {
@@ -138,16 +110,7 @@ public:
 		}
 
 		const absl::MutexLock lock(lock_mutex);
-		const auto estimated_memory = value->GetEstimatedCacheMemory();
-		const bool is_evictable = estimated_memory.IsValid();
-		if (!is_evictable) {
-			non_evictable_entries[std::move(key)] = std::move(value);
-			return;
-		}
-
-		auto reservation =
-		    std::make_unique<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, buffer_pool, estimated_memory.GetIndex());
-		lru_cache.Put(std::move(key), std::move(value), std::move(reservation));
+		PutObject(std::move(key), std::move(value));
 	}
 
 	void Delete(std::string_view key) {
@@ -236,6 +199,26 @@ private:
 	template <class T>
 	static std::string MakeCacheKey(std::string_view key) {
 		return absl::StrCat(T::ObjectType(), "-", key);
+	}
+
+	std::shared_ptr<ObjectCacheEntry> FindObject(std::string_view key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock_mutex) {
+		auto non_evictable_it = non_evictable_entries.find(key);
+		if (non_evictable_it != non_evictable_entries.end()) {
+			return non_evictable_it->second;
+		}
+		return lru_cache.Get(key);
+	}
+
+	void PutObject(std::string key, std::shared_ptr<ObjectCacheEntry> value) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock_mutex) {
+		const auto estimated_memory = value->GetEstimatedCacheMemory();
+		if (!estimated_memory.IsValid()) {
+			non_evictable_entries[std::move(key)] = std::move(value);
+			return;
+		}
+		const auto weight = estimated_memory.GetIndex();
+		TempBufferPoolReservation reservation(MemoryTag::OBJECT_CACHE, buffer_pool,
+		                                      value->CountsOwnMemory() ? 0 : weight);
+		lru_cache.Put(std::move(key), std::move(value), weight, std::move(reservation));
 	}
 
 private:

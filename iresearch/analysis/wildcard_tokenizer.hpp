@@ -25,7 +25,9 @@
 
 #include "iresearch/analysis/ngram_tokenizer.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/serializer.hpp"
 
 namespace duckdb {
@@ -45,7 +47,7 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   template<typename Config>
   struct Fields {
     using Owner = WildcardTokenizer;
-    std::unique_ptr<Config> base_analyzer;
+    TreeChild<Config> base_analyzer;
     size_t ngram_size = 3;
   };
   using Options = Fields<TokenizerOptions>;
@@ -63,8 +65,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   static constexpr byte_type kBoundary{0xFF};
 
-  WildcardTokenizer(Tokenizer::ptr base_analyzer, size_t ngram_size,
-                    bool binary_terms = false);
+  WildcardTokenizer(TrackedAllocator<> alloc, Tokenizer::ptr base_analyzer,
+                    size_t ngram_size, bool binary_terms = false);
   ~WildcardTokenizer() override;
 
   template<TokenLayout Layout, bool KnownAscii>
@@ -92,9 +94,9 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   bool KeepsWholeValues() const noexcept;
 
   size_t MemoryUsage() const noexcept final {
-    return _analyzer->MemoryUsage() + _terms.capacity() +
-           _fill_bounds.capacity() * sizeof(uint32_t) + _ngram.MemoryUsage() +
-           (_sub_sink ? sizeof(TokenSink) : 0);
+    return _analyzer->MemoryUsage() + _sub_analyzer.MemoryUsage() +
+           _terms.capacity() + _fill_bounds.capacity() * sizeof(uint32_t) +
+           _ngram.MemoryUsage();
   }
 
   auto& ngram() noexcept { return _ngram; }
@@ -111,13 +113,11 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   template<bool Identity, TokenLayout Layout>
   void EmitTermGrams(TokenSink& sink, const byte_type* term, uint32_t size);
 
-  struct SubSink;
-
   Tokenizer::ptr _analyzer;
   NGram _ngram;
-  bstring _terms;
-  std::vector<uint32_t> _fill_bounds;
-  std::unique_ptr<SubSink> _sub_sink;
+  TrackedScratchVector<byte_type> _terms;
+  TrackedVector<uint32_t> _fill_bounds;
+  ValueAnalyzer _sub_analyzer{Scratch()};
   bool _base_keeps_ascii = false;
   bool _binary_terms = false;
 };

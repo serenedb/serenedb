@@ -215,7 +215,7 @@ struct Ifield {
   virtual irs::IndexFeatures GetIndexFeatures() const = 0;
   virtual irs::analysis::Tokenizer& GetTokens() const {
     SDB_ASSERT(false);
-    static irs::KeywordTokenizer kNoTokens;
+    static irs::KeywordTokenizer kNoTokens{TestAccount()};
     return kNoTokens;
   }
   virtual std::string_view Value() const {
@@ -395,7 +395,7 @@ class BinaryField : public FieldBase {
   bool Write(duckdb::WriteStream& out) const final;
 
  private:
-  mutable irs::KeywordTokenizer _stream;
+  mutable irs::KeywordTokenizer _stream{TestAccount()};
   irs::bstring _value;
 };
 
@@ -875,7 +875,7 @@ class StringField : public tests::FieldBase {
   bool Write(duckdb::WriteStream& out) const final;
 
  private:
-  mutable irs::KeywordTokenizer _stream;
+  mutable irs::KeywordTokenizer _stream{TestAccount()};
   std::string _value;
 };
 
@@ -897,7 +897,7 @@ class StringViewField : public tests::FieldBase {
   bool Write(duckdb::WriteStream& out) const final;
 
  private:
-  mutable irs::KeywordTokenizer _stream;
+  mutable irs::KeywordTokenizer _stream{TestAccount()};
   std::string_view _value;
 };
 
@@ -949,7 +949,7 @@ template<typename DocGenerator, typename ExpectedSegment>
 bool InsertBatch(const IndexDir& dir, const IndexOptions& options,
                  DocGenerator& gen, ExpectedSegment& segment,
                  size_t batch_size) {
-  irs::SegmentWriter writer{dir.Directory(), options.Writer()};
+  irs::SegmentWriter writer{dir.Directory(), options.Writer(), TestAccount()};
   writer.SetFieldOptions(options.fields);
   writer.Start(irs::NextSegmentId(dir.SegmentIds()));
   const auto size = static_cast<irs::doc_id_t>(batch_size);

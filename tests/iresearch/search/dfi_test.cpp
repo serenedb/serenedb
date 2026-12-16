@@ -38,7 +38,7 @@ using namespace tests;
 TEST(dfi_test, consts) { static_assert("dfi" == irs::Type<irs::DFI>::name()); }
 
 TEST(dfi_test, load_default) {
-  auto scorer = irs::DFI::Make(irs::DFI::Options{});
+  auto scorer = irs::DFI::Make(TestAccount(), irs::DFI::Options{});
   ASSERT_NE(nullptr, scorer);
   auto& dfi = dynamic_cast<irs::DFI&>(*scorer);
   ASSERT_EQ(irs::DFIMeasure::Standardized, dfi.measure());
@@ -49,21 +49,22 @@ TEST(dfi_test, load_default) {
 TEST(dfi_test, load_measures) {
   {
     auto s = irs::DFI::Make(
+      TestAccount(),
       irs::DFI::Options{.measure = irs::DFIMeasure::Standardized});
     ASSERT_NE(nullptr, s);
     ASSERT_EQ(irs::DFIMeasure::Standardized,
               dynamic_cast<irs::DFI&>(*s).measure());
   }
   {
-    auto s =
-      irs::DFI::Make(irs::DFI::Options{.measure = irs::DFIMeasure::Saturated});
+    auto s = irs::DFI::Make(
+      TestAccount(), irs::DFI::Options{.measure = irs::DFIMeasure::Saturated});
     ASSERT_NE(nullptr, s);
     ASSERT_EQ(irs::DFIMeasure::Saturated,
               dynamic_cast<irs::DFI&>(*s).measure());
   }
   {
-    auto s =
-      irs::DFI::Make(irs::DFI::Options{.measure = irs::DFIMeasure::ChiSquared});
+    auto s = irs::DFI::Make(
+      TestAccount(), irs::DFI::Options{.measure = irs::DFIMeasure::ChiSquared});
     ASSERT_NE(nullptr, s);
     ASSERT_EQ(irs::DFIMeasure::ChiSquared,
               dynamic_cast<irs::DFI&>(*s).measure());
@@ -72,24 +73,33 @@ TEST(dfi_test, load_measures) {
 
 TEST(dfi_test, load_invalid) {
   EXPECT_ANY_THROW(irs::DFI::Make(
+    TestAccount(),
     irs::DFI::Options{.measure = static_cast<irs::DFIMeasure>(99)}));
   EXPECT_ANY_THROW(irs::DFI::Make(
+    TestAccount(),
     irs::DFI::Options{.measure = static_cast<irs::DFIMeasure>(3)}));
   // Each named value is accepted.
-  EXPECT_NE(nullptr, irs::DFI::Make(irs::DFI::Options{
-                       .measure = irs::DFIMeasure::Standardized}));
+  EXPECT_NE(nullptr,
+            irs::DFI::Make(
+              TestAccount(),
+              irs::DFI::Options{.measure = irs::DFIMeasure::Standardized}));
   EXPECT_NE(
     nullptr,
-    irs::DFI::Make(irs::DFI::Options{.measure = irs::DFIMeasure::Saturated}));
+    irs::DFI::Make(TestAccount(),
+                   irs::DFI::Options{.measure = irs::DFIMeasure::Saturated}));
   EXPECT_NE(
     nullptr,
-    irs::DFI::Make(irs::DFI::Options{.measure = irs::DFIMeasure::ChiSquared}));
+    irs::DFI::Make(TestAccount(),
+                   irs::DFI::Options{.measure = irs::DFIMeasure::ChiSquared}));
 }
 
 TEST(dfi_test, equals) {
-  auto a = std::make_unique<irs::DFI>(irs::DFIMeasure::Standardized);
-  auto b = std::make_unique<irs::DFI>(irs::DFIMeasure::Standardized);
-  auto c = std::make_unique<irs::DFI>(irs::DFIMeasure::ChiSquared);
+  auto a = irs::MakeTrackedUnique<irs::DFI>(TestAccount(),
+                                            irs::DFIMeasure::Standardized);
+  auto b = irs::MakeTrackedUnique<irs::DFI>(TestAccount(),
+                                            irs::DFIMeasure::Standardized);
+  auto c = irs::MakeTrackedUnique<irs::DFI>(TestAccount(),
+                                            irs::DFIMeasure::ChiSquared);
   ASSERT_TRUE(a->equals(*b));
   ASSERT_FALSE(a->equals(*c));
 }
@@ -133,20 +143,20 @@ void DFIIndexTest::BuildFixture() {
 TEST_P(DFIIndexTest, scores_nonnegative_and_only_fire_above_expected) {
   BuildFixture();
 
-  auto impl = std::make_unique<irs::DFI>(irs::DFIMeasure::Standardized);
+  auto impl = irs::MakeTrackedUnique<irs::DFI>(TestAccount(),
+                                               irs::DFIMeasure::Standardized);
 
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kBodyFieldId;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, impl.get(), counter};
+  tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

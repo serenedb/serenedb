@@ -71,7 +71,7 @@ public:
 	ClientContext &client;
 	const HashedSort &hashed_sort;
 	BufferManager &buffer_manager;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	mutable absl::Mutex lock;
 
 	// OVER(PARTITION BY...) (hash grouping)
@@ -325,7 +325,7 @@ public:
 
 	//! Global state
 	const HashedSort &hashed_sort;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 
 	//! Shared expression evaluation
 	ExpressionExecutor hash_exec;

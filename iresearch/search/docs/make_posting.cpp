@@ -28,18 +28,18 @@
 namespace irs::docs {
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SegmentView&, const Context&,
+                              const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
   if (meta.docs_count == 1) {
-    return memory::make_managed<SinglePosting>(doc_limits::min() +
-                                               meta.doc_delta);
+    return MakeArenaUnique<SinglePosting>(ctx.memory,
+                                          doc_limits::min() + meta.doc_delta);
   }
   const auto& own = *posting.state.reader;
   const auto* const in = detail::DocOf(own);
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Root::ptr {
-    auto root = memory::make_managed<Posting<Input>>();
+    auto root = MakeArenaUnique<Posting<Input>>(ctx.memory);
     root->Prepare(meta, in, detail::LayoutOf(own), detail::BoundsOf(own),
                   detail::FreqOf(own));
     return root;

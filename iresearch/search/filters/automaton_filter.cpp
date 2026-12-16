@@ -28,18 +28,24 @@
 
 namespace irs {
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern, PatternKind kind)
-  : pattern{pattern}, source{MakePatternSource(pattern, kind)}, kind{kind} {}
+AutomatonOptions::AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
+                                   PatternKind kind)
+  : pattern{pattern, TrackedAllocator<byte_type>{alloc}},
+    source{MakePatternSource(pattern, kind, alloc)},
+    kind{kind} {}
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern,
+AutomatonOptions::AutomatonOptions(TrackedAllocator<> alloc, bytes_view pattern,
                                    TermAcceptorSource::ptr source)
-  : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
+  : pattern{pattern, TrackedAllocator<byte_type>{alloc}},
+    source{std::move(source)},
+    kind{PatternKind::Fused} {}
 
-field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-    auto terms = source->Iterator(field);
+field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source,
+                                       ArenaAllocator& arena) {
+  return [source = std::move(source), arena = &arena](
+           const SegmentView& segment, const TermReader& field,
+           FilterVisitor& visitor) {
+    auto terms = source->Iterator(field, *arena);
     SDB_ASSERT(terms);
     if (!terms->next()) {
       return;
@@ -54,13 +60,14 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   SDB_ASSERT(options().source);
   const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * GetBoost(), options().merge);
+  auto query = MakeArenaUnique<MultiTermQuery>(
+    ctx.memory, ctx.memory, segment, ctx.boost * GetBoost(), options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  auto terms = options().source->Iterator(*reader, local);
   SDB_ASSERT(terms);
   if (terms->next()) {
     VisitTerms(*terms, mtv);
@@ -77,15 +84,15 @@ TermPredicate::ptr AutomatonFilter::CompileTermPredicate() const {
   if (!options().source) {
     return nullptr;
   }
-  return options().source->Predicate();
+  return options().source->Predicate(get_allocator());
 }
 
 TermIterator::ptr AutomatonFilter::CompileTermIterator(
-  const TermReader& reader) const {
+  const TermReader& reader, ArenaAllocator& arena) const {
   if (!options().source) {
     return nullptr;
   }
-  auto it = options().source->Iterator(reader);
+  auto it = options().source->Iterator(reader, arena);
   SDB_ASSERT(it);
   return it;
 }

@@ -39,18 +39,17 @@ Model::Model(
     bool normalizeGradient)
     : wi_(wi), wo_(wo), loss_(loss), normalizeGradient_(normalizeGradient) {}
 
-void Model::computeHidden(const std::vector<int32_t>& input, State& state)
-    const {
+void Model::computeHidden(std::span<const int32_t> input, State& state) const {
   Vector& hidden = state.hidden;
   hidden.zero();
-  for (auto it = input.cbegin(); it != input.cend(); ++it) {
+  for (auto it = input.begin(); it != input.end(); ++it) {
     hidden.addRow(*wi_, *it);
   }
   hidden.mul(1.0 / input.size());
 }
 
 void Model::predict(
-    const std::vector<int32_t>& input,
+    std::span<const int32_t> input,
     int32_t k,
     real threshold,
     Predictions& heap,
@@ -85,7 +84,7 @@ void Model::update(
   if (normalizeGradient_) {
     grad.mul(1.0 / input.size());
   }
-  for (auto it = input.cbegin(); it != input.cend(); ++it) {
+  for (auto it = input.begin(); it != input.end(); ++it) {
     wi_->addVectorToRow(grad, *it, 1.0);
   }
 }

@@ -311,14 +311,14 @@ class PostingReader {
 
 template<typename Term, typename Sink, typename Input>
 void ReadTerms(std::span<const Term> terms, const TermReader* field,
-               PostingReader<Input>& r, Sink& sink) {
+               PostingReader<Input>& r, Sink& sink, TrackedAllocator<> alloc) {
   const auto metas =
     terms | std::views::transform([](const Term& term) -> const PostingMeta& {
       return CookieOf(term);
     });
   if (absl::c_any_of(
         metas, [](const PostingMeta& meta) { return DocExtent(meta) != 0; })) {
-    PrefetchDocExtents(r.File(), metas);
+    PrefetchDocExtents(r.File(), metas, alloc);
   }
   for (size_t i = 0; i != terms.size(); ++i) {
     const auto& meta = CookieOf(terms[i]);
@@ -346,23 +346,33 @@ inline void ReadFill(FillNode& node, doc_id_t end,
   }
 }
 
+using Clauses = std::span<const PostingClause>;
+
 struct BitsetBuckets {
-  std::vector<std::vector<PostingClause>> must;
-  std::vector<PostingClause> must_not;
-  std::vector<FillNode::ptr> fills;
-  std::vector<FillNode::ptr> exclude_fills;
+  explicit BitsetBuckets(ArenaAllocator& arena)
+    : arena{&arena},
+      must{arena},
+      must_not{arena},
+      fills{arena},
+      exclude_fills{arena} {}
+
+  ArenaAllocator* arena;
+  ArenaAppender<Clauses> must;
+  ArenaAppender<PostingClause> must_not;
+  ArenaVector<FillNode::ptr> fills;
+  ArenaVector<FillNode::ptr> exclude_fills;
   const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {
-    if (must.empty() || must.front().size() > 1) {
+    const auto clauses = must.View();
+    if (clauses.empty() || clauses.front().size() > 1) {
       return 0;
     }
-    if (!AppliedInPlace(std::span<const PostingClause>{must.front()},
-                        docs_count)) {
+    if (!AppliedInPlace(clauses.front(), docs_count)) {
       return 0;
     }
-    for (size_t i = 1; i != must.size(); ++i) {
-      if (must[i].size() > 1) {
+    for (size_t i = 1; i != clauses.size(); ++i) {
+      if (clauses[i].size() > 1) {
         return i;
       }
     }
@@ -373,7 +383,7 @@ struct BitsetBuckets {
     if (!fills.empty() || !exclude_fills.empty()) {
       return true;
     }
-    for (const auto& clause : must) {
+    for (const auto& clause : must.View()) {
       if (clause.size() > 1) {
         return true;
       }
@@ -382,22 +392,21 @@ struct BitsetBuckets {
   }
 
   bool DenseLead(doc_id_t docs_count) const noexcept {
-    return must.size() == 1 &&
-           AppliedInPlace(std::span<const PostingClause>{must.front()},
-                          docs_count);
+    return must.size() == 1 && AppliedInPlace(must.View().front(), docs_count);
   }
 };
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
-                doc_id_t docs_count, BitsetStorage& bits);
+void FillBitset(PlanMemory& memory, BitsetBuckets& buckets,
+                const duckdb::InputFile* doc, doc_id_t docs_count,
+                BitsetStorage& bits);
 
 template<typename P = NoPins>
-BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
-                          doc_id_t docs_count) {
+BitsetStorage BuildBitset(PlanMemory& memory, BitsetBuckets& buckets,
+                          const duckdb::InputFile* doc, doc_id_t docs_count) {
   SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
   SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);
-  BitsetStorage bits{docs_count};
-  FillBitset(buckets, doc, docs_count, bits);
+  BitsetStorage bits{memory, docs_count};
+  FillBitset(memory, buckets, doc, docs_count, bits);
   auto* const words = bits.Words();
 
   if constexpr (P::template Pinned<MaskedAxis>(false)) {

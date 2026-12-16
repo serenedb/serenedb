@@ -109,10 +109,11 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 template<typename Bytes>
 Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,
-                const std::string& path) {
+                const std::string& path,
+                typename Bytes::allocator_type alloc = {}) {
   const auto handle = OpenWhole(fs, path);
   Bytes bytes(duckdb::NumericCast<size_t>(handle->GetFileSize()),
-              typename Bytes::value_type{});
+              typename Bytes::value_type{}, alloc);
   if (!bytes.empty()) {
     handle->Read(context, bytes.data(), bytes.size(), 0);
     return bytes;

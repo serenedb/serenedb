@@ -43,11 +43,12 @@ bool IsEmptyRange(const ByRangeOptions::range_type& rng) noexcept {
 
 class ByRangeIterator : public SeekFirstTermIterator<ByRangeIterator> {
  public:
-  ByRangeIterator(const TermReader& reader,
+  ByRangeIterator(ArenaAllocator& arena, const TermReader& reader,
                   const ByRangeFilterOptions::range_type& range)
     : SeekFirstTermIterator{reader.IteratorUntil(
         range.max_type == BoundType::Unbounded ? bytes_view{}
-                                               : bytes_view{range.max})},
+                                               : bytes_view{range.max},
+        arena)},
       _range{&range} {}
 
   bool Start() {
@@ -85,14 +86,15 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const TermReader* reader,
                                           const options_type& options) {
   if (IsEmptyRange(options.range) || !reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query = MakeArenaUnique<MultiTermQuery>(ctx.memory, ctx.memory, segment,
+                                               ctx.boost, options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByRangeIterator terms{*reader, options.range};
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  ByRangeIterator terms{local, *reader, options.range};
   if (!terms.next()) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   VisitTerms(terms, mtv);
   return MultiTermQuery::Finish(std::move(query), ctx);
@@ -105,8 +107,9 @@ PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
 }
 
 void ByRange::visit(const SegmentView& segment, const TermReader& reader,
-                    const ByRangeOptions& options, FilterVisitor& visitor) {
-  ByRangeIterator terms{reader, options.range};
+                    const ByRangeOptions& options, FilterVisitor& visitor,
+                    ArenaAllocator& arena) {
+  ByRangeIterator terms{arena, reader, options.range};
   if (!terms.next()) {
     return;
   }
@@ -116,11 +119,13 @@ void ByRange::visit(const SegmentView& segment, const TermReader& reader,
 
 TermPredicate::ptr ByRange::CompileTermPredicate() const {
   const auto& range = options().range;
-  return MakeTermPredicate(RangeAcceptor{{&range}, {&range}});
+  return MakeTermPredicate(get_allocator(), RangeAcceptor{{&range}, {&range}});
 }
 
-TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByRangeIterator>(reader, options().range);
+TermIterator::ptr ByRange::CompileTermIterator(const TermReader& reader,
+                                               ArenaAllocator& arena) const {
+  return MakeArenaUnique<ByRangeIterator>(arena, arena, reader,
+                                          options().range);
 }
 
 }  // namespace irs

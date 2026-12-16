@@ -591,7 +591,7 @@ void FillCases(Table& table, uint64_t seed) {
   std::mt19937_64 rng{seed};
   table.types = Types();
   table.chunk.Initialize(
-    duckdb::Allocator::DefaultAllocator(),
+    irs::GlobalAccount(),
     std::vector<duckdb::LogicalType>{table.types.begin(), table.types.end()},
     kRows);
   for (const auto& type : table.types) {
@@ -900,7 +900,7 @@ std::vector<Mode> Modes() {
 void FillRandom(duckdb::DataChunk& chunk,
                 std::span<const duckdb::LogicalType> types, uint64_t seed) {
   std::mt19937_64 rng{seed};
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+  chunk.Initialize(irs::GlobalAccount(),
                    std::vector<duckdb::LogicalType>{types.begin(), types.end()},
                    kRows);
   for (size_t column = 0; column < types.size(); ++column) {
@@ -1030,7 +1030,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresOnDictionaryAndConstants) {
 TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::VARCHAR};
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), {types[0]}, kRows);
+  chunk.Initialize(irs::GlobalAccount(), {types[0]}, kRows);
   Texts texts(1);
   for (duckdb::idx_t row = 0; row < kRows; ++row) {
     const auto string = kStrings[row % std::size(kStrings)];

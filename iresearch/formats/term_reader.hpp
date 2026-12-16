@@ -30,12 +30,14 @@
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -48,6 +50,12 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
+struct PostingsSlot {
+  ArenaAllocator* arena;
+  ArenaUniquePtr<TermPostings> stream;
+  IndexFeatures enabled = IndexFeatures::None;
+};
+
 struct TermReader : public AttributeProvider {
   using ptr = std::unique_ptr<TermReader>;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
@@ -56,10 +64,11 @@ struct TermReader : public AttributeProvider {
   using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
 
   // Returns an iterator over terms for a field.
-  virtual SeekTermIterator::ptr iterator() const = 0;
+  virtual SeekTermIterator::ptr iterator(ArenaAllocator& arena) const = 0;
 
-  virtual SeekTermIterator::ptr IteratorUntil(bytes_view) const {
-    return iterator();
+  virtual SeekTermIterator::ptr IteratorUntil(bytes_view,
+                                              ArenaAllocator& arena) const {
+    return iterator(arena);
   }
 
   // Feeds `acceptor` the documents containing `term`, stopping when it returns
@@ -67,7 +76,9 @@ struct TermReader : public AttributeProvider {
   // df == 1 term straight from its record -- which is why a primary-key probe
   // goes through here rather than building a term iterator and a postings
   // iterator per key.
-  virtual void ReadDocs(bytes_view term, Acceptor acceptor) const = 0;
+  void ReadDocs(bytes_view term, Acceptor acceptor) const {
+    ReadDocs(Lookup(term), acceptor);
+  }
   virtual void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const = 0;
 
   // The record of `term`; `docs_count == 0` when the field does not hold it,
@@ -86,26 +97,30 @@ struct TermReader : public AttributeProvider {
   virtual bool CoverRange(bytes_view from, bytes_view to,
                           TermVisitor visit) const = 0;
 
-  virtual SeekTermIterator::ptr iterator(
-    const RegexpAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&&) const = delete;
+  virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
+                                         ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&&,
+                                 ArenaAllocator&) const = delete;
+
+  virtual SeekTermIterator::ptr iterator(const LevenshteinAcceptor& acceptor,
+                                         ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&,
+                                 ArenaAllocator&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&) const = delete;
+    const LevenshteinPrefixAcceptor& acceptor, ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&,
+                                 ArenaAllocator&) const = delete;
 
-  virtual SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&) const =
-    delete;
+  virtual SeekTermIterator::ptr iterator(const RegexpConjunction& acceptor,
+                                         ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpConjunction&&,
+                                 ArenaAllocator&) const = delete;
 
-  virtual SeekTermIterator::ptr iterator(
-    const RegexpConjunction& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const RegexpConjunction&&) const = delete;
-
-  virtual SeekTermIterator::ptr iterator(
-    const FuzzyConjunction& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&&) const = delete;
+  virtual SeekTermIterator::ptr iterator(const FuzzyConjunction& acceptor,
+                                         ArenaAllocator& arena) const = 0;
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&&,
+                                 ArenaAllocator&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;
@@ -134,27 +149,5 @@ struct TermReader : public AttributeProvider {
   uint32_t key_width = 0;
   bool single_valued = false;
 };
-
-template<typename Field>
-void ReadPostingDocs(const Field& field, const PostingMeta& meta,
-                     TermReader::Acceptor acceptor) {
-  if (meta.docs_count == 0) {
-    return;
-  }
-  if (meta.docs_count == 1) {
-    acceptor(doc_limits::min() + meta.doc_delta);
-    return;
-  }
-  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {});
-  doc_id_t docs[doc_limits::kBlockSize];
-  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
-    for (uint32_t i = 0; i != n; ++i) {
-      SDB_ASSERT(doc_limits::valid(docs[i]));
-      if (!acceptor(docs[i])) {
-        return;
-      }
-    }
-  }
-}
 
 }  // namespace irs

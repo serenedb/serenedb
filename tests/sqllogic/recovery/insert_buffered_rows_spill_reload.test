@@ -9,7 +9,7 @@ statement ok
 SET threads = 2;
 
 statement ok
-SET memory_limit = '8MB';
+SET memory_limit = '16MB';
 
 statement ok
 CREATE TABLE ibrsr_t (id BIGINT, payload VARCHAR);

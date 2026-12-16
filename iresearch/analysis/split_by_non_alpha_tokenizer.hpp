@@ -53,7 +53,7 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept;
+  SplitByNonAlphaTokenizer(TrackedAllocator<> alloc, Options opts) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;

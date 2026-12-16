@@ -187,11 +187,12 @@ class RecordCursor {
 
 class Cursor {
  public:
-  explicit Cursor(const TermReaderImpl& field) noexcept
+  Cursor(const TermReaderImpl& field, TrackedAllocator<> alloc) noexcept
     : _field{&field},
       _stream{field.Blocks()},
-      _entries{field.Fsst()},
-      _records{field.meta().index_features} {}
+      _entries{field.Fsst(), alloc},
+      _records{field.meta().index_features},
+      _probe{alloc} {}
 
   void ReadaheadUntil(uint32_t end, bool eager) noexcept {
     _stream.ReadaheadUntil(*_field, end, eager);

@@ -80,6 +80,7 @@ private:
 	ColumnDataScanState scan_state;
 	bool scan_initialized = false;
 	bool scan_exhausted = false;
+	std::unique_ptr<DataChunk> only_row;
 };
 
 namespace result_format_detail {

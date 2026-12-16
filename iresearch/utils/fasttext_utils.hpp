@@ -23,7 +23,6 @@
 #pragma once
 
 #include "fasttext.h"
-#include "iresearch/utils/assert.hpp"
 
 namespace fasttext {
 
@@ -32,22 +31,6 @@ class ImmutableFastText : public FastText {
   void loadModel(const std::string& filename) {
     FastText::loadModel(filename);
     FastText::lazyComputeWordVectors();  // ensure word vectors are computed
-  }
-
-  std::vector<std::pair<real, std::string>> getNN(const std::string& word,
-                                                  int32_t k) const {
-    Vector query(args_->dim);
-
-    getWordVector(query, word);
-
-    SDB_ASSERT(wordVectors_);
-    return getNN(*wordVectors_, query, k, {word});
-  }
-
-  std::vector<std::pair<real, std::string>> getNN(
-    const DenseMatrix& word_vectors, const Vector& query_vec, int32_t k,
-    const std::set<std::string>& ban_set) const {
-    return FastText::getNN(word_vectors, query_vec, k, ban_set);
   }
 };
 

@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/common/exception.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <streambuf>
@@ -30,8 +31,17 @@
 
 #include "iresearch/utils/fasttext_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::fast_text {
+
+fasttext::MemoryAllocator Memory(TrackedAllocator<> alloc) noexcept;
+
+template<typename T>
+fasttext::AllocatedVector<T> MakeVector(TrackedAllocator<> alloc) noexcept {
+  return fasttext::AllocatedVector<T>{
+    fasttext::MemoryStlAllocator<T>{Memory(alloc)}};
+}
 
 class TextBuf final : public std::streambuf {
  public:
@@ -42,7 +52,8 @@ class TextBuf final : public std::streambuf {
 };
 
 class Model final : public fasttext::ImmutableFastText,
-                    public duckdb::ObjectCacheEntry {
+                    public duckdb::ObjectCacheEntry,
+                    public Tracked {
  public:
   static constexpr std::string_view ObjectType() {
     return "sdb_fasttext_model";
@@ -60,10 +71,13 @@ std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
                                          const std::string& location) {
   try {
     const auto key = absl::StrCat(Model::ObjectType(), ":", location);
-    auto model = cache.GetOrBuild<Model>(
-      key, [&] { return std::make_unique<Model>(location); });
+    auto model = cache.GetOrBuild<Model>(key, [&] {
+      return std::unique_ptr<Model>{new (GlobalAccount()) Model(location)};
+    });
     const T* raw = model.get();
     return std::shared_ptr<const T>{std::move(model), raw};
+  } catch (const duckdb::OutOfMemoryException&) {
+    throw;
   } catch (const std::exception& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,

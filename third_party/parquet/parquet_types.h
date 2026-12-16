@@ -14,7 +14,7 @@
 
 namespace duckdb_parquet {
 
-using duckdb::ArenaAllocator;
+using irs::ArenaAllocator;
 using duckdb::ArenaSpan;
 using duckdb::ThriftCompactReader;
 using duckdb::ThriftCompactWriter;

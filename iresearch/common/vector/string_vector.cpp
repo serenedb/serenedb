@@ -19,7 +19,7 @@ void VectorScatterWriter<string_t>::InitializeHeap() {
 	heap = StringVector::GetStringHeap(vector);
 }
 
-VectorStringBuffer::VectorStringBuffer(Allocator &allocator, capacity_t capacity)
+VectorStringBuffer::VectorStringBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity)
     : StandardVectorBuffer(allocator, capacity, sizeof(string_t)) {
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
@@ -42,7 +42,7 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
 
-StringHeap &VectorStringBuffer::AllocateHeap(Allocator &allocator) {
+StringHeap &VectorStringBuffer::AllocateHeap(irs::TrackedAllocator<> allocator) {
 	auto data = std::make_unique<StringHeapHolder>(allocator);
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
@@ -50,7 +50,7 @@ StringHeap &VectorStringBuffer::AllocateHeap(Allocator &allocator) {
 }
 
 StringHeap &VectorStringBuffer::AllocateHeap() {
-	return AllocateHeap(Allocator::DefaultAllocator());
+	return AllocateHeap(irs::GlobalAccount());
 }
 
 idx_t StringHeapHolder::GetAllocationSize() const {
@@ -192,7 +192,7 @@ VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {
 	return vector.BufferMutable().Cast<VectorStringBuffer>();
 }
 
-ArenaAllocator &StringVector::GetStringAllocator(Vector &vector) {
+irs::ArenaAllocator &StringVector::GetStringAllocator(Vector &vector) {
 	return GetStringBuffer(vector).GetStringAllocator();
 }
 

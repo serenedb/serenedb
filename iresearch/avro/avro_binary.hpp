@@ -71,12 +71,12 @@ void AvroWriteHeader(const std::vector<AvroMetadataEntry> &metadata, const char 
 
 class AvroDecompressor {
 public:
-	explicit AvroDecompressor(Allocator &allocator);
+	explicit AvroDecompressor(irs::TrackedAllocator<> allocator);
 
 	idx_t Decompress(BlockCodec codec, const char *data, idx_t size, AllocatedData &out);
 
 private:
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	BlockDecompressor decompressor;
 };
 

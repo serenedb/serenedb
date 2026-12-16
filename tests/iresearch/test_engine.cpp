@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <deque>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 
 #include "app/embedded.h"
@@ -41,7 +43,13 @@ duckdb::ClientContext& tests::EngineContext() {
 void tests::CloseEngineContext() { gEngineConnection.reset(); }
 
 duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
+  static std::deque<irs::SharedBudget> accounts;
+  config.allocator = irs::TrackedAllocator<>{
+    accounts.emplace_back(irs::gRootBudget, irs::SharedBudget::kUnlimited)};
   return sdb::app::NewInstance(config);
 }
 
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
+duckdb::DuckDB tests::NewInstance() {
+  duckdb::DBConfig config;
+  return NewInstance(config);
+}

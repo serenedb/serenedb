@@ -63,10 +63,11 @@ Filter::ptr PartsConjunction(const ByPhrase& phrase,
   }
   const bool once = ScoreIsConstant(phrase, ctx);
   bool all_unscored = once;
-  auto conjunction = std::make_unique<BooleanFilter>();
+  const auto alloc = phrase.get_allocator();
+  auto conjunction = MakeTrackedObject<BooleanFilter>(alloc);
   for (const auto& info : phrase.options()) {
     auto part =
-      PartFilter(phrase.field_id(), phrase.dict(), info.part, constant);
+      PartFilter(alloc, phrase.field_id(), phrase.dict(), info.part, constant);
     if (once && ByPhraseOptions::KindOf(info.part) == SlotKind::Expansion) {
       part->SetScorer(&Unscored::Instance());
     } else {
@@ -75,7 +76,7 @@ Filter::ptr PartsConjunction(const ByPhrase& phrase,
     conjunction->Add(std::move(part), Occur::Must);
   }
   if (all_unscored) {
-    conjunction->Add(std::make_unique<All>(), Occur::Must);
+    conjunction->Add(MakeTrackedObject<All>(alloc), Occur::Must);
   }
   if (scorer) {
     conjunction->SetScorer(phrase.GetScorer());
@@ -124,7 +125,7 @@ bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
-  auto plan = PlanGeo(options);
+  auto plan = PlanGeo(options, LocalBudget{geo.get_allocator()});
   if (plan->kind != GeoPlan::Kind::Cells) {
     return false;
   }

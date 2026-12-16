@@ -26,6 +26,7 @@
 
 #include <utility>
 
+#include "iresearch/formats/column/codecs/bytes/zstd_memory.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs::codecs {
@@ -44,22 +45,23 @@ constexpr ZDICT_fastCover_params_t kTrainParams{
 }  // namespace
 
 void TrainDictionary(std::string_view frames, std::span<const size_t> sizes,
-                     size_t cap, std::string& dictionary) {
+                     size_t cap, TrackedScratchVector<char>& dictionary) {
   SDB_ASSERT(std::in_range<unsigned>(sizes.size()));
-  dictionary.resize_and_overwrite(
-    SegmentDictionaryBytes(frames.size(), cap), [&](char* buf, size_t size) {
-      const auto n = ZDICT_trainFromBuffer_fastCover(
-        buf, size, frames.data(), sizes.data(),
-        static_cast<unsigned>(sizes.size()), kTrainParams);
-      return ZDICT_isError(n) ? 0 : n;
-    });
+  const auto memory = ZstdMemory(dictionary.get_allocator());
+  dictionary.resize(SegmentDictionaryBytes(frames.size(), cap));
+  const auto trained = ZDICT_trainFromBuffer_fastCover_advanced(
+    dictionary.data(), dictionary.size(), frames.data(), sizes.data(),
+    static_cast<unsigned>(sizes.size()), kTrainParams, memory);
+  dictionary.resize(ZDICT_isError(trained) ? 0 : trained);
+  ZstdChecked(trained);
   if (dictionary.empty()) {
     return;
   }
-  const auto header =
-    ZDICT_getDictHeaderSize(dictionary.data(), dictionary.size());
+  const auto header = ZstdChecked(ZDICT_getDictHeaderSize_advanced(
+    dictionary.data(), dictionary.size(), memory));
   SDB_ASSERT(!ZDICT_isError(header) && header < dictionary.size());
-  dictionary.erase(0, header);
+  dictionary.erase(dictionary.begin(),
+                   dictionary.begin() + static_cast<ptrdiff_t>(header));
 }
 
 }  // namespace irs::codecs

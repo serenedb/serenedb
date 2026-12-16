@@ -32,7 +32,7 @@
 namespace irs::top {
 
 template<typename Docs>
-class ConstantUnionMember : public UnionMember {
+class ConstantUnionMember final : public UnionMember {
  public:
   template<typename... Args>
   explicit ConstantUnionMember(score_t score, Args&&... args)

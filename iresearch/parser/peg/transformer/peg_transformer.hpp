@@ -5,8 +5,7 @@
 #include "iresearch/parser/qualified_name_set.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 #include "iresearch/parser/peg/transformer/transform_result.hpp"
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/parser/peg/ast/add_column_entry.hpp"
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
 #include "iresearch/parser/peg/ast/analyze_target.hpp"
@@ -59,7 +58,6 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
@@ -98,7 +96,7 @@ class TransformProcess;
 class GeneratedTransformProcess;
 
 using transform_process_initialize_t = void (*)(PEGTransformer &transformer, GeneratedTransformProcess &process);
-using transform_process_finalize_t = arena_ptr<TransformResultValue> (*)(PEGTransformer &transformer,
+using transform_process_finalize_t = irs::ArenaUniquePtr<TransformResultValue> (*)(PEGTransformer &transformer,
                                                                          GeneratedTransformProcess &process);
 
 struct TransformFrameOps {
@@ -136,19 +134,19 @@ struct TransformInput {
 class TransformStep {
 public:
 	static TransformStep Child(TransformInput input);
-	static TransformStep Complete(arena_ptr<TransformResultValue> result);
+	static TransformStep Complete(irs::ArenaUniquePtr<TransformResultValue> result);
 
 	std::optional<TransformInput> GetChild();
-	arena_ptr<TransformResultValue> TakeResult();
+	irs::ArenaUniquePtr<TransformResultValue> TakeResult();
 
 private:
-	TransformStep(std::optional<TransformInput> child_p, arena_ptr<TransformResultValue> result_p)
+	TransformStep(std::optional<TransformInput> child_p, irs::ArenaUniquePtr<TransformResultValue> result_p)
 	    : child(std::move(child_p)), result(std::move(result_p)) {
 	}
 
 private:
 	std::optional<TransformInput> child;
-	arena_ptr<TransformResultValue> result;
+	irs::ArenaUniquePtr<TransformResultValue> result;
 };
 
 class TransformProcess {
@@ -156,7 +154,7 @@ public:
 	virtual ~TransformProcess() = default;
 
 	//! Resume transforming, optionally with the result of the previously requested child.
-	virtual TransformStep Resume(arena_ptr<TransformResultValue> child_result) = 0;
+	virtual TransformStep Resume(irs::ArenaUniquePtr<TransformResultValue> child_result) = 0;
 };
 
 class GeneratedTransformProcess final : public TransformProcess {
@@ -165,9 +163,9 @@ public:
 	~GeneratedTransformProcess() override;
 
 	void ReserveChildSlots(idx_t count);
-	void SetChildResult(idx_t slot, arena_ptr<TransformResultValue> result);
+	void SetChildResult(idx_t slot, irs::ArenaUniquePtr<TransformResultValue> result);
 	void PushChild(TransformInput input, idx_t slot);
-	TransformStep Resume(arena_ptr<TransformResultValue> child_result) override;
+	TransformStep Resume(irs::ArenaUniquePtr<TransformResultValue> child_result) override;
 	bool HasPendingChild() const {
 		return pending_count > 0;
 	}
@@ -178,7 +176,7 @@ public:
 		input.rule = child.rule;
 		return input;
 	}
-	arena_ptr<TransformResultValue> Finalize() {
+	irs::ArenaUniquePtr<TransformResultValue> Finalize() {
 		return info.finalize(transformer, *this);
 	}
 
@@ -216,14 +214,14 @@ public:
 	}
 
 	struct ChildResultSlots {
-		arena_ptr<TransformResultValue> &operator[](idx_t index) {
+		irs::ArenaUniquePtr<TransformResultValue> &operator[](idx_t index) {
 			return slots[index];
 		}
 		idx_t size() const {
 			return count;
 		}
 
-		arena_ptr<TransformResultValue> *slots = nullptr;
+		irs::ArenaUniquePtr<TransformResultValue> *slots = nullptr;
 		idx_t count = 0;
 	};
 
@@ -260,15 +258,15 @@ struct TransformStackFrame {
 
 	optional_ptr<const CompiledGrammarRule> rule;
 	ParseResult &parse_result;
-	arena_ptr<TransformProcess> process;
-	arena_ptr<TransformResultValue> child_result;
+	irs::ArenaUniquePtr<TransformProcess> process;
+	irs::ArenaUniquePtr<TransformResultValue> child_result;
 	idx_t height = 0;
 };
 
 class TransformStack {
 public:
 	explicit TransformStack(PEGTransformer &transformer);
-	arena_ptr<TransformResultValue> Execute(TransformInput input);
+	irs::ArenaUniquePtr<TransformResultValue> Execute(TransformInput input);
 
 	template <class T>
 	T Execute(TransformInput input) {
@@ -291,17 +289,17 @@ private:
 	static constexpr idx_t INITIAL_FRAME_CAPACITY = 32;
 	static constexpr idx_t MAX_RECURSION_DEPTH = 1024;
 
-	arena_ptr<TransformResultValue> ExecuteRecursive(TransformInput input, idx_t depth, idx_t &result_height);
+	irs::ArenaUniquePtr<TransformResultValue> ExecuteRecursive(TransformInput input, idx_t depth, idx_t &result_height);
 	template <class PROCESS>
-	arena_ptr<TransformResultValue> RunProcess(PROCESS &process, TransformStackFrame &frame, idx_t depth);
-	arena_ptr<TransformResultValue> RunProcess(GeneratedTransformProcess &process, TransformStackFrame &frame,
+	irs::ArenaUniquePtr<TransformResultValue> RunProcess(PROCESS &process, TransformStackFrame &frame, idx_t depth);
+	irs::ArenaUniquePtr<TransformResultValue> RunProcess(GeneratedTransformProcess &process, TransformStackFrame &frame,
 	                                           idx_t depth);
-	arena_ptr<TransformResultValue> FinishFrame(TransformStackFrame &frame, arena_ptr<TransformResultValue> result,
+	irs::ArenaUniquePtr<TransformResultValue> FinishFrame(TransformStackFrame &frame, irs::ArenaUniquePtr<TransformResultValue> result,
 	                                            idx_t &result_height);
-	arena_ptr<TransformResultValue> ExecuteFrames(TransformInput input, idx_t &result_height);
+	irs::ArenaUniquePtr<TransformResultValue> ExecuteFrames(TransformInput input, idx_t &result_height);
 	void PushFrame(TransformInput input);
 	void InitializeFrame(TransformStackFrame &frame);
-	arena_ptr<TransformResultValue> ExecuteFrame(TransformStackFrame &frame);
+	irs::ArenaUniquePtr<TransformResultValue> ExecuteFrame(TransformStackFrame &frame);
 
 private:
 	PEGTransformer &transformer;
@@ -317,7 +315,7 @@ struct NamedWindow {
 
 class PEGTransformer {
 public:
-	PEGTransformer(ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
+	PEGTransformer(irs::ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
 	               const CompiledGrammar &grammar_p);
 
 public:
@@ -363,20 +361,20 @@ public:
 		}
 	}
 
-	// Make overloads return raw pointers, as ownership is handled by the ArenaAllocator.
+	// Make overloads return raw pointers, as ownership is handled by the irs::ArenaAllocator.
 	template <class T, typename... Args>
 	T *Make(Args &&...args) {
-		return allocator.Make<T>(std::forward<Args>(args)...);
+		return ::new (allocator.Allocate<T>(1)) T(std::forward<Args>(args)...);
 	}
 
 	template <class T>
-	arena_ptr<TransformResultValue> MakeResult(T value) {
-		return arena_ptr<TransformResultValue>(allocator.Make<TypedTransformResult<T>>(std::move(value)));
+	irs::ArenaUniquePtr<TransformResultValue> MakeResult(T value) {
+		return irs::MakeArenaUnique<TypedTransformResult<T>>(allocator, std::move(value));
 	}
 
 	template <class PROCESS, typename... Args>
-	arena_ptr<TransformProcess> MakeProcess(Args &&...args) {
-		return arena_ptr<TransformProcess>(allocator.Make<PROCESS>(std::forward<Args>(args)...));
+	irs::ArenaUniquePtr<TransformProcess> MakeProcess(Args &&...args) {
+		return irs::MakeArenaUnique<PROCESS>(allocator, std::forward<Args>(args)...);
 	}
 
 	void Clear();
@@ -397,7 +395,7 @@ public:
 	void SetQueryLocation(TableRef &ref, QueryLocation query_location);
 
 private:
-	arena_ptr<TransformResultValue> TransformInternal(ParseResult &parse_result);
+	irs::ArenaUniquePtr<TransformResultValue> TransformInternal(ParseResult &parse_result);
 	void SetResultLocation(ParseResult &parse_result, TransformResultValue &result);
 
 	template <typename T>
@@ -421,7 +419,7 @@ private:
 	}
 
 public:
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	TokenIterator &token_iterator;
 	identifier_map_t<idx_t> named_parameter_map;
 	idx_t prepared_statement_parameter_index = 0;
@@ -472,14 +470,14 @@ inline void GeneratedTransformProcess::ReserveChildSlots(idx_t count) {
 		return;
 	}
 	auto data =
-	    transformer.allocator.AllocateAligned(count * (sizeof(arena_ptr<TransformResultValue>) + sizeof(PendingChild)));
-	auto slots = reinterpret_cast<arena_ptr<TransformResultValue> *>(data);
+	    transformer.allocator.AllocateAligned(count * (sizeof(irs::ArenaUniquePtr<TransformResultValue>) + sizeof(PendingChild)));
+	auto slots = reinterpret_cast<irs::ArenaUniquePtr<TransformResultValue> *>(data);
 	for (idx_t i = 0; i < count; i++) {
-		new (slots + i) arena_ptr<TransformResultValue>();
+		new (slots + i) irs::ArenaUniquePtr<TransformResultValue>();
 	}
 	child_results.slots = slots;
 	child_results.count = count;
-	pending_children = reinterpret_cast<PendingChild *>(data + count * sizeof(arena_ptr<TransformResultValue>));
+	pending_children = reinterpret_cast<PendingChild *>(data + count * sizeof(irs::ArenaUniquePtr<TransformResultValue>));
 	pending_capacity = count;
 }
 
@@ -588,35 +586,35 @@ public:
 	                                std::vector<std::string> &reset_config, bool &reset_all_config);
 
 	static void InitializePivotStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizePivotStatementTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizePivotStatementTrampoline(PEGTransformer &transformer,
 	                                                                        GeneratedTransformProcess &process);
 	static void InitializeUnpivotStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeUnpivotStatementTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeUnpivotStatementTrampoline(PEGTransformer &transformer,
 	                                                                          GeneratedTransformProcess &process);
 	static void InitializeLiteralExpressionTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeLiteralExpressionTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeLiteralExpressionTrampoline(PEGTransformer &transformer,
 	                                                                           GeneratedTransformProcess &process);
 	static void InitializePrefixExpressionTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizePrefixExpressionTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizePrefixExpressionTrampoline(PEGTransformer &transformer,
 	                                                                          GeneratedTransformProcess &process);
 	static void InitializeOverClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeOverClauseTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeOverClauseTrampoline(PEGTransformer &transformer,
 	                                                                    GeneratedTransformProcess &process);
 	static void InitializeSelectStatementInternalTrampoline(PEGTransformer &transformer,
 	                                                        GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue>
+	static irs::ArenaUniquePtr<TransformResultValue>
 	FinalizeSelectStatementInternalTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static void InitializeSimpleSelectTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeSimpleSelectTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeSimpleSelectTrampoline(PEGTransformer &transformer,
 	                                                                      GeneratedTransformProcess &process);
 	static void InitializeTableRefTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeTableRefTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeTableRefTrampoline(PEGTransformer &transformer,
 	                                                                  GeneratedTransformProcess &process);
 	static void InitializeWithClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeWithClauseTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeWithClauseTrampoline(PEGTransformer &transformer,
 	                                                                    GeneratedTransformProcess &process);
 	static void InitializeWindowDefinitionTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeWindowDefinitionTrampoline(PEGTransformer &transformer,
+	static irs::ArenaUniquePtr<TransformResultValue> FinalizeWindowDefinitionTrampoline(PEGTransformer &transformer,
 	                                                                          GeneratedTransformProcess &process);
 
 #include "iresearch/parser/peg/transformer/peg_transformer_trampolines.gen.inc"

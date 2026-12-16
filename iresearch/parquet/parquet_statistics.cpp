@@ -1112,7 +1112,7 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &sc
 
 bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filter,
                                                  const duckdb_parquet::ColumnMetaData &column_meta_data,
-                                                 ThriftFileTransport &transport, Allocator &allocator,
+                                                 ThriftFileTransport &transport, irs::TrackedAllocator<> allocator,
                                                  const ParquetColumnSchema &schema,
                                                  ParquetBloomFilterHashStrategy hash_strategy) {
 	if (!HasFilterConstants(duckdb_filter, hash_strategy) || !column_meta_data.__isset.bloom_filter_offset ||
@@ -1143,7 +1143,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 
 	duckdb_parquet::BloomFilterHeader filter_header;
 	// TODO the bloom filter could be encrypted, too, so need to double check that this is NOT the case
-	ArenaAllocator header_arena(allocator);
+	irs::ArenaAllocator header_arena(allocator);
 	ResizeableBuffer header_copy;
 	ReadThrift(transport, header_arena, allocator, header_copy, filter_header);
 	if (!filter_header.algorithm.__isset.BLOCK || !filter_header.compression.__isset.UNCOMPRESSED ||
@@ -1187,7 +1187,7 @@ ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_fa
 
 	D_ASSERT(b > 0 && IsPowerOfTwo(b));
 
-	data = std::make_unique<ResizeableBuffer>(Allocator::DefaultAllocator(), sizeof(ParquetBloomBlock) * b);
+	data = std::make_unique<ResizeableBuffer>(irs::GlobalAccount(), sizeof(ParquetBloomBlock) * b);
 	data->zero();
 	block_count = data->len / sizeof(ParquetBloomBlock);
 	D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);

@@ -16,7 +16,7 @@
 #include "iresearch/formats/row_chain.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/json/json_direct.hpp"
 #include "iresearch/json/json_scan.hpp"
 #include "iresearch/json/json_source.hpp"
@@ -240,7 +240,7 @@ private:
 	bool done = false;
 	bool stopped = false;
 	bool idle = false;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	JSONTreeParser parser;
 	JSONStringWriter writer;
 	JSONTransformOptions transform_options;

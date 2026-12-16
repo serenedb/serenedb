@@ -188,10 +188,10 @@ std::optional<irs::ScorerOptions> ExtractScorer(
 
 }  // namespace
 
-std::unique_ptr<irs::Scorer> MakeScorer(const irs::ScorerOptions& spec) {
+irs::Scorer::ptr MakeScorer(const irs::ScorerOptions& spec) {
   return std::visit(
-    []<typename P>(const P& p) -> std::unique_ptr<irs::Scorer> {
-      return P::Owner::Make(p);
+    []<typename P>(const P& p) -> irs::Scorer::ptr {
+      return P::Owner::Make(irs::GlobalAccount(), p);
     },
     spec.params);
 }

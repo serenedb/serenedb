@@ -26,16 +26,8 @@
 
 namespace irs::term_dict {
 
-BlockStore::~BlockStore() {
-  if (_reserved != 0) {
-    _buffers->FreeReservedMemory(_reserved);
-  }
-}
-
-void BlockStore::Open(const duckdb::InputFile* in,
-                      duckdb::BufferManager& buffers) {
+void BlockStore::Open(const duckdb::InputFile* in) {
   _in = in;
-  _buffers = &buffers;
   if (_in) {
     _base = _in->Data();
   }
@@ -74,7 +66,6 @@ void BlockStore::Bind(const TermsMeta& terms) {
                       BlockOffset(blocks - 1) >= _blocks_end)) {
     Corrupted("block directory");
   }
-  Account(_pages.capacity() * sizeof(uint32_t));
 }
 
 }  // namespace irs::term_dict

@@ -41,7 +41,7 @@ struct ArrowIpcCompressedBuffer {
 //! Compresses the buffers of record batches, large ones on the client's threads
 class ArrowIpcBodyCompressor {
 public:
-	ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, Allocator &allocator,
+	ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, irs::TrackedAllocator<> allocator,
 	                       const ArrowIpcCompressionOptions &options);
 	~ArrowIpcBodyCompressor();
 
@@ -53,7 +53,7 @@ private:
 	void Compress(BlockCompressor &compressor, const_data_ptr_t src, idx_t size, ArrowIpcCompressedBuffer &dst);
 
 	optional_ptr<ClientContext> context;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	BlockCompressorPool pool;
 	BlockCompressor local;
 	std::unique_ptr<TaskExecutor> executor;

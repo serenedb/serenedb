@@ -281,7 +281,7 @@ namespace {
 static_assert(JSONTreeParser::PADDING >= simdjson::SIMDJSON_PADDING);
 
 struct JSONTransformLocalState : public JSONFunctionLocalState {
-	explicit JSONTransformLocalState(Allocator &allocator) : JSONFunctionLocalState(allocator), memory(allocator) {
+	explicit JSONTransformLocalState(irs::TrackedAllocator<> allocator) : JSONFunctionLocalState(allocator), memory(allocator) {
 		document_parser.set_allocator(&memory.callbacks);
 	}
 	explicit JSONTransformLocalState(ClientContext &context)
@@ -295,7 +295,7 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
 	}
 	static std::unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &parameters) {
 		return parameters.context ? std::make_unique<JSONTransformLocalState>(*parameters.context)
-		                          : std::make_unique<JSONTransformLocalState>(Allocator::DefaultAllocator());
+		                          : std::make_unique<JSONTransformLocalState>(irs::GlobalAccount());
 	}
 
 	std::vector<JsonDirectNode> nodes;
@@ -490,7 +490,7 @@ ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
 
 static bool JSONToAnyCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	auto &lstate = parameters.local_state->Cast<JSONTransformLocalState>();
-	lstate.arena.Reset();
+	lstate.arena.Rewind();
 
 	JSONTransformOptions options(true, true, true, true);
 	options.delay_error = true;

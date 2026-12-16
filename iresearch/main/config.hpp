@@ -160,15 +160,13 @@ public:
 	//! Secret manager
 	std::unique_ptr<SecretManager> secret_manager;
 	//! The allocator used by the system
-	std::unique_ptr<Allocator> allocator;
+	irs::TrackedAllocator<> allocator = irs::GlobalAccount();
 	//! The block allocator used by the system
 	std::unique_ptr<BlockAllocator> block_allocator;
 	//! Database configuration options
 	DBConfigOptions options;
 	//! Error manager
 	std::unique_ptr<ErrorManager> error_manager;
-	//! A reference to the (shared) default allocator (Allocator::DefaultAllocator)
-	std::shared_ptr<Allocator> default_allocator;
 	//! A buffer pool can be shared across multiple databases (if desired).
 	std::shared_ptr<BufferPool> buffer_pool;
 	//! Provide a custom buffer manager implementation (if desired).

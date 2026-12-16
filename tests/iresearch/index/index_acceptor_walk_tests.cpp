@@ -63,7 +63,8 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   static std::vector<std::pair<irs::bstring, irs::byte_type>> BruteForce(
     const Acceptor& acceptor, const irs::TermReader& field) {
     std::vector<std::pair<irs::bstring, irs::byte_type>> accepted;
-    auto terms = field.iterator();
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
+    auto terms = field.iterator(arena);
     EXPECT_NE(nullptr, terms);
     while (terms->next()) {
       const auto term = terms->value();
@@ -132,7 +133,8 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
         const auto expected = BruteForce(acceptor, *field);
-        auto walk = field->iterator(acceptor);
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto walk = field->iterator(acceptor, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, expect_payload);
       }
@@ -143,7 +145,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   void AssertSourceMatchesWalk(std::span<const irs::SegmentView> reader,
                                const Acceptor& acceptor,
                                const irs::TermAcceptorSource& source) {
-    const auto predicate = source.Predicate();
+    const auto predicate = source.Predicate(TestAccount());
     ASSERT_NE(nullptr, predicate);
     for (auto& segment : reader) {
       for (auto field_id : segment.FieldIds()) {
@@ -152,18 +154,19 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           continue;
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<irs::bstring> walked;
-        for (auto it = field->iterator(acceptor); it->next();) {
+        for (auto it = field->iterator(acceptor, arena); it->next();) {
           walked.emplace_back(it->value());
         }
         std::vector<irs::bstring> sourced;
-        for (auto it = source.Iterator(*field); it->next();) {
+        for (auto it = source.Iterator(*field, arena); it->next();) {
           sourced.emplace_back(it->value());
         }
         EXPECT_EQ(walked, sourced);
-        auto walk = field->iterator(acceptor);
-        auto seek = source.Iterator(*field);
-        for (auto it = field->iterator(); it->next();) {
+        auto walk = field->iterator(acceptor, arena);
+        auto seek = source.Iterator(*field, arena);
+        for (auto it = field->iterator(arena); it->next();) {
           const auto term = it->value();
           EXPECT_EQ(acceptor.Matches(term), predicate->Accepts(term));
           const auto expected = walk->seek_ge(term);
@@ -253,18 +256,19 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                 bool transpositions, std::string_view prefix,
                                 std::string_view target) {
     const auto fuzzy =
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, irs::ViewCast<irs::byte_type>(prefix),
+      irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+        TestAccount(), TestAccount(), description,
+        irs::ViewCast<irs::byte_type>(prefix),
         irs::ViewCast<irs::byte_type>(target));
     AssertEditDistanceWalk(reader, *fuzzy, description, transpositions, prefix,
                            target);
-    const auto dfa = WholeConjunction::Make(fuzzy);
+    const auto dfa = WholeConjunction::Make(TestAccount(), fuzzy);
     ASSERT_NE(nullptr, dfa);
     AssertEditDistanceWalk(reader, *dfa, description, transpositions, prefix,
                            target);
     for (const size_t max_mem : {size_t{16384}, size_t{0}}) {
       SCOPED_TRACE(testing::Message("Budget: ") << max_mem);
-      const WholeConjunction budgeted{{}, fuzzy, max_mem};
+      const WholeConjunction budgeted{TestAccount(), {}, fuzzy, max_mem};
       AssertEditDistanceWalk(reader, budgeted, description, transpositions,
                              prefix, target);
     }
@@ -290,9 +294,10 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
-        auto expected_terms = field->iterator();
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto expected_terms = field->iterator(arena);
         ASSERT_NE(nullptr, expected_terms);
-        auto actual_terms = field->iterator(acceptor);
+        auto actual_terms = field->iterator(acceptor, arena);
         ASSERT_NE(nullptr, actual_terms);
 
         while (expected_terms->next()) {
@@ -382,15 +387,16 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                   bool transpositions, std::string_view prefix,
                                   std::string_view target, bool check_source) {
     const auto fuzzy =
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, irs::ViewCast<irs::byte_type>(prefix),
+      irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+        TestAccount(), TestAccount(), description,
+        irs::ViewCast<irs::byte_type>(prefix),
         irs::ViewCast<irs::byte_type>(target));
     const auto acceptor =
       std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(fuzzy);
-    const auto dfa = PrefixConjunction::Make(acceptor);
+    const auto dfa = PrefixConjunction::Make(TestAccount(), acceptor);
     ASSERT_NE(nullptr, dfa);
-    const PrefixConjunction small{{}, acceptor, 16384};
-    const PrefixConjunction none{{}, acceptor, 0};
+    const PrefixConjunction small{TestAccount(), {}, acceptor, 16384};
+    const PrefixConjunction none{TestAccount(), {}, acceptor, 0};
     const auto prefix_bytes = irs::ViewCast<irs::byte_type>(prefix);
     irs::containers::SmallVector<uint32_t, 16> target_chars;
     irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(target),
@@ -404,8 +410,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
-        for (auto terms = field->iterator(); terms->next();) {
+        for (auto terms = field->iterator(arena); terms->next();) {
           const auto term = terms->value();
           if (!term.starts_with(prefix_bytes)) {
             continue;
@@ -423,7 +430,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             EXPECT_TRUE(a.Matches(term, payload));
             EXPECT_EQ(distance, payload);
           }
-          auto walk = field->iterator(a);
+          auto walk = field->iterator(a, arena);
           ASSERT_NE(nullptr, walk);
           AssertSameWalk(expected, *walk, true);
         };
@@ -434,7 +441,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
       }
     }
     if (check_source) {
-      const auto source = irs::MakeFuzzySource(fuzzy, true);
+      const auto source = irs::MakeFuzzySource(fuzzy, true, TestAccount());
       ASSERT_NE(nullptr, source);
       AssertSourceMatchesWalk(reader, *acceptor, *source);
     }
@@ -447,8 +454,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                          Oracle&& oracle) {
     using Fuzzy = irs::BasicLevenshteinAcceptor<kBytes>;
     using Prefix = irs::BasicLevenshteinPrefixAcceptor<kBytes>;
-    const auto fuzzy = std::make_shared<const Fuzzy>(
-      description, irs::kEmptyStringView<irs::byte_type>,
+    const auto fuzzy = irs::MakeTrackedShared<const Fuzzy>(
+      TestAccount(), TestAccount(), description,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>(target));
     for (auto& segment : reader) {
       for (auto field_id : segment.FieldIds()) {
@@ -456,8 +464,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         if (!field) {
           continue;
         }
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> expected;
-        for (auto terms = field->iterator(); terms->next();) {
+        for (auto terms = field->iterator(arena); terms->next();) {
           const auto distance = oracle(terms->value());
           if (distance <= description.max_distance()) {
             expected.emplace_back(terms->value(),
@@ -470,28 +479,34 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             EXPECT_TRUE(a.Matches(term, payload));
             EXPECT_EQ(distance, payload);
           }
-          auto walk = field->iterator(a);
+          auto walk = field->iterator(a, arena);
           ASSERT_NE(nullptr, walk);
           AssertSameWalk(expected, *walk, true);
         };
         if (starts_with) {
           const auto acceptor = std::make_shared<const Prefix>(fuzzy);
           check(*acceptor);
-          const auto dfa = irs::FuzzyConjunctionOf<Prefix>::Make(acceptor);
+          const auto dfa =
+            irs::FuzzyConjunctionOf<Prefix>::Make(TestAccount(), acceptor);
           ASSERT_NE(nullptr, dfa);
           check(*dfa);
-          const irs::FuzzyConjunctionOf<Prefix> small{{}, acceptor, 16384};
+          const irs::FuzzyConjunctionOf<Prefix> small{
+            TestAccount(), {}, acceptor, 16384};
           check(small);
-          const irs::FuzzyConjunctionOf<Prefix> none{{}, acceptor, 0};
+          const irs::FuzzyConjunctionOf<Prefix> none{
+            TestAccount(), {}, acceptor, 0};
           check(none);
         } else {
           check(*fuzzy);
-          const auto dfa = irs::FuzzyConjunctionOf<Fuzzy>::Make(fuzzy);
+          const auto dfa =
+            irs::FuzzyConjunctionOf<Fuzzy>::Make(TestAccount(), fuzzy);
           ASSERT_NE(nullptr, dfa);
           check(*dfa);
-          const irs::FuzzyConjunctionOf<Fuzzy> small{{}, fuzzy, 16384};
+          const irs::FuzzyConjunctionOf<Fuzzy> small{
+            TestAccount(), {}, fuzzy, 16384};
           check(small);
-          const irs::FuzzyConjunctionOf<Fuzzy> none{{}, fuzzy, 0};
+          const irs::FuzzyConjunctionOf<Fuzzy> none{
+            TestAccount(), {}, fuzzy, 0};
           check(none);
         }
       }
@@ -554,8 +569,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
         SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<irs::bstring> expected;
-        auto terms = field->iterator();
+        auto terms = field->iterator(arena);
         ASSERT_NE(nullptr, terms);
         while (terms->next()) {
           const auto term = terms->value();
@@ -564,7 +580,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           }
         }
         std::vector<irs::bstring> walked;
-        auto walk = field->iterator(acceptor);
+        auto walk = field->iterator(acceptor, arena);
         ASSERT_NE(nullptr, walk);
         while (walk->next()) {
           if (const auto term = walk->value(); covers(term)) {
@@ -579,9 +595,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
 
 TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
   const irs::ParametricDescription descriptions[]{
-    irs::MakeParametricDescription(1, false),
-    irs::MakeParametricDescription(2, false),
-    irs::MakeParametricDescription(3, false),
+    irs::MakeParametricDescription(1, false, TestAccount()),
+    irs::MakeParametricDescription(2, false, TestAccount()),
+    irs::MakeParametricDescription(3, false, TestAccount()),
   };
 
   constexpr std::string_view kTargets[]{
@@ -597,11 +613,12 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
                    << target << testing::Message("', Edit distance: ")
                    << size_t(description.max_distance()));
       const auto fuzzy =
-        std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-          description, irs::kEmptyStringView<irs::byte_type>,
+        irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+          TestAccount(), TestAccount(), description,
+          irs::kEmptyStringView<irs::byte_type>,
           irs::ViewCast<irs::byte_type>(target));
       AssertWalk(reader, *fuzzy, true);
-      const auto dfa = WholeConjunction::Make(fuzzy);
+      const auto dfa = WholeConjunction::Make(TestAccount(), fuzzy);
       ASSERT_NE(nullptr, dfa);
       AssertWalk(reader, *dfa, true);
     }
@@ -609,7 +626,8 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
 }
 
 TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
-  const auto description = irs::MakeParametricDescription(2, false);
+  const auto description =
+    irs::MakeParametricDescription(2, false, TestAccount());
   constexpr std::string_view kTarget = "burden";
 
   AddEuroparl();
@@ -621,10 +639,11 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
                                   std::back_inserter(target_chars));
 
   const auto fuzzy =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), description,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>(kTarget));
-  const auto dfa = WholeConjunction::Make(fuzzy);
+  const auto dfa = WholeConjunction::Make(TestAccount(), fuzzy);
   ASSERT_NE(nullptr, dfa);
 
   size_t checked = 0;
@@ -634,7 +653,8 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
       if (!field) {
         continue;
       }
-      auto walk = field->iterator(*dfa);
+      irs::ArenaAllocator arena{TestAlloc().Budget()};
+      auto walk = field->iterator(*dfa, arena);
       ASSERT_NE(nullptr, walk);
       const auto* payload = irs::get<irs::PayAttr>(*walk);
       ASSERT_NE(nullptr, payload);
@@ -658,9 +678,9 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
 
 TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_is_the_edit_distance_set) {
   const irs::ParametricDescription descriptions[]{
-    irs::MakeParametricDescription(1, false),
-    irs::MakeParametricDescription(2, false),
-    irs::MakeParametricDescription(3, false),
+    irs::MakeParametricDescription(1, false, TestAccount()),
+    irs::MakeParametricDescription(2, false, TestAccount()),
+    irs::MakeParametricDescription(3, false, TestAccount()),
   };
 
   constexpr std::string_view kTargets[]{
@@ -691,7 +711,8 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_matches_scan) {
 
   for (const auto pattern : kPatterns) {
     SCOPED_TRACE(testing::Message("Pattern: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
   }
@@ -708,7 +729,8 @@ TEST_P(AcceptorWalkIndexTestCase, wildcard_walk_matches_scan) {
 
   for (const auto pattern : kPatterns) {
     SCOPED_TRACE(testing::Message("Pattern: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
@@ -728,14 +750,15 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
   auto reader = open_reader();
 
   for (const auto pattern : kPatterns) {
-    const irs::RegexpAcceptor unbounded{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor unbounded{TestAccount(),
+                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(unbounded.ok());
     for (const auto budget : kBudgets) {
       SCOPED_TRACE(testing::Message("Pattern: '")
                    << pattern << "', budget: " << budget);
       const irs::RegexpAcceptor bounded{
-        irs::ViewCast<irs::byte_type>(pattern), irs::RegexpSyntax::Perl,
-        irs::RegexpAcceptor::kDefaultMaxMem, budget};
+        TestAccount(), irs::ViewCast<irs::byte_type>(pattern),
+        irs::RegexpSyntax::Perl, irs::RegexpAcceptor::kDefaultMaxMem, budget};
       ASSERT_TRUE(bounded.ok());
       AssertWalk(reader, bounded, false);
       for (auto& segment : reader) {
@@ -744,8 +767,9 @@ TEST_P(AcceptorWalkIndexTestCase, regexp_walk_past_the_row_budget) {
           if (!field) {
             continue;
           }
-          auto bounded_walk = field->iterator(bounded);
-          auto unbounded_walk = field->iterator(unbounded);
+          irs::ArenaAllocator arena{TestAlloc().Budget()};
+          auto bounded_walk = field->iterator(bounded, arena);
+          auto unbounded_walk = field->iterator(unbounded, arena);
           ASSERT_NE(nullptr, bounded_walk);
           ASSERT_NE(nullptr, unbounded_walk);
           while (unbounded_walk->next()) {
@@ -765,9 +789,9 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
   auto reader = open_reader();
 
   const auto pattern = [](std::string_view text, size_t budget) {
-    auto acceptor = std::make_shared<const irs::RegexpAcceptor>(
-      irs::ViewCast<irs::byte_type>(text), irs::RegexpSyntax::Perl,
-      irs::RegexpAcceptor::kDefaultMaxMem, budget);
+    auto acceptor = irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+      TestAccount(), TestAccount(), irs::ViewCast<irs::byte_type>(text),
+      irs::RegexpSyntax::Perl, irs::RegexpAcceptor::kDefaultMaxMem, budget);
     EXPECT_TRUE(acceptor->ok());
     return acceptor;
   };
@@ -775,12 +799,14 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
     pattern(".*r.*", 1),
     pattern("b.*", irs::RegexpAcceptor::kDefaultMaxDfaMem),
   };
-  const auto description = irs::MakeParametricDescription(2, true);
+  const auto description =
+    irs::MakeParametricDescription(2, true, TestAccount());
   const auto fuzzy =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), description,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("burden"sv));
-  const WholeConjunction conjunction{patterns, fuzzy};
+  const WholeConjunction conjunction{TestAccount(), patterns, fuzzy};
   ASSERT_TRUE(irs::FuzzyConjunction::Unknown(conjunction.Start()));
   AssertWalk(reader, conjunction, true);
   AssertOracle(
@@ -809,20 +835,22 @@ TEST_P(AcceptorWalkIndexTestCase, walk_selects_multibyte_terms) {
 
   for (const auto pattern : kWildcards) {
     SCOPED_TRACE(testing::Message("Wildcard: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
   }
   for (const auto pattern : kRegexps) {
     SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
   }
 
   const irs::RegexpAcceptor single{
-    irs::RegexpAcceptor::WildcardTag{},
+    TestAccount(), irs::RegexpAcceptor::WildcardTag{},
     irs::ViewCast<irs::byte_type>(std::string_view{"b_rden"})};
   ASSERT_TRUE(single.ok());
   for (const auto term : kTerms) {
@@ -859,14 +887,16 @@ TEST_P(AcceptorWalkIndexTestCase, walk_crosses_block_boundaries) {
 
   for (const auto pattern : kWildcards) {
     SCOPED_TRACE(testing::Message("Wildcard: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
   }
   for (const auto pattern : kRegexps) {
     SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
   }
@@ -889,10 +919,10 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
       SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
       const irs::RegexpAcceptor driver_acceptor{
-        irs::RegexpAcceptor::WildcardTag{},
+        TestAccount(), irs::RegexpAcceptor::WildcardTag{},
         irs::ViewCast<irs::byte_type>(kDriver)};
       const irs::RegexpAcceptor residual_acceptor{
-        irs::RegexpAcceptor::WildcardTag{},
+        TestAccount(), irs::RegexpAcceptor::WildcardTag{},
         irs::ViewCast<irs::byte_type>(kResidual)};
       ASSERT_TRUE(driver_acceptor.ok());
       ASSERT_TRUE(residual_acceptor.ok());
@@ -906,17 +936,20 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
 
       auto source = irs::MakeConjunctionSource(
         irs::MakePatternSource(irs::ViewCast<irs::byte_type>(kDriver),
-                               irs::PatternKind::Wildcard),
-        irs::TermBounds{},
-        irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
-                              irs::ViewCast<irs::byte_type>(kResidual)));
+                               irs::PatternKind::Wildcard, TestAccount()),
+        irs::TermBounds{TestAccount()},
+        irs::CreateByWildcard(TestAccount(), field_id,
+                              irs::StringLayout::kStrings,
+                              irs::ViewCast<irs::byte_type>(kResidual)),
+        TestAccount());
       ASSERT_TRUE(source->ok());
 
-      auto walk = source->Iterator(*field);
+      irs::ArenaAllocator arena{TestAlloc().Budget()};
+      auto walk = source->Iterator(*field, arena);
       ASSERT_NE(nullptr, walk);
       AssertSameWalk(expected, *walk, false);
 
-      auto predicate = source->Predicate();
+      auto predicate = source->Predicate(TestAccount());
       ASSERT_NE(nullptr, predicate);
       for (const auto& [term, _] : expected) {
         EXPECT_TRUE(predicate->Accepts(term));
@@ -937,8 +970,8 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
   constexpr std::string_view kResidual = "%n";
 
   const auto prefix = irs::ViewCast<irs::byte_type>(kPrefix);
-  const irs::TermBounds bounds{.lower = irs::bstring{prefix},
-                               .upper = irs::UpperBoundOf(prefix)};
+  const irs::TermBounds bounds{TestBytes(prefix),
+                               irs::UpperBoundOf(prefix, TestAccount())};
   ASSERT_EQ(irs::ViewCast<irs::byte_type>("bus"sv),
             irs::bytes_view{bounds.upper});
 
@@ -951,10 +984,10 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
       SCOPED_TRACE(testing::Message("Field: ") << field_id);
 
       const irs::RegexpAcceptor driver_acceptor{
-        irs::RegexpAcceptor::WildcardTag{},
+        TestAccount(), irs::RegexpAcceptor::WildcardTag{},
         irs::ViewCast<irs::byte_type>(kDriver)};
       const irs::RegexpAcceptor residual_acceptor{
-        irs::RegexpAcceptor::WildcardTag{},
+        TestAccount(), irs::RegexpAcceptor::WildcardTag{},
         irs::ViewCast<irs::byte_type>(kResidual)};
       ASSERT_TRUE(driver_acceptor.ok());
       ASSERT_TRUE(residual_acceptor.ok());
@@ -969,10 +1002,13 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
       {
         auto source = irs::MakeConjunctionSource(
           nullptr, bounds,
-          irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
-                                irs::ViewCast<irs::byte_type>(kResidual)));
+          irs::CreateByWildcard(TestAccount(), field_id,
+                                irs::StringLayout::kStrings,
+                                irs::ViewCast<irs::byte_type>(kResidual)),
+          TestAccount());
         ASSERT_TRUE(source->ok());
-        auto walk = source->Iterator(*field);
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto walk = source->Iterator(*field, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
       }
@@ -980,12 +1016,15 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
       {
         auto source = irs::MakeConjunctionSource(
           irs::MakePatternSource(irs::ViewCast<irs::byte_type>(kDriver),
-                                 irs::PatternKind::Wildcard),
+                                 irs::PatternKind::Wildcard, TestAccount()),
           bounds,
-          irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
-                                irs::ViewCast<irs::byte_type>(kResidual)));
+          irs::CreateByWildcard(TestAccount(), field_id,
+                                irs::StringLayout::kStrings,
+                                irs::ViewCast<irs::byte_type>(kResidual)),
+          TestAccount());
         ASSERT_TRUE(source->ok());
-        auto walk = source->Iterator(*field);
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
+        auto walk = source->Iterator(*field, arena);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
       }
@@ -1011,14 +1050,14 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_transpositions_and_prefix) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const auto& [prefix, target] : kCases) {
         SCOPED_TRACE(testing::Message("Prefix: '")
                      << prefix << "', target: '" << target
                      << "', distance: " << size_t{distance}
                      << ", transpositions: " << transpositions);
         const irs::BasicLevenshteinAcceptor<false> acceptor{
-          description, irs::ViewCast<irs::byte_type>(prefix),
+          TestAccount(), description, irs::ViewCast<irs::byte_type>(prefix),
           irs::ViewCast<irs::byte_type>(target)};
         AssertWalk(reader, acceptor, true);
         AssertEditDistanceOracle(reader, description, transpositions, prefix,
@@ -1077,7 +1116,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_multibyte_targets) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const auto& [prefix, target] : kCases) {
         SCOPED_TRACE(testing::Message("Prefix: '")
                      << prefix << "', target: '" << target
@@ -1095,27 +1134,29 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
 
   auto reader = open_reader();
 
-  const auto narrow = irs::MakeParametricDescription(1, false);
+  const auto narrow = irs::MakeParametricDescription(1, false, TestAccount());
   const auto small =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), narrow,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("burden"sv));
-  EXPECT_NE(nullptr, WholeConjunction::Make(small));
-  EXPECT_EQ(nullptr, WholeConjunction::Make(small, 4096));
+  EXPECT_NE(nullptr, WholeConjunction::Make(TestAccount(), small));
+  EXPECT_EQ(nullptr, WholeConjunction::Make(TestAccount(), small, 4096));
   const auto prefixed =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::ViewCast<irs::byte_type>("bu"sv),
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), narrow,
+      irs::ViewCast<irs::byte_type>("bu"sv),
       irs::ViewCast<irs::byte_type>("rden"sv));
 
-  const auto wide = irs::MakeParametricDescription(4, false);
+  const auto wide = irs::MakeParametricDescription(4, false, TestAccount());
   const auto large =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      wide, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), wide, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("parliamentarians"sv));
-  EXPECT_EQ(nullptr, WholeConjunction::Make(large));
+  EXPECT_EQ(nullptr, WholeConjunction::Make(TestAccount(), large));
 
   for (const auto& fuzzy : {small, prefixed, large}) {
-    const auto source = irs::MakeFuzzySource(fuzzy, false);
+    const auto source = irs::MakeFuzzySource(fuzzy, false, TestAccount());
     ASSERT_NE(nullptr, source);
     size_t total = 0;
     for (auto& segment : reader) {
@@ -1124,15 +1165,16 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
         if (!field) {
           continue;
         }
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
-        auto walk = field->iterator(*fuzzy);
+        auto walk = field->iterator(*fuzzy, arena);
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
         ASSERT_NE(nullptr, walk_payload);
         while (walk->next()) {
           walked.emplace_back(walk->value(), walk_payload->value[0]);
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> sourced;
-        auto it = source->Iterator(*field);
+        auto it = source->Iterator(*field, arena);
         const auto* payload = irs::get<irs::PayAttr>(*it);
         ASSERT_NE(nullptr, payload);
         while (it->next()) {
@@ -1157,28 +1199,31 @@ TEST_P(AcceptorWalkIndexTestCase,
       return std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(
         std::move(fuzzy));
     };
-  const auto narrow = irs::MakeParametricDescription(1, false);
+  const auto narrow = irs::MakeParametricDescription(1, false, TestAccount());
   const auto small =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), narrow,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("burden"sv));
-  EXPECT_NE(nullptr, PrefixConjunction::Make(prefix_of(small)));
-  EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(small), 4096));
+  EXPECT_NE(nullptr, PrefixConjunction::Make(TestAccount(), prefix_of(small)));
+  EXPECT_EQ(nullptr,
+            PrefixConjunction::Make(TestAccount(), prefix_of(small), 4096));
   const auto prefixed =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::ViewCast<irs::byte_type>("bu"sv),
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), narrow,
+      irs::ViewCast<irs::byte_type>("bu"sv),
       irs::ViewCast<irs::byte_type>("rden"sv));
 
-  const auto wide = irs::MakeParametricDescription(4, false);
+  const auto wide = irs::MakeParametricDescription(4, false, TestAccount());
   const auto large =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      wide, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), wide, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("parliamentarians"sv));
-  EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(large)));
+  EXPECT_EQ(nullptr, PrefixConjunction::Make(TestAccount(), prefix_of(large)));
 
   for (const auto& fuzzy : {small, prefixed, large}) {
     const irs::BasicLevenshteinPrefixAcceptor<false> acceptor{fuzzy};
-    const auto source = irs::MakeFuzzySource(fuzzy, true);
+    const auto source = irs::MakeFuzzySource(fuzzy, true, TestAccount());
     ASSERT_NE(nullptr, source);
     size_t total = 0;
     for (auto& segment : reader) {
@@ -1187,15 +1232,16 @@ TEST_P(AcceptorWalkIndexTestCase,
         if (!field) {
           continue;
         }
+        irs::ArenaAllocator arena{TestAlloc().Budget()};
         std::vector<std::pair<irs::bstring, irs::byte_type>> walked;
-        auto walk = field->iterator(acceptor);
+        auto walk = field->iterator(acceptor, arena);
         const auto* walk_payload = irs::get<irs::PayAttr>(*walk);
         ASSERT_NE(nullptr, walk_payload);
         while (walk->next()) {
           walked.emplace_back(walk->value(), walk_payload->value[0]);
         }
         std::vector<std::pair<irs::bstring, irs::byte_type>> sourced;
-        auto it = source->Iterator(*field);
+        auto it = source->Iterator(*field, arena);
         const auto* payload = irs::get<irs::PayAttr>(*it);
         ASSERT_NE(nullptr, payload);
         while (it->next()) {
@@ -1226,7 +1272,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_prefix_walk_is_the_prefix_set) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const auto& [prefix, target] : kCases) {
         SCOPED_TRACE(testing::Message("Prefix: '")
                      << prefix << "', target: '" << target
@@ -1285,7 +1331,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_prefix_multibyte_terms) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const auto& [prefix, target] : kCases) {
         SCOPED_TRACE(testing::Message("Prefix: '")
                      << prefix << "', target: '" << target
@@ -1326,7 +1372,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_bytes) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const bool starts_with : {false, true}) {
         for (const auto target : kTargets) {
           SCOPED_TRACE(testing::Message("Target: '")
@@ -1391,7 +1437,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
   for (const auto distance : {uint8_t{1}, uint8_t{2}}) {
     for (const bool transpositions : {false, true}) {
       const auto description =
-        irs::MakeParametricDescription(distance, transpositions);
+        irs::MakeParametricDescription(distance, transpositions, TestAccount());
       for (const bool starts_with : {false, true}) {
         for (const auto& [target, symbols] : cases) {
           SCOPED_TRACE(testing::Message("Target: '")
@@ -1415,12 +1461,15 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
 
 TEST(empty_term_reader_test, prefix_walk_is_empty) {
   const irs::EmptyTermReader reader{0};
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   const irs::BasicLevenshteinPrefixAcceptor<false> acceptor{
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::kEmptyStringView<irs::byte_type>,
+    irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+      TestAccount(), TestAccount(), description,
+      irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("abc"sv))};
-  const auto walk = reader.iterator(acceptor);
+  irs::ArenaAllocator arena{TestAlloc().Budget()};
+  auto walk = reader.iterator(acceptor, arena);
   ASSERT_NE(nullptr, walk);
   ASSERT_FALSE(walk->next());
 }
@@ -1537,7 +1586,8 @@ void AcceptorWalkIndexTestCase::AssertRe2Perl(size_t part, size_t parts) {
   for (size_t i = part; i < std::size(kRe2Perl); i += parts) {
     const auto pattern = kRe2Perl[i];
     SCOPED_TRACE(testing::Message("Regexp: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     const RE2 re{pattern, perl};
     ASSERT_TRUE(re.ok());
@@ -1545,8 +1595,9 @@ void AcceptorWalkIndexTestCase::AssertRe2Perl(size_t part, size_t parts) {
     AssertOracle(reader, acceptor, IsUtf8, [&](std::string_view term) {
       return RE2::FullMatch(term, re);
     });
-    const auto source = irs::MakePatternSource(
-      irs::ViewCast<irs::byte_type>(pattern), irs::PatternKind::RegexpPerl);
+    const auto source =
+      irs::MakePatternSource(irs::ViewCast<irs::byte_type>(pattern),
+                             irs::PatternKind::RegexpPerl, TestAccount());
     ASSERT_NE(nullptr, source);
     AssertSourceMatchesWalk(reader, acceptor, *source);
   }
@@ -1583,7 +1634,8 @@ TEST_P(AcceptorWalkIndexTestCase, walks_match_re2) {
   };
   for (const auto pattern : kPosix) {
     SCOPED_TRACE(testing::Message("POSIX: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern),
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::ViewCast<irs::byte_type>(pattern),
                                        irs::RegexpSyntax::PosixEre};
     ASSERT_TRUE(acceptor.ok());
     const RE2 re{pattern, posix};
@@ -1603,7 +1655,8 @@ TEST_P(AcceptorWalkIndexTestCase, walks_match_re2) {
   };
   for (const auto pattern : kWildcards) {
     SCOPED_TRACE(testing::Message("Wildcard: '") << pattern << "'");
-    const irs::RegexpAcceptor acceptor{irs::RegexpAcceptor::WildcardTag{},
+    const irs::RegexpAcceptor acceptor{TestAccount(),
+                                       irs::RegexpAcceptor::WildcardTag{},
                                        irs::ViewCast<irs::byte_type>(pattern)};
     ASSERT_TRUE(acceptor.ok());
     const RE2 re{LikeRegex(pattern), like};
@@ -1662,18 +1715,20 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
       case Kind::Prefix:
         return term.starts_with(part.pattern);
       case Kind::Wildcard:
-        return irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                   part.pattern}
+        return irs::RegexpAcceptor{
+          TestAccount(), irs::RegexpAcceptor::WildcardTag{}, part.pattern}
           .Matches(term);
       case Kind::Perl:
-        return irs::RegexpAcceptor{part.pattern}.Matches(term);
+        return irs::RegexpAcceptor{TestAccount(), part.pattern}.Matches(term);
       case Kind::PosixEre:
-        return irs::RegexpAcceptor{part.pattern, irs::RegexpSyntax::PosixEre}
+        return irs::RegexpAcceptor{TestAccount(), part.pattern,
+                                   irs::RegexpSyntax::PosixEre}
           .Matches(term);
       case Kind::WildcardBytes:
       case Kind::PerlBytes:
       case Kind::PosixEreBytes:
-        return irs::RegexpAcceptor{std::span{&part, 1}}.Matches(term);
+        return irs::RegexpAcceptor{TestAccount(), std::span{&part, 1}}.Matches(
+          term);
     }
     return false;
   };
@@ -1707,10 +1762,10 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
      part(Kind::Term, "parliament"), part(Kind::Wildcard, "%ness")},
   };
   for (const auto& parts : unions) {
-    const auto key = irs::UnionKey(parts);
+    const auto key = irs::UnionKey(parts, TestAccount());
     SCOPED_TRACE(testing::Message("Union: '")
-                 << irs::DescribeUnion(key) << "'");
-    const irs::RegexpAcceptor acceptor{std::span{parts}};
+                 << irs::DescribeUnion(key, TestAccount()) << "'");
+    const irs::RegexpAcceptor acceptor{TestAccount(), std::span{parts}};
     ASSERT_TRUE(acceptor.ok());
     AssertWalk(reader, acceptor, false);
     AssertOracle(
@@ -1720,7 +1775,8 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
           return alone(p, irs::ViewCast<irs::byte_type>(term));
         });
       });
-    const auto source = irs::MakePatternSource(key, irs::PatternKind::Union);
+    const auto source =
+      irs::MakePatternSource(key, irs::PatternKind::Union, TestAccount());
     ASSERT_NE(nullptr, source);
     AssertSourceMatchesWalk(reader, acceptor, *source);
   }
@@ -1780,10 +1836,12 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
   const auto make = [](Kind kind, std::string_view pattern) {
     const auto bytes = irs::ViewCast<irs::byte_type>(pattern);
     if (kind == Kind::Wildcard) {
-      return std::make_shared<const irs::RegexpAcceptor>(
-        irs::RegexpAcceptor::WildcardTag{}, bytes);
+      return irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+        TestAccount(), TestAccount(), irs::RegexpAcceptor::WildcardTag{},
+        bytes);
     }
-    return std::make_shared<const irs::RegexpAcceptor>(bytes);
+    return irs::MakeTrackedShared<const irs::RegexpAcceptor>(
+      TestAccount(), TestAccount(), bytes);
   };
 
   struct Case {
@@ -1825,7 +1883,8 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
      "\xD1\x81\xD0\xBA\xD0\xB2\xD0\xB0",
      "\xD0\xBC\xD0\xBE"},
   };
-  const auto description = irs::MakeParametricDescription(1, false);
+  const auto description =
+    irs::MakeParametricDescription(1, false, TestAccount());
   for (const auto& [parts, target, prefix] : cases) {
     std::vector<std::shared_ptr<const irs::RegexpAcceptor>> patterns;
     testing::Message trace;
@@ -1846,33 +1905,38 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
       for (const size_t max_mem :
            {irs::RegexpAcceptor::kDefaultMaxDfaMem, size_t{4096}, size_t{0}}) {
         SCOPED_TRACE(testing::Message("Budget: ") << max_mem);
-        const irs::RegexpConjunction conjunction{patterns, max_mem};
+        const irs::RegexpConjunction conjunction{TestAccount(), patterns,
+                                                 max_mem};
         AssertWalk(reader, conjunction, false);
         AssertOracle(reader, conjunction, covers, [&](std::string_view term) {
           return matches(irs::ViewCast<irs::byte_type>(term));
         });
       }
-      const irs::RegexpConjunction conjunction{patterns};
-      const auto source = irs::MakeJointSource(patterns, nullptr);
+      const irs::RegexpConjunction conjunction{TestAccount(), patterns};
+      const auto source =
+        irs::MakeJointSource(patterns, nullptr, TestAccount());
       ASSERT_NE(nullptr, source);
       AssertSourceMatchesWalk(reader, conjunction, *source);
       continue;
     }
-    auto fuzzy = std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::ViewCast<irs::byte_type>(prefix),
-      irs::ViewCast<irs::byte_type>(target));
+    auto fuzzy =
+      irs::MakeTrackedShared<const irs::BasicLevenshteinAcceptor<false>>(
+        TestAccount(), TestAccount(), description,
+        irs::ViewCast<irs::byte_type>(prefix),
+        irs::ViewCast<irs::byte_type>(target));
     for (const size_t max_mem :
          {irs::RegexpAcceptor::kDefaultMaxDfaMem, size_t{16384}, size_t{0}}) {
       SCOPED_TRACE(testing::Message("Budget: ") << max_mem);
-      const WholeConjunction conjunction{patterns, fuzzy, max_mem};
+      const WholeConjunction conjunction{TestAccount(), patterns, fuzzy,
+                                         max_mem};
       AssertWalk(reader, conjunction, false);
       AssertOracle(reader, conjunction, covers, [&](std::string_view term) {
         const auto bytes = irs::ViewCast<irs::byte_type>(term);
         return matches(bytes) && fuzzy->Matches(bytes);
       });
     }
-    const WholeConjunction conjunction{patterns, fuzzy};
-    const auto source = irs::MakeJointSource(patterns, fuzzy);
+    const WholeConjunction conjunction{TestAccount(), patterns, fuzzy};
+    const auto source = irs::MakeJointSource(patterns, fuzzy, TestAccount());
     ASSERT_NE(nullptr, source);
     AssertSourceMatchesWalk(reader, conjunction, *source);
   }

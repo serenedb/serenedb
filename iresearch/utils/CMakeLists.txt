@@ -21,8 +21,8 @@ target_sources(
         regexp_utils.cpp
         registry.cpp
         remap_executable.cpp
-        resource_manager.cpp
         startup.cpp
+        tracked.cpp
         wildcard_utils.cpp
 )
 set_source_files_properties(

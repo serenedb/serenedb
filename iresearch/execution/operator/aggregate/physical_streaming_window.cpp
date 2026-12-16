@@ -36,7 +36,7 @@ public:
 
 	class AggregateState : public WindowExecutorStreamingState {
 	public:
-		AggregateState(ClientContext &client, BoundWindowExpression &wexpr, Allocator &allocator)
+		AggregateState(ClientContext &client, BoundWindowExpression &wexpr, irs::TrackedAllocator<> allocator)
 		    : wexpr(wexpr), arena_allocator(BufferAllocator::Get((client))), executor(client), filter_executor(client),
 		      statev(LogicalType::POINTER, data_ptr_cast(&state_ptr), 1ULL), hashes(LogicalType::HASH),
 		      addresses(LogicalType::POINTER) {
@@ -80,7 +80,7 @@ public:
 		//! The aggregate expression
 		BoundWindowExpression &wexpr;
 		//! The allocator to use for aggregate data structures
-		ArenaAllocator arena_allocator;
+		irs::ArenaAllocator arena_allocator;
 		//! Reusable executor for the children
 		ExpressionExecutor executor;
 		//! Shared executor for FILTER clauses
@@ -164,7 +164,7 @@ public:
 	bool flushed_delayed = false;
 	//! Function states
 	std::vector<std::unique_ptr<WindowExecutorStreamingState>> states;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	//! The number of rows ahead to buffer for LEAD
 	idx_t lead_count = 0;
 	//! The full capacity of the delayed chunk

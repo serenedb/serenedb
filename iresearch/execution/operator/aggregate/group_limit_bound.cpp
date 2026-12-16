@@ -121,7 +121,7 @@ private:
 
 class StringGroupBoundKeys final : public GroupBoundKeys {
 public:
-	StringGroupBoundKeys(idx_t limit, Allocator &allocator_p)
+	StringGroupBoundKeys(idx_t limit, irs::TrackedAllocator<> allocator_p)
 	    : GroupBoundKeys(limit), allocator(allocator_p), encoded_cache(allocator, LogicalType::BLOB),
 	      encoded(encoded_cache), heap(allocator) {
 	}
@@ -171,7 +171,7 @@ private:
 		next_compaction = 2 * MaxValue<idx_t>(limit, keys.size());
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	VectorCache encoded_cache;
 	Vector encoded;
 	StringHeap heap;
@@ -209,7 +209,7 @@ GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, co
 	key_width = KeyWidth(types);
 }
 
-std::unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(Allocator &allocator) const {
+std::unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(irs::TrackedAllocator<> allocator) const {
 	if (key_width <= 8) {
 		return std::make_unique<FixedGroupBoundKeys<SortKey<SortKeyType::NO_PAYLOAD_FIXED_8>>>(limit, key_width);
 	}
@@ -271,7 +271,7 @@ void GroupLimitBound::Reset() {
 	frozen = false;
 }
 
-GroupLimitBoundSink::GroupLimitBoundSink(Allocator &allocator, const GroupLimitBound &bound)
+GroupLimitBoundSink::GroupLimitBoundSink(irs::TrackedAllocator<> allocator, const GroupLimitBound &bound)
     : filter(allocator, bound.Types(), bound.Order()), candidate_sel(STANDARD_VECTOR_SIZE),
       keys(bound.CreateKeys(allocator)) {
 	ordered.InitializeEmpty(bound.Types());
@@ -311,7 +311,7 @@ void GroupLimitBoundSink::AddNewGroups(GroupLimitBound &bound, GroupedAggregateH
 	AggregateHTScanState scan_state;
 	ht.InitializeScan(scan_state);
 	DataChunk groups;
-	groups.Initialize(Allocator::DefaultAllocator(), group_types);
+	groups.Initialize(irs::GlobalAccount(), group_types);
 	while (ht.ScanGroups(scan_state, groups)) {
 		if (groups.size() != 0) {
 			Add(bound, groups);
@@ -337,7 +337,7 @@ void GroupLimitBoundSink::Add(GroupLimitBound &bound, DataChunk &groups) {
 	}
 }
 
-GroupLimitBoundSource::GroupLimitBoundSource(Allocator &allocator, const GroupLimitBound &bound)
+GroupLimitBoundSource::GroupLimitBoundSource(irs::TrackedAllocator<> allocator, const GroupLimitBound &bound)
     : filter(allocator, bound.Types(), bound.Order()) {
 	ordered.InitializeEmpty(bound.Types());
 }

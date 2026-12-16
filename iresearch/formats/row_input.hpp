@@ -138,7 +138,7 @@ private:
 	mutable std::atomic<idx_t> reported_to {0};
 };
 
-idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
+idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, irs::TrackedAllocator<> allocator,
                     AllocatedData &data, idx_t file_size, idx_t padding,
                     idx_t max_size = NumericLimits<idx_t>::Maximum());
 std::shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const std::string &path);

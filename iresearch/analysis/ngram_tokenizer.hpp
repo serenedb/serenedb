@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -57,8 +58,8 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
     size_t max_gram{0};
     bool preserve_original{true};
     InputType stream_bytes_type{InputType::Binary};
-    bstring start_marker;
-    bstring end_marker;
+    TrackedBstring start_marker{TrackedAllocator<byte_type>{GlobalAccount()}};
+    TrackedBstring end_marker{TrackedAllocator<byte_type>{GlobalAccount()}};
     NGramMode ngram_mode{NGramMode::All};
   };
 
@@ -66,7 +67,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
     return "generate_ngrams";
   }
 
-  explicit NGramTokenizer(Options options);
+  NGramTokenizer(TrackedAllocator<> alloc, const Options& options);
 
   size_t min_gram() const noexcept { return _options.min_gram; }
   size_t max_gram() const noexcept { return _options.max_gram; }
@@ -113,7 +114,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   Options _options;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedVector<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
 

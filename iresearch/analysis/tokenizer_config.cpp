@@ -22,10 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <memory>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -44,9 +42,10 @@ duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
 }
 
 Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
-                               duckdb::SharedObjectCache& cache) {
+                               duckdb::SharedObjectCache& cache,
+                               TrackedAllocator<> alloc) {
   SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
-  const MakeContext ctx{.input = bound.input, .cache = cache};
+  const MakeContext ctx{.input = bound.input, .cache = cache, .alloc = alloc};
   return std::visit(
     [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
       auto tokenizer = Options::Owner::Make(options, ctx);
@@ -96,8 +95,8 @@ TokenizerOptions BindTemplate(Options options, const duckdb::LogicalType& input,
   return Options::Owner::Bind(std::move(options), input, ctx);
 }
 
-using Child = std::unique_ptr<TokenizerOptions>;
-using Children = std::vector<Child>;
+using Child = TreeChild<TokenizerOptions>;
+using Children = TreeChildren<TokenizerOptions>;
 
 template<typename Field>
 Field CloneField(const Field& field) {
@@ -105,14 +104,13 @@ Field CloneField(const Field& field) {
 }
 
 Child CloneField(const Child& child) {
-  return child ? std::make_unique<TokenizerOptions>(Clone(*child)) : nullptr;
+  return child ? Child{Clone(*child)} : Child{};
 }
 
 Children CloneField(const Children& children) {
-  Children copy;
-  copy.reserve(children.size());
+  Children copy{children.size()};
   for (const auto& child : children) {
-    copy.push_back(CloneField(child));
+    copy.Append(Clone(child));
   }
   return copy;
 }
@@ -129,8 +127,8 @@ auto TokenizerFields(const Children& children) { return std::tie(children); }
 bool AnyRunsSql(const Child& child) { return child && RunsSql(*child); }
 
 bool AnyRunsSql(const Children& children) {
-  return absl::c_any_of(children,
-                        [](const Child& child) { return AnyRunsSql(child); });
+  return absl::c_any_of(
+    children, [](const TokenizerOptions& child) { return RunsSql(child); });
 }
 
 }  // namespace

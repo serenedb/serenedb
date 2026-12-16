@@ -82,7 +82,7 @@ public:
 		ResidualPredicateProbeState() : selected_sel(STANDARD_VECTOR_SIZE), remaining_sel(STANDARD_VECTOR_SIZE) {
 		}
 
-		void Initialize(Allocator &allocator, const std::vector<LogicalType> &eval_types,
+		void Initialize(irs::TrackedAllocator<> allocator, const std::vector<LogicalType> &eval_types,
 		                const std::vector<bool> &initialize_columns) {
 			eval_chunk.Initialize(allocator, eval_types, initialize_columns, STANDARD_VECTOR_SIZE);
 		}

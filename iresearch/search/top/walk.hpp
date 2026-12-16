@@ -34,7 +34,7 @@
 namespace irs::top {
 
 template<typename Node, typename Table>
-class Walk : public Root {
+class Walk final : public Root {
  public:
   template<typename... Args>
   explicit Walk(Table table, ColumnArgsFetcher& fetcher, Args&&... args)
@@ -79,7 +79,7 @@ class Walk : public Root {
 };
 
 template<typename Node, typename Table>
-class ConstantWalk : public Root {
+class ConstantWalk final : public Root {
  public:
   static constexpr uint32_t kBatch = kScoreBlock;
 

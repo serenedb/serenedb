@@ -54,7 +54,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   if (_ctx) {
     _ctx->Reset(columns);
   } else {
-    _ctx = std::make_unique<irs::ReadContext>(columns);
+    _ctx.emplace(columns, states.Allocator());
   }
   _chain.Bind(seg, *_ctx, active, context, states);
   _chain.FinishBind();

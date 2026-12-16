@@ -26,7 +26,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
-#include <vector>
+#include <tuple>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
@@ -34,6 +34,8 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/query_memory.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -48,6 +50,9 @@ struct Chain {
 
 class StrongestChains {
  public:
+  explicit StrongestChains(TrackedAllocator<> alloc) noexcept
+    : _chains{alloc} {}
+
   void Clear() noexcept {
     _chains.clear();
     _head = 0;
@@ -73,13 +78,19 @@ class StrongestChains {
   }
 
  private:
-  std::vector<Chain> _chains;
+  TrackedVector<Chain> _chains;
   size_t _head = 0;
   PosAttr::value_t _start = pos_limits::invalid();
 };
 
 template<bool HasBoost>
 struct Slot {
+  Slot() noexcept
+    requires(!HasBoost)
+  = default;
+
+  explicit Slot(TrackedAllocator<> alloc) noexcept : strongest{alloc} {}
+
   PosAttr::value_t next = pos_limits::eof();
   Chain chain;
   [[no_unique_address]] utils::Need<HasBoost, StrongestChains> strongest;
@@ -194,7 +205,10 @@ class PhraseOpenGapMatcher
  public:
   using Traits = Base::Traits;
 
-  explicit PhraseOpenGapMatcher(size_t size) : Base{size}, _slots{size} {}
+  PhraseOpenGapMatcher(PlanMemory& memory, size_t size)
+    : Base{memory, size},
+      _slots{memory, size, std::piecewise_construct,
+             [&](size_t) { return std::tuple{memory.Account()}; }} {}
 
   void Finish() {
     SDB_ASSERT(_pos.size() >= 2);

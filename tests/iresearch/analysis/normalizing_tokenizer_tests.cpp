@@ -53,7 +53,7 @@ namespace {
 
 void AssertBlockTerm(irs::analysis::NormalizingTokenizer::Options options,
                      std::string_view data, std::string_view expected) {
-  irs::analysis::NormalizingTokenizer stream(std::move(options),
+  irs::analysis::NormalizingTokenizer stream(TestAccount(), std::move(options),
                                              tests::Cache());
   size_t flushes = 0;
   const auto check = [&](irs::TokenBatch& batch, irs::DocRuns) {
@@ -79,7 +79,8 @@ TEST_F(NormalizingTokenizerTests, test_normalizing) {
   {
     OptionsT options;
     options.locale = duckdb::text::Locale::FromName("en");
-    irs::analysis::NormalizingTokenizer stream(options, tests::Cache());
+    irs::analysis::NormalizingTokenizer stream(TestAccount(), options,
+                                               tests::Cache());
     ASSERT_EQ(irs::Type<irs::analysis::NormalizingTokenizer>::id(),
               stream.type());
     AssertBlockTerm(options, "rUnNiNg\xd0\x81", "rUnNiNg\xd0\x81");
@@ -214,7 +215,8 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
   options.locale = duckdb::text::Locale::FromName("en");
   options.case_convert = irs::Case::Lower;
   options.accent = false;
-  irs::analysis::NormalizingTokenizer stream(options, tests::Cache());
+  irs::analysis::NormalizingTokenizer stream(TestAccount(), options,
+                                             tests::Cache());
 
   ASSERT_TRUE(stream.Traits().unique);
   ASSERT_FALSE(stream.Traits().keyword);
@@ -254,8 +256,8 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
   }
 
   {
-    irs::ValueAnalyzer analyzer;
-    irs::ValueTokens tokens;
+    irs::ValueAnalyzer analyzer{TestAlloc()};
+    irs::ValueTokens tokens{TestAlloc()};
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());
     ASSERT_EQ(expected[0], tokens.terms()[0].AsBytesView());
@@ -323,7 +325,8 @@ TEST_F(NormalizingTokenizerTests, column_suspension) {
   options.locale = duckdb::text::Locale::FromName("en");
   options.case_convert = irs::Case::Lower;
   options.accent = false;
-  irs::analysis::NormalizingTokenizer stream(options, tests::Cache());
+  irs::analysis::NormalizingTokenizer stream(TestAccount(), options,
+                                             tests::Cache());
 
   const std::vector<std::string> inputs = {"RUnNiNg", "Caf\xc3\xa9"};
   std::vector<irs::bstring> normalized;
@@ -457,7 +460,8 @@ void AssertNormMatchesReference(
   const irs::analysis::NormalizingTokenizer::Options& opts,
   std::string_view value) {
   irs::analysis::NormalizingTokenizer stream{
-    irs::analysis::NormalizingTokenizer::Options{opts}, tests::Cache()};
+    TestAccount(), irs::analysis::NormalizingTokenizer::Options{opts},
+    tests::Cache()};
   const auto tokens = tests::Analyze(stream, value);
   ASSERT_TRUE(tokens.has_value());
   ASSERT_EQ(1, tokens->size());
@@ -513,7 +517,8 @@ TEST(NormalizingTokenizerAsciiFastPath, turkish_locale_stays_unicode) {
     .accent = true};
   AssertNormMatchesReference(opts, "III");
   irs::analysis::NormalizingTokenizer stream{
-    irs::analysis::NormalizingTokenizer::Options{opts}, tests::Cache()};
+    TestAccount(), irs::analysis::NormalizingTokenizer::Options{opts},
+    tests::Cache()};
   const auto tokens = tests::Analyze(stream, "III");
   ASSERT_TRUE(tokens.has_value());
   ASSERT_EQ(1, tokens->size());
@@ -709,7 +714,8 @@ TEST(NormalizingTokenizerFold, turkic_locales_keep_dotless_i) {
   const OptionsT opts{.locale = duckdb::text::Locale::FromName("en"),
                       .fold = true};
   AssertBlockTerm(opts, "ISPARTA \xC4\xB0zmir", "isparta i\xCC\x87zmir");
-  irs::analysis::NormalizingTokenizer stream{OptionsT{opts}, tests::Cache()};
+  irs::analysis::NormalizingTokenizer stream{TestAccount(), OptionsT{opts},
+                                             tests::Cache()};
   EXPECT_TRUE(stream.WantedBlockTraits().ascii);
   EXPECT_TRUE(stream.Traits().keeps_ascii);
 }

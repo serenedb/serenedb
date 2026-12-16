@@ -200,11 +200,11 @@ void AzureWriteBlock::Hold(const_data_ptr_t data, idx_t count, std::unique_ptr<F
 	room = 0;
 }
 
-idx_t AzureWriteBlock::Copy(Allocator &allocator, idx_t block_size, const_data_ptr_t data, idx_t count) {
+idx_t AzureWriteBlock::Copy(irs::TrackedAllocator<> allocator, idx_t block_size, const_data_ptr_t data, idx_t count) {
 	if (room == 0) {
 		D_ASSERT(size < block_size);
 		room = block_size - size;
-		auto buffer = std::make_unique<CopiedBytes>(allocator.Allocate(room));
+		auto buffer = std::make_unique<CopiedBytes>(AllocatedData(allocator, room));
 		tail = buffer->data.get();
 		pieces.push_back({tail, 0});
 		holds.push_back(std::move(buffer));
@@ -782,7 +782,7 @@ void AzureBlobStorageFileSystem::WriteAt(FileHandle &handle, const_data_ptr_t da
 		afh.write_block.Hold(data, size, std::move(hold));
 		afh.StageIfFull();
 	} else {
-		auto &allocator = BufferManager::GetBufferManager(afh.Database()).GetBufferAllocator();
+		auto allocator = BufferManager::GetBufferManager(afh.Database()).GetBufferAllocator();
 		for (idx_t done = 0; done < size;) {
 			done += afh.write_block.Copy(allocator, afh.options.write_block_size, data + done, size - done);
 			afh.StageIfFull();

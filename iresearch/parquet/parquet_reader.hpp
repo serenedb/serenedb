@@ -66,7 +66,6 @@ struct FileMetaData;
 } // namespace duckdb_parquet
 
 namespace duckdb {
-class Allocator;
 class ClientContext;
 class BaseStatistics;
 class TableFilterSet;
@@ -326,7 +325,7 @@ public:
 	~ParquetReader() override;
 
 	mutable CachingFileSystem fs;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	std::shared_ptr<ParquetFileMetadataCache> metadata;
 	ParquetOptions parquet_options;
 	std::unique_ptr<ParquetColumnSchema> root_schema;

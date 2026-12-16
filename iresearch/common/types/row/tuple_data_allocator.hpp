@@ -10,7 +10,7 @@
 
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -54,7 +54,7 @@ public:
 class TupleDataAllocator {
 public:
 	TupleDataAllocator(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                   std::shared_ptr<ArenaAllocator> stl_allocator, QueryContext context = QueryContext());
+	                   std::shared_ptr<irs::ArenaAllocator> stl_allocator, QueryContext context = QueryContext());
 	TupleDataAllocator(TupleDataAllocator &allocator);
 
 	~TupleDataAllocator();
@@ -66,9 +66,9 @@ public:
 		return context;
 	}
 	//! Get the buffer allocator
-	Allocator &GetAllocator();
+	irs::TrackedAllocator<> GetAllocator();
 	//! Get the STL allocator
-	ArenaAllocator &GetStlAllocator();
+	irs::ArenaAllocator &GetStlAllocator();
 	const TupleDataLayout &GetLayout() const;
 	//! Number of row blocks
 	idx_t RowBlockCount() const;
@@ -113,9 +113,9 @@ private:
 	                                  optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Internal function for ReleaseOrStoreHandles
 	static void ReleaseOrStoreHandlesInternal(TupleDataSegment &segment,
-	                                          arena_vector<BufferHandle> &pinned_row_handles,
+	                                          irs::SharedArenaVector<BufferHandle> &pinned_row_handles,
 	                                          buffer_handle_map_t &handles, const ContinuousIdSet &block_ids,
-	                                          arena_vector<TupleDataBlock> &blocks,
+	                                          irs::SharedArenaVector<TupleDataBlock> &blocks,
 	                                          TupleDataPinProperties properties);
 	//! Create a row/heap block, store the handle in pin_state so the block stays pinned
 	void CreateRowBlock(TupleDataSegment &segment, TupleDataPinState &pin_state);
@@ -131,7 +131,7 @@ private:
 
 private:
 	//! Shared allocator for STL allocations
-	std::shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<irs::ArenaAllocator> stl_allocator;
 	//! The buffer manager
 	BufferManager &buffer_manager;
 	//! The query context, used to attribute eviction/spill I/O to the query
@@ -144,9 +144,9 @@ private:
 	//! Partition index (optional, if partitioned)
 	optional_idx partition_index;
 	//! Blocks storing the fixed-size rows
-	arena_vector<TupleDataBlock> row_blocks;
+	irs::SharedArenaVector<TupleDataBlock> row_blocks;
 	//! Blocks storing the variable-size data of the fixed-size rows (e.g., string, list)
-	arena_vector<TupleDataBlock> heap_blocks;
+	irs::SharedArenaVector<TupleDataBlock> heap_blocks;
 };
 
 } // namespace duckdb

@@ -27,6 +27,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -189,10 +190,10 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
                        })) {
       spec.key.types = spec.types;
     }
-    auto referencing = std::make_shared<const Referencing>(
-      Referencing{.table = table.Storage()->GetId(),
-                  .field = spec.key.field,
-                  .referenced = spec.referenced_field});
+    auto referencing = irs::MakeTrackedShared<const Referencing>(
+      irs::GlobalAccount(), Referencing{.table = table.Storage()->GetId(),
+                                        .field = spec.key.field,
+                                        .referenced = spec.referenced_field});
     parent->Storage()->AddReferencing(referencing);
     keys.referencing.push_back(std::move(referencing));
     keys.specs.push_back(std::move(spec));
@@ -448,8 +449,9 @@ void ForEachSegmentKey(
     std::unique_ptr<const irs::DocumentMask> merged;
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
-    irs::TermPostings::ptr postings;
   };
+  irs::LocalBudget budget{irs::GlobalAccount()};
+  irs::ArenaAllocator arena{budget};
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
   std::vector<size_t> heap;
@@ -459,7 +461,7 @@ void ForEachSegmentKey(
     if (!reader) {
       continue;
     }
-    auto terms = reader->iterator();
+    auto terms = reader->iterator(arena);
     if (!terms) {
       continue;
     }
@@ -504,10 +506,9 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings = cursor.terms->ReusePostings(irs::IndexFeatures::None,
-                                                    std::move(cursor.postings));
+      auto& postings = cursor.terms->postings(irs::IndexFeatures::None);
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
-      while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
+      while (const auto n = postings.NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);
       }
     }

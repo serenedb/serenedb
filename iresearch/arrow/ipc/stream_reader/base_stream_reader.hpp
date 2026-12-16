@@ -39,7 +39,7 @@ struct IpcBytes {
 class IPCStreamReader {
 public:
 	virtual ~IPCStreamReader() = default;
-	explicit IPCStreamReader(Allocator &allocator) : allocator(allocator) {
+	explicit IPCStreamReader(irs::TrackedAllocator<> allocator) : allocator(allocator) {
 	}
 	//! Gets the output schema, which is the file schema with projection pushdown being considered
 	const ArrowSchema *GetOutputSchema();
@@ -116,7 +116,7 @@ protected:
 	int64_t cur_size {};
 
 	//! Allocator used to allocate buffers with decoded arrow information
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 
 	bool finished {false};
 

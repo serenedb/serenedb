@@ -1,6 +1,7 @@
 #include "iresearch/storage/block_allocator.hpp"
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
@@ -23,6 +24,21 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Memory Helpers
 //===--------------------------------------------------------------------===//
+static data_ptr_t CheckAllocation(void *pointer, const idx_t size) {
+	if (!pointer) {
+		throw OutOfMemoryException("Failed to allocate block of %llu bytes (bad allocation)", size);
+	}
+	return data_ptr_cast(pointer);
+}
+
+static data_ptr_t AllocateUnaccounted(const idx_t size) {
+	return CheckAllocation(malloc(size), size);
+}
+
+static data_ptr_t ReallocateUnaccounted(const data_ptr_t pointer, const idx_t size) {
+	return CheckAllocation(realloc(pointer, size), size);
+}
+
 static data_ptr_t AllocateVirtualMemory(const idx_t size) {
 #if INTPTR_MAX == INT32_MAX
 	// Disable on 32-bit
@@ -123,7 +139,7 @@ public:
 		}
 
 		// We have also run out of global blocks, use fallback allocator
-		return block_allocator->allocator.AllocateData(block_allocator->block_size);
+		return AllocateUnaccounted(block_allocator->block_size);
 	}
 
 	void Free(const data_ptr_t pointer) {
@@ -217,9 +233,9 @@ BlockAllocatorThreadLocalState &GetBlockAllocatorThreadLocalState(const BlockAll
 //===--------------------------------------------------------------------===//
 // BlockAllocator
 //===--------------------------------------------------------------------===//
-BlockAllocator::BlockAllocator(Allocator &allocator_p, const idx_t block_size_p, const idx_t virtual_memory_size_p,
+BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_memory_size_p,
                                const idx_t physical_memory_size_p)
-    : uuid(UUID::GenerateRandomUUID()), allocator(allocator_p), block_size(block_size_p),
+    : uuid(UUID::GenerateRandomUUID()), block_size(block_size_p),
       block_size_div_shift(CountZeros<idx_t>::Trailing(block_size)),
       virtual_memory_size(AlignValue(virtual_memory_size_p, block_size)), virtual_memory_space(nullptr),
       physical_memory_size(0), untouched(std::make_unique<BlockQueue>()), touched(std::make_unique<BlockQueue>()),
@@ -324,7 +340,7 @@ data_ptr_t BlockAllocator::GetPointer(const uint32_t block_id) const {
 
 data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 	if (!IsActive() || !IsEnabled() || size != block_size) {
-		return allocator.AllocateData(size);
+		return AllocateUnaccounted(size);
 	}
 	return GetBlockAllocatorThreadLocalState(*this).Allocate();
 }
@@ -332,7 +348,7 @@ data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 void BlockAllocator::FreeData(const data_ptr_t pointer, const idx_t size) const {
 	deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
 	if (!IsActive() || !IsInPool(pointer)) {
-		return allocator.FreeData(pointer, size);
+		return free(pointer);
 	}
 	D_ASSERT(size == block_size);
 	GetBlockAllocatorThreadLocalState(*this).Free(pointer);
@@ -345,7 +361,7 @@ data_ptr_t BlockAllocator::ReallocateData(const data_ptr_t pointer, const idx_t 
 
 	// If both the old and new allocation are not (or cannot be) in the pool, immediately use the fallback allocator
 	if (!IsActive() || (!IsInPool(pointer) && new_size != block_size)) {
-		return allocator.ReallocateData(pointer, old_size, new_size);
+		return ReallocateUnaccounted(pointer, new_size);
 	}
 
 	// Either old or new can be in the pool: allocate, copy, and free

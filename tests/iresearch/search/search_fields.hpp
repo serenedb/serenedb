@@ -27,6 +27,7 @@
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
+#include "test_alloc.hpp"
 #include "test_resources.hpp"
 #include "utils/write_helpers.hpp"
 
@@ -49,7 +50,7 @@ struct StringField final {
     return irs::IndexFeatures::None;
   }
 
-  mutable irs::KeywordTokenizer stream;
+  mutable irs::KeywordTokenizer stream{TestAccount()};
   std::string_view value;
   std::string_view field_name;
   irs::field_id id{irs::field_limits::invalid()};

@@ -293,7 +293,7 @@ void Store::Open() {
     catalog::BeginStorageWork();
   }
   const bool detached = _on_disk && _read_only;
-  const auto hnsw = std::make_shared<irs::HnswBases>();
+  const auto hnsw = std::make_shared<irs::HnswBases>(irs::GlobalAccount());
   _segments = std::make_shared<const irs::SegmentDirectory>(
     db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
   _writes = detached
@@ -371,7 +371,7 @@ void Store::Pack() {
   }
   if (!laid_out.empty()) {
     SDB_PARK_ONCE_ON_FAILURE("pause_pack_before_reopen");
-    CommitUnlogged([&](Tick tick) { Reopen(tick, laid_out); });
+    CommitUnlogged([&] { return StageReopen(laid_out); });
   }
 }
 
@@ -396,7 +396,8 @@ irs::SegmentSession Store::Session() const {
   return {_writes,
           {.scorer = _topk_scorer.get(), .workers = &BuildWorkers()},
           *catalog::SegmentIds(),
-          Limits()};
+          Limits(),
+          irs::GlobalAccount()};
 }
 
 Store::Piece Store::StartPiece() {
@@ -405,7 +406,8 @@ Store::Piece Store::StartPiece() {
     .session = {_pieces,
                 {.scorer = _topk_scorer.get(), .workers = &BuildWorkers()},
                 *catalog::SegmentIds(),
-                Limits()},
+                Limits(),
+                irs::GlobalAccount()},
     .id = irs::NextSegmentId(*catalog::SegmentIds()),
   };
   piece.session.SetHot(piece.id);
@@ -536,7 +538,8 @@ bool Store::MergePiecesLocked(
   for (const auto& piece : pieces) {
     docs += piece->Docs();
   }
-  irs::MergeWriter merger{_pieces, MergeOptions(field_options.get())};
+  irs::MergeWriter merger{_pieces, MergeOptions(field_options.get()),
+                          irs::GlobalAccount()};
   merger.Reset(views);
   irs::WrittenSegment written;
   if (docs < field_options->row_group_size) {
@@ -566,32 +569,41 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   std::vector<std::shared_ptr<StoreEntry>> added, std::vector<irs::DocMap> maps,
   uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
-  std::optional<Store::Replacement> prepared;
+  StagedVersion staged;
   std::shared_ptr<const StoreVersion> published;
   catalog::Transactions::Get().CommitStorage(
     CommitMutex(),
     [&] {
-      prepared.emplace(PrepareReplace(replaced, folded, std::move(added),
-                                      std::move(maps), memory_below));
+      auto prepared = PrepareReplace(replaced, folded, std::move(added),
+                                     std::move(maps), memory_below);
       std::optional<catalog::RecordBuffer> record;
-      if (logged && !_in_memory && !OwnerDropped() && !Empty(prepared->delta)) {
-        record = catalog::SearchRecord(_db_id, _id, prepared->delta);
+      if (logged && !_in_memory && !OwnerDropped() && !Empty(prepared.delta)) {
+        record = catalog::SearchRecord(_db_id, _id, prepared.delta);
       }
+      staged = StageReplace(std::move(prepared));
       return record;
     },
     [&](Tick tick) {
-      published = Replace(tick, std::move(*prepared));
+      published = staged.state;
+      Publish(tick, std::move(staged));
       _storage_tick.store(tick, std::memory_order_release);
       QueueReleaseCleanup(shared_from_this(), tick);
     });
   return published;
 }
 
-void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
+void Store::CommitUnlogged(absl::FunctionRef<StagedVersion()> stage) {
+  StagedVersion staged;
   catalog::Transactions::Get().CommitStorage(
-    CommitMutex(), [] { return std::optional<catalog::RecordBuffer>{}; },
+    CommitMutex(),
+    [&] {
+      staged = stage();
+      return std::optional<catalog::RecordBuffer>{};
+    },
     [&](Tick tick) {
-      apply(tick);
+      if (staged.state) {
+        Publish(tick, std::move(staged));
+      }
       _storage_tick.store(tick, std::memory_order_release);
     });
 }
@@ -626,7 +638,8 @@ bool Store::WriteOutLocked() {
   const auto field_options = CompactionOptions();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-  irs::MergeWriter merger{_writes, MergeOptions(field_options.get())};
+  irs::MergeWriter merger{_writes, MergeOptions(field_options.get()),
+                          irs::GlobalAccount()};
   merger.Reset(views);
   auto written = merger.Flush(id, [] { return true; }, &BuildWorkers());
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
@@ -693,14 +706,16 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                   STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{entry->segment->Reader()};
+      irs::LocalBudget budget{irs::GlobalAccount()};
+      irs::ReadContext ctx{entry->segment->Reader(),
+                           irs::TrackedAllocator<>{budget}};
       std::vector<irs::ColumnReader::ScanState> scans;
       scans.reserve(readers.size());
       for (const auto* reader : readers) {
         scans.push_back(reader->InitScan(ctx));
       }
       duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+      chunk.Initialize(irs::GlobalAccount(), types);
       for (irs::doc_id_t first = 0; first < entry->Docs();) {
         const auto count =
           std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
@@ -747,7 +762,7 @@ ResultWithTime Store::CleanupUnsafe() {
     auto& transactions = catalog::Transactions::Get();
     const auto oldest = transactions.RefreshOldest();
     if (!_read_only && Collectable(oldest)) {
-      CommitUnlogged([&](Tick tick) { Collect(tick, oldest); });
+      CommitUnlogged([&] { return StageCollect(oldest); });
     }
     const auto running = transactions.RunningSnapshots();
     const auto* own = FindSnapshots(running.stores, _id);
@@ -830,7 +845,8 @@ absl::Status Store::CompactUnsafeImpl(
       entries.push_back(cold->entries[segment - cold->Segments().data()]);
     }
     const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-    irs::MergeWriter merger{_writes, MergeOptions(field_options)};
+    irs::MergeWriter merger{_writes, MergeOptions(field_options),
+                            irs::GlobalAccount()};
     merger.Reset(views);
     auto written = merger.Flush(id, progress, &workers);
     if (!written.segment) {
@@ -846,9 +862,12 @@ absl::Status Store::CompactUnsafeImpl(
     CommitReplace(Ids(entries), Folded(entries), std::move(added),
                   std::move(maps), 0, /*logged=*/true);
   } catch (const std::exception& e) {
-    return absl::InternalError(
-      absl::StrCat("compaction of table ", _id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    const duckdb::ErrorData error{e};
+    return absl::Status{error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY
+                          ? absl::StatusCode::kResourceExhausted
+                          : absl::StatusCode::kInternal,
+                        absl::StrCat("compaction of table ", _id,
+                                     " failed: ", error.RawMessage())};
   }
   return absl::OkStatus();
 }

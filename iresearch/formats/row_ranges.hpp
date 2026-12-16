@@ -164,9 +164,9 @@ public:
 	static constexpr idx_t FEED_BYTES = 1 << 20;
 	static constexpr idx_t RANGES_PER_THREAD = 4;
 
-	RowRanges(Allocator &allocator, const RowLexer &lexer, RowSource &source, idx_t start, idx_t size,
+	RowRanges(irs::TrackedAllocator<> allocator, const RowLexer &lexer, RowSource &source, idx_t start, idx_t size,
 	          idx_t range_bytes, bool file_start);
-	RowRanges(Allocator &allocator, RowSource &source, idx_t start, idx_t size, idx_t range_bytes,
+	RowRanges(irs::TrackedAllocator<> allocator, RowSource &source, idx_t start, idx_t size, idx_t range_bytes,
 	          bool piece_aligned = false);
 
 	static constexpr idx_t MIN_RANGE_BYTES = idx_t(1) << 20;
@@ -242,7 +242,7 @@ public:
 	void ViewWholeFile(RowBytes &bytes, idx_t from) const;
 
 public:
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	optional_ptr<const RowLexer> lexer;
 	RowSource &source;
 	const idx_t start;

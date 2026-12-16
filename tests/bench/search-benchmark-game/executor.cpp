@@ -29,7 +29,6 @@
 #include <cstdio>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/norm.hpp>
@@ -91,11 +90,11 @@ tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   const auto text = irs::ReadWhole<std::string>(
     duckdb::QueryContext{}, fs, fs.JoinPath(root, kSegmentListFile));
   std::vector<irs::WrittenSegment> segments;
-  for (auto& segment :
-       irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db, fs, std::string{root}, nullptr,
-                              std::make_shared<irs::HnswBases>(), false),
-                            text)) {
+  for (auto& segment : irs::OpenSegmentList(
+         std::make_shared<const irs::SegmentDirectory>(
+           db, fs, std::string{root}, nullptr,
+           std::make_shared<irs::HnswBases>(irs::GlobalAccount()), false),
+         text)) {
     segments.push_back({.segment = std::move(segment)});
   }
   tests::Reader reader;
@@ -149,7 +148,7 @@ Command ParseCommand(std::string_view name) {
 }
 
 Executor::Executor(std::string_view path)
-  : _scorer{irs::BM25::Make(irs::BM25::Options{})},
+  : _scorer{irs::BM25::Make(TestAccount(), irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{OpenIndex(::irs::DuckDBEngine::Instance().instance(),
@@ -158,7 +157,7 @@ Executor::Executor(std::string_view path)
                       path)} {}
 
 Executor::Executor(tests::Reader reader)
-  : _scorer{irs::BM25::Make(irs::BM25::Options{})},
+  : _scorer{irs::BM25::Make(TestAccount(), irs::BM25::Options{})},
     _tokenizer{irs::analysis::TextTokenizer::Make(
       irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())},
     _reader{std::move(reader)} {}
@@ -195,10 +194,12 @@ size_t Executor::ExecuteCount(std::string_view query) {
     return 0;
   }
   // Counting does not score, so no subtree collects statistics.
+  _query_memory.Rewind();
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(_reader.size());
   for (auto& segment : _reader) {
-    queries.emplace_back(irs::PrepareMasked(*filter, segment, {}));
+    queries.emplace_back(
+      irs::PrepareMasked(*filter, segment, {.memory = _query_memory}));
   }
 
   size_t count = 0;
@@ -208,7 +209,8 @@ size_t Executor::ExecuteCount(std::string_view query) {
     if (!query) {
       continue;
     }
-    auto plan = irs::count::MakeRoot(*query);
+    _plan_memory.Rewind();
+    auto plan = irs::count::MakeRoot(*query, {.memory = _plan_memory});
     if (!plan) {
       throw std::runtime_error{"no count plan for this query"};
     }
@@ -223,10 +225,12 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
     return {};
   }
   // Emitting documents does not score, so no subtree collects statistics.
+  _query_memory.Rewind();
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(_reader.size());
   for (auto& segment : _reader) {
-    queries.emplace_back(irs::PrepareMasked(*filter, segment, {}));
+    queries.emplace_back(
+      irs::PrepareMasked(*filter, segment, {.memory = _query_memory}));
   }
 
   EmitResult result;
@@ -236,7 +240,8 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
     if (!query) {
       continue;
     }
-    auto plan = irs::docs::MakeRoot(*query);
+    _plan_memory.Rewind();
+    auto plan = irs::docs::MakeRoot(*query, {.memory = _plan_memory});
     if (!plan) {
       throw std::runtime_error{"no docs plan for this query"};
     }
@@ -267,28 +272,31 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
   if (!filter) {
     return {};
   }
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
-  irs::StatsArena stats{allocator};
+  irs::StatsArena stats{_budget};
   irs::PreparedCollector collector{*filter, *_scorer_ptr, stats, 1};
+  _query_memory.Rewind();
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(_reader.size());
   for (auto& segment : _reader) {
-    queries.emplace_back(
-      irs::PrepareMasked(*filter, segment, {.collector = collector.Get()}));
+    queries.emplace_back(irs::PrepareMasked(
+      *filter, segment,
+      {.memory = _query_memory, .collector = collector.Get()}));
   }
   collector.Finish();
 
-  irs::ColumnArgsFetcher fetcher;
+  irs::ColumnArgsFetcher fetcher{irs::TrackedAllocator<>{_budget}};
   EmitResult result;
   uint32_t seg_idx = 0;
   for (auto& segment : _reader) {
     fetcher.Clear();
+    _plan_memory.Rewind();
     auto& query = queries[seg_idx++];
     if (!query) {
       continue;
     }
-    auto plan =
-      irs::hits::MakeRoot(*query, {.scorer = *_scorer_ptr, .fetcher = fetcher});
+    auto plan = irs::hits::MakeRoot(
+      *query,
+      {.memory = _plan_memory, .scorer = *_scorer_ptr, .fetcher = fetcher});
     if (!plan) {
       throw std::runtime_error{"no scored plan for this query"};
     }
@@ -355,7 +363,7 @@ void Executor::PrintResults() const {
 }
 
 irs::Filter::ptr Executor::ParseFilter(std::string_view str, bool scored) {
-  auto root = std::make_unique<irs::BooleanFilter>();
+  auto root = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   irs::ParserContext context{*root, kTextFieldId, irs::StringLayout::kStrings,
                              *_tokenizer};
   if (!irs::ParseQuery(context, str)) {

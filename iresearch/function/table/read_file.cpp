@@ -398,7 +398,7 @@ AsyncResult ReadFileScheduleIO(ClientContext &context, TableFunctionInput &input
 	if (size == 0) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	opened.content = BufferAllocator::Get(context).Allocate(size);
+	opened.content = AllocatedData(BufferAllocator::Get(context), size);
 	std::vector<std::unique_ptr<AsyncTask>> reads;
 	reads.reserve((size + RemoteRowSource::CHUNK_BYTES - 1) / RemoteRowSource::CHUNK_BYTES);
 	for (idx_t offset = 0; offset < size; offset += RemoteRowSource::CHUNK_BYTES) {

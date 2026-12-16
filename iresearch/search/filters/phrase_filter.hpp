@@ -27,7 +27,6 @@
 #include <functional>
 #include <limits>
 #include <memory>
-#include <set>
 #include <variant>
 #include <vector>
 
@@ -40,20 +39,27 @@
 #include "iresearch/search/filters/regexp_filter.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
+#include "iresearch/utils/containers/tracked_strings.hpp"
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 struct TermSetOptions {
-  std::set<bstring, std::less<>> terms;
+  explicit TermSetOptions(TrackedAllocator<> alloc) : terms{alloc} {}
+
+  containers::TrackedStrings terms;
 
   bool operator==(const TermSetOptions& rhs) const = default;
 };
 
 struct ShingleOptions {
-  bstring term;
-  std::vector<bstring> words;
+  explicit ShingleOptions(TrackedAllocator<> alloc)
+    : term{alloc}, words{alloc} {}
+
+  containers::OwnedString term;
+  containers::TrackedStrings words;
 
   bool operator==(const ShingleOptions& rhs) const = default;
 };
@@ -102,23 +108,31 @@ class ByPhraseOptions {
 
   static bytes_view TermOf(const PhrasePart& part) noexcept {
     if (const auto* shingle = std::get_if<ShingleOptions>(&part)) {
-      return shingle->term;
+      return shingle->term.AsBytesView();
     }
-    return std::get_if<ByTermOptions>(&part)->term;
+    return std::get_if<ByTermOptions>(&part)->term.AsBytesView();
   }
 
   using FilterType = ByPhrase;
   using TokenizerFactory =
     std::function<std::shared_ptr<analysis::Tokenizer>()>;
 
+  explicit ByPhraseOptions(TrackedAllocator<> alloc)
+    : _phrase{TrackedAllocator<PhrasePartInfo>{alloc}},
+      _word_separator{TrackedAllocator<byte_type>{alloc}} {}
+
   template<typename PhrasePart>
   PhrasePart& push_back(PosAttr::value_t offs = 0) {
-    return insert(PhrasePart{}, offs + 1, offs + 1);
+    return insert(PhrasePart{get_allocator()}, offs + 1, offs + 1);
   }
 
   template<typename PhrasePart>
   PhrasePart& push_back(PosAttr::value_t offs_min, PosAttr::value_t offs_max) {
-    return insert(PhrasePart{}, offs_min, offs_max);
+    return insert(PhrasePart{get_allocator()}, offs_min, offs_max);
+  }
+
+  TrackedAllocator<> get_allocator() const noexcept {
+    return _phrase.get_allocator();
   }
 
   template<typename PhrasePart>
@@ -197,9 +211,9 @@ class ByPhraseOptions {
 
   static constexpr size_t kReservedParts = 4;
 
-  std::vector<PhrasePartInfo> _phrase;
+  TrackedVector<PhrasePartInfo> _phrase;
   PosAttr::value_t _slop{0};
-  bstring _word_separator;
+  TrackedBstring _word_separator;
   field_id _text{field_limits::invalid()};
   TokenizerFactory _tokenizer;
   bool _explicit_pos{false};
@@ -207,6 +221,8 @@ class ByPhraseOptions {
 
 class ByPhrase : public FilterWithField<ByPhraseOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -223,7 +239,7 @@ class ByPhrase : public FilterWithField<ByPhraseOptions> {
                     explain::TermNames& out) const final;
 };
 
-Filter::ptr PartFilter(field_id field, DictRef dict,
+Filter::ptr PartFilter(TrackedAllocator<> alloc, field_id field, DictRef dict,
                        ByPhraseOptions::PhrasePart part, bool max_synonyms);
 
 }  // namespace irs

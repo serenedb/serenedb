@@ -243,8 +243,9 @@ class PathHierarchyTokenizerImpl final
       PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>>,
     public PathHierarchyTokenizer {
  public:
-  explicit PathHierarchyTokenizerImpl(Options&& options) noexcept
-    : TypedTokenizer<PathHierarchyTokenizerImpl>{ResolveTraits(options)},
+  PathHierarchyTokenizerImpl(TrackedAllocator<> alloc,
+                             Options&& options) noexcept
+    : TypedTokenizer<PathHierarchyTokenizerImpl>{alloc, ResolveTraits(options)},
       PathHierarchyTokenizer(std::move(options)) {}
 
   template<TokenLayout Layout>
@@ -325,14 +326,19 @@ struct Type<
 namespace irs::analysis {
 
 Tokenizer::ptr PathHierarchyTokenizer::Make(const Options& bound,
-                                            const MakeContext& /*ctx*/) {
+                                            const MakeContext& ctx) {
   if (bound.delimiter.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("expand_path: empty delimiter"));
   }
 
   const bool no_replacement = KeepsDelimiter(bound);
-  auto opts = bound;
+  Options opts{
+    .delimiter = {bound.delimiter, TrackedAllocator<char>{ctx.alloc}},
+    .replacement = {bound.replacement, TrackedAllocator<char>{ctx.alloc}},
+    .skip = bound.skip,
+    .reverse = bound.reverse,
+  };
   if (opts.replacement.empty()) {
     opts.replacement = opts.delimiter;
   }
@@ -342,9 +348,9 @@ Tokenizer::ptr PathHierarchyTokenizer::Make(const Options& bound,
   return Resolve(opts.reverse, [&]<bool Reverse> {
     return Resolve(single_char, [&]<bool SingleChar> {
       return Resolve(no_replacement, [&]<bool NoReplacement> -> Tokenizer::ptr {
-        return std::make_unique<
+        return MakeTrackedObject<
           PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>>(
-          std::move(opts));
+          ctx.alloc, std::move(opts));
       });
     });
   });

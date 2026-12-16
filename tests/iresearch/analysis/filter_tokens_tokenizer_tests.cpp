@@ -44,7 +44,8 @@ Options Bind(Options opts) {
 }
 
 bool Passes(Options opts, std::string_view value) {
-  FilterTokensTokenizer stream{Bind(std::move(opts)), tests::MakeCtx()};
+  FilterTokensTokenizer stream{TestAccount(), Bind(std::move(opts)),
+                               tests::MakeCtx()};
   stream.Bind(tests::EngineContext());
   const auto tokens = tests::Analyze(stream, value);
   EXPECT_TRUE(tokens.has_value());
@@ -69,13 +70,13 @@ size_t RefChars(std::string_view value) {
 }
 
 irs::analysis::PipelineTokenizer SplitThenFilter(Options opts) {
-  std::vector<irs::analysis::Tokenizer::ptr> stages;
+  irs::analysis::Tokenizers stages{TestAccount()};
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = TestString(" ")},
     tests::MakeCtx()));
   stages.emplace_back(
     FilterTokensTokenizer::Make(Bind(std::move(opts)), tests::MakeCtx()));
-  return irs::analysis::PipelineTokenizer{std::move(stages)};
+  return irs::analysis::PipelineTokenizer{TestAccount(), std::move(stages)};
 }
 
 }  // namespace
@@ -147,17 +148,19 @@ TEST(filter_tokens_tokenizer_test, length_oracle_random_utf8) {
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_keeps_true_only) {
-  const Options opts{.predicate = "input NOT LIKE 'http%'"};
+  const Options opts{.predicate = TestString("input NOT LIKE 'http%'")};
   EXPECT_TRUE(Passes(opts, "abc"));
   EXPECT_FALSE(Passes(opts, "https://example.com"));
-  const Options nulls{.predicate = "CASE WHEN input = 'keep' THEN true END"};
+  const Options nulls{.predicate =
+                        TestString("CASE WHEN input = 'keep' THEN true END")};
   EXPECT_TRUE(Passes(nulls, "keep"));
   EXPECT_FALSE(Passes(nulls, "drop"));
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_and_length_combine) {
-  const Options opts{
-    .min_length = 2, .max_length = 8, .predicate = "input <> 'the'"};
+  const Options opts{.min_length = 2,
+                     .max_length = 8,
+                     .predicate = TestString("input <> 'the'")};
   EXPECT_FALSE(Passes(opts, "a"));
   EXPECT_FALSE(Passes(opts, "the"));
   EXPECT_FALSE(Passes(opts, "overlylongword"));
@@ -165,11 +168,13 @@ TEST(filter_tokens_tokenizer_test, predicate_and_length_combine) {
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_must_be_boolean) {
-  ASSERT_THROW(Bind({.predicate = "length(input)"}), irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = TestString("length(input)")}),
+               irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_rejects_subqueries) {
-  ASSERT_THROW(Bind({.predicate = "input IN (SELECT 'a')"}), irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = TestString("input IN (SELECT 'a')")}),
+               irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, pipeline_drops_without_position_gaps) {
@@ -185,7 +190,7 @@ TEST(filter_tokens_tokenizer_test, pipeline_drops_without_position_gaps) {
 
 TEST(filter_tokens_tokenizer_test, pipeline_predicate_keeps_offsets) {
   auto pipe = SplitThenFilter(
-    {.min_length = 2, .predicate = "input NOT IN ('the', 'over')"});
+    {.min_length = 2, .predicate = TestString("input NOT IN ('the', 'over')")});
   pipe.Bind(tests::EngineContext());
   const std::string data = "the quick fox a over the lazy dog";
   const auto tokens = tests::Analyze(pipe, data);
@@ -198,7 +203,8 @@ TEST(filter_tokens_tokenizer_test, pipeline_predicate_keeps_offsets) {
 }
 
 TEST(filter_tokens_tokenizer_test, pipeline_predicate_spans_batches) {
-  auto pipe = SplitThenFilter({.predicate = "length(input) % 3 = 0"});
+  auto pipe =
+    SplitThenFilter({.predicate = TestString("length(input) % 3 = 0")});
   pipe.Bind(tests::EngineContext());
   std::string data;
   std::vector<std::string> expected;
@@ -230,9 +236,10 @@ TEST(filter_tokens_tokenizer_test, column_fill_matches_per_value) {
   for (size_t i = 0; i < 3000; ++i) {
     values.push_back(base[i % base.size()]);
   }
-  const Options opts{
-    .min_length = 2, .max_length = 40, .predicate = "input NOT LIKE 'http%'"};
-  FilterTokensTokenizer stream{Bind(opts), tests::MakeCtx()};
+  const Options opts{.min_length = 2,
+                     .max_length = 40,
+                     .predicate = TestString("input NOT LIKE 'http%'")};
+  FilterTokensTokenizer stream{TestAccount(), Bind(opts), tests::MakeCtx()};
   stream.Bind(tests::EngineContext());
   std::vector<duckdb::string_t> vals;
   for (const auto& v : values) {

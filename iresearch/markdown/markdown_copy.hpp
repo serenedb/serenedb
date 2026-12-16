@@ -6,7 +6,7 @@
 #include "iresearch/formats/copy_rows_writer.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/formats/value_text.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
 #include <string>
 #include <vector>
@@ -82,14 +82,14 @@ struct WriteMarkdownLocalState {
 	//! trailing newlines before it can see whether inlines follow. Accumulating
 	//! across chunks also keeps a run intact when it spans two DataChunks.
 	std::vector<MdBlockView> blocks;
-	ArenaAllocator block_arena {Allocator::DefaultAllocator()};
+	irs::ArenaAllocator block_arena {irs::GlobalAccount(), irs::kBatchChunks};
 	LogicalType block_type;
 	ByteSet cell_specials;
 	std::vector<ValueTextSource> cell_sources;
 	std::vector<UnifiedVectorFormat> cell_data;
 	std::vector<ValueTextColumn> cell_values;
 	std::vector<TextStringCell> cell_texts;
-	ArenaAllocator cell_arena {Allocator::DefaultAllocator()};
+	irs::ArenaAllocator cell_arena {irs::GlobalAccount(), irs::kBatchChunks};
 	std::vector<TextColumn> cell_columns;
 	TextRows rows;
 	std::string escaped_null;

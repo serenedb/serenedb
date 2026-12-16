@@ -43,12 +43,13 @@ class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<IndriDirichlet> Make(const Options& opts) {
+  static TrackedUniquePtr<IndriDirichlet> Make(TrackedAllocator<> alloc,
+                                               const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
         ERR_MSG("indri_dirichlet: mu must be a non-negative finite value"));
     }
-    return std::make_unique<IndriDirichlet>(opts.mu);
+    return MakeTrackedUnique<IndriDirichlet>(alloc, opts.mu);
   }
 
   explicit IndriDirichlet(score_t mu = MU()) noexcept : _mu{mu} {}

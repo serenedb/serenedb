@@ -1,0 +1,48 @@
+# An INSERT far larger than memory_limit fails with an out-of-memory error: the
+# server keeps running, the rows the table had stay as they were, and the same
+# INSERT works once the limit is reset.
+
+statement ok
+CREATE TABLE mlli_docs (id BIGINT, body TEXT)
+
+statement ok
+INSERT INTO mlli_docs SELECT i, 'old ' || i FROM range(1000) r(i)
+
+statement ok
+SET GLOBAL threads = 8
+
+statement ok
+SET GLOBAL memory_limit = '32MB'
+
+statement error
+INSERT INTO mlli_docs SELECT i, md5(i::VARCHAR) || ' word' || (i % 5000) || ' ' || md5((i * 7)::VARCHAR) FROM range(1000, 5000000) r(i)
+----
+<REGEX>:.*(failed to|could not) (allocate|pin).*
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE body = 'old ' || id) AS old FROM mlli_docs
+----
+n ids old
+1000 499500 1000
+
+statement ok
+INSERT INTO mlli_docs VALUES (-1, 'fits')
+
+statement ok
+RESET GLOBAL memory_limit
+
+statement count 4999000
+INSERT INTO mlli_docs SELECT i, md5(i::VARCHAR) || ' word' || (i % 5000) || ' ' || md5((i * 7)::VARCHAR) FROM range(1000, 5000000) r(i)
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE body = 'old ' || id) AS old FROM mlli_docs
+----
+n ids old
+5000001 12499997499999 1000
+
+statement ok
+RESET GLOBAL threads
+
+statement ok
+DROP TABLE mlli_docs

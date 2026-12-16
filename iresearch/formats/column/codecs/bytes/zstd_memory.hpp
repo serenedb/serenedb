@@ -18,13 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/resource_manager.hpp"
+#pragma once
 
-namespace irs {
-
-#ifdef SDB_DEV
-IResourceManager IResourceManager::gForbidden;
+#ifndef ZSTD_STATIC_LINKING_ONLY
+#define ZSTD_STATIC_LINKING_ONLY
 #endif
-IResourceManager IResourceManager::gNoop;
 
-}  // namespace irs
+#include <zstd.h>
+
+#include <cstddef>
+
+#include "iresearch/utils/tracked.hpp"
+
+namespace irs::codecs {
+
+ZSTD_customMem ZstdMemory(TrackedAllocator<> alloc) noexcept;
+
+size_t ZstdChecked(size_t n);
+
+}  // namespace irs::codecs

@@ -26,7 +26,9 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
+#include <iresearch/search/queries/boolean_query.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iterator>
 #include <memory>
@@ -70,7 +72,7 @@ irs::bstring Encode(int64_t value) {
 }
 
 irs::Filter::ptr Range(irs::field_id field, int64_t lo, int64_t hi) {
-  auto filter = std::make_unique<irs::ByGranularRange>();
+  auto filter = irs::MakeTrackedObject<irs::ByGranularRange>(TestAccount());
   *filter->mutable_field_id() = field;
   auto& range = filter->mutable_options()->range;
   irs::SetGranularNumericTerm(range.min, lo);
@@ -83,7 +85,7 @@ irs::Filter::ptr Range(irs::field_id field, int64_t lo, int64_t hi) {
 irs::TermClause Term(irs::field_id field, int64_t value) {
   return {.field = field,
           .dict = irs::NumericLayout::kNumbers,
-          .term = Encode(value)};
+          .term = irs::ViewCast<char>(irs::bytes_view{Encode(value)})};
 }
 
 class CountSingleValuedTest : public tests::IndexTestBase {
@@ -158,16 +160,18 @@ class CountSingleValuedTest : public tests::IndexTestBase {
     auto reader = open_reader();
     ASSERT_EQ(1, reader.size());
     const auto& segment = reader[0];
-    auto query = irs::PrepareMasked(filter, segment, {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    auto query = irs::PrepareMasked(filter, segment, {.memory = query_memory});
     ASSERT_NE(nullptr, query);
 
-    auto whole = query->PlanCount({});
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto whole = query->PlanCount({.memory = plan_memory});
     ASSERT_NE(nullptr, whole);
     ASSERT_EQ(expected,
               whole->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
                 whole->Finish());
 
-    auto split = query->PlanCount({.partial = true});
+    auto split = query->PlanCount({.memory = plan_memory, .partial = true});
     ASSERT_NE(nullptr, split);
     constexpr doc_id_t kBounds[]{
       irs::doc_limits::min(), 777, 9001, 16384, 20001, irs::doc_limits::eof()};
@@ -214,13 +218,36 @@ TEST_P(CountSingleValuedTest, ranges_count_from_term_statistics) {
   CheckDocs(*Range(kUnique, 100, 110), 11);
 }
 
+TEST_P(CountSingleValuedTest, prepared_queries_keep_disjoint_clauses) {
+  auto writer = open_writer(tests::kOmCreate);
+  Build(writer);
+  irs::BooleanFilter filter{TestAccount()};
+  for (const auto value : {1, 2, 3}) {
+    filter.Add(Term(kSingle, value), irs::Occur::Should);
+  }
+  for (const auto value : {4, 5}) {
+    filter.Add(Term(kSingle, value), irs::Occur::MustNot);
+  }
+  filter.SetMinShouldMatch(1);
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  irs::QueryMemory query_memory{TestAlloc().Budget()};
+  const auto query =
+    irs::PrepareMasked(filter, reader[0], {.memory = query_memory});
+  ASSERT_NE(nullptr, query);
+  ASSERT_EQ(irs::QueryKind::Boolean, query->Kind());
+  const auto& boolean = irs::utils::downCast<irs::BooleanQuery>(*query);
+  EXPECT_TRUE(boolean.Bucket(irs::Occur::Should).disjoint);
+  EXPECT_TRUE(boolean.Bucket(irs::Occur::MustNot).disjoint);
+}
+
 TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   auto writer = open_writer(tests::kOmCreate);
   Build(writer);
   {
     SCOPED_TRACE("distinct terms");
     constexpr int64_t kIn[]{1, 2, 3, 5, 17, 77, 123, 4000, 8888, 9000};
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     for (const auto value : kIn) {
       filter.Add(Term(kSingle, value), irs::Occur::Should);
     }
@@ -231,7 +258,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("repeated one-document term");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kUnique, 5), irs::Occur::Should);
     filter.Add(Term(kUnique, 5), irs::Occur::Should);
     filter.Add(Term(kUnique, 9), irs::Occur::Should);
@@ -240,7 +267,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("range and a term inside it");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Should);
     filter.Add(Term(kSingle, 5), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -248,7 +275,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("overlapping ranges");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Should);
     filter.Add(Range(kSingle, 2000, 5000), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -256,7 +283,7 @@ TEST_P(CountSingleValuedTest, disjunctions_sum_only_disjoint_clauses) {
   }
   {
     SCOPED_TRACE("terms of a multi-valued field");
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kMulti, 2100), irs::Occur::Should);
     filter.Add(Term(kMulti, 300), irs::Occur::Should);
     filter.SetMinShouldMatch(1);
@@ -271,19 +298,19 @@ TEST_P(CountSingleValuedTest, conjunctions_of_different_terms_are_empty) {
   auto writer = open_writer(tests::kOmCreate);
   Build(writer);
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kSingle, 5), irs::Occur::Must);
     filter.Add(Term(kSingle, 6), irs::Occur::Must);
     CheckCount(filter, 0);
   }
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::Must);
     filter.Add(Range(kSingle, 2000, 5000), irs::Occur::Must);
     CheckCount(filter, SingleIn(2000, 3000));
   }
   {
-    irs::BooleanFilter filter;
+    irs::BooleanFilter filter{TestAccount()};
     filter.Add(Term(kMulti, 2100), irs::Occur::Must);
     filter.Add(Term(kMulti, 300), irs::Occur::Must);
     CheckCount(filter,
@@ -296,29 +323,33 @@ TEST_P(CountSingleValuedTest, negations_subtract_term_statistics) {
   Build(writer);
   {
     SCOPED_TRACE("sparse range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 1000, 2000), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(1000, 2000));
   }
   {
     SCOPED_TRACE("dense range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 1000, 8000), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(1000, 8000));
   }
   {
     SCOPED_TRACE("multi-valued range");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kMulti, 100, 2000), irs::Occur::MustNot);
     CheckCount(filter, kRows - MultiIn(100, 2000));
   }
   {
     SCOPED_TRACE("overlapping exclusions");
-    irs::BooleanFilter filter;
-    filter.Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    irs::BooleanFilter filter{TestAccount()};
+    filter.Add(irs::MakeTrackedObject<irs::All>(TestAccount()),
+               irs::Occur::Must);
     filter.Add(Range(kSingle, 0, 3000), irs::Occur::MustNot);
     filter.Add(Term(kSingle, 5), irs::Occur::MustNot);
     CheckCount(filter, kRows - SingleIn(0, 3000));
@@ -330,7 +361,7 @@ TEST_P(CountSingleValuedTest, deleted_documents_are_counted_out) {
   Build(writer);
   Remove(writer, 1000, 2999);
   CheckCount(*Range(kSingle, 100, 4100), SingleIn(100, 4100));
-  irs::BooleanFilter filter;
+  irs::BooleanFilter filter{TestAccount()};
   for (const auto value : {1, 2, 3, 5, 17}) {
     filter.Add(Term(kSingle, value), irs::Occur::Should);
   }
@@ -367,7 +398,9 @@ TEST_P(CountSingleValuedTest, dense_ranges_estimate_their_exact_count) {
   constexpr std::pair<int64_t, int64_t> kRanges[]{{10, 8990}, {3000, 9000}};
   for (const auto [lo, hi] : kRanges) {
     SCOPED_TRACE(absl::StrCat(lo, "..", hi));
-    auto query = irs::PrepareMasked(*Range(kSingle, lo, hi), reader[0], {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    auto query = irs::PrepareMasked(*Range(kSingle, lo, hi), reader[0],
+                                    {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     ASSERT_EQ(irs::QueryKind::Boolean, query->Kind());
     const auto expected = SingleIn(lo, hi);
@@ -394,7 +427,9 @@ TEST_P(CountSingleValuedTest,
   for (const auto& [lo, kind] : kRanges) {
     SCOPED_TRACE(lo);
     const auto range = Range(kSingle, lo, kValues - 1);
-    auto query = irs::PrepareMasked(*range, reader[0], {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    auto query =
+      irs::PrepareMasked(*range, reader[0], {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     EXPECT_EQ(kind, query->Kind());
     CheckDocs(*range, SingleIn(lo, kValues - 1));
@@ -417,10 +452,14 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
   };
   for (const auto& [lo, hi] : kRanges) {
     SCOPED_TRACE(absl::StrCat(lo, "..", hi));
-    auto query = irs::PrepareMasked(*Range(kMulti, lo, hi), reader[0], {});
+    irs::QueryMemory query_memory{TestAlloc().Budget()};
+    auto query = irs::PrepareMasked(*Range(kMulti, lo, hi), reader[0],
+                                    {.memory = query_memory});
     ASSERT_NE(nullptr, query);
     ASSERT_EQ(irs::QueryKind::Terms, query->Kind());
-    auto count = irs::count::MakeRoot(*query, {.span = 10000, .partial = true});
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    auto count = irs::count::MakeRoot(
+      *query, {.memory = plan_memory, .span = 10000, .partial = true});
     ASSERT_NE(nullptr, count);
     constexpr doc_id_t kBounds[]{
       irs::doc_limits::min(), 777, 9001, 16384, 20001, irs::doc_limits::eof()};

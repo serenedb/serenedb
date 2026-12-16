@@ -803,7 +803,7 @@ idx_t VariadicCount(const ArrowIpcMessage &message, idx_t &variadic) {
 
 } // namespace
 
-ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema &schema, Allocator &allocator)
+ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema &schema, irs::TrackedAllocator<> allocator)
     : tree(schema.schema.arrow_schema, schema.dictionary_ids), allocator(allocator), big_endian(schema.big_endian),
       dictionaries(std::make_shared<ArrowIpcDictionaries>()), decompressor(std::make_unique<BlockDecompressor>()) {
 	if (schema.dictionary_replacement) {
@@ -847,7 +847,7 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				return owned.get();
 			}
 		}
-		auto copy = allocator.Allocate(size);
+		AllocatedData copy(allocator, size);
 		memcpy(copy.get(), pointer, size);
 		const auto result = copy.get();
 		data->owned.push_back(std::move(copy));
@@ -873,7 +873,7 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				if (uncompressed > (int64_t(1) << 40)) {
 					ThrowIpc("a buffer's uncompressed length is too large");
 				}
-				auto target = allocator.Allocate(MaxValue<idx_t>(static_cast<idx_t>(uncompressed), 1));
+				AllocatedData target(allocator, MaxValue<idx_t>(static_cast<idx_t>(uncompressed), 1));
 				std::string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
 				                                 static_cast<idx_t>(uncompressed), error)) {

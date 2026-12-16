@@ -36,8 +36,8 @@ constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
 class RowCarry final : public RowBuffer {
 public:
-	RowCarry(Allocator &allocator, idx_t capacity_p)
-	    : data(allocator.Allocate(capacity_p + RowWindow::PADDING)), capacity(capacity_p) {
+	RowCarry(irs::TrackedAllocator<> allocator, idx_t capacity_p)
+	    : data(allocator, capacity_p + RowWindow::PADDING), capacity(capacity_p) {
 		memset(data.get() + capacity, 0, RowWindow::PADDING);
 	}
 
@@ -73,7 +73,7 @@ idx_t Lead(RowBytes &bytes) {
 	return NumericCast<idx_t>(bytes.data - OwnedData(bytes));
 }
 
-void Reserve(Allocator &allocator, RowBytes &bytes, idx_t need, idx_t capacity) {
+void Reserve(irs::TrackedAllocator<> allocator, RowBytes &bytes, idx_t need, idx_t capacity) {
 	if (bytes.owned.IsSet() && bytes.capacity >= need) {
 		return;
 	}
@@ -269,7 +269,7 @@ idx_t RowSync(const RowDialect &dialect, const char *bytes, idx_t base, idx_t be
 	return first;
 }
 
-RowRanges::RowRanges(Allocator &allocator_p, const RowLexer &lexer_p, RowSource &source_p, idx_t start_p, idx_t size_p,
+RowRanges::RowRanges(irs::TrackedAllocator<> allocator_p, const RowLexer &lexer_p, RowSource &source_p, idx_t start_p, idx_t size_p,
                      idx_t range_bytes_p, bool file_start_p)
     : allocator(allocator_p), lexer(&lexer_p), source(source_p), start(start_p),
       stream(size_p == NumericLimits<idx_t>::Maximum()), file_start(file_start_p), piece_aligned(false), size(size_p) {
@@ -277,7 +277,7 @@ RowRanges::RowRanges(Allocator &allocator_p, const RowLexer &lexer_p, RowSource 
 	ViewMemory();
 }
 
-RowRanges::RowRanges(Allocator &allocator_p, RowSource &source_p, idx_t start_p, idx_t size_p, idx_t range_bytes_p,
+RowRanges::RowRanges(irs::TrackedAllocator<> allocator_p, RowSource &source_p, idx_t start_p, idx_t size_p, idx_t range_bytes_p,
                      bool piece_aligned_p)
     : allocator(allocator_p), source(source_p), start(start_p), stream(size_p == NumericLimits<idx_t>::Maximum()),
       file_start(true), piece_aligned(piece_aligned_p), size(size_p) {
@@ -413,7 +413,7 @@ void RowRanges::ReadInto(RowBytes &bytes, idx_t offset, idx_t count) {
 	}
 	if (bytes.capacity < count || !bytes.owned.IsSet()) {
 		bytes.capacity = MaxValue<idx_t>(count, 1);
-		bytes.owned = allocator.Allocate(bytes.capacity);
+		bytes.owned = AllocatedData(allocator, bytes.capacity);
 	}
 	bytes.buffer.reset();
 	bytes.data = OwnedData(bytes);
@@ -883,7 +883,7 @@ std::shared_ptr<RowBytes> RowWindow::Tail(idx_t from) const {
 	}
 	const idx_t count = read_to - from;
 	auto tail = std::make_shared<RowBytes>();
-	tail->owned = ranges.allocator.Allocate(count + PADDING);
+	tail->owned = AllocatedData(ranges.allocator, count + PADDING);
 	tail->capacity = count;
 	tail->data = OwnedData(*tail);
 	tail->offset = from;
@@ -914,7 +914,7 @@ void RowWindow::Prepend(std::shared_ptr<RowBytes> carry, idx_t begin, idx_t from
 	auto &held = *carry;
 	if (held.capacity < Lead(held) + (read_to - held.offset)) {
 		const idx_t capacity = MaxValue(held.capacity * 2, read_to - begin);
-		auto grown = ranges.allocator.Allocate(capacity + PADDING);
+		AllocatedData grown(ranges.allocator, capacity + PADDING);
 		memcpy(grown.get(), held.data + (begin - held.offset), count);
 		held.owned = std::move(grown);
 		held.capacity = capacity;
@@ -1289,7 +1289,7 @@ void RowLookup::Read(idx_t from, idx_t want) {
 		const idx_t kept = carry ? bytes->offset + bytes->size - row : 0;
 		auto next = std::make_shared<RowBytes>();
 		next->capacity = MaxValue(kept + request, SEGMENT_BYTES);
-		next->owned = ranges.allocator.Allocate(next->capacity + RowWindow::PADDING);
+		next->owned = AllocatedData(ranges.allocator, next->capacity + RowWindow::PADDING);
 		next->data = OwnedData(*next);
 		next->offset = carry ? row : bytes->offset + bytes->size;
 		if (kept) {

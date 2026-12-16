@@ -57,10 +57,6 @@ using Tokenizer = irs::analysis::MultiDelimitedTokenizer;
 
 constexpr size_t kTextBytes = 1u << 20;
 
-irs::bstring Bytes(std::string_view s) {
-  return irs::bstring{irs::ViewCast<irs::byte_type>(s)};
-}
-
 // Text over 'a'..'z' with a delimiter planted every `period` bytes, so the
 // number of tokens is the same whatever the delimiter set is and the scan cost
 // is comparable across them.
@@ -81,14 +77,14 @@ std::string MakeText(std::string_view delimiter, size_t period) {
 // n distinct 4-byte delimiters, prefix-free, over a byte range the text never
 // produces, so only the planted one ever matches and the sweep prices the table
 // rather than the match rate.
-std::vector<irs::bstring> MakeDelimiters(size_t n) {
-  std::vector<irs::bstring> out;
+irs::containers::TrackedStrings MakeDelimiters(size_t n) {
+  auto out = tests::Strings();
   out.reserve(n);
   for (size_t i = 0; i != n; ++i) {
     std::string d = "AB";
     d += static_cast<char>('A' + i / 26);
     d += static_cast<char>('A' + i % 26);
-    out.push_back(Bytes(d));
+    out.push_back(d);
   }
   return out;
 }
@@ -102,7 +98,8 @@ struct CountingSink final : irs::TokenConsumer {
 };
 
 size_t Drain(irs::analysis::Tokenizer& stream, std::string_view text) {
-  static thread_local irs::TokenSink sink;
+  static thread_local irs::LocalBudget budget{TestAccount()};
+  static thread_local irs::TokenSink sink{irs::TrackedAllocator<>{budget}};
   CountingSink counter;
   sink.Bind(counter, nullptr);
   const duckdb::string_t value{text.data(), static_cast<uint32_t>(text.size())};
@@ -126,7 +123,8 @@ void ReportTokens(benchmark::State& state, size_t tokens, size_t bytes) {
 
 void BmSingleCharScan(benchmark::State& state) {
   const auto text = MakeText(",", static_cast<size_t>(state.range(0)));
-  auto stream = Tokenizer::Make({.delimiters = {Bytes(",")}}, tests::MakeCtx());
+  auto stream =
+    Tokenizer::Make({.delimiters = tests::Strings(",")}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -138,8 +136,7 @@ void BmSingleCharScan(benchmark::State& state) {
 void BmCharsScan(benchmark::State& state) {
   const auto text = MakeText(",", static_cast<size_t>(state.range(0)));
   auto stream = Tokenizer::Make(
-    {.delimiters = {Bytes(","), Bytes(";"), Bytes("|"), Bytes("\t")}},
-    tests::MakeCtx());
+    {.delimiters = tests::Strings(",", ";", "|", "\t")}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -151,7 +148,7 @@ void BmCharsScan(benchmark::State& state) {
 void BmSingleScan(benchmark::State& state) {
   const auto text = MakeText("::", static_cast<size_t>(state.range(0)));
   auto stream =
-    Tokenizer::Make({.delimiters = {Bytes("::")}}, tests::MakeCtx());
+    Tokenizer::Make({.delimiters = tests::Strings("::")}, tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -167,8 +164,8 @@ void BmSingleLenScan(benchmark::State& state) {
   const auto delimiter =
     kSeparatorChars.substr(0, static_cast<size_t>(state.range(0)));
   const auto text = MakeText(delimiter, static_cast<size_t>(state.range(1)));
-  auto stream =
-    Tokenizer::Make({.delimiters = {Bytes(delimiter)}}, tests::MakeCtx());
+  auto stream = Tokenizer::Make({.delimiters = tests::Strings(delimiter)},
+                                tests::MakeCtx());
 
   size_t tokens = 0;
   for (auto _ : state) {
@@ -180,9 +177,9 @@ void BmSingleLenScan(benchmark::State& state) {
 void BmManyCharsScan(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
   const auto text = MakeText(",", static_cast<size_t>(state.range(1)));
-  std::vector<irs::bstring> delimiters;
+  auto delimiters = tests::Strings();
   for (const char c : kDelimChars.substr(0, n)) {
-    delimiters.push_back(Bytes(std::string_view{&c, 1}));
+    delimiters.push_back(std::string_view{&c, 1});
   }
   auto stream =
     Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());
@@ -253,13 +250,13 @@ void BmGenericScan(benchmark::State& state) {
 // actually go somewhere other than the root.
 void BmGenericSharedPrefixScan(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
-  std::vector<irs::bstring> delimiters;
+  auto delimiters = tests::Strings();
   delimiters.reserve(n);
   std::string d = "AAAA";
   for (size_t i = 0; i != n; ++i) {
     d.back() = static_cast<char>('A' + i % 26);
     d[2] = static_cast<char>('A' + i / 26);
-    delimiters.push_back(Bytes(d));
+    delimiters.push_back(d);
   }
   const auto text = MakeText("AAAA", 32);
   auto stream =
@@ -287,13 +284,13 @@ void BmGenericBuild(benchmark::State& state) {
 void BmGenericSharedPrefixBuild(benchmark::State& state) {
   const auto n = static_cast<size_t>(state.range(0));
   for (auto _ : state) {
-    std::vector<irs::bstring> delimiters;
+    auto delimiters = tests::Strings();
     delimiters.reserve(n);
     std::string d = "AAAA";
     for (size_t i = 0; i != n; ++i) {
       d.back() = static_cast<char>('A' + i % 26);
       d[2] = static_cast<char>('A' + i / 26);
-      delimiters.push_back(Bytes(d));
+      delimiters.push_back(d);
     }
     auto stream =
       Tokenizer::Make({.delimiters = std::move(delimiters)}, tests::MakeCtx());

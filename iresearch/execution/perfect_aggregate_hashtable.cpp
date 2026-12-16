@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, Allocator &allocator,
+PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, irs::TrackedAllocator<> allocator,
                                                      const std::vector<LogicalType> &group_types_p,
                                                      std::vector<LogicalType> payload_types_p,
                                                      std::vector<AggregateObject> aggregate_objects_p,
@@ -16,7 +16,7 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
     : BaseAggregateHashTable(context, allocator, aggregate_objects_p, std::move(payload_types_p)),
       addresses(LogicalType::POINTER), new_state_addresses(LogicalType::POINTER),
       required_bits(std::move(required_bits_p)), total_required_bits(0), group_minima(std::move(group_minima_p)),
-      sel(STANDARD_VECTOR_SIZE), aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
+      sel(STANDARD_VECTOR_SIZE), aggregate_allocator(std::make_unique<irs::ArenaAllocator>(allocator)) {
 	for (auto &group_bits : required_bits) {
 		total_required_bits += group_bits;
 	}
@@ -253,7 +253,7 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	// FIXME: after moving the arena allocator, we currently have to ensure that the pointer is not nullptr, because the
 	// FIXME: Destroy()-function of the hash table expects an allocator in some cases (e.g., for sorted aggregates)
 	stored_allocators.push_back(std::move(other.aggregate_allocator));
-	other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
+	other.aggregate_allocator = std::make_unique<irs::ArenaAllocator>(allocator);
 }
 
 template <class T>

@@ -40,7 +40,8 @@ TEST(indri_dirichlet_test, consts) {
 }
 
 TEST(indri_dirichlet_test, load_default) {
-  auto scorer = irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{});
+  auto scorer =
+    irs::IndriDirichlet::Make(TestAccount(), irs::IndriDirichlet::Options{});
   ASSERT_NE(nullptr, scorer);
   ASSERT_EQ(irs::Type<irs::IndriDirichlet>::id(), scorer->type());
   auto& lm = dynamic_cast<irs::IndriDirichlet&>(*scorer);
@@ -50,8 +51,8 @@ TEST(indri_dirichlet_test, load_default) {
 }
 
 TEST(indri_dirichlet_test, load_object) {
-  auto scorer =
-    irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{.mu = 500.f});
+  auto scorer = irs::IndriDirichlet::Make(
+    TestAccount(), irs::IndriDirichlet::Options{.mu = 500.f});
   ASSERT_NE(nullptr, scorer);
   auto& lm = dynamic_cast<irs::IndriDirichlet&>(*scorer);
   ASSERT_FLOAT_EQ(500.f, lm.mu());
@@ -60,23 +61,25 @@ TEST(indri_dirichlet_test, load_object) {
 TEST(indri_dirichlet_test, load_invalid) {
   // μ must be non-negative -- it scales the collection prior; a negative μ
   // produces a meaningless ratio.
-  EXPECT_ANY_THROW(
-    irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{.mu = -1.f}));
-  EXPECT_ANY_THROW(
-    irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{.mu = -0.001f}));
-  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{
-    .mu = std::numeric_limits<float>::quiet_NaN()}));
-  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{
-    .mu = std::numeric_limits<float>::infinity()}));
+  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(
+    TestAccount(), irs::IndriDirichlet::Options{.mu = -1.f}));
+  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(
+    TestAccount(), irs::IndriDirichlet::Options{.mu = -0.001f}));
+  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(
+    TestAccount(), irs::IndriDirichlet::Options{
+                     .mu = std::numeric_limits<float>::quiet_NaN()}));
+  EXPECT_ANY_THROW(irs::IndriDirichlet::Make(
+    TestAccount(), irs::IndriDirichlet::Options{
+                     .mu = std::numeric_limits<float>::infinity()}));
   // Boundary: μ = 0 is allowed (degenerate).
-  EXPECT_NE(nullptr,
-            irs::IndriDirichlet::Make(irs::IndriDirichlet::Options{.mu = 0.f}));
+  EXPECT_NE(nullptr, irs::IndriDirichlet::Make(
+                       TestAccount(), irs::IndriDirichlet::Options{.mu = 0.f}));
 }
 
 TEST(indri_dirichlet_test, equals) {
-  auto a = std::make_unique<irs::IndriDirichlet>(1000.f);
-  auto b = std::make_unique<irs::IndriDirichlet>(1000.f);
-  auto c = std::make_unique<irs::IndriDirichlet>(2000.f);
+  auto a = irs::MakeTrackedUnique<irs::IndriDirichlet>(TestAccount(), 1000.f);
+  auto b = irs::MakeTrackedUnique<irs::IndriDirichlet>(TestAccount(), 1000.f);
+  auto c = irs::MakeTrackedUnique<irs::IndriDirichlet>(TestAccount(), 2000.f);
   ASSERT_TRUE(a->equals(*b));
   ASSERT_FALSE(a->equals(*c));
 }
@@ -120,20 +123,19 @@ TEST_P(IndriDirichletIndexTest, scores_are_finite) {
 
   // With small mu the higher-tf doc should outrank the others; unlike the
   // floor-at-zero LMDirichlet, Indri can produce negative scores at large mu.
-  auto impl = std::make_unique<irs::IndriDirichlet>(5.f);
+  auto impl = irs::MakeTrackedUnique<irs::IndriDirichlet>(TestAccount(), 5.f);
 
   auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
-  irs::ByTerm filter;
+  irs::ByTerm filter{TestAccount()};
   *filter.mutable_field_id() = kBodyFieldId;
   filter.mutable_options()->term =
     irs::ViewCast<irs::byte_type>(std::string_view("fox"));
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, impl.get(), counter};
+  tests::PreparedFilter prepared{filter, index, impl.get()};
 
-  irs::ColumnArgsFetcher fetcher;
+  TestFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);
   auto score = docs->PrepareScore();
 

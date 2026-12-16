@@ -23,11 +23,12 @@
 #include <memory>
 
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 struct TermPredicate {
-  using ptr = std::unique_ptr<TermPredicate>;
+  using ptr = TrackedUniquePtr<TermPredicate>;
 
   virtual ~TermPredicate() = default;
 
@@ -47,8 +48,10 @@ class TermPredicateImpl final : public TermPredicate {
 };
 
 template<typename Acceptor>
-TermPredicate::ptr MakeTermPredicate(Acceptor acceptor) {
-  return std::make_unique<TermPredicateImpl<Acceptor>>(std::move(acceptor));
+TermPredicate::ptr MakeTermPredicate(TrackedAllocator<> alloc,
+                                     Acceptor acceptor) {
+  return MakeTrackedUnique<TermPredicateImpl<Acceptor>>(alloc,
+                                                        std::move(acceptor));
 }
 
 struct AcceptAllTerms {

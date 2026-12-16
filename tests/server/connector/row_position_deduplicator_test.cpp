@@ -53,8 +53,8 @@ class View final : public ::tests::Reader {
 std::vector<int64_t> Kept(RowPositionDeduplicator& seen,
                           std::span<const uint64_t> positions) {
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   {duckdb::LogicalType::BIGINT}, positions.size());
+  chunk.Initialize(irs::GlobalAccount(), {duckdb::LogicalType::BIGINT},
+                   positions.size());
   auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
   for (size_t i = 0; i != positions.size(); ++i) {
     values[i] = static_cast<int64_t>(positions[i]);

@@ -24,19 +24,22 @@
 
 #include "connector/search_filter_printer.hpp"
 #include "gtest/gtest.h"
+#include "test_alloc.hpp"
 
 namespace sdb::connector {
 namespace {
 
 class Unprintable final : public irs::Filter {
  public:
+  using irs::Filter::Filter;
+
   static constexpr std::string_view type_name() noexcept {
     return "Unprintable";
   }
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SegmentView&, const irs::PrepareContext&) const final {
-    return irs::QueryBuilder::Empty();
+    const irs::SegmentView&, const irs::PrepareContext& ctx) const final {
+    return irs::QueryBuilder::Empty(ctx.memory);
   }
 
   irs::TypeInfo::type_id type() const noexcept final {
@@ -45,7 +48,7 @@ class Unprintable final : public irs::Filter {
 };
 
 TEST(search_filter_printer, a_filter_it_cannot_describe_prints_its_type) {
-  const Unprintable filter;
+  const Unprintable filter{TestAccount()};
   const auto node = irs::ToExplainNode(filter);
   EXPECT_EQ("Unknown", node.label);
   ASSERT_EQ(1, node.attributes.size());

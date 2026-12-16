@@ -26,7 +26,7 @@
 
 namespace irs::count {
 
-class Constant : public Root {
+class Constant final : public Root {
  public:
   explicit Constant(uint64_t count) noexcept : _count{count} {}
 

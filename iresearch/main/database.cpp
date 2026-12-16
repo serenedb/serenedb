@@ -609,12 +609,12 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-Allocator &Allocator::Get(ClientContext &context) {
+irs::TrackedAllocator<> Allocator::Get(ClientContext &context) {
 	return Allocator::Get(*context.db);
 }
 
-Allocator &Allocator::Get(DatabaseInstance &db) {
-	return *db.config.allocator;
+irs::TrackedAllocator<> Allocator::Get(DatabaseInstance &db) {
+	return db.config.allocator;
 }
 
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
@@ -663,15 +663,12 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		config.options.maximum_threads =
 		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	}
-	config.allocator = std::move(new_config.allocator);
-	if (!config.allocator) {
-		config.allocator = std::make_unique<Allocator>();
-	}
+	config.allocator = new_config.allocator;
 	config.block_allocator = std::move(new_config.block_allocator);
 	if (!config.block_allocator) {
 		auto default_block_size = Settings::Get<DefaultBlockSizeSetting>(config);
 		config.block_allocator = std::make_unique<BlockAllocator>(
-		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
+		    default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
 		    config.options.block_allocator_size);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
@@ -681,15 +678,12 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (!config.error_manager) {
 		config.error_manager = std::make_unique<ErrorManager>();
 	}
-	if (!config.default_allocator) {
-		config.default_allocator = Allocator::DefaultAllocatorReference();
-	}
 	if (new_config.buffer_pool) {
 		config.buffer_pool = std::move(new_config.buffer_pool);
 	} else {
-		config.buffer_pool = std::make_shared<BufferPool>(*config.block_allocator, config.options.maximum_memory,
-		                                                 config.options.allocator_bulk_deallocation_flush_threshold,
-		                                                 config.options.external_file_cache_min_memory);
+		config.buffer_pool = std::make_shared<BufferPool>(
+		    config.allocator.Budget().Account(), *config.block_allocator, config.options.maximum_memory,
+		    config.options.allocator_bulk_deallocation_flush_threshold, config.options.external_file_cache_min_memory);
 	}
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;

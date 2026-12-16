@@ -56,14 +56,14 @@ struct ColumnDataMetaData {
 };
 
 //! Explicitly initialized without types
-ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p) {
+ColumnDataCollection::ColumnDataCollection(irs::TrackedAllocator<> allocator_p) {
 	types.clear();
 	count = 0;
 	this->finished_append = false;
 	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p, std::vector<LogicalType> types_p) {
+ColumnDataCollection::ColumnDataCollection(irs::TrackedAllocator<> allocator_p, std::vector<LogicalType> types_p) {
 	Initialize(std::move(types_p));
 	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
@@ -109,7 +109,7 @@ void ColumnDataCollection::CreateSegment() {
 	segments.emplace_back(std::make_unique<ColumnDataCollectionSegment>(allocator, types));
 }
 
-Allocator &ColumnDataCollection::GetAllocator() const {
+irs::TrackedAllocator<> ColumnDataCollection::GetAllocator() const {
 	return allocator->GetAllocator();
 }
 
@@ -164,7 +164,7 @@ ColumnDataRowCollection::ColumnDataRowCollection(const ColumnDataCollection &col
 		auto chunk = std::make_unique<DataChunk>();
 		// Use default allocator so the chunk is independently usable even after the DB allocator is destroyed
 		if (properties == ColumnDataScanProperties::DISALLOW_ZERO_COPY) {
-			collection.InitializeScanChunk(Allocator::DefaultAllocator(), *chunk);
+			collection.InitializeScanChunk(irs::GlobalAccount(), *chunk);
 		} else {
 			collection.InitializeScanChunk(*chunk);
 		}
@@ -1067,7 +1067,7 @@ void ColumnDataCollection::InitializeScanChunk(DataChunk &chunk) const {
 	InitializeScanChunk(allocator->GetAllocator(), chunk);
 }
 
-void ColumnDataCollection::InitializeScanChunk(Allocator &allocator, DataChunk &chunk) const {
+void ColumnDataCollection::InitializeScanChunk(irs::TrackedAllocator<> allocator, DataChunk &chunk) const {
 	chunk.Initialize(allocator, types);
 }
 
@@ -1432,12 +1432,12 @@ std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(Deserial
 	auto types = deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
 	auto values = deserializer.ReadProperty<std::vector<std::vector<Value>>>(101, "values");
 
-	auto collection = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+	auto collection = std::make_unique<ColumnDataCollection>(irs::GlobalAccount(), types);
 	if (values.empty()) {
 		return collection;
 	}
 	DataChunk chunk;
-	chunk.Initialize(Allocator::DefaultAllocator(), types);
+	chunk.Initialize(irs::GlobalAccount(), types);
 
 	for (idx_t r = 0; r < values[0].size(); r++) {
 		for (idx_t c = 0; c < types.size(); c++) {

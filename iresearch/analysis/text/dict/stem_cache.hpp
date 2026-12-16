@@ -20,12 +20,14 @@
 
 #pragma once
 
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <optional>
-#include <string>
 #include <string_view>
 
 #include "iresearch/analysis/text/dict/string_table.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 struct sb_stemmer;
 
@@ -33,6 +35,14 @@ namespace irs::analysis::dict {
 
 class StemCache {
  public:
+  explicit StemCache(TrackedAllocator<> alloc)
+    : _stems{alloc}, _alloc{alloc}, _arena{alloc.Budget()} {}
+
+  StemCache(const StemCache&) = delete;
+  StemCache& operator=(const StemCache&) = delete;
+
+  ~StemCache() { _stems.FreeLongKeys(_alloc); }
+
   IRS_FORCE_INLINE const duckdb::string_t* Find(
     const duckdb::string_t& word) const noexcept {
     return _stems.Find(word);
@@ -51,12 +61,11 @@ class StemCache {
  private:
   static constexpr size_t kMaxEntries = size_t{1} << 16;
 
-  static const char* Store(duckdb::ArenaAllocator& arena,
-                           std::string_view stem);
   void Compact();
 
-  StringMap<std::string, duckdb::string_t> _stems;
-  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+  StringMap<duckdb::string_t, containers::TrackedFlatHashMap> _stems;
+  TrackedAllocator<> _alloc;
+  ArenaAllocator _arena;
 };
 
 std::optional<std::string_view> StemUncached(sb_stemmer* stemmer,

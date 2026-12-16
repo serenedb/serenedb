@@ -376,7 +376,7 @@ std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(duckdb::DataChunk
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		all_varchar.emplace_back(duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
 	}
-	varchar_chunk->Initialize(duckdb::Allocator::DefaultAllocator(), all_varchar);
+	varchar_chunk->Initialize(irs::GlobalAccount(), all_varchar);
 
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c], varchar_chunk->data[c], chunk.size());
@@ -1618,7 +1618,7 @@ public:
 				all_json.emplace_back(duckdb::LogicalType::JSON());
 			}
 		}
-		json_chunk.Initialize(duckdb::Allocator::DefaultAllocator(), all_json);
+		json_chunk.Initialize(irs::GlobalAccount(), all_json);
 
 		for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 			duckdb::VectorOperations::Cast(*state.conn->context, chunk.data[c], json_chunk.data[c], chunk.size());

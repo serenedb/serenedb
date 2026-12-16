@@ -495,7 +495,7 @@ void FileSystem::ReadScattered(FileHandle &handle, std::span<const FileReadTarge
 	}
 	FileReadTargetWriter writer(targets);
 	const auto size = writer.Capacity();
-	auto staging = Allocator::DefaultAllocator().Allocate(size);
+	auto staging = AllocatedData(irs::GlobalAccount(), size);
 	Read(handle, staging.get(), NumericCast<int64_t>(size), location);
 	writer.Write(staging.get(), size);
 }

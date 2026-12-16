@@ -104,10 +104,10 @@ template <class T>
 struct ModeStandard {
 	using MAP_TYPE = sql_value_map_t<T, ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &) {
+	static MAP_TYPE *CreateEmpty(irs::ArenaAllocator &) {
 		return new MAP_TYPE();
 	}
-	static MAP_TYPE *CreateEmpty(Allocator &) {
+	static MAP_TYPE *CreateEmpty(irs::TrackedAllocator<>) {
 		return new MAP_TYPE();
 	}
 
@@ -133,10 +133,10 @@ struct ModeStandard {
 struct ModeString {
 	using MAP_TYPE = OwningStringMap<ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &allocator) {
+	static MAP_TYPE *CreateEmpty(irs::ArenaAllocator &allocator) {
 		return new MAP_TYPE(allocator);
 	}
-	static MAP_TYPE *CreateEmpty(Allocator &allocator) {
+	static MAP_TYPE *CreateEmpty(irs::TrackedAllocator<> allocator) {
 		return new MAP_TYPE(allocator);
 	}
 
@@ -498,7 +498,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
 		Updater updater(state, included, aggr_input_data);
 
 		if (!state.frequency_map) {
-			state.frequency_map = TYPE_OP::CreateEmpty(Allocator::DefaultAllocator());
+			state.frequency_map = TYPE_OP::CreateEmpty(irs::GlobalAccount());
 		}
 		const size_t tau_inverse = 4; // tau==0.25
 		for (idx_t rid = 0; rid < count; ++rid) {

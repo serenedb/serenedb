@@ -116,6 +116,9 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
     rows.emplace_back(metric, static_cast<int64_t>(value), description);
   };
   auto& db = *scan.Context().db;
+  add("memory_used_bytes",
+      duckdb::BufferManager::GetBufferManager(db).GetUsedMemory(),
+      "memory that counts against memory_limit, in bytes");
   const auto stats = db.GetExternalFileCache().GetStatistics();
   add("external_file_cache_capacity_bytes",
       duckdb::BufferManager::GetBufferManager(db).GetMaxMemory(),

@@ -42,7 +42,6 @@
 #include "iresearch/parquet/thrift_tools.hpp"
 
 namespace duckdb {
-class Allocator;
 struct hugeint_t;
 
 using duckdb_parquet::CompressionCodec;
@@ -131,7 +130,7 @@ ColumnReader::ColumnReader(const ParquetReader &reader, const ParquetColumnSchem
 ColumnReader::~ColumnReader() {
 }
 
-Allocator &ColumnReader::GetAllocator() {
+irs::TrackedAllocator<> ColumnReader::GetAllocator() {
 	return reader.allocator;
 }
 
@@ -331,7 +330,7 @@ void ColumnReader::ReadDataEncrypted(const data_ptr_t buffer, const uint32_t buf
 }
 
 void ColumnReader::Read(PageHeader &page_hdr) {
-	header_arena.Reset();
+	header_arena.Rewind();
 	if (reader.parquet_options.encryption_config) {
 		ReadEncrypted(page_hdr);
 	} else {

@@ -28,7 +28,7 @@
 
 namespace irs::hits {
 
-class SinglePosting : public Root {
+class SinglePosting final : public Root {
  public:
   void Prepare(const PostingMeta& meta, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {

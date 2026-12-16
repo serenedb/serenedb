@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -112,6 +113,8 @@ struct PayBuffer {
 
 class BlockGroup {
  public:
+  explicit BlockGroup(TrackedAllocator<> alloc) : _data{alloc} {}
+
   bool Empty() const noexcept { return _blocks == 0; }
 
   uint32_t Blocks() const noexcept { return _blocks; }
@@ -151,21 +154,22 @@ class BlockGroup {
   }
 
  private:
-  std::vector<byte_type> _data;
+  TrackedVector<byte_type> _data;
   uint16_t _ends[PosGroup::kBlocks]{};
   uint32_t _blocks = 0;
 };
 
-inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer) {
+inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer,
+                                                     TrackedAllocator<> alloc) {
   ScoreBoundWriter::ptr writer = nullptr;
   if (scorer) {
-    writer = (*scorer).PrepareScoreBoundWriter();
+    writer = (*scorer).PrepareScoreBoundWriter(alloc);
   }
   return writer;
 }
 
 struct DocTee {
-  std::vector<doc_id_t>* docs = nullptr;
+  TrackedVector<doc_id_t>* docs = nullptr;
   size_t limit = 0;
 };
 
@@ -179,6 +183,16 @@ class PostingsWriter final {
     bool has_score_bounds;
     doc_id_t docs_count;
   };
+
+  explicit PostingsWriter(TrackedAllocator<> alloc)
+    : _index{alloc},
+      _docs{alloc},
+      _doc_out{kDocFile, alloc},
+      _pos_out{kPosFile, alloc},
+      _pay_out{kPayFile, alloc},
+      _pos_group{alloc},
+      _pay_group{alloc},
+      _term_docs{alloc} {}
 
   void Prepare(const FlushState& state);
   void BeginField(const FieldProperties& meta);
@@ -274,12 +288,13 @@ class PostingsWriter final {
 
   BlockIndexWriter _index;
   PostingMeta _last_state;  // Last final term state
-  bitset _docs;             // Set of all processed documents
+  // Set of all processed documents
+  bitset _docs;
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
-  format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
-  format_utils::LazyOutput _pos_out{kPosFile};  // Positions
-  format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
+  format_utils::LazyOutput _doc_out;  // Postings (doc+freq)
+  format_utils::LazyOutput _pos_out;  // Positions
+  format_utils::LazyOutput _pay_out;  // Payload (pay+offs)
   PostingsInputs _inputs;
   DocBuffer _doc;  // Document stream
   PosBuffer _pos;  // Proximity stream
@@ -294,7 +309,7 @@ class PostingsWriter final {
   TermPayloadWriter* _term_pay{};
   // Scratch list of the current term's document ids (collected when
   // HasVector).
-  std::vector<doc_id_t> _term_docs;
+  TrackedVector<doc_id_t> _term_docs;
 };
 
 inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
@@ -305,7 +320,8 @@ inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
   }
 
   if (_writer && _writer->Prepare(*_norms, meta,
-                                  IsSubsetOf(IndexFeatures::Freq, _features))) {
+                                  IsSubsetOf(IndexFeatures::Freq, _features),
+                                  _term_docs.get_allocator())) {
     _valid_writer = _writer.get();
   }
 }
@@ -346,7 +362,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
     _pay_group.Reset();
   }
 
-  _writer = PrepareScoreBoundWriter(state.scorer);
+  _writer = PrepareScoreBoundWriter(state.scorer, _term_docs.get_allocator());
   _norms = state.norms;
 
   // Prepare documents bitset

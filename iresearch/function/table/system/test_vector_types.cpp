@@ -130,7 +130,7 @@ struct TestVectorFlat {
 		auto result_values = GenerateValues(info);
 		for (idx_t cur_row = 0; cur_row < result_values.Rows(); cur_row += STANDARD_VECTOR_SIZE) {
 			auto result = std::make_unique<DataChunk>();
-			result->Initialize(Allocator::DefaultAllocator(), info.types);
+			result->Initialize(irs::GlobalAccount(), info.types);
 			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, result_values.Rows() - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				for (idx_t i = 0; i < cardinality; i++) {
@@ -147,7 +147,7 @@ struct TestVectorConstant {
 		auto values = TestVectorFlat::GenerateValues(info);
 		for (idx_t cur_row = 0; cur_row < TestVectorFlat::TEST_VECTOR_CARDINALITY; cur_row += STANDARD_VECTOR_SIZE) {
 			auto result = std::make_unique<DataChunk>();
-			result->Initialize(Allocator::DefaultAllocator(), info.types);
+			result->Initialize(irs::GlobalAccount(), info.types);
 			auto cardinality = MinValue<idx_t>(STANDARD_VECTOR_SIZE, TestVectorFlat::TEST_VECTOR_CARDINALITY - cur_row);
 			for (idx_t c = 0; c < info.types.size(); c++) {
 				result->data[c].Reference(values.GetValue(0, c), count_t(cardinality));
@@ -214,7 +214,7 @@ struct TestVectorSequence {
 		static constexpr const idx_t SEQ_CARDINALITY = 3;
 
 		auto result = std::make_unique<DataChunk>();
-		result->Initialize(Allocator::DefaultAllocator(), info.types,
+		result->Initialize(irs::GlobalAccount(), info.types,
 		                   MaxValue<idx_t>(SEQ_CARDINALITY, STANDARD_VECTOR_SIZE));
 
 		for (idx_t c = 0; c < info.types.size(); c++) {
@@ -231,7 +231,7 @@ struct TestVectorSequence {
 		// vsize = 2, split into two smaller data chunks
 		for (idx_t offset = 0; offset < SEQ_CARDINALITY; offset += STANDARD_VECTOR_SIZE) {
 			auto new_result = std::make_unique<DataChunk>();
-			new_result->Initialize(Allocator::DefaultAllocator(), info.types);
+			new_result->Initialize(irs::GlobalAccount(), info.types);
 
 			idx_t copy_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
 			result->Copy(*new_result, *FlatVector::IncrementalSelectionVector(), offset + copy_count, offset);

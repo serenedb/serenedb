@@ -27,15 +27,15 @@
 namespace irs::analysis {
 
 Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
-                                             const MakeContext& /*ctx*/) {
+                                             const MakeContext& ctx) {
   for (size_t i = 0; i < opts.delimiters.size(); ++i) {
-    const bytes_view view{opts.delimiters[i]};
+    const auto view = opts.delimiters[i].AsBytesView();
     if (view.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("multi_delimited: empty delimiter"));
     }
     for (size_t j = 0; j < i; ++j) {
-      const bytes_view known{opts.delimiters[j]};
+      const auto known = opts.delimiters[j].AsBytesView();
       if (view.starts_with(known) || known.starts_with(view)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -44,10 +44,13 @@ Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
       }
     }
   }
+  containers::TrackedStrings delimiters{ctx.alloc};
+  delimiters.Append(opts.delimiters);
   return delim::Make<MultiDelimitedTokenizer>(
-    opts.delimiters.empty()
+    delimiters.empty()
       ? delim::DelimitersFinder{delim::NoDelimFinder{}}
-      : delim::FinderFor<delim::DelimitersFinder>(opts.delimiters));
+      : delim::FinderFor<delim::DelimitersFinder>(std::move(delimiters)),
+    ctx.alloc);
 }
 
 }  // namespace irs::analysis

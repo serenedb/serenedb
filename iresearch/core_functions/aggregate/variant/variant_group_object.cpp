@@ -12,7 +12,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 namespace duckdb {
 
@@ -69,7 +69,7 @@ void VariantObjUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx_
 class VariantObjSource {
 public:
 	VariantObjSource(const VectorIterator<VariantObjAggState *> &states, const ListSegmentFunctions &functions,
-	                 ArenaAllocator &allocator)
+	                 irs::ArenaAllocator &allocator)
 	    : allocator(allocator), states(states), functions(functions) {
 	}
 
@@ -113,8 +113,7 @@ public:
 
 private:
 	std::optional<std::string> HasDuplicateKeys(const Vector &keys) {
-		allocator.AlignNext();
-		PrimitiveDictionary<string_t> seen_keys(allocator.GetAllocator(), MaxValue(keys.size(), idx_t(1)), 1);
+		PrimitiveDictionary<string_t> seen_keys(allocator, MaxValue(keys.size(), idx_t(1)), 1);
 		auto key_iterator = keys.Values<string_t>();
 
 		for (const auto &entry : key_iterator) {
@@ -132,7 +131,7 @@ private:
 	}
 
 private:
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	const VectorIterator<VariantObjAggState *> &states;
 	const ListSegmentFunctions &functions;
 };

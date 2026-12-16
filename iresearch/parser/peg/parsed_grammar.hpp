@@ -11,7 +11,7 @@
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/transform_result.hpp"
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <functional>
 
@@ -24,7 +24,7 @@ class Matcher;
 class TransformProcess;
 
 using grammar_transform_process_function_t =
-    std::function<arena_ptr<TransformProcess>(PEGTransformer &, ParseResult &)>;
+    std::function<irs::ArenaUniquePtr<TransformProcess>(PEGTransformer &, ParseResult &)>;
 using terminal_rule_overrides_t = case_insensitive_map_t<std::unique_ptr<Matcher>>;
 using terminal_rule_matcher_factory_t = std::function<std::unique_ptr<Matcher>(const PEGKeywordHelper &)>;
 using terminal_rule_override_callback_t = std::function<void(const PEGKeywordHelper &, terminal_rule_overrides_t &)>;
@@ -93,7 +93,7 @@ struct CompiledGrammarRule {
 	      generated_transform(generated_transform_p) {
 	}
 
-	arena_ptr<TransformProcess> StartTransform(PEGTransformer &transformer, ParseResult &parse_result) const;
+	irs::ArenaUniquePtr<TransformProcess> StartTransform(PEGTransformer &transformer, ParseResult &parse_result) const;
 
 	std::string name;
 	grammar_transform_process_function_t transform_process;

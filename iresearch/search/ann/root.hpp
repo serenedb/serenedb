@@ -22,11 +22,13 @@
 
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 
 namespace irs::ann {
 
 struct Context {
+  PlanMemory& memory;
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   detail::TableFilter* table = nullptr;
@@ -36,13 +38,16 @@ struct Context {
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {
   return {
+    .memory = ctx.memory,
     .scorer = &ctx.scorer,
     .fetcher = &ctx.fetcher,
   };
 }
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root : memory::ArenaOnly {
+  using ptr = ArenaUniquePtr<Root>;
+
+  virtual ~Root() = default;
 
   virtual void Run(Collector& collector) = 0;
 };

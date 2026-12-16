@@ -30,6 +30,8 @@
 #include <utility>
 #include <vector>
 
+#include "test_alloc.hpp"
+
 namespace tests {
 
 class EmptyTokenizer final
@@ -39,7 +41,8 @@ class EmptyTokenizer final
     return "empty_tokenizer";
   }
 
-  EmptyTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
+  EmptyTokenizer() noexcept
+    : TypedTokenizer{TestAccount(), irs::TokenTraits{}} {}
 
   template<irs::TokenLayout>
   bool DoFill(duckdb::string_t, irs::TokenSink&) noexcept {
@@ -72,12 +75,12 @@ inline std::optional<std::vector<AnalyzerToken>> Analyze(
   return irs::Resolve(
     layout,
     [&]<irs::TokenLayout L>() -> std::optional<std::vector<AnalyzerToken>> {
-      irs::ValueAnalyzer analyzer;
+      irs::ValueAnalyzer analyzer{TestAlloc()};
       auto tokens = [&] {
         if constexpr (L == irs::TokenLayout::Terms) {
-          return irs::ValueTokens<L>{};
+          return irs::ValueTokens<L>{TestAlloc()};
         } else {
-          return irs::ValueTokens<L>{a.Traits()};
+          return irs::ValueTokens<L>{a.Traits(), TestAlloc()};
         }
       }();
       if (!analyzer.Analyze(a, handle, tokens)) {
@@ -165,7 +168,8 @@ class FnTokenSink final : public irs::TokenConsumer {
     _fn(batch, runs);
   }
 
-  irs::TokenSink writer;
+  irs::LocalBudget budget{TestAccount()};
+  irs::TokenSink writer{irs::TrackedAllocator<>{budget}};
   irs::TokenLayout layout;
 
  private:

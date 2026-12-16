@@ -23,12 +23,15 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::column_internal {
@@ -42,7 +45,8 @@ inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
   return sel;
 }
 
-inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
+inline bool FetchSparse(std::optional<ColumnReader::PointReader>& point,
+                        TrackedAllocator<> alloc,
                         const SegmentReader& col_reader,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
@@ -52,7 +56,7 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
     return false;
   }
   if (!point) {
-    point = std::make_unique<ColumnReader::PointReader>(col_reader, column);
+    point.emplace(col_reader, column, alloc);
   }
   point->FetchRows(docs, doc_limits::min(), out, at);
   return true;

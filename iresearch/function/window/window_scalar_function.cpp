@@ -65,8 +65,8 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	auto &client = scalar_info.client;
 	ThreadContext thread(client);
 	ExecutionContext context(client, thread, nullptr);
-	auto &allocator = Allocator::Get(client);
-	ArenaAllocator arena_allocator(allocator);
+	auto allocator = Allocator::Get(client);
+	irs::ArenaAllocator arena_allocator(allocator);
 	const auto count = args.size();
 
 	//	Aggregate each row separately
@@ -145,8 +145,8 @@ void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &client = scalar_info.client;
 	ThreadContext thread(client);
 	ExecutionContext context(client, thread, nullptr);
-	auto &allocator = Allocator::Get(client);
-	ArenaAllocator arena_allocator(allocator);
+	auto allocator = Allocator::Get(client);
+	irs::ArenaAllocator arena_allocator(allocator);
 	const auto count = args.size();
 	if (width) {
 		//	Build shared expressions

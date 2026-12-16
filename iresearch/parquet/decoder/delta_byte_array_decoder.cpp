@@ -17,13 +17,12 @@
 #include "iresearch/parquet/resizable_buffer.hpp"
 
 namespace duckdb {
-class Allocator;
 class Vector;
 
 DeltaByteArrayDecoder::DeltaByteArrayDecoder(ColumnReader &reader) : reader(reader) {
 }
 
-void DeltaByteArrayDecoder::ReadDbpData(Allocator &allocator, ResizeableBuffer &buffer, ResizeableBuffer &result_buffer,
+void DeltaByteArrayDecoder::ReadDbpData(irs::TrackedAllocator<> allocator, ResizeableBuffer &buffer, ResizeableBuffer &result_buffer,
                                         idx_t &value_count) {
 	auto decoder = std::make_unique<DbpDecoder>(buffer.ptr, buffer.len);
 	value_count = decoder->TotalValues();

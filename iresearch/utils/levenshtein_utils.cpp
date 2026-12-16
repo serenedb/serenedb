@@ -23,13 +23,19 @@
 #include "levenshtein_utils.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/hash/hash.h>
+#include <absl/types/span.h>
+
+#include <span>
 
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/flat_rows.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -42,6 +48,14 @@ struct Position {
 
   bool operator==(const Position& other) const noexcept = default;
   auto operator<=>(const Position& other) const noexcept = default;
+
+  template<typename H>
+  friend H AbslHashValue(H h, const Position& pos) {
+    return H::combine(std::move(h),
+                      (static_cast<uint64_t>(pos.offset) << 32) |
+                        (static_cast<uint64_t>(pos.distance) << 1) |
+                        static_cast<uint64_t>(pos.transpose));
+  }
 
   uint32_t offset = 0;     // parametric position offset
   uint8_t distance = 0;    // parametric position distance
@@ -65,6 +79,8 @@ IRS_FORCE_INLINE constexpr bool Subsumes(const Position& lhs,
 // positions
 class ParametricState {
  public:
+  explicit ParametricState(TrackedAllocator<> alloc) : _positions{alloc} {}
+
   bool Emplace(uint32_t offset, uint8_t distance, bool transpose) {
     return Emplace(Position(offset, distance, transpose));
   }
@@ -102,62 +118,79 @@ class ParametricState {
 
   auto end() const noexcept { return _positions.end(); }
 
-  bool Empty() const noexcept { return _positions.empty(); }
-
   void Clear() noexcept { return _positions.clear(); }
 
-  bool operator==(const ParametricState& rhs) const = default;
-
-  template<typename H>
-  friend H AbslHashValue(H h, const ParametricState& state) {
-    for (const auto& pos : state) {
-      auto value = (static_cast<uint64_t>(pos.offset) << 32) |
-                   (static_cast<uint64_t>(pos.distance) << 1) |
-                   static_cast<uint64_t>(pos.transpose);
-      h = H::combine(std::move(h), value);
-    }
-    return std::move(h);
-  }
+  std::span<const Position> Positions() const noexcept { return _positions; }
 
  private:
-  std::vector<Position> _positions;
+  TrackedVector<Position> _positions;
 };
 
 static_assert(std::is_nothrow_move_constructible_v<ParametricState>);
-static_assert(std::is_nothrow_move_assignable_v<ParametricState>);
 
 // container ensures uniquiness of 'parametric_state's
 class ParametricStates {
  public:
-  explicit ParametricStates(size_t capacity = 0) {
+  ParametricStates(TrackedAllocator<> alloc, size_t capacity)
+    : _positions{alloc}, _ids{0, Hash{&_positions}, Eq{&_positions}, alloc} {
     if (capacity) {
-      _states.reserve(capacity);
-      _states_by_id.reserve(capacity);
+      _positions.reserve(capacity, capacity);
+      _ids.reserve(capacity);
     }
   }
 
-  uint32_t Emplace(ParametricState&& state) {
-    const auto res = _states.try_emplace(std::move(state), _states.size());
-
-    if (res.second) {
-      _states_by_id.emplace_back(&res.first->first);
+  uint32_t Emplace(std::span<const Position> state) {
+    const auto next = static_cast<uint32_t>(_positions.size());
+    const auto it =
+      _ids.lazy_emplace(state, [&](const auto& ctor) noexcept { ctor(next); });
+    if (*it != next) {
+      return *it;
     }
-
-    SDB_ASSERT(_states.size() == _states_by_id.size());
-
-    return res.first->second;
+    absl::Cleanup forget = [&] noexcept { _ids.erase(it); };
+    absl::c_copy(state, _positions.AppendRow(state.size()).begin());
+    std::move(forget).Cancel();
+    return next;
   }
 
-  const ParametricState& operator[](size_t i) const noexcept {
-    SDB_ASSERT(i < _states_by_id.size());
-    return *_states_by_id[i];
+  std::span<const Position> operator[](size_t i) const noexcept {
+    SDB_ASSERT(i < _positions.size());
+    return _positions[i];
   }
 
-  size_t Size() const noexcept { return _states.size(); }
+  size_t Size() const noexcept { return _positions.size(); }
 
  private:
-  containers::FlatHashMap<ParametricState, uint32_t> _states;
-  std::vector<const ParametricState*> _states_by_id;
+  using Rows = containers::FlatRows<Position>;
+
+  struct Hash {
+    using is_transparent = void;
+
+    size_t operator()(std::span<const Position> state) const noexcept {
+      return absl::HashOf(absl::MakeConstSpan(state.data(), state.size()));
+    }
+    size_t operator()(uint32_t id) const noexcept {
+      return (*this)((*rows)[id]);
+    }
+
+    const Rows* rows;
+  };
+
+  struct Eq {
+    using is_transparent = void;
+
+    bool operator()(uint32_t lhs, uint32_t rhs) const noexcept {
+      return lhs == rhs;
+    }
+    bool operator()(uint32_t id,
+                    std::span<const Position> state) const noexcept {
+      return absl::c_equal((*rows)[id], state);
+    }
+
+    const Rows* rows;
+  };
+
+  Rows _positions;
+  containers::TrackedFlatHashSet<uint32_t, Hash, Eq> _ids;
 };
 
 // adds elementary transition denoted by 'pos' to parametric state
@@ -200,7 +233,7 @@ void AddElementaryTransitions(ParametricState& state, const Position& pos,
 ///        parametric state denoted by 'from' to parametric state 'to'
 ///        according to a specified characteristic vector 'cv'
 ////////////////////////////////////////////////////////////////////////////////
-void AddTransition(ParametricState& to, const ParametricState& from,
+void AddTransition(ParametricState& to, std::span<const Position> from,
                    const uint64_t cv, const uint8_t max_distance,
                    const bool with_transpositions) {
   to.Clear();
@@ -264,7 +297,7 @@ uint32_t Normalize(ParametricState& state) noexcept {
   return min_offset;
 }
 
-uint32_t Distance(const ParametricState& state, const uint32_t max_distance,
+uint32_t Distance(std::span<const Position> state, const uint32_t max_distance,
                   const uint32_t offset) noexcept {
   SDB_ASSERT(max_distance < ParametricDescription::kMaxDistance);
   uint32_t min_dist = max_distance + 1;
@@ -283,8 +316,8 @@ uint32_t Distance(const ParametricState& state, const uint32_t max_distance,
 }  // namespace
 
 ParametricDescription::ParametricDescription(
-  std::vector<transition_t>&& transitions, std::vector<byte_type>&& distance,
-  uint8_t max_distance) noexcept
+  TrackedVector<transition_t>&& transitions,
+  TrackedVector<byte_type>&& distance, uint8_t max_distance) noexcept
   : _transitions(std::move(transitions)),
     _distance(std::move(distance)),
     _chi_size(ChiSize(max_distance)),
@@ -296,7 +329,8 @@ ParametricDescription::ParametricDescription(
 }
 
 ParametricDescription MakeParametricDescription(uint8_t max_distance,
-                                                bool with_transpositions) {
+                                                bool with_transpositions,
+                                                TrackedAllocator<> alloc) {
   if (max_distance > ParametricDescription::kMaxDistance) {
     // invalid parametric description
     return {};
@@ -309,21 +343,19 @@ ParametricDescription MakeParametricDescription(uint8_t max_distance,
   const uint32_t chi_size = ChiSize(max_distance);
   const uint64_t chi_max = ChiMax(chi_size);
 
-  ParametricStates states(num_states);
-  std::vector<ParametricDescription::transition_t> transitions;
+  ParametricStates states{alloc, num_states};
+  TrackedVector<ParametricDescription::transition_t> transitions{alloc};
   if (num_states) {
     transitions.reserve(num_states * chi_max);
   }
 
   // empty state
-  ParametricState to;
-  size_t from_id = states.Emplace(std::move(to));
-  SDB_ASSERT(to.Empty());  // TODO(mbkkt) wtf?
+  ParametricState to{alloc};
+  size_t from_id = states.Emplace(to.Positions());
 
   // initial state
   to.Emplace(UINT32_C(0), UINT8_C(0), false);
-  states.Emplace(std::move(to));
-  SDB_ASSERT(to.Empty());  // TODO(mbkkt) wtf?
+  states.Emplace(to.Positions());
 
   for (; from_id != states.Size(); ++from_id) {
     for (uint64_t chi = 0; chi < chi_max; ++chi) {
@@ -331,7 +363,7 @@ ParametricDescription MakeParametricDescription(uint8_t max_distance,
                     with_transpositions);
 
       const auto min_offset = Normalize(to);
-      const auto to_id = states.Emplace(std::move(to));
+      const auto to_id = states.Emplace(to.Positions());
 
       transitions.emplace_back(to_id, min_offset);
     }
@@ -342,10 +374,11 @@ ParametricDescription MakeParametricDescription(uint8_t max_distance,
     }
   }
 
-  std::vector<byte_type> distance(states.Size() * chi_size);
+  TrackedVector<byte_type> distance(states.Size() * chi_size,
+                                    TrackedAllocator<byte_type>{alloc});
   auto begin = distance.begin();
   for (size_t i = 0, size = states.Size(); i < size; ++i) {
-    const auto& state = states[i];
+    const auto state = states[i];
     for (uint32_t offset = 0; offset < chi_size; ++offset, ++begin) {
       *begin = static_cast<byte_type>(Distance(state, max_distance, offset));
     }

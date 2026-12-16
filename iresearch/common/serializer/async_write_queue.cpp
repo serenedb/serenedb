@@ -922,7 +922,7 @@ public:
 			return writes.front().payload->Ptr();
 		}
 		if (!coalesced.get()) {
-			coalesced = BufferAllocator::Get(client_context).Allocate(size);
+			coalesced = AllocatedData(BufferAllocator::Get(client_context), size);
 			idx_t offset = 0;
 			for (auto &write : writes) {
 				auto current_size = write.Size();
@@ -1338,7 +1338,7 @@ std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreateMateriali
 		return std::move(result);
 	}
 
-	auto data = BufferAllocator::Get(client_context).Allocate(size);
+	auto data = AllocatedData(BufferAllocator::Get(client_context), size);
 	idx_t data_offset = 0;
 	for (idx_t write_idx = 0; write_idx < end; write_idx++) {
 		auto &write = pending_writes[write_idx];

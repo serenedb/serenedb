@@ -68,8 +68,3 @@ TEST(token_attributes_test, Norm) {
 TEST(token_attributes_test, position) {
   static_assert("position" == irs::Type<irs::PosAttr>::name());
 }
-
-TEST(token_attributes_test, AttrProviderChangeAttr) {
-  static_assert("attribute_provider_change" ==
-                irs::Type<irs::AttrProviderChangeAttr>::name());
-}

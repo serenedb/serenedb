@@ -120,7 +120,7 @@ PEGTransformerFactory::PEGTransformerFactory(ParsedGrammar &grammar_p) : grammar
 		auto process_info = generated_ops[i].second;
 		grammar.SetTransformProcess(
 		    generated_ops[i].first,
-		    [process_info](PEGTransformer &transformer, ParseResult &parse_result) -> arena_ptr<TransformProcess> {
+		    [process_info](PEGTransformer &transformer, ParseResult &parse_result) -> irs::ArenaUniquePtr<TransformProcess> {
 			    return transformer.MakeProcess<GeneratedTransformProcess>(transformer, TransformInput {parse_result},
 			                                                              *process_info);
 		    },

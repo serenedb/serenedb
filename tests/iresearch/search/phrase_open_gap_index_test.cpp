@@ -57,7 +57,7 @@ irs::bytes_view Bytes(std::string_view text) {
 
 class SpacedWords final : public irs::analysis::TypedTokenizer<SpacedWords> {
  public:
-  SpacedWords() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
+  SpacedWords() noexcept : TypedTokenizer{TestAccount(), irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_open_gap_index_words";
@@ -101,20 +101,21 @@ struct Top {
 
 Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
           const irs::Scorer& scorer, bool prune) {
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index.Reader(), &scorer, counter};
+  tests::PreparedFilter prepared{filter, index.Reader(), &scorer};
   std::vector<irs::ScoreDoc> hits(tests::kTop);
   std::atomic<irs::score_t> threshold{
     std::numeric_limits<irs::score_t>::lowest()};
-  irs::LoserScoreCollector collector{threshold, hits};
+  irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
   for (size_t i = 0; i != prepared.size(); ++i) {
     const auto* query = prepared.Query(i);
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
     }
     collector.SetSegment(static_cast<uint32_t>(i));
-    irs::ColumnArgsFetcher fetcher;
-    auto top = query->PlanTop({.scorer = scorer,
+    irs::PlanMemory plan_memory{TestAlloc().Budget()};
+    TestFetcher fetcher;
+    auto top = query->PlanTop({.memory = plan_memory,
+                               .scorer = scorer,
                                .fetcher = fetcher,
                                .prune = prune,
                                .bounds = prune,
@@ -130,7 +131,7 @@ Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
 }
 
 irs::Filter::ptr PhraseOf(irs::ByPhraseOptions options) {
-  auto phrase = std::make_unique<irs::ByPhrase>();
+  auto phrase = irs::MakeTrackedObject<irs::ByPhrase>(TestAccount());
   *phrase->mutable_field_id() = kField;
   *phrase->mutable_options() = std::move(options);
   return phrase;
@@ -144,10 +145,9 @@ irs::Filter::ptr Lowered(irs::ByPhraseOptions options) {
 
 irs::Filter::ptr Beside(irs::ByPhraseOptions options, std::string_view word,
                         irs::Occur occur) {
-  auto filter = std::make_unique<irs::BooleanFilter>();
+  auto filter = irs::MakeTrackedObject<irs::BooleanFilter>(TestAccount());
   filter->Add(PhraseOf(std::move(options)), occur);
-  filter->Add(
-    irs::TermClause{.field = kField, .term = irs::bstring{Bytes(word)}}, occur);
+  filter->Add(irs::TermClause{.field = kField, .term = word}, occur);
   if (occur == irs::Occur::Should) {
     filter->SetMinShouldMatch(1);
   }
@@ -162,7 +162,7 @@ struct Slot {
 };
 
 irs::ByPhraseOptions OpenPhrase(std::span<const Slot> slots) {
-  irs::ByPhraseOptions out;
+  irs::ByPhraseOptions out{TestAccount()};
   for (const auto& slot : slots) {
     if (out.empty()) {
       out.push_back<irs::ByTermOptions>(0, 0).term = Bytes(slot.word);

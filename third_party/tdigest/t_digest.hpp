@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #ifdef min
 #undef min
@@ -76,10 +76,10 @@ private:
 };
 
 struct CentroidList {
-	explicit CentroidList(const duckdb::arena_vector<Centroid> &s) : iter(s.cbegin()), end(s.cend()) {
+	explicit CentroidList(const irs::SharedArenaVector<Centroid> &s) : iter(s.cbegin()), end(s.cend()) {
 	}
-	duckdb::arena_vector<Centroid>::const_iterator iter;
-	duckdb::arena_vector<Centroid>::const_iterator end;
+	irs::SharedArenaVector<Centroid>::const_iterator iter;
+	irs::SharedArenaVector<Centroid>::const_iterator end;
 
 	bool advance() {
 		return ++iter != end;
@@ -154,14 +154,14 @@ class TDigest {
 	using TDigestQueue = std::priority_queue<const TDigest *, std::vector<const TDigest *>, TDigestComparator>;
 
 public:
-	explicit TDigest(duckdb::ArenaAllocator &allocator, Value compression = 1000) : TDigest(allocator, compression, 0) {
+	explicit TDigest(irs::ArenaAllocator &allocator, Value compression = 1000) : TDigest(allocator, compression, 0) {
 	}
 
-	TDigest(duckdb::ArenaAllocator &allocator, Value compression, Index bufferSize)
+	TDigest(irs::ArenaAllocator &allocator, Value compression, Index bufferSize)
 	    : TDigest(allocator, compression, bufferSize, 0) {
 	}
 
-	TDigest(duckdb::ArenaAllocator &allocator, Value compression, Index unmergedSize, Index mergedSize)
+	TDigest(irs::ArenaAllocator &allocator, Value compression, Index unmergedSize, Index mergedSize)
 	    : compression_(compression), maxProcessed_(processedSize(mergedSize, compression)),
 	      maxUnprocessed_(unprocessedSize(unmergedSize, compression)), processed_(allocator), unprocessed_(allocator),
 	      cumulative_(allocator) {
@@ -172,7 +172,7 @@ public:
 		cumulative_.reserve(MinimumInt(maxProcessed_ + 1, INITIAL_CAPACITY));
 	}
 
-	TDigest(duckdb::ArenaAllocator &allocator, const TDigest &other)
+	TDigest(irs::ArenaAllocator &allocator, const TDigest &other)
 	    : compression_(other.compression_), min_(other.min_), max_(other.max_), maxProcessed_(other.maxProcessed_),
 	      maxUnprocessed_(other.maxUnprocessed_), processedWeight_(other.processedWeight_),
 	      unprocessedWeight_(other.unprocessedWeight_), processed_(other.processed_, allocator),
@@ -180,13 +180,13 @@ public:
 		reserveForProcess();
 	}
 
-	duckdb::ArenaAllocator &getAllocator() const {
-		return processed_.get_allocator().GetAllocator();
+	irs::ArenaAllocator &getAllocator() const {
+		return processed_.get_allocator().Arena();
 	}
 
-	TDigest(duckdb::arena_vector<Centroid> &&processed, duckdb::arena_vector<Centroid> &&unprocessed, Value compression,
+	TDigest(irs::SharedArenaVector<Centroid> &&processed, irs::SharedArenaVector<Centroid> &&unprocessed, Value compression,
 	        Index unmergedSize, Index mergedSize)
-	    : TDigest(processed.get_allocator().GetAllocator(), compression, unmergedSize, mergedSize) {
+	    : TDigest(processed.get_allocator().Arena(), compression, unmergedSize, mergedSize) {
 		processed_ = std::move(processed);
 		unprocessed_ = std::move(unprocessed);
 
@@ -200,7 +200,7 @@ public:
 		reserveForProcess();
 	}
 
-	static Weight weight(duckdb::arena_vector<Centroid> &centroids) noexcept {
+	static Weight weight(irs::SharedArenaVector<Centroid> &centroids) noexcept {
 		Weight w = 0.0;
 		for (auto centroid : centroids) {
 			w += centroid.weight();
@@ -241,11 +241,11 @@ public:
 		add(others.cbegin(), others.cend());
 	}
 
-	const duckdb::arena_vector<Centroid> &processed() const {
+	const irs::SharedArenaVector<Centroid> &processed() const {
 		return processed_;
 	}
 
-	const duckdb::arena_vector<Centroid> &unprocessed() const {
+	const irs::SharedArenaVector<Centroid> &unprocessed() const {
 		return unprocessed_;
 	}
 
@@ -473,7 +473,7 @@ public:
 		return true;
 	}
 
-	inline void add(duckdb::arena_vector<Centroid>::const_iterator iter, duckdb::arena_vector<Centroid>::const_iterator end) {
+	inline void add(irs::SharedArenaVector<Centroid>::const_iterator iter, irs::SharedArenaVector<Centroid>::const_iterator end) {
 		while (iter != end) {
 			const size_t diff = size_t(std::distance(iter, end));
 			const size_t room = maxUnprocessed_ - unprocessed_.size();
@@ -503,11 +503,11 @@ private:
 
 	Value unprocessedWeight_ = 0.0;
 
-	duckdb::arena_vector<Centroid> processed_;
+	irs::SharedArenaVector<Centroid> processed_;
 
-	duckdb::arena_vector<Centroid> unprocessed_;
+	irs::SharedArenaVector<Centroid> unprocessed_;
 
-	duckdb::arena_vector<Weight> cumulative_;
+	irs::SharedArenaVector<Weight> cumulative_;
 
 	// return mean of i-th centroid
 	inline Value mean(size_t i) const noexcept {
@@ -563,7 +563,7 @@ private:
 			total += processed_.size();
 		}
 
-		duckdb::arena_vector<Centroid> sorted(processed_.get_allocator());
+		irs::SharedArenaVector<Centroid> sorted(processed_.get_allocator());
 		sorted.reserve(total);
 
 		while (!pq.empty()) {
@@ -647,7 +647,7 @@ private:
 		return checkWeights(processed_, processedWeight_);
 	}
 
-	size_t checkWeights(const duckdb::arena_vector<Centroid> &sorted, Value total) {
+	size_t checkWeights(const irs::SharedArenaVector<Centroid> &sorted, Value total) {
 		size_t badWeight = 0;
 		auto k1 = 0.0;
 		auto q = 0.0;

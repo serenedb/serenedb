@@ -36,6 +36,7 @@
 #include "iresearch/search/filters/deferral.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -43,12 +44,12 @@ struct OptimizeContext {
   bool scored = false;
   bool fuse_seekable_acceptors = false;
   bool fuse_acceptor_intersections = false;
-  irs::containers::FlatHashSet<irs::field_id> analyzed_fields;
+  const irs::containers::FlatHashSet<irs::field_id>* analyzed_fields = nullptr;
   const Scorer* scorer = nullptr;
   Deferral* deferral = nullptr;
 
   bool HasAnalyzer(irs::field_id field) const noexcept {
-    return analyzed_fields.contains(field);
+    return analyzed_fields && analyzed_fields->contains(field);
   }
 };
 
@@ -56,7 +57,7 @@ namespace optimizer {
 
 void ApplyDeferral(Filter::ptr& root, const OptimizeContext& ctx);
 
-size_t EraseFilters(std::vector<Filter::ptr>& filters, auto predicate) {
+size_t EraseFilters(TrackedVector<Filter::ptr>& filters, auto predicate) {
   auto tail = filters.begin();
   for (auto it = tail, end = filters.end(); it != end; ++it) {
     if (!predicate(**it)) {
@@ -87,7 +88,8 @@ void TraverseFilter(Filter::ptr& root, Visit&& visit) {
     bool negated;
   };
 
-  absl::InlinedVector<Frame, 16> stack;
+  absl::InlinedVector<Frame, 16, TrackedAllocator<Frame>> stack{
+    TrackedAllocator<Frame>{root->get_allocator()}};
   stack.emplace_back(&root, false, false);
   while (!stack.empty()) {
     auto& frame = stack.back();

@@ -154,13 +154,13 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		ht = std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.distinct_types);
 	}
 	if (op.using_key) {
-		distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
+		distinct_rows.Initialize(irs::GlobalAccount(), op.hash_key_types);
 		if (!op.key_normalizers.empty()) {
-			raw_distinct_rows.Initialize(Allocator::DefaultAllocator(), op.distinct_types);
+			raw_distinct_rows.Initialize(irs::GlobalAccount(), op.distinct_types);
 		}
-		update_rows.Initialize(Allocator::DefaultAllocator(), op.internal_types);
-		source_distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-		source_aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.aggregate_types);
+		update_rows.Initialize(irs::GlobalAccount(), op.internal_types);
+		source_distinct_rows.Initialize(irs::GlobalAccount(), op.hash_key_types);
+		source_aggregate_rows.Initialize(irs::GlobalAccount(), op.aggregate_types);
 	}
 	if (op.using_key) {
 		InitializeIntermediateAppend();
@@ -174,9 +174,13 @@ std::unique_ptr<GroupedAggregateHashTable> RecursiveCTEState::CreateUsingKeyHash
 }
 
 RecursiveCTEState::~RecursiveCTEState() {
-	metrics.Log(partial_key_indexes);
-	if (epoch_metrics) {
-		metrics.LogEpochSummary(*epoch_metrics);
+	try {
+		metrics.Log(partial_key_indexes);
+		if (epoch_metrics) {
+			metrics.LogEpochSummary(*epoch_metrics);
+		}
+	} catch (const OutOfMemoryException &) {
+	} catch (const IOException &) {
 	}
 }
 
@@ -1183,7 +1187,7 @@ public:
 	DataChunk aggregate_rows;
 	AggregateHTLookupState lookup_state;
 	SelectionVector found_groups;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	RowOperationsState row_state;
 };
 

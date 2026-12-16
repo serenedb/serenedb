@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
+#include <absl/types/span.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -64,6 +65,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/tracked_strings.hpp>
 #include <iresearch/utils/locale_serde.hpp>
 #include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -174,8 +176,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
   irs::analysis::TokenizerOptions Result() && { return std::move(_config); }
 
  private:
-  TokenizerOptionsList TakeChildren() { return std::move(_children); }
-
   template<const OptionInfo& Info, typename T = OptionInfo::CppType<Info.type>>
   T Value() {
     return OptionsParser::EraseOptionOrDefault<Info>();
@@ -229,17 +229,21 @@ class CreateTSDictionaryOptions : public OptionsParser {
   }
 
   template<const OptionInfo& Info>
-  std::vector<std::string> PathSegments() {
-    std::vector<std::string> segments;
+  irs::containers::TrackedStrings PathSegments() {
+    irs::containers::TrackedStrings segments{irs::GlobalAccount()};
     const duckdb::Value value = EraseValue<Info>();
     if (ForEachListValue(value, [&](std::string_view segment) {
-          segments.emplace_back(segment);
+          segments.push_back(segment);
         })) {
       return segments;
     }
     const auto path =
       value.DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>();
-    return absl::StrSplit(path, '/', absl::SkipEmpty());
+    for (const std::string_view segment :
+         absl::StrSplit(path, '/', absl::SkipEmpty())) {
+      segments.push_back(segment);
+    }
+    return segments;
   }
 
   template<const OptionInfo& Info, typename Field>
@@ -373,9 +377,8 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   irs::analysis::MultiDelimitedTokenizer::Options BuildMultiDelimiter() {
     irs::analysis::MultiDelimitedTokenizer::Options opts;
-    ForEachListItem<tokenizer_options::kDelimiters>([&](std::string_view d) {
-      opts.delimiters.emplace_back(irs::ViewCast<irs::byte_type>(d));
-    });
+    ForEachListItem<tokenizer_options::kDelimiters>(
+      [&](std::string_view d) { opts.delimiters.push_back(d); });
     return opts;
   }
 
@@ -507,15 +510,17 @@ class CreateTSDictionaryOptions : public OptionsParser {
     if (OptionsParser::HasOption(tokenizer_options::kStopwords)) {
       ForEachListItem<tokenizer_options::kStopwords>([&](std::string_view w) {
         if (!hex) {
-          opts.mask.emplace_back(w);
+          opts.mask.push_back(w);
           return;
         }
-        std::string decoded;
-        if (!absl::HexStringToBytes(w, &decoded)) {
+        irs::containers::OwnedString decoded{opts.mask.get_allocator()};
+        const auto size = w.size() / 2;
+        if (!absl::HexStringToBytes(
+              w, absl::MakeSpan(decoded.Extend(size), size))) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                           ERR_MSG("invalid hex stopword"));
         }
-        opts.mask.emplace_back(std::move(decoded));
+        opts.mask.push_back(std::move(decoded));
       });
     }
     ResolveStringInto<tokenizer_options::kStopwordsPath>(opts.stopwords_path);
@@ -622,13 +627,19 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   template<typename Opts>
   Opts BuildComposite() {
-    return Opts{.children = TakeChildren()};
+    return Opts{
+      .children = {
+        std::from_range,
+        std::views::transform(
+          _children, [](auto& child) -> irs::analysis::TokenizerOptions& {
+            return *child;
+          })}};
   }
 
-  std::unique_ptr<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
-    auto children = TakeChildren();
-    SDB_ASSERT(children.size() == 1);
-    return std::move(children.front());
+  irs::analysis::TreeChild<irs::analysis::TokenizerOptions> TakeBaseAnalyzer() {
+    SDB_ASSERT(_children.size() == 1 && _children.front());
+    return irs::analysis::TreeChild<irs::analysis::TokenizerOptions>{
+      std::move(*_children.front())};
   }
 
   irs::analysis::WildcardTokenizer::Options BuildWildcard() {
@@ -655,10 +666,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
       Value<tokenizer_options::kOutputUnigramsIfNoShingles>();
     if (OptionsParser::HasOption(tokenizer_options::kFrequentWords)) {
       ForEachListItem<tokenizer_options::kFrequentWords>(
-        [&](std::string_view w) {
-          opts.frequent_words.emplace_back(
-            reinterpret_cast<const irs::byte_type*>(w.data()), w.size());
-        });
+        [&](std::string_view w) { opts.frequent_words.push_back(w); });
     }
     if (OptionsParser::HasOption(tokenizer_options::kTokenSeparator)) {
       const auto raw = OptionsParser::EraseOptionOrDefault<
@@ -921,7 +929,8 @@ void CompileTokenizer(duckdb::ClientContext& context,
   const auto bound = BindAnyInput(context, cfg, schema);
   auto test_analyzer = irs::analysis::CreateTokenizer(
     bound,
-    duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());
+    duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache(),
+    irs::GlobalAccount());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
   irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };

@@ -46,16 +46,20 @@
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
+
+#ifndef IRESEARCH_NO_VECTOR
+#include "iresearch/formats/hnsw/hnsw_writer.hpp"
+#include "iresearch/formats/ivf/ivf_writer.hpp"
+#endif
 
 namespace irs {
 
-class HnswWriter;
-class IvfWriter;
-
 class IndexWriter final {
  public:
-  explicit IndexWriter(FileTracker& tracker);
+  explicit IndexWriter(FileTracker& tracker, TrackedAllocator<> alloc);
   ~IndexWriter();
 
   IndexWriter(const IndexWriter&) = delete;
@@ -68,6 +72,8 @@ class IndexWriter final {
 
   void AddHnsw(field_id id, HnswMeta&& meta);
 #endif
+
+  ArenaAllocator& FrameSizes() noexcept { return _meta.arena; }
 
   void SetTerms(term_dict::TermsMeta&& terms);
 
@@ -85,14 +91,15 @@ class IndexWriter final {
  private:
   bool Empty() const noexcept;
 
-  format_utils::LazyOutput _out{kIdxFile};
-  SegmentMeta _meta;
+  TrackedAllocator<> _alloc;
+  format_utils::LazyOutput _out{kIdxFile, _alloc};
+  SegmentMeta _meta{_alloc};
 #ifndef IRESEARCH_NO_VECTOR
-  std::vector<std::unique_ptr<IvfWriter>> _ivf;
-  std::vector<std::unique_ptr<HnswWriter>> _hnsw;
+  containers::StableVector<IvfWriter> _ivf{_alloc};
+  containers::StableVector<HnswWriter> _hnsw{_alloc};
 #endif
   std::optional<ReadContext> _ctx;
-  std::vector<const BasicTermReader*> _clusters;
+  TrackedVector<const BasicTermReader*> _clusters{_alloc};
   const Workers* _workers = nullptr;
 };
 

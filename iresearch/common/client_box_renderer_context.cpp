@@ -18,7 +18,7 @@ void ClientBoxRendererContext::CastToVarchar(DataChunk &source, DataChunk &resul
 	}
 }
 
-Allocator &ClientBoxRendererContext::GetAllocator() {
+irs::TrackedAllocator<> ClientBoxRendererContext::GetAllocator() {
 	return Allocator::Get(context);
 }
 

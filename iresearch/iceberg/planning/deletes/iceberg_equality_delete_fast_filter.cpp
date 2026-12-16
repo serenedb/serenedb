@@ -91,7 +91,7 @@ static bool AddDeleteFile(GroupedAggregateHashTable &hash_table, const std::vect
 IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCache::GetOrCreate(
     const std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>> &delete_files,
     const irs::containers::NodeHashMap<int32_t, idx_t> &field_indexes, const std::vector<LogicalType> &target_types,
-    const std::set<int32_t> &local_field_ids, ClientContext &context, Allocator &allocator) {
+    const std::set<int32_t> &local_field_ids, ClientContext &context, irs::TrackedAllocator<> allocator) {
 	IcebergEqualityDeleteFastFilter::BuildResult result;
 	result.accelerated_files.resize(delete_files.size(), false);
 

@@ -472,7 +472,7 @@ void CompressAuto(ColumnDataCheckpointData& data) {
 }
 
 void CompressAutoCodes(
-  std::span<uint32_t> codes,
+  TrackedAllocator<> alloc, std::span<uint32_t> codes,
   absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
     write) {
   SDB_ASSERT(!codes.empty());
@@ -489,6 +489,7 @@ void CompressAutoCodes(
   };
   ColumnDataCheckpointData data{
     .type = chunk.data.GetType(),
+    .alloc = alloc,
     .flush = flush,
     .tuning = column,
     .rows = {{&chunk, 1}, codes.size()},

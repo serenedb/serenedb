@@ -39,8 +39,9 @@
 namespace irs::docs {
 
 template<typename Lead, typename Others, typename Optional, typename Excludes>
-class BooleanWindow : public Root,
-                      detail::WindowClauses<Lead, Others, Optional, Excludes> {
+class BooleanWindow final
+  : public Root,
+    detail::WindowClauses<Lead, Others, Optional, Excludes> {
   using Clauses = detail::WindowClauses<Lead, Others, Optional, Excludes>;
   using Clauses::_lead;
   using Clauses::_optional;

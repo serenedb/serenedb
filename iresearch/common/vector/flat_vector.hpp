@@ -15,7 +15,7 @@ namespace duckdb {
 
 class StandardVectorBuffer : public VectorBuffer {
 public:
-	StandardVectorBuffer(Allocator &allocator, capacity_t capacity, idx_t type_size);
+	StandardVectorBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity, idx_t type_size);
 	explicit StandardVectorBuffer(capacity_t capacity, idx_t type_size);
 	explicit StandardVectorBuffer(data_ptr_t data_ptr_p, count_t count, idx_t type_size);
 	explicit StandardVectorBuffer(AllocatedData &&data_p, count_t count, idx_t type_size);
@@ -36,7 +36,7 @@ public:
 	}
 	void SetVectorType(VectorType vector_type) override;
 
-	optional_ptr<Allocator> GetAllocator() const override {
+	std::optional<irs::TrackedAllocator<>> GetAllocator() const override {
 		return allocated_data.GetAllocator();
 	}
 

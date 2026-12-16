@@ -43,14 +43,14 @@ class ByNestedQuery : public QueryBuilderImpl<ByNestedQuery> {
   }
 
   ByNestedQuery(const SegmentView& segment, ParentProvider parent,
-                QueryBuilder::ptr&& child, ScoreMergeType merge_type,
+                QueryBuilder::ptr child, ScoreMergeType merge_type,
                 ByNestedOptions::MatchType match, score_t constant) noexcept;
 
   void Visit(PreparedStateVisitor& visitor, score_t boost) const final;
 
   score_t Boost() const noexcept final { return kNoBoost; }
 
-  ParentDocs::ptr Parents() const;
+  ParentDocs::ptr Parents(PlanMemory& memory) const;
 
   const QueryBuilder& Child() const noexcept { return *_child; }
 

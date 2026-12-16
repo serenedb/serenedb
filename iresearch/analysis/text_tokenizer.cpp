@@ -36,8 +36,9 @@ template<Options::Separate S>
 class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
                                   private util::Noncopyable {
  public:
-  explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : TypedTokenizer<UnicodeAnalyzerImpl>{TextTokenizer::ResolveTraits(opts)},
+  UnicodeAnalyzerImpl(TrackedAllocator<> alloc, const Options& opts) noexcept
+    : TypedTokenizer<UnicodeAnalyzerImpl>{alloc,
+                                          TextTokenizer::ResolveTraits(opts)},
       _convert{opts.convert},
       _accept{opts.accept} {}
 
@@ -102,9 +103,9 @@ struct Type<analysis::UnicodeAnalyzerImpl<S>> : Type<analysis::TextTokenizer> {
 namespace irs::analysis {
 
 Tokenizer::ptr TextTokenizer::Make(const Options& options,
-                                   const MakeContext& /*ctx*/) {
+                                   const MakeContext& ctx) {
   return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
-    return std::make_unique<UnicodeAnalyzerImpl<S>>(options);
+    return MakeTrackedObject<UnicodeAnalyzerImpl<S>>(ctx.alloc, options);
   });
 }
 

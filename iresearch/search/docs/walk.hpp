@@ -29,7 +29,7 @@
 namespace irs::docs {
 
 template<lead::Type Node>
-class Walk : public Root {
+class Walk final : public Root {
  public:
   template<typename... Args>
   explicit Walk(Args&&... args) : _node{std::forward<Args>(args)...} {}

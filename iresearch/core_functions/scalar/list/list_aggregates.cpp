@@ -25,18 +25,19 @@ namespace {
 constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
 
 struct ListAggregatesArena final : public AuxiliaryDataHolder {
-	explicit ListAggregatesArena(Allocator &allocator) : arena_allocator(allocator) {
+	explicit ListAggregatesArena(irs::TrackedAllocator<> allocator)
+	    : arena_allocator(allocator, irs::kBatchChunks) {
 	}
 
-	ArenaAllocator arena_allocator;
+	irs::ArenaAllocator arena_allocator;
 };
 
 struct ListAggregatesLocalState : public FunctionLocalState {
-	explicit ListAggregatesLocalState(Allocator &allocator_p)
+	explicit ListAggregatesLocalState(irs::TrackedAllocator<> allocator_p)
 	    : allocator(allocator_p), arena(std::make_unique<ListAggregatesArena>(allocator_p)) {
 	}
 
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	std::unique_ptr<ListAggregatesArena> arena;
 	std::unique_ptr<ExpressionExecutor> element_executor;
 	DataChunk elements;
@@ -147,7 +148,7 @@ struct StateVector {
 	~StateVector() { // NOLINT
 		// destroy objects within the aggregate states
 		if (initialized_count != 0 && aggr.Function().HasStateDestructorCallback()) {
-			ArenaAllocator allocator(Allocator::DefaultAllocator());
+			irs::ArenaAllocator allocator(irs::GlobalAccount());
 			AggregateInputData aggr_input_data(aggr, allocator);
 			aggr.Function().GetStateDestructorCallback()(state_vector, aggr_input_data, initialized_count);
 		}
@@ -282,7 +283,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	auto &aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<ListAggregatesLocalState>();
 	auto &allocator = local_state.arena->arena_allocator;
-	allocator.Reset();
+	allocator.Rewind();
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 
 	D_ASSERT(aggr.Function().HasStateUpdateCallback());
@@ -385,7 +386,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	if (IS_AGGR) {
 		// finalize all the aggregate states
 		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
-		if (!allocator.IsEmpty()) {
+		if (allocator.AllocationSize() != 0) {
 			result.AddAuxiliaryData(std::move(local_state.arena));
 			local_state.arena = std::make_unique<ListAggregatesArena>(local_state.allocator);
 		}

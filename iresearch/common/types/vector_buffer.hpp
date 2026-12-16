@@ -16,6 +16,8 @@
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/types/size.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 class BufferHandle;
@@ -142,8 +144,8 @@ public:
 		auxiliary_data.reset();
 	}
 
-	virtual optional_ptr<Allocator> GetAllocator() const {
-		return nullptr;
+	virtual std::optional<irs::TrackedAllocator<>> GetAllocator() const {
+		return std::nullopt;
 	}
 
 	static buffer_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,

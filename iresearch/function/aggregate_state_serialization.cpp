@@ -7,7 +7,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -182,7 +182,7 @@ static void SerializeField(const LogicalType &type, const AggregateStateField &f
 // Recursively deserialize an input vector into a packed state buffer.
 // base: accumulated byte offset within each state slot for this field's parent base.
 static void DeserializeField(const LogicalType &type, const AggregateStateField &field, const Vector &input_vec,
-                             idx_t count, data_ptr_t dest_buffer, idx_t stride, idx_t base, ArenaAllocator &allocator,
+                             idx_t count, data_ptr_t dest_buffer, idx_t stride, idx_t base, irs::ArenaAllocator &allocator,
                              StateMemoryOwnership ownership) {
 	switch (field.kind) {
 	case AggregateFieldKind::OPTIONAL_VALUE: {
@@ -288,7 +288,7 @@ static void DeserializeField(const LogicalType &type, const AggregateStateField 
 
 void AggregateStateSerialization::DeserializeStates(const BoundAggregateFunction &aggr,
                                                     const AggregateStateLayout &layout, const Vector &input_vec,
-                                                    idx_t count, data_ptr_t dest_buffer, ArenaAllocator &allocator,
+                                                    idx_t count, data_ptr_t dest_buffer, irs::ArenaAllocator &allocator,
                                                     StateMemoryOwnership ownership) {
 	if (aggr.HasImportAggregateStateCallback()) {
 		// the aggregate explicitly deserializes its own states, copying all variable size data
@@ -308,7 +308,7 @@ void AggregateStateSerialization::SerializeStates(const AggregateStateLayout &la
 void AggregateStateSerialization::SerializeStates(const BoundAggregateFunction &aggr,
                                                   optional_ptr<FunctionData> bind_data,
                                                   const AggregateStateLayout &layout, Vector &states, idx_t count,
-                                                  Vector &result, ArenaAllocator &allocator, idx_t offset) {
+                                                  Vector &result, irs::ArenaAllocator &allocator, idx_t offset) {
 	if (aggr.HasExportAggregateStateCallback()) {
 		// the aggregate explicitly serializes its own states, writing the count rows at [offset, offset + count)
 		AggregateFinalizeInputData aggr_input_data(aggr, bind_data, allocator);

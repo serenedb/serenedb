@@ -73,7 +73,8 @@ struct TextField {
   irs::analysis::Tokenizer::ptr tokenizer{
     irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{},
                                        {.input = duckdb::LogicalTypeId::VARCHAR,
-                                        .cache = Db().GetSharedObjectCache()})};
+                                        .cache = Db().GetSharedObjectCache(),
+                                        .alloc = irs::GlobalAccount()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -140,18 +141,23 @@ std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
   irs::Optimize(filter, {.scored = false});
 
   // Nothing here scores, so there is no collector and no statistics.
+  irs::LocalBudget budget{filter->get_allocator()};
+  irs::QueryMemory query_memory{budget};
   std::vector<irs::QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
-    queries.emplace_back(filter->PrepareSegment(segment, {}));
+    queries.emplace_back(
+      filter->PrepareSegment(segment, {.memory = query_memory}));
   }
+  irs::PlanMemory plan_memory{budget};
   std::vector<std::string> hits;
   for (size_t seg = 0; seg != queries.size(); ++seg) {
+    plan_memory.Rewind();
     auto& query = queries[seg];
     if (!query) {
       continue;
     }
-    auto plan = query->PlanDocs({});
+    auto plan = query->PlanDocs({.memory = plan_memory});
     if (!plan) {
       continue;
     }
@@ -215,7 +221,7 @@ int TextFiltersMain() {
     //    to appear in order with no gap.
     {
       std::cout << "=== ByPhrase \"quick brown fox\" ===\n";
-      auto q = std::make_unique<irs::ByPhrase>();
+      auto q = irs::MakeTrackedObject<irs::ByPhrase>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
       q->mutable_options()->push_back<irs::ByTermOptions>().term =
         Bytes("quick");
@@ -232,19 +238,21 @@ int TextFiltersMain() {
     //    char-ngram-tokenized fields for fuzzy substring matching.)
     {
       std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=1.0 ===\n";
-      auto q = std::make_unique<irs::ByNGramSimilarity>();
+      auto q =
+        irs::MakeTrackedObject<irs::ByNGramSimilarity>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
-      q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
+      q->mutable_options()->ngrams.push_back("brown");
+      q->mutable_options()->ngrams.push_back("fox");
       q->mutable_options()->threshold = 1.0F;
       PrintHits("expect d0, d2", RunFilter(reader, std::move(q), names));
     }
     {
       std::cout << "\n=== ByNGramSimilarity {brown, fox} threshold=0.5 ===\n";
-      auto q = std::make_unique<irs::ByNGramSimilarity>();
+      auto q =
+        irs::MakeTrackedObject<irs::ByNGramSimilarity>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->ngrams.emplace_back(Bytes("brown"));
-      q->mutable_options()->ngrams.emplace_back(Bytes("fox"));
+      q->mutable_options()->ngrams.push_back("brown");
+      q->mutable_options()->ngrams.push_back("fox");
       q->mutable_options()->threshold = 0.5F;
       PrintHits("expect d0, d1, d2 (>= 1 of 2)",
                 RunFilter(reader, std::move(q), names));
@@ -254,9 +262,10 @@ int TextFiltersMain() {
     //    syntax is Perl/RE2 by default; switch via options().syntax.
     {
       std::cout << "\n=== ByRegexp /f[ao]x/ ===\n";
-      auto q = std::make_unique<irs::ByRegexp>();
+      auto q = irs::MakeTrackedObject<irs::ByRegexp>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
-      *q->mutable_options() = irs::ByRegexpOptions{Bytes("f[ao]x")};
+      *q->mutable_options() =
+        irs::ByRegexpOptions{q->get_allocator(), Bytes("f[ao]x")};
       PrintHits("expect d0, d2 (matches 'fox')",
                 RunFilter(reader, std::move(q), names));
     }
@@ -266,10 +275,10 @@ int TextFiltersMain() {
     //    longer tokens like "foxy".
     {
       std::cout << "\n=== ByWildcard \"f_x\" ===\n";
-      auto q = std::make_unique<irs::ByWildcard>();
+      auto q = irs::MakeTrackedObject<irs::ByWildcard>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
       *q->mutable_options() =
-        irs::ByWildcardOptions{irs::bstring{Bytes("f_x")}};
+        irs::ByWildcardOptions{q->get_allocator(), Bytes("f_x")};
       PrintHits("expect d0, d2, d5 (fox, fox, fix)",
                 RunFilter(reader, std::move(q), names));
     }
@@ -279,9 +288,10 @@ int TextFiltersMain() {
     //    edit: "foxy" (one insertion), "fix" (one substitution).
     {
       std::cout << "\n=== ByEditDistance \"fox\" max_distance=1 ===\n";
-      auto q = std::make_unique<irs::ByEditDistance>();
+      auto q =
+        irs::MakeTrackedObject<irs::ByEditDistance>(irs::GlobalAccount());
       *q->mutable_field_id() = kBodyFieldId;
-      q->mutable_options()->term = irs::bstring{Bytes("fox")};
+      q->mutable_options()->term = Bytes("fox");
       q->mutable_options()->max_distance = 1;
       q->mutable_options()->with_transpositions = true;
       PrintHits("expect d0, d2, d4, d5 (fox, fox, foxy, fix)",

@@ -202,8 +202,8 @@ TEST(immutable_strings_test, fallback_rows_stay_shareable_after_a_share) {
 }
 
 TEST(immutable_strings_test, producer_reuse_after_share_keeps_target) {
-  duckdb::VectorCache cache(duckdb::Allocator::DefaultAllocator(),
-                            duckdb::LogicalType::VARCHAR, kRows);
+  duckdb::VectorCache cache(irs::GlobalAccount(), duckdb::LogicalType::VARCHAR,
+                            kRows);
   duckdb::Vector source(cache);
   Fill(source, kRows);
   Mark(source);

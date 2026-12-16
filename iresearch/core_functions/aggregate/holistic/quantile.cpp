@@ -280,7 +280,7 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &a
 
 struct CollatedQuantileValues : FlattenedQuantileValues<string_t> {
 	explicit CollatedQuantileValues(const LogicalType &key_type) {
-		key.Initialize(Allocator::DefaultAllocator(), std::vector<LogicalType> {key_type}, 1);
+		key.Initialize(irs::GlobalAccount(), std::vector<LogicalType> {key_type}, 1);
 	}
 
 	static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &function, optional_ptr<FunctionData>) {

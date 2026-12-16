@@ -54,6 +54,7 @@
 #include "search/store_replay.h"
 #include "server/utils/frame_stream.h"
 #include "storage_versions.hpp"
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -99,7 +100,7 @@ LoggedRows Rows(size_t run, size_t count, std::mt19937_64& random) {
   for (size_t at = 0; at < count; at += kChunkRows) {
     const auto size = std::min(kChunkRows, count - at);
     auto& chunk = *chunks->emplace_back(std::make_unique<duckdb::DataChunk>());
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+    chunk.Initialize(irs::GlobalAccount(),
                      {duckdb::LogicalType::BIGINT, PayloadType(run)}, size);
     Fill(chunk.data[0], chunk.data[1], run, size, random);
     chunk.SetCardinalityUnsafe(size);
@@ -223,12 +224,13 @@ TEST(SearchLogEntry, ReplayRefusesPackedRowsLongerThanTheirChunks) {
   }
   constexpr std::array<uint8_t, 4> kTail{1, 2, 3, 4};
   raw.WriteData(kTail.data(), kTail.size());
-  rows.staged = std::move(irs::compression::Compress(
-                            irs::compression::kZstd1, kFrame, 1,
-                            [&](size_t, irs::compression::FrameVisitor visit) {
-                              raw.ForEachFrame(visit);
-                            })
-                            .front());
+  auto blobs = irs::compression::Compress(
+    irs::compression::kZstd1, kFrame, 1,
+    [&](size_t, irs::compression::FrameVisitor visit) {
+      raw.ForEachFrame(visit);
+    },
+    TestAccount());
+  rows.staged = std::move(blobs.front());
   rows.scan = nullptr;
   ASSERT_FALSE(irs::compression::IsPlain(rows.staged));
   StoreDelta delta;

@@ -43,21 +43,21 @@ struct TextChain {
 inline irs::analysis::TokenizerOptions TextChainConfig(TextChain chain) {
   using namespace irs::analysis;
   const auto locale = duckdb::text::Locale::FromName(chain.locale.c_str());
-  PipelineTokenizer::Options opts;
+  std::vector<TokenizerOptions> stages;
   const auto add = [&](TokenizerOptions cfg) {
-    opts.children.push_back(std::make_unique<TokenizerOptions>(std::move(cfg)));
+    stages.push_back(std::move(cfg));
   };
   add({TextTokenizer::Options{.convert = chain.convert}});
   if (!chain.accent) {
     add({NormalizingTokenizer::Options{.locale = locale, .accent = false}});
   }
   if (!chain.stopwords.empty()) {
-    add({StopwordsTokenizer::Options{.mask = std::move(chain.stopwords)}});
+    add({StopwordsTokenizer::Options{.mask = StringsOf(chain.stopwords)}});
   }
   if (chain.stemming) {
     add({StemmingTokenizer::Options{.locale = locale}});
   }
-  return {std::move(opts)};
+  return {PipelineTokenizer::Options{.children = {std::from_range, stages}}};
 }
 
 inline irs::analysis::Tokenizer::ptr MakeTextChain(TextChain chain) {

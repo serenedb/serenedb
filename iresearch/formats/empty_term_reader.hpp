@@ -33,31 +33,33 @@ class EmptyTermReader final : public irs::TermReader {
   constexpr explicit EmptyTermReader(uint64_t docs_count) noexcept
     : _docs_count{docs_count} {}
 
-  SeekTermIterator::ptr iterator() const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&) const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&,
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor&) const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&,
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor&) const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&,
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
-  SeekTermIterator::ptr iterator(
-    const RegexpConjunction&) const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(const RegexpConjunction&,
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&) const noexcept final {
-    return SeekTermIterator::empty();
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&,
+                                 ArenaAllocator& arena) const final {
+    return SeekTermIterator::empty(arena);
   }
 
   PostingMeta Lookup(bytes_view) const noexcept final { return {}; }
@@ -66,7 +68,7 @@ class EmptyTermReader final : public irs::TermReader {
     return false;
   }
 
-  void ReadDocs(bytes_view, Acceptor acceptor) const noexcept final {}
+  using TermReader::ReadDocs;
   void ReadDocs(const PostingMeta&, Acceptor) const noexcept final {}
 
   const FieldMeta& meta() const noexcept final { return FieldMeta::kEmpty; }

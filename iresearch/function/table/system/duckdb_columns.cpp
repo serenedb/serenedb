@@ -198,6 +198,8 @@ public:
 		try {
 			// try to bind the view if it is not yet bound
 			entry.BindView(context);
+		} catch (const OutOfMemoryException &) {
+			throw;
 		} catch (std::exception &ex) {
 		}
 		auto view_columns = entry.GetColumnInfo();

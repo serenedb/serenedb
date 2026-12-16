@@ -30,7 +30,7 @@ std::unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection() 
 		return std::make_unique<ColumnDataCollection>(buffer_manager, types, lifetime);
 	} else {
 		D_ASSERT(allocator_type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
-		return std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+		return std::make_unique<ColumnDataCollection>(irs::GlobalAccount(), types);
 	}
 }
 

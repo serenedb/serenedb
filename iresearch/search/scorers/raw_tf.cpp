@@ -43,7 +43,7 @@ struct RawTfFormula {
 };
 
 template<bool HasScale>
-struct RawTfScore : public ScoreOperatorOf<RawTfScore<HasScale>> {
+struct RawTfScore final : public ScoreOperatorOf<RawTfScore<HasScale>> {
   RawTfScore(score_t boost, const FreqBlockAttr* freq,
              const score_t* scale) noexcept
     : freq{freq}, scale{scale}, formula{boost} {
@@ -84,16 +84,18 @@ ScoreFunction RawTF::PrepareScorer(const ScoreContext& ctx) const {
   const auto* scale = ScaleOf(ctx);
 
   return Resolve(scale != nullptr, [&]<bool HasScale>() {
-    return ScoreFunction::Make<RawTfScore<HasScale>>(ctx.boost, freq, scale);
+    return ScoreFunction::Make<RawTfScore<HasScale>>(ctx.memory, ctx.boost,
+                                                     freq, scale);
   });
 }
 
-ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter() const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
+ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter(
+  TrackedAllocator<> alloc) const {
+  return MakeTrackedUnique<FreqNormWriter<kScoreBoundMaxFreq>>(alloc);
 }
 
-ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource() const {
-  return std::make_unique<FreqNormSource<kScoreBoundFreq>>();
+ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource(PlanMemory& memory) const {
+  return MakeArenaUnique<FreqNormSource<kScoreBoundFreq>>(memory);
 }
 
 bool RawTF::Compatible(const ScorerOptions& persisted) const noexcept {

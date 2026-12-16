@@ -2,6 +2,7 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/string.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"

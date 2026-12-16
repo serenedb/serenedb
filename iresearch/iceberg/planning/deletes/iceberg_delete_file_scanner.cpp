@@ -80,7 +80,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 
 	auto offset = *data_file.content_offset;
 	auto length = *data_file.content_size_in_bytes;
-	auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
+	auto local_buffer = AllocatedData(irs::GlobalAccount(), length);
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
 	Value skip_verification;

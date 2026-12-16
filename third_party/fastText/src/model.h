@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <random>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -57,7 +58,7 @@ class Model {
   };
 
   void predict(
-      const std::vector<int32_t>& input,
+      std::span<const int32_t> input,
       int32_t k,
       real threshold,
       Predictions& heap,
@@ -68,7 +69,7 @@ class Model {
       int32_t targetIndex,
       real lr,
       State& state);
-  void computeHidden(const std::vector<int32_t>& input, State& state) const;
+  void computeHidden(std::span<const int32_t> input, State& state) const;
 
   real std_log(real) const;
 

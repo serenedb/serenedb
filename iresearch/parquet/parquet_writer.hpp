@@ -32,7 +32,7 @@
 #include "iresearch/formats/field_ids.hpp"
 #include "iresearch/parquet/parquet_shredding.hpp"
 #include "iresearch/formats/block_codecs.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/thrift_compact_writer.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
@@ -71,7 +71,7 @@ struct PreparedRowGroup {
 	duckdb_parquet::RowGroup row_group;
 	std::vector<std::unique_ptr<ColumnWriterState>> states;
 	PreparedParquetLayout layout;
-	std::shared_ptr<ArenaAllocator> arena;
+	std::shared_ptr<irs::ArenaAllocator> arena;
 };
 
 struct ParquetBloomFilterEntry {
@@ -205,7 +205,12 @@ public:
 	}
 	std::string_view KeepString(std::string_view value) {
 		absl::MutexLock guard(arena_lock);
-		return ArenaString(*arena, value);
+		if (value.empty()) {
+			return {};
+		}
+		auto data = arena->Allocate<char>(value.size());
+		memcpy(data, value.data(), value.size());
+		return {data, value.size()};
 	}
 	template <class T>
 	void Append(ArenaSpan<T> &list, const T &value) {
@@ -332,8 +337,8 @@ private:
 	std::vector<duckdb_parquet::KeyValue> key_values;
 	absl::Mutex lock;
 	absl::Mutex arena_lock;
-	std::shared_ptr<ArenaAllocator> arena;
-	std::vector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
+	std::shared_ptr<irs::ArenaAllocator> arena;
+	std::vector<std::shared_ptr<irs::ArenaAllocator>> flushed_arenas;
 	std::unique_ptr<BlockCompressorPool> compressors;
 
 	std::vector<std::unique_ptr<ColumnWriter>> column_writers;

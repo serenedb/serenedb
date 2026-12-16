@@ -35,8 +35,9 @@ struct RawBoost final : ScorerBase<RawBoost, void> {
     bool operator==(const Options&) const = default;
   };
 
-  static std::unique_ptr<RawBoost> Make(const Options&) {
-    return std::make_unique<RawBoost>();
+  static TrackedUniquePtr<RawBoost> Make(TrackedAllocator<> alloc,
+                                         const Options&) {
+    return MakeTrackedUnique<RawBoost>(alloc);
   }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;

@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -32,7 +33,7 @@ class PatternTokenizer : private util::Noncopyable {
  public:
   struct Options {
     using Owner = PatternTokenizer;
-    std::string pattern;
+    TrackedString pattern{TrackedAllocator<char>{GlobalAccount()}};
     // -1 splits on matches, 0 emits whole matches, N>0 emits the N-th group.
     int group = -1;
   };

@@ -180,7 +180,7 @@ public:
 	// of values we save when serializing/returning a sample.
 	constexpr static double SAVE_PERCENTAGE = 0.01;
 
-	ReservoirSample(Allocator &allocator, idx_t sample_count, int64_t seed = 1);
+	ReservoirSample(irs::TrackedAllocator<> allocator, idx_t sample_count, int64_t seed = 1);
 	explicit ReservoirSample(idx_t sample_count, std::unique_ptr<ReservoirChunk> = nullptr);
 
 	void ExpandSerializedSample();
@@ -255,7 +255,7 @@ private:
 
 	bool stats_sample;
 	idx_t sample_count;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	std::unique_ptr<ReservoirChunk> reservoir_chunk;
 	SelectionVector sel;
 	idx_t sel_size;
@@ -268,7 +268,7 @@ class ReservoirSamplePercentage : public BlockingSample {
 public:
 	static constexpr const SampleType TYPE = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
 
-	ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed = -1);
+	ReservoirSamplePercentage(irs::TrackedAllocator<> allocator, double percentage, int64_t seed = -1);
 	explicit ReservoirSamplePercentage(double percentage, int64_t seed = -1);
 
 	//! Add a chunk of data to the sample
@@ -288,7 +288,7 @@ private:
 	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
 	//! GetChunkAndShrink();
 	bool is_finalized;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	//! The sample_size to sample
 	double sample_percentage;
 	//! The fixed sample size of the sub-reservoirs

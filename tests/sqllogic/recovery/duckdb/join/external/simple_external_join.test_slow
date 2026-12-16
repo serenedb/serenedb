@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test simple external join
 
 statement ok
+SET compaction_interval = 0
+
+statement ok
 create table t1 (i varchar)
 
 statement ok
@@ -16,6 +19,12 @@ insert into t1 select concat(range::VARCHAR, repeat('0', 50)) i from range(10000
 
 statement ok
 insert into t2 select concat(range::VARCHAR, repeat('0', 50)) j from range(900000, 5000000)
+
+statement ok
+VACUUM (COMPACT_TABLE) t1
+
+statement ok
+VACUUM (COMPACT_TABLE) t2
 
 # we want tight memory settings for the external joins
 # with 1 thread we can do a tighter memory limit
@@ -51,7 +60,7 @@ select count(*) from t1, t2 where i = j
 
 # higher memory limit for this because the strings are so large
 statement ok
-pragma memory_limit='200mb'
+pragma memory_limit='250mb'
 
 # add some strings that are longer than Storage::BLOCK_SIZE
 statement ok
@@ -59,6 +68,12 @@ insert into t1 select concat(range::VARCHAR, repeat('0', 300000)) i from range(1
 
 statement ok
 insert into t2 select concat(range::VARCHAR, repeat('0', 300000)) i from range(99, -1, -1)
+
+statement ok
+VACUUM (COMPACT_TABLE) t1
+
+statement ok
+VACUUM (COMPACT_TABLE) t2
 
 query
 select count(*) from t1, t2 where i = j

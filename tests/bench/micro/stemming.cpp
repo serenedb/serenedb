@@ -48,7 +48,9 @@
 #include <deque>
 #include <iresearch/analysis/text/dict/stem_cache.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -57,6 +59,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -398,7 +402,8 @@ void BmZipfCached(benchmark::State& state, const Language* lang) {
     return;
   }
   const auto stemmer = irs::make_stemmer_ptr(lang->algorithm, nullptr);
-  StemCache cache;
+  irs::LocalBudget budget{TestAccount()};
+  StemCache cache{irs::TrackedAllocator<>{budget}};
   for (const auto& word : corpus.all) {
     benchmark::DoNotOptimize(cache.Stem(stemmer.get(), word));
   }
@@ -448,11 +453,13 @@ void Register() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
+  irs::DuckDBEngine::Instance().Initialize();
   PrintAlgorithms();
   Register();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  irs::DuckDBEngine::Instance().Shutdown();
   return 0;
 }
 

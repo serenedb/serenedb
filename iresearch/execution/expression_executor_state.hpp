@@ -35,7 +35,7 @@ struct ExpressionState {
 public:
 	void AddChild(const Expression &child_expr);
 	void Finalize();
-	Allocator &GetAllocator();
+	irs::TrackedAllocator<> GetAllocator();
 	bool HasContext();
 	DUCKDB_API ClientContext &GetContext();
 	void InterruptCheck();

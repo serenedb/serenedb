@@ -31,6 +31,9 @@ class ByRadius;
 struct ByRadiusOptions : VectorFilterOptions {
   using FilterType = ByRadius;
 
+  explicit ByRadiusOptions(TrackedAllocator<> alloc)
+    : VectorFilterOptions{alloc} {}
+
   float radius = 0.f;
   bool inclusive = false;
 
@@ -39,6 +42,8 @@ struct ByRadiusOptions : VectorFilterOptions {
 
 class ByRadius final : public FilterWithField<ByRadiusOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -47,7 +52,7 @@ class ByRadius final : public FilterWithField<ByRadiusOptions> {
                                           uint32_t threads) const final;
 
  private:
-  mutable AnnQueryCache _cache;
+  mutable AnnQueryCache _cache{get_allocator()};
 };
 
 }  // namespace irs

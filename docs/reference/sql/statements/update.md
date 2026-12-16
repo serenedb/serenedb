@@ -30,6 +30,12 @@ Set all values of `i` to 1 and all values of `j` to 2:
 
 `UPDATE` changes the values of the specified columns in all rows that satisfy the condition. Only the columns to be modified need be mentioned in the `SET` clause; columns not explicitly modified retain their previous values.
 
+## Large Updates
+
+The values an `UPDATE` writes stay in memory until it commits. An `UPDATE` whose values do not fit in the [memory limit](../../settings.md#memory-limit) fails with an out-of-memory error and changes no rows. Raise the limit, or update the rows in parts, each in its own transaction.
+
+The values of a committed `UPDATE` use memory until [background compaction](../../../search/visibility-and-maintenance.md#background-compaction) writes them to the files of the table, so a part that fails can succeed when it runs again a few seconds later.
+
 ## Update from Other Table
 
 A table can be updated based upon values from another table. This can be done by specifying a table in a `FROM` clause, or using a sub-select statement. Both approaches have the benefit of completing the `UPDATE` operation in bulk for increased performance.

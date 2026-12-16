@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -45,8 +46,8 @@ inline bytes_view KeyOf(Probe probe) noexcept {
 
 class PaddedKey {
  public:
-  PaddedKey() : _bytes(kKeyPad, byte_type{0}) {}
-  explicit PaddedKey(bytes_view key) { Assign(key); }
+  explicit PaddedKey(TrackedAllocator<> alloc)
+    : _bytes(kKeyPad, byte_type{0}, TrackedAllocator<byte_type>{alloc}) {}
   PaddedKey(const PaddedKey&) = delete;
   PaddedKey& operator=(const PaddedKey&) = delete;
 
@@ -80,7 +81,7 @@ class PaddedKey {
  private:
   size_t Size() const noexcept { return _bytes.size() - kKeyPad; }
 
-  containers::SmallVector<byte_type, kInlineKeyBytes> _bytes;
+  containers::TrackedSmallVector<byte_type, kInlineKeyBytes> _bytes;
 };
 
 IRS_FORCE_INLINE inline size_t PaddedMismatch(const byte_type* lhs,

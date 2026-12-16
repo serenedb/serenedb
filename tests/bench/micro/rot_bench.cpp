@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/clustering.hpp"
+#include "test_alloc.hpp"
 
 extern "C" int sgemv_(const char* trans, const int* m, const int* n,
                       const float* alpha, const float* a, const int* lda,
@@ -408,10 +409,11 @@ int Main(int argc, char** argv) {
       }
     }
     const auto t0 = std::chrono::steady_clock::now();
-    auto pca = irs::TrainPcaRotation(x.data(), n, d);
+    irs::TrackedVector<float> pca{TestAlloc()};
+    irs::TrainPcaRotation(TestAlloc(), x.data(), n, d, pca);
     const auto t1 = std::chrono::steady_clock::now();
     std::printf("pca d=%u n=%zu %.2f s (A %zu)\n", d, n,
-                std::chrono::duration<double>(t1 - t0).count(), pca.A.size());
+                std::chrono::duration<double>(t1 - t0).count(), pca.size());
     return 0;
   }
   std::vector<float> a(size_t{d} * d);

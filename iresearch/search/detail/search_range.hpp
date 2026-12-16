@@ -22,6 +22,10 @@
 
 #pragma once
 
+#include <concepts>
+
+#include "iresearch/utils/tracked.hpp"
+
 namespace irs {
 
 enum class BoundType {
@@ -32,6 +36,13 @@ enum class BoundType {
 
 template<typename T>
 struct SearchRange {
+  SearchRange() = default;
+
+  explicit SearchRange(TrackedAllocator<> alloc)
+    requires std::same_as<T, TrackedBstring>
+    : min{TrackedAllocator<byte_type>{alloc}},
+      max{TrackedAllocator<byte_type>{alloc}} {}
+
   T min{};
   T max{};
   BoundType min_type = BoundType::Unbounded;

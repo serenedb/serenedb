@@ -75,7 +75,7 @@ static AggregateStateLayout GetLayout(const BoundAggregateFunction &aggr, option
 // destructor). the combine/finalize paths below initialize underlying states into scratch buffers - without this
 // their owned heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak.
 static void DestroyExportStates(const BoundAggregateFunction &aggr, optional_ptr<FunctionData> bind_data,
-                                Vector &states, idx_t count, ArenaAllocator &allocator) {
+                                Vector &states, idx_t count, irs::ArenaAllocator &allocator) {
 	if (count == 0 || !aggr.HasStateDestructorCallback()) {
 		return;
 	}
@@ -90,13 +90,13 @@ struct CombineState : public FunctionLocalState {
 	std::unique_ptr<data_t[]> state_buffer0, state_buffer1;
 	Vector addresses0, addresses1;
 
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 
 	explicit CombineState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
 	      state_buffer0(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      state_buffer1(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
+	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(irs::GlobalAccount(), irs::kBatchChunks) {
 	}
 };
 
@@ -113,12 +113,12 @@ struct FinalizeState : public FunctionLocalState {
 	std::unique_ptr<data_t[]> state_buffer;
 	Vector addresses;
 
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 
 	explicit FinalizeState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
 	      state_buffer(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      addresses(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
+	      addresses(LogicalType::POINTER), allocator(irs::GlobalAccount(), irs::kBatchChunks) {
 	}
 };
 
@@ -131,7 +131,7 @@ std::unique_ptr<FunctionLocalState> InitFinalizeState(ExpressionState &state, co
 void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &result) {
 	auto &bind_data = ExportAggregateBindData::GetFrom(state_p);
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state_p)->Cast<FinalizeState>();
-	local_state.allocator.Reset();
+	local_state.allocator.Rewind();
 
 	D_ASSERT(bind_data.state_size == bind_data.aggr.GetStateSize(bind_data.bind_data.get()));
 	D_ASSERT(input.data.size() == 1);
@@ -163,7 +163,7 @@ void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &
 void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &result) {
 	auto &bind_data = ExportAggregateBindData::GetFrom(state_p);
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state_p)->Cast<CombineState>();
-	local_state.allocator.Reset();
+	local_state.allocator.Rewind();
 
 	D_ASSERT(bind_data.state_size == bind_data.aggr.GetStateSize(bind_data.bind_data.get()));
 	D_ASSERT(input.data.size() == 2);

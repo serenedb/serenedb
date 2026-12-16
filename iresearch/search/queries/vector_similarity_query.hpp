@@ -21,7 +21,6 @@
 #pragma once
 
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -51,13 +50,13 @@ class VectorQueryBase {
   bool HasColumnPart() const noexcept { return _prefilter.has_column_part; }
 
   bool Rescored() const noexcept {
-    return _state.quant != VectorQuantization::None &&
-           _state.vector_column != nullptr && _state.col_reader != nullptr;
+    return _state.quant != VectorQuantization::None && _state.vector_column &&
+           _state.col_reader;
   }
 
  protected:
   VectorQueryBase(VectorState&& state, std::span<const float> query,
-                  VectorMetric metric, VectorPrefilter&& prefilter) noexcept
+                  VectorMetric metric, VectorPrefilter prefilter) noexcept
     : _state{std::move(state)},
       _query{query},
       _prefilter{std::move(prefilter)},
@@ -74,7 +73,7 @@ class KnnVectorQuery : public QueryBuilderImpl<KnnVectorQuery>,
  public:
   KnnVectorQuery(const SegmentView& segment, VectorState&& state,
                  std::span<const float> query, VectorMetric metric,
-                 score_t boost, VectorPrefilter&& prefilter)
+                 score_t boost, VectorPrefilter prefilter)
     : QueryBuilderImpl{segment, ClampEstimate(state.estimation, segment),
                        QueryKind::Ann},
       VectorQueryBase{std::move(state), query, metric, std::move(prefilter)},
@@ -98,7 +97,7 @@ class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
   RangeVectorQuery(const SegmentView& segment, VectorState&& state,
                    std::span<const float> query, VectorMetric metric,
                    float radius, bool inclusive, score_t boost,
-                   VectorPrefilter&& prefilter)
+                   VectorPrefilter prefilter)
     : QueryBuilderImpl{segment, ClampEstimate(state.estimation, segment),
                        QueryKind::Ann},
       VectorQueryBase{std::move(state), query, metric, std::move(prefilter)},
@@ -126,7 +125,7 @@ class RangeVectorQuery : public QueryBuilderImpl<RangeVectorQuery>,
 
 extern template class QueryBuilderImpl<RangeVectorQuery>;
 
-void RerankExactDistances(const SegmentView& segment,
+void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           const ColumnReader& vector_column, uint32_t d,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits);

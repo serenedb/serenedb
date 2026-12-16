@@ -71,8 +71,8 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 }  // namespace
 
 GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options,
-                           bool wkb)
-  : _options{options}, _wkb_input{wkb} {
+                           bool wkb, TrackedAllocator<> alloc)
+  : _options{options}, _alloc{alloc}, _wkb_input{wkb} {
   *_coverer.mutable_options() = options;
 }
 
@@ -143,13 +143,13 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   } else {
     const size_t size = raw.GetSize();
     const size_t needed = size + simdjson::SIMDJSON_PADDING;
-    if (needed > _json_cap) {
-      _json_buf = std::make_unique_for_overwrite<char[]>(needed);
-      _json_cap = needed;
+    if (needed > _json_buf.get_deleter().count) {
+      _json_buf = MakeTrackedUniqueForOverwrite<char[]>(_alloc, needed);
     }
     std::memcpy(_json_buf.get(), raw.GetData(), size);
     std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
-    simdjson::padded_string_view padded_view{_json_buf.get(), size, _json_cap};
+    simdjson::padded_string_view padded_view{_json_buf.get(), size,
+                                             _json_buf.get_deleter().count};
     simdjson::ondemand::document doc;
     if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
       return false;
@@ -179,8 +179,8 @@ irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
       ERR_MSG("geo_point: latitude and longitude must both be set or both "
               "empty"));
   }
-  return std::make_unique<GeoPointTokenizer>(
-    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
+  return MakeTrackedObject<GeoPointTokenizer>(
+    ctx.alloc, opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
 duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
@@ -196,12 +196,15 @@ duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
   return duckdb::LogicalTypeId::BLOB;
 }
 
-GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
-  : TypedTokenizer{kTraits},
-    GeoTokenizer{S2Options(options.options, true), wkb},
+GeoPointTokenizer::GeoPointTokenizer(TrackedAllocator<> alloc,
+                                     const Options& options, bool wkb)
+  : TypedTokenizer{alloc, kTraits},
+    GeoTokenizer{S2Options(options.options, true), wkb, Scratch()},
     _from_array{options.latitude.empty()},
-    _latitude{options.latitude},
-    _longitude{options.longitude} {
+    _latitude{alloc},
+    _longitude{alloc} {
+  _latitude.Append(options.latitude);
+  _longitude.Append(options.longitude);
   SDB_ASSERT(_latitude.empty() == _longitude.empty());
 }
 
@@ -219,7 +222,7 @@ bool GeoPointTokenizer::resetWKB(duckdb::string_t wkb) {
     RestagePoint(ll.ToPoint());
     return true;
   }
-  irs::geo::ShapeContainer shape;
+  irs::geo::ShapeContainer shape{Scratch()};
   if (!irs::geo::ParseShapeWKB(wkb.AsView(), shape)) {
     return false;
   }
@@ -239,14 +242,15 @@ void GeoPointTokenizer::prepare(GeoFilterOptionsBase& options) const {
 }
 
 bool GeoPointTokenizer::FindDouble(simdjson::ondemand::object& object,
-                                   std::span<const std::string> path,
+                                   std::span<const duckdb::string_t> path,
                                    double& out) {
   if (path.size() == 1) {
-    return object.find_field_unordered(path.front()).get_double().get(out) ==
-           simdjson::SUCCESS;
+    return object.find_field_unordered(path.front().AsView())
+             .get_double()
+             .get(out) == simdjson::SUCCESS;
   }
   simdjson::ondemand::value current;
-  if (object.find_field_unordered(path.front()).get(current) !=
+  if (object.find_field_unordered(path.front().AsView()).get(current) !=
       simdjson::SUCCESS) {
     return false;
   }
@@ -255,7 +259,8 @@ bool GeoPointTokenizer::FindDouble(simdjson::ondemand::object& object,
     if (current.get_object().get(inner) != simdjson::SUCCESS) {
       return false;
     }
-    if (inner.find_field_unordered(path[i]).get(current) != simdjson::SUCCESS) {
+    if (inner.find_field_unordered(path[i].AsView()).get(current) !=
+        simdjson::SUCCESS) {
       return false;
     }
   }
@@ -263,8 +268,9 @@ bool GeoPointTokenizer::FindDouble(simdjson::ondemand::object& object,
   if (current.get_object().get(inner) != simdjson::SUCCESS) {
     return false;
   }
-  return inner.find_field_unordered(path.back()).get_double().get(out) ==
-         simdjson::SUCCESS;
+  return inner.find_field_unordered(path.back().AsView())
+           .get_double()
+           .get(out) == simdjson::SUCCESS;
 }
 
 bool GeoPointTokenizer::ParsePoint(simdjson::ondemand::value json,
@@ -311,8 +317,8 @@ bool GeoPointTokenizer::ParsePoint(simdjson::ondemand::value json,
 irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
                                                      const MakeContext& ctx) {
   opts.options.Validate("geo_json");
-  return std::make_unique<GeoJsonTokenizer>(
-    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
+  return MakeTrackedObject<GeoJsonTokenizer>(
+    ctx.alloc, opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
 duckdb::LogicalTypeId GeoJsonTokenizer::ResolveTermType(
@@ -337,9 +343,13 @@ duckdb::LogicalTypeId GeoJsonTokenizer::ResolveTermType(
   return duckdb::LogicalTypeId::BLOB;
 }
 
-GeoJsonTokenizer::GeoJsonTokenizer(const Options& options, bool wkb)
-  : TypedTokenizer{ResolveTraits(options)},
-    GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb},
+GeoJsonTokenizer::GeoJsonTokenizer(TrackedAllocator<> alloc,
+                                   const Options& options, bool wkb)
+  : TypedTokenizer{alloc, ResolveTraits(options)},
+    GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb,
+                 Scratch()},
+    _shape{Scratch()},
+    _cache{Scratch()},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {

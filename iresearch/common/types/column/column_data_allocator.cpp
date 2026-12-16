@@ -14,8 +14,8 @@
 
 namespace duckdb {
 
-ColumnDataAllocator::ColumnDataAllocator(Allocator &allocator) : type(ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
-	alloc.allocator = &allocator;
+ColumnDataAllocator::ColumnDataAllocator(irs::TrackedAllocator<> allocator) : type(ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
+	alloc.allocator = allocator;
 }
 
 ColumnDataAllocator::ColumnDataAllocator(BufferManager &buffer_manager, ColumnDataCollectionLifetime lifetime)
@@ -38,7 +38,7 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAlloc
 		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:
-		alloc.allocator = &Allocator::Get(context);
+		alloc.allocator = Allocator::Get(context);
 		break;
 	default:
 		throw InternalException("Unrecognized column data allocator type");
@@ -173,7 +173,7 @@ void ColumnDataAllocator::AllocateMemory(idx_t size, uint32_t &block_id, uint32_
 	if (blocks.empty() || blocks.back().Capacity() < size) {
 		AllocateEmptyBlock(size);
 		auto &last_block = blocks.back();
-		auto allocated = alloc.allocator->Allocate(last_block.capacity);
+		auto allocated = AllocatedData(alloc.allocator, last_block.capacity);
 		allocated_data.push_back(std::move(allocated));
 	}
 	auto &block = blocks.back();
@@ -308,9 +308,9 @@ std::shared_ptr<DatabaseInstance> ColumnDataAllocator::GetDatabase() const {
 	return db;
 }
 
-Allocator &ColumnDataAllocator::GetAllocator() {
+irs::TrackedAllocator<> ColumnDataAllocator::GetAllocator() {
 	if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
-		return *alloc.allocator;
+		return alloc.allocator;
 	}
 	return alloc.buffer_manager->GetBufferAllocator();
 }

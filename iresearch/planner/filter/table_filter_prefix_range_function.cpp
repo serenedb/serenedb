@@ -44,7 +44,7 @@ namespace duckdb {
 AllocatedData AllocateBitmap(ClientContext &context, const idx_t word_count, uint64_t *&bitmap_begin) {
 	const idx_t size = word_count * sizeof(uint64_t);
 	BufferManager &buffer_manager = BufferManager::GetBufferManager(context);
-	auto buffer = buffer_manager.GetBufferAllocator().Allocate(64ULL + size);
+	auto buffer = AllocatedData(buffer_manager.GetBufferAllocator(), 64ULL + size);
 	bitmap_begin = reinterpret_cast<uint64_t *>((64ULL + reinterpret_cast<uint64_t>(buffer.get())) & ~63ULL);
 	std::fill_n(bitmap_begin, word_count, 0);
 	return buffer;

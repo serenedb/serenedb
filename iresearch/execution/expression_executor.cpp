@@ -75,9 +75,9 @@ optional_ptr<ClientContext> ExpressionExecutor::GetContextPtr() {
 	return context || !parent ? context : parent->GetContextPtr();
 }
 
-Allocator &ExpressionExecutor::GetAllocator() {
+irs::TrackedAllocator<> ExpressionExecutor::GetAllocator() {
 	auto client = GetContextPtr();
-	return client ? Allocator::Get(*client) : Allocator::DefaultAllocator();
+	return client ? Allocator::Get(*client) : irs::GlobalAccount();
 }
 
 void ExpressionExecutor::AddExpression(const Expression &expr) {
@@ -326,6 +326,8 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(ClientContex
 	} catch (InternalException &ex) {
 		throw;
 	} catch (InterruptException &ex) {
+		throw;
+	} catch (OutOfMemoryException &ex) {
 		throw;
 	} catch (...) {
 		return FoldResult::THROWS;

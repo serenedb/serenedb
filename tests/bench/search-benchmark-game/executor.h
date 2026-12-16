@@ -28,12 +28,14 @@
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/utils/query_memory.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "index_dir.hpp"
+#include "test_alloc.hpp"
 
 namespace bench {
 
@@ -133,6 +135,9 @@ class Executor {
   irs::Scorer* _scorer_ptr{_scorer.get()};
   irs::analysis::Tokenizer::ptr _tokenizer;
   tests::Reader _reader;
+  irs::LocalBudget _budget{TestAccount()};
+  irs::QueryMemory _query_memory{_budget};
+  irs::PlanMemory _plan_memory{_budget};
 };
 
 }  // namespace bench

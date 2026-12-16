@@ -25,6 +25,7 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -43,8 +44,10 @@ namespace {
 
 class ByPrefixIterator : public SeekFirstTermIterator<ByPrefixIterator> {
  public:
-  ByPrefixIterator(const TermReader& reader, bytes_view prefix)
-    : SeekFirstTermIterator{reader.IteratorUntil(UpperBoundOf(prefix))},
+  ByPrefixIterator(ArenaAllocator& arena, const TermReader& reader,
+                   bytes_view prefix)
+    : SeekFirstTermIterator{reader.IteratorUntil(
+        UpperBoundOf(prefix, arena.Account()), arena)},
       _prefix{prefix} {}
 
   bool Start() { return SeekResult::End != _impl->seek_ge(_prefix); }
@@ -59,13 +62,13 @@ class ByPrefixIterator : public SeekFirstTermIterator<ByPrefixIterator> {
 
 class ByPrefixesIterator : public SeekFirstTermIterator<ByPrefixesIterator> {
  public:
-  ByPrefixesIterator(const TermReader& reader,
-                     std::span<const bstring> prefixes)
-    : SeekFirstTermIterator{reader.iterator()}, _prefixes{prefixes} {}
+  ByPrefixesIterator(ArenaAllocator& arena, const TermReader& reader,
+                     std::span<const duckdb::string_t> prefixes)
+    : SeekFirstTermIterator{reader.iterator(arena)}, _prefixes{prefixes} {}
 
   bool Start() {
     return !_prefixes.empty() &&
-           SeekResult::End != _impl->seek_ge(_prefixes.front());
+           SeekResult::End != _impl->seek_ge(_prefixes.front().AsBytesView());
   }
 
   bool next() final {
@@ -74,7 +77,7 @@ class ByPrefixesIterator : public SeekFirstTermIterator<ByPrefixesIterator> {
     }
     while (true) {
       const auto term = _impl->value();
-      const bytes_view prefix = _prefixes[_current];
+      const bytes_view prefix = _prefixes[_current].AsBytesView();
       if (term.starts_with(prefix)) {
         return true;
       }
@@ -89,35 +92,35 @@ class ByPrefixesIterator : public SeekFirstTermIterator<ByPrefixesIterator> {
   }
 
  private:
-  std::span<const bstring> _prefixes;
+  std::span<const duckdb::string_t> _prefixes;
   size_t _current{0};
 };
 
 struct PrefixesAcceptor {
-  std::span<const bstring> prefixes;
+  std::span<const duckdb::string_t> prefixes;
 
   bool operator()(bytes_view term) const noexcept {
     const auto it = absl::c_upper_bound(
-      prefixes, term, [](bytes_view lhs, bytes_view rhs) { return lhs < rhs; });
-    return it != prefixes.begin() && term.starts_with(*std::prev(it));
+      prefixes, term, [](bytes_view lhs, const duckdb::string_t& rhs) {
+        return lhs < rhs.AsBytesView();
+      });
+    return it != prefixes.begin() &&
+           term.starts_with(std::prev(it)->AsBytesView());
   }
 };
 
 }  // namespace
 
-void ByPrefixesFilterOptions::SetPrefixes(std::vector<bstring> prefixes) {
-  absl::c_sort(prefixes);
-  size_t kept = 0;
-  for (size_t i = 0; i < prefixes.size(); ++i) {
-    if (kept != 0 && bytes_view{prefixes[i]}.starts_with(prefixes[kept - 1])) {
-      continue;
+void ByPrefixesFilterOptions::SetPrefixes(containers::TrackedStrings prefixes) {
+  prefixes.Sort();
+  std::optional<duckdb::string_t> last;
+  prefixes.EraseIf([&](const duckdb::string_t& prefix) {
+    if (last && prefix.AsView().starts_with(last->AsView())) {
+      return true;
     }
-    if (kept != i) {
-      prefixes[kept] = std::move(prefixes[i]);
-    }
-    ++kept;
-  }
-  prefixes.resize(kept);
+    last = prefix;
+    return false;
+  });
   _prefixes = std::move(prefixes);
 }
 
@@ -126,22 +129,24 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
   return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                        options());
+                        options().term, options().merge);
 }
 
 QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const TermReader* reader,
-                                           const ByPrefixOptions& options) {
+                                           bytes_view prefix,
+                                           ScoreMergeType merge) {
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query = MakeArenaUnique<MultiTermQuery>(ctx.memory, ctx.memory, segment,
+                                               ctx.boost, merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByPrefixIterator terms{*reader, options.term};
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  ByPrefixIterator terms{local, *reader, prefix};
   if (!terms.next()) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   VisitTerms(terms, mtv);
   return MultiTermQuery::Finish(std::move(query), ctx);
@@ -154,8 +159,9 @@ PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
 }
 
 void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
-                     const ByPrefixOptions& options, FilterVisitor& visitor) {
-  ByPrefixIterator terms{reader, options.term};
+                     const ByPrefixOptions& options, FilterVisitor& visitor,
+                     ArenaAllocator& arena) {
+  ByPrefixIterator terms{arena, reader, options.term};
   if (!terms.next()) {
     return;
   }
@@ -164,29 +170,30 @@ void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
 }
 
 TermPredicate::ptr ByPrefix::CompileTermPredicate() const {
-  return MakeTermPredicate(PrefixAcceptor{options().term});
+  return MakeTermPredicate(get_allocator(), PrefixAcceptor{options().term});
 }
 
-TermIterator::ptr ByPrefix::CompileTermIterator(
-  const TermReader& reader) const {
-  return memory::make_managed<ByPrefixIterator>(reader, options().term);
+TermIterator::ptr ByPrefix::CompileTermIterator(const TermReader& reader,
+                                                ArenaAllocator& arena) const {
+  return MakeArenaUnique<ByPrefixIterator>(arena, arena, reader,
+                                           options().term);
 }
 
 QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
   const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = memory::make_tracked<MultiTermQuery>(
-    sub_ctx.memory, segment, sub_ctx.memory, sub_ctx.boost,
-    ScoreMergeType::Max);
+  auto query = MakeArenaUnique<MultiTermQuery>(
+    ctx.memory, ctx.memory, segment, sub_ctx.boost, ScoreMergeType::Max);
   MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
-  ByPrefixesIterator terms{*reader, options().Prefixes()};
+  auto local = ArenaAllocator{ctx.memory.Account()};
+  ByPrefixesIterator terms{local, *reader, options().Prefixes()};
   if (!terms.next()) {
-    return QueryBuilder::Empty();
+    return QueryBuilder::Empty(ctx.memory);
   }
   VisitTerms(terms, mtv);
   return MultiTermQuery::Finish(std::move(query), sub_ctx);
@@ -199,12 +206,14 @@ PrepareCollector::ptr ByPrefixes::MakeCollectorImpl(const Scorer* scorer,
 }
 
 TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
-  return MakeTermPredicate(PrefixesAcceptor{options().Prefixes()});
+  return MakeTermPredicate(get_allocator(),
+                           PrefixesAcceptor{options().Prefixes()});
 }
 
-TermIterator::ptr ByPrefixes::CompileTermIterator(
-  const TermReader& reader) const {
-  return memory::make_managed<ByPrefixesIterator>(reader, options().Prefixes());
+TermIterator::ptr ByPrefixes::CompileTermIterator(const TermReader& reader,
+                                                  ArenaAllocator& arena) const {
+  return MakeArenaUnique<ByPrefixesIterator>(arena, arena, reader,
+                                             options().Prefixes());
 }
 
 }  // namespace irs

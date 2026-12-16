@@ -26,7 +26,10 @@
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/duckdb.hpp>
+#include <memory>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "bound_config.hpp"
@@ -42,9 +45,8 @@ namespace {
 using namespace irs::analysis;
 using Cfg = irs::analysis::TokenizerOptions;
 
-std::unique_ptr<Cfg> Child(Cfg cfg) {
-  return std::make_unique<Cfg>(std::move(cfg));
-}
+using tests::Child;
+using tests::Stages;
 
 irs::bstring Bytes(std::string_view s) {
   return irs::bstring{reinterpret_cast<const irs::byte_type*>(s.data()),
@@ -97,30 +99,35 @@ void Collect(std::vector<Rejected>& out, std::string name,
 std::vector<Rejected> RejectedConfigs() {
   std::vector<Rejected> out;
 
-  Collect(out, "pattern/empty",
-          [] { return Cfg{PatternTokenizer::Options{.pattern = ""}}; });
-  Collect(out, "pattern/unbalanced",
-          [] { return Cfg{PatternTokenizer::Options{.pattern = "("}}; });
-  Collect(out, "pattern/bad_class",
-          [] { return Cfg{PatternTokenizer::Options{.pattern = "[a-"}}; });
+  Collect(out, "pattern/empty", [] {
+    return Cfg{PatternTokenizer::Options{.pattern = TestString()}};
+  });
+  Collect(out, "pattern/unbalanced", [] {
+    return Cfg{PatternTokenizer::Options{.pattern = TestString("(")}};
+  });
+  Collect(out, "pattern/bad_class", [] {
+    return Cfg{PatternTokenizer::Options{.pattern = TestString("[a-")}};
+  });
   Collect(out, "pattern/group_above_range", [] {
-    return Cfg{PatternTokenizer::Options{.pattern = "(a)(b)", .group = 5}};
+    return Cfg{
+      PatternTokenizer::Options{.pattern = TestString("(a)(b)"), .group = 5}};
   });
   Collect(out, "pattern/group_below_range", [] {
-    return Cfg{PatternTokenizer::Options{.pattern = "(a)", .group = -2}};
+    return Cfg{
+      PatternTokenizer::Options{.pattern = TestString("(a)"), .group = -2}};
   });
 
   Collect(out, "multi_delimiter/empty_delimiter", [] {
-    return Cfg{
-      MultiDelimitedTokenizer::Options{.delimiters = {Bytes(","), Bytes("")}}};
+    return Cfg{MultiDelimitedTokenizer::Options{
+      .delimiters = tests::Strings(Bytes(","), Bytes(""))}};
   });
   Collect(out, "multi_delimiter/prefix_overlap", [] {
     return Cfg{MultiDelimitedTokenizer::Options{
-      .delimiters = {Bytes("ab"), Bytes("abc")}}};
+      .delimiters = tests::Strings(Bytes("ab"), Bytes("abc"))}};
   });
   Collect(out, "multi_delimiter/prefix_overlap_reversed", [] {
     return Cfg{MultiDelimitedTokenizer::Options{
-      .delimiters = {Bytes("abc"), Bytes("ab")}}};
+      .delimiters = tests::Strings(Bytes("abc"), Bytes("ab"))}};
   });
 
   Collect(out, "stem/bogus_locale",
@@ -159,8 +166,9 @@ std::vector<Rejected> RejectedConfigs() {
       .model_location = ModelLocation(), .top_k = 0}};
   });
 
-  Collect(out, "geo_point/half_configured",
-          [] { return Cfg{GeoPointTokenizer::Options{.latitude = {"lat"}}}; });
+  Collect(out, "geo_point/half_configured", [] {
+    return Cfg{GeoPointTokenizer::Options{.latitude = tests::Strings("lat")}};
+  });
   Collect(out, "geo_point/inverted_levels", [] {
     return Cfg{
       GeoPointTokenizer::Options{.options = {.min_level = 20, .max_level = 4}}};
@@ -178,25 +186,12 @@ std::vector<Rejected> RejectedConfigs() {
     return Cfg{GeoJsonTokenizer::Options{.options = {.max_cells = -1}}};
   });
 
-  Collect(out, "pipeline/null_child", [] {
-    PipelineTokenizer::Options opts;
-    opts.children.push_back(
-      Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-    opts.children.push_back(nullptr);
-    return Cfg{std::move(opts)};
-  });
   Collect(out, "pipeline/store_stage", [] {
-    PipelineTokenizer::Options opts;
-    opts.children.push_back(
-      Child(Cfg{DelimitedTokenizer::Options{.delimiter = ","}}));
-    opts.children.push_back(
-      Child(Cfg{WildcardTokenizer::Options{.ngram_size = 3}}));
-    return Cfg{std::move(opts)};
-  });
-  Collect(out, "union/null_child", [] {
-    UnionTokenizer::Options opts;
-    opts.children.push_back(nullptr);
-    return Cfg{std::move(opts)};
+    return Cfg{PipelineTokenizer::Options{
+      .children =
+        tests::Stages(DelimitedTokenizer::Options{.delimiter = TestString(",")},
+                      WildcardTokenizer::Options{.ngram_size = 3}),
+    }};
   });
 
   if (HasModel()) {
@@ -259,9 +254,9 @@ TEST(TokenizerOptions, InvalidSqlExpressionsAreRefused) {
        {"", "not_a_function(input)", "upper(", "input +", "1 +",
         "unknown_column", "upper(missing_arg_name)"}) {
     SCOPED_TRACE(expression);
-    EXPECT_THROW(
-      tests::Bound(Cfg{SqlTokenizer::Options{.expression = expression}}),
-      irs::SqlException)
+    EXPECT_THROW(tests::Bound(Cfg{SqlTokenizer::Options{
+                   .expression = TestString(expression)}}),
+                 irs::SqlException)
       << "expression was accepted: " << expression;
   }
 }
@@ -303,7 +298,95 @@ Config Unpack(const std::string& bytes) {
   return cfg;
 }
 
+struct OptionalChildren {
+  std::vector<std::optional<Cfg>> children;
+};
+
+auto SerdeFields(const OptionalChildren& options) {
+  return std::tie(options.children);
+}
+
+struct PointerBase {
+  std::unique_ptr<Cfg> base_analyzer;
+  size_t ngram_size = 3;
+};
+
+auto SerdeFields(const PointerBase& options) {
+  return std::tie(options.base_analyzer, options.ngram_size);
+}
+
 }  // namespace
+
+TEST(TokenizerOptions, ChildrenPackAsAListOfOptionalConfigs) {
+  OptionalChildren written;
+  written.children.emplace_back(Cfg{irs::KeywordTokenizer::Options{}});
+  written.children.emplace_back(
+    Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}});
+  const PipelineTokenizer::Options stages{
+    .children = Stages(irs::KeywordTokenizer::Options{},
+                       TextTokenizer::Options{.convert = irs::Case::Lower})};
+  const auto bytes = Pack(stages);
+  EXPECT_EQ(Pack(written), bytes);
+  EXPECT_EQ(Pack(Unpack<PipelineTokenizer::Options>(bytes)), bytes);
+  EXPECT_EQ(Pack(OptionalChildren{}), Pack(PipelineTokenizer::Options{}));
+
+  written.children.emplace_back(std::nullopt);
+  EXPECT_THROW(Unpack<PipelineTokenizer::Options>(Pack(written)),
+               irs::SqlException);
+}
+
+TEST(TokenizerOptions, ABaseAnalyzerPacksAsAnOptionalConfig) {
+  const PointerBase pointer{
+    .base_analyzer =
+      std::make_unique<Cfg>(Cfg{irs::KeywordTokenizer::Options{}}),
+    .ngram_size = 4,
+  };
+  const WildcardTokenizer::Options wildcard{
+    .base_analyzer = Child(Cfg{irs::KeywordTokenizer::Options{}}),
+    .ngram_size = 4,
+  };
+  const auto bytes = Pack(wildcard);
+  EXPECT_EQ(Pack(pointer), bytes);
+  EXPECT_EQ(Pack(Unpack<WildcardTokenizer::Options>(bytes)), bytes);
+  EXPECT_EQ(Pack(PointerBase{}), Pack(WildcardTokenizer::Options{}));
+}
+
+TEST(TokenizerOptions, ConcatenatedPipelinesFlattenIntoOneTree) {
+  const auto delimit = [] {
+    return Cfg{DelimitedTokenizer::Options{.delimiter = TestString(",")}};
+  };
+  const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
+  const auto lower = [] {
+    return Cfg{NormalizingTokenizer::Options{
+      .locale = duckdb::text::Locale::FromName("en"),
+      .case_convert = irs::Case::Lower}};
+  };
+  const auto members = [&] {
+    return Cfg{UnionTokenizer::Options{.children = Stages(keyword(), lower())}};
+  };
+  const auto pipeline = [](auto... stages) {
+    return Cfg{
+      PipelineTokenizer::Options{.children = Stages(std::move(stages)...)}};
+  };
+
+  const auto flat =
+    PipelineTokenizer::Concat(PipelineTokenizer::Concat(delimit(), members()),
+                              PipelineTokenizer::Concat(members(), lower()));
+  EXPECT_EQ(Pack(pipeline(delimit(), members(), members(), lower())),
+            Pack(flat));
+  EXPECT_EQ(Pack(Clone(flat)), Pack(flat));
+
+  EXPECT_EQ(Pack(pipeline(members(), delimit())),
+            Pack(PipelineTokenizer::Concat(
+              members(), PipelineTokenizer::Concat(delimit(), keyword()))));
+  EXPECT_EQ(Pack(delimit()),
+            Pack(PipelineTokenizer::Concat(delimit(), keyword())));
+
+  const auto unwrapped =
+    PipelineTokenizer::Concat(pipeline(members()), keyword());
+  EXPECT_EQ(Pack(members()), Pack(unwrapped));
+  EXPECT_EQ(Pack(Clone(unwrapped)), Pack(unwrapped));
+}
 
 TEST(TokenizerOptions, EverySpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
@@ -348,38 +431,32 @@ TEST(TokenizerOptions, ACloneKeepsEveryOptionOfANestedTokenizer) {
   shingle.output_unigrams = false;
   shingle.fallback_unigrams = true;
   shingle.token_separator = Bytes("_");
-  shingle.frequent_words = {Bytes("the"), Bytes("of")};
+  shingle.frequent_words = tests::Strings(Bytes("the"), Bytes("of"));
   shingle.base_analyzer = Child(Cfg{TextTokenizer::Options{}});
   WildcardTokenizer::Options wildcard;
   wildcard.ngram_size = 5;
   wildcard.base_analyzer = Child(Cfg{std::move(shingle)});
-  UnionTokenizer::Options members;
-  members.children.push_back(Child(Cfg{std::move(wildcard)}));
-  members.children.push_back(Child(Cfg{ShingleTokenizer::Options{}}));
-  PipelineTokenizer::Options stages;
-  stages.children.push_back(Child(Cfg{std::move(members)}));
-  const Cfg config{std::move(stages)};
+  UnionTokenizer::Options members{
+    .children = Stages(std::move(wildcard), ShingleTokenizer::Options{})};
+  const Cfg config{
+    PipelineTokenizer::Options{.children = Stages(std::move(members))}};
   EXPECT_EQ(Pack(Clone(config)), Pack(config));
 }
 
 TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
   const auto sql = [] {
-    return Cfg{SqlTokenizer::Options{.expression = "upper(input)"}};
+    return Cfg{SqlTokenizer::Options{.expression = TestString("upper(input)")}};
   };
   const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
   const auto stages = [](Cfg a, Cfg b) {
-    PipelineTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
-    return Cfg{std::move(opts)};
+    return Cfg{PipelineTokenizer::Options{
+      .children = Stages(std::move(a), std::move(b))}};
   };
   const auto members = [](Cfg a, Cfg b) {
-    UnionTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
-    return Cfg{std::move(opts)};
+    return Cfg{
+      UnionTokenizer::Options{.children = Stages(std::move(a), std::move(b))}};
   };
-  const auto shingles = [](std::unique_ptr<Cfg> base) {
+  const auto shingles = [](TreeChild<Cfg> base) {
     ShingleTokenizer::Options opts;
     opts.base_analyzer = std::move(base);
     return Cfg{std::move(opts)};
@@ -391,8 +468,8 @@ TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
   };
 
   EXPECT_TRUE(RunsSql(sql()));
-  EXPECT_TRUE(RunsSql(
-    Cfg{FilterTokensTokenizer::Options{.predicate = "length(input) > 1"}}));
+  EXPECT_TRUE(RunsSql(Cfg{FilterTokensTokenizer::Options{
+    .predicate = TestString("length(input) > 1")}}));
   EXPECT_TRUE(RunsSql(stages(keyword(), sql())));
   EXPECT_TRUE(RunsSql(members(sql(), keyword())));
   EXPECT_TRUE(RunsSql(shingles(Child(sql()))));
@@ -402,7 +479,7 @@ TEST(TokenizerOptions, ALambdaStageOrAPredicateRunsSqlWhereverItIsNested) {
   EXPECT_FALSE(RunsSql(Cfg{FilterTokensTokenizer::Options{.min_length = 2}}));
   EXPECT_FALSE(RunsSql(stages(keyword(), keyword())));
   EXPECT_FALSE(RunsSql(members(keyword(), keyword())));
-  EXPECT_FALSE(RunsSql(shingles(nullptr)));
+  EXPECT_FALSE(RunsSql(shingles({})));
   EXPECT_FALSE(RunsSql(wildcard(keyword())));
 }
 
@@ -470,16 +547,14 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
   const auto keyword = [] { return Cfg{irs::KeywordTokenizer::Options{}}; };
   const auto text = [] { return Cfg{TextTokenizer::Options{}}; };
   const auto pipeline = [](auto... stages) {
-    PipelineTokenizer::Options opts;
-    (opts.children.push_back(Child(stages())), ...);
-    return Cfg{std::move(opts)};
+    return Cfg{PipelineTokenizer::Options{.children = Stages(stages()...)}};
   };
   for (const auto& cfg : {pipeline(keyword, bytes), pipeline(bytes, text)}) {
     const auto bound = tests::Bound(cfg);
     EXPECT_EQ(duckdb::LogicalTypeId::BLOB, bound.term_type);
     const auto& stages = std::get<PipelineTokenizer::Options>(bound.config);
     for (size_t i = 1; i < stages.children.size(); ++i) {
-      EXPECT_EQ(stages.children[i - 1]->term_type, stages.children[i]->input);
+      EXPECT_EQ(stages.children[i - 1].term_type, stages.children[i].input);
     }
     EXPECT_NE(nullptr, tests::MakeBound(cfg));
   }
@@ -498,10 +573,8 @@ TEST(TokenizerOptions, APipelineThreadsTheTermTypeThroughItsStages) {
 
 TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
   const auto members = [](Cfg a, Cfg b) {
-    UnionTokenizer::Options opts;
-    opts.children.push_back(Child(std::move(a)));
-    opts.children.push_back(Child(std::move(b)));
-    return Cfg{std::move(opts)};
+    return Cfg{
+      UnionTokenizer::Options{.children = Stages(std::move(a), std::move(b))}};
   };
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
             tests::Bound(members(Cfg{irs::KeywordTokenizer::Options{}},
@@ -514,14 +587,15 @@ TEST(TokenizerOptions, AUnionTakesTheTypeItsMembersShare) {
 }
 
 TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
-  const Cfg identity{SqlTokenizer::Options{.expression = "input"}};
+  const Cfg identity{SqlTokenizer::Options{.expression = TestString("input")}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(identity).term_type);
   EXPECT_EQ(duckdb::LogicalTypeId::BLOB,
             tests::Bound(identity, duckdb::LogicalType::BLOB).term_type);
-  const Cfg hex{SqlTokenizer::Options{.expression = "hex(input)"}};
+  const Cfg hex{SqlTokenizer::Options{.expression = TestString("hex(input)")}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR,
             tests::Bound(hex, duckdb::LogicalType::BLOB).term_type);
-  const Cfg upper{SqlTokenizer::Options{.expression = "upper(input)"}};
+  const Cfg upper{
+    SqlTokenizer::Options{.expression = TestString("upper(input)")}};
   EXPECT_THROW(tests::Bound(upper, duckdb::LogicalType::BLOB),
                irs::SqlException);
 }
@@ -552,7 +626,7 @@ TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {
 TEST(TokenizerOptions, APatternMatchingSingleBytesHasByteTerms) {
   const auto terms = [](std::string pattern, int group) {
     return tests::Bound(Cfg{PatternTokenizer::Options{
-                          .pattern = std::move(pattern), .group = group}})
+                          .pattern = TestString(pattern), .group = group}})
       .term_type;
   };
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, terms("\\s+", -1));

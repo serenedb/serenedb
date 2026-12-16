@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 class S2Polyline;
 class S2Polygon;
@@ -129,12 +130,12 @@ bool DecodePoint(Decoder& decoder, S2Point& point, uint8_t tag);
 void EncodePolyline(Encoder& encoder, const S2Polyline& polyline,
                     coding::Options options);
 bool DecodePolyline(Decoder& decoder, S2Polyline& polyline, uint8_t tag,
-                    std::vector<S2Point>& cache);
+                    TrackedVector<S2Point>& cache);
 
 void EncodePolygon(Encoder& encoder, const S2Polygon& polygon,
                    coding::Options options);
 bool DecodePolygon(Decoder& decoder, S2Polygon& polygon, uint8_t tag,
-                   std::vector<S2Point>& cache);
+                   TrackedVector<S2Point>& cache);
 
 struct GeoOptions {
   // TODO(mbkkt) different maxCells can be set on every insertion/querying
@@ -168,7 +169,7 @@ enum class Parsing : uint8_t {
 
 template<Parsing P>
 bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
-                std::vector<S2LatLng>& cache, coding::Options options,
+                TrackedVector<S2LatLng>& cache, coding::Options options,
                 Encoder* encoder);
 
 }  // namespace irs::geo

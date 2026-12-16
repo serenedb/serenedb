@@ -70,7 +70,7 @@ template <class TYPE>
 struct DefaultMapType {
 	using MAP_TYPE = TYPE;
 
-	static TYPE *CreateEmpty(ArenaAllocator &) {
+	static TYPE *CreateEmpty(irs::ArenaAllocator &) {
 		return new TYPE();
 	}
 };
@@ -79,7 +79,7 @@ template <class TYPE>
 struct StringMapType {
 	using MAP_TYPE = TYPE;
 
-	static TYPE *CreateEmpty(ArenaAllocator &allocator) {
+	static TYPE *CreateEmpty(irs::ArenaAllocator &allocator) {
 		return new TYPE(allocator);
 	}
 };

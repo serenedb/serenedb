@@ -32,10 +32,12 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -176,7 +178,7 @@ class DocumentMask final {
   std::shared_ptr<const byte_type> _frozen;
   std::unique_ptr<const roaring::api::roaring_bitmap_t, ViewFree> _view;
   roaring::api::roaring_bitmap_t _set;
-  std::vector<std::shared_ptr<const void>> _owners;
+  TrackedVector<std::shared_ptr<const void>> _owners{GlobalAccount()};
   size_t _count = 0;
   MaskKind _kind = MaskKind::Runs;
 };
@@ -214,9 +216,9 @@ class DocumentMaskBuilder final {
   void AddShifted(const DocumentMaskBuilder& other, doc_id_t offset);
   void Merge(const DocumentMaskBuilder& other);
   void Merge(const DocumentMask& published);
-  static std::vector<DocumentMaskBuilder> Union(
-    std::span<std::vector<DocumentMaskBuilder>> groups,
-    Parallel parallel = Serial);
+  static void Union(std::span<DocumentMaskBuilder* const> builders,
+                    std::span<const size_t> bounds, ArenaAllocator& arena,
+                    Parallel parallel = Serial);
   void Subtract(const DocumentMask& mask);
 
   using Bitset = roaring::internal::bitset_container_t;

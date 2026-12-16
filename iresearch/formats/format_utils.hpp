@@ -51,11 +51,13 @@ inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
           static_cast<size_t>(stream.GetPosition())};
 }
 
-duckdb::MemoryStream Serialized(MetaWriter write);
+duckdb::MemoryStream Serialized(MetaWriter write, TrackedAllocator<> allocator);
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object);
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              TrackedAllocator<> alloc);
 
-void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
+void UnpackMeta(MetaName what, std::string_view meta, TrackedAllocator<> alloc,
+                MetaReader read);
 
 std::shared_ptr<duckdb::InputFile> OpenInput(duckdb::FileSystem& fs,
                                              std::string_view root,
@@ -73,12 +75,12 @@ auto ReadRange(const duckdb::InputFile& file, uint64_t offset, uint64_t size,
   return std::forward<Read>(read)(in);
 }
 
-std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
-                                                       std::string_view root,
-                                                       std::string_view name);
+std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  TrackedAllocator<> alloc);
 
-std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(FileTracker& tracker,
-                                                          uint8_t kind);
+std::unique_ptr<duckdb::BufferedFileWriter> PrepareOutput(
+  FileTracker& tracker, uint8_t kind, TrackedAllocator<> alloc);
 
 std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out);
 
@@ -88,7 +90,8 @@ std::shared_ptr<duckdb::InputFile> CloseOutput(duckdb::BufferedFileWriter& out,
 
 class LazyOutput {
  public:
-  explicit LazyOutput(uint8_t kind) noexcept : _kind{kind} {}
+  LazyOutput(uint8_t kind, TrackedAllocator<> alloc) noexcept
+    : _kind{kind}, _alloc{alloc} {}
 
   void Prepare(FileTracker& tracker) noexcept {
     SDB_ASSERT(!_out);
@@ -112,6 +115,7 @@ class LazyOutput {
   void Open();
 
   uint8_t _kind;
+  TrackedAllocator<> _alloc;
   FileTracker* _tracker = nullptr;
   std::unique_ptr<duckdb::BufferedFileWriter> _out;
 };

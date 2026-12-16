@@ -60,7 +60,7 @@ CsvSniffScanner::CsvSniffScanner(std::shared_ptr<CSVBufferManager> buffer_manage
 	global = std::make_unique<CsvScanGlobal>(context, state_machine->options, std::move(source));
 	scan = std::make_unique<CsvScan>(*global);
 	scan->Start(0);
-	auto &allocator = Allocator::Get(context);
+	auto allocator = Allocator::Get(context);
 	chunk.Initialize(allocator, types);
 	part.Initialize(allocator, types);
 }

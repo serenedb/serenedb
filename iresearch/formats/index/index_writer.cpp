@@ -42,7 +42,10 @@
 
 namespace irs {
 
-IndexWriter::IndexWriter(FileTracker& tracker) { _out.Prepare(tracker); }
+IndexWriter::IndexWriter(FileTracker& tracker, TrackedAllocator<> alloc)
+  : _alloc{alloc} {
+  _out.Prepare(tracker);
+}
 
 IndexWriter::~IndexWriter() = default;
 
@@ -64,18 +67,16 @@ bool IndexWriter::BuildVectors(const SegmentReader& columns,
         return false;
       }
       if (!_ctx) {
-        _ctx.emplace(columns);
+        _ctx.emplace(columns, _alloc);
       }
       auto info = *options->GetColumnOptions(ann).ann_info;
       if (info.kind == AnnKind::Hnsw) {
-        auto& hnsw = *_hnsw.emplace_back(
-          std::make_unique<HnswWriter>(std::move(info), bases));
+        auto& hnsw = _hnsw.emplace_back(std::move(info), bases, _alloc);
         hnsw.Compute(*column, *_ctx, donors, workers);
         continue;
       }
       SDB_ASSERT(info.kind == AnnKind::Ivf);
-      auto& ivf =
-        *_ivf.emplace_back(std::make_unique<IvfWriter>(std::move(info)));
+      auto& ivf = _ivf.emplace_back(std::move(info), _alloc);
       ivf.Compute(*column, *_ctx);
       if (const auto* clusters = ivf.ClusterReader(*_ctx, columns)) {
         _clusters.push_back(clusters);
@@ -108,24 +109,28 @@ bool IndexWriter::Empty() const noexcept {
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
 #ifndef IRESEARCH_NO_VECTOR
-  for (const auto& ivf : _ivf) {
-    ivf->Flush(*this);
+  for (auto& ivf : _ivf) {
+    ivf.Flush(*this);
   }
-  for (const auto& hnsw : _hnsw) {
-    hnsw->Flush(*this, *_workers);
+  for (auto& hnsw : _hnsw) {
+    hnsw.Flush(*this, *_workers);
   }
 #endif
   if (Empty() && !_out.Opened() && norms.specs.empty()) {
-    return {.postings = std::move(postings), .norms = std::move(norms.norms)};
+    return {
+      .meta = SegmentMeta{_alloc},
+      .postings = std::move(postings),
+      .norms = std::move(norms),
+    };
   }
 
-  _meta.norms = std::move(norms.specs);
+  _meta.norms = norms.specs;
   auto file = _out.Opened() ? _out.Close() : nullptr;
   return {
     .file = std::move(file),
     .meta = std::move(_meta),
     .postings = std::move(postings),
-    .norms = std::move(norms.norms),
+    .norms = std::move(norms),
   };
 }
 

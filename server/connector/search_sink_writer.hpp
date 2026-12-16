@@ -32,7 +32,6 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -264,7 +263,8 @@ class SearchSinkInsertBaseImpl {
   irs::ColumnWriter* _pk_column_writer = nullptr;
   catalog::PkColumnKind _pk;
 
-  duckdb::ArenaAllocator _json_strings{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget _json_budget{irs::GlobalAccount()};
+  irs::ArenaAllocator _json_strings{_json_budget};
   irs::JsonLeafReader _json_reader{_json_strings};
 
   class StoreAppender final : public irs::StoreSink {

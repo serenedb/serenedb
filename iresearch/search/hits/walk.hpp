@@ -33,7 +33,7 @@
 namespace irs::hits {
 
 template<typename Node>
-class Walk : public Root {
+class Walk final : public Root {
  public:
   static constexpr uint32_t kBatch = kScoreBlock;
 
@@ -108,7 +108,7 @@ class Walk : public Root {
 };
 
 template<typename Node>
-class ConstantWalk : public Root {
+class ConstantWalk final : public Root {
  public:
   template<typename... Args>
   explicit ConstantWalk(score_t score, Args&&... args)

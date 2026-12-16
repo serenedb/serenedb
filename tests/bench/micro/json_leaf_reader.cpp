@@ -24,14 +24,15 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "test_alloc.hpp"
 
 namespace {
 
@@ -105,12 +106,13 @@ std::vector<std::string> Numbers() {
 }
 
 void Read(benchmark::State& state, const std::vector<std::string>& values) {
-  duckdb::ArenaAllocator strings{duckdb::Allocator::DefaultAllocator()};
+  irs::LocalBudget budget{TestAccount()};
+  irs::ArenaAllocator strings{budget};
   irs::JsonLeafReader reader{strings};
   Instructions counter;
   const auto before = counter.Read();
   for (auto _ : state) {
-    strings.Reset();
+    strings.Rewind();
     for (const auto& value : values) {
       const auto leaf = reader.Read(value);
       benchmark::DoNotOptimize(leaf);

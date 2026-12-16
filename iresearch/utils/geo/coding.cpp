@@ -135,7 +135,7 @@ void ReadRawPoint(Decoder& dec, S2Point& out) {
 
 template<Parsing P>
 bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
-                std::vector<S2LatLng>& cache, coding::Options options,
+                TrackedVector<S2LatLng>& cache, coding::Options options,
                 Encoder* encoder) {
   SDB_ASSERT(!encoder || encoder->length() == 0);
 
@@ -284,7 +284,7 @@ void EncodePolyline(Encoder& enc, const S2Polyline& polyline, Options opts) {
 }
 
 bool DecodePolyline(Decoder& dec, S2Polyline& polyline, uint8_t tag,
-                    std::vector<S2Point>& cache) {
+                    TrackedVector<S2Point>& cache) {
   uint64_t cnt = 0;
   if (!dec.get_varint64(&cnt)) {
     return false;
@@ -332,7 +332,7 @@ void EncodePolygon(Encoder& enc, const S2Polygon& polygon, Options opts) {
 }
 
 bool DecodePolygon(Decoder& decoder, S2Polygon& polygon, uint8_t tag,
-                   std::vector<S2Point>& cache) {
+                   TrackedVector<S2Point>& cache) {
   uint64_t size = 0;
   if (!decoder.get_varint64(&size)) {
     return false;
@@ -400,17 +400,17 @@ void GeoOptions::Validate(std::string_view analyzer) const {
 
 template bool ParseShape<Parsing::FromIndex>(simdjson::ondemand::value json,
                                              ShapeContainer& shape,
-                                             std::vector<S2LatLng>& cache,
+                                             TrackedVector<S2LatLng>& cache,
                                              coding::Options options,
                                              Encoder* encoder);
 template bool ParseShape<Parsing::OnlyPoint>(simdjson::ondemand::value json,
                                              ShapeContainer& shape,
-                                             std::vector<S2LatLng>& cache,
+                                             TrackedVector<S2LatLng>& cache,
                                              coding::Options options,
                                              Encoder* encoder);
 template bool ParseShape<Parsing::GeoJson>(simdjson::ondemand::value json,
                                            ShapeContainer& shape,
-                                           std::vector<S2LatLng>& cache,
+                                           TrackedVector<S2LatLng>& cache,
                                            coding::Options options,
                                            Encoder* encoder);
 

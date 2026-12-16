@@ -3,18 +3,18 @@
 
 namespace duckdb {
 
-VectorListBuffer::VectorListBuffer(Allocator &allocator, capacity_t capacity, std::unique_ptr<Vector> vector)
+VectorListBuffer::VectorListBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity, std::unique_ptr<Vector> vector)
     : StandardVectorBuffer(allocator, capacity, sizeof(list_entry_t)), child(std::move(vector)) {
 	buffer_type = VectorBufferType::LIST_BUFFER;
 	FlatVector::SetSize(*child, 0ULL);
 }
-VectorListBuffer::VectorListBuffer(Allocator &allocator, capacity_t capacity, const LogicalType &list_type,
+VectorListBuffer::VectorListBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity, const LogicalType &list_type,
                                    capacity_t child_capacity)
     : VectorListBuffer(allocator, capacity, std::make_unique<Vector>(ListType::GetChildType(list_type), child_capacity)) {
 }
 
 VectorListBuffer::VectorListBuffer(capacity_t capacity, const LogicalType &list_type, capacity_t child_capacity)
-    : VectorListBuffer(Allocator::DefaultAllocator(), capacity, list_type, child_capacity) {
+    : VectorListBuffer(irs::GlobalAccount(), capacity, list_type, child_capacity) {
 }
 
 VectorListBuffer::VectorListBuffer(data_ptr_t data, count_t count, const Vector &vector)

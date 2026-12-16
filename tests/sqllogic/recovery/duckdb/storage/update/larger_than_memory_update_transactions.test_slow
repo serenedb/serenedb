@@ -23,6 +23,28 @@ SELECT COUNT(*), SUM(i) FROM integers
 ----
 10000000	49999995000000
 
+# the new values of an update stay in memory until it commits, so one that does
+# not fit fails and changes nothing, in either transaction
+statement error
+UPDATE integers SET i=i+1;
+----
+<REGEX>:.*(failed to|could not) (allocate|pin).*
+
+
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+10000000	49999995000000
+
+connection con1
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+10000000	49999995000000
+
+statement ok
+RESET memory_limit;
+
 statement count 10000000
 UPDATE integers SET i=i+1;
 

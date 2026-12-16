@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/boolean_planner.hpp"
+#include "iresearch/utils/empty.hpp"
 
 namespace irs::detail::builder {
 
@@ -36,15 +37,16 @@ Result<Family> MakeScoredNegation(
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, ScoreMergeType merge, score_t absorbed,
   const Ctx& ctx) {
+  auto& memory = Family::MemoryOf(ctx);
   return BuildNegationWindow<Result<Family>, P>(
-    excludes, exclude_filters, segment,
+    memory, excludes, exclude_filters, segment,
     [&]<typename Lead, typename Excludes>(auto&& lead,
                                           auto&& excluded) -> Result<Family> {
       return Family::template MakeWindow<Lead, utils::Empty, utils::Empty,
                                          Excludes>(
-        ctx, merge, Scored{merge, absorbed}, std::forward<decltype(lead)>(lead),
-        std::forward_as_tuple(), std::forward_as_tuple(),
-        std::forward<decltype(excluded)>(excluded));
+        ctx, merge, Scored{&memory, merge, absorbed},
+        std::forward<decltype(lead)>(lead), std::forward_as_tuple(),
+        std::forward_as_tuple(), std::forward<decltype(excluded)>(excluded));
     });
 }
 
@@ -79,8 +81,10 @@ Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
     } else {
       return {};
     }
+    auto& memory = Family::MemoryOf(ctx);
     const duckdb::InputFile* doc = nullptr;
-    std::vector<FillNode::ptr> rest;
+    auto local = ArenaAllocator{memory.Account()};
+    ArenaVector<FillNode::ptr> rest{local};
     if (!CollectDense(terms, filters, nullptr, doc, rest,
                       [&](const QueryBuilder& filter) {
                         return filter.PlanFill(Family::Scoring(ctx), merge);
@@ -90,15 +94,15 @@ Result<Family> ExclusionWindowMaker<Family, Ctx, P>::Make(
     const auto scoring =
       ScoringOf<Family>(segment, ctx, merge, query.Uniformity(Occur::Should));
     return BuildWindowExcludes<Result<Family>, P>(
-      excludes, exclude_filters, nullptr, segment, candidates,
+      memory, excludes, exclude_filters, nullptr, segment, candidates,
       [&]<typename Excludes>(auto&& negated) -> Result<Family> {
         return BuildWindowSet<Result<Family>, P>(
-          terms, nullptr, doc, rest, scoring,
+          memory, terms, nullptr, doc, rest, scoring,
           [&]<typename Set>(auto&&... args) -> Result<Family> {
             return Family::template MakeWindow<utils::Empty, utils::Empty,
                                                OrGroup<Set>, Excludes>(
-              ctx, merge, Scored{merge, absorbed}, std::forward_as_tuple(),
-              std::forward_as_tuple(),
+              ctx, merge, Scored{&memory, merge, absorbed},
+              std::forward_as_tuple(), std::forward_as_tuple(),
               std::forward_as_tuple(std::forward<decltype(args)>(args)...),
               std::forward<decltype(negated)>(negated));
           });

@@ -123,7 +123,8 @@ void CopyInStream::Spill() const {
     owned = std::move(_spare.back());
     _spare.pop_back();
   } else {
-    owned = duckdb::Allocator::DefaultAllocator().Allocate(
+    owned = duckdb::AllocatedData(
+      irs::GlobalAccount(),
       std::max<duckdb::idx_t>(need, kCopyBatchBytes + message::kChunkPadding));
   }
   auto* out = owned.get();

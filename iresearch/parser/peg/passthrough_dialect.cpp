@@ -14,7 +14,7 @@ public:
 	explicit PassthroughTransformProcess(PEGTransformer &transformer_p) : transformer(transformer_p) {
 	}
 
-	TransformStep Resume(arena_ptr<TransformResultValue> child_result) override {
+	TransformStep Resume(irs::ArenaUniquePtr<TransformResultValue> child_result) override {
 		D_ASSERT(!child_result);
 		std::unique_ptr<SQLStatement> statement = std::make_unique<PassthroughStatement>();
 		return TransformStep::Complete(transformer.MakeResult(std::move(statement)));
@@ -24,7 +24,7 @@ private:
 	PEGTransformer &transformer;
 };
 
-arena_ptr<TransformProcess> StartPassthroughTransform(PEGTransformer &transformer, ParseResult &) {
+irs::ArenaUniquePtr<TransformProcess> StartPassthroughTransform(PEGTransformer &transformer, ParseResult &) {
 	return transformer.MakeProcess<PassthroughTransformProcess>(transformer);
 }
 

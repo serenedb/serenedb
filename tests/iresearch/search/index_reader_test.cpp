@@ -82,14 +82,14 @@ void CommitNames(const tests::IndexDir& dir,
 irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
                         const irs::SegmentView& segment) {
   return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(),
-                          segment.Base().Files());
+                          segment.Base().Files(), TestAlloc());
 }
 
 std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
                                                      duckdb::FileSystem& fs) {
   return std::make_shared<const irs::SegmentDirectory>(
-    dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
-    false);
+    dir.Db(), fs, dir.Root(), nullptr,
+    std::make_shared<irs::HnswBases>(TestAccount()), false);
 }
 
 irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
@@ -116,7 +116,7 @@ TEST(segment_test, open_segment_without_files) {
                       TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
-  irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
+  dir.Seal(irs::FileName(id), [](duckdb::BinarySerializer&) {});
   const irs::Segment segment{dir.Directory(),
                              {.files = tracker.Written(id),
                               .rows = 0,
@@ -369,6 +369,7 @@ TEST(segment_test, open) {
     ASSERT_EQ(1, reader.size());
     const auto opened = Reopen(dir, dir.Fs(), reader[0]);
     const irs::SegmentView segment{opened, nullptr, nullptr, 0};
+    irs::ArenaAllocator arena{TestAlloc().Budget()};
     ASSERT_EQ(5, segment.Docs());
     ASSERT_EQ(5, segment.LiveDocs());
 
@@ -395,7 +396,8 @@ TEST(segment_test, open) {
 
     // check live docs
     {
-      auto it = segment.DocsIterator();
+      irs::PlanMemory memory{TestAlloc().Budget()};
+      auto it = segment.DocsIterator(memory);
       ASSERT_EQ(1, it->Next());
       ASSERT_EQ(2, it->Next());
       ASSERT_EQ(3, it->Next());
@@ -428,7 +430,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("E")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto term = terms->iterator(arena);
 
         // check term: A
         {
@@ -541,7 +543,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("xyz")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto term = terms->iterator(arena);
 
         // check term: xyz
         {
@@ -586,7 +588,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("vczc")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto term = terms->iterator(arena);
 
         // check term: abcd
         {
@@ -643,7 +645,7 @@ TEST(segment_test, open) {
         ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("abcde")),
                   (terms->max)());
 
-        auto term = terms->iterator();
+        auto term = terms->iterator(arena);
 
         // check term: abcd
         {

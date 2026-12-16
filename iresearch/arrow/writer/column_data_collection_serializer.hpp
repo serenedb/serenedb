@@ -31,7 +31,7 @@ struct ArrowIpcBytes {
 
 class ColumnDataCollectionSerializer {
 public:
-	ColumnDataCollectionSerializer(ClientProperties options, Allocator &allocator,
+	ColumnDataCollectionSerializer(ClientProperties options, irs::TrackedAllocator<> allocator,
 	                               ArrowIpcCompressionOptions compression = {}, bool track_body_size = false);
 
 	void Init(const ArrowSchema *schema, const std::vector<LogicalType> &logical_types);
@@ -70,7 +70,7 @@ private:
 	void ClearBody();
 
 	ClientProperties options;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	ArrowIpcCompressionOptions compression;
 	bool track_body_size;
 	std::unique_ptr<ArrowIpcEncoder> encoder;

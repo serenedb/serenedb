@@ -15,7 +15,7 @@
 namespace duckdb {
 
 struct StringHeapHolder : AuxiliaryDataHolder {
-	explicit StringHeapHolder(Allocator &allocator) : heap(allocator) {
+	explicit StringHeapHolder(irs::TrackedAllocator<> allocator) : heap(allocator) {
 	}
 
 	idx_t GetAllocationSize() const override;
@@ -25,7 +25,7 @@ struct StringHeapHolder : AuxiliaryDataHolder {
 
 class VectorStringBuffer : public StandardVectorBuffer {
 public:
-	VectorStringBuffer(Allocator &allocator, capacity_t capacity);
+	VectorStringBuffer(irs::TrackedAllocator<> allocator, capacity_t capacity);
 	explicit VectorStringBuffer(capacity_t capacity);
 	explicit VectorStringBuffer(data_ptr_t data_ptr_p, count_t count);
 	VectorStringBuffer(AllocatedData &&data_p, count_t count, const VectorStringBuffer &other);
@@ -49,7 +49,7 @@ public:
 		heap = nullptr;
 	}
 
-	ArenaAllocator &GetStringAllocator() {
+	irs::ArenaAllocator &GetStringAllocator() {
 		return GetHeap().GetAllocator();
 	}
 
@@ -67,7 +67,7 @@ protected:
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	StringHeap &AllocateHeap(Allocator &allocator);
+	StringHeap &AllocateHeap(irs::TrackedAllocator<> allocator);
 	StringHeap &AllocateHeap();
 
 private:
@@ -96,7 +96,7 @@ struct StringVector {
 	//! Returns a reference to the underlying VectorStringBuffer - throws an error if vector is not of type VARCHAR
 	DUCKDB_API static VectorStringBuffer &GetStringBuffer(Vector &vector);
 	//! Returns a reference to the string allocator
-	DUCKDB_API static ArenaAllocator &GetStringAllocator(Vector &vector);
+	DUCKDB_API static irs::ArenaAllocator &GetStringAllocator(Vector &vector);
 	//! Returns a reference to the string heap
 	DUCKDB_API static StringHeap &GetStringHeap(Vector &vector);
 	//! Add a reference from this vector to the string heap of the provided vector
@@ -107,22 +107,20 @@ struct StringVector {
 	//! Allocate a buffer to store up to "len" bytes for a string
 	//! This can be turned into a proper string by using FinalizeBuffer afterwards
 	//! Note that alloc_len only has to be an upper bound, the final string may be smaller
-	static inline data_ptr_t AllocateShrinkableBuffer(ArenaAllocator &allocator, idx_t alloc_len) {
+	static inline data_ptr_t AllocateShrinkableBuffer(irs::ArenaAllocator &allocator, idx_t alloc_len) {
 		return allocator.Allocate(alloc_len);
 	}
 	//! Finalize a buffer allocated with AllocateShrinkableBuffer into a string of size str_len
 	//! str_len must be <= alloc_len
-	static inline string_t FinalizeShrinkableBuffer(ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
+	static inline string_t FinalizeShrinkableBuffer(irs::ArenaAllocator &allocator, data_ptr_t buffer, idx_t alloc_len,
 	                                                idx_t str_len) {
 		D_ASSERT(str_len <= alloc_len);
-		D_ASSERT(buffer == allocator.GetHead()->data.get() + allocator.GetHead()->current_position - alloc_len);
 		bool is_not_inlined = str_len > string_t::INLINE_LENGTH;
-		idx_t shrink_count = alloc_len - (str_len * is_not_inlined);
-		allocator.ShrinkHead(shrink_count);
+		allocator.Shrink(buffer, alloc_len, str_len * is_not_inlined);
 		return string_t(const_char_ptr_cast(buffer), UnsafeNumericCast<uint32_t>(str_len));
 	}
 	template <class WRITE>
-	static inline string_t WriteToHeap(ArenaAllocator &allocator, idx_t max_len, WRITE &&write) {
+	static inline string_t WriteToHeap(irs::ArenaAllocator &allocator, idx_t max_len, WRITE &&write) {
 		const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
 		const idx_t len = write(char_ptr_cast(buffer));
 		return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);

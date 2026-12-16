@@ -217,7 +217,7 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 	const auto stored_size = index_in_file.stored_size;
 	const auto written_size = index_in_file.written_size;
 	D_ASSERT(stored_size <= buffer->AllocSize());
-	AllocatedData compressed_buffer;
+	std::optional<SpillBuffer> compressed_buffer;
 	data_ptr_t read_buffer;
 	bool is_uncompressed = written_size == stored_size;
 	if (is_uncompressed) {
@@ -225,8 +225,7 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 		read_buffer = buffer->InternalBuffer();
 	} else {
 		// compressed - read into separate compression buffer first
-		compressed_buffer = Allocator::Get(db).Allocate(written_size);
-		read_buffer = compressed_buffer.get();
+		read_buffer = compressed_buffer.emplace(db.GetBufferPool(), written_size).data.get();
 	}
 
 	handle->Read(context, read_buffer, written_size, GetPositionInFile(block_index));
@@ -238,13 +237,13 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 	// Decompress into buffer.
 	// The leading length word and the compressed payload both come off disk, so validate them before
 	// handing them to zstd: an oversized length would make ZSTD_decompress read past compressed_buffer.
-	const auto compressed_size = Load<idx_t>(compressed_buffer.get());
-	if (compressed_size > compressed_buffer.GetSize() - sizeof(idx_t)) {
+	const auto compressed_size = Load<idx_t>(read_buffer);
+	if (compressed_size > written_size - sizeof(idx_t)) {
 		throw IOException("Corrupt temporary file: compressed block claims %llu bytes but only %llu are available",
-		                  compressed_size, compressed_buffer.GetSize() - sizeof(idx_t));
+		                  compressed_size, written_size - sizeof(idx_t));
 	}
-	const auto decompressed_size = duckdb_zstd::ZSTD_decompress(
-	    buffer->InternalBuffer(), buffer->AllocSize(), compressed_buffer.get() + sizeof(idx_t), compressed_size);
+	const auto decompressed_size = duckdb_zstd::ZSTD_decompress(buffer->InternalBuffer(), buffer->AllocSize(),
+	                                                            read_buffer + sizeof(idx_t), compressed_size);
 	if (duckdb_zstd::ZSTD_isError(decompressed_size)) {
 		throw IOException("Corrupt temporary file: failed to decompress block (%s)",
 		                  duckdb_zstd::ZSTD_getErrorName(decompressed_size));
@@ -258,10 +257,10 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 
 void TemporaryFileHandle::WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer,
                                                const TemporaryFileIndex &index,
-                                               AllocatedData &compressed_buffer) const {
+                                               const std::optional<SpillBuffer> &compressed_buffer) const {
 	D_ASSERT(TemporaryFileManager::FitsGroupedFiles(buffer));
 	bool is_uncompressed = index.written_size == index.stored_size;
-	auto write_buffer = is_uncompressed ? buffer.InternalBuffer() : compressed_buffer.get();
+	auto write_buffer = is_uncompressed ? buffer.InternalBuffer() : compressed_buffer->data.get();
 	handle->Write(context, write_buffer, index.written_size, GetPositionInFile(index.block_index.GetIndex()));
 }
 
@@ -298,7 +297,8 @@ void TemporaryFileHandle::CreateFileIfNotExists(TemporaryFileLock &) {
 		return;
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE;
+	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
+	                  FileFlags::FILE_FLAGS_DISABLE_LOGGING;
 	handle = fs.OpenFile(path, open_flags);
 }
 
@@ -475,7 +475,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];
 
 	const auto time_before = TimePoint::Tick();
-	AllocatedData compressed_buffer;
+	std::optional<SpillBuffer> compressed_buffer;
 	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, stored_size, compressed_buffer);
 	idx_t written_size = stored_size;
 	if (compression_result.compressed_size != 0) {
@@ -527,7 +527,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 
 TemporaryFileManager::CompressionResult
 TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compression_adaptivity, FileBuffer &buffer,
-                                     idx_t size, AllocatedData &compressed_buffer) {
+                                     idx_t size, std::optional<SpillBuffer> &compressed_buffer) {
 	const auto uncompressed = RoundUpSizeToTemporaryBufferSize(size);
 	if (size <= TemporaryBufferSizeToSize(MinimumCompressedTemporaryBufferSize())) {
 		// Buffer size is less or equal to the minimum compressed size - no point compressing
@@ -542,11 +542,11 @@ TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compres
 	const auto compression_level = static_cast<int>(level);
 	D_ASSERT(compression_level >= duckdb_zstd::ZSTD_minCLevel() && compression_level <= duckdb_zstd::ZSTD_maxCLevel());
 	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(size);
-	compressed_buffer = Allocator::Get(db).Allocate(sizeof(idx_t) + zstd_bound);
-	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
-	                                                  buffer.InternalBuffer(), size, compression_level);
+	const auto compressed = compressed_buffer.emplace(db.GetBufferPool(), sizeof(idx_t) + zstd_bound).data.get();
+	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed + sizeof(idx_t), zstd_bound, buffer.InternalBuffer(),
+	                                                  size, compression_level);
 	D_ASSERT(!duckdb_zstd::ZSTD_isError(zstd_size));
-	Store<idx_t>(zstd_size, compressed_buffer.get());
+	Store<idx_t>(zstd_size, compressed);
 	const auto compressed_size = sizeof(idx_t) + zstd_size;
 
 	if (compressed_size + TEMPORARY_BUFFER_SIZE_GRANULARITY > TemporaryBufferSizeToSize(uncompressed)) {
@@ -824,7 +824,8 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 		owner.instance = NextInstanceId();
 		auto marker_path = fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
 		try {
-			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+			                                           FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 			marker->Close();
 			break;
 		} catch (std::exception &) {

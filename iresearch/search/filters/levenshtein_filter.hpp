@@ -32,6 +32,7 @@
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -43,9 +44,13 @@ struct PayAttr;
 struct ByEditDistanceAllOptions {
   using pdp_f = const ParametricDescription& (*)(uint8_t, bool);
 
-  bstring term;
+  explicit ByEditDistanceAllOptions(TrackedAllocator<> alloc)
+    : term{TrackedAllocator<byte_type>{alloc}},
+      prefix{TrackedAllocator<byte_type>{alloc}} {}
 
-  bstring prefix;
+  TrackedBstring term;
+
+  TrackedBstring prefix;
 
   pdp_f provider{};
 
@@ -60,6 +65,9 @@ struct ByEditDistanceAllOptions {
 
 struct ByEditDistanceOptions : ByEditDistanceAllOptions {
   using FilterType = ByEditDistance;
+
+  explicit ByEditDistanceOptions(TrackedAllocator<> alloc)
+    : ByEditDistanceAllOptions{alloc} {}
 
   size_t max_terms{};
   ScoreMergeType merge{ScoreMergeType::Max};
@@ -99,6 +107,8 @@ auto ExecuteLevenshtein(uint8_t max_distance,
 
 class ByEditDistance final : public FilterWithField<ByEditDistanceOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
@@ -108,7 +118,7 @@ class ByEditDistance final : public FilterWithField<ByEditDistanceOptions> {
 struct LevenshteinAutomatonOptions {
   using FilterType = LevenshteinAutomatonFilter;
 
-  bstring target;
+  TrackedBstring target;
   std::shared_ptr<const LevenshteinAcceptor> parametric;
   TermAcceptorSource::ptr source;
   ByEditDistanceAllOptions::pdp_f provider{};
@@ -121,13 +131,15 @@ struct LevenshteinAutomatonOptions {
   size_t max_terms{};
   ScoreMergeType merge{ScoreMergeType::Max};
 
-  LevenshteinAutomatonOptions() = default;
-  LevenshteinAutomatonOptions(const ParametricDescription& d,
+  explicit LevenshteinAutomatonOptions(TrackedAllocator<> alloc)
+    : target{TrackedAllocator<byte_type>{alloc}} {}
+  LevenshteinAutomatonOptions(TrackedAllocator<> alloc,
+                              const ParametricDescription& d,
                               ByEditDistanceAllOptions::pdp_f provider,
                               bool with_transpositions, bool starts_with,
                               bool bytes, bytes_view prefix, bytes_view term,
                               size_t max_terms);
-  LevenshteinAutomatonOptions(const ParametricDescription&&,
+  LevenshteinAutomatonOptions(TrackedAllocator<>, const ParametricDescription&&,
                               ByEditDistanceAllOptions::pdp_f, bool, bool, bool,
                               bytes_view, bytes_view, size_t) = delete;
 
@@ -144,11 +156,14 @@ struct LevenshteinAutomatonOptions {
 class LevenshteinAutomatonFilter final
   : public FilterWithField<LevenshteinAutomatonOptions> {
  public:
+  using FilterWithField::FilterWithField;
+
   static QueryBuilder::ptr PrepareSegment(
     const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
     DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
 
-  static field_visitor visitor(const LevenshteinAutomatonOptions& options);
+  static field_visitor visitor(const LevenshteinAutomatonOptions& options,
+                               ArenaAllocator& arena);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
@@ -159,11 +174,13 @@ class LevenshteinAutomatonFilter final
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
-  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+  TermIterator::ptr CompileTermIterator(const TermReader& reader,
+                                        ArenaAllocator& arena) const final;
 };
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
-                             const ByEditDistanceOptions& opts, score_t boost);
+Filter::ptr LowerLevenshtein(TrackedAllocator<> alloc, irs::field_id id,
+                             DictRef dict, const ByEditDistanceOptions& opts,
+                             score_t boost);
 
 Filter::ptr LowerExactLevenshtein(const FieldTarget& target,
                                   const ByEditDistanceOptions& opts);

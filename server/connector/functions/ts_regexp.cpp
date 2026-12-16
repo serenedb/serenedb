@@ -99,6 +99,7 @@ void FromRegexp(BoolTarget parent, const FilterContext& ctx,
     SetField(rf, column_info);
     auto* opts = rf.mutable_options();
     *opts = {
+      rf.get_allocator(),
       irs::ViewCast<irs::byte_type>(std::string_view{pattern}),
       syntax,
       irs::utils::downCast<irs::analysis::WildcardTokenizer>(
@@ -113,7 +114,7 @@ void FromRegexp(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   auto regexp = irs::CreateByRegexp(
-    column_info.field_id, TextOf(column_info),
+    parent.node->get_allocator(), column_info.field_id, TextOf(column_info),
     irs::ViewCast<irs::byte_type>(std::string_view{pattern}), syntax, ctx.boost,
     bytes);
   if (!ctx.negated) {

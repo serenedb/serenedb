@@ -259,7 +259,7 @@ public:
 	}
 
 	ClientContext &client;
-	Allocator &allocator;
+	irs::TrackedAllocator<> allocator;
 	const PhysicalPiecewiseMergeJoin &op;
 
 	// Block sorting

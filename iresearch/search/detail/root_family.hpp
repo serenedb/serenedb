@@ -24,6 +24,7 @@
 
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/utils/query_memory.hpp"
 
 namespace irs::detail {
 
@@ -33,6 +34,10 @@ struct RootFamily {
   using TwoPhaseDocs = lead::TwoPhaseDocs<Slots>;
 
   static uint64_t Interrogations(const Context&) noexcept { return 0; }
+
+  static PlanMemory& MemoryOf(const Context& ctx) noexcept {
+    return ctx.memory;
+  }
 };
 
 template<typename Context>

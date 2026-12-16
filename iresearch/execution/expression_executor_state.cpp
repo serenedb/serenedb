@@ -26,7 +26,7 @@ void ExpressionState::Finalize() {
 	intermediate_chunk.Initialize(GetAllocator(), types, initialize);
 }
 
-Allocator &ExpressionState::GetAllocator() {
+irs::TrackedAllocator<> ExpressionState::GetAllocator() {
 	return root.executor->GetAllocator();
 }
 

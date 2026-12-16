@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
@@ -34,7 +33,8 @@ namespace irs::ann {
 
 class Collector {
  public:
-  Collector(SharedFloor& floor, uint32_t k) : _floor{&floor}, _k{k} {
+  Collector(SharedFloor& floor, uint32_t k, TrackedAllocator<> alloc)
+    : _floor{&floor}, _k{k}, _lower{alloc}, _hits{alloc} {
     SDB_ASSERT(k != 0);
   }
 
@@ -93,8 +93,8 @@ class Collector {
   SharedFloor* _floor;
   uint32_t _k;
   size_t _prune_at = kPruneAt;
-  std::vector<score_t> _lower;
-  std::vector<ScoreDoc> _hits;
+  TrackedVector<score_t> _lower;
+  TrackedVector<ScoreDoc> _hits;
 };
 
 }  // namespace irs::ann

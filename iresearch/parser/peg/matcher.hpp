@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 #include <vector>
@@ -21,7 +22,6 @@
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -228,7 +228,7 @@ struct MatchState {
 	MatcherResult AllocateParseResult(ARGS &&... args);
 
 	template <class PROCESS, class... ARGS>
-	arena_ptr<MatchProcess> Make(ARGS &&... args);
+	irs::ArenaUniquePtr<MatchProcess> Make(ARGS &&... args);
 
 	void UpdateMaxTokenIndex() {
 		if (token_iterator.Position() > context.max_token_index) {
@@ -403,7 +403,7 @@ public:
 	//! Match and construct the parse result
 	MatcherResult MatchParseResult(MatchState &state) const;
 	//! Create matcher-local state with state.Make<PROCESS>() for either execution driver.
-	virtual arena_ptr<MatchProcess> StartMatch(MatchState &state) const = 0;
+	virtual irs::ArenaUniquePtr<MatchProcess> StartMatch(MatchState &state) const = 0;
 	bool IsAtomic() const {
 		return atomic;
 	}
@@ -507,7 +507,7 @@ public:
 	explicit AtomicMatcher(MatcherType type) : Matcher(type, true) {
 	}
 
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const final;
+	DUCKDB_API irs::ArenaUniquePtr<MatchProcess> StartMatch(MatchState &state) const final;
 	virtual MatcherResult MatchAtomic(MatchState &state) const = 0;
 	virtual uint8_t FirstTokenClasses() const {
 		return 0;
@@ -551,25 +551,23 @@ private:
 
 class ParseResultAllocator {
 public:
-	static constexpr idx_t INITIAL_ARENA_CAPACITY = 16384;
-
 	ParseResultAllocator();
 
 	ParseResultAllocator(const ParseResultAllocator &) = delete;
 	ParseResultAllocator &operator=(const ParseResultAllocator &) = delete;
 
-	ArenaAllocator &GetArena() {
+	irs::ArenaAllocator &GetArena() {
 		return arena;
 	}
 	void Reset() {
-		arena.Reset();
+		arena.Rewind();
 		children.clear();
 	}
 
 	template <class RESULT, class... ARGS>
 	RESULT &Make(ARGS &&... args) {
 		static_assert(std::is_trivially_destructible_v<RESULT>, "parse results are never destroyed");
-		return *arena.Make<RESULT>(std::forward<ARGS>(args)...);
+		return *irs::ArenaNew<RESULT>(arena, std::forward<ARGS>(args)...);
 	}
 
 	std::string_view Lower(std::string_view text);
@@ -579,7 +577,7 @@ public:
 		return char_ptr_cast(arena.Allocate(capacity));
 	}
 	std::string_view FinishText(char *data, idx_t capacity, idx_t size) {
-		arena.ShrinkHead(capacity - size);
+		arena.Shrink(data, capacity, size);
 		return std::string_view(data, size);
 	}
 	static idx_t CopyUnquoted(std::string_view body, char quote, char *target);
@@ -599,7 +597,7 @@ public:
 	std::span<std::reference_wrapper<ParseResult>> TakeChildren(idx_t begin);
 
 private:
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	std::vector<std::reference_wrapper<ParseResult>> children;
 };
 
@@ -615,9 +613,9 @@ inline std::string_view MatchState::FoldIdentifier(std::string_view text) const 
 }
 
 template <class PROCESS, class... ARGS>
-arena_ptr<MatchProcess> MatchState::Make(ARGS &&... args) {
+irs::ArenaUniquePtr<MatchProcess> MatchState::Make(ARGS &&... args) {
 	static_assert(std::is_base_of<MatchProcess, PROCESS>::value, "Expected a matcher process");
-	return arena_ptr<MatchProcess>(context.processes.Make<PROCESS>(std::forward<ARGS>(args)...));
+	return irs::ArenaUniquePtr<MatchProcess>(context.processes.Make<PROCESS>(std::forward<ARGS>(args)...));
 }
 
 template <class RESULT, class... ARGS>

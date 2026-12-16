@@ -44,16 +44,18 @@ void ReserveSegmentId(std::atomic_uint64_t& ids, uint64_t id) noexcept {
 SegmentSession::SegmentSession(
   std::shared_ptr<const SegmentDirectory> directory,
   const SegmentWriterOptions& options, std::atomic_uint64_t& ids,
-  SegmentLimits limits)
+  SegmentLimits limits, TrackedAllocator<> alloc)
   : _directory{std::move(directory)},
     _options{options},
     _ids{&ids},
-    _limits{limits} {}
+    _limits{limits},
+    _alloc{alloc} {}
 
 SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   SDB_ASSERT(Valid());
   if (!_writer) {
-    _writer = std::make_unique<SegmentWriter>(_directory, _options);
+    _writer =
+      MakeTrackedUnique<SegmentWriter>(_alloc, _directory, _options, _alloc);
   }
   if (_writer->Started()) {
     if (_hot || _kept) {
@@ -77,7 +79,8 @@ void SegmentSession::Keep(const Segment& base, SegmentPart part) {
   SDB_ASSERT(Valid() && !_hot);
   FlushWriter();
   if (!_writer) {
-    _writer = std::make_unique<SegmentWriter>(_directory, _options);
+    _writer =
+      MakeTrackedUnique<SegmentWriter>(_alloc, _directory, _options, _alloc);
   }
   _writer->SetFieldOptions(_field_options);
   _writer->SetDeferredColumns(false);

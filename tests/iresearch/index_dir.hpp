@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <functional>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/serializer/buffered_file_writer.hpp>
@@ -49,6 +50,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace tests {
@@ -59,10 +61,38 @@ enum class StorageKind : uint8_t {
   Remote,
 };
 
+using ColumnOptionsProvider = std::function<irs::ColumnOptions(irs::field_id)>;
+
+using NormColumnIdProvider = std::function<irs::field_id(irs::field_id)>;
+
+class FunctionFieldOptions final : public irs::IndexFieldOptions {
+ public:
+  FunctionFieldOptions(ColumnOptionsProvider column_options,
+                       NormColumnIdProvider norm_column_id,
+                       uint32_t row_group_size,
+                       irs::AnnFieldsByColumn anns) noexcept
+    : _column_options{std::move(column_options)},
+      _norm_column_id{std::move(norm_column_id)} {
+    this->row_group_size = row_group_size;
+    this->anns = std::move(anns);
+  }
+
+  irs::ColumnOptions GetColumnOptions(irs::field_id id) const final {
+    return _column_options ? _column_options(id) : irs::ColumnOptions{};
+  }
+  irs::field_id GetNormColumnId(irs::field_id id) const final {
+    return _norm_column_id ? _norm_column_id(id) : irs::field_limits::invalid();
+  }
+
+ private:
+  ColumnOptionsProvider _column_options;
+  NormColumnIdProvider _norm_column_id;
+};
+
 std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
-  irs::ColumnOptionsProvider columns = {},
+  ColumnOptionsProvider columns = {},
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
-  irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
+  irs::AnnFieldsByColumn anns = {}, NormColumnIdProvider norms = {});
 
 struct IndexOptions {
   irs::SegmentWriterOptions Writer() const noexcept {
@@ -155,7 +185,8 @@ class IndexDir {
   void Seal(std::string_view segment,
             irs::format_utils::MetaWriter parts) const;
   void Seal(std::string_view segment, const irs::SegmentReader& columns,
-            const irs::SegmentMeta& index = {}) const;
+            const irs::SegmentMeta& index) const;
+  void Seal(std::string_view segment, const irs::SegmentReader& columns) const;
   void Seal(std::string_view segment, const irs::SegmentMeta& meta) const;
   irs::SegmentMeta ReadMeta(std::string_view segment) const;
   std::unique_ptr<irs::SegmentReader> OpenIndex(std::string_view segment) const;
@@ -227,7 +258,7 @@ class WriteScratch {
 
  private:
   IndexDir _dir;
-  irs::format_utils::LazyOutput _out{irs::kColFile};
+  irs::format_utils::LazyOutput _out;
   irs::WriteContext _ctx;
 };
 

@@ -117,7 +117,8 @@ class BoostTerm {
 };
 
 template<typename InputType, typename Boost, typename Excludes>
-class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
+class Posting final : public Root,
+                      public irs::detail::PostingBatch<InputType, true> {
   using Base = irs::detail::PostingBatch<InputType, true>;
 
   using Base::_last;

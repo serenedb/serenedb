@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <memory>
 #include <span>
 
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -34,6 +35,21 @@ namespace {
 
 constexpr uint32_t kPageShift =
   static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
+
+uint64_t WindowBytes(const NormRegionMeta& region) noexcept {
+  return (uint64_t{1} << kNormWindowShift) * (region.bits / 8);
+}
+
+const byte_type* Map(ArenaVector<duckdb::FilePin>& pins,
+                     const duckdb::InputFile& file, uint64_t offset,
+                     uint64_t size) {
+  auto pinned = file.Pin(offset, size);
+  const auto* const bytes = pinned.Ptr();
+  if (pinned.IsValid()) {
+    pins.push_back(std::move(pinned));
+  }
+  return bytes;
+}
 
 }  // namespace
 
@@ -61,30 +77,25 @@ void NormRegion::Corrupt(doc_id_t doc) const {
     ERR_MSG(".col reader: norm exception for doc ", doc, " is missing"));
 }
 
-const byte_type* NormColumnReader::Map(const duckdb::InputFile& file,
-                                       uint64_t offset, uint64_t size) {
-  auto pinned = file.Pin(offset, size);
-  const auto* const bytes = pinned.Ptr();
-  if (pinned.IsValid()) {
-    _pins.push_back(std::move(pinned));
-  }
-  return bytes;
-}
-
 NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
-                                   const duckdb::InputFile* file)
+                                   const duckdb::InputFile* file,
+                                   ArenaAllocator& arena)
   : _file{file},
     _id{id},
     _row_count{meta.row_count},
-    _paged{file && file->IsPaged()} {
+    _paged{file && file->IsPaged()},
+    _pins{arena} {
   SDB_ASSERT(file || absl::c_all_of(meta.regions,
                                     [](const auto& m) { return m.bits == 0; }));
   const bool blocks = file && !file->IsMapped();
-  containers::SmallVector<duckdb::FileRange, 16> ranges;
+  containers::TrackedSmallVector<duckdb::FileRange, 16> ranges{
+    TrackedAllocator<duckdb::FileRange>{arena.Account()}};
+  size_t window_count = 0;
   for (const auto& m : meta.regions) {
     if (m.bits == 0) {
       continue;
     }
+    window_count += (NormSlotsSize(m) + WindowBytes(m) - 1) / WindowBytes(m);
     if (blocks) {
       ranges.push_back({.offset = m.file_offset, .size = NormSlotsSize(m)});
     }
@@ -99,12 +110,19 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   if (!ranges.empty()) {
     file->Prefetch(std::span{ranges.data(), ranges.size()});
   }
-  _regions.reserve(meta.regions.size());
-  _stats.reserve(meta.regions.size());
+  const auto region_count = meta.regions.size();
+  _pins.reserve(2 * region_count);
+  const std::span<NormRegion> regions = arena.Span<NormRegion>(region_count);
+  std::uninitialized_value_construct(regions.begin(), regions.end());
+  const std::span<NormStats> stats = arena.Span<NormStats>(region_count);
+  const std::span<std::span<const byte_type>> windows =
+    arena.Span<std::span<const byte_type>>(window_count);
+  size_t window = 0;
   auto first = doc_limits::min();
-  for (const auto& m : meta.regions) {
-    _stats.push_back(m.stats);
-    auto& r = _regions.emplace_back();
+  for (size_t i = 0; i != region_count; ++i) {
+    const auto& m = meta.regions[i];
+    std::construct_at(&stats[i], m.stats);
+    auto& r = regions[i];
     r.first_doc = first;
     r.end_doc = static_cast<doc_id_t>(first + m.stats.rows);
     r.bits = m.bits;
@@ -117,14 +135,15 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
     }
     const uint64_t bytes = m.bits / 8;
     const uint64_t size = NormSlotsSize(m);
-    const auto* slots = Map(*file, m.file_offset, size);
+    const auto* slots = Map(_pins, *file, m.file_offset, size);
     r.base = slots - uint64_t{r.first_doc} * bytes;
-    r.window = _windows.size();
-    const uint64_t window_bytes = (uint64_t{1} << kNormWindowShift) * bytes;
+    r.window = window;
+    const uint64_t window_bytes = WindowBytes(m);
     for (uint64_t at = 0; at < size; at += window_bytes) {
-      _windows.emplace_back(slots + at, std::min(window_bytes, size - at));
+      std::construct_at(&windows[window++], slots + at,
+                        std::min(window_bytes, size - at));
     }
-    r.windows = _windows.size() - r.window;
+    r.windows = window - r.window;
     r.first_page = reinterpret_cast<uintptr_t>(slots) >> kPageShift;
     r.page = _pages;
     _pages += (reinterpret_cast<uintptr_t>(slots + size - 1) >> kPageShift) -
@@ -133,7 +152,7 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
       continue;
     }
     const auto buckets = NormBuckets(m);
-    const auto* table = Map(*file, m.table_offset, NormTableSize(m));
+    const auto* table = Map(_pins, *file, m.table_offset, NormTableSize(m));
     r.exceptions = true;
     r.first_code = NormFirstCode(m.bits);
     r.shift = m.shift;
@@ -162,6 +181,10 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
                  " are corrupt at ", k);
     }
   }
+  SDB_ASSERT(window == window_count);
+  _regions = regions;
+  _stats = stats;
+  _windows = windows;
   if (_paged) {
     _residency.Reset(_pages);
   }

@@ -33,11 +33,15 @@ QueryBuilder::ptr ByRegexp::PrepareSegment(const SegmentView&,
     ERR_MSG("ByRegexp must be lowered by the optimizer before prepare"));
 }
 
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost) {
-  const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = options.merge};
-  bstring buf;
+Filter::ptr LowerRegexp(TrackedAllocator<> alloc, irs::field_id id,
+                        DictRef dict, const ByRegexpOptions& options,
+                        score_t boost) {
+  const FieldTarget target{.alloc = alloc,
+                           .id = id,
+                           .dict = dict,
+                           .boost = boost,
+                           .merge = options.merge};
+  TrackedBstring buf{TrackedAllocator<byte_type>{alloc}};
   return ExecuteRegexp(
     buf, options.pattern, options.syntax,
     [&](bytes_view term) { return target.Term(term); },
@@ -48,9 +52,10 @@ Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
     });
 }
 
-Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
+Filter::ptr CreateByRegexp(TrackedAllocator<> alloc, irs::field_id id,
+                           DictRef dict, bytes_view pattern,
                            RegexpSyntax syntax, score_t boost, bool bytes) {
-  auto filter = std::make_unique<ByRegexp>();
+  auto filter = MakeTrackedObject<ByRegexp>(alloc);
   *filter->mutable_field_id() = id;
   *filter->mutable_dict() = dict;
   filter->mutable_options()->pattern = pattern;
@@ -61,22 +66,27 @@ Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
 }
 
 TermPredicate::ptr ByRegexp::CompileTermPredicate() const {
-  bstring buf;
+  const auto alloc = get_allocator();
+  const TrackedAllocator<byte_type> bytes{alloc};
+  TrackedBstring buf{bytes};
   return ExecuteRegexp(
     buf, options().pattern, options().syntax,
-    [](bytes_view term) -> TermPredicate::ptr {
+    [&](bytes_view term) -> TermPredicate::ptr {
       return MakeTermPredicate(
-        [term = bstring{term}](bytes_view key) { return key == term; });
+        alloc, [term = TrackedBstring{term, bytes}](bytes_view key) {
+          return key == term;
+        });
     },
-    [](bytes_view prefix) -> TermPredicate::ptr {
-      return MakeTermPredicate([prefix = bstring{prefix}](bytes_view key) {
-        return key.starts_with(prefix);
-      });
+    [&](bytes_view prefix) -> TermPredicate::ptr {
+      return MakeTermPredicate(
+        alloc, [prefix = TrackedBstring{prefix, bytes}](bytes_view key) {
+          return key.starts_with(prefix);
+        });
     },
     [&](bytes_view pattern) -> TermPredicate::ptr {
       const auto source = MakePatternSource(
-        pattern, RegexpPattern(options().syntax, options().bytes));
-      return source->ok() ? source->Predicate() : nullptr;
+        pattern, RegexpPattern(options().syntax, options().bytes), alloc);
+      return source->ok() ? source->Predicate(alloc) : nullptr;
     });
 }
 

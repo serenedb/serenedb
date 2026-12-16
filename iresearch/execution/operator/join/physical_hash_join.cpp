@@ -399,8 +399,12 @@ public:
 	}
 
 	~HashJoinGlobalSinkState() override {
-		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
+		try {
+			DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
+			           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
+		} catch (const OutOfMemoryException &) {
+		} catch (const IOException &) {
+		}
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);
@@ -512,7 +516,7 @@ class HashJoinLocalSinkState : public LocalSinkState {
 public:
 	HashJoinLocalSinkState(const PhysicalHashJoin &op, ClientContext &context, HashJoinGlobalSinkState &gstate)
 	    : op(op), join_key_executor(context) {
-		auto &allocator = BufferAllocator::Get(context);
+		auto allocator = BufferAllocator::Get(context);
 
 		for (auto &cond : op.conditions) {
 			join_key_executor.AddExpression(cond.GetRHS());
@@ -740,7 +744,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientConte
 			delim_payload_types.push_back(aggr->GetReturnType());
 			info.correlated_aggregates.push_back(std::move(aggr));
 
-			auto &allocator = BufferAllocator::Get(context);
+			auto allocator = BufferAllocator::Get(context);
 			info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(
 			    context, allocator, delim_types, delim_payload_types, std::move(correlated_aggregates));
 			info.correlated_types = delim_types;
@@ -1470,7 +1474,7 @@ std::unique_ptr<DataChunk> JoinFilterPushdownInfo::FinalizeMinMax(JoinFilterGlob
 		min_max_types.push_back(aggr_expr->GetReturnType());
 	}
 	auto final_min_max = std::make_unique<DataChunk>();
-	final_min_max->Initialize(Allocator::DefaultAllocator(), min_max_types);
+	final_min_max->Initialize(irs::GlobalAccount(), min_max_types);
 
 	gstate.global_aggregate_state->Finalize(*final_min_max);
 	return final_min_max;
@@ -2085,7 +2089,7 @@ public:
 };
 
 std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionContext &context) const {
-	auto &allocator = BufferAllocator::Get(context.client);
+	auto allocator = BufferAllocator::Get(context.client);
 	auto &sink = sink_state->Cast<HashJoinGlobalSinkState>();
 	auto state = std::make_unique<HashJoinOperatorState>(context.client, *this, sink);
 	state->lhs_join_keys.Initialize(allocator, condition_types);
@@ -2291,7 +2295,7 @@ public:
 class HashJoinLocalSourceState : public LocalSourceState {
 public:
 	HashJoinLocalSourceState(ExecutionContext &context, GlobalSourceState &gstate, const PhysicalHashJoin &op,
-	                         const HashJoinGlobalSinkState &sink, Allocator &allocator);
+	                         const HashJoinGlobalSinkState &sink, irs::TrackedAllocator<> allocator);
 
 	//! Do the work this thread has been assigned
 	void ExecuteTask(HashJoinGlobalSinkState &sink, HashJoinGlobalSourceState &gstate, DataChunk &chunk);
@@ -2544,7 +2548,7 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState &sink, HashJo
 
 HashJoinLocalSourceState::HashJoinLocalSourceState(ExecutionContext &context, GlobalSourceState &gstate,
                                                    const PhysicalHashJoin &op, const HashJoinGlobalSinkState &sink,
-                                                   Allocator &allocator)
+                                                   irs::TrackedAllocator<> allocator)
     : op(op), addresses(LogicalType::POINTER), lhs_join_key_executor(sink.context),
       scan_structure(*sink.hash_table, join_key_state) {
 	lhs_probe_chunk.Initialize(allocator, sink.probe_types);

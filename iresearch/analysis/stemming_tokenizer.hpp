@@ -49,7 +49,7 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
     return "stem_words";
   }
 
-  explicit StemmingTokenizer(const Options& options);
+  StemmingTokenizer(TrackedAllocator<> alloc, const Options& options);
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);

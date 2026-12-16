@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -28,6 +27,8 @@
 
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -49,13 +50,11 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
   static TokenTraits ResolveTraits(const Options& options);
-  static void AppendStage(
-    std::vector<std::unique_ptr<TokenizerOptions>>& stages,
-    std::unique_ptr<TokenizerOptions> stage);
+  static TokenizerOptions Concat(TokenizerOptions lhs, TokenizerOptions rhs);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
-  explicit PipelineTokenizer(std::vector<Tokenizer::ptr> children);
+  PipelineTokenizer(TrackedAllocator<> alloc, Tokenizers children);
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
@@ -83,16 +82,18 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
   void Unbind() noexcept final {
     _bound_sink = nullptr;
+    for (auto& link : _links) {
+      link.Discard();
+    }
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
-    DiscardLinks();
   }
 
   size_t MemoryUsage() const noexcept final {
     size_t size = _links.size() * sizeof(ChainSink);
     for (const auto& link : _links) {
-      size += link->ScratchBytes();
+      size += link.ScratchBytes();
     }
     for (const auto& sub : _pipeline) {
       size += sub->MemoryUsage();
@@ -119,10 +120,12 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  private:
   class ChainSink final : public TokenConsumer {
    public:
-    ChainSink(TokenExpander* expander, Tokenizer* terminal, bool dense,
-              bool stable)
-      : _expander{expander},
+    ChainSink(TrackedAllocator<> alloc, TokenExpander* expander,
+              Tokenizer* terminal, bool dense, bool stable)
+      : writer{alloc},
+        _expander{expander},
         _terminal{terminal},
+        _arena{alloc.Budget()},
         _in_dense{dense},
         _child_dense{terminal && !terminal->Traits().explicit_pos},
         _stable{stable} {
@@ -139,15 +142,24 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _out_layout = out_layout;
       _brackets = brackets;
       if (_terminal && !_scratch) {
-        _scratch = std::make_unique<TokenSink>();
+        _scratch =
+          MakeTrackedUnique<TokenSink>(_arena.Account(), _arena.Account());
         _scratch->Bind(_rebase, nullptr);
+      }
+    }
+
+    void Discard() {
+      writer.Discard();
+      if (_scratch) {
+        _scratch->Discard();
       }
     }
 
     void SetThrough(TokenConsumer* through) {
       _through = through;
       if (through && !_cruns) {
-        _cruns = std::make_unique<DocRun[]>(TokenBatch::kCapacity + 1);
+        _cruns = MakeTrackedUniqueForOverwrite<DocRun[]>(
+          _arena.Account(), TokenBatch::kCapacity + 1);
       }
     }
 
@@ -250,7 +262,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     std::span<TokenStage* const> _filters;
     TokenConsumer* _through = nullptr;
-    std::unique_ptr<DocRun[]> _cruns;
+    TrackedUniquePtr<DocRun[]> _cruns;
     TokenExpander* _expander;
     Tokenizer* _terminal;
     TokenSink* _out = nullptr;
@@ -262,9 +274,9 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
-    std::unique_ptr<TokenSink> _scratch;
+    TrackedUniquePtr<TokenSink> _scratch;
     Rebase _rebase;
-    duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
+    ArenaAllocator _arena;
     TokenLayout _out_layout{};
     doc_id_t _open_doc = 0;
     uint32_t _cur_parent = 0;
@@ -284,14 +296,15 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
   IRS_NO_INLINE void DiscardLinks() noexcept;
 
-  std::vector<Tokenizer::ptr> _pipeline;
+  Tokenizers _pipeline;
   Tokenizer* _front = nullptr;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
   bool _split_mixed_blocks = false;
-  std::vector<TokenStage*> _filters;
-  std::vector<std::unique_ptr<ChainSink>> _links;
+  TrackedVector<TokenStage*> _filters{Scratch()};
+  ArenaAllocator _arena{Scratch()};
+  containers::Fixed<ChainSink> _links;
   ChainSink* _head = nullptr;
   size_t _chain = 0;
   bool _interpose = false;

@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -41,9 +42,10 @@ class TermAcceptorSource {
 
   virtual bool ok() const noexcept = 0;
 
-  virtual SeekTermIterator::ptr Iterator(const TermReader& reader) const = 0;
+  virtual SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                         ArenaAllocator& arena) const = 0;
 
-  virtual TermPredicate::ptr Predicate() const = 0;
+  virtual TermPredicate::ptr Predicate(TrackedAllocator<> alloc) const = 0;
 
   virtual std::shared_ptr<const RegexpAcceptor> Automaton() const {
     return nullptr;
@@ -51,21 +53,31 @@ class TermAcceptorSource {
 };
 
 struct TermBounds {
-  bstring lower;
-  bstring upper;
+  explicit TermBounds(TrackedAllocator<> alloc)
+    : lower{TrackedAllocator<byte_type>{alloc}},
+      upper{TrackedAllocator<byte_type>{alloc}} {}
+
+  TermBounds(TrackedBstring lower, TrackedBstring upper) noexcept
+    : lower{std::move(lower)}, upper{std::move(upper)} {}
+
+  TrackedBstring lower;
+  TrackedBstring upper;
 };
 
-TermAcceptorSource::ptr MakePatternSource(bytes_view pattern, PatternKind kind);
+TermAcceptorSource::ptr MakePatternSource(bytes_view pattern, PatternKind kind,
+                                          TrackedAllocator<> alloc);
 
 TermAcceptorSource::ptr MakeFuzzySource(
-  std::shared_ptr<const LevenshteinAcceptor> fuzzy, bool starts_with);
+  std::shared_ptr<const LevenshteinAcceptor> fuzzy, bool starts_with,
+  TrackedAllocator<> alloc);
 
 TermAcceptorSource::ptr MakeJointSource(
   std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
-  std::shared_ptr<const LevenshteinAcceptor> fuzzy);
+  std::shared_ptr<const LevenshteinAcceptor> fuzzy, TrackedAllocator<> alloc);
 
 TermAcceptorSource::ptr MakeConjunctionSource(TermAcceptorSource::ptr driver,
                                               TermBounds bounds,
-                                              Filter::ptr residual);
+                                              Filter::ptr residual,
+                                              TrackedAllocator<> alloc);
 
 }  // namespace irs

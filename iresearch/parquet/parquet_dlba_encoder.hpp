@@ -21,7 +21,7 @@ public:
 
 public:
 	template <class T>
-	void BeginWrite(Allocator &, WriteStream &, const T &) {
+	void BeginWrite(irs::TrackedAllocator<>, WriteStream &, const T &) {
 		throw InternalException("DlbaEncoder should only be used with strings");
 	}
 
@@ -43,8 +43,8 @@ private:
 };
 
 template <>
-inline void DlbaEncoder::BeginWrite(Allocator &allocator, WriteStream &writer, const string_t &first_value) {
-	buffer = allocator.Allocate(string_buffer_size + 1);
+inline void DlbaEncoder::BeginWrite(irs::TrackedAllocator<> allocator, WriteStream &writer, const string_t &first_value) {
+	buffer = AllocatedData(allocator, string_buffer_size + 1);
 	stream = std::make_unique<MemoryStream>(buffer.get(), buffer.GetSize());
 	dbp_encoder.BeginWrite(writer, UnsafeNumericCast<int64_t>(first_value.GetSize()));
 	stream->WriteData(const_data_ptr_cast(first_value.GetData()), first_value.GetSize());

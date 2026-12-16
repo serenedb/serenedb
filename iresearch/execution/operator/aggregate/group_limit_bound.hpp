@@ -64,7 +64,7 @@ public:
 		return boundary;
 	}
 
-	std::unique_ptr<GroupBoundKeys> CreateKeys(Allocator &allocator) const;
+	std::unique_ptr<GroupBoundKeys> CreateKeys(irs::TrackedAllocator<> allocator) const;
 	void Publish(GroupBoundKeys &keys);
 	bool Freeze(std::vector<string_t> &keys);
 	void Reset();
@@ -85,7 +85,7 @@ private:
 
 class GroupLimitBoundSink {
 public:
-	GroupLimitBoundSink(Allocator &allocator, const GroupLimitBound &bound);
+	GroupLimitBoundSink(irs::TrackedAllocator<> allocator, const GroupLimitBound &bound);
 
 	idx_t Select(GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel);
 	void AddNewGroups(GroupLimitBound &bound, GroupedAggregateHashTable &ht, idx_t new_groups,
@@ -107,7 +107,7 @@ private:
 
 class GroupLimitBoundSource {
 public:
-	GroupLimitBoundSource(Allocator &allocator, const GroupLimitBound &bound);
+	GroupLimitBoundSource(irs::TrackedAllocator<> allocator, const GroupLimitBound &bound);
 
 	optional_idx Select(const GroupLimitBound &bound, DataChunk &groups, SelectionVector &sel);
 

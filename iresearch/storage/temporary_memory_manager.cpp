@@ -6,6 +6,7 @@
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -103,6 +104,8 @@ void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context) {
 
 	memory_limit =
 	    LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(buffer_manager.GetMaxMemory()));
+	available_memory = LossyNumericCast<idx_t>(
+	    MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(buffer_manager.GetBufferPool().GetOperatorMemoryLimit()));
 	has_temporary_directory = buffer_manager.HasTemporaryDirectory();
 	num_threads = TaskScheduler::QueryThreads(context);
 	num_connections = ConnectionManager::Get(context).GetConnectionCount();
@@ -142,7 +145,7 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 	} else if (!has_temporary_directory) {
 		// We cannot offload, so we cannot limit memory usage. Set reservation equal to the remaining size
 		SetReservation(temporary_memory_state, temporary_memory_state.GetRemainingSize());
-	} else if (reservation - temporary_memory_state.GetReservation() + lower_bound >= memory_limit) {
+	} else if (reservation - temporary_memory_state.GetReservation() + lower_bound >= available_memory) {
 		// We overshot. Set reservation equal to the minimum
 		SetReservation(temporary_memory_state, lower_bound);
 	} else {
@@ -151,7 +154,7 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 		// 2. The max memory per query
 		// 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
 		auto upper_bound = MinValue(temporary_memory_state.GetRemainingSize(), query_max_memory);
-		const auto free_memory = memory_limit - (reservation - temporary_memory_state.GetReservation());
+		const auto free_memory = available_memory - (reservation - temporary_memory_state.GetReservation());
 		upper_bound = MinValue(upper_bound,
 		                       LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(free_memory)));
 		upper_bound = MinValue(upper_bound, free_memory);
@@ -160,7 +163,8 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 		if (lower_bound >= upper_bound) {
 			new_reservation = lower_bound;
 		} else {
-			new_reservation = remaining_size > memory_limit ? ComputeReservation(temporary_memory_state) : upper_bound;
+			new_reservation =
+			    remaining_size > available_memory ? ComputeReservation(temporary_memory_state) : upper_bound;
 		}
 
 		SetReservation(temporary_memory_state, new_reservation);
@@ -352,10 +356,10 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 	}
 	const idx_t n = i;
 
-	if (sum_of_initial_res >= memory_limit) {
+	if (sum_of_initial_res >= available_memory) {
 		return res[state_index.GetIndex()];
 	}
-	const auto free_memory = memory_limit - sum_of_initial_res;
+	const auto free_memory = available_memory - sum_of_initial_res;
 
 	// Distribute memory in OPTIMIZATION_ITERATIONS
 	idx_t remaining_memory = free_memory;

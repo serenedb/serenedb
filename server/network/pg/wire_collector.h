@@ -174,9 +174,7 @@ class WireSinkContext {
 
   // Registering wakes the session so a drain pass is guaranteed to follow every
   // registration -- otherwise a sink registering right after the session's last
-  // drain would sleep forever. Sinks must never fire the callbacks themselves:
-  // a callback for a task that does not end up descheduled spins
-  // Executor::RescheduleTask indefinitely.
+  // drain would sleep forever.
   void BlockSink(const duckdb::InterruptState& state) {
     {
       std::lock_guard lock{_lock};

@@ -5,12 +5,7 @@ show-column-names false
 statement ok
 CREATE SCHEMA "SCHEMA";
 
-onlyif duckdb
-statement error
-CREATE TYPE "ENUM" AS ENUM('ALL');
-
 # serened matches a quoted name exactly, as PostgreSQL does, so "ENUM" names a new type
-skipif duckdb
 statement ok
 CREATE TYPE "ENUM" AS ENUM('ALL');
 

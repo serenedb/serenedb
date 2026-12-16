@@ -119,6 +119,7 @@ AREAS = [
     ("vacuum/*", "pg duck", "VACUUM of our tables"),
     ("transactions/*", "pg duck", "our transactions"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
+    ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
     ("parallelism/interquery/*", "pg duck", "concurrent transactions on our tables"),
     ("explain/*", "sdb", "query plans are serened's own"),
     ("pragma/profiling/*", "sdb", "profiler output is serened's own"),

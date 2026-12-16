@@ -232,13 +232,12 @@ class Acceptor final
           ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &v, sizeof(v));
         }
       }
-      // Take the WaitGroup slot before posting Start: Stop() above is
+      // Take the WaitGroup slot before starting the session: Stop() above is
       // synchronous on this strand, so once Server::stop() releases the
       // group's hold every session-to-be is already counted.
       _deps.sessions->Add();
       absl::Cleanup release_slot = [this] { _deps.sessions->Done(); };
-      asio_ns::post(connection->Lowest().get_executor(),
-                    [connection] { connection->Start(); });
+      connection->Start();
       std::move(release_slot).Cancel();
     }
     co_return {};

@@ -92,61 +92,6 @@ uint64_t EncodeCost(uint64_t bytes, uint64_t rows) {
          static_cast<uint64_t>(static_cast<double>(rows) * kEncodeCostPerRow);
 }
 
-class ColumnBudget final : public StagingBudget {
- public:
-  ColumnBudget(MergeMemory& memory, std::atomic_uint64_t& row_bytes,
-               uint64_t admitted) noexcept
-    : _memory{memory}, _row_bytes{row_bytes}, _admitted{admitted} {}
-
-  ~ColumnBudget() final {
-    if (_extra != 0) {
-      _memory.Release(_extra);
-    }
-  }
-
-  bool Grow(uint64_t staged, size_t chunks) final {
-    const auto next = staged + staged / chunks;
-    if (next <= _admitted + _extra) {
-      return true;
-    }
-    const auto more = next - _admitted - _extra;
-    if (!_memory.TryHold(more)) {
-      return false;
-    }
-    _extra += more;
-    return true;
-  }
-
-  void Sealed(uint64_t staged, uint64_t rows) noexcept final {
-    if (rows != 0) {
-      _row_bytes.store(math::DivCeil64(staged, rows),
-                       std::memory_order_relaxed);
-    }
-    if (_extra != 0) {
-      _memory.Release(std::exchange(_extra, 0));
-    }
-  }
-
- private:
-  MergeMemory& _memory;
-  std::atomic_uint64_t& _row_bytes;
-  uint64_t _admitted;
-  uint64_t _extra = 0;
-};
-
-class BudgetedItem final : public MergeItem {
- public:
-  BudgetedItem(std::unique_ptr<ColumnBudget> budget,
-               std::unique_ptr<MergeItem> item) noexcept
-    : _budget{std::move(budget)}, _item{std::move(item)} {}
-
-  bool Step() final { return _item->Step(); }
-
- private:
-  std::unique_ptr<ColumnBudget> _budget;
-  std::unique_ptr<MergeItem> _item;
-};
-
 auto& Member(auto& field, DictMember member) noexcept {
   return field.members[static_cast<size_t>(member)];
 }
@@ -690,22 +635,18 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
 
 std::unique_ptr<MergeItem> MergePlan::MergeColumn(const MergeUnit& unit) {
   auto& row_bytes = _row_bytes[unit.slot];
-  auto budget = std::make_unique<ColumnBudget>(
-    _memory, row_bytes, unit.rows * row_bytes.load(std::memory_order_relaxed));
-  auto* staging = budget.get();
+  const StagingBudget budget{
+    _memory, row_bytes, unit.rows * row_bytes.load(std::memory_order_relaxed)};
   const auto it = _parts.find(unit.id);
   if (it == _parts.end()) {
-    return std::make_unique<BudgetedItem>(
-      std::move(budget), _columns->MergeColumn(unit.id, *_col_writer, staging));
+    return _columns->MergeColumn(unit.id, *_col_writer, budget);
   }
   const auto& parts = it->second;
   const auto first = parts.starts[unit.part];
-  return std::make_unique<BudgetedItem>(
-    std::move(budget),
-    _columns->MergePart(unit.id, unit.part,
-                        std::span{parts.ranges}.subspan(
-                          first, parts.starts[unit.part + 1] - first),
-                        *_col_writer, staging));
+  return _columns->MergePart(unit.id, unit.part,
+                             std::span{parts.ranges}.subspan(
+                               first, parts.starts[unit.part + 1] - first),
+                             *_col_writer, budget);
 }
 
 uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
@@ -744,8 +685,7 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       KeyedDicts(_field_meta_map), _splits, _postings);
   }
   _postings_item->AllowParts(std::min(link + 1, _term_parts.size()));
-  return std::make_unique<FunctionItem>(
-    [this] { return _postings_item->Step(); });
+  return MakeFunctionItem([this] { return _postings_item->Step(); });
 }
 
 bool MergePlan::EndPostings(size_t link) {
@@ -794,7 +734,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
   }
   std::unique_ptr<MergeItem> inputs;
   if (!_doc_map.empty()) {
-    inputs = std::make_unique<FunctionItem>([this, input = size_t{0}] mutable {
+    inputs = MakeFunctionItem([this, input = size_t{0}] mutable {
       ComputeFieldMeta(_field_meta_map, _index_features,
                        *_doc_map[input].reader, _field_options);
       return ++input != _doc_map.size();

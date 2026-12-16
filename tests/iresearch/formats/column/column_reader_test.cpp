@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -64,6 +65,7 @@
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
+#include <iresearch/index/merge/merge_memory.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -8925,34 +8927,19 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   }
 }
 
-class CappedStaging final : public irs::StagingBudget {
- public:
-  explicit CappedStaging(size_t chunks) noexcept : _chunks{chunks} {}
-
-  bool Grow(uint64_t, size_t chunks) final { return chunks < _chunks; }
-
-  void Sealed(uint64_t, uint64_t rows) noexcept final {
-    _sealed.push_back(rows);
-  }
-
-  const std::vector<uint64_t>& SealedRows() const noexcept { return _sealed; }
-
- private:
-  size_t _chunks;
-  std::vector<uint64_t> _sealed;
-};
-
 TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
   constexpr irs::field_id kId = 1;
   constexpr uint64_t kRows = 20000;
+  constexpr uint64_t kAllChunks =
+    (kRows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
   constexpr uint64_t kChunks = 3;
   const auto type = duckdb::LogicalType::VARCHAR;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   std::vector<duckdb::Value> expected;
   WriteViaSql(Db(), dir, "src", kId, type,
               absl::StrCat("SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE "
-                           "'staged-value-longer-than-inline-' || i END "
-                           "FROM range(",
+                           "'staged-value-longer-than-inline-' || (i + 10000) "
+                           "END FROM range(",
                            kRows, ") t(i)"),
               DEFAULT_ROW_GROUP_SIZE, expected);
   const auto written = tests::MakeSegment(1, kRows, kRows, 0,
@@ -8963,23 +8950,35 @@ TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
                      .col_reader = &written.segment->Reader(),
                      .alive_count = kRows},
   };
-  CappedStaging capped{kChunks};
-  for (auto* budget : {static_cast<CappedStaging*>(nullptr), &capped}) {
-    irs::ColWriter out{Db(), dir.Tracker(budget ? "capped" : "plain")};
+  const auto merge = [&](std::string_view name, irs::MergeMemory& memory) {
+    std::atomic_uint64_t row_bytes{0};
+    irs::ColWriter out{Db(), dir.Tracker(name)};
     irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
     merger.Open(kId, out);
-    const auto item = merger.MergeColumn(kId, out, budget);
+    const auto item =
+      merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});
     while (item->Step()) {
     }
     ASSERT_TRUE(out.Commit(kRows));
-    dir.Seal(budget ? "capped" : "plain", *out.TakeReader());
-  }
-  constexpr uint64_t kSealed = kChunks * STANDARD_VECTOR_SIZE;
-  EXPECT_EQ(
-    (std::vector<uint64_t>{kSealed, kSealed, kSealed, kRows - 3 * kSealed}),
-    capped.SealedRows());
+    dir.Seal(name, *out.TakeReader());
+    EXPECT_NE(0, row_bytes.load());
+    EXPECT_EQ(0, memory.Held());
+  };
+  irs::MergeMemory ample;
+  ASSERT_NO_FATAL_FAILURE(merge("plain", ample));
+  const auto chunk_bytes = ample.Peak() / kAllChunks;
+  irs::MergeMemory tight;
+  tight.SetReservation(kChunks * chunk_bytes + chunk_bytes / 2);
+  ASSERT_NO_FATAL_FAILURE(merge("capped", tight));
   irs::SegmentReader plain = irs::tests::OpenColReader(dir, "plain");
   irs::SegmentReader sealed = irs::tests::OpenColReader(dir, "capped");
+  std::vector<uint64_t> starts;
+  for (size_t b = 0; b != sealed.Column(kId)->DataBlocks().size(); ++b) {
+    starts.push_back(sealed.Column(kId)->DataBlockFirstRow(b));
+  }
+  constexpr uint64_t kSealed = kChunks * STANDARD_VECTOR_SIZE;
+  EXPECT_EQ((std::vector<uint64_t>{0, kSealed, 2 * kSealed, 3 * kSealed}),
+            starts);
   EXPECT_LT(plain.Column(kId)->DataBlocks().size(),
             sealed.Column(kId)->DataBlocks().size());
   EXPECT_TRUE(absl::c_equal(plain.RowGroupStarts(), sealed.RowGroupStarts()));

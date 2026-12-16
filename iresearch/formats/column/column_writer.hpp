@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/common/types.hpp>
@@ -44,6 +45,7 @@
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/types.hpp"
 
 namespace irs {
@@ -125,11 +127,20 @@ class ColumnSource final {
 
 class StagingBudget {
  public:
-  virtual ~StagingBudget() = default;
+  StagingBudget() = default;
+  StagingBudget(MergeMemory& memory, std::atomic_uint64_t& row_bytes,
+                uint64_t admitted) noexcept
+    : _memory{&memory}, _row_bytes{&row_bytes}, _admitted{admitted} {}
 
-  [[nodiscard]] virtual bool Grow(uint64_t staged, size_t chunks) = 0;
+  [[nodiscard]] bool Grow(std::span<const WriteChunk> staged);
 
-  virtual void Sealed(uint64_t staged, uint64_t rows) noexcept = 0;
+  void Sealed(std::span<const WriteChunk> staged, uint64_t rows) noexcept;
+
+ private:
+  MergeMemory* _memory = nullptr;
+  std::atomic_uint64_t* _row_bytes = nullptr;
+  uint64_t _admitted = 0;
+  uint64_t _extra = 0;
 };
 
 class ColumnWriter final {
@@ -183,7 +194,7 @@ class ColumnWriter final {
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
 
-  void SetBudget(StagingBudget* budget) noexcept { _budget = budget; }
+  void SetBudget(const StagingBudget& budget) noexcept { _budget = budget; }
 
   void Finish() { SealRowGroup(); }
 
@@ -281,7 +292,7 @@ class ColumnWriter final {
   const ReadContext* _shared_source = nullptr;
   uint64_t _shared_from = 0;
   uint64_t _shared_to = 0;
-  StagingBudget* _budget = nullptr;
+  StagingBudget _budget;
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
   int64_t _variant_min_shred_size = -1;

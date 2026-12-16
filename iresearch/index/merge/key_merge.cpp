@@ -527,7 +527,7 @@ void KeyOrder::Begin(size_t partitions) {
 
 std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
   const auto call = [](auto&& work) {
-    return std::make_unique<FunctionItem>(
+    return MakeFunctionItem(
       [work = std::forward<decltype(work)>(work)]() mutable {
         work();
         return false;

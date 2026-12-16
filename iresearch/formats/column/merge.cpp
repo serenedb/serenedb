@@ -901,7 +901,7 @@ class ColumnMerger::PartItem final : public MergeItem {
  public:
   PartItem(ColumnMerger& merger, field_id column, uint32_t part,
            std::span<const ColumnRange> ranges, ColWriter& output,
-           StagingBudget* budget)
+           const StagingBudget& budget)
     : _merger{&merger},
       _column{column},
       _part{part},
@@ -1045,7 +1045,7 @@ std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(field_id column,
 
 std::unique_ptr<MergeItem> ColumnMerger::MergePart(
   field_id column, uint32_t part, std::span<const ColumnRange> ranges,
-  ColWriter& output, StagingBudget* budget) {
+  ColWriter& output, const StagingBudget& budget) {
   SDB_ASSERT(!ranges.empty());
   return std::make_unique<PartItem>(*this, column, part, ranges, output,
                                     budget);
@@ -1055,9 +1055,8 @@ void ColumnMerger::Open(field_id column, ColWriter& output) const {
   output.OpenColumn(column, First(column).Type(), WriterOptions(column));
 }
 
-std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(field_id column,
-                                                     ColWriter& output,
-                                                     StagingBudget* budget) {
+std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(
+  field_id column, ColWriter& output, const StagingBudget& budget) {
   auto& cw = output.OpenedColumn(column);
   cw.SetBudget(budget);
   const auto opts = Options(column);

@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <absl/functional/any_invocable.h>
-
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
+#include <memory>
 #include <utility>
 
 namespace irs {
@@ -42,15 +41,20 @@ class MergeItem {
   virtual bool Step() = 0;
 };
 
+template<typename Func>
 class FunctionItem final : public MergeItem {
  public:
-  explicit FunctionItem(absl::AnyInvocable<bool()> step) noexcept
-    : _step{std::move(step)} {}
+  explicit FunctionItem(Func step) : _step{std::move(step)} {}
 
   bool Step() final { return _step(); }
 
  private:
-  absl::AnyInvocable<bool()> _step;
+  Func _step;
 };
+
+template<typename Func>
+std::unique_ptr<MergeItem> MakeFunctionItem(Func step) {
+  return std::make_unique<FunctionItem<Func>>(std::move(step));
+}
 
 }  // namespace irs

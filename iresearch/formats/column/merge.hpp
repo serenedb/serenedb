@@ -100,12 +100,12 @@ class ColumnMerger {
   void Open(field_id column, ColWriter& output) const;
 
   std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output,
-                                         StagingBudget* budget = nullptr);
+                                         const StagingBudget& budget = {});
 
   std::unique_ptr<MergeItem> MergePart(field_id column, uint32_t part,
                                        std::span<const ColumnRange> ranges,
                                        ColWriter& output,
-                                       StagingBudget* budget = nullptr);
+                                       const StagingBudget& budget = {});
 
  private:
   struct KeptRows {

@@ -31,6 +31,7 @@
 #include <cmath>
 #include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/enums/http_status_code.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/value.hpp>
@@ -1334,6 +1335,9 @@ Response Fetch(const Request& request, const Options& options) {
   response.url = request.url;
   Sink sink{response};
   auto result = Send(request, options, sink);
+  if (result.interrupted) {
+    throw duckdb::InterruptException();
+  }
   response.status = result.status;
   response.error = std::move(result.error);
   return response;

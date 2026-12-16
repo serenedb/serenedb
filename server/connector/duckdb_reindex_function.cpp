@@ -700,6 +700,8 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
 // the rescan supersedes them).
 void DemoteEqCoveredToRescan(const Source& src, FileDiff& files,
                              IcebergObserve& observe) {
+  irs::containers::ReserveMore(files.del_files, observe.eq_covered.size());
+  irs::containers::ReserveMore(files.scan, observe.eq_covered.size());
   for (auto& covered : observe.eq_covered) {
     std::erase_if(observe.del_masks, [&](const auto& mask) {
       return mask.file_id == covered.file_id;

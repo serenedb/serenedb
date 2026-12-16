@@ -245,8 +245,8 @@ bool Parse(std::string_view id, ParsedLocale &result) {
 			script_length++;
 		}
 		if (!too_long && script_length == 4) {
+			irs::containers::ReserveMore(result.script, 4);
 			result.script.push_back(ToUpper(sub[0]));
-			irs::containers::ReserveMore(result.script, 4 - 1);
 			for (size_t i = 1; i < 4; i++) {
 				result.script.push_back(ToLower(sub[i]));
 			}

@@ -443,6 +443,7 @@ std::unique_ptr<Expression> IcebergMultiFileReader::CreateEqualityDeleteExpressi
 			throw InvalidConfigurationException("Equality delete file contains an unexpected number of columns");
 		}
 		auto row_count = equality_values.size();
+		irs::containers::ReserveMore(rows, row_count);
 		for (idx_t row_index = 0; row_index < row_count; row_index++) {
 			std::vector<std::unique_ptr<Expression>> equalities;
 			for (idx_t column_index = 0; column_index < equality_ids.size(); column_index++) {

@@ -605,6 +605,7 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
           }
         });
     }
+    irs::containers::ReserveMore(state.rows, tables.size());
     for (auto table : tables) {
       uint64_t docs_count = 0;
       bool first = true;

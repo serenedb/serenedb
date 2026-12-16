@@ -133,6 +133,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
       });
   const auto databases =
     SereneDBDatabases(duckdb::DatabaseManager::Get(context));
+  irs::containers::ReserveMore(lines, remote.size());
   for (const auto& [dbid, count] : remote) {
     const auto database = absl::c_find_if(
       databases, [&](const auto& db) { return db->oid == dbid; });

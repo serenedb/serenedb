@@ -19,8 +19,8 @@ static Value GetFieldIdValue(const IcebergColumnDefinition &column) {
 		return column_value;
 	}
 	child_list_t<Value> values;
+	values.reserve(column.GetChildCount() + 1);
 	values.emplace_back("__duckdb_field_id", std::move(column_value));
-	irs::containers::ReserveMore(values, column.GetChildCount());
 	for (idx_t i = 0; i < column.GetChildCount(); i++) {
 		auto child = column.GetChild(i);
 		values.emplace_back(child->name, GetFieldIdValue(*child));

@@ -676,6 +676,7 @@ using NamespaceArrays = duckdb::VectorIterator<
 std::vector<XmlNamespace> NamespacesOf(
   const NamespaceArrays::ValueEntry& entry) {
   std::vector<XmlNamespace> spaces;
+  spaces.reserve(entry.GetListLength());
   for (const auto pair : entry.GetChildValues()) {
     if (!pair.IsValid() || pair.GetListLength() != 2) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),

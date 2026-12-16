@@ -270,6 +270,7 @@ void ReadDimensions(const IntegerList& list, duckdb::idx_t row,
   const auto index = list.lists.sel->get_index(row);
   const auto entry = list.lists.GetData<duckdb::list_entry_t>()[index];
   out.clear();
+  out.reserve(entry.length);
   for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
     const auto value = list.values.sel->get_index(i);
     if (!list.values.validity.RowIsValid(value)) {

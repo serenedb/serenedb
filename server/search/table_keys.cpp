@@ -164,10 +164,15 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
     spec.referenced_table = parent->oid;
     spec.referenced_field = referenced->oid;
     const auto& parent_columns = parent->GetColumns();
+    const auto indexes =
+      referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
+        parent_columns);
+    spec.key.columns.reserve(indexes.size());
+    spec.names.reserve(indexes.size());
+    spec.types.reserve(indexes.size());
     std::vector<duckdb::LogicalType> own_types;
-    for (const auto index :
-         referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
-           parent_columns)) {
+    own_types.reserve(indexes.size());
+    for (const auto index : indexes) {
       const auto& parent_column = parent_columns.GetColumn(index);
       const auto at =
         absl::c_find_if(fk.pk_columns,

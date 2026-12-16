@@ -840,6 +840,7 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
       if (!content.constraints.empty()) {
         auto& oids = catalog.GetDatabase().GetDatabaseManager();
         std::vector<duckdb::idx_t> restored;
+        restored.reserve(content.constraints.size());
         auto& table = LoggedTable(catalog, transaction, oid);
         auto& made_constraints = table.GetConstraints();
         for (const auto& created : content.constraints) {
@@ -1093,6 +1094,8 @@ std::vector<std::vector<uint8_t>> CompactHistory(
 
   for (size_t r = 0; r < records.size(); ++r) {
     auto& record = records[r];
+    irs::containers::ReserveMore(changes, record.changes.size());
+    irs::containers::ReserveMore(folded, record.changes.size());
     for (const auto& change : record.changes) {
       const auto at = change_life.size();
       const Key key{change.catalog, change.oid};

@@ -209,10 +209,10 @@ std::unique_ptr<duckdb::FunctionData> StatsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
+  irs::containers::ReserveMore(names, 10);
+  irs::containers::ReserveMore(types, 10);
   names.emplace_back("subid");
   types.emplace_back(OID());
-  irs::containers::ReserveMore(names, 9);
-  irs::containers::ReserveMore(types, 9);
   for (const std::string_view name :
        {"apply_error_count", "sync_error_count", "confl_insert_exists",
         "confl_update_origin_differs", "confl_update_exists",

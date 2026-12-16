@@ -224,6 +224,7 @@ Question MakeQuestion(std::string key, SystemOneType type,
 std::vector<Question> ParseStructQuestions(const duckdb::Value& value) {
   std::vector<Question> questions;
   const auto& children = duckdb::StructValue::GetChildren(value);
+  questions.reserve(children.size());
   for (size_t i = 0; i != children.size(); ++i) {
     auto key =
       duckdb::StructType::GetChildName(value.type(), i).GetIdentifierName();

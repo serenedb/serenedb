@@ -370,6 +370,8 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   }
 
   auto& get = plan->Cast<duckdb::LogicalGet>();
+  irs::containers::ReserveMore(info->column_ids, get.GetColumnIds().size());
+  irs::containers::ReserveMore(info->scan_types, get.GetColumnIds().size() + 1);
   for (const auto& column_id : get.GetColumnIds()) {
     if (column_id.IsVirtualColumn()) {
       THROW_SQL_ERROR(

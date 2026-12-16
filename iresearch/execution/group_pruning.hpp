@@ -26,14 +26,18 @@ public:
 	}
 
 	template <PrunedAmount AMOUNT>
-	int64_t Amount(const const_data_ptr_t row) const {
+	static int64_t AmountAt(const const_data_ptr_t state) {
 		if constexpr (AMOUNT == PrunedAmount::WIDE_SUM) {
-			const auto sum = Load<hugeint_t>(row + state_offset);
+			const auto sum = Load<hugeint_t>(state);
 			const auto maximum = NumericLimits<int64_t>::Maximum();
 			return sum.upper != 0 || sum.lower > uint64_t(maximum) ? maximum : int64_t(sum.lower);
 		} else {
-			return Load<int64_t>(row + state_offset);
+			return Load<int64_t>(state);
 		}
+	}
+	template <PrunedAmount AMOUNT>
+	int64_t Amount(const const_data_ptr_t row) const {
+		return AmountAt<AMOUNT>(row + state_offset);
 	}
 	int64_t Amount(const const_data_ptr_t row) const {
 		return amount == PrunedAmount::WIDE_SUM ? Amount<PrunedAmount::WIDE_SUM>(row) : Amount<PrunedAmount::COUNT>(row);
@@ -198,6 +202,7 @@ private:
 	std::vector<uint32_t> sorted_loads;
 	std::unique_ptr<uint32_t[]> row_bins;
 	idx_t row_bins_capacity = 0;
+	uint64_t chunk_amounts[STANDARD_VECTOR_SIZE];
 	std::vector<hash_t> sampled_hashes;
 	RandomEngine random;
 };

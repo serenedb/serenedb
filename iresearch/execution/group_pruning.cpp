@@ -334,6 +334,20 @@ void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[], cons
                       AMOUNT &&amount_of) {
 	const auto mask = (hash_t(1) << bits) - 1;
 	const auto offset = hash_offset;
+	if constexpr (std::is_same_v<BINS, PackedBins> && POSITIONAL) {
+		D_ASSERT(count <= STANDARD_VECTOR_SIZE);
+		for (idx_t i = 0; i < count; i++) {
+			const auto row = rows[i];
+			const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
+			bins_of_rows[i] = bin;
+			chunk_amounts[i] = amount_of(row);
+			__builtin_prefetch(words + bin / BINS::BINS_PER_WORD, 1);
+		}
+		for (idx_t i = 0; i < count; i++) {
+			BINS::Add(words, bins_of_rows[i], chunk_amounts[i]);
+		}
+		return;
+	}
 	for (idx_t i = 0; i < count; i++) {
 		const auto row = rows[i];
 		const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
@@ -352,10 +366,11 @@ void RowBins::AddRows(typename BINS::Word words[], const optional_idx position, 
 	const auto bins_of_rows = at_position ? row_bins.get() + position.GetIndex() : nullptr;
 	irs::Resolve(at_position, [&]<bool POSITIONAL> IRS_FORCE_INLINE {
 		irs::Resolve(pruning.amount, [&]<PrunedAmount AMOUNT> IRS_FORCE_INLINE {
+			const auto state_offset = pruning.state_offset;
 			const auto shift = AMOUNT == PrunedAmount::COUNT ? 0 : amount_shift;
 			const auto round_up = (uint64_t(1) << shift) - 1;
 			AddRows<BINS, POSITIONAL>(words, bins_of_rows, rows, count, [&](const data_ptr_t row) IRS_FORCE_INLINE {
-				return (uint64_t(pruning.Amount<AMOUNT>(row)) + round_up) >> shift;
+				return (uint64_t(GroupPruning::AmountAt<AMOUNT>(row + state_offset)) + round_up) >> shift;
 			});
 		});
 	});

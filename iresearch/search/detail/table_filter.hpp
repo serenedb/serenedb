@@ -47,13 +47,14 @@ struct TableFilter {
 
   virtual bool Foldable() const noexcept = 0;
 
-  virtual uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
-                                 uint32_t words) = 0;
-
   virtual uint32_t Narrow(doc_id_t* docs, score_t* scores, uint32_t n) = 0;
 
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                           score_t* scores, uint32_t words) = 0;
+
+  virtual uint64_t Count(doc_id_t base, uint64_t* mask, uint32_t words) = 0;
+
+  virtual uint64_t Count(doc_id_t first, uint32_t n) = 0;
 
   virtual void Rewind() {}
 
@@ -149,7 +150,7 @@ class Narrowing {
   IRS_FORCE_INLINE uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
                                           uint32_t words) const {
     if constexpr (kTable) {
-      return _table->CountAndClear(base, mask, words);
+      return _table->Count(base, mask, words);
     } else {
       return detail::CountAndClear(mask, words);
     }
@@ -158,9 +159,17 @@ class Narrowing {
   IRS_FORCE_INLINE uint64_t Count(doc_id_t base, uint64_t* mask,
                                   uint32_t words) const {
     if constexpr (kTable) {
-      return _table->CountAndClear(base, mask, words);
+      return _table->Count(base, mask, words);
     } else {
       return static_cast<uint32_t>(CountBits(mask, words));
+    }
+  }
+
+  IRS_FORCE_INLINE uint64_t Count(doc_id_t first, uint32_t n) const {
+    if constexpr (kTable) {
+      return _table->Count(first, n);
+    } else {
+      return n;
     }
   }
 

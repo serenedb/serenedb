@@ -1193,11 +1193,18 @@ class DeadRange final : public irs::detail::TableFilter {
 
   double Share() const final { return irs::detail::kUnknownShare; }
 
-  uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
-                         uint32_t words) final {
+  uint64_t Count(irs::doc_id_t base, uint64_t* mask, uint32_t words) final {
     const uint64_t live = Narrow(base, mask, mask, nullptr, words);
     std::memset(mask, 0, words * sizeof(uint64_t));
     return live;
+  }
+
+  uint64_t Count(irs::doc_id_t first, uint32_t n) final {
+    uint64_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += !Dead(first + i);
+    }
+    return kept;
   }
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final {

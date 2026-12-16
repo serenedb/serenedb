@@ -27,11 +27,19 @@
 
 namespace irs {
 
+bool MasksValues(const duckdb::TableFilterState& state) noexcept;
+
 duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
                               duckdb::Vector& vector,
                               duckdb::TableFilterState& filter_state,
                               duckdb::idx_t scan_count,
                               duckdb::idx_t& approved_tuple_count);
+
+void FilterBits(duckdb::Vector& values, duckdb::idx_t count, uint64_t* mask,
+                duckdb::TableFilterState& filter_state);
+
+duckdb::idx_t CountPassing(duckdb::Vector& values, duckdb::idx_t count,
+                           duckdb::TableFilterState& filter_state);
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
                      duckdb::idx_t span);

@@ -47,11 +47,19 @@ class EvenDocs final : public irs::detail::TableFilter {
 
   bool Foldable() const noexcept final { return true; }
 
-  uint64_t CountAndClear(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
+  uint64_t Count(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
     uint64_t kept = 0;
     for (uint32_t i = 0; i != words; ++i) {
       kept += static_cast<uint64_t>(std::popcount(mask[i] & kEven));
       mask[i] = 0;
+    }
+    return kept;
+  }
+
+  uint64_t Count(irs::doc_id_t first, uint32_t n) final {
+    uint64_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += (first + i) % 2 == 0;
     }
     return kept;
   }

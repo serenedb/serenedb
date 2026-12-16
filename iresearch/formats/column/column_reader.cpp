@@ -48,6 +48,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
@@ -965,6 +966,45 @@ duckdb::idx_t ColumnReader::GatherFilter(
                      null_check, result);
 }
 
+duckdb::idx_t ColumnReader::CountFilter(ScanState& s, uint64_t anchor,
+                                        uint64_t count,
+                                        duckdb::SelectionVector& sel,
+                                        const duckdb::TableFilter& filter,
+                                        duckdb::TableFilterState& filter_state,
+                                        duckdb::Vector& scratch) const {
+  SDB_ASSERT(_children.empty());
+  duckdb::idx_t total = 0;
+  for (const uint64_t end = anchor + count; anchor < end;) {
+    NewOutputVector(s);
+    SkipTo(s, anchor);
+    BeginScanVector(s);
+    const auto& seg = *s.segments.back();
+    const auto rows = std::min<uint64_t>(end - anchor, RowsLeft(s));
+    if (seg.function.count && !filter_state.can_throw &&
+        (seg.function.validity ==
+           codecs::CompressionValidity::NoValidityRequired ||
+         ValiditySpanAllValid(s, anchor, rows))) {
+      ResetAllValid(scratch, STANDARD_VECTOR_SIZE);
+      total += seg.function.count(seg, s.st, rows, scratch, filter_state);
+      Advance(s, rows);
+      SkipValidity(s, rows);
+      anchor += rows;
+      continue;
+    }
+    const auto span = std::min<duckdb::idx_t>(rows, STANDARD_VECTOR_SIZE);
+    if (CodecFilters(s, anchor, span, filter_state, NullCheckKind::None)) {
+      total += FilterBlock(s, anchor, span, sel, span, filter, filter_state,
+                           NullCheckKind::None, scratch);
+    } else {
+      ResetAllValid(scratch, span);
+      ColumnReader::ScanCount(s, scratch, span, 0);
+      total += CountPassing(scratch, span, filter_state);
+    }
+    anchor += span;
+  }
+  return total;
+}
+
 bool ColumnReader::FiltersByBlock(const ScanState& s, uint64_t anchor,
                                   duckdb::idx_t span,
                                   NullCheckKind null_check) const noexcept {
@@ -1048,11 +1088,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool within_segment = RowsLeft(s) >= span;
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
-  const bool codec_filter =
-    within_segment && function.filter && !filter_state.can_throw &&
-    (self_valid || (null_check == NullCheckKind::None &&
-                    ValiditySpanAllValid(s, anchor, span)));
-  if (codec_filter) {
+  if (CodecFilters(s, anchor, span, filter_state, null_check)) {
     if (!self_valid) {
       ResetAllValid(result, span);
     }
@@ -1086,6 +1122,18 @@ duckdb::idx_t ColumnReader::FilterBlock(
     codecs::FilterRows(sel, result, filter_state, span, approved);
   }
   return approved;
+}
+
+bool ColumnReader::CodecFilters(ScanState& s, uint64_t anchor,
+                                duckdb::idx_t span,
+                                const duckdb::TableFilterState& filter_state,
+                                NullCheckKind null_check) const {
+  const auto& function = s.segments.back()->function;
+  return RowsLeft(s) >= span && function.filter && !filter_state.can_throw &&
+         (function.validity ==
+            codecs::CompressionValidity::NoValidityRequired ||
+          (null_check == NullCheckKind::None &&
+           ValiditySpanAllValid(s, anchor, span)));
 }
 
 bool ColumnReader::ValiditySpanAllValid(ScanState& s, uint64_t anchor,

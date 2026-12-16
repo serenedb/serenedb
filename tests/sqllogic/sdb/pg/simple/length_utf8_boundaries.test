@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE lu (id BIGINT, t TEXT USING COMPRESSION uncompressed, chars BIGINT)
+WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO lu SELECT i,
+  repeat('é', i % 23) || repeat('a', i % 41) || repeat('€', i % 5) || repeat('😀', i % 3),
+  i % 23 + i % 41 + i % 5 + i % 3
+FROM range(14145) t(i);
+
+
+query
+SELECT count(*) FILTER (WHERE length(t) <> chars) AS mismatches, max(octet_length(t)) AS longest,
+  count(DISTINCT octet_length(t)) AS byte_lengths
+FROM lu;
+----
+mismatches	longest	byte_lengths
+0	104	105
+
+
+statement ok
+VACUUM (FLUSH_TABLE) lu;
+
+
+query
+SELECT count(*) FILTER (WHERE length(t) <> chars) AS mismatches FROM lu;
+----
+mismatches
+0
+
+
+query
+SELECT count(*) FILTER (WHERE length(s) <> n) AS mismatches
+FROM (SELECT repeat('a', i % 37) || repeat('😀', i // 37 % 3) || repeat('é', i // 111 % 20) AS s,
+             i % 37 + i // 37 % 3 + i // 111 % 20 AS n
+      FROM range(2220) t(i));
+----
+mismatches
+0

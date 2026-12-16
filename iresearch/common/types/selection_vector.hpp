@@ -152,7 +152,8 @@ public:
 	}
 	buffer_ptr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
 	idx_t SliceInPlace(const SelectionVector &sel, idx_t count);
-	idx_t SelectMask(const uint64_t *mask, idx_t count, const SelectionVector *sel = nullptr);
+	idx_t SelectMask(const uint64_t *mask, idx_t count, const SelectionVector *sel = nullptr,
+	                 idx_t rows = DConstants::INVALID_INDEX);
 
 	inline const sel_t &operator[](idx_t index) const {
 		D_ASSERT(index < capacity);

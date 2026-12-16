@@ -159,8 +159,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
-  _cols.clear();
-  _rows.clear();
+  Clear();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -272,39 +271,26 @@ void ColFilterChain::FinishBind() {
   } else {
     _adaptive.reset();
   }
-  _dense = nullptr;
+  _dense = false;
   if (_rows.empty() && _cols.size() == 1) {
     const auto& c = _cols.front();
-    const auto& executor =
-      c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
-    if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
-        !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
-      _dense = executor.get();
-    }
+    _dense = !c.nested && !c.list_like && !c.row_gather && !c.extract &&
+             c.output_slots.empty() && c.null_check == NullCheckKind::None;
   }
   _point_reads = ClassifyPointReads();
 }
 
-template<bool Keep>
-duckdb::idx_t ColFilterChain::DenseMask(
-  irs::doc_id_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> in,
-  duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
-  uint64_t* mask = nullptr;
-  if constexpr (Keep) {
-    if (in != out) {
-      std::copy_n(in, words, out);
-    }
-    mask = out;
-  } else {
-    mask = in;
+duckdb::idx_t ColFilterChain::DenseMask(irs::doc_id_t base, const uint64_t* in,
+                                        uint64_t* out, duckdb::idx_t words) {
+  if (in != out) {
+    std::copy_n(in, words, out);
   }
   auto& f = _cols.front();
   const auto first = static_cast<uint64_t>(base) - irs::doc_limits::min();
   const auto end =
     std::min<uint64_t>(first + uint64_t{words} * 64, f.reader->RowCount());
   if (end <= first) {
-    std::fill_n(mask, words, uint64_t{0});
+    std::fill_n(out, words, uint64_t{0});
     return 0;
   }
   const auto cur = f.reader->GatherCursor(f.scan);
@@ -316,7 +302,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
   for (uint64_t row = first; row < end;) {
     const auto n = static_cast<duckdb::idx_t>(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
-    auto* chunk = mask + (row - first) / 64;
+    auto* chunk = out + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
     if (row >= f.checked.end || row < f.checked.begin) {
       f.checked = f.reader->Locate(row, f.checked);
@@ -338,17 +324,14 @@ duckdb::idx_t ColFilterChain::DenseMask(
       auto& values = f.scratch->Reset();
       f.reader->Scan(f.scan, values, n);
       values.Flatten();
-      _dense->FilterMask(values, n, chunk);
+      FilterBits(values, n, chunk, *f.state);
       kept = CountBits(chunk, chunk_words);
-    }
-    if constexpr (!Keep) {
-      std::fill_n(chunk, chunk_words, uint64_t{0});
     }
     total += kept;
     row += n;
   }
   if (const auto filled = (end - first + 63) / 64; filled < words) {
-    std::fill_n(mask + filled, words - filled, uint64_t{0});
+    std::fill_n(out + filled, words - filled, uint64_t{0});
   }
   return total;
 }
@@ -473,6 +456,7 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
 duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
                                          duckdb::SelectionVector& sel,
                                          duckdb::idx_t survivors) {
+  SDB_ASSERT(survivors < span || ListsWindowRows(sel, survivors, span));
   for (auto& row : _rows) {
     if (survivors == 0) {
       break;
@@ -525,6 +509,40 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
   return true;
 }
 
+duckdb::idx_t ColFilterChain::CountRun(uint64_t row, duckdb::idx_t n) {
+  return Empty() ? n : CountRows(row, row + n);
+}
+
+duckdb::idx_t ColFilterChain::CountRows(uint64_t row, uint64_t end) {
+  const auto* const window_col = WindowColumn();
+  duckdb::idx_t total = 0;
+  while (row < end) {
+    if (const auto dead = DeadUntil(row); dead != 0) {
+      row = std::min<uint64_t>(dead, end);
+      continue;
+    }
+    _sel.Initialize(_sel_data);
+    if (_dense) {
+      auto& f = _cols.front();
+      SDB_ASSERT(row >= f.checked.begin && row < f.checked.end);
+      const auto stop = std::min<uint64_t>(end, f.checked.end);
+      total +=
+        f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE
+          ? stop - row
+          : f.reader->CountFilter(f.scan, row, stop - row, _sel, *f.filter,
+                                  *f.state, f.scratch->Reset());
+      row = stop;
+      continue;
+    }
+    const auto span = std::min({_rg_ends.Of(window_col, row),
+                                row + STANDARD_VECTOR_SIZE, end}) -
+                      row;
+    total += FilterWindow(row, span, _sel, span, nullptr);
+    row += span;
+  }
+  return total;
+}
+
 duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
                                          irs::score_t* scores,
                                          duckdb::idx_t n) {
@@ -538,11 +556,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
     // Group the ascending docs that fall in one columnstore block: zonemap
     // and the codec filter both work per block.
     const uint64_t anchor = docs[i] - irs::doc_limits::min();
-    const uint64_t rg_end = window_col != nullptr
-                              ? window_col->RowGroupEnd(anchor)
-                              : std::numeric_limits<uint64_t>::max();
-    const auto limit =
-      std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
+    const auto limit = std::min<uint64_t>(_rg_ends.Of(window_col, anchor),
+                                          anchor + STANDARD_VECTOR_SIZE);
     const auto j = static_cast<duckdb::idx_t>(GallopIndex(i, n, [&](size_t k) {
       return docs[k] - irs::doc_limits::min() < limit;
     }));
@@ -684,10 +699,10 @@ duckdb::idx_t ColFilterChain::WalkMask(
       }
       continue;
     }
-    const uint64_t limit =
-      window_col != nullptr
-        ? window_col->RowGroupEnd(anchor) + irs::doc_limits::min() - base
-        : std::numeric_limits<uint64_t>::max();
+    const auto rg_end = _rg_ends.Of(window_col, anchor);
+    const uint64_t limit = rg_end != std::numeric_limits<uint64_t>::max()
+                             ? rg_end + irs::doc_limits::min() - base
+                             : rg_end;
     _sel.Initialize(_sel_data);
     duckdb::idx_t run = 0;
     uint64_t last = off;
@@ -745,7 +760,11 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
   // a document out, so an empty chain would not have been passed at all.
   SDB_ASSERT(!Empty());
   if (_dense && AllWordsSet(mask, words)) {
-    return DenseMask<false>(base, mask, words, {});
+    std::fill_n(mask, words, uint64_t{0});
+    const auto first = static_cast<uint64_t>(base) - irs::doc_limits::min();
+    return CountRows(first,
+                     std::min<uint64_t>(first + uint64_t{words} * 64,
+                                        _cols.front().reader->RowCount()));
   }
   return WalkMask<false>(base, mask, words, {});
 }
@@ -758,13 +777,14 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
     SDB_ASSERT(in == out);
     return CountBits(in, words);
   }
-  if (_dense && AllWordsSet(in, words)) {
-    return DenseMask<true>(base, in, words, out);
+  if (_dense && AllWordsSet(in, words) && MasksValues(*_cols.front().state)) {
+    return DenseMask(base, in, out, words);
   }
   return WalkMask<true>(base, in, words, out);
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
+  _rg_ends.Reset();
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
     f.scan.st.dynamic_filter = f.is_dynamic;

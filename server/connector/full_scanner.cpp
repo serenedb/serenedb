@@ -217,7 +217,7 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
         multi.loaded[i] = window.block;
       }
     }
-    if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
+    if (duckdb::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
           *_context, *multi.filter->expr,
           duckdb::array_ptr<const duckdb::BaseStatistics>(
             multi.stats.data(), multi.stats.size())))) {

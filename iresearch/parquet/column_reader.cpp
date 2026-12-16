@@ -297,8 +297,7 @@ bool ColumnReader::PageIsFilteredOut(PageHeader &page_hdr, optional_ptr<const Ta
 		auto &expr_filter = filter->Cast<ExpressionFilter>();
 		if (stats && filter_state) {
 			auto prune_result = expr_filter.CheckStatistics(*stats, *filter_state);
-			if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-			    prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+			if (ZoneDead(prune_result)) {
 				page_is_filtered_out = true;
 			}
 		}

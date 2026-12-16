@@ -185,8 +185,7 @@ class HitBatcher {
   duckdb::idx_t _group = 0;
   duckdb::idx_t _batch = 0;
   uint64_t _group_rg_end = 0;
-  uint64_t _rg_cache_begin = 1;
-  uint64_t _rg_cache_end = 0;
+  RowGroupEnds _rg_ends;
   uint64_t _prefetched_begin = 1;
   uint64_t _prefetched_end = 0;
 

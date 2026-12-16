@@ -86,10 +86,16 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
   return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
 }
 
-uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
-                                        uint32_t words) {
+uint64_t ColFilterVerify::Count(irs::doc_id_t base, uint64_t* mask,
+                                uint32_t words) {
   SDB_ASSERT(_score_filter == nullptr);
   return static_cast<uint64_t>(_chain.CountMask(base, mask, words));
+}
+
+uint64_t ColFilterVerify::Count(irs::doc_id_t first, uint32_t n) {
+  SDB_ASSERT(_score_filter == nullptr);
+  return static_cast<uint64_t>(
+    _chain.CountRun(first - irs::doc_limits::min(), n));
 }
 
 double ColFilterVerify::Share() const {

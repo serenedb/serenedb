@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -196,6 +197,7 @@ class ColFilterChain {
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _rg_ends.Reset();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -258,6 +260,8 @@ class ColFilterChain {
   duckdb::idx_t FilterDocs(irs::doc_id_t* docs, irs::score_t* scores,
                            duckdb::idx_t n);
 
+  duckdb::idx_t CountRun(uint64_t row, duckdb::idx_t n);
+
   detail::PointRead PointReads() const noexcept { return _point_reads; }
 
   bool AdmitRow(uint64_t row);
@@ -313,11 +317,9 @@ class ColFilterChain {
     std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
-  template<bool Keep>
-  duckdb::idx_t DenseMask(
-    irs::doc_id_t base,
-    std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
-    duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
+  duckdb::idx_t DenseMask(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
+                          duckdb::idx_t words);
+  duckdb::idx_t CountRows(uint64_t row, uint64_t end);
 
   struct Row {
     duckdb::TableFilterState* state = nullptr;
@@ -337,8 +339,9 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
-  duckdb::ExpressionFilterExecutor* _dense = nullptr;
+  bool _dense = false;
   detail::PointRead _point_reads = detail::PointRead::None;
+  RowGroupEnds _rg_ends;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to
@@ -359,11 +362,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

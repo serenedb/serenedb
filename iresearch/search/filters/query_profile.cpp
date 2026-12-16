@@ -234,14 +234,6 @@ class ProfiledChecks final : public detail::TableFilter {
 
   bool Foldable() const noexcept final { return _inner.Foldable(); }
 
-  uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {
-    const auto checked = CountWords(mask, words);
-    const auto kept =
-      _batches.Time([&] { return _inner.CountAndClear(base, mask, words); });
-    Add(checked, kept);
-    return kept;
-  }
-
   uint32_t Narrow(doc_id_t* docs, score_t* scores, uint32_t n) final {
     const auto kept =
       _batches.Time([&] { return _inner.Narrow(docs, scores, n); });
@@ -255,6 +247,20 @@ class ProfiledChecks final : public detail::TableFilter {
     const auto kept = _batches.Time(
       [&] { return _inner.Narrow(base, in, out, scores, words); });
     Add(checked, kept);
+    return kept;
+  }
+
+  uint64_t Count(doc_id_t base, uint64_t* mask, uint32_t words) final {
+    const auto checked = CountWords(mask, words);
+    const auto kept =
+      _batches.Time([&] { return _inner.Count(base, mask, words); });
+    Add(checked, kept);
+    return kept;
+  }
+
+  uint64_t Count(doc_id_t first, uint32_t n) final {
+    const auto kept = _batches.Time([&] { return _inner.Count(first, n); });
+    Add(n, kept);
     return kept;
   }
 

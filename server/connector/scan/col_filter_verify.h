@@ -63,8 +63,9 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
 
-  uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
-                         uint32_t words) final;
+  uint64_t Count(irs::doc_id_t base, uint64_t* mask, uint32_t words) final;
+
+  uint64_t Count(irs::doc_id_t first, uint32_t n) final;
 
   void Rewind() final {
     if (_ctx) {

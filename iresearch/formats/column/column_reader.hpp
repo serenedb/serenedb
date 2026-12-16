@@ -285,6 +285,13 @@ class ColumnReader {
     const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
     NullCheckKind null_check, duckdb::Vector& result) const;
 
+  virtual duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor,
+                                    uint64_t count,
+                                    duckdb::SelectionVector& sel,
+                                    const duckdb::TableFilter& filter,
+                                    duckdb::TableFilterState& filter_state,
+                                    duckdb::Vector& scratch) const;
+
   class PointReader;
 
   virtual bool FetchPoint(PointReader& reader, uint64_t row,
@@ -462,6 +469,9 @@ class ColumnReader {
                  duckdb::idx_t at) const;
   bool ValiditySpanAllValid(ScanState& s, uint64_t anchor,
                             duckdb::idx_t span) const;
+  bool CodecFilters(ScanState& s, uint64_t anchor, duckdb::idx_t span,
+                    const duckdb::TableFilterState& filter_state,
+                    NullCheckKind null_check) const;
   bool FiltersByBlock(const ScanState& s, uint64_t anchor, duckdb::idx_t span,
                       NullCheckKind null_check) const noexcept;
   duckdb::idx_t FilterBlock(ScanState& s, uint64_t anchor, duckdb::idx_t span,
@@ -506,6 +516,24 @@ class ColumnReader {
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
+};
+
+class RowGroupEnds {
+ public:
+  uint64_t Of(const ColumnReader* column, uint64_t row) noexcept {
+    if (row < _begin || row >= _end) {
+      _end = column != nullptr ? column->RowGroupEnd(row)
+                               : std::numeric_limits<uint64_t>::max();
+      _begin = row;
+    }
+    return _end;
+  }
+
+  void Reset() noexcept { _end = 0; }
+
+ private:
+  uint64_t _begin = 0;
+  uint64_t _end = 0;
 };
 
 inline duckdb::Vector& ResetScratch(

@@ -27,7 +27,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <iresearch/common/bit_utils.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -303,7 +302,6 @@ class FilterVerdicts {
 
   using U32x8 = simd::U32x8;
   using I32x8 = simd::I32x8;
-  using U8x8 = simd::U8x8;
   using Bools8 = simd::Bools<8>;
 
   struct InRange {
@@ -379,11 +377,7 @@ class FilterVerdicts {
           accepts |= static_cast<uint8_t>(accepted(code_of[i + lane]) << lane);
         }
       }
-      U8x8 lanes;
-      std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
-                  sizeof(lanes));
-      const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
-      std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
+      simd::Store(kept_rows + kept, first + BytePositions<uint32_t>(accepts));
       kept += std::popcount(accepts);
     }
     for (; i < count; ++i) {

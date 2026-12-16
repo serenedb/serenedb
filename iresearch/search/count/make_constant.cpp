@@ -28,7 +28,6 @@
 #include "iresearch/search/detail/posting_batch.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/lead/plan.hpp"
 #include "iresearch/search/queries/term_query.hpp"
@@ -196,18 +195,20 @@ class TermCount : public Root {
   bool _partial;
 };
 
+template<typename Table>
 class AllCount : public Root {
  public:
-  explicit AllCount(doc_id_t count) noexcept
-    : _end{doc_limits::min() + count} {}
+  AllCount(Table table, doc_id_t count) noexcept
+    : _end{doc_limits::min() + count}, _table{table} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
     const auto stop = std::min(max, _end);
-    return stop > min ? stop - min : 0;
+    return stop > min ? _table.Count(min, stop - min) : 0;
   }
 
  private:
   doc_id_t _end;
+  [[no_unique_address]] detail::Narrowing<Table> _table;
 };
 
 class Sum : public Root {
@@ -238,7 +239,7 @@ class Sum : public Root {
 }  // namespace
 
 Root::ptr MakeAllCount(doc_id_t count) {
-  return memory::make_managed<AllCount>(count);
+  return memory::make_managed<AllCount<utils::Empty>>(utils::Empty{}, count);
 }
 
 Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial) {
@@ -268,11 +269,7 @@ Root::ptr Family::MakePosting(const detail::PostingClause& posting,
 
 Root::ptr Family::MakeAll(const SegmentView& segment, const Context& ctx,
                           ScoreMergeType, score_t) {
-  if (!ctx.table && segment.LiveDocs() == segment.Docs()) {
-    return memory::make_managed<AllCount>(
-      static_cast<doc_id_t>(segment.Docs()));
-  }
-  return MakeShape<Walk, lead::AllDocs>(ctx, segment);
+  return MakeShape<AllCount>(ctx, static_cast<doc_id_t>(segment.Docs()));
 }
 
 }  // namespace irs::count

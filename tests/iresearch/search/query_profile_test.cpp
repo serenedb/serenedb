@@ -111,11 +111,19 @@ class EvenDocs final : public irs::detail::TableFilter {
 
   bool Foldable() const noexcept final { return true; }
 
-  uint64_t CountAndClear(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
+  uint64_t Count(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
     uint64_t kept = 0;
     for (uint32_t i = 0; i != words; ++i) {
       kept += static_cast<uint64_t>(std::popcount(mask[i] & kEven));
       mask[i] = 0;
+    }
+    return kept;
+  }
+
+  uint64_t Count(irs::doc_id_t first, uint32_t n) final {
+    uint64_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += (first + i) % 2 == 0;
     }
     return kept;
   }
@@ -349,8 +357,8 @@ TEST(query_profile, column_checks_count_the_rows_they_check_and_drop) {
   uint64_t out = 0;
   EXPECT_EQ(2, table->Narrow(0, &in, &out, nullptr, 1));
   uint64_t mask = 0b111;
-  EXPECT_EQ(2, table->CountAndClear(0, &mask, 1));
-  EXPECT_EQ(0, table->CountAndClear(0, &mask, 0));
+  EXPECT_EQ(2, table->Count(0, &mask, 1));
+  EXPECT_EQ(0, table->Count(0, &mask, 0));
   EXPECT_TRUE(table->Admits(2));
   EXPECT_FALSE(table->Admits(3));
   EXPECT_EQ(0, profile.Checks().table.checked.load());

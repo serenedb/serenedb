@@ -131,7 +131,7 @@ class EveryThirdOut final : public irs::detail::TableFilter {
 
   double Share() const final { return irs::detail::kUnknownShare; }
 
-  uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {
+  uint64_t Count(doc_id_t base, uint64_t* mask, uint32_t words) final {
     uint64_t count = 0;
     for (uint32_t w = 0; w != words; ++w) {
       for (auto word = mask[w]; word != 0; word &= word - 1) {
@@ -141,6 +141,14 @@ class EveryThirdOut final : public irs::detail::TableFilter {
       mask[w] = 0;
     }
     return count;
+  }
+
+  uint64_t Count(doc_id_t first, uint32_t n) final {
+    uint64_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      kept += Visible(first + i);
+    }
+    return kept;
   }
 
   uint32_t Narrow(doc_id_t* docs, irs::score_t* scores, uint32_t n) final {

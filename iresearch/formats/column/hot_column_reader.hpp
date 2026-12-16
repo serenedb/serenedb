@@ -113,6 +113,12 @@ class HotColumnReader final : public ColumnReader {
                              NullCheckKind null_check,
                              duckdb::Vector& scratch) const final;
 
+  duckdb::idx_t CountFilter(ScanState& s, uint64_t anchor, uint64_t count,
+                            duckdb::SelectionVector& sel,
+                            const duckdb::TableFilter& filter,
+                            duckdb::TableFilterState& filter_state,
+                            duckdb::Vector& scratch) const final;
+
   IRS_COLUMN_READER_GATHER_SCATTER
   IRS_COLUMN_READER_GATHER_DENSE
 
@@ -127,6 +133,9 @@ class HotColumnReader final : public ColumnReader {
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
                 duckdb::idx_t out_offset, bool share_strings) const;
+  duckdb::Vector& WindowValues(ScanState& s, uint64_t anchor,
+                               duckdb::idx_t span,
+                               duckdb::Vector& scratch) const;
   void AdoptDistinct(
     std::unique_ptr<duckdb::DistinctStatistics> distinct) noexcept {
     _owned_distinct = std::move(distinct);

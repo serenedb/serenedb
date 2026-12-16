@@ -24,6 +24,7 @@
 
 #include <roaring/bitset_util.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -207,6 +208,13 @@ CountBlock(const uint64_t* IRS_RESTRICT dst, uint64_t begin,
 }
 
 template<typename T>
+IRS_FORCE_INLINE simd::Vec<T, 8> BytePositions(uint8_t byte) noexcept {
+  return __builtin_convertvector(
+    simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[byte].data()),
+    simd::Vec<T, 8>);
+}
+
+template<typename T>
 IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
                                         simd::Vec<T, 8> lanes,
                                         uint32_t mask) noexcept {
@@ -214,10 +222,7 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
   SDB_ASSERT(mask < 256);
   simd::Store(
     out,
-    simd::Permute(
-      lanes, __builtin_convertvector(
-               simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[mask].data()),
-               simd::U32x8)));
+    simd::Permute(lanes, BytePositions<uint32_t>(static_cast<uint8_t>(mask))));
   return static_cast<uint32_t>(std::popcount(mask));
 }
 
@@ -285,28 +290,30 @@ template<typename T>
 IRS_FORCE_INLINE T* MaterializeBits(T base, uint64_t word,
                                     T* IRS_RESTRICT out) noexcept {
   static_assert(sizeof(T) == sizeof(uint16_t) || sizeof(T) == sizeof(uint32_t));
-  using Lanes = simd::Vec<T, 8>;
   const auto prefix = BytePrefixes(word);
   for (uint32_t b = 0; b != sizeof(word); ++b) {
     const auto mask = static_cast<uint8_t>(word >> (b * 8));
-    const auto positions = __builtin_convertvector(
-      simd::Load<simd::U8x8>(duckdb::SET_BIT_POSITIONS[mask].data()), Lanes);
     simd::Store(out + ((prefix >> (b * 8)) & 0xFF),
-                positions + static_cast<T>(base + b * 8));
+                BytePositions<T>(mask) + static_cast<T>(base + b * 8));
   }
   return out + std::popcount(word);
+}
+
+inline IRS_FORCE_INLINE uint64_t HeldWords(const uint64_t* IRS_RESTRICT words,
+                                           size_t count) noexcept {
+  SDB_ASSERT(count <= BitsRequired<uint64_t>());
+  uint64_t held = 0;
+  for (size_t w = 0; w != count; ++w) {
+    held |= uint64_t{words[w] != 0} << w;
+  }
+  return held;
 }
 
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeWords(T base, const uint64_t* IRS_RESTRICT words,
                                      size_t count,
                                      T* IRS_RESTRICT out) noexcept {
-  SDB_ASSERT(count <= BitsRequired<uint64_t>());
-  uint64_t held = 0;
-  for (size_t w = 0; w != count; ++w) {
-    held |= uint64_t{words[w] != 0} << w;
-  }
-  for (; held != 0; held = PopBit(held)) {
+  for (auto held = HeldWords(words, count); held != 0; held = PopBit(held)) {
     const auto w = static_cast<size_t>(std::countr_zero(held));
     const auto word = words[w];
     const auto at = static_cast<T>(base + w * BitsRequired<uint64_t>());
@@ -378,6 +385,24 @@ inline IRS_TARGET_AVX512 uint32_t* MaterializeCompressWords(
 }
 #endif
 
+template<bool Clear>
+IRS_FORCE_INLINE uint32_t* MaterializeBitsWords(
+  uint32_t offset, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
+  uint32_t* IRS_RESTRICT out) noexcept {
+  for (size_t w = 0; w != count; ++w) {
+    const auto word = words[w];
+    if (word == 0) {
+      continue;
+    }
+    if constexpr (Clear) {
+      words[w] = 0;
+    }
+    out = MaterializeBits(
+      offset + static_cast<uint32_t>(BitsRequired<uint64_t>(w)), word, out);
+  }
+  return out;
+}
+
 template<bool Clear = false>
 IRS_FORCE_INLINE uint32_t* MaterializeRange(
   uint32_t offset, RangeWord<Clear>* IRS_RESTRICT words, size_t count,
@@ -388,20 +413,67 @@ IRS_FORCE_INLINE uint32_t* MaterializeRange(
   } else
 #endif
   {
-    for (size_t w = 0; w != count; ++w) {
-      const auto word = words[w];
-      if (word == 0) {
-        continue;
-      }
-      if constexpr (Clear) {
-        words[w] = 0;
-      }
-      out = MaterializeBits(
-        offset + static_cast<uint32_t>(BitsRequired<uint64_t>(w)), word, out);
-    }
+    out = MaterializeBitsWords<Clear>(offset, words, count, out);
   }
   simd::Store(out, simd::U32x8{} + offset);
   return out;
+}
+
+inline constexpr size_t kSparseMaskBits = 3;
+
+inline uint32_t* CompressWordBytes(const uint32_t* values,
+                                   const uint64_t* IRS_RESTRICT words,
+                                   size_t count, uint32_t* out) noexcept {
+  for (size_t w = 0; w != count; ++w) {
+    const auto word = words[w];
+    if (word == 0) {
+      continue;
+    }
+    for (uint32_t b = 0; b != sizeof(word); ++b) {
+      out += CompressStore(
+        out,
+        simd::Load<simd::U32x8>(values + BitsRequired<uint64_t>(w) + 8 * b),
+        static_cast<uint8_t>(word >> (8 * b)));
+    }
+  }
+  return out;
+}
+
+inline uint32_t* MaterializeMask(uint32_t base,
+                                 const uint64_t* IRS_RESTRICT words,
+                                 size_t count, size_t bits,
+                                 uint32_t* IRS_RESTRICT out) noexcept {
+  if (bits > kSparseMaskBits * count) {
+    return MaterializeBitsWords<false>(base, words, count, out);
+  }
+  constexpr size_t kChunk = BitsRequired<uint64_t>();
+  for (size_t chunk = 0; chunk < count; chunk += kChunk) {
+    out = MaterializeWords(
+      base + static_cast<uint32_t>(BitsRequired<uint64_t>(chunk)),
+      words + chunk, std::min(count - chunk, kChunk), out);
+  }
+  return out;
+}
+
+inline uint32_t* CompressMask(const uint32_t* values,
+                              const uint64_t* IRS_RESTRICT words, size_t count,
+                              size_t bits, uint32_t* out) noexcept {
+  if (bits <= kSparseMaskBits * count) {
+    constexpr size_t kChunk = BitsRequired<uint64_t>();
+    for (size_t chunk = 0; chunk < count; chunk += kChunk) {
+      for (auto held =
+             HeldWords(words + chunk, std::min(count - chunk, kChunk));
+           held != 0; held = PopBit(held)) {
+        const auto w = chunk + static_cast<size_t>(std::countr_zero(held));
+        const auto* word_values = values + BitsRequired<uint64_t>(w);
+        ForEachSetBit(words[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+          *out++ = word_values[bit];
+        });
+      }
+    }
+    return out;
+  }
+  return CompressWordBytes(values, words, count, out);
 }
 
 template<typename T>

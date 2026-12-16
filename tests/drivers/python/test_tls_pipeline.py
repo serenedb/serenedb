@@ -4,6 +4,7 @@ import os
 import socket
 import ssl
 import struct
+import time
 from pathlib import Path
 
 import pytest
@@ -125,10 +126,11 @@ def test_pipelined_requests_whose_records_arrive_together_are_all_answered(serve
             received += tls.read()
 
 
-def _rows(tls: _Tls, buffer: bytes) -> int:
+def _rows(tls: _Tls, buffer: bytes, pause: float = 0) -> tuple[int, bytes]:
     rows = 0
     data = bytearray(buffer)
     while True:
+        time.sleep(pause)
         at = 0
         while len(data) - at >= 5:
             (length,) = struct.unpack_from("!I", data, at + 1)
@@ -139,22 +141,41 @@ def _rows(tls: _Tls, buffer: bytes) -> int:
             if kind == ord("D"):
                 rows += 1
             elif kind == ord("Z"):
-                return rows
+                return rows, bytes(data[at:])
         del data[:at]
         data += tls.read()
 
 
+def _slow_reader(server) -> tuple[socket.socket, _Tls, bytes]:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    sock.settimeout(60)
+    sock.connect(("127.0.0.1", server.port))
+    sock.sendall(struct.pack("!II", 8, 80877103))
+    assert sock.recv(1) == b"S"
+    tls = _Tls(sock)
+    params = b"user\0postgres\0database\0postgres\0\0"
+    tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
+    return sock, tls, _ready_for_query(tls, b"", 1)
+
+
 def test_a_large_result_to_a_slow_reader_arrives_whole(server):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        sock.settimeout(60)
-        sock.connect(("127.0.0.1", server.port))
-        sock.sendall(struct.pack("!II", 8, 80877103))
-        assert sock.recv(1) == b"S"
-        tls = _Tls(sock)
-        params = b"user\0postgres\0database\0postgres\0\0"
-        tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
-        rest = _ready_for_query(tls, b"", 1)
+    sock, tls, rest = _slow_reader(server)
+    with sock:
         tls.write(_message(
             b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 10000)\0"))
-        assert _rows(tls, rest) == 10000
+        assert _rows(tls, rest)[0] == 10000
+
+
+def test_drives_that_start_behind_unsent_results_send_them_all(server):
+    sock, tls, rest = _slow_reader(server)
+    with sock:
+        small = _message(b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 60)\0")
+        tls.write(*([small] * 40), _message(
+            b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 10000)\0"))
+        counts = []
+        buffer = rest
+        while len(counts) < 41:
+            rows, buffer = _rows(tls, buffer, pause=0.0005)
+            counts.append(rows)
+        assert counts == [60] * 40 + [10000]

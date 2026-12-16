@@ -354,9 +354,9 @@ class StreamTransport : public TransportBase {
 
   yaclib::Task<> Quiesce() {
     Stop();
-    if (_writer) {
+    if (auto* writer = _writer_task.load(std::memory_order_acquire)) {
       _writer_stop.store(true, std::memory_order_release);
-      _writer->RequestRun();
+      writer->RequestRun();
       while (!_writer_done.load(std::memory_order_acquire)) {
         co_await Park();
       }
@@ -644,6 +644,7 @@ class StreamTransport : public TransportBase {
           _writer = MakeResumer();
           _writer_loop = WriterLoop();
           _writer->Start();
+          _writer_task.store(_writer.get(), std::memory_order_release);
         }
         PrepareView(view);
         _resume.store(true, std::memory_order_release);
@@ -702,8 +703,10 @@ class StreamTransport : public TransportBase {
     }
     if (_stream.IsTls()) {
       _resume.store(true, std::memory_order_release);
-      if (_sender.load(std::memory_order_relaxed) == Sender::Task) {
-        _writer->RequestRun();
+      auto* writer = _writer_task.load(std::memory_order_acquire);
+      if (writer != nullptr &&
+          _sender.load(std::memory_order_relaxed) == Sender::Task) {
+        writer->RequestRun();
         return;
       }
     } else {
@@ -798,6 +801,7 @@ class StreamTransport : public TransportBase {
   std::atomic<Sender> _sender{Sender::Caller};
   absl::Mutex _tls_lock;
   std::shared_ptr<CpuResumer> _writer;
+  std::atomic<CpuResumer*> _writer_task{nullptr};
   yaclib::Future<> _writer_loop;
   std::atomic<bool> _writer_stop{false};
   std::atomic<bool> _writer_done{false};

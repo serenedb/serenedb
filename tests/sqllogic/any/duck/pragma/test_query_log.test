@@ -6,10 +6,7 @@ control substitution on
 # description: Test query logging
 
 statement ok
-SELECT CURRENT_SETTING('log_query_path')
-
-statement ok
-PRAGMA log_query_path='${__TEST_DIR__}/query_log.txt'
+CALL enable_logging('QueryLog')
 
 query
 SELECT 42
@@ -23,21 +20,11 @@ statement ok
 SELECT 200
 
 statement ok
-SELECT CURRENT_SETTING('log_query_path')
-
-statement ok
-PRAGMA log_query_path=''
+CALL disable_logging()
 
 query rowsort
-SELECT * FROM read_csv('${__TEST_DIR__}/query_log.txt', columns={'sql': 'VARCHAR'}, auto_detect=false)
+SELECT message FROM sdb_logs WHERE type = 'QueryLog' AND message LIKE 'SELECT %'
 ----
-PRAGMA log_query_path=''
-PRAGMA log_query_path=''
-SELECT 100;
 SELECT 100;
 SELECT 200
-SELECT 200
 SELECT 42
-SELECT 42
-SELECT CURRENT_SETTING('log_query_path')
-SELECT CURRENT_SETTING('log_query_path')

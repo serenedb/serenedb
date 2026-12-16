@@ -26,10 +26,10 @@
 #include <iresearch/catalog/catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -230,21 +230,21 @@ void DeferredCatalogExecute(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterCatalogIntrospectFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::TableFunction deferred{"sdb_deferred_catalog",
                                  {},
                                  DeferredCatalogExecute,
                                  DeferredCatalogBind,
                                  OneRowState::Init};
   deferred.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(deferred);
+  loader.AddFunction(deferred);
   duckdb::TableFunction catalog_sets{"sdb_catalog_sets",
                                      {},
                                      CatalogSetsExecute,
                                      CatalogSetsBind,
                                      CatalogSetsState::Init};
   catalog_sets.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(catalog_sets);
+  loader.AddFunction(catalog_sets);
 }
 
 }  // namespace sdb::connector

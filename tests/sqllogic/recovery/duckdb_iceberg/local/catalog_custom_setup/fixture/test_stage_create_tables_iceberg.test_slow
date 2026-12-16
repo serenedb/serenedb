@@ -25,7 +25,7 @@ ATTACH '' AS my_datalake (
     TYPE ICEBERG,
     CLIENT_ID 'admin',
     CLIENT_SECRET 'password',
-    ENDPOINT '${ICEBERG_REST_URL}',
+    URI '${ICEBERG_REST_URL}',
     STAGE_CREATE_TABLES false
 );
 

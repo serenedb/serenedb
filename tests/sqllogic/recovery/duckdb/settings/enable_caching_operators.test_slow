@@ -56,7 +56,7 @@ copy (
 
 # runs fine when disabled
 statement ok
-set enable_caching_operators=false;
+set debug_enable_caching_operators=false;
 
 statement ok
 copy (

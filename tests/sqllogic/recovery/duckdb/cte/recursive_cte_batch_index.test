@@ -57,7 +57,7 @@ SELECT * FROM r;
 
 # Cover scheduled recursive execution without pooled executor reuse.
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 query rowsort
 WITH RECURSIVE r(x) AS (
@@ -80,7 +80,7 @@ SELECT * FROM r;
 4
 
 statement ok
-RESET enable_caching_operators;
+RESET debug_enable_caching_operators;
 
 # UNION DISTINCT uses the same rescheduled batch-aware pipeline lifecycle.
 query rowsort

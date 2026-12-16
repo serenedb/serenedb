@@ -1104,7 +1104,7 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
     const auto approved =
       FilterBlock(s, anchor + base, count, part_rows, offered, filter,
                   filter_state, null_check, part);
-    codecs::ForEachRun(
+    codecs::ForEachSpan(
       part_rows, 0, approved,
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first,
           duckdb::idx_t end) IRS_FORCE_INLINE {
@@ -1256,7 +1256,7 @@ class ListColumnReader final : public ColumnReader {
     auto& codes_vec =
       codecs::Scratch(List(s).codes, duckdb::LogicalType::UBIGINT, hits);
     uint64_t pos = GatherCursor(s);
-    codecs::ForEachRun(
+    codecs::ForEachSpan(
       sel, 0, hits,
       [&](duckdb::idx_t i, duckdb::idx_t j, duckdb::idx_t first, duckdb::idx_t)
         IRS_FORCE_INLINE {

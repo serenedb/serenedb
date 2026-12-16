@@ -371,9 +371,9 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
 
 template<typename Visit>
-IRS_FORCE_INLINE void ForEachRun(const duckdb::SelectionVector& rows,
-                                 duckdb::idx_t begin, duckdb::idx_t end,
-                                 Visit&& visit) {
+IRS_FORCE_INLINE void ForEachSpan(const duckdb::SelectionVector& rows,
+                                  duckdb::idx_t begin, duckdb::idx_t end,
+                                  Visit&& visit) {
   for (duckdb::idx_t i = begin; i < end;) {
     const auto first = rows.get_index(i);
     auto j = i + 1;

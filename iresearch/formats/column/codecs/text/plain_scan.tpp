@@ -248,7 +248,7 @@ struct PlainScan final : SegmentScanState {
                          O == ColumnOutput::NonZeroLength) {
       auto* out =
         duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
-      ForEachRun(rows, 0, count,
+      ForEachSpan(rows, 0, count,
                  [&](idx_t i, idx_t, idx_t first, idx_t end) IRS_FORCE_INLINE {
                    Measure<O>(start + first, end - first, out + i);
                  });
@@ -268,7 +268,7 @@ struct PlainScan final : SegmentScanState {
                  });
         };
         if constexpr (!Leaf::kWalksGroups) {
-          ForEachRun(rows, 0, count,
+          ForEachSpan(rows, 0, count,
                      [&](idx_t i, idx_t, idx_t first, idx_t end) {
                        slice_run(i, first, end);
                      });

@@ -49,6 +49,18 @@ uint32_t CommonKeyWidth(std::span<const SplitInput> inputs) noexcept {
            : 0;
 }
 
+uint64_t PrecomputedDocsCount(std::span<const SplitInput> inputs) noexcept {
+  uint64_t docs = 0;
+  for (const auto& input : inputs) {
+    const auto live = LiveDocsWith(*input.segment, *input.terms);
+    if (!live) {
+      return 0;
+    }
+    docs += *live;
+  }
+  return docs;
+}
+
 uint32_t Stride(uint32_t width) noexcept {
   return width <= term_dict::kMaxStride ? width : 0;
 }
@@ -95,6 +107,17 @@ uint64_t TermVolume(const TermReader& terms) noexcept {
          std::max(terms.total_term_freq(), uint64_t{terms.docs_count()});
 }
 
+std::optional<uint64_t> LiveDocsWith(const SegmentView& segment,
+                                     const TermReader& terms) noexcept {
+  if (!segment.HasDeletes()) {
+    return terms.docs_count();
+  }
+  if (terms.docs_count() == segment.Docs()) {
+    return segment.LiveDocs();
+  }
+  return std::nullopt;
+}
+
 SplitDict::SplitDict(DictKey key, FieldProperties props,
                      std::vector<SplitInput> inputs, size_t parts,
                      const Target& target, const MergeProgress& progress)
@@ -106,7 +129,7 @@ SplitDict::SplitDict(DictKey key, FieldProperties props,
     _samples(_inputs.size()),
     _target{target},
     _progress{progress},
-    _docs{target.docs},
+    _docs{target.docs, PrecomputedDocsCount(_inputs)},
     _terms{absl::c_accumulate(_inputs, uint64_t{0},
                               [](uint64_t terms, const SplitInput& input) {
                                 return terms + input.terms->size();
@@ -248,7 +271,7 @@ void SplitDict::HoldPart(size_t index) noexcept {
   part.held = part.writer->RetainedBytes();
   _target.memory->Hold(part.held);
   if (!_docs_held.exchange(true, std::memory_order_relaxed)) {
-    _target.memory->Hold(term_dict::SplitDocs::Bytes(_target.docs));
+    _target.memory->Hold(_docs.Bytes());
   }
 }
 
@@ -256,7 +279,7 @@ void SplitDict::Release() noexcept {
   _docs.Release();
   _fsst = {};
   if (_target.memory && _docs_held.exchange(false, std::memory_order_relaxed)) {
-    _target.memory->Release(term_dict::SplitDocs::Bytes(_target.docs));
+    _target.memory->Release(_docs.Bytes());
   }
 }
 

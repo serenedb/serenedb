@@ -26,6 +26,7 @@
 #include <iresearch/index/merge/merged_postings.hpp>
 #include <iresearch/index/merge/merged_terms.tpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -157,6 +158,33 @@ TEST_F(TermMergeTest, TermsThatDifferPastTheirKeyStayApart) {
   const auto merged = MergeInto(out, inputs, options);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
+}
+
+TEST_F(TermMergeTest, LiveDocsWithAFieldAreKnownUnlessSomeDeletedDocsLackIt) {
+  auto batch = _writer->Session();
+  for (size_t i = 0; i != 100; ++i) {
+    auto doc = batch.Insert();
+    tests::StringField id{"id", Key("id", i)};
+    id.id = kIdField;
+    tests::InsertField(doc, id);
+    if (i % 3 == 0) {
+      tests::StringField tag{"tag", Key("tag", i)};
+      tag.id = kTagField;
+      tests::InsertField(doc, tag);
+    }
+  }
+  _writer->Commit(batch);
+  const auto known = [&](irs::field_id field) {
+    const auto inputs = Snapshot();
+    EXPECT_EQ(1, inputs.size());
+    return irs::LiveDocsWith(*inputs.front(), *inputs.front()->Field(field));
+  };
+  EXPECT_EQ(100, known(kIdField));
+  EXPECT_EQ(34, known(kTagField));
+  const std::vector<std::string> removed{Key("id", 3), Key("id", 4)};
+  RemoveTerms(*_writer, kIdField, removed);
+  EXPECT_EQ(98, known(kIdField));
+  EXPECT_EQ(std::nullopt, known(kTagField));
 }
 
 TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {

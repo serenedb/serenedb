@@ -226,7 +226,7 @@ void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
   Begin(reader.id(), dict);
   const auto props = reader.properties();
   _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField(props);
+  _pw.BeginField(props, docs.PrecomputedDocsCount());
   _pw.SealGroups();
   Cut();
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
@@ -480,7 +480,7 @@ void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
   Begin(id, dict);
   const auto props = reader.properties();
   _pw.SetTermPayloadWriter(reader.PayloadWriter());
-  _pw.BeginField(props);
+  _pw.BeginField(props, reader.PrecomputedDocsCount());
   _assembler.records.Start(props.index_features);
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
   _assembler.encoder.StartField(reader, _width);

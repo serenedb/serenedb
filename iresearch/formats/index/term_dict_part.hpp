@@ -49,11 +49,19 @@ class SplitDocs {
  public:
   static constexpr uint64_t kWordsPerUnit = 8;
 
-  explicit SplitDocs(uint64_t docs) noexcept : _docs{docs} {}
+  explicit SplitDocs(uint64_t docs,
+                     uint64_t precomputed_docs_count = 0) noexcept
+    : _docs{docs}, _precomputed_docs_count{precomputed_docs_count} {}
 
-  static uint64_t Bytes(uint64_t docs) noexcept {
-    return bitset::bits_to_words(doc_limits::min() + docs) *
-           sizeof(bitset::word_t);
+  uint64_t PrecomputedDocsCount() const noexcept {
+    return _precomputed_docs_count;
+  }
+
+  uint64_t Bytes() const noexcept {
+    return _precomputed_docs_count != 0
+             ? 0
+             : bitset::bits_to_words(doc_limits::min() + _docs) *
+                 sizeof(bitset::word_t);
   }
 
   void Fold(const PostingsWriter& part, size_t first_word, size_t end_word) {
@@ -77,6 +85,7 @@ class SplitDocs {
 
  private:
   const uint64_t _docs;
+  const uint64_t _precomputed_docs_count;
   mutable absl::Mutex _mutex;
   bitset _bits ABSL_GUARDED_BY(_mutex);
   size_t _first_word ABSL_GUARDED_BY(_mutex) =

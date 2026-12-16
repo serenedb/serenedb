@@ -202,6 +202,21 @@ void CompoundFieldIterator<Postings>::SampleTerms(
 }
 
 template<typename Postings>
+uint64_t CompoundFieldIterator<Postings>::PrecomputedDocsCount()
+  const noexcept {
+  uint64_t docs = 0;
+  for (const auto& segment : _field_iterator_mask) {
+    const auto live = LiveDocsWith(*_field_iterators[segment.itr_id].reader,
+                                   *segment.reader);
+    if (!live) {
+      return 0;
+    }
+    docs += *live;
+  }
+  return docs;
+}
+
+template<typename Postings>
 TermOnlyIterator::ptr CompoundFieldIterator<Postings>::iterator() const {
   _term_itr.Reset(Meta());
   for (const auto& segment : _field_iterator_mask) {

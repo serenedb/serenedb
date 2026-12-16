@@ -55,6 +55,7 @@ struct DumpField {
   uint64_t docs{};
   std::vector<DumpTerm> terms{};
   std::vector<uint32_t> norms{};
+  bool stats_match_postings{true};
 
   bool operator==(const DumpField&) const = default;
 };

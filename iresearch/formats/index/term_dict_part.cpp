@@ -46,6 +46,10 @@ uint64_t UnitsOf(uint64_t words) noexcept {
 }  // namespace
 
 bool SplitDocs::Count(size_t& word, uint64_t& count, uint64_t& budget) const {
+  if (_precomputed_docs_count != 0) {
+    count = _precomputed_docs_count;
+    return true;
+  }
   absl::MutexLock lock{&_mutex};
   word = std::max(word, _first_word);
   while (word < _end_word) {
@@ -71,7 +75,7 @@ DictPart::DictPart(const FlushState& state, const BasicTermReader& terms,
              !IsSubsetOf(IndexFeatures::Ranges, _props.index_features));
   _pw.Prepare(state);
   _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField(_props);
+  _pw.BeginField(_props, _docs.PrecomputedDocsCount());
   _assembler.records.Start(_props.index_features);
   _assembler.encoder.StartField(fsst, width);
   AppendOrdinal(_key_prefix, ordinal, ordinal_bytes);

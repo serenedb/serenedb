@@ -277,8 +277,11 @@ class TermSplitTest : public ::testing::Test {
     irs::DocRemap remap{irs::IResourceManager::gNoop};
     std::vector<irs::SplitInput> split_inputs;
     for (const auto* input : inputs) {
-      split_inputs.push_back(
-        {.terms = input->Field(kIdField), .remap = &remap});
+      split_inputs.push_back({
+        .terms = input->Field(kIdField),
+        .remap = &remap,
+        .segment = input,
+      });
     }
     const irs::MergeProgress progress;
     irs::SplitDict split{

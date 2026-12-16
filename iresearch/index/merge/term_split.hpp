@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,7 @@
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/types.hpp"
@@ -58,9 +60,13 @@ struct DictKey {
 struct SplitInput {
   const TermReader* terms;
   const DocRemap* remap;
+  const SegmentView* segment;
 };
 
 uint64_t TermVolume(const TermReader& terms) noexcept;
+
+std::optional<uint64_t> LiveDocsWith(const SegmentView& segment,
+                                     const TermReader& terms) noexcept;
 
 class SplitTerms : public BasicTermReader {
  public:
@@ -94,6 +100,7 @@ class SplitDict {
   void SetProperties(const FieldProperties& props) noexcept { _props = props; }
   uint32_t KeyWidth() const noexcept { return _key_width; }
   uint64_t Volume() const noexcept { return _volume; }
+  uint64_t DocsBytes() const noexcept { return _docs.Bytes(); }
   std::span<const SplitInput> Inputs() const noexcept { return _inputs; }
 
   void Sample(size_t input);

@@ -184,7 +184,8 @@ class PostingsWriter final {
   };
 
   void Prepare(const FlushState& state);
-  void BeginField(const FieldProperties& meta);
+  void BeginField(const FieldProperties& meta,
+                  uint64_t precomputed_docs_count = 0);
 
   void SetTermPayloadWriter(TermPayloadWriter* writer) noexcept {
     _term_pay = writer;
@@ -217,7 +218,9 @@ class PostingsWriter final {
         _term_pay->PendingLanes() != 0) {
       _term_pay->Finish(_pay_out.Get());
     }
-    const auto count = _docs.count(_docs_first_word, _docs_end_word);
+    const uint64_t count = _precomputed_docs_count != 0
+                             ? _precomputed_docs_count
+                             : _docs.count(_docs_first_word, _docs_end_word);
     SDB_ASSERT(count < doc_limits::eof());
     return {.has_score_bounds = _valid_writer != nullptr,
             .docs_count = static_cast<doc_id_t>(count)};
@@ -282,7 +285,7 @@ class PostingsWriter final {
   void PushDeltas(TermPostings& docs, uint64_t n);
   void FlushDocBlock(const PostingMeta& meta);
   void BeginDocInTerm(doc_id_t doc, uint32_t freq, PostingMeta& meta,
-                      bool has_freq);
+                      bool has_freq, bool counts_docs);
   static std::shared_ptr<duckdb::InputFile> CloseOutput(
     format_utils::LazyOutput& out);
 
@@ -309,6 +312,9 @@ class PostingsWriter final {
   }
 
   void MarkDocs(doc_id_t first, doc_id_t last) noexcept {
+    if (_precomputed_docs_count != 0) {
+      return;
+    }
     _docs_first_word = std::min(_docs_first_word, bitset::word(first));
     _docs_end_word = std::max(_docs_end_word, bitset::word(last) + 1);
   }
@@ -321,8 +327,10 @@ class PostingsWriter final {
   BlockIndexWriter _index;
   PostingMeta _last_state;  // Last final term state
   bitset _docs;             // Set of all processed documents
+  size_t _docs_size = 0;
   size_t _docs_first_word = std::numeric_limits<size_t>::max();
   size_t _docs_end_word = 0;
+  uint64_t _precomputed_docs_count = 0;
   format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
   format_utils::LazyOutput _pos_out{kPosFile};  // Positions
   format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
@@ -397,9 +405,8 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
   _writer = PrepareScoreBoundWriter(state.scorer);
   _norms = state.norms;
 
-  // Prepare documents bitset
-  _docs.reset(doc_limits::min() + state.doc_count);
-  ForgetDocs();
+  _docs_size = doc_limits::min() + state.doc_count;
+  ReleaseDocs();
 }
 
 inline void PostingsWriter::Encode(duckdb::WriteStream& out,
@@ -615,11 +622,16 @@ inline void PostingsWriter::WritePayBlock() {
   _pay.size = 0;
 }
 
-inline void PostingsWriter::BeginField(const FieldProperties& meta) {
+inline void PostingsWriter::BeginField(const FieldProperties& meta,
+                                       uint64_t precomputed_docs_count) {
   _features = meta.index_features;
   PrepareWriters(meta);
   _docs.clear(_docs_first_word, _docs_end_word);
   ForgetDocs();
+  _precomputed_docs_count = precomputed_docs_count;
+  if (_precomputed_docs_count == 0 && _docs.size() == 0) {
+    _docs.reset(_docs_size);
+  }
   _last_state.clear();
 
   // It's needed because offsets block should be aligned with positions block.
@@ -800,7 +812,8 @@ inline void PostingsWriter::End() {
 IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
                                                             uint32_t freq,
                                                             PostingMeta& meta,
-                                                            bool has_freq) {
+                                                            bool has_freq,
+                                                            bool counts_docs) {
   if (_doc.last >= doc) [[unlikely]] {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -819,7 +832,9 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
     _doc.Push(doc);
   }
 
-  _docs.set(doc);
+  if (counts_docs) {
+    _docs.set(doc);
+  }
 
   // First position offsets now is format dependent
   _pos.last = pos_limits::invalid();
@@ -842,6 +857,7 @@ inline bool PostingsWriter::WriteDocs(TermPostings& docs, PostingMeta& meta,
   const bool has_freq = IsSubsetOf(IndexFeatures::Freq, _features);
   const bool has_pos = IsSubsetOf(IndexFeatures::Pos, _features);
   const bool has_offs = IsSubsetOf(IndexFeatures::Offs, _features);
+  const bool counts_docs = _precomputed_docs_count == 0;
 
   doc_id_t run_docs[doc_limits::kBlockSize];
   uint32_t run_freqs[doc_limits::kBlockSize];
@@ -875,8 +891,10 @@ inline bool PostingsWriter::WriteDocs(TermPostings& docs, PostingMeta& meta,
       const auto take = std::min(doc_limits::kBlockSize - _doc.size, n - k);
       auto* docs_out = _doc.docs + _doc.size;
       std::copy_n(run_docs + k, take, docs_out);
-      for (uint32_t i = 0; i != take; ++i) {
-        _docs.set(docs_out[i]);
+      if (counts_docs) {
+        for (uint32_t i = 0; i != take; ++i) {
+          _docs.set(docs_out[i]);
+        }
       }
       uint64_t positions = 0;
       if (has_freq) {
@@ -931,6 +949,7 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
   const bool has_freq = IsSubsetOf(IndexFeatures::Freq, _features);
   const bool has_pos = IsSubsetOf(IndexFeatures::Pos, _features);
   const bool has_offs = IsSubsetOf(IndexFeatures::Offs, _features);
+  const bool counts_docs = _precomputed_docs_count == 0;
 
   uint32_t docs_count = 0;
   uint32_t total_freq = 0;
@@ -944,7 +963,8 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
                              if (tee.docs && tee.docs->size() < tee.limit) {
                                tee.docs->push_back(doc);
                              }
-                             BeginDocInTerm(doc, freq, meta, has_freq);
+                             BeginDocInTerm(doc, freq, meta, has_freq,
+                                            counts_docs);
                              ++docs_count;
                              total_freq += freq;
                            };

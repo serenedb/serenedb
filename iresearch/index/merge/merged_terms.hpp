@@ -210,6 +210,7 @@ class CompoundFieldIterator final : public BasicTermReader {
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   TermOnlyIterator::ptr iterator() const final;
+  uint64_t PrecomputedDocsCount() const noexcept final;
 
   bool Aborted() const {
     return !static_cast<bool>(_progress) || _term_itr.Aborted();

@@ -100,6 +100,7 @@ DumpField DumpOneField(const irs::SegmentView& segment,
   const auto& meta = reader.meta();
   DumpField out{.id = meta.id, .features = meta.index_features};
   std::set<irs::doc_id_t> docs;
+  uint64_t postings = 0;
   for (auto it = reader.iterator(); it->next();) {
     DumpTerm term{.value = irs::bstring{it->value()}};
     PostingsCursor cursor{it->postings(meta.index_features),
@@ -119,11 +120,17 @@ DumpField DumpOneField(const irs::SegmentView& segment,
       docs.insert(posting.doc);
       term.postings.push_back(std::move(posting));
     }
+    postings += term.postings.size();
     if (!term.postings.empty()) {
       out.terms.push_back(std::move(term));
     }
   }
   out.docs = docs.size();
+  if (!segment.HasDeletes()) {
+    out.stats_match_postings =
+      reader.docs_count() == docs.size() &&
+      (!reader.single_valued || postings == docs.size());
+  }
   out.norms = DumpNorms(segment, meta, renumber);
   return out;
 }
@@ -558,6 +565,10 @@ std::string FirstDifference(const SegmentDump& expected,
     if (e.docs != a.docs) {
       return absl::StrCat(where, " docs: expected ", e.docs, ", actual ",
                           a.docs);
+    }
+    if (!a.stats_match_postings) {
+      return absl::StrCat(where,
+                          ": stored document count does not match its postings");
     }
     std::vector<irs::bstring> e_terms;
     std::vector<irs::bstring> a_terms;

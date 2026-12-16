@@ -557,7 +557,11 @@ void MergePlan::PlanTermSplits() {
         if (const auto* terms = MemberTerms(*input.reader, id, member)) {
           candidate.terms += terms->size();
           candidate.volume += TermVolume(*terms);
-          candidate.inputs.push_back({.terms = terms, .remap = &input.remap});
+          candidate.inputs.push_back({
+            .terms = terms,
+            .remap = &input.remap,
+            .segment = input.reader,
+          });
         }
       }
       _term_volume += candidate.volume;
@@ -664,7 +668,7 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       .id = split.Key().id,
       .cost = bytes,
       .part = i,
-      .memory = bytes + term_dict::SplitDocs::Bytes(_docs) + term_buffer,
+      .memory = bytes + split.DocsBytes() + term_buffer,
     });
   }
   const auto links = std::max<size_t>(part_costs.size(), 1);

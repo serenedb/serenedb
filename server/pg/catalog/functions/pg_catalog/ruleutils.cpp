@@ -33,8 +33,8 @@
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/constraints/check_constraint.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
@@ -768,7 +768,7 @@ void PgGetIndexdefColumn(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;

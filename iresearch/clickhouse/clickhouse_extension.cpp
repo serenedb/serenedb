@@ -22,88 +22,37 @@
 #include "iresearch/clickhouse/clickhouse_scanner.hpp"
 #include "iresearch/clickhouse/clickhouse_secrets.hpp"
 #include "iresearch/clickhouse/clickhouse_storage.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_optimizer.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
-#include "iresearch/planner/extension_callback.hpp"
+#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
-namespace {
 
-class ClickHouseExtensionState final : public ClientContextState {
- public:
-  bool CanRequestRebind() final { return true; }
-
-  RebindQueryInfo OnPlanningError(ClientContext& context, SQLStatement&,
-                                  ErrorData& error) final {
-    if (error.Type() != ExceptionType::BINDER) {
-      return RebindQueryInfo::DO_NOT_REBIND;
-    }
-    const auto& info = error.ExtraInfo();
-    const auto subtype = info.find("error_subtype");
-    if (subtype == info.end() || subtype->second != "COLUMN_NOT_FOUND") {
-      return RebindQueryInfo::DO_NOT_REBIND;
-    }
-    ClearClickHouseCaches(context);
-    return RebindQueryInfo::ATTEMPT_TO_REBIND;
-  }
-};
-
-class ClickHouseExtensionCallback final : public ExtensionCallback {
- public:
-  void OnConnectionOpened(ClientContext& context) final {
-    context.registered_state->Insert(
-      "clickhouse_extension", std::make_shared<ClickHouseExtensionState>());
-  }
-};
-
-}  // namespace
-
-void RegisterClickhouseScannerExtension(ExtensionLoader& loader) {
-  loader.RegisterFunction(ClickHouseScanFunction(false));
-  loader.RegisterFunction(ClickHouseScanFunction(true));
-  loader.RegisterFunction(ClickHouseQueryFunction());
-  loader.RegisterFunction(ClickHouseLookupFunction());
-  loader.RegisterFunction(ClickHouseExecuteFunction());
-  loader.RegisterFunction(ClickHouseClearCacheFunction());
-  loader.RegisterSecretType(ClickHouseSecretType());
-  loader.RegisterFunction(ClickHouseSecretFunction());
-
-  auto& instance = loader.GetDatabaseInstance();
-  auto& config = DBConfig::GetConfig(instance);
-  StorageExtension::Register(config, "clickhouse",
-                             std::make_shared<ClickHouseStorageExtension>());
-  instance.GetLogManager().RegisterLogType(
+void RegisterClickhouseScanner(BuiltinFunctions& loader) {
+  loader.AddFunction(ClickHouseScanFunction(false));
+  loader.AddFunction(ClickHouseScanFunction(true));
+  loader.AddFunction(ClickHouseQueryFunction());
+  loader.AddFunction(ClickHouseLookupFunction());
+  loader.AddFunction(ClickHouseExecuteFunction());
+  loader.AddFunction(ClickHouseClearCacheFunction());
+  loader.AddSecretType(ClickHouseSecretType());
+  loader.AddFunction(ClickHouseSecretFunction());
+  loader.GetDatabaseInstance().GetLogManager().RegisterLogType(
     std::make_unique<ClickHouseQueryLogType>());
+}
 
-  config.AddExtensionOption(
-    "ch_binary_as_blob",
-    "Read ClickHouse String/FixedString columns as BLOB instead of VARCHAR",
-    LogicalType::BOOLEAN, Value::BOOLEAN(false),
-    ClearClickHouseCachesOnSetting);
-  config.AddExtensionOption(
-    "ch_order_pushdown",
-    "Push ORDER BY and LIMIT clauses to ClickHouse (default: true)",
-    LogicalType::BOOLEAN, Value::BOOLEAN(true));
-  config.AddExtensionOption("ch_experimental_filter_pushdown",
-                            "Whether or not to use filter pushdown",
-                            LogicalType::BOOLEAN, Value::BOOLEAN(true));
-  config.AddExtensionOption(
-    "ch_statement_timeout_millis",
-    "Maximum milliseconds a ClickHouse scan/execute query may run (0 = "
-    "unlimited)",
-    LogicalType::UBIGINT, Value());
+StorageExtension& ClickHouseStorage() {
+  static ClickHouseStorageExtension storage;
+  return storage;
+}
 
-  OptimizerExtension optimizer;
-  optimizer.optimize_function = OptimizeClickHouse;
-  OptimizerExtension::Register(config, std::move(optimizer));
-  ExtensionCallback::Register(config,
-                              std::make_shared<ClickHouseExtensionCallback>());
+void ChBinaryAsBlobSetting::OnSet(SettingCallbackInfo& info, Value&) {
+  if (info.context) {
+    ClearClickHouseCaches(*info.context);
+  }
 }
 
 }  // namespace duckdb

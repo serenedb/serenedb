@@ -639,7 +639,7 @@ std::string DescribeObject(duckdb::ClientContext& context, uint64_t classid,
                                            : std::string{};
 }
 
-void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterObjectAddressFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   const auto oid = irs::pg::OID();

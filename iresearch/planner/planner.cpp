@@ -1,6 +1,7 @@
 #include "iresearch/planner/planner.hpp"
 
 #include "iresearch/common/serializer/binary_deserializer.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -24,8 +25,7 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_trigger.hpp"
-#include "iresearch/planner/operator_extension.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -175,13 +175,9 @@ static bool VerifyPlannedExpressions(const LogicalOperator &plan) {
 }
 #endif
 
-static void RunPostBindExtensions(ClientContext &context, Binder &binder, BoundStatement &statement) {
-	for (auto &planner_extension : PlannerExtension::Iterate(context)) {
-		if (planner_extension.post_bind_function) {
-			PlannerExtensionInput input {context, binder, planner_extension.planner_info.get()};
-			planner_extension.post_bind_function(input, statement);
-		}
-	}
+static void RunPostBindPasses(ClientContext &context, Binder &binder, BoundStatement &statement) {
+	PlannerPassInput input {context, binder};
+	RunBuiltinPostBind(input, statement);
 }
 
 static void CheckParameterGaps(const SQLStatement &statement) {
@@ -215,7 +211,7 @@ void Planner::CreatePlan(SQLStatement &statement) {
 		binder->CheckPrivileges();
 		binding_timer.EndTimer();
 
-		RunPostBindExtensions(context, *binder, bound_statement);
+		RunPostBindPasses(context, *binder, bound_statement);
 
 		this->names = bound_statement.names;
 		this->types = bound_statement.types;
@@ -228,23 +224,6 @@ void Planner::CreatePlan(SQLStatement &statement) {
 			this->names = {"unknown"};
 			this->types = {LogicalTypeId::UNKNOWN};
 			parameters_resolved = false;
-		} else if (error.Type() != ExceptionType::INVALID) {
-			// different exception type - try operator_extensions
-			for (auto &extension_op : OperatorExtension::Iterate(context)) {
-				auto bound_statement =
-				    extension_op->Bind(context, *this->binder, extension_op->operator_info.get(), statement);
-				if (bound_statement.plan != nullptr) {
-					RunPostBindExtensions(context, *this->binder, bound_statement);
-
-					this->names = bound_statement.names;
-					this->types = bound_statement.types;
-					this->plan = std::move(bound_statement.plan);
-					break;
-				}
-			}
-			if (!this->plan) {
-				throw;
-			}
 		} else {
 			throw;
 		}
@@ -314,6 +293,10 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
 	case StatementType::TRANSACTION_STATEMENT:
 	case StatementType::EXPLAIN_STATEMENT:
 	case StatementType::VACUUM_STATEMENT:
+	case StatementType::REINDEX_STATEMENT:
+	case StatementType::DISCARD_STATEMENT:
+	case StatementType::CHECKPOINT_STATEMENT:
+	case StatementType::EXECUTE_JOB_STATEMENT:
 	case StatementType::CALL_STATEMENT:
 	case StatementType::EXPORT_STATEMENT:
 	case StatementType::PRAGMA_STATEMENT:

@@ -20,7 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -38,13 +38,13 @@ void ScopeToOwnTypes(duckdb::SimpleFunction& function) {
 }  // namespace
 
 void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   for (auto& [_, set] : functions.scalars) {
     if (loader.TryGetFunction(set.name)) {
       set.ApplyToFunctions(ScopeToOwnTypes);
       loader.AddFunctionOverload(std::move(set));
     } else {
-      loader.RegisterFunction(std::move(set));
+      loader.AddFunction(std::move(set));
     }
   }
   for (auto& [_, set] : functions.aggregates) {
@@ -54,7 +54,7 @@ void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions) {
         loader.AddFunctionOverload(*function);
       }
     } else {
-      loader.RegisterFunction(std::move(set));
+      loader.AddFunction(std::move(set));
     }
   }
 }

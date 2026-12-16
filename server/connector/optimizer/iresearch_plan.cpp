@@ -31,6 +31,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/parser/expression_map.hpp>
@@ -1434,7 +1435,7 @@ bool TryClaimSearchFilter(
 }
 
 void RewriteSearchCallsToColumnRefs(
-  duckdb::OptimizerExtensionInput& input,
+  duckdb::OptimizerPassInput& input,
   std::unique_ptr<duckdb::LogicalOperator>& plan) {
   CallRewrite rewrite{
     .context = input.context,
@@ -1490,7 +1491,7 @@ void GiveOffsetsTheirFilter(duckdb::LogicalOperator& op, PlanIndex& index) {
     });
 }
 
-void FinishSearchScans(duckdb::OptimizerExtensionInput&,
+void FinishSearchScans(duckdb::OptimizerPassInput&,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
   LimitTsDictEnumerations(*plan);
   if (HasRowOffsets(*plan)) {
@@ -2325,19 +2326,15 @@ std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
   return column_info;
 }
 
-void RegisterIResearchPlanOptimizer(duckdb::DatabaseInstance& db) {
-  duckdb::OptimizerExtension::Register(
-    db.config, duckdb::OptimizerExtension{
-                 .rule = &RewriteSearchCallsToColumnRefs,
-                 .anchor = duckdb::OptimizerType::FILTER_PUSHDOWN,
-                 .where = duckdb::OptimizerHookPosition::Before,
-               });
-  duckdb::OptimizerExtension::Register(
-    db.config, duckdb::OptimizerExtension{
-                 .rule = &FinishSearchScans,
-                 .anchor = duckdb::OptimizerType::FILTER_PUSHDOWN,
-                 .where = duckdb::OptimizerHookPosition::After,
-               });
+}  // namespace sdb::optimizer
+
+void duckdb::RewriteSearchCalls(
+  duckdb::OptimizerPassInput& input,
+  std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  sdb::optimizer::RewriteSearchCallsToColumnRefs(input, plan);
 }
 
-}  // namespace sdb::optimizer
+void duckdb::FinishSearchScans(duckdb::OptimizerPassInput& input,
+                               std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  sdb::optimizer::FinishSearchScans(input, plan);
+}

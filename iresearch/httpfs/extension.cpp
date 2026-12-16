@@ -23,17 +23,16 @@
 #include <iresearch/httpfs/s3/file_system.hpp>
 #include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/settings.hpp>
-#include <iresearch/main/builtin_extensions.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 
 namespace duckdb {
 
-void RegisterHttpfsExtension(ExtensionLoader& loader) {
+void RegisterHttpfs(BuiltinFunctions& loader) {
   auto& instance = loader.GetDatabaseInstance();
   auto& config = DBConfig::GetConfig(instance);
-  irs::httpfs::RegisterSettings(config);
+  irs::httpfs::ApplyEnvironment(config);
   irs::httpfs::RegisterSecrets(loader);
   config.encryption_util = std::make_shared<AESStateSSLFactory>();
   auto& fs = instance.GetFileSystem();

@@ -32,3 +32,5 @@ resources/releases/index.md unlinked
 https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
 https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
 clickhouse_configure_pool dropped
+pragma_collations dropped
+pragma_table_info dropped

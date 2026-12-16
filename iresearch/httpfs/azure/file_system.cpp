@@ -29,10 +29,11 @@
 #include <iresearch/httpfs/glob.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/httpfs/upload.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -131,7 +132,7 @@ constexpr char kClientSecret[] = "client_secret";
 constexpr char kCertificate[] = "client_certificate_path";
 constexpr char kAccessToken[] = "access_token";
 
-void RegisterProvider(duckdb::ExtensionLoader& loader, const char* provider,
+void RegisterProvider(duckdb::BuiltinFunctions& loader, const char* provider,
                       duckdb::create_secret_function_t create,
                       std::initializer_list<const char*> parameters) {
   duckdb::CreateSecretFunction function{"azure", provider, create, {}};
@@ -142,7 +143,7 @@ void RegisterProvider(duckdb::ExtensionLoader& loader, const char* provider,
                            "proxy_user_name", "proxy_password"}) {
     function.named_parameters[name] = duckdb::LogicalType::VARCHAR;
   }
-  loader.RegisterFunction(function);
+  loader.AddFunction(function);
 }
 
 }  // namespace
@@ -400,7 +401,7 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   return std::make_unique<ListingGlob>(std::move(target), url.path, opener);
 }
 
-void Register(duckdb::ExtensionLoader& loader) {
+void Register(duckdb::BuiltinFunctions& loader) {
   auto& instance = loader.GetDatabaseInstance();
   auto& buffers = duckdb::BufferManager::GetBufferManager(instance);
   auto& fs = instance.GetFileSystem();
@@ -414,7 +415,7 @@ void Register(duckdb::ExtensionLoader& loader) {
   type.deserializer =
     duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
   type.default_provider = "config";
-  loader.RegisterSecretType(type);
+  loader.AddSecretType(type);
   RegisterProvider(loader, "config", CreateSecret<kConnectionString>,
                    {"connection_string"});
   RegisterProvider(loader, "credential_chain", CreateSecret<kChain>, {"chain"});
@@ -427,78 +428,34 @@ void Register(duckdb::ExtensionLoader& loader) {
     {"tenant_id", "client_id", "client_secret", "client_certificate_path"});
   RegisterProvider(loader, "access_token", CreateSecret<kAccessToken>,
                    {"access_token"});
-
-  using duckdb::LogicalType;
-  using duckdb::Value;
-  auto& config = duckdb::DBConfig::GetConfig(instance);
-  config.AddExtensionOption("azure_storage_connection_string",
-                            "Azure connection string, used for authenticating "
-                            "and configuring azure requests",
-                            LogicalType::VARCHAR);
-  config.AddExtensionOption(
-    "azure_account_name",
-    "Azure account name, when set, the extension will attempt to "
-    "automatically detect credentials",
-    LogicalType::VARCHAR);
-  config.AddExtensionOption(
-    "azure_credential_chain",
-    "Ordered list of Azure credential providers, in string format separated "
-    "by ';'. E.g. 'cli;workload_identity;managed_identity;env'",
-    LogicalType::VARCHAR, Value{});
-  config.AddExtensionOption("azure_endpoint",
-                            "Override the azure endpoint for when the Azure "
-                            "credential providers are used.",
-                            LogicalType::VARCHAR,
-                            Value{"blob.core.windows.net"});
-  config.AddExtensionOption(
-    "azure_http_stats",
-    "Include http info from the Azure Storage in the explain analyze "
-    "statement.",
-    LogicalType::BOOLEAN, Value::BOOLEAN(false));
-  config.AddExtensionOption("azure_context_caching", "Has no effect.",
-                            LogicalType::BOOLEAN, Value::BOOLEAN(true));
-  config.AddExtensionOption("azure_read_buffer_size",
-                            "Size of the read buffer.", LogicalType::UBIGINT,
-                            Value::UBIGINT(kBlockSize));
-  config.AddExtensionOption(
-    "azure_write_block_size",
-    "Size in bytes of each block for Blob/DFS writes. 0 restores the default "
-    "(8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a "
-    "blob to 50,000 blocks; increase this to write files larger than 50,000 x "
-    "azure_write_block_size bytes.",
-    LogicalType::UBIGINT, Value::UBIGINT(kBlockSize));
-  config.AddExtensionOption(
-    "azure_write_staged_blocks_per_commit",
-    "Number of blocks staged before an intermediate CommitBlockList. 0 "
-    "(default) disables intermediate commits; the full block list is "
-    "committed on close. Non-zero values make partial writes visible sooner "
-    "at the cost of extra commit RPCs. Does not affect the 50,000-block blob "
-    "limit; increase azure_write_block_size for that.",
-    LogicalType::UBIGINT, Value::UBIGINT(0));
-  config.AddExtensionOption(
-    "azure_write_blocks_in_flight",
-    "Blocks of one blob write staged at the same time, on the async threads; "
-    "1 stages each block from the write that fills it.",
-    LogicalType::UBIGINT, Value::UBIGINT(kPartsInFlight));
-  const char* proxy = std::getenv("HTTP_PROXY");
-  config.AddExtensionOption(
-    "azure_http_proxy",
-    "Proxy to use when login & performing request to azure. By default it "
-    "will use the HTTP_PROXY environment variable if set.",
-    LogicalType::VARCHAR, proxy ? Value{proxy} : Value{});
-  config.AddExtensionOption("azure_proxy_user_name",
-                            "Http proxy user name if needed.",
-                            LogicalType::VARCHAR, Value{});
-  config.AddExtensionOption("azure_proxy_password",
-                            "Http proxy password if needed.",
-                            LogicalType::VARCHAR, Value{});
 }
 
 }  // namespace irs::httpfs::azure
 namespace duckdb {
 
-void RegisterAzureExtension(ExtensionLoader& loader) {
+void RegisterAzure(BuiltinFunctions& loader) {
   irs::httpfs::azure::Register(loader);
+}
+
+Value AzureReadBufferSizeSetting::GetDefault() {
+  return Value::UBIGINT(irs::httpfs::azure::kBlockSize);
+}
+
+Value AzureWriteBlockSizeSetting::GetDefault() {
+  return Value::UBIGINT(irs::httpfs::azure::kBlockSize);
+}
+
+Value AzureWriteStagedBlocksPerCommitSetting::GetDefault() {
+  return Value::UBIGINT(0);
+}
+
+Value AzureWriteBlocksInFlightSetting::GetDefault() {
+  return Value::UBIGINT(irs::httpfs::kPartsInFlight);
+}
+
+Value AzureHttpProxySetting::GetDefault() {
+  const char* proxy = std::getenv("HTTP_PROXY");
+  return proxy ? Value{proxy} : Value{};
 }
 
 }  // namespace duckdb

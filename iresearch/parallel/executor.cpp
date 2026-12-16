@@ -359,7 +359,6 @@ void Executor::CancelTasks() {
 	inline_to_destroy.reset();
 	// Drain all tasks first — they hold references to pipelines/events/states,
 	// so those must stay alive until all tasks have completed
-#ifndef DUCKDB_NO_THREADS
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
 		std::shared_ptr<Task> task_from_producer;
@@ -380,11 +379,6 @@ void Executor::CancelTasks() {
 			task_from_producer.reset();
 		}
 	}
-#else
-	while (executor_tasks > 0) {
-		WorkOnTasks();
-	}
-#endif
 	// Now safe to destroy pipelines, events and states — no tasks reference them
 	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
@@ -436,7 +430,6 @@ void Executor::SignalTaskRescheduled(absl::MutexLock &) {
 }
 
 void Executor::UnregisterTask() {
-#ifndef DUCKDB_NO_THREADS
 	auto tasks = executor_tasks.load(std::memory_order_relaxed);
 	while (tasks > 1) {
 		if (executor_tasks.compare_exchange_weak(tasks, tasks - 1)) {
@@ -447,17 +440,12 @@ void Executor::UnregisterTask() {
 	executor_tasks--;
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#else
-	executor_tasks--;
-#endif
 }
 
 void Executor::WakeWaiters() {
-#ifndef DUCKDB_NO_THREADS
 	const absl::MutexLock producer_lock(producer->producer_lock);
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#endif
 }
 
 void Executor::WaitForTask() {
@@ -465,7 +453,6 @@ void Executor::WaitForTask() {
 }
 
 void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
-#ifndef DUCKDB_NO_THREADS
 	static constexpr std::chrono::microseconds WAIT_TIME_MS = std::chrono::microseconds(WAIT_TIME * 1000);
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
@@ -499,7 +486,6 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 		}
 	}
 	blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));
-#endif
 }
 
 void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {

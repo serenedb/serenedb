@@ -67,7 +67,7 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user
 n
 1
 
-# Decimal precision > 38 exceeds DuckDB's maximum, so the column degrades to the
+# Decimal precision > 38 exceeds SereneDB's maximum, so the column degrades to the
 # same text form as other unmapped types.
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default',

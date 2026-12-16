@@ -5,8 +5,9 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/main/connection.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-current.hpp"
@@ -27,7 +28,7 @@
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/icu/datetime/timezone.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -395,15 +396,6 @@ std::unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(std::string &tz_str, std:
 	return GetTimeZone(tz_str, error_message);
 }
 
-static void SetICUTimeZone(ClientContext &context, SetScope scope, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("TimeZone setting cannot be NULL");
-	}
-	auto tz_str = StringValue::Get(parameter);
-	ICUHelpers::GetTimeZone(tz_str);
-	parameter = Value(tz_str);
-}
-
 struct ICUCalendarData : public GlobalTableFunctionState {
 	idx_t offset = 0;
 };
@@ -435,7 +427,7 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 	}
 }
 
-static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parameter) {
+void CalendarSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
 		throw InvalidInputException("Calendar setting cannot be NULL");
 	}
@@ -470,12 +462,12 @@ static bool IsTimeZoneName(std::string_view name) {
 	return true;
 }
 
-void RegisterIcuExtension(ExtensionLoader &loader) {
+void RegisterIcu(BuiltinFunctions &loader) {
 	// iterate over all the collations
 	for (auto &collation : collation::Collator::GetCollations()) {
 		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
-		loader.RegisterCollation(info);
-		loader.RegisterFunction(GetICUCollateFunction(collation, ""));
+		loader.AddCollation(info);
+		loader.AddFunction(GetICUCollateFunction(collation, ""));
 	}
 
 	/**
@@ -489,22 +481,13 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	 *
 	 */
 	CreateCollationInfo info("icu_noaccent", GetCollateFunction("noaccent", "und-u-ks-level1-kc-true"), false, false);
-	loader.RegisterCollation(info);
-	loader.RegisterFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
+	loader.AddCollation(info);
+	loader.AddFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
 
 	ScalarFunction sort_key("icu_sort_key", {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUSortKeyBind);
 	sort_key.GetSignature().AddParameter("str", LogicalType::VARCHAR).AddParameter("collator", LogicalType::VARCHAR);
 	sort_key.SetInitStateCallback(CollatorLocalState::Init);
-	loader.RegisterFunction(sort_key);
-
-	// Time Zones
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	auto tz = TimeZone::TryCreateDefault();
-	// If the host time zone is unknown, fall back to UTC
-	std::string tz_string = tz ? tz->GetId() : "UTC";
-	config.AddExtensionOption("TimeZone", "The current time zone", LogicalType::VARCHAR, Value(tz_string),
-	                          SetICUTimeZone, nullptr, SetScope::SESSION, false, true, false,
-	                          SettingAccess {SettingContext::USER});
+	loader.AddFunction(sort_key);
 
 	RegisterICUCurrentFunctions(loader);
 	RegisterICUDateAddFunctions(loader);
@@ -520,12 +503,8 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	MonotonePredicateRule::zone_transitions = ICUZoneTransitions::Collect;
 	TimeZoneNames::known = IsTimeZoneName;
 
-	// Calendars
-	config.AddExtensionOption("Calendar", "The current calendar", LogicalType::VARCHAR, Value("gregorian"),
-	                          SetICUCalendar, nullptr, SetScope::SESSION, false, true);
-
 	TableFunction cal_names("icu_calendar_names", {}, ICUCalendarFunction, ICUCalendarBind, ICUCalendarInit);
-	loader.RegisterFunction(cal_names);
+	loader.AddFunction(cal_names);
 }
 
 } // namespace duckdb

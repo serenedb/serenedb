@@ -24,11 +24,11 @@
 
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -142,7 +142,7 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
 }  // namespace
 
 void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
                                irs::pg::PG_LSN(),
@@ -153,7 +153,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                   duckdb::Value::BOOLEAN(false));
   start.SetVolatile();
   start.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(start));
+  loader.AddFunction(std::move(start));
   duckdb::TableFunction stop{duckdb::Identifier{kPgBackupStop},
                              {},
                              PgBackupStopExecute,
@@ -163,7 +163,7 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                    duckdb::LogicalType::BOOLEAN,
                                    duckdb::Value::BOOLEAN(true));
   stop.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(stop));
+  loader.AddFunction(std::move(stop));
   const auto record =
     duckdb::LogicalType::STRUCT({{"lsn", irs::pg::PG_LSN()},
                                  {"labelfile", duckdb::LogicalType::VARCHAR},
@@ -175,12 +175,11 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                           duckdb::Value::BOOLEAN(true));
   stop_record.SetVolatile();
   stop_record.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(std::move(stop_record));
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
-                           {irs::pg::PG_LSN()},
-                           duckdb::LogicalType::VARCHAR,
-                           PgWalfileNameFunction});
+  loader.AddFunction(std::move(stop_record));
+  loader.AddFunction(duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
+                                            {irs::pg::PG_LSN()},
+                                            duckdb::LogicalType::VARCHAR,
+                                            PgWalfileNameFunction});
 }
 
 }  // namespace sdb::connector

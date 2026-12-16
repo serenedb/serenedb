@@ -727,8 +727,4 @@ void ClearClickHouseCaches(ClientContext& context) {
   }
 }
 
-void ClearClickHouseCachesOnSetting(ClientContext& context, SetScope, Value&) {
-  ClearClickHouseCaches(context);
-}
-
 }  // namespace duckdb

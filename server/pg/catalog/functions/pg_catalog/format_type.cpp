@@ -185,7 +185,7 @@ void FormatTypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterFormatTypeFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterFormatTypeFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction format_type_fn{
     "format_type",
     {irs::pg::OID(), duckdb::LogicalType::INTEGER},

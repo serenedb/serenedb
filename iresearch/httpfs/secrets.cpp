@@ -517,14 +517,14 @@ bool Changed(const duckdb::KeyValueSecret& before,
   return false;
 }
 
-void RegisterType(duckdb::ExtensionLoader& loader, const char* name) {
+void RegisterType(duckdb::BuiltinFunctions& loader, const char* name) {
   duckdb::SecretType type;
   type.name = duckdb::Identifier{name};
   type.deserializer =
     duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
   type.default_provider = "config";
   type.extension = "httpfs";
-  loader.RegisterSecretType(type);
+  loader.AddSecretType(type);
 }
 
 }  // namespace
@@ -594,7 +594,7 @@ bool RefreshSecrets(duckdb::ClientContext& context, std::string_view path,
   return refreshed;
 }
 
-void RegisterSecrets(duckdb::ExtensionLoader& loader) {
+void RegisterSecrets(duckdb::BuiltinFunctions& loader) {
   for (const auto* type : kS3Types) {
     RegisterType(loader, type);
     duckdb::CreateSecretFunction config{type, "config", CreateFromConfig, {}};
@@ -608,7 +608,7 @@ void RegisterSecrets(duckdb::ExtensionLoader& loader) {
       config.named_parameters["bearer_token"] = duckdb::LogicalType::VARCHAR;
       config.named_parameters["user_project"] = duckdb::LogicalType::VARCHAR;
     }
-    loader.RegisterFunction(config);
+    loader.AddFunction(config);
 
     const bool google = std::string_view{type} == "gcs";
     duckdb::CreateSecretFunction chain{
@@ -623,11 +623,11 @@ void RegisterSecrets(duckdb::ExtensionLoader& loader) {
         chain.named_parameters[name] = duckdb::LogicalType::VARCHAR;
       }
     }
-    loader.RegisterFunction(chain);
+    loader.AddFunction(chain);
 
     duckdb::CreateSecretFunction none{
       type, "none", CreateWithoutCredentials, {}};
-    loader.RegisterFunction(none);
+    loader.AddFunction(none);
   }
 
   duckdb::SecretType google;
@@ -636,7 +636,7 @@ void RegisterSecrets(duckdb::ExtensionLoader& loader) {
     duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
   google.default_provider = "credential_chain";
   google.extension = "httpfs";
-  loader.RegisterSecretType(google);
+  loader.AddSecretType(google);
   for (const auto* provider :
        {"credential_chain", "service_account", "access_token"}) {
     duckdb::CreateSecretFunction function{"gcp", provider, CreateGoogle, {}};
@@ -649,17 +649,17 @@ void RegisterSecrets(duckdb::ExtensionLoader& loader) {
     } else if (std::string_view{provider} == "access_token") {
       function.named_parameters["access_token"] = duckdb::LogicalType::VARCHAR;
     }
-    loader.RegisterFunction(function);
+    loader.AddFunction(function);
   }
 
   RegisterType(loader, "huggingface");
   duckdb::CreateSecretFunction hf_config{
     "huggingface", "config", CreateHfFromConfig, {}};
   hf_config.named_parameters["token"] = duckdb::LogicalType::VARCHAR;
-  loader.RegisterFunction(hf_config);
+  loader.AddFunction(hf_config);
   duckdb::CreateSecretFunction hf_chain{
     "huggingface", "credential_chain", CreateHfFromChain, {}};
-  loader.RegisterFunction(hf_chain);
+  loader.AddFunction(hf_chain);
 }
 
 }  // namespace irs::httpfs

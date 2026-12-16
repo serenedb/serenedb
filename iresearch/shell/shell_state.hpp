@@ -322,7 +322,7 @@ public:
 	OptionType highlight_errors = OptionType::DEFAULT;
 	//! Whether or not we are highlighting results
 	OptionType highlight_results = OptionType::DEFAULT;
-	//! Path to .duckdbrc file
+	//! Path to the rc file
 	std::string duckdb_rc_path;
 	//! Canonical paths of files currently being processed by .read
 	irs::containers::NodeHashSet<std::string> active_read_files;
@@ -427,6 +427,7 @@ public:
 	void AddError();
 
 	SuccessState ExecuteSQL(const std::string &zSql);
+	std::string SchemaObjectsSQL() const;
 	void RunSchemaDumpQuery(const std::string &zQuery);
 	void RunTableDumpQuery(const std::string &zSelect);
 	void OpenDB();

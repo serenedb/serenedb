@@ -4,7 +4,7 @@ show-column-names false
 # description: Operator states reused between recursive CTE iterations start every iteration afresh
 
 statement ok
-SET enable_caching_operators=true
+SET debug_enable_caching_operators=true
 
 statement ok
 CREATE TABLE small AS SELECT range AS x FROM range(3)

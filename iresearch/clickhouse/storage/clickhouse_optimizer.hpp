@@ -20,11 +20,14 @@
 
 #pragma once
 
-#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/optimizer/optimizer_pass.hpp>
 
 namespace duckdb {
 
-void OptimizeClickHouse(OptimizerExtensionInput& input,
-                        std::unique_ptr<LogicalOperator>& plan);
+class ClickHouseOptimizer {
+ public:
+  static void Optimize(OptimizerPassInput& input,
+                       std::unique_ptr<LogicalOperator>& plan);
+};
 
 }  // namespace duckdb

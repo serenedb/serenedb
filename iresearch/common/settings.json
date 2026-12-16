@@ -218,10 +218,7 @@
         "type": "BOOLEAN",
         "scope": "global",
         "custom_implementation": true,
-        "is_debug": true,
-        "aliases": [
-            "__delta_only_variant_encoding_enabled"
-        ]
+        "is_debug": true
     },
     {
         "name": "debug_disable_optimizer",
@@ -238,9 +235,6 @@
         "default_scope": "local",
         "default_value": "true",
         "is_debug": true,
-        "aliases": [
-            "enable_caching_operators"
-        ],
         "struct": "EnableCachingOperatorsSetting"
     },
     {
@@ -266,9 +260,6 @@
         "scope": "global",
         "custom_implementation": true,
         "is_debug": true,
-        "aliases": [
-            "force_mbedtls_unsafe"
-        ],
         "struct": "ForceMbedtlsUnsafeSetting"
     },
     {
@@ -286,9 +277,6 @@
         "default_scope": "local",
         "default_value": "false",
         "is_debug": true,
-        "aliases": [
-            "force_update_to_del_and_insert"
-        ],
         "struct": "ForceUpdateToDelAndInsertSetting"
     },
     {
@@ -298,9 +286,6 @@
         "scope": "global",
         "custom_implementation": true,
         "is_debug": true,
-        "aliases": [
-            "force_variant_shredding"
-        ],
         "struct": "ForceVariantShredding"
     },
     {
@@ -552,17 +537,6 @@
         "scope": "global_local",
         "custom_implementation": true,
         "context": "user"
-    },
-    {
-        "name": "duckdb_api",
-        "description": "Specifies which client API/binding opened the database connection, e.g. cpp, cli. The value gets folded into the HTTP User-Agent string DuckDB sends on any HTTP request.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "struct": "DuckDBAPISetting"
     },
     {
         "name": "dynamic_or_filter_threshold",
@@ -904,17 +878,6 @@
         "type": "BOOLEAN",
         "scope": "global",
         "default_value": "false"
-    },
-    {
-        "name": "log_query_path",
-        "description": "Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.",
-        "type": "VARCHAR",
-        "default_scope": "local",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "superuser_read": true
     },
     {
         "name": "logging_level",

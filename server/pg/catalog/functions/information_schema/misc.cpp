@@ -98,7 +98,7 @@ void IndexPositionFunction(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;

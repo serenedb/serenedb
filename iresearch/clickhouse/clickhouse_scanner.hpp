@@ -76,7 +76,5 @@ TableFunction ClickHouseExecuteFunction();
 TableFunction ClickHouseClearCacheFunction();
 
 void ClearClickHouseCaches(ClientContext& context);
-void ClearClickHouseCachesOnSetting(ClientContext& context, SetScope scope,
-                                    Value& parameter);
 
 }  // namespace duckdb

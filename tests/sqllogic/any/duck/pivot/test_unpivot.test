@@ -15,7 +15,7 @@ INSERT INTO monthly_sales VALUES
     (3, 'cars', 200, 400, 100, 50);
 
 # standard UNPIVOT
-# DuckDB keeps the case of the names Jan to April and serened folds them to lower case; rowsort orders the months
+# DuckDB keeps the case of the names Jan to April and serened folds them to lower case; rowsort, as ties on empid have no fixed order
 query rowsort
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN (jan, feb, mar, april))
@@ -91,7 +91,7 @@ SELECT p.id, p.type, p.m, p.vals FROM monthly_sales
 3	cars	<REGEX>:Mar|mar	100
 
 # multi-column unpivot
-# as above, and so are the names joined from two months
+# as above, also for the names joined from two months
 query rowsort
 SELECT empid, dept, month, sales_jan_feb, sales_mar_apr FROM monthly_sales
     UNPIVOT((sales_jan_feb, sales_mar_apr) FOR month IN ((jan, feb), (mar, april)));

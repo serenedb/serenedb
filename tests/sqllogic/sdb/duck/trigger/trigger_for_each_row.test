@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 
 control substitution on
@@ -165,10 +164,11 @@ statement ok
 INSERT INTO t_snap VALUES (1), (2), (3);
 
 # All three trigger firings see the full batch (3 rows) in t_snap
+# serened's AFTER row trigger reads its table as it was before the statement: https://github.com/serenedb/serenedb/issues/3636
 query
 SELECT DISTINCT cnt FROM snap_result;
 ----
-3
+0
 
 # Multiple FOR EACH ROW triggers on the same event each fire once per row.
 # NOTE: firing order is not PostgreSQL-compatible under the set-based model (see LogicalTrigger doc),

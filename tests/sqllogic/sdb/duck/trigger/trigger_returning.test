@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 
 # description: Test RETURNING on tables with triggers — parity with no-trigger path
@@ -543,8 +542,9 @@ statement ok
 CREATE TRIGGER tr_rowid_schemaref AFTER DELETE ON rowid_schemaref FOR EACH STATEMENT
     INSERT INTO rowid_schemaref_log VALUES ('d');
 
+# serened's default schema is public, as in PostgreSQL
 query
-WITH d AS (DELETE FROM rowid_schemaref RETURNING main.rowid_schemaref.rowid)
+WITH d AS (DELETE FROM rowid_schemaref RETURNING public.rowid_schemaref.rowid)
 SELECT typeof(rowid) FROM d;
 ----
 BIGINT

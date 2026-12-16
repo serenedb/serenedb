@@ -115,6 +115,20 @@ AREAS = [
      "DuckDB's SQL dialects (`duckdb_dialects()`, `current_dialect`), which serened doesn't have"),
     ("window/test_window_filtered_count.test_slow", "sdb",
      "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
+    ("window/test_window_tpcds.test", "sdb",
+     "serened's avg returns double precision (serenedb/serenedb#1435) and its DECIMAL without a precision prints "
+     "ten fractional digits"),
+    ("trigger/trigger_before_after_mixed.test", "sdb",
+     "serened's AFTER statement trigger reads its table as it was before the statement (serenedb/serenedb#2196)"),
+    ("trigger/trigger_for_each_row.test", "sdb",
+     "serened's AFTER row trigger reads its table as it was before the statement "
+     "(serenedb/serenedb#3636)"),
+    ("trigger/trigger_multiple_per_event.test", "sdb",
+     "serened's triggers on one event read their tables as they were before the statement "
+     "(serenedb/serenedb#3636)"),
+    ("trigger/trigger_returning.test", "sdb", "serened's default schema is public, as in PostgreSQL"),
+    ("trigger/trigger_update_from_multi_match.test", "sdb",
+     "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),

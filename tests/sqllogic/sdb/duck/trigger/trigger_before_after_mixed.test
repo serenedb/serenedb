@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 
 # description: Test BEFORE + AFTER triggers on the same table+event
@@ -55,10 +54,11 @@ statement ok
 INSERT INTO state_target VALUES (2);
 
 # BEFORE sees 1 row, AFTER sees 2 rows
+# serened's AFTER statement trigger reads its table as it was before the statement: https://github.com/serenedb/serenedb/issues/2196
 query
 SELECT phase, observed_count FROM state_log ORDER BY phase;
 ----
-after	2
+after	1
 before	1
 
 # Mixed BEFORE + AFTER on UPDATE
@@ -83,10 +83,11 @@ statement ok
 UPDATE upd_target SET val = 99 WHERE id = 1;
 
 # BEFORE sees val=10, AFTER sees val=99
+# serened's AFTER statement trigger reads its table as it was before the statement: https://github.com/serenedb/serenedb/issues/2196
 query
 SELECT phase, observed_val FROM upd_log ORDER BY phase;
 ----
-after	99
+after	10
 before	10
 
 # Mixed BEFORE + AFTER on DELETE
@@ -111,10 +112,11 @@ statement ok
 DELETE FROM del_target WHERE id = 1;
 
 # BEFORE sees 3, AFTER sees 2
+# serened's AFTER statement trigger reads its table as it was before the statement: https://github.com/serenedb/serenedb/issues/2196
 query
 SELECT phase, observed_count FROM del_log ORDER BY phase;
 ----
-after	2
+after	3
 before	3
 
 # Failure in BEFORE body aborts everything (DML + AFTER trigger)

@@ -329,6 +329,7 @@ private:
 	std::unique_ptr<data_ptr_t[]> rows;
 	std::unique_ptr<int64_t[]> counts;
 	idx_t row_count = 0;
+	idx_t retained = 0;
 	idx_t next_compaction = 0;
 	bool filtering = false;
 	bool distinct = true;
@@ -344,6 +345,7 @@ void TopCandidates::Reset(idx_t partition_rows) {
 		counts = std::make_unique_for_overwrite<int64_t[]>(capacity);
 	}
 	row_count = 0;
+	retained = 0;
 	next_compaction = FirstCompaction();
 	filtering = false;
 	distinct = true;
@@ -358,7 +360,8 @@ void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_lo
 	const auto out = rows.get() + row_count;
 	idx_t offered = 0;
 	if (filtering) {
-		const auto minimum = pruning.floor.load(std::memory_order_relaxed) + pruning.strict;
+		const auto minimum =
+		    pruning.floor.load(std::memory_order_relaxed) + (pruning.strict && retained >= pruning.limit);
 		offered = KeepCounted(group_rows, count, pruning.count_offset, minimum, out);
 		distinct = distinct && offered == 0;
 	} else {
@@ -395,8 +398,21 @@ void TopCandidates::Compact() {
 	if (count >= pruning.limit) {
 		AtomicMax(pruning.floor, NthLargestCount(pruning, begin, count, counts.get()), std::memory_order_relaxed);
 	}
-	row_count =
-	    KeepCounted(begin, count, pruning.count_offset, pruning.floor.load(std::memory_order_relaxed), begin);
+	const auto floor = pruning.floor.load(std::memory_order_relaxed);
+	const auto minimum = floor + pruning.strict;
+	retained = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = begin[i];
+		begin[i] = begin[retained];
+		begin[retained] = row;
+		retained += Load<int64_t>(row + pruning.count_offset) >= minimum;
+	}
+	for (idx_t i = retained; pruning.strict && i < count && retained < pruning.limit; i++) {
+		const auto row = begin[i];
+		begin[retained] = row;
+		retained += Load<int64_t>(row + pruning.count_offset) == floor;
+	}
+	row_count = retained;
 	filtering = true;
 }
 

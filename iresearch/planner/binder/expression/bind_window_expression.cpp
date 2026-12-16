@@ -69,8 +69,13 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	optional_ptr<const Expression> offset_input = children[1].get();
 
 	FunctionBinder function_binder(context);
+	ErrorData error;
 	auto function =
-	    function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(name), std::move(children), true);
+	    function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(name), std::move(children), error, true);
+	if (!function) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Invalid type for Window RANGE expression"),
+		                ERR_DETAIL(error.RawMessage()), CURSOR_POS(error_context.query_location));
+	}
 	// +/- can be applied to non-scalar types,
 	// so we can't rely on function binding to catch all problems.
 	if (!IsRangeType(function->GetReturnType())) {

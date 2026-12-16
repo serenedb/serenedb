@@ -124,6 +124,20 @@ SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1)
 db error: ERROR: GROUPS mode requires an ORDER BY clause
 
 
+onlyif postgres
+statement error (0A000)
+SELECT first_value(id) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM win_data
+----
+db error: ERROR: RANGE with offset PRECEDING/FOLLOWING is not supported for column type text
+
+
+skipif postgres
+statement error (0A000)
+SELECT first_value(id) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM win_data
+----
+<REGEX>:.*Invalid type for Window RANGE expression.*
+
+
 query
 SELECT x, sum(x) OVER (PARTITION BY x ORDER BY x RANGE BETWEEN 1 FOLLOWING AND 2 FOLLOWING) FROM (VALUES (1), (2)) t(x) ORDER BY x;
 ----

@@ -36,6 +36,8 @@ namespace {
 
 constexpr uint32_t kPanoramaLevelWidth = 32;
 
+constexpr uint32_t kScanCostPerDim = 2;
+
 constexpr size_t kPcaMinRows = 1024;
 constexpr size_t kPcaTrainRows = 4096;
 
@@ -86,6 +88,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       .group_size =
         _pano ? static_cast<uint32_t>(_pano->batch_size) : uint32_t{1},
       .record_size = PanoramaRecordSize(_d, _pano ? PanoramaLevels(_d) : 0),
+      .padded = false,
       .alignment = alignof(float),
     };
   }
@@ -116,15 +119,15 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
   }
 
-  void Finish(duckdb::WriteStream& out) final {
+  void EndList(duckdb::WriteStream& out) final {
     if (_pending == 0) {
       return;
     }
-    const size_t batch = _pano->batch_size;
-    std::fill(_stage.begin() + _pending * size_t{_d}, _stage.end(), 0.f);
-    WriteBatch(out, _stage.data(), batch);
+    WriteBatch(out, _stage.data(), _pending);
     _pending = 0;
   }
+
+  void Finish(duckdb::WriteStream& out) final { EndList(out); }
 
   uint32_t PendingLanes() const noexcept final {
     return static_cast<uint32_t>(_pending);
@@ -143,6 +146,10 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 
   VectorQuantization Kind() const noexcept final {
     return VectorQuantization::None;
+  }
+
+  QuantizerScanCost ScanCost(size_t /*rows*/) const noexcept final {
+    return {.bytes = kScanCostPerDim * _d};
   }
 
  private:
@@ -255,21 +262,16 @@ class PanoramaQuantizerReader final : public QuantizerReader {
       _d{_cb->Dim()},
       _levels{_cb->Levels()},
       _record_size{PanoramaRecordSize(_d, _levels)} {
-    if (_levels == 0) {
-      return;
+    if (_levels != 0) {
+      _group_size = static_cast<uint32_t>(_cb->Panorama().batch_size);
     }
-    const auto batch = _cb->Panorama().batch_size;
-    _group_size = static_cast<uint32_t>(batch);
-    _active.resize(batch);
-    _byteset.resize(batch);
-    _exact.resize(batch);
-    _dots.resize(batch);
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
     return {
       .group_size = _group_size,
       .record_size = _record_size,
+      .padded = false,
       .alignment = alignof(float),
     };
   }
@@ -323,6 +325,12 @@ class PanoramaQuantizerReader final : public QuantizerReader {
       kMetric == faiss::METRIC_L2 ? std::numeric_limits<float>::max()
                                   : std::numeric_limits<float>::lowest());
     std::fill_n(out, len, std::numeric_limits<score_t>::lowest());
+    if (_active.size() < len) {
+      _active.resize(len);
+      _byteset.resize(len);
+      _exact.resize(len);
+      _dots.resize(len);
+    }
     faiss::PanoramaStats stats;
     using C = std::conditional_t<kMetric == faiss::METRIC_L2,
                                  faiss::CMax<float, int64_t>,

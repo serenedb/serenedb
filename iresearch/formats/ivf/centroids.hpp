@@ -20,11 +20,7 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
 #include <cstdint>
-#include <functional>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
@@ -34,6 +30,7 @@
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -87,59 +84,6 @@ struct CentroidsNode {
     duckdb::InputFileReader& in, size_t level, size_t d,
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
-
-  template<VectorMetric Metric>
-  static void Search(std::span<const float> query, duckdb::InputFileReader& in,
-                     uint32_t beam, size_t level,
-                     std::span<const CentroidsNodeView> nodes,
-                     size_t layer_base, size_t layer_total,
-                     std::vector<LayerBuffers>& layers,
-                     std::vector<Candidate>& leaves) {
-    SDB_ASSERT(!nodes.empty());
-    const auto d = query.size();
-    const float* q = query.data();
-
-    struct Scored {
-      float dist;
-      size_t start;
-      size_t count;
-    };
-    std::vector<size_t> starts, sizes;
-    std::vector<Scored> scored;
-    for (const auto& node : nodes) {
-      for (size_t i = 0; i < node.size; ++i) {
-        const auto centroid = node.centroids.subspan(i * d, d);
-        const float dist = ComputeDistance<Metric>(q, centroid.data(), d);
-        const bool is_leaf =
-          level == 0 || node.child_offsets[i + 1] == node.child_offsets[i];
-        if (is_leaf) {
-          leaves.emplace_back(dist, layer_base + node.base + i, centroid);
-        } else {
-          scored.push_back({dist, node.child_offsets[i],
-                            node.child_offsets[i + 1] - node.child_offsets[i]});
-        }
-      }
-    }
-    const auto k = std::min<size_t>(beam, scored.size());
-    const auto mid = scored.begin() + k;
-    const auto by_dist_desc = [](const Scored& l, const Scored& r) {
-      return l.dist > r.dist;
-    };
-    absl::c_nth_element(scored, mid, by_dist_desc);
-    std::sort(scored.begin(), mid, by_dist_desc);
-    for (auto it = scored.begin(); it != mid; ++it) {
-      starts.emplace_back(it->start);
-      sizes.emplace_back(it->count);
-    }
-    if (level == 0 || starts.empty()) {
-      return;
-    }
-    size_t n_total = 0;
-    auto next = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
-                                         layers.emplace_back(), n_total);
-    Search<Metric>(query, in, beam, level - 1, next, layer_base + layer_total,
-                   n_total, layers, leaves);
-  }
 };
 
 class CentroidsBuilder;
@@ -152,11 +96,11 @@ class CentroidsTree {
   CentroidsTree(const CentroidsTree&) = delete;
   CentroidsTree& operator=(const CentroidsTree&) = delete;
 
-  const CentroidsNode& Root() const;
-
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
-              std::vector<float>* out_centroids, uint32_t beam = 0) const;
+              ManagedVector<float>* out_centroids, uint32_t beam = 0) const;
+
+  const CentroidsNode& Root() const;
 
   const duckdb::InputFile& File() const noexcept { return _file; }
   size_t Dim() const noexcept { return _meta.d; }

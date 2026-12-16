@@ -42,11 +42,17 @@ class ReadContext;
 struct PayloadBlockSetting {
   uint32_t group_size = 1;
   uint32_t record_size = 0;
+  bool padded = true;
   uint32_t alignment = 1;
 
   size_t RecordCount(size_t docs) const noexcept {
-    return (docs + group_size - 1) / group_size * group_size;
+    return padded ? (docs + group_size - 1) / group_size * group_size : docs;
   }
+};
+
+struct QuantizerScanCost {
+  uint32_t bytes = 0;
+  uint32_t group_rows = 1;
 };
 
 class QuantizerWriter {
@@ -86,6 +92,8 @@ class QuantizerWriter {
 
   virtual uint32_t EncodeWidth() const noexcept { return 1; }
 
+  virtual void EndList(duckdb::WriteStream& /*out*/) {}
+
   virtual void Finish(duckdb::WriteStream& out) = 0;
 
   virtual uint32_t PendingLanes() const noexcept { return 0; }
@@ -93,6 +101,8 @@ class QuantizerWriter {
   virtual void Serialize(duckdb::WriteStream& out) const = 0;
 
   virtual VectorQuantization Kind() const noexcept = 0;
+
+  virtual QuantizerScanCost ScanCost(size_t rows) const noexcept = 0;
 };
 
 struct QuantizerLevelBound {

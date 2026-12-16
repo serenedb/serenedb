@@ -40,12 +40,8 @@
 
 namespace irs {
 
-uint32_t IvfAutoNprobe(uint64_t rows, uint32_t posting_size, uint32_t top_k,
-                       uint64_t leaves) noexcept {
-  const uint64_t posting = std::max<uint32_t>(posting_size, 1);
-  const uint64_t lists =
-    leaves != 0 ? leaves
-                : std::max<uint64_t>((rows + posting - 1) / posting, 1);
+uint32_t IvfAutoNprobe(uint64_t lists, uint32_t top_k) noexcept {
+  lists = std::max<uint64_t>(lists, 1);
   const double k = std::max<uint32_t>(top_k, 10);
   const double n =
     std::ceil(1.3 * std::log10(k) * std::sqrt(static_cast<double>(lists)));
@@ -114,10 +110,11 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 uint32_t effort) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  const auto nprobe =
-    effort != 0 ? effort
-                : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
-                                tree.Levels() == 1 ? tree.Root().size : 0);
+  uint32_t nprobe = effort;
+  if (nprobe == 0) {
+    const auto* postings = segment.Field(opts.ann_id);
+    nprobe = IvfAutoNprobe(postings ? postings->size() : 0, opts.top_k);
+  }
   if (!PrepareVectorState(tree, segment, ctx, opts, nprobe, state, inner,
                           CodebookUse::Search,
                           IvfSearchBeam(nprobe, opts.min_search_fanout,

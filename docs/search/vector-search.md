@@ -12,7 +12,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 The [inverted index](./index.md) also indexes **vector embeddings** for approximate nearest neighbor (ANN) search. This powers semantic search, recommendations and other similarity workloads over `FLOAT` vectors. Two index kinds are available: **IVF** (`ivf (...)`), which partitions the vectors into clusters, and **[HNSW](#hnsw)** (`hnsw (...)`), which links them into a navigable graph.
 
-IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
+IVF groups the vectors of each index segment into clusters, [sized automatically](#posting-lists) from the segment's row count, the vector dimension and the quantization. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
 
 If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
 
@@ -22,12 +22,12 @@ A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, on
 
 <SqlLogicTest id="search/vector-search/example_001" />
 
-For `ivf`, the `metric` is required. Everything else is optional: no option sizes the clusters, and for `l2`, `ip` and `cosine` the vectors are quantized with `sq8` unless `quant` says otherwise:
+For `ivf`, the `metric` is required. Everything else is optional: the clusters are [sized automatically](#posting-lists) and, for `l2`, `ip` and `cosine`, the vectors are quantized with `sq8`:
 
 | Parameter | Description |
 |---|---|
 | `metric` | Distance metric: `l2` (Euclidean), `cosine`, `ip` (inner product) or `l1` (Manhattan) |
-| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and on an `ivf` index `rabitq` needs `l2` or `ip` |
+| `quant` | Vector compression: `sq8` (the default for `l2`, `ip` and `cosine`), `sq4`, `usq8`, `usq4`, `fp16`, `bf16`, `pq`, `rabitq`, `tq`, `bq`, `osq` or `none` (the default for `l1`) -- see [Quantization](#quantization) below. `l1` indexes are always unquantized, and `rabitq` needs `l2` or `ip` |
 | `pq_m` | Number of subquantizers for `quant = 'pq'`. Must evenly divide the vector dimension `N`. Defaults to a value close to a 2-dimensional subvector |
 | `rabitq_bits` | Extra magnitude bits per dimension for `quant = 'rabitq'`, `1` to `9`. Default `1` (sign-only). Also spelled `nb_bits` |
 | `nb_bits` | Bits per dimension for `quant = 'tq'`: a whole number from `1` to `5`, or `1.5`. Default `3`. For `quant = 'bq'`: `1`, `1.5` or `2`, default `1`. For `quant = 'osq'`: `1`, `2`, `4`, `7` or `8`, default `1` |
@@ -123,6 +123,15 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 - `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart.
 - A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) decide which candidates there are to re-score.
+
+## Posting lists {#posting-lists}
+
+Each segment of an `ivf` index groups its vectors into posting lists, one per cluster, and keeps a centroid for each. A query compares the query vector against the centroids, then scans the vectors of the closest lists. Smaller lists let a query scan fewer vectors for the same recall, at the cost of more centroids to compare against, and to train when the segment is built, so the engine sizes the lists of every segment from its row count, the vector dimension and the quantization. A segment with more rows gets both larger and more lists.
+
+Two settings, read when the index is created, override that for the index's lifetime:
+
+- [`sdb_ivf_posting_size`](../reference/settings.md) sets the number of vectors per list.
+- [`sdb_ivf_max_centroids`](../reference/settings.md) bounds the children of one node of the centroid tree. A segment that needs more lists than that gets a deeper tree, which builds faster and compares a query against fewer centroids at some recall cost; with an automatic list size, the lists grow instead, up to 8192 vectors each.
 
 ## HNSW {#hnsw}
 

@@ -21,13 +21,13 @@ static bool ContainsThrowingVariantCast(const Expression &expr) {
 
 //! Folding a NULL check removes its child from the plan
 static bool CanDropNullCheckChild(const Expression &child, bool inside_try) {
-	return !child.IsVolatile() && !ContainsThrowingVariantCast(child) && !(inside_try && child.CanThrow());
+	return !ContainsThrowingVariantCast(child) && !(inside_try && child.CanThrow());
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundOperatorExpression &expr,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundOperatorExpression &expr,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	bool all_have_stats = true;
-	vector<unique_ptr<BaseStatistics>> child_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> child_stats;
 	child_stats.reserve(expr.GetChildrenMutable().size());
 	const auto outer_inside_try = inside_try;
 	inside_try = inside_try || expr.GetExpressionType() == ExpressionType::OPERATOR_TRY;
@@ -51,8 +51,8 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundOperat
 				// this child is always NULL, we can remove it from the coalesce
 				// UNLESS there is only one node remaining
 				if (expr.GetChildrenMutable().size() > 1) {
-					expr.GetChildrenMutable().erase_at(i);
-					child_stats.erase_at(i);
+					expr.GetChildrenMutable().erase(expr.GetChildrenMutable().begin() + i);
+					child_stats.erase(child_stats.begin() + i);
 					i--;
 					removed_expressions = true;
 				}
@@ -90,7 +90,7 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundOperat
 			return nullptr;
 		}
 		const bool is_null_check = expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL;
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(never_null != is_null_check));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(never_null != is_null_check));
 		return PropagateExpression(expr_ptr);
 	}
 	default:

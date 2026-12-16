@@ -20,6 +20,7 @@
 
 #include "iresearch/pdf/podofo_info.hpp"
 
+#include <absl/strings/ascii.h>
 #include <fast_float/fast_float.h>
 #include <libxml/parser.h>
 #include <libxml/tree.h>
@@ -42,7 +43,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -55,7 +55,7 @@ namespace duckdb::pdf {
 namespace {
 
 struct InfoBind final : TableFunctionData {
-  vector<OpenFileInfo> files;
+  std::vector<OpenFileInfo> files;
   std::string password;
   bool pages = false;
 };
@@ -72,11 +72,11 @@ void String(Vector& output, idx_t row, std::string_view value) {
     StringVector::AddString(output, value);
 }
 
-unique_ptr<FunctionData> BindInfo(ClientContext& context,
-                                  TableFunctionBindInput& input,
-                                  vector<LogicalType>& types,
-                                  vector<Identifier>& names) {
-  auto result = make_uniq<InfoBind>();
+std::unique_ptr<FunctionData> BindInfo(ClientContext& context,
+                                       TableFunctionBindInput& input,
+                                       std::vector<LogicalType>& types,
+                                       std::vector<Identifier>& names) {
+  auto result = std::make_unique<InfoBind>();
   result->pages = input.table_function.GetName() == "pdf_pages_info";
   if (result->pages) {
     names = {"file",        "page",        "page_count",   "width",
@@ -114,9 +114,9 @@ unique_ptr<FunctionData> BindInfo(ClientContext& context,
   return result;
 }
 
-unique_ptr<GlobalTableFunctionState> InitInfo(ClientContext&,
-                                              TableFunctionInitInput&) {
-  return make_uniq<InfoState>();
+std::unique_ptr<GlobalTableFunctionState> InitInfo(ClientContext&,
+                                                   TableFunctionInitInput&) {
+  return std::make_unique<InfoState>();
 }
 
 bool Linearized(std::string_view bytes) {
@@ -215,7 +215,7 @@ void PdfAClaims(ClientContext& context, PoDoFo::PdfMemDocument& document,
   }
   if (part) {
     auto text = *part;
-    StringUtil::Trim(text);
+    absl::StripAsciiWhitespace(&text);
     int32_t number;
     const auto parsed =
       fast_float::from_chars(text.data(), text.data() + text.size(), number);

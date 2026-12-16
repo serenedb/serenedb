@@ -2289,7 +2289,8 @@ def node_to_ours(node):
     if node[0] == "atom":
         return atom_to_ours(node[1])
     if node[0] == "list":
-        return "{" + ",".join(pg_quote(node_to_ours(n), "array") for n in node[1]) + "}"
+        return "{" + ",".join(node_to_ours(n) if n[0] in ("list", "map") else pg_quote(node_to_ours(n), "array")
+                              for n in node[1]) + "}"
     if node[0] == "struct":
         return "(" + ",".join(pg_quote(node_to_ours(v), "record") for _, v in node[1]) + ")"
     pairs = ["(" + pg_quote(node_to_ours(k), "record") + "," + pg_quote(node_to_ours(v), "record") + ")"

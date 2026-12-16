@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -10,11 +12,11 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/common/box_renderer.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 
 namespace duckdb_shell {
 
-bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, string &describe_table_name) {
+bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, std::string &describe_table_name) {
 	// identify if this is a DESCRIBE {table} or DESCRIBE {query} statement
 	// if it is we use the special DESCRIBE render mode
 	if (statement.type != duckdb::StatementType::SELECT_STATEMENT) {
@@ -56,21 +58,21 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, st
 }
 
 struct RenderComponent {
-	RenderComponent(string text_p, HighlightElementType type) : text(std::move(text_p)), type(type) {
+	RenderComponent(std::string text_p, HighlightElementType type) : text(std::move(text_p)), type(type) {
 		render_width = ShellState::RenderLength(text);
 	}
 
-	string text;
+	std::string text;
 	idx_t render_width;
 	HighlightElementType type;
 };
 
 struct ShellColumnRenderInfo {
-	vector<RenderComponent> components;
+	std::vector<RenderComponent> components;
 };
 
 struct ColumnRenderRow {
-	vector<ShellColumnRenderInfo> columns;
+	std::vector<ShellColumnRenderInfo> columns;
 };
 
 struct ShellTableRenderInfo {
@@ -79,10 +81,10 @@ struct ShellTableRenderInfo {
 	ShellTableInfo table;
 	idx_t table_name_length;
 	idx_t render_width;
-	vector<idx_t> max_component_widths;
-	string estimated_size_text;
+	std::vector<idx_t> max_component_widths;
+	std::string estimated_size_text;
 	optional_idx estimated_size_length;
-	vector<ColumnRenderRow> column_renders;
+	std::vector<ColumnRenderRow> column_renders;
 
 	idx_t LineCount() const {
 		idx_t constant_count = 4;
@@ -105,14 +107,14 @@ struct ShellTableRenderInfo {
 	}
 
 	void Truncate(idx_t max_render_width);
-	static void TruncateValueIfRequired(string &value, idx_t &render_length, idx_t max_render_width);
+	static void TruncateValueIfRequired(std::string &value, idx_t &render_length, idx_t max_render_width);
 };
 
 struct TableMetadataLine {
 	idx_t render_height = 0;
 	idx_t render_width = 0;
-	vector<idx_t> max_component_widths;
-	vector<idx_t> tables;
+	std::vector<idx_t> max_component_widths;
+	std::vector<idx_t> tables;
 
 	idx_t PerColumnWidth() const {
 		idx_t width = 4;
@@ -122,19 +124,19 @@ struct TableMetadataLine {
 		width += max_component_widths.size() - 1;
 		return width;
 	}
-	void RenderLine(ShellHighlight &highlight, const vector<ShellTableRenderInfo> &tables, idx_t line_idx,
+	void RenderLine(ShellHighlight &highlight, const std::vector<ShellTableRenderInfo> &tables, idx_t line_idx,
 	                bool last_line);
 };
 
 struct TableMetadataDisplayInfo {
-	string database_name;
-	string schema_name;
+	std::string database_name;
+	std::string schema_name;
 	idx_t render_height = 0;
 	idx_t render_width = 0;
-	vector<TableMetadataLine> display_lines;
+	std::vector<TableMetadataLine> display_lines;
 };
 
-void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<ShellTableRenderInfo> &table_list,
+void TableMetadataLine::RenderLine(ShellHighlight &highlight, const std::vector<ShellTableRenderInfo> &table_list,
                                    idx_t line_idx, bool last_line) {
 	// figure out the table to render
 	idx_t table_idx = 0;
@@ -151,7 +153,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 		// we didn't render any table - break
 		if (!last_line) {
 			// we need to add spaces if this is not the last line
-			highlight.PrintText(string(render_width, ' '), PrintOutput::STDOUT, HighlightElementType::LAYOUT);
+			highlight.PrintText(std::string(render_width, ' '), PrintOutput::STDOUT, HighlightElementType::LAYOUT);
 		}
 		return;
 	}
@@ -161,7 +163,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 	duckdb::BoxRendererConfig config;
 	if (line_idx == 0) {
 		// first line - render layout
-		string top_line;
+		std::string top_line;
 		top_line = config.LTCORNER;
 		for (idx_t i = 0; i < render_width - 2; i++) {
 			top_line += config.HORIZONTAL;
@@ -172,11 +174,11 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 	}
 	if (line_idx == 1) {
 		// table name
-		string table_name;
+		std::string table_name;
 		idx_t space_count = render_width - render_table.table_name_length - 2;
 		idx_t lspace = space_count / 2;
 		idx_t rspace = space_count - lspace;
-		string table_line = config.VERTICAL;
+		std::string table_line = config.VERTICAL;
 		table_line.append(lspace, ' ');
 		highlight.PrintText(table_line, PrintOutput::STDOUT, layout_type);
 		highlight.PrintText(table.table_name, PrintOutput::STDOUT, HighlightElementType::TABLE_NAME);
@@ -200,7 +202,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 
 		for (idx_t render_idx = 0; render_idx < render_table.column_renders.size(); render_idx++) {
 			auto &column_render = render_table.column_renders[render_idx];
-			string column_line = render_idx == 0 ? config.VERTICAL : " ";
+			std::string column_line = render_idx == 0 ? config.VERTICAL : " ";
 			bool is_last = render_idx + 1 == render_table.column_renders.size();
 			if (column_idx < column_render.columns.size()) {
 				auto &col = column_render.columns[column_idx];
@@ -233,7 +235,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 	}
 	if (line_idx == 2 || (table.estimated_size.IsValid() && line_idx == render_table.ColumnLines() + 3)) {
 		// blank line after table name
-		highlight.PrintText(absl::StrCat(config.VERTICAL, string(render_width - 2, ' '), config.VERTICAL),
+		highlight.PrintText(absl::StrCat(config.VERTICAL, std::string(render_width - 2, ' '), config.VERTICAL),
 		                    PrintOutput::STDOUT, layout_type);
 		return;
 	}
@@ -241,7 +243,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 		idx_t space_count = render_width - render_table.estimated_size_length.GetIndex() - 2;
 		idx_t lspace = space_count / 2;
 		idx_t rspace = space_count - lspace;
-		string estimated_size_line = config.VERTICAL;
+		std::string estimated_size_line = config.VERTICAL;
 		estimated_size_line.append(lspace, ' ');
 		highlight.PrintText(estimated_size_line, PrintOutput::STDOUT, layout_type);
 		highlight.PrintText(render_table.estimated_size_text, PrintOutput::STDOUT, HighlightElementType::COMMENT);
@@ -251,7 +253,7 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 		return;
 	}
 	// bottom line
-	string bottom_line;
+	std::string bottom_line;
 	bottom_line = config.LDCORNER;
 	for (idx_t i = 0; i < render_width - 2; i++) {
 		bottom_line += config.HORIZONTAL;
@@ -260,9 +262,9 @@ void TableMetadataLine::RenderLine(ShellHighlight &highlight, const vector<Shell
 	highlight.PrintText(bottom_line, PrintOutput::STDOUT, layout_type);
 }
 
-string FormatTableMetadataType(const string &type) {
-	auto result = StringUtil::Lower(type);
-	if (StringUtil::StartsWith(result, "decimal")) {
+std::string FormatTableMetadataType(const std::string &type) {
+	auto result = absl::AsciiStrToLower(type);
+	if (absl::StartsWith(result, "decimal")) {
 		return "decimal";
 	}
 	return result;
@@ -289,7 +291,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 		col_display.components.emplace_back(FormatTableMetadataType(col_p.column_type),
 		                                    HighlightElementType::COLUMN_TYPE);
 		if (has_constraint_component) {
-			string constraint_text;
+			std::string constraint_text;
 			auto add_constraint = [&](std::string_view text, std::string_view value) {
 				absl::StrAppend(&constraint_text, constraint_text.empty() ? "" : " ", text, value);
 			};
@@ -337,7 +339,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 	}
 }
 
-void ShellTableRenderInfo::TruncateValueIfRequired(string &value, idx_t &render_length, idx_t max_render_width) {
+void ShellTableRenderInfo::TruncateValueIfRequired(std::string &value, idx_t &render_length, idx_t max_render_width) {
 	if (render_length <= max_render_width) {
 		return;
 	}
@@ -400,7 +402,7 @@ void ShellTableRenderInfo::Truncate(idx_t max_render_width) {
 	render_width = max_render_width;
 }
 
-void RenderLineDisplay(ShellHighlight &highlight, string text, idx_t total_render_width,
+void RenderLineDisplay(ShellHighlight &highlight, std::string text, idx_t total_render_width,
                        HighlightElementType element_type) {
 	auto render_size = ShellState::RenderLength(text);
 	ShellTableRenderInfo::TruncateValueIfRequired(text, render_size, total_render_width - 4);
@@ -424,10 +426,10 @@ idx_t ShellState::GetMaxRenderWidth() const {
 }
 
 //! One line per table, for a reader that cannot use the box layout: "db.schema.name (table, ~N rows): col TYPE, ..."
-static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo> &tables) {
+static void RenderTableMetadataCompact(ShellState &state, std::vector<ShellTableInfo> &tables) {
 	for (auto &table : tables) {
 		const bool has_size = table.estimated_size.IsValid();
-		const auto columns = absl::StrJoin(table.columns, ", ", [](string *out, const auto &column) {
+		const auto columns = absl::StrJoin(table.columns, ", ", [](std::string *out, const auto &column) {
 			absl::StrAppend(out, column.column_name, " ", column.column_type, column.is_primary_key ? " PK" : "");
 		});
 		state.Print(absl::StrCat(
@@ -438,7 +440,7 @@ static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo>
 	}
 }
 
-void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
+void ShellState::RenderTableMetadata(std::vector<ShellTableInfo> &tables) {
 	if (agent_mode_active) {
 		RenderTableMetadataCompact(*this, tables);
 		return;
@@ -446,7 +448,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 	idx_t max_render_width = GetMaxRenderWidth();
 	duckdb::BoxRendererConfig config;
 	// figure out the render width of each table
-	vector<ShellTableRenderInfo> table_list;
+	std::vector<ShellTableRenderInfo> table_list;
 	for (auto &table : tables) {
 		table_list.emplace_back(table, config.decimal_separator);
 	}
@@ -473,7 +475,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 		}
 		idx_t split_count = duckdb::MinValue<idx_t>(max_split_count, max_splits);
 
-		vector<ColumnRenderRow> new_renders;
+		std::vector<ColumnRenderRow> new_renders;
 		new_renders.resize(split_count);
 		idx_t split_idx = 0;
 		for (auto &col : table.column_renders[0].columns) {
@@ -485,12 +487,12 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 	}
 
 	// group tables by db + schema
-	duckdb::map<string, duckdb::map<string, vector<ShellTableRenderInfo>>> grouped_tables;
+	std::map<std::string, std::map<std::string, std::vector<ShellTableRenderInfo>>> grouped_tables;
 	for (auto &entry : table_list) {
 		grouped_tables[entry.table.database_name][entry.table.schema_name].push_back(std::move(entry));
 	}
 
-	vector<TableMetadataDisplayInfo> metadata_displays;
+	std::vector<TableMetadataDisplayInfo> metadata_displays;
 	// for each set of table groups - make a list of displays
 	for (auto &db_entry : grouped_tables) {
 		for (auto &schema_entry : db_entry.second) {
@@ -501,7 +503,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 			});
 
 			// try to colocate different tables on the same lines in a greedy manner
-			duckdb::unordered_set<idx_t> displayed_tables;
+			irs::containers::NodeHashSet<idx_t> displayed_tables;
 			for (idx_t table_idx = 0; table_idx < result.size(); table_idx++) {
 				if (displayed_tables.find(table_idx) != displayed_tables.end()) {
 					// already displayed
@@ -542,7 +544,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 						// adding the table here works out height wise - we could potentially add it here
 						// however, we do need to "stretch" the line to fit the current unit
 						// get the maximum render width
-						vector<idx_t> new_max_component_widths;
+						std::vector<idx_t> new_max_component_widths;
 						for (idx_t component_idx = 0; component_idx < existing_line.max_component_widths.size();
 						     component_idx++) {
 							new_max_component_widths.push_back(
@@ -602,7 +604,7 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 	for (auto &display_line : metadata_displays) {
 		line_count += display_line.render_height;
 	}
-	unique_ptr<PagerState> pager_setup;
+	std::unique_ptr<PagerState> pager_setup;
 	if (ShouldUsePager(line_count)) {
 		// we should use a pager
 		pager_setup = SetupPager();
@@ -619,8 +621,8 @@ void ShellState::RenderTableMetadata(vector<ShellTableInfo> &tables) {
 	}
 	// render the metadata
 	ShellHighlight highlight(*this);
-	string last_displayed_database;
-	string last_displayed_schema;
+	std::string last_displayed_database;
+	std::string last_displayed_schema;
 	for (auto &metadata_display : metadata_displays) {
 		// check if we should render the database and/or schema name for this batch of tables
 		if (!metadata_display.database_name.empty() && last_displayed_database != metadata_display.database_name) {

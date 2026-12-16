@@ -25,7 +25,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
+#include <string>
+#include <vector>
 
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -40,7 +43,7 @@ namespace {
 void Stamp(DataChunk& args, ExpressionState& state, Vector& output,
            bool watermark) {
   auto& context = state.GetContext();
-  vector<UnifiedVectorFormat> inputs(args.ColumnCount());
+  std::vector<UnifiedVectorFormat> inputs(args.ColumnCount());
   for (idx_t i = 0; i < args.ColumnCount(); ++i) {
     args.data[i].ToUnifiedFormat(inputs[i]);
   }
@@ -145,7 +148,8 @@ void Stamp(DataChunk& args, ExpressionState& state, Vector& output,
 }  // namespace
 
 void LoadStampFunctions(ExtensionLoader& loader) {
-  auto add = [&](const char* name, vector<LogicalType> types, bool watermark) {
+  auto add = [&](const char* name, std::vector<LogicalType> types,
+                 bool watermark) {
     ScalarFunction function(
       name, std::move(types), LogicalType::VARCHAR,
       [watermark](DataChunk& args, ExpressionState& state, Vector& output) {

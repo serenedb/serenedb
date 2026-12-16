@@ -14,13 +14,20 @@
       {
         "id": 16484,
         "name": "constraint_name",
-        "type": "string",
+        "type": "std::string",
         "version": "sdb_v1"
       },
       {
         "id": 16485,
         "name": "oid",
         "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16486,
+        "name": "validated",
+        "type": "bool",
+        "default": "true",
         "version": "sdb_v1"
       }
     ]
@@ -59,12 +66,12 @@
       {
         "id": 200,
         "name": "pk_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 201,
         "name": "fk_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 202,
@@ -87,13 +94,13 @@
       {
         "id": 205,
         "name": "pk_keys",
-        "type": "vector<PhysicalIndex>",
+        "type": "std::vector<PhysicalIndex>",
         "property":  "info.pk_keys"
       },
       {
         "id": 206,
         "name": "fk_keys",
-        "type": "vector<PhysicalIndex>",
+        "type": "std::vector<PhysicalIndex>",
         "property":  "info.fk_keys"
       }
     ]
@@ -116,7 +123,7 @@
       {
         "id": 202,
         "name": "columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 203,

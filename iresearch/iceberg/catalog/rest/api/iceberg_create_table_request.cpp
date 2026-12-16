@@ -23,11 +23,11 @@
 
 namespace duckdb {
 
-IcebergCreateTableRequest::IcebergCreateTableRequest(string name_p, shared_ptr<IcebergTableSchema> schema_p,
+IcebergCreateTableRequest::IcebergCreateTableRequest(std::string name_p, std::shared_ptr<IcebergTableSchema> schema_p,
                                                      IcebergPartitionSpec partition_spec_p,
                                                      IcebergSortOrder sort_order_p, idx_t iceberg_version_p,
-                                                     case_insensitive_map_t<string> table_properties_p,
-                                                     string location_p)
+                                                     case_insensitive_map_t<std::string> table_properties_p,
+                                                     std::string location_p)
     : name(std::move(name_p)), schema(std::move(schema_p)), partition_spec(std::move(partition_spec_p)),
       sort_order(std::move(sort_order_p)), iceberg_version(iceberg_version_p),
       table_properties(std::move(table_properties_p)), location(std::move(location_p)) {
@@ -128,7 +128,7 @@ static void AddUnnamedField(JSONWriter &writer, JSONMutableValue field_obj, cons
 	}
 }
 
-unique_ptr<IcebergColumnDefinition>
+std::unique_ptr<IcebergColumnDefinition>
 IcebergCreateTableRequest::CreateIcebergColumn(const ColumnDefinition &column_def, IcebergDefaultBinder &default_binder,
                                                bool required, const std::function<idx_t(void)> &next_field_id,
                                                idx_t iceberg_version) {
@@ -156,10 +156,10 @@ IcebergCreateTableRequest::CreateIcebergColumn(const ColumnDefinition &column_de
 	return iceberg_column_def;
 }
 
-shared_ptr<IcebergTableSchema> IcebergCreateTableRequest::CreateIcebergSchema(
+std::shared_ptr<IcebergTableSchema> IcebergCreateTableRequest::CreateIcebergSchema(
     ClientContext &context, const IcebergTableMetadata &table_metadata, const ColumnList &columns,
-    optional_ptr<const vector<unique_ptr<Constraint>>> constraints_p, int32_t &last_column_id) {
-	auto schema = make_shared_ptr<IcebergTableSchema>();
+    optional_ptr<const std::vector<std::unique_ptr<Constraint>>> constraints_p, int32_t &last_column_id) {
+	auto schema = std::make_shared<IcebergTableSchema>();
 	schema->schema_id = table_metadata.GetCurrentSchemaId();
 
 	// TODO: this can all be refactored out
@@ -172,7 +172,7 @@ shared_ptr<IcebergTableSchema> IcebergCreateTableRequest::CreateIcebergSchema(
 		return field_id++;
 	};
 
-	unordered_set<idx_t> required_columns;
+	irs::containers::NodeHashSet<idx_t> required_columns;
 	if (constraints_p) {
 		auto &constraints = *constraints_p;
 		for (auto &constraint : constraints) {
@@ -223,7 +223,7 @@ void IcebergCreateTableRequest::PopulateSchema(JSONWriter &writer, JSONMutableVa
 	}
 }
 
-string IcebergCreateTableRequest::CreateTableToJSON(bool stage_create) const {
+std::string IcebergCreateTableRequest::CreateTableToJSON(bool stage_create) const {
 	JSONWriter writer;
 	auto root_object = writer.CreateObject();
 	writer.SetRoot(root_object);

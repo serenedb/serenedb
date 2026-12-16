@@ -16,8 +16,8 @@ AlterSubscriptionInfo::AlterSubscriptionInfo()
     : AlterInfo(AlterType::ALTER_SUBSCRIPTION), alter_subscription_type(AlterSubscriptionType::ENABLE) {
 }
 
-unique_ptr<AlterInfo> AlterSubscriptionInfo::Copy() const {
-	auto result = make_uniq<AlterSubscriptionInfo>(alter_subscription_type, GetQualifiedName().Name());
+std::unique_ptr<AlterInfo> AlterSubscriptionInfo::Copy() const {
+	auto result = std::make_unique<AlterSubscriptionInfo>(alter_subscription_type, GetQualifiedName().Name());
 	result->SetQualifiedName(GetQualifiedName());
 	result->connection = connection;
 	result->publications = publications;
@@ -26,13 +26,13 @@ unique_ptr<AlterInfo> AlterSubscriptionInfo::Copy() const {
 	return std::move(result);
 }
 
-string AlterSubscriptionInfo::ToString() const {
+std::string AlterSubscriptionInfo::ToString() const {
 	const auto publication_list = [this] {
-		return absl::StrJoin(publications, ",", [](string *out, const string &publication) {
+		return absl::StrJoin(publications, ",", [](std::string *out, const std::string &publication) {
 			absl::StrAppend(out, " ", SQLIdentifier::ToString(publication));
 		});
 	};
-	const auto [action, argument, takes_options] = [&]() -> std::tuple<std::string_view, string, bool> {
+	const auto [action, argument, takes_options] = [&]() -> std::tuple<std::string_view, std::string, bool> {
 		switch (alter_subscription_type) {
 		case AlterSubscriptionType::ENABLE:
 			return {" ENABLE", "", false};
@@ -58,7 +58,7 @@ string AlterSubscriptionInfo::ToString() const {
 	}();
 	const bool with_options = takes_options && !options.empty();
 	return absl::StrCat("ALTER SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()), action, argument,
-	                    with_options ? " WITH " : "", with_options ? RenderSubscriptionOptions(options) : string(),
+	                    with_options ? " WITH " : "", with_options ? RenderSubscriptionOptions(options) : std::string(),
 	                    ";");
 }
 

@@ -25,6 +25,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/load_credentials_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 
+#include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
 
 #include <chrono>
@@ -41,12 +42,12 @@ struct PlannedContentFile {
 
 struct PlannedFileTask {
 	PlannedContentFile data_file;
-	vector<idx_t> delete_file_references;
+	std::vector<idx_t> delete_file_references;
 };
 
 struct PlanTasksContainer {
 public:
-	void AddTask(string &&val) {
+	void AddTask(std::string &&val) {
 		auto res = distinct_values.emplace(val);
 		if (!res.second) {
 			throw InvalidConfigurationException("Server-side scan planning produced duplicate task identifier '%s'",
@@ -54,7 +55,7 @@ public:
 		}
 		values.emplace_back(std::move(val));
 	}
-	bool TryGetNextTask(string &task_identifier) {
+	bool TryGetNextTask(std::string &task_identifier) {
 		if (next_task == values.size()) {
 			return false;
 		}
@@ -64,14 +65,14 @@ public:
 	}
 
 private:
-	unordered_set<string> distinct_values;
-	vector<string> values;
+	irs::containers::NodeHashSet<std::string> distinct_values;
+	std::vector<std::string> values;
 	idx_t next_task = 0;
 };
 
 struct PlanningAccumulator {
-	vector<PlannedContentFile> delete_files;
-	vector<PlannedFileTask> file_tasks;
+	std::vector<PlannedContentFile> delete_files;
+	std::vector<PlannedFileTask> file_tasks;
 	PlanTasksContainer plan_tasks;
 };
 
@@ -107,7 +108,7 @@ static std::string_view GetRequiredString(JSONValue obj, const char *key) {
 	return value.GetString();
 }
 
-static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, unordered_map<int32_t, int64_t> &target) {
+static void CopyCountMap(const std::optional<rest_api_objects::CountMap> &source, irs::containers::NodeHashMap<int32_t, int64_t> &target) {
 	if (!source || !source->keys || !source->values) {
 		return;
 	}
@@ -119,13 +120,13 @@ static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, uno
 	}
 }
 
-static string DecodeHexValue(const string &value, int32_t field_id) {
+static std::string DecodeHexValue(const std::string &value, int32_t field_id) {
 	if (value.size() % 2 != 0) {
 		throw InvalidInputException(
 		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
 	}
 
-	string result(value.size() / 2, '\0');
+	std::string result(value.size() / 2, '\0');
 	for (idx_t i = 0; i < value.size(); i += 2) {
 		auto high = Blob::HEX_MAP[static_cast<uint8_t>(value[i])];
 		auto low = Blob::HEX_MAP[static_cast<uint8_t>(value[i + 1])];
@@ -138,8 +139,8 @@ static string DecodeHexValue(const string &value, int32_t field_id) {
 	return result;
 }
 
-static void CopyValueMap(const optional<rest_api_objects::ValueMap> &source, const IcebergTableMetadata &metadata,
-                         unordered_map<int32_t, Value> &target) {
+static void CopyValueMap(const std::optional<rest_api_objects::ValueMap> &source, const IcebergTableMetadata &metadata,
+                         irs::containers::NodeHashMap<int32_t, Value> &target) {
 	if (!source || !source->keys || !source->values) {
 		return;
 	}
@@ -253,7 +254,7 @@ static PlannedContentFile ConvertDeleteFile(rest_api_objects::DeleteFile &source
 
 static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMetadata &metadata,
                         PlanningAccumulator &result) {
-	vector<idx_t> local_delete_indexes;
+	std::vector<idx_t> local_delete_indexes;
 	if (tasks.delete_files) {
 		for (auto &delete_file : *tasks.delete_files) {
 			local_delete_indexes.push_back(result.delete_files.size());
@@ -289,14 +290,14 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 	}
 }
 
-static string SerializePlanRequest(const rest_api_objects::PlanTableScanRequest &request) {
+static std::string SerializePlanRequest(const rest_api_objects::PlanTableScanRequest &request) {
 	JSONWriter writer;
 	writer.SetRoot(request.ToJSON(writer));
 	return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
 }
 
 static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, PlanningAccumulator &accumulator) {
-	string task_identifier;
+	std::string task_identifier;
 	// Task responses may contain further plan tasks. Drain the growing queue completely.
 	while (accumulator.plan_tasks.TryGetNextTask(task_identifier)) {
 		if (context.IsInterrupted()) {
@@ -323,7 +324,7 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 	}
 }
 
-static void FetchCredentials(ClientContext &context, IcebergTable &table_info, const optional<string> &plan_id,
+static void FetchCredentials(ClientContext &context, IcebergTable &table_info, const std::optional<std::string> &plan_id,
                              IcebergServerSideScanPlan &result) {
 	if (!result.storage_credentials.empty() ||
 	    table_info.catalog.supported_urls.find(IcebergServerSideScanPlanning::CREDENTIALS_ENDPOINT) ==
@@ -378,11 +379,11 @@ static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
 	}
 }
 
-static vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const IcebergTableMetadata &metadata,
-                                                      vector<PlannedContentFile> &&files,
+static std::vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const IcebergTableMetadata &metadata,
+                                                      std::vector<PlannedContentFile> &&files,
                                                       IcebergManifestContentType content,
                                                       sequence_number_t sequence_number) {
-	map<int32_t, vector<IcebergManifestEntry>> by_spec;
+	std::map<int32_t, std::vector<IcebergManifestEntry>> by_spec;
 	for (auto &planned_file : files) {
 		IcebergManifestEntry entry;
 		entry.status = IcebergManifestEntryStatusType::EXISTING;
@@ -392,7 +393,7 @@ static vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const Iceb
 		by_spec[planned_file.spec_id].push_back(std::move(entry));
 	}
 
-	vector<IcebergManifestListEntry> result;
+	std::vector<IcebergManifestListEntry> result;
 	int64_t next_row_id = 0;
 	for (auto &entry : by_spec) {
 		auto manifest_metadata = IcebergManifestMetadata::FromTableMetadata(metadata, content, entry.first);
@@ -400,7 +401,7 @@ static vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const Iceb
 		                                                            std::move(entry.second), next_row_id);
 		// These entries came from a filtered server plan, not a real manifest. Its
 		// ordering cannot provide row-ID inheritance; only per-file IDs are valid.
-		manifest.file.first_row_id = nullopt;
+		manifest.file.first_row_id = std::nullopt;
 		result.push_back(std::move(manifest));
 	}
 	return result;
@@ -428,7 +429,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 	}
 
 	PlanningAccumulator accumulator;
-	optional<string> active_plan_id;
+	std::optional<std::string> active_plan_id;
 	try {
 		idx_t poll_delay_ms = 100;
 		while (true) {
@@ -481,14 +482,14 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 		FetchCredentials(context, table_info, active_plan_id, result);
 		FetchPlanTasks(context, table_info, accumulator);
 
-		vector<PlannedContentFile> data_files;
+		std::vector<PlannedContentFile> data_files;
 		data_files.reserve(accumulator.file_tasks.size());
 		for (auto &task : accumulator.file_tasks) {
 			auto &refs = result.delete_files_by_data_file[task.data_file.file.file_path];
 			for (auto delete_idx : task.delete_file_references) {
 				auto &delete_file = accumulator.delete_files[delete_idx].file;
 				refs.insert({delete_file.file_path, delete_file.content_offset});
-				if (StringUtil::CIEquals(delete_file.file_format, "puffin")) {
+				if (absl::EqualsIgnoreCase(delete_file.file_format, "puffin")) {
 					if (delete_file.referenced_data_file &&
 					    *delete_file.referenced_data_file != task.data_file.file.file_path) {
 						throw InvalidInputException(

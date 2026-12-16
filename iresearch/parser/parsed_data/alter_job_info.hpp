@@ -23,7 +23,7 @@ struct AlterJobInfo : public AlterInfo {
 
 	AlterJobType alter_job_type;
 	JobSchedule schedule;
-	unique_ptr<JobScheduleInfo> parsed_schedule;
+	std::unique_ptr<JobScheduleInfo> parsed_schedule;
 	Identifier new_name;
 
 public:
@@ -33,11 +33,11 @@ public:
 	optional_ptr<const Identifier> GetNewName() const override {
 		return alter_job_type == AlterJobType::RENAME ? &new_name : nullptr;
 	}
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AlterJobInfo() : AlterInfo(AlterType::ALTER_JOB), alter_job_type(AlterJobType::SUSPEND) {

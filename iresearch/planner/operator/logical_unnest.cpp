@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-vector<ColumnBinding> LogicalUnnest::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalUnnest::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
@@ -14,7 +14,7 @@ optional_ptr<LogicalOperator> LogicalUnnest::GetBindingChild() {
 	return children[0].get();
 }
 
-void LogicalUnnest::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 	for (auto unnest_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
 		bindings.emplace_back(unnest_index, unnest_col_idx);
 	}
@@ -27,11 +27,11 @@ void LogicalUnnest::ResolveTypes() {
 	}
 }
 
-vector<TableIndex> LogicalUnnest::GetTableIndex() const {
-	return vector<TableIndex> {unnest_index};
+std::vector<TableIndex> LogicalUnnest::GetTableIndex() const {
+	return std::vector<TableIndex> {unnest_index};
 }
 
-string LogicalUnnest::GetName() const {
+std::string LogicalUnnest::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", unnest_index.index);

@@ -24,6 +24,7 @@
 #include <podofo/main/PdfPage.h>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "iresearch/main/client_context.hpp"

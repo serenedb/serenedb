@@ -42,7 +42,7 @@ public:
 	};
 
 public:
-	ColumnDataConsumer(ColumnDataCollection &collection, vector<column_t> column_ids);
+	ColumnDataConsumer(ColumnDataCollection &collection, std::vector<column_t> column_ids);
 
 	idx_t Count() const {
 		return collection.Count();
@@ -66,19 +66,19 @@ private:
 	void ConsumeChunks(idx_t delete_index_start, idx_t delete_index_end);
 
 private:
-	mutex lock;
+	absl::Mutex lock;
 	//! The collection being scanned
 	ColumnDataCollection &collection;
 	//! The column ids to scan
-	vector<column_t> column_ids;
+	std::vector<column_t> column_ids;
 	//! The number of chunk references
 	idx_t chunk_count;
 	//! The chunks (in order) to be scanned
-	vector<ChunkReference> chunk_references;
+	std::vector<ChunkReference> chunk_references;
 	//! Current index into "chunks"
 	idx_t current_chunk_index;
 	//! Chunks currently in progress
-	unordered_set<idx_t> chunks_in_progress;
+	irs::containers::NodeHashSet<idx_t> chunks_in_progress;
 	//! The data has been consumed up to this chunk index
 	idx_t chunk_delete_index;
 };

@@ -25,12 +25,12 @@ namespace optimizer {
 
 using namespace duckdb;
 
-static const unordered_set<string> PUSHABLE_AGGREGATES = {"count_star", "count", "sum", "avg", "min", "max"};
+static const irs::containers::NodeHashSet<std::string> PUSHABLE_AGGREGATES = {"count_star", "count", "sum", "avg", "min", "max"};
 
 struct PushedAggregate {
-	string select_list;
-	string group_by_clause;
-	string where_clause;
+	std::string select_list;
+	std::string group_by_clause;
+	std::string where_clause;
 	bool success = false;
 
 	bool PushedDown() {

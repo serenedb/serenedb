@@ -29,6 +29,7 @@
 #include <compare>
 #include <cstring>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -56,10 +57,12 @@
 #include "catalog/base_catalog.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
 #include "catalog/secret_store.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "search/log_entry.h"
 
 namespace sdb::catalog {
@@ -145,8 +148,8 @@ struct ChangeRecord {
   duckdb::idx_t oid = 0;
   duckdb::idx_t owner = 0;
   std::span<uint8_t> body;
-  duckdb::vector<duckdb::idx_t> references;
-  duckdb::vector<std::string> supersedes;
+  std::vector<duckdb::idx_t> references;
+  std::vector<std::string> supersedes;
 };
 
 struct LsnRecord {
@@ -164,7 +167,7 @@ struct SequenceRecordValue {
   duckdb::idx_t oid = 0;
   uint64_t usage_count = 0;
   int64_t counter = 0;
-  duckdb::optional<int64_t> last_value;
+  std::optional<int64_t> last_value;
 };
 
 struct SecretRecord {
@@ -255,7 +258,7 @@ void WriteCatalogRecord(duckdb::BinarySerializer& serializer,
         object.WritePropertyWithDefault<uint64_t>(102, "usage_count",
                                                   value.usage_count);
         object.WritePropertyWithDefault<int64_t>(103, "counter", value.counter);
-        object.WritePropertyWithDefault<duckdb::optional<int64_t>>(
+        object.WritePropertyWithDefault<std::optional<int64_t>>(
           104, "last_value", value.last_value);
       });
     });
@@ -305,10 +308,10 @@ CatalogRecord ReadCatalogRecord(std::span<uint8_t> bytes) {
           .owner = object.ReadPropertyWithDefault<duckdb::idx_t>(103, "owner"),
           .body = ReadView(object, stream, 104, "body"),
           .references =
-            object.ReadPropertyWithDefault<duckdb::vector<duckdb::idx_t>>(
+            object.ReadPropertyWithDefault<std::vector<duckdb::idx_t>>(
               105, "references"),
           .supersedes =
-            object.ReadPropertyWithDefault<duckdb::vector<std::string>>(
+            object.ReadPropertyWithDefault<std::vector<std::string>>(
               106, "supersedes"),
         });
       });
@@ -338,9 +341,8 @@ CatalogRecord ReadCatalogRecord(std::span<uint8_t> bytes) {
           .usage_count =
             object.ReadPropertyWithDefault<uint64_t>(102, "usage_count"),
           .counter = object.ReadPropertyWithDefault<int64_t>(103, "counter"),
-          .last_value =
-            object.ReadPropertyWithDefault<duckdb::optional<int64_t>>(
-              104, "last_value"),
+          .last_value = object.ReadPropertyWithDefault<std::optional<int64_t>>(
+            104, "last_value"),
         });
       });
     });
@@ -387,18 +389,23 @@ void ReplaySecret(duckdb::ClientContext& context, ReplayTarget target,
                     duckdb::SecretManager::LOCAL_FILE_STORAGE_NAME, true));
 }
 
-duckdb::unique_ptr<duckdb::AlterInfo> DeserializeAlter(
+std::unique_ptr<duckdb::AlterInfo> DeserializeAlter(
   duckdb::ClientContext& context, std::string& bytes) {
   duckdb::MemoryStream stream{
     reinterpret_cast<duckdb::data_ptr_t>(bytes.data()), bytes.size()};
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
   deserializer.Begin();
-  auto info = deserializer.ReadProperty<duckdb::unique_ptr<duckdb::ParseInfo>>(
-    100, "info");
+  auto info =
+    deserializer.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(100, "info");
   deserializer.End();
-  return duckdb::unique_ptr_cast<duckdb::ParseInfo, duckdb::AlterInfo>(
-    std::move(info));
+  return irs::utils::downCast<duckdb::AlterInfo>(std::move(info));
+}
+
+bool LogsDependencies(const duckdb::CatalogEntry& entry) {
+  return entry.type == duckdb::CatalogType::TABLE_ENTRY ||
+         (entry.type == duckdb::CatalogType::TYPE_ENTRY &&
+          entry.Cast<duckdb::TypeCatalogEntry>().IsDomain());
 }
 
 duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
@@ -410,10 +417,9 @@ duckdb::TableCatalogEntry& LoggedTable(BaseCatalog& catalog,
   return table->Cast<duckdb::TableCatalogEntry>();
 }
 
-duckdb::vector<duckdb::unique_ptr<duckdb::Constraint>>::const_iterator
-ColumnNotNull(
+std::vector<std::unique_ptr<duckdb::Constraint>>::const_iterator ColumnNotNull(
   const duckdb::AlterInfo& info, const duckdb::TableCatalogEntry& table,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Constraint>>& constraints) {
+  const std::vector<std::unique_ptr<duckdb::Constraint>>& constraints) {
   if (info.type != duckdb::AlterType::ALTER_TABLE ||
       info.Cast<duckdb::AlterTableInfo>().alter_table_type !=
         duckdb::AlterTableType::SET_NOT_NULL) {
@@ -426,7 +432,7 @@ ColumnNotNull(
   }
   const auto index = columns.GetColumn(path.front()).Logical();
   return absl::c_find_if(
-    constraints, [&](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+    constraints, [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
       return constraint->type == duckdb::ConstraintType::NOT_NULL &&
              constraint->Cast<duckdb::NotNullConstraint>().index == index;
     });
@@ -458,8 +464,8 @@ struct CreatedConstraint {
 };
 
 struct ChangeContent {
-  duckdb::unique_ptr<duckdb::CreateInfo> info;
-  duckdb::unique_ptr<duckdb::AlterInfo> alter;
+  std::unique_ptr<duckdb::CreateInfo> info;
+  std::unique_ptr<duckdb::AlterInfo> alter;
   duckdb::LogicalDependencyList dependencies;
   std::vector<CreatedConstraint> constraints;
 };
@@ -485,9 +491,9 @@ std::vector<CreatedConstraint> CreatedConstraints(const Change& change) {
   return created;
 }
 
-duckdb::vector<duckdb::idx_t> References(const Change& change) {
+std::vector<duckdb::idx_t> References(const Change& change) {
   const auto& subject = change.Subject();
-  duckdb::vector<duckdb::idx_t> references;
+  std::vector<duckdb::idx_t> references;
   const auto add = [&](duckdb::idx_t oid) {
     if (oid && oid != subject.oid) {
       references.push_back(oid);
@@ -530,7 +536,7 @@ std::string OptionKey(std::string_view option) {
 }
 
 void RoleKeys(const duckdb::AlterRoleInfo& alter,
-              duckdb::vector<std::string>& keys) {
+              std::vector<std::string>& keys) {
   if (!alter.new_name.GetIdentifierName().empty() ||
       !alter.grant_role.empty() || alter.grant_role_id != 0) {
     return;
@@ -566,9 +572,9 @@ void RoleKeys(const duckdb::AlterRoleInfo& alter,
 
 void TableKeys(const duckdb::AlterTableInfo& alter,
                const duckdb::CatalogEntry& subject,
-               duckdb::vector<std::string>& keys) {
+               std::vector<std::string>& keys) {
   const auto column = [&](std::string_view attribute,
-                          const duckdb::vector<duckdb::Identifier>& path) {
+                          const std::vector<duckdb::Identifier>& path) {
     if (path.size() == 1) {
       keys.push_back(ColumnKey(attribute, subject, path.front()));
     }
@@ -607,9 +613,9 @@ void TableKeys(const duckdb::AlterTableInfo& alter,
   }
 }
 
-duckdb::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
-                                       const duckdb::CatalogEntry& subject) {
-  duckdb::vector<std::string> keys;
+std::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
+                                    const duckdb::CatalogEntry& subject) {
+  std::vector<std::string> keys;
   switch (info.type) {
     case duckdb::AlterType::REPLACE_DEFINITION:
       keys.emplace_back(kDefinition);
@@ -694,7 +700,7 @@ bool Interacts(std::string_view key, std::string_view other) {
 }
 
 bool Commutes(std::span<const std::string_view> earlier,
-              const duckdb::vector<std::string>& later) {
+              const std::vector<std::string>& later) {
   if (later.empty()) {
     return absl::c_all_of(earlier,
                           [](std::string_view key) { return key == kComment; });
@@ -724,10 +730,12 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
                     change.alter.size());
       serializer.OnPropertyEnd();
     }
-    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
+    if (LogsDependencies(subject)) {
       serializer.WriteProperty(
         102, "dependencies",
-        subject.Cast<duckdb::TableCatalogEntry>().dependencies);
+        subject.Cast<duckdb::StandardEntry>().dependencies);
+    }
+    if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
       const auto created = CreatedConstraints(change);
       serializer.WriteOptionalList(
         103, "constraints", created.size(),
@@ -753,15 +761,12 @@ ChangeContent ReadChangeBody(duckdb::ClientContext& context,
   deserializer.Set<duckdb::ClientContext&>(context);
   deserializer.Begin();
   content.info =
-    deserializer
-      .ReadPropertyWithDefault<duckdb::unique_ptr<duckdb::CreateInfo>>(100,
-                                                                       "info");
+    deserializer.ReadPropertyWithDefault<std::unique_ptr<duckdb::CreateInfo>>(
+      100, "info");
   deserializer.ReadOptionalObject(
     101, "alter", [&](duckdb::BinaryDeserializer& alter) {
-      content.alter =
-        duckdb::unique_ptr_cast<duckdb::ParseInfo, duckdb::AlterInfo>(
-          alter.ReadProperty<duckdb::unique_ptr<duckdb::ParseInfo>>(100,
-                                                                    "info"));
+      content.alter = irs::utils::downCast<duckdb::AlterInfo>(
+        alter.ReadProperty<std::unique_ptr<duckdb::ParseInfo>>(100, "info"));
     });
   content.dependencies =
     deserializer.ReadPropertyWithExplicitDefault<duckdb::LogicalDependencyList>(
@@ -814,11 +819,12 @@ void ReplayChange(duckdb::ClientContext& context, ReplayTarget target,
         return;
       }
       catalog.Alter(context, info);
-      if (!content.dependencies.Set().empty()) {
-        auto& table = LoggedTable(catalog, transaction, oid);
-        catalog.Oids().RemoveDependents(table, table.oid);
-        table.dependencies = std::move(content.dependencies);
-        catalog.Oids().AddDependents(table, table.oid);
+      if (auto entry = catalog.LookupOid(transaction, oid);
+          entry && LogsDependencies(*entry)) {
+        auto& altered = entry->Cast<duckdb::StandardEntry>();
+        catalog.Oids().RemoveDependents(altered, altered.oid);
+        altered.dependencies = std::move(content.dependencies);
+        catalog.Oids().AddDependents(altered, altered.oid);
       }
       if (!content.constraints.empty()) {
         auto& oids = catalog.GetDatabase().GetDatabaseManager();
@@ -1174,7 +1180,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
   }
 
   for (auto& life : lives) {
-    life.eliminated = life.end != kNoLife;
+    life.eliminated =
+      life.end != kNoLife && !(life.key.first == ClusterCatalog::kRecordId &&
+                               Releasing(life.key.second));
   }
   const auto gone = [&](size_t life) {
     return life != kNoLife && lives[life].eliminated;

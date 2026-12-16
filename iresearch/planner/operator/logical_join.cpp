@@ -12,7 +12,7 @@ LogicalJoin::LogicalJoin(JoinType join_type, LogicalOperatorType logical_type)
     : LogicalOperator(logical_type), join_type(join_type) {
 }
 
-vector<ColumnBinding> LogicalJoin::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalJoin::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
@@ -23,7 +23,7 @@ optional_ptr<LogicalOperator> LogicalJoin::GetBindingChild() {
 	return children[0].get();
 }
 
-void LogicalJoin::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalJoin::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 	if (join_type == JoinType::RIGHT_SEMI || join_type == JoinType::RIGHT_ANTI) {
 		if (!right_projection_map.empty()) {
 			bindings = MapBindings(bindings, right_projection_map);
@@ -47,15 +47,15 @@ void LogicalJoin::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
 	bindings.insert(bindings.end(), right_bindings.begin(), right_bindings.end());
 }
 
-vector<TableIndex> LogicalJoin::GetTableIndex() const {
-	vector<TableIndex> result;
+std::vector<TableIndex> LogicalJoin::GetTableIndex() const {
+	std::vector<TableIndex> result;
 	if (join_type == JoinType::MARK) {
 		result.emplace_back(mark_index);
 	}
 	return result;
 }
 
-string LogicalJoin::GetName() const {
+std::string LogicalJoin::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings && join_type == JoinType::MARK) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", mark_index.index);
@@ -84,14 +84,14 @@ void LogicalJoin::ResolveTypes() {
 	types.insert(types.end(), right_types.begin(), right_types.end());
 }
 
-void LogicalJoin::GetTableReferences(LogicalOperator &op, unordered_set<TableIndex> &bindings) {
+void LogicalJoin::GetTableReferences(LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &bindings) {
 	auto column_bindings = op.GetColumnBindings();
 	for (auto binding : column_bindings) {
 		bindings.insert(binding.table_index);
 	}
 }
 
-void LogicalJoin::GetExpressionBindings(const Expression &root_expr, unordered_set<TableIndex> &bindings) {
+void LogicalJoin::GetExpressionBindings(const Expression &root_expr, irs::containers::NodeHashSet<TableIndex> &bindings) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(root_expr,
 	                                                              [&](const BoundColumnRefExpression &colref) {
 		                                                              D_ASSERT(colref.Depth() == 0);

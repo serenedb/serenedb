@@ -25,12 +25,15 @@
 #include <podofo/main/PdfPageCollection.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numeric>
+#include <string>
 #include <utf8proc.hpp>
+#include <vector>
 
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -75,11 +78,11 @@ struct ElementBind final : TableFunctionData {
   size_t chunk_size = 1200;
   size_t overlap = 150;
   bool chunks = false;
-  vector<LogicalType> types;
+  std::vector<LogicalType> types;
 };
 
 struct ElementGlobal final : GlobalTableFunctionState {
-  atomic<bool> claimed{false};
+  std::atomic<bool> claimed{false};
 };
 
 struct ElementState final : LocalTableFunctionState {
@@ -87,7 +90,7 @@ struct ElementState final : LocalTableFunctionState {
   std::vector<Chunk> chunks;
   size_t row = 0;
   bool loaded = false;
-  vector<idx_t> columns;
+  std::vector<idx_t> columns;
   DataChunk rows;
 };
 
@@ -426,11 +429,11 @@ void LoadElements(ClientContext& context, const ElementBind& bind,
   state.loaded = true;
 }
 
-unique_ptr<FunctionData> BindElements(ClientContext& context,
-                                      TableFunctionBindInput& input,
-                                      vector<LogicalType>& types,
-                                      vector<Identifier>& names) {
-  auto bind = make_uniq<ElementBind>();
+std::unique_ptr<FunctionData> BindElements(ClientContext& context,
+                                           TableFunctionBindInput& input,
+                                           std::vector<LogicalType>& types,
+                                           std::vector<Identifier>& names) {
+  auto bind = std::make_unique<ElementBind>();
   bind->file = TableFunctionFileBindInput::GetFile(context, input);
   bind->chunks = input.table_function.GetName() == "pdf_chunks";
   for (const auto& [key, value] : input.named_parameters) {
@@ -488,10 +491,10 @@ unique_ptr<FunctionData> BindElements(ClientContext& context,
   return bind;
 }
 
-unique_ptr<LocalTableFunctionState> InitElements(ExecutionContext& context,
-                                                 TableFunctionInitInput& input,
-                                                 GlobalTableFunctionState*) {
-  auto state = make_uniq<ElementState>();
+std::unique_ptr<LocalTableFunctionState> InitElements(
+  ExecutionContext& context, TableFunctionInitInput& input,
+  GlobalTableFunctionState*) {
+  auto state = std::make_unique<ElementState>();
   const auto& bind = input.bind_data->Cast<ElementBind>();
   const auto& file = TableFunctionFileInitInput::Get(input);
   for (const auto& column : input.column_indexes) {
@@ -662,8 +665,8 @@ void LoadElementFunctions(ExtensionLoader& loader) {
       ScanElements<false>,
       BindElements,
       [](ClientContext&,
-         TableFunctionInitInput&) -> unique_ptr<GlobalTableFunctionState> {
-        return make_uniq<ElementGlobal>();
+         TableFunctionInitInput&) -> std::unique_ptr<GlobalTableFunctionState> {
+        return std::make_unique<ElementGlobal>();
       },
       InitElements};
     function.projection_pushdown = true;

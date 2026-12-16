@@ -49,8 +49,11 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -63,13 +66,13 @@ namespace {
 struct DuckLakeSchemaVersionIntermediate {
 	idx_t snapshot_id;
 	idx_t schema_version;
-	unordered_set<string> table_uuids;
+	irs::containers::NodeHashSet<std::string> table_uuids;
 };
 
 } // namespace
 
-static void SchemaToColumnsInternal(const vector<unique_ptr<IcebergColumnDefinition>> &columns,
-                                    unordered_map<int64_t, DuckLakeColumn> &result,
+static void SchemaToColumnsInternal(const std::vector<std::unique_ptr<IcebergColumnDefinition>> &columns,
+                                    irs::containers::NodeHashMap<int64_t, DuckLakeColumn> &result,
                                     optional_ptr<const IcebergColumnDefinition> parent) {
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &column = *columns[i];
@@ -81,13 +84,13 @@ static void SchemaToColumnsInternal(const vector<unique_ptr<IcebergColumnDefinit
 	}
 }
 
-static unordered_map<int64_t, DuckLakeColumn> SchemaToColumns(const IcebergTableSchema &schema) {
-	unordered_map<int64_t, DuckLakeColumn> result;
+static irs::containers::NodeHashMap<int64_t, DuckLakeColumn> SchemaToColumns(const IcebergTableSchema &schema) {
+	irs::containers::NodeHashMap<int64_t, DuckLakeColumn> result;
 	SchemaToColumnsInternal(schema.columns, result, nullptr);
 	return result;
 }
 
-static string GetNumericStats(const unordered_map<int32_t, int64_t> &stats, int64_t column_id) {
+static std::string GetNumericStats(const irs::containers::NodeHashMap<int32_t, int64_t> &stats, int64_t column_id) {
 	auto it = stats.find(column_id);
 	if (it == stats.end()) {
 		return "NULL";
@@ -112,7 +115,7 @@ public:
 			return;
 		}
 
-		map<timestamp_t, reference<IcebergSnapshot>> snapshots;
+		std::map<timestamp_t, std::reference_wrapper<IcebergSnapshot>> snapshots;
 		for (auto &it : metadata.snapshots) {
 			auto timestamp = duckdb::Cast::Operation<timestamp_ms_t, timestamp_t>(it.second.timestamp_ms);
 			snapshots.emplace(timestamp, it.second);
@@ -149,13 +152,13 @@ public:
 			//! Process the schema changes
 			auto &current_schema = metadata.GetSchemaFromId(snapshot.GetSchemaId());
 			auto current_columns = SchemaToColumns(current_schema);
-			vector<DuckLakeColumn> added_columns;
-			vector<int64_t> dropped_columns;
+			std::vector<DuckLakeColumn> added_columns;
+			std::vector<int64_t> dropped_columns;
 			if (last_schema) {
 				if (last_schema->schema_id != current_schema.schema_id) {
 					auto existing_columns = SchemaToColumns(*last_schema);
 
-					vector<reference<DuckLakeColumn>> new_columns;
+					std::vector<std::reference_wrapper<DuckLakeColumn>> new_columns;
 					for (auto &it : current_columns) {
 						auto existing_it = existing_columns.find(it.first);
 						if (existing_it == existing_columns.end()) {
@@ -192,11 +195,11 @@ public:
 			auto iceberg_manifest_list =
 			    IcebergManifestList::Load(metadata.location, metadata, snapshot_info, context, options);
 
-			vector<DuckLakeDataFile> new_data_files;
-			vector<string> deleted_data_files;
+			std::vector<DuckLakeDataFile> new_data_files;
+			std::vector<std::string> deleted_data_files;
 
-			vector<DuckLakeDeleteFile> new_delete_files;
-			vector<string> deleted_delete_files;
+			std::vector<DuckLakeDeleteFile> new_delete_files;
+			std::vector<std::string> deleted_delete_files;
 			for (auto &entry : iceberg_manifest_list->GetManifestFilesConst()) {
 				auto &manifest = entry.file;
 				auto &entries = entry.GetManifestEntries();
@@ -210,7 +213,7 @@ public:
 				if (!current_partition_spec_id.IsValid() ||
 				    static_cast<idx_t>(manifest.partition_spec_id) > current_partition_spec_id.GetIndex()) {
 					auto &partition_spec = *metadata.FindPartitionSpecById(manifest.partition_spec_id);
-					auto new_partition = make_uniq<DuckLakePartition>(partition_spec);
+					auto new_partition = std::make_unique<DuckLakePartition>(partition_spec);
 					current_partition = table.AddPartition(std::move(new_partition), ducklake_snapshot);
 					current_partition_spec_id = manifest.partition_spec_id;
 				}
@@ -235,7 +238,7 @@ public:
 					break;
 				}
 				case IcebergManifestContentType::DELETE: {
-					unordered_map<string, string> existing_parquet_deletes;
+					irs::containers::NodeHashMap<std::string, std::string> existing_parquet_deletes;
 					for (auto &manifest_entry : entries) {
 						auto &data_file = manifest_entry.data_file;
 						if (data_file.content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
@@ -304,7 +307,7 @@ public:
 	}
 
 public:
-	vector<string> CreateSQLStatements(ClientContext &context) {
+	std::vector<std::string> CreateSQLStatements(ClientContext &context) {
 		//! Order to process in:
 		// - snapshot + schema_versions
 		// - schema
@@ -319,14 +322,14 @@ public:
 		// - snapshot_changes
 
 		DuckLakeMetadataSerializer serializer;
-		vector<string> sql;
+		std::vector<std::string> sql;
 
 		sql.push_back("BEGIN TRANSACTION;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_table;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot_changes;");
 
-		vector<DuckLakeSchemaVersionIntermediate> schema_versions;
+		std::vector<DuckLakeSchemaVersionIntermediate> schema_versions;
 		//! ducklake_snapshot
 		for (auto &it : snapshots) {
 			auto &snapshot = it.second;
@@ -384,7 +387,7 @@ public:
 				sql.push_back(column.FinalizeEntry(table_id, snapshots));
 			}
 
-			unordered_map<int32_t, DuckLakeColumnStats> column_stats;
+			irs::containers::NodeHashMap<int32_t, DuckLakeColumnStats> column_stats;
 
 			//! ducklake_data_file
 			for (auto &data_file : table.all_data_files) {
@@ -451,10 +454,10 @@ public:
 					                 "\t\t\t\t", value_count, ", -- value_count\n",
 					                 "\t\t\t\t", null_count.ToString(), ", -- null_count\n",
 					                 "\t\t\t\t", min_null ? "NULL" : "'",
-					                 min_null ? string() : stats.lower_bound->ToString(), min_null ? "" : "'",
+					                 min_null ? std::string() : stats.lower_bound->ToString(), min_null ? "" : "'",
 					                 ", -- min_value\n",
 					                 "\t\t\t\t", max_null ? "NULL" : "'",
-					                 max_null ? string() : stats.upper_bound->ToString(), max_null ? "" : "'",
+					                 max_null ? std::string() : stats.upper_bound->ToString(), max_null ? "" : "'",
 					                 ", -- max_value\n",
 					                 "\t\t\t\t", contains_nan, ", -- contains_nan\n",
 					                 "\t\t\t\tNULL -- extra_stats\n",
@@ -476,7 +479,7 @@ public:
 				auto &partition = data_file.partition;
 
 				// Build a map from partition_field_id to DataFilePartitionInfo for quick lookup
-				unordered_map<uint64_t, reference<const IcebergPartitionInfo>> field_id_to_info;
+				irs::containers::NodeHashMap<uint64_t, std::reference_wrapper<const IcebergPartitionInfo>> field_id_to_info;
 				for (auto &pi : partition_info) {
 					field_id_to_info.emplace(pi.field_id, pi);
 				}
@@ -493,7 +496,7 @@ public:
 					                 "\t\t\t\t", table_id, ", -- table_id\n",
 					                 "\t\t\t\t", partition_key_index, ", -- partition_key_index\n",
 					                 "\t\t\t\t", has_value ? "'" : "NULL",
-					                 has_value ? partition_it->second.get().value.ToString() : string(), has_value ? "'" : "",
+					                 has_value ? partition_it->second.get().value.ToString() : std::string(), has_value ? "'" : "",
 					                 " -- partition_value\n",
 					                 "\t\t\t);\n\t\t"));
 				}
@@ -549,10 +552,10 @@ public:
 				                           "\t\t\t\t", contains_null, ", -- contains_null\n",
 				                           "\t\t\t\t", contains_nan, ", -- contains_nan\n",
 				                           "\t\t\t\t", min_null ? "NULL" : "'",
-				                           min_null ? string() : stats.min_value.ToString(), min_null ? "" : "'",
+				                           min_null ? std::string() : stats.min_value.ToString(), min_null ? "" : "'",
 				                           ", -- min_value\n",
 				                           "\t\t\t\t", max_null ? "NULL" : "'",
-				                           max_null ? string() : stats.max_value.ToString(), max_null ? "" : "'",
+				                           max_null ? std::string() : stats.max_value.ToString(), max_null ? "" : "'",
 				                           ", -- max_value\n",
 				                           "\t\t\t\tNULL -- extra_stats\n",
 				                           "\t\t\t);\n\t\t"));
@@ -585,7 +588,7 @@ public:
 		for (auto &it : snapshots) {
 			auto &snapshot = it.second;
 
-			vector<string> changes;
+			std::vector<std::string> changes;
 			for (auto &schema_name : snapshot.created_schema) {
 				auto escaped_name = SQLString::ToString(schema_name);
 
@@ -676,7 +679,7 @@ private:
 		return res.first->second;
 	}
 
-	DuckLakeSchema &GetSchema(const string &schema_name) {
+	DuckLakeSchema &GetSchema(const std::string &schema_name) {
 		auto it = schemas.find(schema_name);
 		if (it != schemas.end()) {
 			return it->second;
@@ -687,25 +690,25 @@ private:
 
 public:
 	//! timestamp -> snapshot
-	map<timestamp_t, DuckLakeSnapshot> snapshots;
+	std::map<timestamp_t, DuckLakeSnapshot> snapshots;
 	//! table_uuid -> table
-	unordered_map<string, DuckLakeTable> tables;
+	irs::containers::NodeHashMap<std::string, DuckLakeTable> tables;
 	//! schema name -> schema
-	unordered_map<string, DuckLakeSchema> schemas;
+	irs::containers::NodeHashMap<std::string, DuckLakeSchema> schemas;
 
 public:
 	//! Skip these tables (should be set if a table doesn't meet the conversion criteria)
-	set<string> table_names_to_skip;
+	std::set<std::string> table_names_to_skip;
 
 public:
 	//! The statements to execute on the metadata catalog
-	vector<string> sql_statements;
-	string ducklake_catalog;
+	std::vector<std::string> sql_statements;
+	std::string ducklake_catalog;
 };
 
-static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergToDuckLakeBindData>();
+static std::unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergToDuckLakeBindData>();
 	auto input_string = input.inputs[0].ToString();
 	ret->ducklake_catalog = input.inputs[1].ToString();
 
@@ -719,7 +722,7 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 
 	IcebergOptions options(input.named_parameters);
 	for (auto &kv : input.named_parameters) {
-		auto loption = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		auto &val = kv.second;
 		if (loption == "skip_tables") {
 			auto &type = kv.second.type();
@@ -732,7 +735,7 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 			}
 			auto &tables = ListValue::GetChildren(kv.second);
 			for (auto &table : tables) {
-				ret->table_names_to_skip.insert(table.GetValue<string>());
+				ret->table_names_to_skip.insert(table.GetValue<std::string>());
 			}
 		}
 	}
@@ -762,7 +765,7 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 
 struct IcebergToDuckLakeGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
-	IcebergToDuckLakeGlobalTableFunctionState(unique_ptr<Connection> connection, string metadata_catalog)
+	IcebergToDuckLakeGlobalTableFunctionState(std::unique_ptr<Connection> connection, std::string metadata_catalog)
 	    : connection(std::move(connection)), metadata_catalog(std::move(metadata_catalog)) {};
 	virtual ~IcebergToDuckLakeGlobalTableFunctionState() {
 		if (connection) {
@@ -773,8 +776,8 @@ public:
 public:
 	void VerifyDuckLakeVersion() {
 		auto version_query =
-		    StringUtil::Replace("SELECT value FROM {METADATA_CATALOG}.ducklake_metadata where key = 'version'",
-		                        "{METADATA_CATALOG}", metadata_catalog);
+		    absl::StrReplaceAll("SELECT value FROM {METADATA_CATALOG}.ducklake_metadata where key = 'version'",
+		                        {{"{METADATA_CATALOG}", metadata_catalog}});
 		auto result = connection->Query(version_query);
 		if (result->HasError()) {
 			result->ThrowError("'iceberg_to_ducklake' version verification query failed: ");
@@ -793,16 +796,16 @@ public:
 			throw InvalidInputException(
 			    "DuckLake version metadata is corrupt, the value can't be NULL and has to be of type VARCHAR");
 		}
-		auto version_string = value.GetValue<string>();
-		if (!StringUtil::StartsWith(version_string, "0.4")) {
+		auto version_string = value.GetValue<std::string>();
+		if (!absl::StartsWith(version_string, "0.4")) {
 			throw InvalidInputException(
 			    "'iceberg_to_ducklake' only support version 0.4 currently, detected '%s' instead", version_string);
 		}
 	}
 
 	void VerifyEmptyCatalog() {
-		auto query = StringUtil::Replace("SELECT max(snapshot_id) FROM {METADATA_CATALOG}.ducklake_snapshot;",
-		                                 "{METADATA_CATALOG}", metadata_catalog);
+		auto query = absl::StrReplaceAll("SELECT max(snapshot_id) FROM {METADATA_CATALOG}.ducklake_snapshot;",
+		                                 {{"{METADATA_CATALOG}", metadata_catalog}});
 		auto result = connection->Query(query);
 		if (result->HasError()) {
 			result->ThrowError("'iceberg_to_ducklake' verification query failed: ");
@@ -828,7 +831,7 @@ public:
 	}
 
 public:
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
 		auto &bind_data = input.bind_data->Cast<iceberg::ducklake::IcebergToDuckLakeBindData>();
 		auto &input_string = bind_data.ducklake_catalog;
 
@@ -843,9 +846,9 @@ public:
 		(void)Catalog::GetCatalog(context, Identifier(metadata_catalog));
 
 		auto &db = DatabaseInstance::GetDatabase(context);
-		auto connection = make_uniq<Connection>(db);
+		auto connection = std::make_unique<Connection>(db);
 		auto res =
-		    make_uniq<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), std::move(metadata_catalog));
+		    std::make_unique<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), std::move(metadata_catalog));
 		res->VerifyDuckLakeVersion();
 		res->VerifyEmptyCatalog();
 		return std::move(res);
@@ -853,8 +856,8 @@ public:
 
 public:
 	//! Connection used to run the SQL statements
-	unique_ptr<Connection> connection;
-	string metadata_catalog;
+	std::unique_ptr<Connection> connection;
+	std::string metadata_catalog;
 };
 
 static void IcebergToDuckLakeFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -865,7 +868,7 @@ static void IcebergToDuckLakeFunction(ClientContext &context, TableFunctionInput
 	auto &statements = bind_data.sql_statements;
 
 	auto query =
-	    StringUtil::Replace(absl::StrJoin(statements, "\n"), "{METADATA_CATALOG}", global_state.metadata_catalog);
+	    absl::StrReplaceAll(absl::StrJoin(statements, "\n"), {{"{METADATA_CATALOG}", global_state.metadata_catalog}});
 	auto result = connection.Query(query);
 	if (result->HasError()) {
 		result->ThrowError("'iceberg_to_ducklake' failed to commit to the DuckLake metadata catalog: ");

@@ -11,13 +11,13 @@ namespace duckdb {
 ForeignKeyConstraint::ForeignKeyConstraint() : Constraint(ConstraintType::FOREIGN_KEY) {
 }
 
-ForeignKeyConstraint::ForeignKeyConstraint(vector<Identifier> pk_columns, vector<Identifier> fk_columns,
+ForeignKeyConstraint::ForeignKeyConstraint(std::vector<Identifier> pk_columns, std::vector<Identifier> fk_columns,
                                            ForeignKeyInfo info)
     : Constraint(ConstraintType::FOREIGN_KEY), pk_columns(std::move(pk_columns)), fk_columns(std::move(fk_columns)),
       info(std::move(info)) {
 }
 
-string ForeignKeyConstraint::ToString() const {
+std::string ForeignKeyConstraint::ToString() const {
 	if (info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 	    info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
 		const bool has_schema = !info.schema.empty() && info.schema != DEFAULT_SCHEMA;
@@ -31,8 +31,8 @@ string ForeignKeyConstraint::ToString() const {
 	return {};
 }
 
-unique_ptr<Constraint> ForeignKeyConstraint::Copy() const {
-	return make_uniq<ForeignKeyConstraint>(*this);
+std::unique_ptr<Constraint> ForeignKeyConstraint::Copy() const {
+	return std::make_unique<ForeignKeyConstraint>(*this);
 }
 
 bool ForeignKeyConstraint::Equals(const Constraint &other) const {

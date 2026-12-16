@@ -398,7 +398,7 @@ void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
 
 void AssignOverloadOids(duckdb::ClientContext& context, BaseCatalog& catalog) {
   auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
-  std::vector<duckdb::unique_ptr<duckdb::CreateInfo>> definitions;
+  std::vector<std::unique_ptr<duckdb::CreateInfo>> definitions;
   catalog.ScanSchemas([&](Schema& schema) {
     for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
                             duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
@@ -504,23 +504,23 @@ void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
   duckdb::DatabaseManager::Get(context).AttachDatabase(context, info, options);
 }
 
-duckdb::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
+std::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
   duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
   duckdb::AttachedDatabase& db, duckdb::Catalog&) {
-  return duckdb::make_uniq<TransactionManager>(db);
+  return std::make_unique<TransactionManager>(db);
 }
 
 duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
                                               const ServerDirectory& layout) {
-  duckdb::unique_ptr<duckdb::Catalog> catalog;
+  std::unique_ptr<duckdb::Catalog> catalog;
   if (db.IsSystem()) {
-    catalog = duckdb::make_uniq<ClusterCatalog>(db, layout);
+    catalog = std::make_unique<ClusterCatalog>(db, layout);
   } else {
-    catalog = duckdb::make_uniq<SereneDBCatalog>(
+    catalog = std::make_unique<SereneDBCatalog>(
       db, std::make_shared<DatabaseDirectory>(std::string{}), false);
   }
   return {.catalog = std::move(catalog),
-          .transaction_manager = duckdb::make_uniq<TransactionManager>(db)};
+          .transaction_manager = std::make_unique<TransactionManager>(db)};
 }
 
 void InitCatalog(const CatalogStart& start) {
@@ -576,9 +576,10 @@ void InitCatalog(const CatalogStart& start) {
       TakeServerOwner(fs, layout, opened.wal_id,
                       opened.owner == OwnerStart::kReplaced);
     }
-    fs.CreateDirectoryExtended(
-      layout.StoreDir(),
-      {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+    fs.CreateDirectoryExtended(layout.StoreDir(),
+                               {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                                .sync = true,
+                                .owner_only = true});
     if (clean) {
       log->Append(StartupRecord());
     }
@@ -607,13 +608,13 @@ void InitCatalog(const CatalogStart& start) {
   }
   RequirePresent(stores);
   std::vector<std::string> directories;
-  std::vector<std::string> locations;
+  irs::containers::FlatHashSet<std::string> locations;
   context.RunFunctionInTransaction([&] {
     for (auto& tablespace :
          cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
       directories.push_back(StoreDirOf(tablespace));
       if (tablespace != layout.directory) {
-        locations.push_back(std::move(tablespace));
+        locations.emplace(std::move(tablespace));
       }
     }
   });
@@ -649,15 +650,17 @@ void InitCatalog(const CatalogStart& start) {
                StoreDirOf(location), "' if the location was recreated empty");
     }
   }
-  const bool sweep = !clean || !Pins::Get().Empty();
+  const bool dropped = AddDroppedStores(locations, directories);
+  const bool sweep = !clean || !Pins::Get().Empty() || dropped;
   std::vector<StoreListing> listings;
   if (sweep) {
     listings = ListStores(std::move(directories));
   }
   const bool recovered = search::RecoverSearchStorages(context, attached);
   const bool removed = !sweep || RemoveOrphans(listings, stores);
+  ReleaseDroppedLocations();
   EndStorageWork(removed && recovered);
-  std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
+  std::vector<std::reference_wrapper<ForeignServerCatalogEntry>> servers;
   for (const auto& db : attached) {
     db->GetCatalog()
       .Cast<SereneDBCatalog>()

@@ -60,10 +60,9 @@ struct InputFailure {
 
 struct DeserializeContext {
   std::unique_ptr<RecordDeserializers> record_cache;
-  duckdb::unique_ptr<duckdb::Calendar> session_calendar;
-  duckdb::shared_ptr<const duckdb::ZoneLUT> session_lut;
-  irs::containers::FlatHashMap<std::string,
-                               duckdb::unique_ptr<duckdb::Calendar>>
+  std::unique_ptr<duckdb::Calendar> session_calendar;
+  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
+  irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::optional_ptr<duckdb::ClientContext> client;
   duckdb::timestamp_t today{0};
@@ -264,8 +263,6 @@ DeserializationFunction<Sink> GetDeserialization(
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
                          duckdb::LogicalType& type);
-
-bool ReceivesText(const duckdb::LogicalType& type);
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the

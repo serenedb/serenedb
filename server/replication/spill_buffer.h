@@ -58,7 +58,7 @@ class SpillBuffer {
 
  private:
   struct Block {
-    duckdb::shared_ptr<duckdb::BlockHandle> handle;
+    std::shared_ptr<duckdb::BlockHandle> handle;
     size_t capacity = 0;
     size_t used = 0;
     size_t start = 0;

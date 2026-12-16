@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 namespace duckdb::pdf {
 namespace {

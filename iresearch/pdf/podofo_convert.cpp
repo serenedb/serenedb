@@ -28,7 +28,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "iresearch/common/exception.hpp"

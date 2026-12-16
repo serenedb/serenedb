@@ -6,8 +6,8 @@ CreateForeignDataWrapperInfo::CreateForeignDataWrapperInfo()
     : CreateInfo(CatalogType::FOREIGN_DATA_WRAPPER_ENTRY, Identifier::InvalidSchema()) {
 }
 
-unique_ptr<CreateInfo> CreateForeignDataWrapperInfo::Copy() const {
-	auto result = make_uniq<CreateForeignDataWrapperInfo>();
+std::unique_ptr<CreateInfo> CreateForeignDataWrapperInfo::Copy() const {
+	auto result = std::make_unique<CreateForeignDataWrapperInfo>();
 	CopyProperties(*result);
 	return std::move(result);
 }

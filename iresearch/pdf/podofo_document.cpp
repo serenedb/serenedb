@@ -31,6 +31,8 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "iresearch/common/exception.hpp"
@@ -80,7 +82,7 @@ enum class InspectKind : uint8_t {
 };
 
 struct InspectBindData final : TableFunctionData {
-  vector<OpenFileInfo> files;
+  std::vector<OpenFileInfo> files;
   std::string password;
   std::string function;
   InspectKind kind = InspectKind::Metadata;
@@ -114,11 +116,11 @@ std::string_view StringField(const PoDoFo::PdfDictionary& dictionary,
   return object ? object->GetString().GetString() : std::string_view{};
 }
 
-unique_ptr<FunctionData> InspectBind(ClientContext& context,
-                                     TableFunctionBindInput& input,
-                                     vector<LogicalType>& types,
-                                     vector<Identifier>& names) {
-  auto bind = make_uniq<InspectBindData>();
+std::unique_ptr<FunctionData> InspectBind(ClientContext& context,
+                                          TableFunctionBindInput& input,
+                                          std::vector<LogicalType>& types,
+                                          std::vector<Identifier>& names) {
+  auto bind = std::make_unique<InspectBindData>();
   const auto function = input.table_function.GetName();
   bind->function = function.GetIdentifierName();
   if (function == "pdf_outline") {
@@ -155,9 +157,9 @@ unique_ptr<FunctionData> InspectBind(ClientContext& context,
   return bind;
 }
 
-unique_ptr<GlobalTableFunctionState> InspectInit(ClientContext&,
-                                                 TableFunctionInitInput&) {
-  return make_uniq<InspectState>();
+std::unique_ptr<GlobalTableFunctionState> InspectInit(ClientContext&,
+                                                      TableFunctionInitInput&) {
+  return std::make_unique<InspectState>();
 }
 
 void AdvanceFile(InspectState& state) {

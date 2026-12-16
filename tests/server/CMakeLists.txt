@@ -11,6 +11,7 @@ add_library(
     database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
+    docs_shell_backend_test.cpp
     fd_table_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
@@ -92,6 +93,7 @@ target_link_libraries(
         serene_listeners
         gtest
         serene_docs_corpus
+        serene_docs_shell
         iresearch-test-object-store
         iresearch-test-writer
         serenedb-gtest-command

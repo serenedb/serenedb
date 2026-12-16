@@ -164,6 +164,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return info.Cast<duckdb::AlterOwnedInfo>().new_owner.empty()
                ? "DROP OWNED"
                : "REASSIGN OWNED";
+    case ALTER_DOMAIN:
+      return "ALTER DOMAIN";
     case ALTER_ROLE: {
       const auto& role = info.Cast<duckdb::AlterRoleInfo>();
       if ((role.grant_role.empty() && role.granted_roles.empty()) ||
@@ -344,7 +346,7 @@ const duckdb::SQLStatement* UnboundStatement(
 
 CommandTag ExpandedCommandTag(
   const CommandTag& written,
-  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
   duckdb::ClientContext& context) {
   return expansion.size() == 1 &&
              expansion.front()->type == duckdb::StatementType::SELECT_STATEMENT

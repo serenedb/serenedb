@@ -27,6 +27,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
+#include <simdutf.h>
 #include <sys/socket.h>
 
 #include <algorithm>
@@ -189,7 +190,7 @@ inline duckdb::QueryParameters DrivenQuery() {
   return parameters;
 }
 
-inline duckdb::unique_ptr<duckdb::QueryResult> FinishDrive(
+inline std::unique_ptr<duckdb::QueryResult> FinishDrive(
   ClosingPending& pending) {
   auto result = pending->TakeCollectorResult();
   if (!result) {
@@ -362,25 +363,25 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
 // source SELECT for `COPY (query) TO`; for `COPY table TO` it is null until
 // bind, so synthesize `SELECT [cols|*] FROM [catalog.][schema.]table` exactly
 // as Binder::Bind(CopyStatement) does. Consumes the CopyStatement's nodes.
-inline duckdb::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
+inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
   duckdb::CopyStatement& copy) {
-  auto select = duckdb::make_uniq<duckdb::SelectStatement>();
+  auto select = std::make_unique<duckdb::SelectStatement>();
   if (copy.info->select_statement) {
     select->node = std::move(copy.info->select_statement);
     return std::move(select);
   }
-  auto ref = duckdb::make_uniq<duckdb::BaseTableRef>();
+  auto ref = std::make_unique<duckdb::BaseTableRef>();
   const auto& qualified = copy.info->GetQualifiedName();
   ref->SetQualifiedName(qualified.Catalog(), qualified.Schema(),
                         qualified.Name());
-  auto node = duckdb::make_uniq<duckdb::SelectNode>();
+  auto node = std::make_unique<duckdb::SelectNode>();
   node->from_table = std::move(ref);
   if (copy.info->select_list.empty()) {
-    node->select_list.push_back(duckdb::make_uniq<duckdb::StarExpression>());
+    node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   } else {
     for (auto& name : copy.info->select_list) {
       node->select_list.push_back(
-        duckdb::make_uniq<duckdb::ColumnRefExpression>(name));
+        std::make_unique<duckdb::ColumnRefExpression>(name));
     }
   }
   select->node = std::move(node);
@@ -627,9 +628,8 @@ void PgWireSession<Kind>::SendStartupBurst() {
 }
 
 template<SocketKind Kind>
-duckdb::unique_ptr<duckdb::QueryResult>
-PgWireSession<Kind>::PendingQueryEnsured(
-  duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
+std::unique_ptr<duckdb::QueryResult> PgWireSession<Kind>::PendingQueryEnsured(
+  duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
   if (prepared.GetStatementType() == duckdb::StatementType::COPY_STATEMENT ||
       prepared.GetStatementType() == duckdb::StatementType::CREATE_STATEMENT) {
@@ -662,9 +662,9 @@ PgWireSession<Kind>::PendingQueryEnsured(
 }
 
 template<SocketKind Kind>
-duckdb::unique_ptr<duckdb::QueryResult>
+std::unique_ptr<duckdb::QueryResult>
 PgWireSession<Kind>::PendingStatementEnsured(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement,
+  std::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
   FillContext(*_connection_ctx, wire->proto);
@@ -682,9 +682,9 @@ PgWireSession<Kind>::PendingStatementEnsured(
 }
 
 template<SocketKind Kind>
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>>
 PgWireSession<Kind>::DriveStatementToResult(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
+  std::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
   std::shared_ptr<WireSinkContext> wire) {
   pending = PendingStatementEnsured(std::move(statement), wire);
   ThrowIfError(*pending);
@@ -1438,9 +1438,9 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession<Kind>::DriveQuery(
 }
 
 template<SocketKind Kind>
-yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>>
 PgWireSession<Kind>::DriveToResult(duckdb::PreparedStatement& prepared,
-                                   duckdb::vector<duckdb::Value>& values,
+                                   std::vector<duckdb::Value>& values,
                                    ClosingPending& pending,
                                    std::shared_ptr<WireSinkContext> wire) {
   pending = PendingQueryEnsured(prepared, values, wire);
@@ -1475,7 +1475,7 @@ PgWireSession<Kind>::DriveToResult(duckdb::PreparedStatement& prepared,
 // DriveQuery for the duration, so the single-consumer invariant holds.
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement) {
+  std::unique_ptr<duckdb::SQLStatement> statement) {
   const auto format =
     statement ? ClassifyCopy(*statement).format : CopyFormat::Other;
   // Consume the command frame early so the feeder starts past it, and hand
@@ -1540,7 +1540,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   // to the command-loop boundary -- this is the reason for the exception_ptr,
   // not laziness.
   std::exception_ptr error;
-  duckdb::unique_ptr<duckdb::QueryResult> result;
+  std::unique_ptr<duckdb::QueryResult> result;
   duckdb::StatementReturnType return_type{};
   try {
     // COPY prepare now is defer to execution.
@@ -1582,7 +1582,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
 // trailer (binary only) + CopyDone + the COPY-N tag after the drive.
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
   auto& copy = statement->Cast<duckdb::CopyStatement>();
   const auto bound_info =
@@ -1617,7 +1617,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
       WriteCopyHeader(this->_send, prepared->GetNames(), wire->proto, options);
     }
   }
-  duckdb::vector<duckdb::Value> params;
+  std::vector<duckdb::Value> params;
   ClosingPending pending;
   co_await DriveToResult(*prepared, params, pending, wire);
 
@@ -1635,7 +1635,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
 
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   ThrowIfError(*prepared);
@@ -1650,7 +1650,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   absl::Cleanup detach = [this] {
     _connection_ctx->SetSideChannel<sdb::connector::CopyOutput>(nullptr);
   };
-  duckdb::vector<duckdb::Value> params;
+  std::vector<duckdb::Value> params;
   ClosingPending pending;
   auto result = co_await DriveToResult(*prepared, params, pending, nullptr);
   WriteCopyDone(this->_send);
@@ -1917,7 +1917,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   // and bound at Execute via RunCopyFromStdin. Everything else binds the
   // already-parsed statement now, so the common path parses once.
   duckdb::ParseIterator parser{*_conn->context, query};
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> extracted;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> extracted;
   sdb::pg::CommandTag tag;
   try {
     if (parser.Peek()) {
@@ -2073,7 +2073,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
                             " parameter formats but ", params, " parameters"));
   }
 
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   values.reserve(params);
   sdb::pg::DeserializeContext dctx;
   sdb::pg::FillDeserializeContext(*_connection_ctx, dctx);
@@ -2100,9 +2100,8 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
     bool decoded = false;
     std::exception_ptr error;
     dctx.failure = {};
-    if ((format == sdb::pg::VarFormat::Text ||
-         (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
-        !duckdb::CopyValidText(field)) {
+    if (format == sdb::pg::VarFormat::Text &&
+        !simdutf::validate_utf8_text(field.data(), field.size())) {
       error = sdb::pg::InvalidUtf8Error(field);
     } else {
       decoded = sdb::pg::TryDecodeInput(
@@ -2245,11 +2244,11 @@ void PgWireSession<Kind>::ReleaseDeallocated() {
 template<SocketKind Kind>
 void PgWireSession<Kind>::RegisterUnprepared(
   Statement& statement, std::string_view name, std::string_view query,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& body) {
+  const std::vector<std::unique_ptr<duckdb::SQLStatement>>& body) {
   if (name.empty()) {
     return;
   }
-  auto unbound = duckdb::make_uniq<duckdb::MultiStatement>();
+  auto unbound = std::make_unique<duckdb::MultiStatement>();
   for (const auto& part : body) {
     unbound->statements.push_back(part->Copy());
   }
@@ -2443,13 +2442,12 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
 }
 
 template<SocketKind Kind>
-duckdb::unique_ptr<duckdb::PreparedStatement>
-PgWireSession<Kind>::PrepareInternal(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement,
+std::unique_ptr<duckdb::PreparedStatement> PgWireSession<Kind>::PrepareInternal(
+  std::unique_ptr<duckdb::SQLStatement> statement,
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
     hints,
-  const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom,
+  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom,
   std::span<const duckdb::Value> values) {
   const auto internal = _connection_ctx->InternalStatements();
   if (custom) {
@@ -2561,7 +2559,7 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
 
 template<SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopy(
-  duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyKind copy) {
+  std::unique_ptr<duckdb::SQLStatement> statement, CopyKind copy) {
   if (copy.dir == CopyDir::FromStdin) {
     // COPY FROM STDIN: RunCopyFromStdin brings the feeder live before the
     // sniff.
@@ -2725,7 +2723,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // ExecutePrepared, which emits the one CommandComplete.
   _txn_state->Arm();
   const auto& body = portal.stmt->GetCompound();
-  duckdb::vector<duckdb::Value> no_params;
+  std::vector<duckdb::Value> no_params;
   for (duckdb::idx_t i = 0; i + 1 < body.size(); ++i) {
     auto prepared = PrepareInternal(body[i]->Copy());
     ThrowIfError(*prepared);

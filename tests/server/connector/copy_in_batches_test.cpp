@@ -45,6 +45,7 @@
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include "pg/copy_batch_builder.h"
 #include "pg/copy_in_batches.h"
 #include "pg/copy_in_stream.h"
@@ -218,6 +219,27 @@ TEST(PgCopyBatchBuilder, BinaryFeedSaysWhetherTheBatchViewsItsBytes) {
   CopyBatchBuilder copied{CopyBatchFormat::Binary};
   EXPECT_FALSE(copied.Feed(input, false));
   EXPECT_TRUE(copied.HasRows());
+}
+
+TEST(PgCopyBatchBuilder, BinaryRowInSmallPiecesMovesItsBufferLogarithmically) {
+  const auto row = BinaryRow({std::string(size_t{1} << 20, 'x')});
+  const auto input = row + BinaryTrailer();
+  const std::string_view bytes{input};
+  constexpr size_t kPiece = 1024;
+  CopyBatchBuilder builder{CopyBatchFormat::Binary};
+  const char* buffer = nullptr;
+  size_t moves = 0;
+  for (size_t pos = 0; pos < input.size(); pos += kPiece) {
+    builder.Feed(bytes.substr(pos, kPiece), true);
+    if (const auto partial = builder.Partial();
+        !partial.empty() && partial.data() != buffer) {
+      buffer = partial.data();
+      ++moves;
+    }
+  }
+  EXPECT_TRUE(builder.Ended());
+  EXPECT_LT(moves, 64);
+  EXPECT_EQ(Join(*builder.Take()), row);
 }
 
 TEST(PgCopyBatchBuilder, RawFeedSaysWhetherTheBatchViewsItsBytes) {
@@ -547,7 +569,7 @@ void ReadConcurrently(bool viewed) {
                                              (r + 1) * region - offset);
           duckdb::idx_t got = 0;
           if (viewed) {
-            duckdb::vector<duckdb::RowView> views;
+            std::vector<duckdb::RowView> views;
             got = stream.View(offset, want, views);
             auto expected = offset;
             for (const auto& view : views) {
@@ -585,6 +607,36 @@ TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
 
 TEST(PgCopyInStream, ConcurrentViewersSeeTheStreamInOrder) {
   ReadConcurrently(true);
+}
+
+TEST(PgCopyInStream, ReaderParksAfterANudgeThatCameWithABatch) {
+  constexpr std::string_view kBlocked = "pause_copy_take_blocked";
+  if (!duckdb::FaultPoints::Arm(kBlocked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  CopyInBatches queue;
+  sdb::pg::CopyInStream stream{queue, 4};
+  std::thread reader{[&] {
+    std::vector<duckdb::RowView> views;
+    EXPECT_EQ(stream.View(0, 100, views), 2);
+  }};
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kBlocked, ":parked"))) {
+    std::this_thread::yield();
+  }
+  queue.Push(MakeBatch("0\n"), {});
+  stream.Nudge();
+  duckdb::FaultPoints::Arm(absl::StrCat(kBlocked, ":release"));
+  reader.join();
+  ASSERT_FALSE(stream.Available(2));
+  auto signal = std::make_shared<duckdb::InterruptDoneSignalState>();
+  ASSERT_TRUE(
+    stream.Park(2, duckdb::InterruptState{
+                     std::weak_ptr<duckdb::InterruptDoneSignalState>{signal}}));
+  queue.Push(MakeBatch("1\n"), {});
+  signal->Await();
+  std::vector<duckdb::RowView> views;
+  EXPECT_EQ(stream.View(2, 100, views), 2);
 }
 
 }  // namespace

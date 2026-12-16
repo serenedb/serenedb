@@ -11,7 +11,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/parsed_data/external_resource_options.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -26,28 +26,28 @@ public:
 	AttachInfo() : ParseInfo(TYPE) {
 	}
 
+	//! What to do on create conflict
+	OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
 	//! The alias of the attached database
 	Identifier name;
 	//! The path to the attached database
-	string path;
+	std::string path;
 	//! The path expression to the attached database
-	unique_ptr<ParsedExpression> parsed_path;
+	std::unique_ptr<ParsedExpression> parsed_path;
 	//! Set of (key, value) options
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> parsed_options;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> parsed_options;
 	//! Set of bound (key, value) options
-	unordered_map<string, Value> options;
-	//! What to do on create conflict
-	OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
+	irs::containers::NodeHashMap<std::string, Value> options;
 	//! Set iff parsed as `ATTACH TO [NEW TEMPORARY] EXTERNAL RESOURCE ...`: the resource to attach.
-	unique_ptr<ExternalResourceOptions> external_resource;
+	std::unique_ptr<ExternalResourceOptions> external_resource;
 
 public:
 	//! Copies this AttachInfo and returns an unique pointer to the new AttachInfo.
-	unique_ptr<AttachInfo> Copy() const;
-	string ToString() const;
+	std::unique_ptr<AttachInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

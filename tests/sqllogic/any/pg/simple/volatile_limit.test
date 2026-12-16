@@ -1,0 +1,132 @@
+statement ok
+CREATE TABLE vpl_big AS SELECT i FROM generate_series(1, 1000000) i;
+
+
+statement ok
+CREATE TABLE vpl_empty (i INT);
+
+
+statement ok
+CREATE SEQUENCE vpl_s;
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big LIMIT (CASE WHEN nextval('vpl_s') = 1 THEN 5 ELSE 0 END)) l;
+----
+n
+5
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+1
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big OFFSET (CASE WHEN nextval('vpl_s') = 2 THEN 5 ELSE 0 END)) l;
+----
+n
+999995
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+2
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big LIMIT (CASE WHEN nextval('vpl_s') = 4 THEN 5 ELSE 0 END) OFFSET (CASE WHEN nextval('vpl_s') = 3 THEN 10 ELSE 0 END)) l;
+----
+n
+5
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+4
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_empty LIMIT (CASE WHEN nextval('vpl_s') = 5 THEN 5 ELSE 0 END)) l;
+----
+n
+0
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+5
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_empty OFFSET (CASE WHEN nextval('vpl_s') = 6 THEN 5 ELSE 0 END)) l;
+----
+n
+0
+
+
+query
+SELECT currval('vpl_s') AS calls;
+----
+calls
+6
+
+
+statement error (22012)
+SELECT count(*) AS n FROM (SELECT i FROM vpl_empty LIMIT (1 / (random() * 0)::int)) l;
+
+
+statement ok
+CREATE SEQUENCE vpl_r;
+
+
+query
+WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL (SELECT n + 1 FROM r WHERE n < 5 LIMIT nextval('vpl_r'))) SELECT count(*) AS n FROM r;
+----
+n
+5
+
+
+query
+SELECT currval('vpl_r') AS calls;
+----
+calls
+5
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big LIMIT (SELECT 5)) l;
+----
+n
+5
+
+
+query
+SELECT count(*) AS n FROM (SELECT i FROM vpl_big OFFSET (SELECT 5)) l;
+----
+n
+999995
+
+
+statement ok
+DROP TABLE vpl_big;
+
+
+statement ok
+DROP TABLE vpl_empty;
+
+
+statement ok
+DROP SEQUENCE vpl_s;
+
+
+statement ok
+DROP SEQUENCE vpl_r;

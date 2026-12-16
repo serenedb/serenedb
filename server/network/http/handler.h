@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/shared_ptr.hpp>
-#include <iresearch/common/unique_ptr.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <yaclib/async/future.hpp>
@@ -90,13 +89,13 @@ class RequestContext {
   // scheduler worker is returned to the pool (other sessions + this query's
   // own parallel sub-tasks keep progressing). `writes` arms the storage
   // transaction. The result may carry an error (check HasError()).
-  virtual yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunQuery(
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool writes) = 0;
   // RunQuery for a statement prepared on Connection(), with no parameters.
-  virtual yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) = 0;
-  virtual yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
-    duckdb::unique_ptr<duckdb::SQLStatement> statement) = 0;
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
+    std::unique_ptr<duckdb::SQLStatement> statement) = 0;
   // A per-session slot for a statement prepared on Connection(); a handler
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;

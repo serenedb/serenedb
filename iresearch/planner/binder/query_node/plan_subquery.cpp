@@ -74,16 +74,16 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression &expr) {
 	       cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
 }
 
-static unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubqueryExpression &expr,
-                                                  unique_ptr<LogicalOperator> &plan) {
+static std::unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubqueryExpression &expr,
+                                                  std::unique_ptr<LogicalOperator> &plan) {
 	auto &child_type = expr.GetChildTypes()[0];
 	auto plan_columns = plan->GetColumnBindings();
 	D_ASSERT(plan_columns.size() == 1);
 	auto plan_column = plan_columns[0];
 
-	vector<unique_ptr<Expression>> aggregate_list;
+	std::vector<std::unique_ptr<Expression>> aggregate_list;
 
-	auto bound_colref = make_uniq<BoundColumnRefExpression>(child_type, plan_column);
+	auto bound_colref = std::make_unique<BoundColumnRefExpression>(child_type, plan_column);
 
 	FunctionBinder function_binder(binder);
 	// 1. MIN or MAX
@@ -94,7 +94,7 @@ static unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubqueryE
 	auto &compare_type = expr.GetChildTargets()[0];
 	auto collated_child = BoundCastExpression::AddCastToType(binder, bound_colref->Copy(), compare_type);
 	const auto collated = ExpressionBinder::PushCollation(binder.context, collated_child, compare_type);
-	vector<unique_ptr<Expression>> min_max_children;
+	std::vector<std::unique_ptr<Expression>> min_max_children;
 	min_max_children.push_back(collated ? std::move(collated_child) : bound_colref->Copy());
 
 	auto extremum_fun = GetBuiltinAggregateFunction(binder.context, is_min ? MinFun::Name : MaxFun::Name,
@@ -110,7 +110,7 @@ static unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubqueryE
 	aggregate_list.push_back(std::move(count_star_aggr));
 
 	// 3. count_child = COUNT(child)
-	vector<unique_ptr<Expression>> count_child_children;
+	std::vector<std::unique_ptr<Expression>> count_child_children;
 	count_child_children.push_back(bound_colref->Copy());
 	auto count_fun =
 	    GetBuiltinAggregateFunction(binder.context, CountFun::Name, {count_child_children[0]->GetReturnType()});
@@ -119,65 +119,65 @@ static unique_ptr<Expression> PlanExtremumRewrite(Binder &binder, BoundSubqueryE
 	aggregate_list.push_back(std::move(count_child_aggr));
 
 	auto aggr_index = binder.GenerateTableIndex();
-	auto aggregate = make_uniq<LogicalAggregate>(binder.GenerateTableIndex(), aggr_index, std::move(aggregate_list));
+	auto aggregate = std::make_unique<LogicalAggregate>(binder.GenerateTableIndex(), aggr_index, std::move(aggregate_list));
 	aggregate->AddChild(std::move(plan));
 	plan = std::move(aggregate);
 
 	auto count_star_ref =
-	    make_uniq<BoundColumnRefExpression>(LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(1)));
+	    std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(1)));
 	auto count_child_ref =
-	    make_uniq<BoundColumnRefExpression>(LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(2)));
+	    std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(2)));
 	// reference the aggregate by the type it actually produces, not by the subquery column type
 	auto extremum_ref =
-	    make_uniq<BoundColumnRefExpression>(extremum_type, ColumnBinding(aggr_index, ProjectionIndex(0)));
+	    std::make_unique<BoundColumnRefExpression>(extremum_type, ColumnBinding(aggr_index, ProjectionIndex(0)));
 
 	auto &x_expr = *expr.GetChildrenMutable()[0];
 
-	auto false_val = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
-	auto null_val = make_uniq<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
-	auto true_val = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+	auto false_val = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
+	auto null_val = std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
+	auto true_val = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 
 	// 5. ELSE FALSE
-	unique_ptr<Expression> current_else = false_val->Copy();
+	std::unique_ptr<Expression> current_else = false_val->Copy();
 
 	// 4. WHEN count_star > count_child THEN NULL
-	unique_ptr<Expression> count_star_gt_count_child = BoundComparisonExpression::Create(
+	std::unique_ptr<Expression> count_star_gt_count_child = BoundComparisonExpression::Create(
 	    ExpressionType::COMPARE_GREATERTHAN, count_star_ref->Copy(), count_child_ref->Copy());
 	current_else =
-	    make_uniq<BoundCaseExpression>(std::move(count_star_gt_count_child), null_val->Copy(), std::move(current_else));
+	    std::make_unique<BoundCaseExpression>(std::move(count_star_gt_count_child), null_val->Copy(), std::move(current_else));
 
 	// 3. WHEN X > MIN(Y) THEN TRUE
 	auto x_key = BoundCastExpression::AddCastToType(binder, x_expr.Copy(), compare_type);
-	unique_ptr<Expression> extremum_key = std::move(extremum_ref);
+	std::unique_ptr<Expression> extremum_key = std::move(extremum_ref);
 	if (collated) {
 		ExpressionBinder::PushCollation(binder.context, x_key, compare_type);
 	} else {
 		extremum_key = BoundCastExpression::AddCastToType(binder, std::move(extremum_key), compare_type);
 	}
-	unique_ptr<Expression> x_op_min =
+	std::unique_ptr<Expression> x_op_min =
 	    BoundComparisonExpression::Create(cmp_type, std::move(x_key), std::move(extremum_key));
 
-	current_else = make_uniq<BoundCaseExpression>(std::move(x_op_min), true_val->Copy(), std::move(current_else));
+	current_else = std::make_unique<BoundCaseExpression>(std::move(x_op_min), true_val->Copy(), std::move(current_else));
 
 	// 2. WHEN X IS NULL THEN NULL
-	unique_ptr<Expression> x_is_null =
-	    make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+	std::unique_ptr<Expression> x_is_null =
+	    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 	x_is_null->Cast<BoundOperatorExpression>().GetChildrenMutable().push_back(x_expr.Copy());
-	current_else = make_uniq<BoundCaseExpression>(std::move(x_is_null), null_val->Copy(), std::move(current_else));
+	current_else = std::make_unique<BoundCaseExpression>(std::move(x_is_null), null_val->Copy(), std::move(current_else));
 
 	// 1. WHEN count_star == 0 THEN FALSE
-	auto zero_val = make_uniq<BoundConstantExpression>(Value::BIGINT(0));
-	unique_ptr<Expression> count_star_is_zero =
+	auto zero_val = std::make_unique<BoundConstantExpression>(Value::BIGINT(0));
+	std::unique_ptr<Expression> count_star_is_zero =
 	    BoundComparisonExpression::Create(ExpressionType::COMPARE_EQUAL, count_star_ref->Copy(), std::move(zero_val));
 	current_else =
-	    make_uniq<BoundCaseExpression>(std::move(count_star_is_zero), false_val->Copy(), std::move(current_else));
+	    std::make_unique<BoundCaseExpression>(std::move(count_star_is_zero), false_val->Copy(), std::move(current_else));
 
 	// 0. WHEN count_star IS NULL THEN FALSE (for correlated empty groups)
-	unique_ptr<Expression> count_star_is_null =
-	    make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+	std::unique_ptr<Expression> count_star_is_null =
+	    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 	count_star_is_null->Cast<BoundOperatorExpression>().GetChildrenMutable().push_back(count_star_ref->Copy());
 	current_else =
-	    make_uniq<BoundCaseExpression>(std::move(count_star_is_null), false_val->Copy(), std::move(current_else));
+	    std::make_unique<BoundCaseExpression>(std::move(count_star_is_null), false_val->Copy(), std::move(current_else));
 
 	return current_else;
 }
@@ -203,15 +203,15 @@ static bool IsMultiColumnComparison(const BoundSubqueryExpression &expr) {
 	return false;
 }
 
-static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubqueryExpression &expr,
-                                                       unique_ptr<LogicalOperator> &root,
-                                                       unique_ptr<LogicalOperator> plan) {
+static std::unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubqueryExpression &expr,
+                                                       std::unique_ptr<LogicalOperator> &root,
+                                                       std::unique_ptr<LogicalOperator> plan) {
 	D_ASSERT(!expr.IsCorrelated());
 	switch (expr.GetSubqueryType()) {
 	case SubqueryType::EXISTS: {
 		// uncorrelated EXISTS
 		// we only care about existence, hence we push a LIMIT 1 operator
-		auto limit = make_uniq<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
+		auto limit = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1), BoundLimitNode());
 		limit->AddChild(std::move(plan));
 		plan = std::move(limit);
 
@@ -222,25 +222,25 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		auto count_star =
 		    function_binder.BindAggregateFunction(std::move(count_star_fun), {}, nullptr, AggregateType::NON_DISTINCT);
 		auto idx_type = count_star->GetReturnType();
-		vector<unique_ptr<Expression>> aggregate_list;
+		std::vector<std::unique_ptr<Expression>> aggregate_list;
 		aggregate_list.push_back(std::move(count_star));
 		auto aggregate_index = binder.GenerateTableIndex();
 		auto aggregate =
-		    make_uniq<LogicalAggregate>(binder.GenerateTableIndex(), aggregate_index, std::move(aggregate_list));
+		    std::make_unique<LogicalAggregate>(binder.GenerateTableIndex(), aggregate_index, std::move(aggregate_list));
 		aggregate->AddChild(std::move(plan));
 		plan = std::move(aggregate);
 
 		// now we push a projection with a comparison to 1
 		auto left_child =
-		    make_uniq<BoundColumnRefExpression>(idx_type, ColumnBinding(aggregate_index, ProjectionIndex(0)));
-		auto right_child = make_uniq<BoundConstantExpression>(Value::Numeric(idx_type, 1));
+		    std::make_unique<BoundColumnRefExpression>(idx_type, ColumnBinding(aggregate_index, ProjectionIndex(0)));
+		auto right_child = std::make_unique<BoundConstantExpression>(Value::Numeric(idx_type, 1));
 		auto comparison = BoundComparisonExpression::Create(ExpressionType::COMPARE_EQUAL, std::move(left_child),
 		                                                    std::move(right_child));
 
-		vector<unique_ptr<Expression>> projection_list;
+		std::vector<std::unique_ptr<Expression>> projection_list;
 		projection_list.push_back(std::move(comparison));
 		auto projection_index = binder.GenerateTableIndex();
-		auto projection = make_uniq<LogicalProjection>(projection_index, std::move(projection_list));
+		auto projection = std::make_unique<LogicalProjection>(projection_index, std::move(projection_list));
 		projection->AddChild(std::move(plan));
 		plan = std::move(projection);
 
@@ -250,7 +250,7 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 
 		// we replace the original subquery with a ColumnRefExpression referring to the result of the projection (either
 		// TRUE or FALSE)
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), LogicalType::BOOLEAN,
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), LogicalType::BOOLEAN,
 		                                           ColumnBinding(projection_index, ProjectionIndex(0)));
 	}
 	case SubqueryType::SCALAR: {
@@ -259,17 +259,17 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		auto bindings = plan->GetColumnBindings();
 		D_ASSERT(bindings.size() == 1);
 		if (expr.GetReturnType().id() != LogicalTypeId::SQLNULL && PlanReturnsExactlyOneRow(*plan)) {
-			auto result = make_uniq<BoundColumnRefExpression>(expr.GetName(), expr.GetReturnType(), bindings[0]);
+			auto result = std::make_unique<BoundColumnRefExpression>(expr.GetName(), expr.GetReturnType(), bindings[0]);
 			root = LogicalCrossProduct::Create(std::move(root), std::move(plan));
 			return std::move(result);
 		}
 		auto table_idx = bindings[0].table_index;
 
 		// we push an aggregate that returns the FIRST element
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		auto bound =
-		    make_uniq<BoundColumnRefExpression>(expr.GetReturnType(), ColumnBinding(table_idx, ProjectionIndex(0)));
-		vector<unique_ptr<Expression>> first_children;
+		    std::make_unique<BoundColumnRefExpression>(expr.GetReturnType(), ColumnBinding(table_idx, ProjectionIndex(0)));
+		std::vector<std::unique_ptr<Expression>> first_children;
 		first_children.push_back(std::move(bound));
 
 		FunctionBinder function_binder(binder);
@@ -278,42 +278,42 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		                                                       AggregateType::NON_DISTINCT);
 
 		expressions.push_back(std::move(first_agg));
-		vector<unique_ptr<Expression>> count_children;
+		std::vector<std::unique_ptr<Expression>> count_children;
 		auto count_agg = function_binder.BindAggregateFunction(
 		    GetBuiltinAggregateFunction(binder.context, CountStarFun::Name, {}), std::move(count_children), nullptr,
 		    AggregateType::NON_DISTINCT);
 		expressions.push_back(std::move(count_agg));
 		auto aggr_index = binder.GenerateTableIndex();
 
-		auto aggr = make_uniq<LogicalAggregate>(binder.GenerateTableIndex(), aggr_index, std::move(expressions));
+		auto aggr = std::make_unique<LogicalAggregate>(binder.GenerateTableIndex(), aggr_index, std::move(expressions));
 		aggr->AddChild(std::move(plan));
 		plan = std::move(aggr);
 
 		// CASE WHEN count > 1 THEN error('Scalar subquery can only return a single row') ELSE first_agg END
 		auto proj_index = binder.GenerateTableIndex();
 
-		auto first_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[0]->GetReturnType(),
+		auto first_ref = std::make_unique<BoundColumnRefExpression>(plan->expressions[0]->GetReturnType(),
 		                                                     ColumnBinding(aggr_index, ProjectionIndex(0)));
-		auto count_ref = make_uniq<BoundColumnRefExpression>(plan->expressions[1]->GetReturnType(),
+		auto count_ref = std::make_unique<BoundColumnRefExpression>(plan->expressions[1]->GetReturnType(),
 		                                                     ColumnBinding(aggr_index, ProjectionIndex(1)));
 
-		auto constant_one = make_uniq<BoundConstantExpression>(Value::BIGINT(1));
+		auto constant_one = std::make_unique<BoundConstantExpression>(Value::BIGINT(1));
 		auto count_check = BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN, std::move(count_ref),
 		                                                     std::move(constant_one));
 
-		vector<unique_ptr<Expression>> error_children;
-		error_children.push_back(make_uniq<BoundConstantExpression>(
+		std::vector<std::unique_ptr<Expression>> error_children;
+		error_children.push_back(std::make_unique<BoundConstantExpression>(
 		    Value("More than one row returned by a subquery used as an expression - scalar subqueries can only "
 		          "return a single row.")));
 		auto error_expr = BindBuiltinScalarFunction(binder.context, ErrorFun::Name, std::move(error_children));
 		error_expr->SetReturnType(first_ref->GetReturnType());
 		auto case_expr =
-		    make_uniq<BoundCaseExpression>(std::move(count_check), std::move(error_expr), std::move(first_ref));
+		    std::make_unique<BoundCaseExpression>(std::move(count_check), std::move(error_expr), std::move(first_ref));
 
-		vector<unique_ptr<Expression>> proj_expressions;
+		std::vector<std::unique_ptr<Expression>> proj_expressions;
 		proj_expressions.push_back(std::move(case_expr));
 
-		auto proj = make_uniq<LogicalProjection>(proj_index, std::move(proj_expressions));
+		auto proj = std::make_unique<LogicalProjection>(proj_index, std::move(proj_expressions));
 		proj->AddChild(std::move(plan));
 		plan = std::move(proj);
 
@@ -327,7 +327,7 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 
 		// we replace the original subquery with a BoundColumnRefExpression referring to the first result of the
 		// aggregation
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
 		                                           ColumnBinding(aggr_index, ProjectionIndex(0)));
 	}
 	default: {
@@ -346,7 +346,7 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 
 		// then we generate the MARK join with the subquery
 		auto mark_index = binder.GenerateTableIndex();
-		auto join = make_uniq<LogicalComparisonJoin>(JoinType::MARK);
+		auto join = std::make_unique<LogicalComparisonJoin>(JoinType::MARK);
 		join->mark_index = mark_index;
 		join->AddChild(std::move(root));
 		join->AddChild(std::move(plan));
@@ -357,13 +357,13 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		// We need to construct a corresponding struct on the RHS from the subquery columns
 		if (expr.GetChildren().size() == 1 && expr.GetChildTypes().size() > 1) {
 			// Construct a struct on the RHS from the subquery columns
-			vector<unique_ptr<Expression>> struct_children;
+			std::vector<std::unique_ptr<Expression>> struct_children;
 			struct_children.reserve(expr.GetChildTypes().size());
 			for (idx_t i = 0; i < expr.GetChildTypes().size(); i++) {
 				auto &child_type = expr.GetChildTypes()[i];
 				auto &compare_type = expr.GetChildTargets()[i];
 				auto colref = BoundCastExpression::AddDefaultCastToType(
-				    make_uniq<BoundColumnRefExpression>(child_type, plan_columns[i]), compare_type);
+				    std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[i]), compare_type);
 				struct_children.push_back(std::move(colref));
 			}
 
@@ -387,7 +387,7 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 				auto &child_type = expr.GetChildTypes()[child_idx];
 				auto &compare_type = expr.GetChildTargets()[child_idx];
 				auto right_expr = BoundCastExpression::AddDefaultCastToType(
-				    make_uniq<BoundColumnRefExpression>(child_type, plan_columns[child_idx]), compare_type);
+				    std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[child_idx]), compare_type);
 				JoinCondition cond(std::move(expr.GetChildrenMutable()[child_idx]), std::move(right_expr),
 				                   expr.ComparisonType());
 
@@ -402,17 +402,17 @@ static unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubq
 		root = std::move(join);
 
 		// we replace the original subquery with a BoundColumnRefExpression referring to the mark column
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
 		                                           ColumnBinding(mark_index, ProjectionIndex(0)));
 	}
 	}
 }
 
-static unique_ptr<LogicalDependentJoin> CreateDuplicateEliminatedJoin(const CorrelatedColumns &correlated_columns,
+static std::unique_ptr<LogicalDependentJoin> CreateDuplicateEliminatedJoin(const CorrelatedColumns &correlated_columns,
                                                                       JoinType join_type,
-                                                                      unique_ptr<LogicalOperator> original_plan,
+                                                                      std::unique_ptr<LogicalOperator> original_plan,
                                                                       bool perform_delim) {
-	auto delim_join = make_uniq<LogicalDependentJoin>(join_type);
+	auto delim_join = std::make_unique<LogicalDependentJoin>(join_type);
 	delim_join->correlated_columns = correlated_columns;
 	delim_join->perform_delim = perform_delim;
 	delim_join->join_type = join_type;
@@ -461,9 +461,9 @@ static bool PerformDuplicateElimination(Binder &binder, CorrelatedColumns &corre
 	return false;
 }
 
-static unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubqueryExpression &expr,
-                                                     unique_ptr<LogicalOperator> &root,
-                                                     unique_ptr<LogicalOperator> plan) {
+static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubqueryExpression &expr,
+                                                     std::unique_ptr<LogicalOperator> &root,
+                                                     std::unique_ptr<LogicalOperator> plan) {
 	auto &correlated_columns = expr.GetBinder()->correlated_columns;
 	// Preserve the existing duplicate-elimination path for deterministic ANY queries. Volatile ANY queries require
 	// row identity for the same reason as other correlated subqueries: sharing one result between equal outer values
@@ -501,7 +501,7 @@ static unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubque
 		delim_join->AddChild(std::move(plan));
 		root = std::move(delim_join);
 		// finally push the BoundColumnRefExpression referring to the data element returned by the join
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(), plan_column);
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(), plan_column);
 	}
 	case SubqueryType::EXISTS: {
 		// correlated EXISTS query
@@ -515,7 +515,7 @@ static unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubque
 		delim_join->AddChild(std::move(plan));
 		root = std::move(delim_join);
 		// finally push the BoundColumnRefExpression referring to the marker
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
 		                                           ColumnBinding(mark_index, ProjectionIndex(0)));
 	}
 	default: {
@@ -563,7 +563,7 @@ static unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubque
 		auto &child_type = expr.GetChildTypes()[0];
 		auto &compare_type = expr.GetChildTargets()[0];
 		auto right_expr = BoundCastExpression::AddDefaultCastToType(
-		    make_uniq<BoundColumnRefExpression>(child_type, plan_columns[0]), compare_type);
+		    std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[0]), compare_type);
 		const auto collation_type = ExpressionBinder::ComparisonCollationType(expr.ComparisonType());
 		ExpressionBinder::PushCollation(binder.context, left_expr, compare_type, collation_type);
 		ExpressionBinder::PushCollation(binder.context, right_expr, compare_type, collation_type);
@@ -573,21 +573,21 @@ static unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundSubque
 		delim_join->AddChild(std::move(dependent_join));
 		root = std::move(delim_join);
 		// finally push the BoundColumnRefExpression referring to the marker
-		return make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
+		return std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), expr.GetReturnType(),
 		                                           ColumnBinding(mark_index, ProjectionIndex(0)));
 	}
 	}
 }
 
 static JoinSide GetCurrentJoinSide(LogicalJoin &join, const Expression &expr) {
-	unordered_set<TableIndex> left_bindings;
-	unordered_set<TableIndex> right_bindings;
+	irs::containers::NodeHashSet<TableIndex> left_bindings;
+	irs::containers::NodeHashSet<TableIndex> right_bindings;
 	LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
 	LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
 	return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);
 }
 
-static unique_ptr<LogicalOperator> &GetJoinSideRoot(LogicalJoin &join, JoinSide side, JoinSide uncorrelated_side) {
+static std::unique_ptr<LogicalOperator> &GetJoinSideRoot(LogicalJoin &join, JoinSide side, JoinSide uncorrelated_side) {
 	if (side == JoinSide::NONE) {
 		side = uncorrelated_side;
 	}
@@ -619,19 +619,19 @@ public:
 	}
 
 private:
-	vector<ColumnBinding> old_output;
+	std::vector<ColumnBinding> old_output;
 };
 
 template <class PLAN_EXPRESSION>
 bool PlanSubqueryConjunctsSeparately(LogicalFilter &filter, PLAN_EXPRESSION &&plan_expression) {
-	if (!filter.projection_map.empty() || absl::c_count_if(filter.expressions, [](const unique_ptr<Expression> &expr) {
+	if (!filter.projection_map.empty() || absl::c_count_if(filter.expressions, [](const std::unique_ptr<Expression> &expr) {
 		                                      return expr->HasSubquery();
 	                                      }) < 2) {
 		return false;
 	}
 	auto child = std::move(filter.children[0]);
 	const auto input_bindings = child->GetColumnBindings();
-	vector<unique_ptr<Expression>> remaining;
+	std::vector<std::unique_ptr<Expression>> remaining;
 	for (auto &expr : filter.expressions) {
 		if (!expr->HasSubquery()) {
 			remaining.push_back(std::move(expr));
@@ -643,7 +643,7 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter &filter, PLAN_EXPRESSION &&pl
 		D_ASSERT(planned_bindings.size() >= input_bindings.size());
 		D_ASSERT(std::ranges::starts_with(planned_bindings, input_bindings));
 #endif
-		auto conjunct_filter = make_uniq<LogicalFilter>();
+		auto conjunct_filter = std::make_unique<LogicalFilter>();
 		conjunct_filter->projection_map.reserve(input_bindings.size());
 		for (idx_t i = 0; i < input_bindings.size(); i++) {
 			conjunct_filter->projection_map.emplace_back(i);
@@ -677,13 +677,13 @@ static bool HasJoinConditionExpressions(LogicalOperatorType type) {
 	}
 }
 
-void RecursiveDependentJoinPlanner::PlanJoinSubqueries(LogicalJoin &join, unique_ptr<Expression> &expr,
+void RecursiveDependentJoinPlanner::PlanJoinSubqueries(LogicalJoin &join, std::unique_ptr<Expression> &expr,
                                                        JoinSide uncorrelated_side) {
 	if (!expr) {
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<Expression> &child) { PlanJoinSubqueries(join, child, uncorrelated_side); });
+	    *expr, [&](std::unique_ptr<Expression> &child) { PlanJoinSubqueries(join, child, uncorrelated_side); });
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
 		return;
 	}
@@ -735,7 +735,7 @@ void RecursiveDependentJoinPlanner::PlanJoinChildFilters(LogicalOperator &op) {
 		auto &filter = child->Cast<LogicalFilter>();
 		D_ASSERT(filter.children.size() == 1);
 		if (PlanSubqueryConjunctsSeparately(
-		        filter, [&](unique_ptr<Expression> &expr, unique_ptr<LogicalOperator> &filter_child) {
+		        filter, [&](std::unique_ptr<Expression> &expr, std::unique_ptr<LogicalOperator> &filter_child) {
 			        binder.PlanSubqueries(expr, filter_child);
 		        })) {
 			continue;
@@ -746,7 +746,7 @@ void RecursiveDependentJoinPlanner::PlanJoinChildFilters(LogicalOperator &op) {
 	}
 }
 
-BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(unique_ptr<LogicalOperator> &op_ptr) {
+BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(std::unique_ptr<LogicalOperator> &op_ptr) {
 	StackDepth::Check();
 	PlanJoinChildFilters(*op_ptr);
 	if (op_ptr->type == LogicalOperatorType::LOGICAL_ANY_JOIN &&
@@ -762,7 +762,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(unique_ptr<L
 			auto &rec_cte = op_ptr->Cast<LogicalCTE>();
 			binder.recursive_ctes[rec_cte.table_index] = op_ptr.get();
 		}
-		auto plan_conjunct = [&](unique_ptr<Expression> &expr, unique_ptr<LogicalOperator> &filter_child) {
+		auto plan_conjunct = [&](std::unique_ptr<Expression> &expr, std::unique_ptr<LogicalOperator> &filter_child) {
 			root = std::move(filter_child);
 			VisitExpression(&expr);
 			filter_child = std::move(root);
@@ -786,7 +786,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(unique_ptr<L
 				continue;
 			}
 			ColumnBindingRewrite::RewriteChild(
-			    op_ptr, i, [&](unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
+			    op_ptr, i, [&](std::unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
 				    child_replacements = PlanOperator(child);
 				    operator_replacements.Merge(child_replacements);
 			    });
@@ -799,7 +799,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(unique_ptr<L
 static bool OwnExpressionsHaveSubqueries(LogicalOperator &op) {
 	bool result = false;
 	LogicalOperatorVisitor::EnumerateExpressions(
-	    op, [&](unique_ptr<Expression> *expr) { result = result || (*expr)->HasSubquery(); });
+	    op, [&](std::unique_ptr<Expression> *expr) { result = result || (*expr)->HasSubquery(); });
 	return result;
 }
 
@@ -808,7 +808,7 @@ static bool SubtreeHasSubqueries(LogicalOperator &op) {
 	StackDepth::Check();
 	return OwnExpressionsHaveSubqueries(op) ||
 	       absl::c_any_of(op.children,
-	                      [](const unique_ptr<LogicalOperator> &child) { return SubtreeHasSubqueries(*child); });
+	                      [](const std::unique_ptr<LogicalOperator> &child) { return SubtreeHasSubqueries(*child); });
 }
 #endif
 
@@ -838,13 +838,13 @@ void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator &op) {
 	}
 }
 
-BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(unique_ptr<LogicalOperator> &op_ptr) {
+BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(std::unique_ptr<LogicalOperator> &op_ptr) {
 	const OutputValidation output_validation(*op_ptr);
 	BindingReplacementGraph operator_replacements;
 
 	for (idx_t child_index = 0; child_index < op_ptr->children.size(); child_index++) {
 		ColumnBindingRewrite::RewriteChild(
-		    op_ptr, child_index, [&](unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
+		    op_ptr, child_index, [&](std::unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
 			    child_replacements = PlanOperator(child);
 			    operator_replacements.Merge(child_replacements);
 		    });
@@ -864,7 +864,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(uniq
 	PlanJoinSubqueries(join, join.condition, JoinSide::LEFT);
 	for (idx_t child_index = 0; child_index < join.children.size(); child_index++) {
 		ColumnBindingRewrite::RewriteChild(
-		    op_ptr, child_index, [&](unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
+		    op_ptr, child_index, [&](std::unique_ptr<LogicalOperator> &child, BindingReplacementGraph &child_replacements) {
 			    child_replacements = PlanOperator(child);
 			    operator_replacements.Merge(child_replacements);
 		    });
@@ -873,13 +873,13 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(uniq
 	return operator_replacements;
 }
 
-void RecursiveDependentJoinPlanner::Plan(Binder &binder, unique_ptr<LogicalOperator> &op) {
+void RecursiveDependentJoinPlanner::Plan(Binder &binder, std::unique_ptr<LogicalOperator> &op) {
 	RecursiveDependentJoinPlanner planner(binder);
 	planner.PlanOperator(op);
 }
 
-unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(BoundSubqueryExpression &expr,
-                                                                   unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(BoundSubqueryExpression &expr,
+                                                                   std::unique_ptr<Expression> *expr_ptr) {
 	return binder.PlanSubquery(expr, root);
 }
 
@@ -892,7 +892,7 @@ static bool ModifiesData(const LogicalOperator &op) {
 		return true;
 	default:
 		return absl::c_any_of(op.children,
-		                      [](const unique_ptr<LogicalOperator> &child) { return ModifiesData(*child); });
+		                      [](const std::unique_ptr<LogicalOperator> &child) { return ModifiesData(*child); });
 	}
 }
 
@@ -913,7 +913,7 @@ static bool ReturnsOneRow(const LogicalOperator &op) {
 	}
 }
 
-unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, unique_ptr<LogicalOperator> &root) {
+std::unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, std::unique_ptr<LogicalOperator> &root) {
 	D_ASSERT(root);
 	// first we translate the QueryNode of the subquery into a logical plan
 	auto subquery_root = std::move(expr.SubqueryMutable().plan);
@@ -925,7 +925,7 @@ unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, uniqu
 		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
 	}
 
-	unique_ptr<Expression> result_expression;
+	std::unique_ptr<Expression> result_expression;
 	if (!expr.IsCorrelated() && !(expr.IsPerCall() && plan->HasVolatileExpressions())) {
 		result_expression = PlanUncorrelatedSubquery(*this, expr, root, std::move(plan));
 	} else {
@@ -934,13 +934,13 @@ unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, uniqu
 	return result_expression;
 }
 
-void Binder::PlanSubqueries(unique_ptr<Expression> &expr_ptr, unique_ptr<LogicalOperator> &root) {
+void Binder::PlanSubqueries(std::unique_ptr<Expression> &expr_ptr, std::unique_ptr<LogicalOperator> &root) {
 	if (!expr_ptr) {
 		return;
 	}
 	auto &expr = *expr_ptr;
 	// first visit the children of the node, if any
-	ExpressionIterator::EnumerateChildren(expr, [&](unique_ptr<Expression> &expr) { PlanSubqueries(expr, root); });
+	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &expr) { PlanSubqueries(expr, root); });
 
 	// check if this is a subquery node
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
@@ -950,9 +950,9 @@ void Binder::PlanSubqueries(unique_ptr<Expression> &expr_ptr, unique_ptr<Logical
 	}
 }
 
-unique_ptr<LogicalOperator> Binder::PlanLateralJoin(unique_ptr<LogicalOperator> left, unique_ptr<LogicalOperator> right,
+std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
                                                     CorrelatedColumns &correlated, JoinType join_type,
-                                                    unique_ptr<Expression> condition) {
+                                                    std::unique_ptr<Expression> condition) {
 	// scan the right operator for correlated columns
 	// correlated LATERAL JOIN
 	if (condition) {
@@ -964,7 +964,8 @@ unique_ptr<LogicalOperator> Binder::PlanLateralJoin(unique_ptr<LogicalOperator> 
 		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
 	}
 
-	auto perform_delim = PerformDuplicateElimination(*this, correlated, right->HasVolatileExpressions());
+	auto perform_delim = PerformDuplicateElimination(
+	    *this, correlated, right->HasVolatileExpressions() || (condition && condition->IsVolatile()));
 	auto delim_join = CreateDuplicateEliminatedJoin(correlated, join_type, std::move(left), perform_delim);
 
 	// Store all information required to perform UNNESTING later.

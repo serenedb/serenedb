@@ -11,7 +11,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
 
@@ -40,7 +40,7 @@ public:
 	}
 
 public:
-	virtual string ToString() const = 0;
+	virtual std::string ToString() const = 0;
 
 protected:
 	template <uint8_t BIT>
@@ -86,7 +86,7 @@ public:
 	}
 
 public:
-	string ToString() const override {
+	std::string ToString() const override {
 		return IsOwnership() ? "OWNS" : "";
 	}
 };
@@ -141,7 +141,7 @@ public:
 	}
 
 public:
-	string ToString() const override {
+	std::string ToString() const override {
 		return absl::StrCat(IsBlocking() ? "REGULAR" : "AUTOMATIC", " | ", IsOwnedBy() ? "OWNED BY" : "", " | ",
 		                    IsAlterBlocking() ? "ALTER BLOCKING" : "");
 	}
@@ -174,21 +174,21 @@ struct SubDependencyHashFunction {
 	}
 };
 
-using subdependency_set_t = unordered_set<SubDependency, SubDependencyHashFunction>;
+using subdependency_set_t = irs::containers::NodeHashSet<SubDependency, SubDependencyHashFunction>;
 
 struct CatalogEntryInfo {
 public:
 	CatalogType type;
 	//! The path of (nested) schemas that contain this entry, outermost first. Empty for a top-level schema. Note this
 	//! is the path of the *containing* schemas - for a schema entry it is the parent chain (not including itself).
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 	Identifier name;
 	//! The table that owns this entry, for entries that are not unique within their schema (triggers)
 	Identifier table;
 	Identifier catalog {};
 
 public:
-	static bool SamePath(const vector<Identifier> &a, const vector<Identifier> &b) {
+	static bool SamePath(const std::vector<Identifier> &a, const std::vector<Identifier> &b) {
 		return absl::c_equal(a, b, IdentifierEquality(true));
 	}
 
@@ -224,7 +224,7 @@ struct Dependency {
 	}
 
 	//! The catalog entry this depends on
-	reference<CatalogEntry> entry;
+	std::reference_wrapper<CatalogEntry> entry;
 	//! The type of dependency
 	DependencyDependentFlags flags;
 };
@@ -241,6 +241,6 @@ struct DependencyEquality {
 		return RefersToSameObject(a.entry, b.entry);
 	}
 };
-using dependency_set_t = unordered_set<Dependency, DependencyHashFunction, DependencyEquality>;
+using dependency_set_t = irs::containers::NodeHashSet<Dependency, DependencyHashFunction, DependencyEquality>;
 
 } // namespace duckdb

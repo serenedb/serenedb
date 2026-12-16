@@ -452,6 +452,14 @@ def test_startup_parameter_bad_value_is_fatal():
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
 
 
+def test_startup_unrecognized_protocol_option_is_negotiated():
+    m = _startup_collect({"_pq_.sdb_unknown": "on"})
+    assert "Z" in types(m) and "E" not in types(m), errors(m)
+    assert [body for t, body in m if t == "v"] == [
+        struct.pack("!ii", 196608, 1) + _cstr("_pq_.sdb_unknown")
+    ]
+
+
 def test_startup_utf8_client_encoding_no_warning():
     # The matching encoding (UTF8 and its aliases) applies cleanly: connection up,
     # no client_encoding NoticeResponse.
@@ -719,21 +727,23 @@ def _list_of_parameters(count: int) -> str:
     return "select [" + ", ".join(f"${i}::int" for i in range(1, count + 1)) + "]"
 
 
-def test_describe_of_more_parameters_than_the_protocol_counts_is_54000(conn):
-    conn.sock.settimeout(60)
-    conn.parse("widest_params", _list_of_parameters(65535))
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_describe_of_more_parameters_than_the_limit_is_54000(conn):
+    conn.run_ok("set sdb_faults='parameter_limit_100'")
+    conn.parse("widest_params", _list_of_parameters(100))
     conn.describe("S", "widest_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
     (description,) = [p for t, p in m if t == "t"]
-    assert struct.unpack("!H", description[:2])[0] == 65535
-    conn.parse("too_many_params", _list_of_parameters(65536))
+    assert struct.unpack("!H", description[:2])[0] == 100
+    conn.parse("too_many_params", _list_of_parameters(101))
     conn.describe("S", "too_many_params")
     conn.sync()
     m = conn.drain_to_ready()
     assert [(e["C"], e["M"]) for e in errors(m)] == [
-        ("54000", "statement exceeds maximum allowed number of parameters (65535)")
+        ("54000", "statement exceeds maximum allowed number of parameters (100)")
     ], errors(m)
     assert "t" not in types(m)
     m = conn.run_ok("select 42")
@@ -869,6 +879,33 @@ def test_set_local_revert_not_reported(conn):
         assert dict(param_status(m3)).get("search_path") == "sl_keep", param_status(m3)
     finally:
         conn.run_ok("reset search_path")
+
+
+def test_rowdescription_domain_sends_base_type(conn):
+    # A domain over a builtin type is sent as that type, so clients decode it without knowing the domain, a
+    # domain over a domain as the bottom base, an array of a domain as the base's array type, and a domain over a
+    # user type as the domain itself.
+    setup = [
+        "create type wire_dom_enum as enum ('x', 'y')",
+        "create domain wire_dom_int as int4",
+        "create domain wire_dom_over as wire_dom_int",
+        "create domain wire_dom_e as wire_dom_enum",
+    ]
+    try:
+        for sql in setup:
+            m = conn.run(sql)
+            assert "E" not in types(m), errors(m)
+        domain_oid = int(first_field(conn.run("select 'wire_dom_e'::regtype::oid")))
+        conn.send("Q", _cstr(
+            "select 1::wire_dom_int as a, 2::wire_dom_over as b, 'x'::wire_dom_e as c, array[1]::wire_dom_int[] as d"))
+        m = conn.drain_to_ready()
+        assert "E" not in types(m), errors(m)
+        cols = row_description(m)
+        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", domain_oid, -1), ("d", 1007, -1)], cols
+    finally:
+        for name in ("wire_dom_e", "wire_dom_over", "wire_dom_int"):
+            conn.run(f"drop domain if exists {name}")
+        conn.run("drop type if exists wire_dom_enum")
 
 
 def test_rowdescription_numeric_typmod(conn):
@@ -1023,6 +1060,41 @@ def test_malformed_typed_parameter_names_the_value(conn, sql, param, sqlstate,
          'invalid byte sequence for encoding "UTF8": 0xff'),
         ("select $1::int4", 23, 0, b"1\x00",
          'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 10 + b"\x00" + b"a" * 89,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 70 + b"\x00" + b"a" * 29,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 10 + b"\xff" + b"a" * 89,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 70 + b"\xff" + b"a" * 29,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 63 + b"\xc3",
+         'invalid byte sequence for encoding "UTF8": 0xc3'),
+        ("select $1::text", 25, 1, b"a" * 300 + b"\x00" + b"a" * 299,
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::text", 25, 1, b"a" * 300 + b"\xff" + b"a" * 299,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1,
+         b"a" * 100 + "\u00e9".encode() + b"a" * 200 + b"\xff" + b"a" * 297,
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text", 25, 1, b"a" * 599 + b"\xc3",
+         'invalid byte sequence for encoding "UTF8": 0xc3'),
+        ("select $1::json", 114, 1, b'"a\xffb"',
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::jsonb", 3802, 1, b'\x01"a\x00b"',
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::xml", 142, 1, b"<a>\xff</a>",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text[]", 1009, 1,
+         struct.pack("!6i", 1, 0, 25, 1, 1, 3) + b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
+        ("select $1::text[]", 1009, 1,
+         struct.pack("!6i", 1, 0, 25, 1, 1, 3) + b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::tsquery::text", 0, 1, b"a\x00b",
+         'invalid byte sequence for encoding "UTF8": 0x00'),
+        ("select $1::tsquery::text", 0, 1, b"a\xffb",
+         'invalid byte sequence for encoding "UTF8": 0xff'),
     ],
 )
 def test_parameter_text_must_be_utf8_without_zero_bytes(conn, sql, oid, fmt,
@@ -1036,6 +1108,28 @@ def test_parameter_text_must_be_utf8_without_zero_bytes(conn, sql, oid, fmt,
     assert [(e.get("M"), e.get("W")) for e in errors(m)] == [
         (message, "unnamed portal parameter $1 = '...'")
     ]
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        b"a" * 64,
+        b"a" * 100,
+        b"a" * 63 + "\u00e9".encode() + b"a" * 35,
+        "\u00e9".encode() * 100,
+        b"a" * 600,
+        b"a" * 300 + "\u00e9".encode() + b"a" * 298,
+        "\u00e9".encode() * 300,
+    ],
+)
+def test_binary_text_parameter_of_any_length_arrives_whole(conn, param):
+    conn.parse("", "select $1::text", oids=(25,))
+    conn.bind("", "", params=(param,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert errors(m) == []
+    assert first_field(m) == param
 
 
 def test_malformed_parameter_of_a_named_portal_names_the_portal(conn):
@@ -5427,3 +5521,101 @@ def test_text_parameters_take_postgres_input_forms(conn):
         b"07:08:09",
         b"2026-10-10 09:55:01.123+00",
     ]
+
+
+def parameter_oids(msgs):
+    """ParameterDescription ('t') parameter type OIDs."""
+    for t, p in msgs:
+        if t == "t":
+            (n,) = struct.unpack("!H", p[:2])
+            return list(struct.unpack(f"!{n}I", p[2 : 2 + 4 * n]))
+    return None
+
+
+def run_params(conn, query, params, formats=()):
+    conn.parse("", query)
+    conn.describe("S", "")
+    conn.bind("", "", params=params, formats=formats)
+    conn.execute("")
+    conn.sync()
+    return conn.drain_to_ready()
+
+
+@pytest.fixture()
+def domain_table(conn):
+    conn.run_ok("drop table if exists pw_dom_t")
+    conn.run_ok("drop domain if exists pw_dom_nn")
+    conn.run_ok("drop domain if exists pw_dom_pos")
+    conn.run_ok("create domain pw_dom_pos as int4 check (value > 0)")
+    conn.run_ok("create domain pw_dom_nn as int4 not null")
+    conn.run_ok(
+        "create table pw_dom_t (id int4, v pw_dom_pos, n pw_dom_nn, a pw_dom_pos[])"
+    )
+    yield
+    conn.run("drop table if exists pw_dom_t")
+    conn.run("drop domain if exists pw_dom_nn")
+    conn.run("drop domain if exists pw_dom_pos")
+
+
+@pytest.mark.parametrize(
+    "query, params, formats, sqlstate",
+    [
+        ("insert into pw_dom_t (id, v, n) values ($1, $2, $3)",
+         (b"1", b"-1", b"5"), (), "23514"),
+        ("insert into pw_dom_t (id, v, n) values ($1, $2, $3)",
+         (b"1", b"3", None), (), "23502"),
+        ("insert into pw_dom_t (id, a, n) values ($1, $2, 1)",
+         (b"1", b"{1,-1}"), (), "23514"),
+        ("insert into pw_dom_t (id, v, n) values (1, $1, 1)",
+         (struct.pack("!i", -1),), (1,), "23514"),
+        ("update pw_dom_t set v = $1", (b"-7",), (), "23514"),
+    ],
+)
+def test_domain_parameter_is_checked(conn, domain_table, query, params, formats,
+                                     sqlstate):
+    # A parameter written to a domain column is checked against the domain,
+    # whatever the format: PG rejects it at Bind, serenedb when the table checks
+    # the row.
+    conn.run_ok("insert into pw_dom_t (id, v, n) values (0, 1, 1)")
+    m = run_params(conn, query, params, formats)
+    assert sqlstates(m) == [sqlstate], errors(m)
+    count = first_field(conn.run_ok("select count(*) from pw_dom_t where v > 0"))
+    assert count == b"1"
+
+
+def test_domain_parameter_accepts_valid_values(conn, domain_table):
+    m = run_params(
+        conn,
+        "insert into pw_dom_t (id, v, n, a) values ($1, $2, $3, $4)",
+        (b"1", b"4", b"5", b"{1,2}"),
+    )
+    assert not errors(m), errors(m)
+    fields = all_fields(conn.run_ok("select v, n, a from pw_dom_t"))
+    assert fields == [b"4", b"5", b"{1,2}"]
+
+
+def test_domain_parameter_and_column_oids(conn, domain_table):
+    # ParameterDescription and RowDescription send the base type of a domain and
+    # the base's array type for an array of it (PG names the domain in
+    # ParameterDescription and sends the domain's own array type).
+    m = run_params(
+        conn,
+        "insert into pw_dom_t (id, v, n, a) values ($1, $2, $3, $4)",
+        (b"1", b"4", b"5", b"{1}"),
+    )
+    assert parameter_oids(m) == [23, 23, 23, 1007]
+    m = run_params(conn, "select v, a from pw_dom_t", ())
+    assert [(name, oid) for name, oid, _ in row_description(m)] == [
+        ("v", 23),
+        ("a", 1007),
+    ]
+
+
+def test_domain_parameter_error_aborts_the_transaction(conn, domain_table):
+    conn.run_ok("begin")
+    m = run_params(conn, "insert into pw_dom_t (id, v, n) values (1, $1, 1)", (b"-1",))
+    assert sqlstates(m) == ["23514"]
+    assert statuses(m)[-1] == "E"
+    m = conn.run("select 1")
+    assert sqlstates(m) == ["25P02"]
+    conn.run_ok("rollback")

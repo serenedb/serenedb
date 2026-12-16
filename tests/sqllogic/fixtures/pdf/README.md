@@ -61,7 +61,7 @@ Use the same Python test environment as the other SQL and driver tests (`tests/d
 ```sh
 scripts/ci/test.py --build-dir build --suite sqllogic --jobs 1 \
   --test 'sqllogic:*:sdb/pg/simple/read_pdf*.test' \
-  --test 'sqllogic:*:sdb/pg/site_docs/sql/functions/pdf.test'
+  --test 'sqllogic:*:sdb/pg/site_docs/reference/sql/functions/pdf.test'
 scripts/ci/test.py --build-dir build --suite gtest --jobs 1 \
   --test 'gtest:serenedb-tests:PdfLayoutTest.*'
 scripts/ci/test.py --build-dir build --suite drivers --jobs 1 \
@@ -73,7 +73,7 @@ For an already running local server listening on port 7890:
 ```sh
 scripts/ci/test.py --suite sqllogic --server 127.0.0.1:7890 --jobs 1 \
   --test 'sqllogic:*:sdb/pg/simple/read_pdf*.test' \
-  --test 'sqllogic:*:sdb/pg/site_docs/sql/functions/pdf.test'
+  --test 'sqllogic:*:sdb/pg/site_docs/reference/sql/functions/pdf.test'
 ```
 
 Expect six passing units: three files in each PostgreSQL wire mode. The rendered-document suite covers both page and block extraction, geometry, passwords, blank and scanned pages, Unicode paths, globbing, and storing extracted text in a table.

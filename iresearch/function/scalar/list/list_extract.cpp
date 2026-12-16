@@ -1,5 +1,5 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/uhugeint.hpp"
@@ -66,7 +66,7 @@ static void ExecuteListExtract(Vector &result, const Vector &list, const Vector 
 	auto &child_vector = ListVector::GetChild(list);
 
 	SelectionVector sel(count);
-	vector<idx_t> invalid_offsets;
+	std::vector<idx_t> invalid_offsets;
 
 	optional_idx first_valid_child_idx;
 	for (idx_t i = 0; i < count; i++) {
@@ -142,7 +142,7 @@ static void ListExtractFunction(DataChunk &args, ExpressionState &state, Vector 
 	}
 }
 
-static unique_ptr<FunctionData> ListExtractBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ListExtractBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(input.GetBoundFunction().GetArguments().size() == 2);
@@ -153,14 +153,14 @@ static unique_ptr<FunctionData> ListExtractBind(BindScalarFunctionInput &input) 
 //! Extracting from a string throws if the index is outside of the range supported by substring - if the index is a
 //! constant within that range the extract cannot throw
 //! Extracting from a list returns NULL for indexes that are out of range instead
-static unique_ptr<FunctionData> StringExtractBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StringExtractBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto index = input.TryGetConstant(1);
 	if (!index) {
 		bound_function.SetFallible();
 		return nullptr;
 	}
-	string error;
+	std::string error;
 	auto index_value = index->DefaultTryCastAs(LogicalType::BIGINT, &error);
 	if (!index_value) {
 		// the index is a constant that cannot be converted to an integer at all - report that directly
@@ -172,7 +172,7 @@ static unique_ptr<FunctionData> StringExtractBind(BindScalarFunctionInput &input
 	return nullptr;
 }
 
-static unique_ptr<BaseStatistics> ListExtractStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> ListExtractStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &list_child_stats = ListStats::GetChildStats(child_stats[0]);
 	auto child_copy = list_child_stats.Copy();

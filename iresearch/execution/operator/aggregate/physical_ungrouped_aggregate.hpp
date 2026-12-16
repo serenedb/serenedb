@@ -14,7 +14,7 @@
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -24,18 +24,18 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::UNGROUPED_AGGREGATE;
 
 public:
-	PhysicalUngroupedAggregate(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	                           vector<unique_ptr<Expression>> expressions, idx_t estimated_cardinality,
+	PhysicalUngroupedAggregate(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	                           std::vector<std::unique_ptr<Expression>> expressions, idx_t estimated_cardinality,
 	                           TupleDataValidityType distinct_validity);
 
 	//! The aggregates that have to be computed
-	vector<unique_ptr<Expression>> aggregates;
-	unique_ptr<DistinctAggregateData> distinct_data;
-	unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
+	std::vector<std::unique_ptr<Expression>> aggregates;
+	std::unique_ptr<DistinctAggregateData> distinct_data;
+	std::unique_ptr<DistinctAggregateCollectionInfo> distinct_collection_info;
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -51,10 +51,10 @@ public:
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
 
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	bool IsSink() const override {
 		return true;

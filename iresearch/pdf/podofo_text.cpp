@@ -28,9 +28,12 @@
 #include <podofo/main/PdfPageCollection.h>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
+#include <memory>
+#include <string>
+#include <vector>
 
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -153,11 +156,11 @@ struct TextBind final : TableFunctionData {
   uint32_t first = 1;
   uint32_t last = std::numeric_limits<int32_t>::max();
   bool lines = false;
-  vector<LogicalType> types;
+  std::vector<LogicalType> types;
 };
 
 struct TextGlobal final : GlobalTableFunctionState {
-  atomic<bool> claimed{false};
+  std::atomic<bool> claimed{false};
 };
 
 struct TextLocal final : LocalTableFunctionState {
@@ -173,15 +176,15 @@ struct TextLocal final : LocalTableFunctionState {
   uint32_t end = 0;
   size_t row = 0;
   bool loaded = false;
-  vector<idx_t> columns;
+  std::vector<idx_t> columns;
   DataChunk rows;
 };
 
-unique_ptr<FunctionData> BindText(ClientContext& context,
-                                  TableFunctionBindInput& input,
-                                  vector<LogicalType>& types,
-                                  vector<Identifier>& names) {
-  auto bind = make_uniq<TextBind>();
+std::unique_ptr<FunctionData> BindText(ClientContext& context,
+                                       TableFunctionBindInput& input,
+                                       std::vector<LogicalType>& types,
+                                       std::vector<Identifier>& names) {
+  auto bind = std::make_unique<TextBind>();
   bind->file = TableFunctionFileBindInput::GetFile(context, input);
   bind->lines = input.table_function.GetName() == "read_pdf_lines";
   bool physical = false;
@@ -241,15 +244,15 @@ unique_ptr<FunctionData> BindText(ClientContext& context,
   return bind;
 }
 
-unique_ptr<GlobalTableFunctionState> InitText(ClientContext&,
-                                              TableFunctionInitInput&) {
-  return make_uniq<TextGlobal>();
+std::unique_ptr<GlobalTableFunctionState> InitText(ClientContext&,
+                                                   TableFunctionInitInput&) {
+  return std::make_unique<TextGlobal>();
 }
 
-unique_ptr<LocalTableFunctionState> InitTextLocal(ExecutionContext& context,
-                                                  TableFunctionInitInput& input,
-                                                  GlobalTableFunctionState*) {
-  auto state = make_uniq<TextLocal>();
+std::unique_ptr<LocalTableFunctionState> InitTextLocal(
+  ExecutionContext& context, TableFunctionInitInput& input,
+  GlobalTableFunctionState*) {
+  auto state = std::make_unique<TextLocal>();
   const auto& bind = input.bind_data->Cast<TextBind>();
   const auto& file = TableFunctionFileInitInput::Get(input);
   for (const auto& column : input.column_indexes) {

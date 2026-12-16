@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 #include <podofo/main/PdfPage.h>
 
+#include <string>
 #include <vector>
 
 #include "iresearch/pdf/podofo_layout.hpp"

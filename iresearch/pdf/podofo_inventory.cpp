@@ -33,6 +33,9 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -54,7 +57,7 @@ enum class InventoryKind {
 };
 
 struct InventoryBind final : TableFunctionData {
-  vector<OpenFileInfo> files;
+  std::vector<OpenFileInfo> files;
   std::string password;
   InventoryKind kind;
 };
@@ -63,7 +66,7 @@ struct InventoryState final : GlobalTableFunctionState {
   idx_t file = 0;
   unsigned page = 0;
   idx_t row = 0;
-  vector<vector<Value>> rows;
+  std::vector<std::vector<Value>> rows;
   std::string bytes;
   std::unique_ptr<PoDoFo::PdfMemDocument> document;
 };
@@ -97,7 +100,7 @@ Value Hex(const Object* object) {
 }
 
 bool Javascript(ClientContext& context, const Object& catalog) {
-  vector<const Object*> pending{&catalog};
+  std::vector<const Object*> pending{&catalog};
   irs::containers::FlatHashSet<const Object*> seen;
   while (!pending.empty()) {
     context.InterruptCheck();
@@ -155,8 +158,9 @@ std::string Mode(std::string_view mode, bool layout) {
   return "use_none";
 }
 
-vector<Value> Permissions(ClientContext& context, const InventoryBind& bind,
-                          InventoryState& state) {
+std::vector<Value> Permissions(ClientContext& context,
+                               const InventoryBind& bind,
+                               InventoryState& state) {
   auto& document = *state.document;
   const auto encrypt = document.GetEncrypt();
   const auto& catalog = document.GetCatalog().GetObject();
@@ -192,7 +196,7 @@ vector<Value> Permissions(ClientContext& context, const InventoryBind& bind,
 void Fonts(ClientContext& context, const InventoryBind& bind,
            InventoryState& state) {
   const auto& page = state.document->GetPages().GetPageAt(state.page);
-  vector<const Object*> pending{
+  std::vector<const Object*> pending{
     page.GetObject().GetDictionary().FindKeyParent("Resources")};
   irs::containers::FlatHashSet<const Object*> resources;
   irs::containers::FlatHashSet<const Object*> fonts;
@@ -303,7 +307,7 @@ void Annotations(ClientContext& context, const InventoryBind& bind,
     }
     const auto action = Key(annotation, "A");
     auto subtype = Name(Key(annotation, "Subtype"));
-    vector<Value> row{
+    std::vector<Value> row{
       Value(bind.files[state.file].path), Value::INTEGER(state.page + 1),
       subtype.empty() ? Value(LogicalType::VARCHAR)
                       : Value(std::string(subtype)),
@@ -324,11 +328,11 @@ void Annotations(ClientContext& context, const InventoryBind& bind,
   }
 }
 
-unique_ptr<FunctionData> BindInventory(ClientContext& context,
-                                       TableFunctionBindInput& input,
-                                       vector<LogicalType>& types,
-                                       vector<Identifier>& names) {
-  auto result = make_uniq<InventoryBind>();
+std::unique_ptr<FunctionData> BindInventory(ClientContext& context,
+                                            TableFunctionBindInput& input,
+                                            std::vector<LogicalType>& types,
+                                            std::vector<Identifier>& names) {
+  auto result = std::make_unique<InventoryBind>();
   const auto name = input.table_function.GetName();
   if (name == "pdf_permissions") {
     result->kind = InventoryKind::Permissions;
@@ -380,9 +384,9 @@ unique_ptr<FunctionData> BindInventory(ClientContext& context,
   return result;
 }
 
-unique_ptr<GlobalTableFunctionState> InitInventory(ClientContext&,
-                                                   TableFunctionInitInput&) {
-  return make_uniq<InventoryState>();
+std::unique_ptr<GlobalTableFunctionState> InitInventory(
+  ClientContext&, TableFunctionInitInput&) {
+  return std::make_unique<InventoryState>();
 }
 
 void ScanInventory(ClientContext& context, TableFunctionInput& input,

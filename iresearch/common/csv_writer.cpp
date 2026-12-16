@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-CSVWriterOptions::CSVWriterOptions(const string &delim, const char &quote, const string &write_newline,
+CSVWriterOptions::CSVWriterOptions(const std::string &delim, const char &quote, const std::string &write_newline,
                                    char comment_char)
     : specials(CsvWriteSpecials(delim[0], quote, comment_char)) {
 	if (!write_newline.empty()) {
@@ -41,7 +41,7 @@ CsvEncoding CSVWriterOptions::Encoding(const CSVReaderOptions &options) const {
 static constexpr size_t CSV_WRITER_CHUNK_MIN = size_t(4) << 10;
 static constexpr size_t CSV_WRITER_CHUNK_MAX = size_t(1) << 20;
 
-CSVWriter::CSVWriter(WriteStream &stream, vector<Identifier> name_list)
+CSVWriter::CSVWriter(WriteStream &stream, std::vector<Identifier> name_list)
     : writer_options(options.dialect_options.state_machine_options.delimiter.GetValue(),
                      options.dialect_options.state_machine_options.quote.GetValue(), options.write_newline),
       write_stream(stream), buffer(CSV_WRITER_CHUNK_MIN, CSV_WRITER_CHUNK_MAX) {

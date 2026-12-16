@@ -19,10 +19,9 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 struct CachingFileHandle;
@@ -52,36 +51,36 @@ struct ParquetFooterView {
 
 class ParquetFileMetadataCache : public ObjectCacheEntry {
 public:
-	ParquetFileMetadataCache(unique_ptr<ParquetFooterView> footer, CachingFileHandle &handle,
-	                         unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
-	                         string encryption_key_hash, idx_t footer_size);
+	ParquetFileMetadataCache(std::unique_ptr<ParquetFooterView> footer, CachingFileHandle &handle,
+	                         std::unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
+	                         std::string encryption_key_hash, idx_t footer_size);
 	~ParquetFileMetadataCache() override = default;
 
 	//! The decoded footer, and its root
-	unique_ptr<const ParquetFooterView> footer;
+	std::unique_ptr<const ParquetFooterView> footer;
 	const duckdb_parquet::FileMetaData *metadata;
 
 	//! GeoParquet metadata
-	unique_ptr<GeoParquetFileMetadata> geo_metadata;
+	std::unique_ptr<GeoParquetFileMetadata> geo_metadata;
 
 	//! The crypto metadata of an encrypted footer, nullptr otherwise
 	const duckdb_parquet::FileCryptoMetaData *crypto_metadata;
 	//! SHA256 fingerprint of the footer encryption key used to decrypt the cached metadata
 	//! Here we store the hash of the key to avoid key leak
-	string encryption_key_hash;
+	std::string encryption_key_hash;
 
 	//! Parquet footer size
 	idx_t footer_size;
 
 public:
-	static string ObjectType();
-	string GetObjectType() override;
+	static std::string ObjectType();
+	std::string GetObjectType() override;
 	optional_idx GetEstimatedCacheMemory() const override;
 
 	bool IsEncrypted() const;
-	bool CanUseMetadataStatistics(const shared_ptr<ParquetEncryptionConfig> &encryption_config,
-	                              optional_ptr<const string> encryption_key_hash = nullptr) const;
-	static string CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
+	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,
+	                              optional_ptr<const std::string> encryption_key_hash = nullptr) const;
+	static std::string CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
 	                                      const EncryptionUtil &encryption_util);
 	bool IsValid(CachingFileHandle &new_handle) const;
 	//! Return if a cache entry is valid.

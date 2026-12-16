@@ -40,8 +40,8 @@ static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection
 	return MinValue(preferred_batch_size, parallelism_cap);
 }
 
-static vector<column_t> GenerateColumnDataColumnIds(const vector<LogicalType> &types) {
-	vector<column_t> column_ids;
+static std::vector<column_t> GenerateColumnDataColumnIds(const std::vector<LogicalType> &types) {
+	std::vector<column_t> column_ids;
 	column_ids.reserve(types.size());
 	for (idx_t i = 0; i < types.size(); i++) {
 		column_ids.push_back(i);
@@ -49,23 +49,23 @@ static vector<column_t> GenerateColumnDataColumnIds(const vector<LogicalType> &t
 	return column_ids;
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                optionally_owned_ptr<ColumnDataCollection> collection_p)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality),
       collection(std::move(collection_p)), column_ids(GenerateColumnDataColumnIds(this->types)) {
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                optionally_owned_ptr<ColumnDataCollection> collection_p,
-                                               vector<column_t> column_ids_p)
+                                               std::vector<column_t> column_ids_p)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality),
       collection(std::move(collection_p)), column_ids(std::move(column_ids_p)) {
 	D_ASSERT(this->types.size() == column_ids.size());
 }
 
-PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                PhysicalOperatorType op_type, idx_t estimated_cardinality,
                                                TableIndex cte_index)
     : PhysicalOperator(physical_plan, op_type, std::move(types), estimated_cardinality), collection(nullptr),
@@ -75,7 +75,7 @@ PhysicalColumnDataScan::PhysicalColumnDataScan(PhysicalPlan &physical_plan, vect
 class PhysicalColumnDataGlobalScanState : public GlobalSourceState {
 public:
 	PhysicalColumnDataGlobalScanState(ClientContext &context, const ColumnDataCollection &collection,
-	                                  const vector<column_t> &column_ids, const OperatorPartitionInfo &partition_info)
+	                                  const std::vector<column_t> &column_ids, const OperatorPartitionInfo &partition_info)
 	    : batch_size(GetColumnDataScanBatchSize(context, collection.Count(), partition_info)),
 	      max_threads(ColumnDataScanBatchCount(collection.Count(), batch_size)) {
 		collection.InitializeScan(global_scan_state, column_ids);
@@ -111,7 +111,7 @@ public:
 		batch_index = DConstants::INVALID_INDEX;
 
 		idx_t task_count = 0;
-		lock_guard<mutex> l(gstate.global_scan_state.lock);
+		absl::MutexLock l(gstate.global_scan_state.lock);
 		while (task_count < gstate.batch_size) {
 			idx_t chunk_index;
 			idx_t segment_index;
@@ -131,30 +131,30 @@ public:
 	}
 
 	ColumnDataLocalScanState local_scan_state;
-	vector<ColumnDataScanEntry> entries;
+	std::vector<ColumnDataScanEntry> entries;
 	idx_t entry_index = 0;
 	idx_t batch_index = DConstants::INVALID_INDEX;
 };
 
-unique_ptr<GlobalSourceState> PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context) const {
 	if (!collection) {
-		return make_uniq<GlobalSourceState>();
+		return std::make_unique<GlobalSourceState>();
 	}
 	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
 }
 
-unique_ptr<GlobalSourceState>
+std::unique_ptr<GlobalSourceState>
 PhysicalColumnDataScan::GetGlobalSourceState(ClientContext &context,
                                              const OperatorPartitionInfo &partition_info) const {
 	if (!collection) {
-		return make_uniq<GlobalSourceState>();
+		return std::make_unique<GlobalSourceState>();
 	}
-	return make_uniq<PhysicalColumnDataGlobalScanState>(context, *collection, column_ids, partition_info);
+	return std::make_unique<PhysicalColumnDataGlobalScanState>(context, *collection, column_ids, partition_info);
 }
 
-unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(ExecutionContext &,
+std::unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(ExecutionContext &,
                                                                          GlobalSourceState &) const {
-	return make_uniq<PhysicalColumnDataLocalScanState>();
+	return std::make_unique<PhysicalColumnDataLocalScanState>();
 }
 
 SourceResultType PhysicalColumnDataScan::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -206,7 +206,7 @@ ProgressData PhysicalColumnDataScan::GetProgress(ClientContext &context, GlobalS
 		return progress;
 	}
 	auto &state = gstate.Cast<PhysicalColumnDataGlobalScanState>();
-	lock_guard<mutex> guard(state.global_scan_state.lock);
+	absl::MutexLock guard(state.global_scan_state.lock);
 	auto total = MaxValue<idx_t>(collection->Count(), 1);
 	ProgressData progress;
 	progress.done = double(MinValue<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
@@ -305,8 +305,8 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 	state.SetPipelineSource(current, *this);
 }
 
-InsertionOrderPreservingMap<string> PhysicalColumnDataScan::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalColumnDataScan::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	switch (type) {
 	case PhysicalOperatorType::DELIM_SCAN:
 		if (delim_index.IsValid()) {

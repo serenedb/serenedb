@@ -16,12 +16,12 @@
 namespace duckdb {
 
 struct PostgresTextReader : public PostgresResultReader {
-	explicit PostgresTextReader(ClientContext &context, PostgresConnection &con, const vector<column_t> &column_ids,
+	explicit PostgresTextReader(ClientContext &context, PostgresConnection &con, const std::vector<column_t> &column_ids,
 	                            const PostgresBindData &bind_data);
 	~PostgresTextReader() override;
 
 public:
-	void BeginCopy(ClientContext &context, const string &sql) override;
+	void BeginCopy(ClientContext &context, const std::string &sql) override;
 	PostgresReadResult Read(DataChunk &result) override;
 
 private:
@@ -35,7 +35,7 @@ private:
 private:
 	ClientContext &context;
 	DataChunk scan_chunk;
-	unique_ptr<PostgresResult> result;
+	std::unique_ptr<PostgresResult> result;
 	idx_t row_offset = 0;
 };
 

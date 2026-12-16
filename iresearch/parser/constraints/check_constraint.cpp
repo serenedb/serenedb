@@ -4,18 +4,19 @@
 
 namespace duckdb {
 
-CheckConstraint::CheckConstraint(unique_ptr<ParsedExpression> expression)
+CheckConstraint::CheckConstraint(std::unique_ptr<ParsedExpression> expression)
     : Constraint(ConstraintType::CHECK), expression(std::move(expression)) {
 }
 
-string CheckConstraint::ToString() const {
+std::string CheckConstraint::ToString() const {
 	return absl::StrCat("CHECK(", expression->ToString(), ")");
 }
 
-unique_ptr<Constraint> CheckConstraint::Copy() const {
-	auto copy = make_uniq<CheckConstraint>(expression->Copy());
+std::unique_ptr<Constraint> CheckConstraint::Copy() const {
+	auto copy = std::make_unique<CheckConstraint>(expression->Copy());
 	copy->constraint_name = constraint_name;
 	copy->oid = oid;
+	copy->validated = validated;
 	return copy;
 }
 

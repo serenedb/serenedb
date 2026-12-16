@@ -275,7 +275,7 @@ std::string ByteSequence(std::string_view bytes, size_t length) {
 
 void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (encoding == pg::kUtf8Encoding) {
-    if (!duckdb::CopyValidText(bytes)) {
+    if (!simdutf::validate_utf8_text(bytes.data(), bytes.size())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                       ERR_MSG(duckdb::CopyInvalidUtf8(bytes)));
     }
@@ -455,7 +455,7 @@ void StringToArray3Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> EncodeBind(
+std::unique_ptr<duckdb::FunctionData> EncodeBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto format = input.TryGetConstant(1);
   if (!format || (!format->IsNull() &&
@@ -702,8 +702,8 @@ struct FormatBindData final : duckdb::FunctionData {
       arguments{arguments_p},
       pieces{ParseFormat(format, arguments)} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<FormatBindData>(format, arguments);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<FormatBindData>(format, arguments);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -719,7 +719,7 @@ struct FormatBindData final : duckdb::FunctionData {
 // PG format() accepts varargs of any type and stringifies each one via its
 // standard text output. Coerce non-VARCHAR varargs to VARCHAR at bind time so
 // the executor body can read every input as `string_t` unconditionally.
-duckdb::unique_ptr<duckdb::FunctionData> PgFormatBind(
+std::unique_ptr<duckdb::FunctionData> PgFormatBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto& context = input.GetClientContext();
@@ -733,11 +733,11 @@ duckdb::unique_ptr<duckdb::FunctionData> PgFormatBind(
   if (format && format->IsNull()) {
     return nullptr;
   }
-  duckdb::unique_ptr<FormatBindData> data;
+  std::unique_ptr<FormatBindData> data;
   if (format) {
     try {
       data =
-        duckdb::make_uniq<FormatBindData>(format->ToString(), arguments.size());
+        std::make_unique<FormatBindData>(format->ToString(), arguments.size());
     } catch (const irs::SqlException&) {
     }
   }
@@ -898,7 +898,7 @@ void QuoteNullableFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindTextForm(
+std::unique_ptr<duckdb::FunctionData> BindTextForm(
   duckdb::BindScalarFunctionInput& input) {
   input.GetBoundFunction().GetArguments()[0] = duckdb::LogicalType::VARCHAR;
   return nullptr;
@@ -910,7 +910,7 @@ bool ValidLikeEscape(std::string_view escape) {
            static_cast<irs::byte_type>(escape.front())) == escape.size();
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> LikeEscapeBind(
+std::unique_ptr<duckdb::FunctionData> LikeEscapeBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto escape = input.TryGetConstant(1);
   if (!escape || (!escape->IsNull() &&
@@ -986,12 +986,12 @@ struct RegexpBindData : public duckdb::FunctionData {
   explicit RegexpBindData(std::unique_ptr<re2::RE2> re)
     : compiled(std::move(re)) {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
     if (compiled) {
-      return duckdb::make_uniq<RegexpBindData>(
+      return std::make_unique<RegexpBindData>(
         std::make_unique<re2::RE2>(compiled->pattern(), compiled->options()));
     }
-    return duckdb::make_uniq<RegexpBindData>(nullptr);
+    return std::make_unique<RegexpBindData>(nullptr);
   }
 
   bool Equals(const duckdb::FunctionData& other_p) const final {
@@ -1020,14 +1020,14 @@ re2::RE2::Options OwnedRegexOptions() {
   return options;
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> RegexpInitLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> RegexpInitLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto& info = bind_data->Cast<RegexpBindData>();
   if (!info.compiled) {
     return nullptr;
   }
-  return duckdb::make_uniq<RegexpLocalState>(*info.compiled);
+  return std::make_unique<RegexpLocalState>(*info.compiled);
 }
 
 std::unique_ptr<re2::RE2> CompileConstantPattern(
@@ -1050,7 +1050,7 @@ bool MatchesSingleBytes(std::string_view pattern) {
   return false;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
+std::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
   duckdb::BindScalarFunctionInput& input) {
   auto re = CompileConstantPattern(input);
   if (re && !re->ok()) {
@@ -1060,10 +1060,10 @@ duckdb::unique_ptr<duckdb::FunctionData> RegexpInstrBind(
   if (!re && !input.TryGetConstant(1)) {
     input.GetBoundFunction().SetFallible();
   }
-  return duckdb::make_uniq<RegexpBindData>(std::move(re));
+  return std::make_unique<RegexpBindData>(std::move(re));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> RegexpMatchBind(
+std::unique_ptr<duckdb::FunctionData> RegexpMatchBind(
   duckdb::BindScalarFunctionInput& input) {
   auto re = CompileConstantPattern(input);
   const bool invalid = re && !re->ok();
@@ -1074,7 +1074,7 @@ duckdb::unique_ptr<duckdb::FunctionData> RegexpMatchBind(
       (re ? MatchesSingleBytes(re->pattern()) : !input.TryGetConstant(1))) {
     input.GetBoundFunction().SetFallible();
   }
-  return duckdb::make_uniq<RegexpBindData>(std::move(re));
+  return std::make_unique<RegexpBindData>(std::move(re));
 }
 
 void RegexpInstrFunction(duckdb::DataChunk& args,
@@ -1303,7 +1303,7 @@ std::string_view ByteaSubstring(std::string_view bytes, int64_t start,
            : std::string_view{};
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ByteaSubstringBind(
+std::unique_ptr<duckdb::FunctionData> ByteaSubstringBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto length = input.TryGetConstant(2);
   if (!length || (!length->IsNull() && length->GetValue<int64_t>() < 0)) {
@@ -1948,8 +1948,8 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
     });
   }
   for (auto arguments : {
-         duckdb::vector<duckdb::LogicalType>{blob, blob, bigint},
-         duckdb::vector<duckdb::LogicalType>{blob, blob, bigint, bigint},
+         std::vector<duckdb::LogicalType>{blob, blob, bigint},
+         std::vector<duckdb::LogicalType>{blob, blob, bigint, bigint},
        }) {
     duckdb::ScalarFunction overlay{"overlay", std::move(arguments), blob,
                                    ByteaOverlayFunction};
@@ -1990,8 +1990,8 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
 
   {
     duckdb::ScalarFunctionSet set{"parse_ident"};
-    for (const auto& arguments : {duckdb::vector<duckdb::LogicalType>{text},
-                                  duckdb::vector<duckdb::LogicalType>{
+    for (const auto& arguments : {std::vector<duckdb::LogicalType>{text},
+                                  std::vector<duckdb::LogicalType>{
                                     text, duckdb::LogicalType::BOOLEAN}}) {
       duckdb::ScalarFunction func{set.name, arguments,
                                   duckdb::LogicalType::LIST(text),

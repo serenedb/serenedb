@@ -28,7 +28,10 @@
 
 #include <filesystem>
 #include <limits>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -63,14 +66,14 @@ struct SplitState final : GlobalTableFunctionState {
   uint32_t page = 0;
 };
 
-unique_ptr<FunctionData> BindSplit(ClientContext& context,
-                                   TableFunctionBindInput& input,
-                                   vector<LogicalType>& types,
-                                   vector<Identifier>& names) {
+std::unique_ptr<FunctionData> BindSplit(ClientContext& context,
+                                        TableFunctionBindInput& input,
+                                        std::vector<LogicalType>& types,
+                                        std::vector<Identifier>& names) {
   if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
     throw BinderException("pdf_split: paths must not be NULL");
   }
-  auto bind = make_uniq<SplitBind>();
+  auto bind = std::make_unique<SplitBind>();
   bind->input = StringValue::Get(input.inputs[0]);
   bind->directory = StringValue::Get(input.inputs[1]);
   CheckOutputPath(context, bind->directory, {bind->input});
@@ -79,9 +82,9 @@ unique_ptr<FunctionData> BindSplit(ClientContext& context,
   return bind;
 }
 
-unique_ptr<GlobalTableFunctionState> InitSplit(ClientContext&,
-                                               TableFunctionInitInput&) {
-  return make_uniq<SplitState>();
+std::unique_ptr<GlobalTableFunctionState> InitSplit(ClientContext&,
+                                                    TableFunctionInitInput&) {
+  return std::make_unique<SplitState>();
 }
 
 void ScanSplit(ClientContext& context, TableFunctionInput& input,
@@ -145,12 +148,12 @@ uint32_t PageNumber(std::string_view token, uint32_t count) {
   return reverse ? count - value : value - 1;
 }
 
-vector<uint32_t> SelectPages(std::string_view range, uint32_t count,
-                             ClientContext& context) {
+std::vector<uint32_t> SelectPages(std::string_view range, uint32_t count,
+                                  ClientContext& context) {
   if (count == 0 || range.empty()) {
     throw InvalidInputException("PDF: page selection must not be empty");
   }
-  vector<uint32_t> result;
+  std::vector<uint32_t> result;
   if (range == "all") {
     result.reserve(count);
     for (uint32_t page = 0; page < count; ++page) {
@@ -185,7 +188,7 @@ vector<uint32_t> SelectPages(std::string_view range, uint32_t count,
 void Mutate(DataChunk& args, ExpressionState& state, Vector& result,
             Mutation kind) {
   auto& context = state.GetContext();
-  vector<UnifiedVectorFormat> values(args.ColumnCount());
+  std::vector<UnifiedVectorFormat> values(args.ColumnCount());
   for (idx_t col = 0; col < values.size(); ++col) {
     args.data[col].ToUnifiedFormat(values[col]);
   }
@@ -210,7 +213,7 @@ void Mutate(DataChunk& args, ExpressionState& state, Vector& result,
       return format.GetData<string_t>()[format.sel->get_index(row)].GetString();
     };
     const auto output = text(1);
-    vector<string> inputs;
+    std::vector<std::string> inputs;
     if (kind == Mutation::Merge) {
       const auto list =
         values[0].GetData<list_entry_t>()[values[0].sel->get_index(row)];
@@ -289,7 +292,8 @@ void LoadMutationFunctions(ExtensionLoader& loader) {
   loader.RegisterFunction(
     TableFunction("pdf_split", {LogicalType::VARCHAR, LogicalType::VARCHAR},
                   ScanSplit, BindSplit, InitSplit));
-  auto add = [&](const char* name, vector<LogicalType> types, Mutation kind) {
+  auto add = [&](const char* name, std::vector<LogicalType> types,
+                 Mutation kind) {
     ScalarFunction function(
       name, std::move(types), LogicalType::VARCHAR,
       [kind](DataChunk& args, ExpressionState& state, Vector& out) {

@@ -58,7 +58,7 @@
       {
         "id": 202,
         "name": "column_name_alias",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 203,
@@ -128,7 +128,7 @@
       {
         "id": 205,
         "name": "using_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 206,
@@ -138,7 +138,7 @@
       {
         "id": 207,
         "name": "duplicate_eliminated_columns",
-        "type": "vector<unique_ptr<ParsedExpression>>"
+        "type": "std::vector<std::unique_ptr<ParsedExpression>>"
       },
       {
         "id": 208,
@@ -184,7 +184,7 @@
       {
         "id": 201,
         "name": "column_name_alias",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ]
   },
@@ -206,7 +206,7 @@
       {
         "id": 202,
         "name": "column_name_alias",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       }
     ]
   },
@@ -224,7 +224,7 @@
       {
         "id": 201,
         "name": "column_name_alias",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 202,
@@ -248,17 +248,17 @@
       {
         "id": 200,
         "name": "expected_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 201,
         "name": "expected_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 202,
         "name": "values",
-        "type": "vector<vector<ParsedExpression*>>"
+        "type": "std::vector<std::vector<ParsedExpression*>>"
       }
     ]
   },
@@ -270,7 +270,7 @@
       {
         "id": 200,
         "name": "expected_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 202,
@@ -296,27 +296,27 @@
       {
         "id": 201,
         "name": "aggregates",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 202,
         "name": "unpivot_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 203,
         "name": "pivots",
-        "type": "vector<PivotColumn>"
+        "type": "std::vector<PivotColumn>"
       },
       {
         "id": 204,
         "name": "groups",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 205,
         "name": "column_name_alias",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 206,

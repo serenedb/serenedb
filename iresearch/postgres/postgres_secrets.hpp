@@ -26,7 +26,7 @@ struct PostgresSecrets {
 
 	static SecretType CreateRdsType();
 
-	static unique_ptr<BaseSecret> CreateFunction(ClientContext &context, CreateSecretInput &input);
+	static std::unique_ptr<BaseSecret> CreateFunction(ClientContext &context, CreateSecretInput &input);
 
 	static void SetSecretParameters(CreateSecretFunction &function);
 };

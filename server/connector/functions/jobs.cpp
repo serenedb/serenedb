@@ -49,7 +49,7 @@ namespace sdb::connector {
 namespace {
 
 struct JobsState final : duckdb::GlobalTableFunctionState {
-  std::vector<duckdb::reference<catalog::JobCatalogEntry>> entries;
+  std::vector<std::reference_wrapper<catalog::JobCatalogEntry>> entries;
   size_t offset = 0;
 };
 
@@ -73,10 +73,10 @@ duckdb::Value Count(uint64_t value) {
   return duckdb::Value::BIGINT(duckdb::NumericCast<int64_t>(value));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> JobsBind(
+std::unique_ptr<duckdb::FunctionData> JobsBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -106,9 +106,9 @@ duckdb::unique_ptr<duckdb::FunctionData> JobsBind(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> JobsInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> JobsInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = duckdb::make_uniq<JobsState>();
+  auto result = std::make_unique<JobsState>();
   const auto holds_jobs = [](duckdb::AttachedDatabase& database) {
     return catalog::IsSereneDB(database.GetCatalog()) && !database.IsReadOnly();
   };
@@ -178,10 +178,10 @@ void JobsExecute(duckdb::ClientContext& context,
   output.SetCardinalityUnsafe(count);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> JobRunsBind(
+std::unique_ptr<duckdb::FunctionData> JobRunsBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   const auto add = [&](std::string_view name, duckdb::LogicalType type) {
     names.emplace_back(name);
     return_types.emplace_back(std::move(type));
@@ -197,9 +197,9 @@ duckdb::unique_ptr<duckdb::FunctionData> JobRunsBind(
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> JobRunsInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> JobRunsInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  auto result = duckdb::make_uniq<JobRunsState>();
+  auto result = std::make_unique<JobRunsState>();
   auto* scheduler = JobScheduler::Instance();
   if (!scheduler) {
     return result;
@@ -260,10 +260,10 @@ void JobRunsExecute(duckdb::ClientContext& context,
   output.SetCardinalityUnsafe(count);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ExecuteJobBind(
+std::unique_ptr<duckdb::FunctionData> ExecuteJobBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   return_types.emplace_back(duckdb::LogicalType::BOOLEAN);
   names.emplace_back("Success");
   if (input.inputs[0].IsNull()) {
@@ -277,7 +277,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ExecuteJobBind(
     duckdb::AclMode::Own,
     duckdb::EntryLookupInfo{duckdb::CatalogType::JOB_ENTRY, name},
     duckdb::OnEntryNotFound::THROW_EXCEPTION);
-  return duckdb::make_uniq<ExecuteJobData>(
+  return std::make_unique<ExecuteJobData>(
     entry->Cast<catalog::JobCatalogEntry>());
 }
 

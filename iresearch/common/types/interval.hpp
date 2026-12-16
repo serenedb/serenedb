@@ -132,11 +132,11 @@ public:
 
 public:
 	//! Convert a string to an interval object
-	static bool FromString(const string &str, interval_t &result);
+	static bool FromString(const std::string &str, interval_t &result);
 	//! Convert a string to an interval object
-	static bool FromCString(const char *str, idx_t len, interval_t &result, string *error_message, bool strict);
+	static bool FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict);
 	//! Convert an interval object to a string
-	static string ToString(const interval_t &val);
+	static std::string ToString(const interval_t &val);
 
 	static interval_t FromMonthDayMillis(const_data_ptr_t input) {
 		constexpr auto limit = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
@@ -151,10 +151,14 @@ public:
 		result.micros = static_cast<int64_t>(LoadLE<uint32_t>(input + 2 * sizeof(uint32_t))) * MICROS_PER_MSEC;
 		return result;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowMonthDayMillisRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowMonthDayMillisRange();
 
 	//! Convert milliseconds to a normalised interval
-	DUCKDB_API static interval_t FromMicro(int64_t micros);
+	static interval_t FromMicro(int64_t micros) {
+		return {.months = 0,
+		        .days = UnsafeNumericCast<int32_t>(micros / MICROS_PER_DAY),
+		        .micros = micros % MICROS_PER_DAY};
+	}
 
 	//! Get Interval in milliseconds
 	static int64_t GetMilli(const interval_t &val);
@@ -172,15 +176,49 @@ public:
 	static interval_t GetAge(TimestampComponents ts1, TimestampComponents ts2, bool is_negative);
 
 	//! Returns the exact difference between two timestamps (days and seconds)
-	static interval_t GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2);
+	static interval_t GetDifference(timestamp_t timestamp_1, timestamp_t timestamp_2) {
+		if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
+			ThrowInfiniteDifference();
+		}
+		int64_t delta_us = 0;
+		if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value, &delta_us)) {
+			ThrowDifferenceRange();
+		}
+		return FromMicro(delta_us);
+	}
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInfiniteDifference();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowDifferenceRange();
 
 	//! Returns the inverted interval
-	static interval_t Invert(interval_t interval);
+	static interval_t Invert(interval_t interval) {
+		interval_t result {};
+		if (__builtin_sub_overflow(0, interval.days, &result.days) ||
+		    __builtin_sub_overflow(0, interval.micros, &result.micros) ||
+		    __builtin_sub_overflow(0, interval.months, &result.months)) {
+			ThrowInvertRange(interval);
+		}
+		return result;
+	}
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowInvertRange(interval_t interval);
 
 	//! Add an interval to a date
 	static date_t Add(date_t left, interval_t right);
 	//! Add an interval to a timestamp
-	static timestamp_t Add(timestamp_t left, interval_t right);
+	static timestamp_t Add(timestamp_t left, interval_t right) {
+		if (!left.IsFinite()) {
+			return left;
+		}
+		int64_t delta = 0;
+		int64_t value = 0;
+		if (right.months == 0 && !__builtin_mul_overflow(int64_t(right.days), MICROS_PER_DAY, &delta) &&
+		    !__builtin_add_overflow(delta, right.micros, &delta) &&
+		    !__builtin_add_overflow(left.value, delta, &value) && value > -(int64_t(1) << 62) &&
+		    value < (int64_t(1) << 62)) {
+			return timestamp_t(value);
+		}
+		return AddCalendar(left, right);
+	}
+	[[gnu::noinline]] DUCKDB_API static timestamp_t AddCalendar(timestamp_t left, interval_t right);
 	//! Add an interval to a time. In case the time overflows or underflows, modify the date by the overflow.
 	//! For example if we go from 23:00 to 02:00, we add a day to the date
 	static dtime_t Add(dtime_t left, interval_t right, date_t &date);

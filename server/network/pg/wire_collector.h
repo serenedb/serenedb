@@ -28,7 +28,6 @@
 #include <optional>
 #include <vector>
 
-#include "absl/container/inlined_vector.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/wire_frames.h"
 #include "pg/serialize.h"
@@ -73,7 +72,7 @@ class WireSinkContext {
   };
 
   // Set by the hook; GetResult builds the placeholder result through it.
-  duckdb::weak_ptr<duckdb::ClientContext> context;
+  std::weak_ptr<duckdb::ClientContext> context;
 
   // --- set by the session before PendingQuery ---
   // _send, the direct-mode target; also the splice destination for chains.
@@ -190,14 +189,13 @@ class WireSinkContext {
   // the cap (`under_cap` from the caller); `force_all` is the broken-connection
   // path.
   void UnblockSinks(bool under_cap, bool force_all = false) {
-    absl::InlinedVector<duckdb::InterruptState, 8> ready;
+    std::vector<duckdb::InterruptState> ready;
     {
       std::lock_guard lock{_lock};
       if (!force_all && !under_cap) {
         return;
       }
-      ready.assign(_blocked.begin(), _blocked.end());
-      _blocked.clear();
+      ready.swap(_blocked);
     }
     for (auto& state : ready) {
       state.Callback();
@@ -215,7 +213,7 @@ class WireSinkContext {
 // get_result_collector hook: returns the wire collector when a WireSinkContext
 // is armed in the ConnectionContext and the statement returns rows; falls
 // back to DuckDB's stock collector choice otherwise.
-duckdb::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
+std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data);
 
 }  // namespace sdb::network::pg

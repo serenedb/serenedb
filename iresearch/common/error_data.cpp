@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -11,6 +11,7 @@
 #include "iresearch/parser/tableref.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <fast_float/fast_float.h>
 
 namespace duckdb {
@@ -71,11 +72,11 @@ ErrorData::ErrorData(std::string_view message) : initialized(true), type(Excepti
 	final_message = ConstructFinalMessage();
 }
 
-string ErrorData::SanitizeErrorMessage(string error) {
-	return StringUtil::Replace(std::move(error), std::string_view("\0", 1), "\\0");
+std::string ErrorData::SanitizeErrorMessage(std::string error) {
+	return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 
-string ErrorData::ConstructFinalMessage() const {
+std::string ErrorData::ConstructFinalMessage() const {
 	const bool typed = type != ExceptionType::UNKNOWN_TYPE;
 	const bool internal = type == ExceptionType::INTERNAL;
 	// Ensure that we print the stack trace for internal and fatal exceptions.
@@ -88,7 +89,7 @@ string ErrorData::ConstructFinalMessage() const {
 	                               "at https://github.com/serenedb/serenedb/issues"
 	                             : "",
 	                    has_stack_trace ? "\n\nStack Trace:\n" : "",
-	                    has_stack_trace ? StackTrace::ResolveStacktraceSymbols(entry->second) : string());
+	                    has_stack_trace ? StackTrace::ResolveStacktraceSymbols(entry->second) : std::string());
 }
 
 void ErrorData::Throw(std::string_view prepended_message) const {
@@ -152,7 +153,7 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 			auto location_entry = extra_info.find("location");
 			if (location_entry != extra_info.end()) {
 				auto comma = location_entry->second.find(',');
-				if (comma != string::npos) {
+				if (comma != std::string::npos) {
 					// value is formatted as "[start,length]"
 					auto length_str = std::string_view(location_entry->second).substr(comma + 1);
 					if (!length_str.empty() && length_str.back() == ']') {

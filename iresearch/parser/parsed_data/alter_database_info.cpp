@@ -31,11 +31,11 @@ RenameDatabaseInfo::RenameDatabaseInfo(Identifier catalog_p, Identifier new_name
       new_name(std::move(new_name_p)) {
 }
 
-unique_ptr<AlterInfo> RenameDatabaseInfo::Copy() const {
-	return make_uniq<RenameDatabaseInfo>(GetQualifiedName().Catalog(), new_name, if_not_found);
+std::unique_ptr<AlterInfo> RenameDatabaseInfo::Copy() const {
+	return std::make_unique<RenameDatabaseInfo>(GetQualifiedName().Catalog(), new_name, if_not_found);
 }
 
-string RenameDatabaseInfo::ToString() const {
+std::string RenameDatabaseInfo::ToString() const {
 	return absl::StrCat("ALTER DATABASE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    SQLIdentifier::ToString(GetQualifiedName().Catalog()), " SET ALIAS TO ",
 	                    SQLIdentifier::ToString(new_name));

@@ -9,6 +9,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -24,8 +25,8 @@ static optional_ptr<const Expression> GetLambdaExpression(const BoundFunctionExp
 }
 
 BoundFunctionExpression::BoundFunctionExpression(BoundScalarFunction bound_function,
-                                                 vector<unique_ptr<Expression>> arguments,
-                                                 unique_ptr<FunctionData> bind_info_p, bool is_operator)
+                                                 std::vector<std::unique_ptr<Expression>> arguments,
+                                                 std::unique_ptr<FunctionData> bind_info_p, bool is_operator)
     : Expression(GetFunctionExpressionType(bound_function, arguments, bind_info_p.get()),
                  ExpressionClass::BOUND_FUNCTION, bound_function.GetReturnType()),
       function(std::move(bound_function)), children(std::move(arguments)), bind_info(std::move(bind_info_p)),
@@ -34,7 +35,7 @@ BoundFunctionExpression::BoundFunctionExpression(BoundScalarFunction bound_funct
 }
 
 ExpressionType BoundFunctionExpression::GetFunctionExpressionType(const BoundScalarFunction &bound_function,
-                                                                  const vector<unique_ptr<Expression>> &arguments,
+                                                                  const std::vector<std::unique_ptr<Expression>> &arguments,
                                                                   optional_ptr<FunctionData> bind_info_p) {
 	FunctionToStringInput input(bound_function, bind_info_p.get(), arguments);
 	return bound_function.GetExpressionType(input);
@@ -72,7 +73,13 @@ bool BoundFunctionExpression::RequiresOrderedExecution() const {
 	       Expression::RequiresOrderedExecution();
 }
 
-string BoundFunctionExpression::ToString() const {
+bool BoundFunctionExpression::IsParallelUnsafe() const {
+	auto lambda_expr = GetLambdaExpression(*this);
+	return function.IsParallelUnsafe() || (lambda_expr && lambda_expr->IsParallelUnsafe()) ||
+	       Expression::IsParallelUnsafe();
+}
+
+std::string BoundFunctionExpression::ToString() const {
 	if (function.HasToStringCallback()) {
 		FunctionToStringInput input(function, bind_info.get(), children);
 		return function.FunctionToString(input);
@@ -82,7 +89,7 @@ string BoundFunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
 		if (children.size() == 1) {
-			if (StringUtil::Contains(function_name, "__postfix")) {
+			if (absl::StrContains(function_name, "__postfix")) {
 				return absl::StrCat("((", children[0]->ToString(), ")",
 				                    absl::StrReplaceAll(function_name, {{"__postfix", ""}}), ")");
 			}
@@ -124,8 +131,8 @@ bool BoundFunctionExpression::Equals(const BaseExpression &other_p) const {
 	return bound_role == other.bound_role && bound_search_path == other.bound_search_path;
 }
 
-unique_ptr<Expression> BoundFunctionExpression::Copy() const {
-	vector<unique_ptr<Expression>> new_children;
+std::unique_ptr<Expression> BoundFunctionExpression::Copy() const {
+	std::vector<std::unique_ptr<Expression>> new_children;
 	new_children.reserve(children.size());
 	for (auto &child : children) {
 		new_children.push_back(child->Copy());
@@ -133,11 +140,11 @@ unique_ptr<Expression> BoundFunctionExpression::Copy() const {
 	return CopyWithChildren(std::move(new_children));
 }
 
-unique_ptr<Expression> BoundFunctionExpression::CopyWithChildren(vector<unique_ptr<Expression>> new_children) const {
-	unique_ptr<FunctionData> new_bind_info = bind_info ? bind_info->Copy() : nullptr;
+std::unique_ptr<Expression> BoundFunctionExpression::CopyWithChildren(std::vector<std::unique_ptr<Expression>> new_children) const {
+	std::unique_ptr<FunctionData> new_bind_info = bind_info ? bind_info->Copy() : nullptr;
 
 	auto copy =
-	    make_uniq<BoundFunctionExpression>(function, std::move(new_children), std::move(new_bind_info), is_operator);
+	    std::make_unique<BoundFunctionExpression>(function, std::move(new_children), std::move(new_bind_info), is_operator);
 	copy->bound_role = bound_role;
 	copy->bound_search_path = bound_search_path;
 	copy->CopyProperties(*this);
@@ -158,14 +165,14 @@ void BoundFunctionExpression::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<optional_idx>(203, "bound_role", bound_role, optional_idx());
 	serializer.WritePropertyWithDefault<bool>(204, "has_bound_search_path", static_cast<bool>(bound_search_path),
 	                                          false);
-	serializer.WritePropertyWithDefault<string>(
-	    205, "bound_search_path", bound_search_path ? CatalogSearchEntry::ListToString(*bound_search_path) : string(),
-	    string());
+	serializer.WritePropertyWithDefault<std::string>(
+	    205, "bound_search_path", bound_search_path ? CatalogSearchEntry::ListToString(*bound_search_path) : std::string(),
+	    std::string());
 }
 
-unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &deserializer) {
+std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &deserializer) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
-	auto children = deserializer.ReadProperty<vector<unique_ptr<Expression>>>(201, "children");
+	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
 
 	auto entry = FunctionSerializer::Deserialize<BoundScalarFunction, ScalarFunctionCatalogEntry>(
 	    deserializer, CatalogType::SCALAR_FUNCTION_ENTRY, children, return_type);
@@ -174,7 +181,7 @@ unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &deseri
 	auto bound_role = deserializer.ReadPropertyWithExplicitDefault<optional_idx>(203, "bound_role", optional_idx());
 	auto has_bound_search_path =
 	    deserializer.ReadPropertyWithExplicitDefault<bool>(204, "has_bound_search_path", false);
-	auto bound_search_path = deserializer.ReadPropertyWithExplicitDefault<string>(205, "bound_search_path", string());
+	auto bound_search_path = deserializer.ReadPropertyWithExplicitDefault<std::string>(205, "bound_search_path", std::string());
 
 	if (entry.first.HasBindExpressionCallback()) {
 		// bind the function expression
@@ -191,12 +198,12 @@ unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &deseri
 		// Otherwise, fall through and continue on normally
 	}
 	auto result =
-	    make_uniq<BoundFunctionExpression>(std::move(entry.first), std::move(children), std::move(entry.second));
+	    std::make_unique<BoundFunctionExpression>(std::move(entry.first), std::move(children), std::move(entry.second));
 	result->is_operator = is_operator;
 	result->bound_role = bound_role;
 	if (has_bound_search_path) {
 		result->bound_search_path =
-		    make_shared_ptr<const vector<CatalogSearchEntry>>(CatalogSearchEntry::ParseList(bound_search_path));
+		    std::make_shared<const std::vector<CatalogSearchEntry>>(CatalogSearchEntry::ParseList(bound_search_path));
 	}
 	if (result->return_type != return_type) {
 		// return type mismatch - push a cast

@@ -10,6 +10,7 @@
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/shell/linenoise/shortcuts.hpp"
@@ -65,7 +66,7 @@ void Linenoise::Format() {
 	// The formatter returns \n line endings, but linenoise multiline mode uses \r\n
 	// internally. Convert \n -> \r\n so RefreshLine() renders correctly.
 	// The \r\n -> \n rewrite in Edit() will convert them back before returning.
-	string converted;
+	std::string converted;
 	for (const char *p = formatted; *p; p++) {
 		if (*p == '\n' && (p == formatted || *(p - 1) != '\r')) {
 			converted += '\r';
@@ -914,8 +915,8 @@ void Linenoise::EditSwapWord() {
 	// now we need to swap [LEFT][RIGHT] to [RIGHT][LEFT]
 	// there's certainly some fancy way of doing this in-place
 	// but this is way easier
-	string left_word(buf + left_word_start, left_len);
-	string right_word(buf + right_word_start, right_len);
+	std::string left_word(buf + left_word_start, left_len);
+	std::string right_word(buf + right_word_start, right_len);
 	memset(buf + left_word_start, ' ', end_pos - left_word_start);
 	memcpy(buf + left_word_start, right_word.c_str(), right_word.size());
 	memcpy(buf + end_pos - left_len, left_word.c_str(), left_word.size());
@@ -1028,17 +1029,17 @@ void Linenoise::PerformSearch() {
 	if (search_buf.empty()) {
 		return;
 	}
-	duckdb::unordered_set<std::string> matches;
-	auto lsearch = duckdb::StringUtil::Lower(search_buf);
+	irs::containers::NodeHashSet<std::string> matches;
+	auto lsearch = absl::AsciiStrToLower(search_buf);
 	for (size_t i = History::GetLength(); i > 0; i--) {
 		size_t history_index = i - 1;
-		auto lhistory = duckdb::StringUtil::Lower(History::GetEntry(history_index));
+		auto lhistory = absl::AsciiStrToLower(History::GetEntry(history_index));
 		if (matches.find(lhistory) != matches.end()) {
 			continue;
 		}
 		matches.insert(lhistory);
 		auto entry = lhistory.find(lsearch);
-		if (entry != duckdb::string::npos) {
+		if (entry != std::string::npos) {
 			if (history_index == current_match) {
 				search_index = search_matches.size();
 			}
@@ -1172,7 +1173,7 @@ KeyPress Linenoise::Search(KeyPress key_press) {
 
 bool Linenoise::AllWhitespace(const char *z) {
 	for (; *z; z++) {
-		if (StringUtil::CharacterIsSpace((unsigned char)z[0]))
+		if (absl::ascii_isspace((unsigned char)z[0]))
 			continue;
 		if (*z == '/' && z[1] == '*') {
 			z += 2;
@@ -1244,7 +1245,7 @@ void Linenoise::HandleTerminalResize() {
 
 	if (rendered_completion_lines > 0) {
 		// if we have rendered completions - figure out how many rows this takes up post-resize
-		string completion_text;
+		std::string completion_text;
 		for (idx_t i = 0; i < completion_list.completions.size(); i++) {
 			if (i > 0) {
 				completion_text += " ";
@@ -1315,7 +1316,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 	INPUT_RECORD rec;
 	DWORD count;
 	has_more_data = false;
-	vector<KeyPressEntry> key_presses;
+	std::vector<KeyPressEntry> key_presses;
 	do {
 		key_press.action = KEY_NULL;
 		key_press.sequence = EscapeSequence::INVALID;
@@ -1441,7 +1442,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 			continue;
 		}
 		auto allocate_size = key_action.unicode.size() * 10;
-		auto data = unique_ptr<char[]>(new char[allocate_size]);
+		auto data = std::unique_ptr<char[]>(new char[allocate_size]);
 		// unicode - need to convert
 		int len = WideCharToMultiByte(CP_UTF8,                    // Target code page (UTF-8)
 		                              0,                          // Flags
@@ -1518,7 +1519,7 @@ bool Linenoise::TryGetKeyPress(int fd, KeyPress &key_press) {
 bool Linenoise::Write(int fd, const char *data, idx_t size) {
 #if defined(_WIN32) || defined(WIN32)
 	// convert to character encoding in Windows shell
-	string data_str = data ? string(data, size) : "";
+	std::string data_str = data ? std::string(data, size) : "";
 	auto unicode_text = duckdb_shell::ShellState::Win32Utf8ToUnicode(data_str);
 	auto out_handle = GetStdHandle(STD_OUTPUT_HANDLE);
 	if (!WriteConsoleW(out_handle, unicode_text.c_str(), unicode_text.size(), NULL, NULL)) {
@@ -1542,8 +1543,8 @@ bool Linenoise::Write(int fd, const char *data, idx_t size) {
 
 // Shortcut table — kept near the key handler switch so they stay in sync.
 // If you add or change a keybinding in Edit(), update this table too.
-vector<ShortcutEntry> GetShellShortcuts() {
-	const vector<ShortcutEntry> shortcuts = {
+std::vector<ShortcutEntry> GetShellShortcuts() {
+	const std::vector<ShortcutEntry> shortcuts = {
 	    // Control
 	    {"Enter / Ctrl+J", "Submit input", "Control"},
 	    {"Ctrl+C", "Cancel current input or interrupt in-flight query", "Control"},
@@ -1912,7 +1913,7 @@ int Linenoise::Edit() {
 void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 	static FILE *lndebug_fp = NULL;
 	if (!lndebug_fp) {
-		string path;
+		std::string path;
 #if defined(_WIN32) || defined(WIN32)
 		path = absl::StrCat(GetTemporaryDirectory(), "\\lndebug.txt");
 #else
@@ -1965,7 +1966,7 @@ bool Linenoise::EditFileWithEditor(std::string_view file_name, const char *edito
 	return result == 0;
 }
 
-string Linenoise::GetTemporaryDirectory() {
+std::string Linenoise::GetTemporaryDirectory() {
 #ifndef WIN32
 	/* make a temp file to edit */
 	const char *tmpdir = getenv("TMPDIR");
@@ -2045,7 +2046,7 @@ bool Linenoise::EditBufferWithEditor(const char *editor) {
 	}
 
 	/* read file back into buffer */
-	string new_buffer;
+	std::string new_buffer;
 	char line[1024];
 	while (fgets(line, sizeof(line), f)) {
 		// strip the existing newline from the line obtained from fgets

@@ -22,6 +22,9 @@
 
 #include <podofo/main/PdfMemDocument.h>
 
+#include <string>
+#include <vector>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 
@@ -29,7 +32,7 @@ namespace duckdb::pdf {
 
 void LoadWriteFunctions(ExtensionLoader& loader);
 void CheckOutputPath(ClientContext& context, const std::string& output,
-                     const vector<string>& inputs);
+                     const std::vector<std::string>& inputs);
 void SaveDocument(ClientContext& context, PoDoFo::PdfMemDocument& document,
                   const std::string& output);
 

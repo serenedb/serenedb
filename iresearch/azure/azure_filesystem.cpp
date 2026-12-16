@@ -1,7 +1,7 @@
 #include "iresearch/azure/azure_filesystem.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -36,28 +36,25 @@ AzureFileHandle::AzureFileHandle(AzureStorageFileSystem &fs, const OpenFileInfo 
       // Options
       options(options) {
 	if (!flags.RequireParallelAccess() && !flags.DirectIO()) {
-		read_buffer = duckdb::unique_ptr<data_t[]>(new data_t[options.read_buffer_size]);
+		read_buffer = std::unique_ptr<data_t[]>(new data_t[options.read_buffer_size]);
 	}
 
 	// Set metadata of file when available, it avoids to invoke to the storage to get them.
 	if (info.extended_info) {
-		auto &opts = info.extended_info->options;
-		auto entry1 = opts.find("file_size");
-		if (entry1 != opts.end()) {
-			length = entry1->second.GetValue<uint64_t>();
+		auto &extended_info = *info.extended_info;
+		if (extended_info.file_size.IsValid()) {
+			length = extended_info.file_size.GetIndex();
 		}
-		auto entry2 = opts.find("last_modified");
-		if (entry2 != opts.end()) {
-			last_modified = entry2->second.GetValue<timestamp_t>();
+		if (extended_info.last_modified) {
+			last_modified = *extended_info.last_modified;
 		}
-		auto entry3 = opts.find("etag");
-		if (entry3 != opts.end()) {
-			etag = StringValue::Get(entry3->second);
+		if (extended_info.etag) {
+			etag = *extended_info.etag;
 		}
 		// When glob supplied the full metadata triplet for a read, skip the HEAD (GetProperties) on open.
 		// Exclude trailing-slash paths: those follow the S3/Azure "foo/" dir-marker convention and must
 		// still be resolved to FILE_TYPE_DIR by LoadRemoteFileInfo rather than pre-typed as a regular file.
-		const bool have_all = entry1 != opts.end() && entry2 != opts.end() && entry3 != opts.end();
+		const bool have_all = extended_info.file_size.IsValid() && extended_info.last_modified && extended_info.etag;
 		const bool looks_like_dir = !info.path.empty() && info.path.back() == '/';
 		if (have_all && !looks_like_dir && flags.OpenForReading() && !flags.OpenForWriting()) {
 			file_type = FileType::FILE_TYPE_REGULAR;
@@ -98,7 +95,7 @@ bool AzureStorageFileSystem::LoadFileInfo(AzureFileHandle &handle) {
 	return true;
 }
 
-unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
+std::unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileInfo &info, FileOpenFlags flags,
                                                                 optional_ptr<FileOpener> opener) {
 	auto handle = CreateHandle(info, flags, opener);
 	if (handle && opener) {
@@ -108,7 +105,7 @@ unique_ptr<FileHandle> AzureStorageFileSystem::OpenFileExtended(const OpenFileIn
 	return std::move(handle);
 }
 
-unique_ptr<FileHandle> AzureStorageFileSystem::OpenFile(const string &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> AzureStorageFileSystem::OpenFile(const std::string &path, FileOpenFlags flags,
                                                         optional_ptr<FileOpener> opener) {
 	return OpenFileExtended(OpenFileInfo(path), flags, opener);
 }
@@ -123,7 +120,7 @@ timestamp_t AzureStorageFileSystem::GetLastModifiedTime(FileHandle &handle) {
 	return afh.last_modified;
 }
 
-string AzureStorageFileSystem::GetVersionTag(FileHandle &handle) {
+std::string AzureStorageFileSystem::GetVersionTag(FileHandle &handle) {
 	auto &afh = handle.Cast<AzureFileHandle>();
 	return afh.etag;
 }
@@ -238,11 +235,11 @@ int64_t AzureStorageFileSystem::Read(FileHandle &handle, void *buffer, int64_t n
 	return nr_bytes;
 }
 
-static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &path, const AzureParsedUrl &parsed) {
+static std::string GetContextKeyPath(optional_ptr<FileOpener> opener, const std::string &path, const AzureParsedUrl &parsed) {
 	// context key == proto://{storage_account}{.}{endpoint}
 	// when storage account / endpoint unavailable, try to fetch via secret manager
-	string account;
-	string endpoint;
+	std::string account;
+	std::string endpoint;
 
 	if (parsed.is_fully_qualified) {
 		account = parsed.storage_account_name;
@@ -276,8 +273,8 @@ static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &p
 	return has_account ? account : endpoint;
 }
 
-shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(optional_ptr<FileOpener> opener,
-                                                                                const string &path,
+std::shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(optional_ptr<FileOpener> opener,
+                                                                                const std::string &path,
                                                                                 const AzureParsedUrl &parsed_url) {
 	Value value;
 	bool azure_context_caching = true;
@@ -286,9 +283,9 @@ shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(
 	}
 	auto client_context = FileOpener::TryGetClientContext(opener);
 
-	shared_ptr<AzureContextState> result;
+	std::shared_ptr<AzureContextState> result;
 	if (azure_context_caching && client_context) {
-		string key_path = GetContextKeyPath(opener, path, parsed_url);
+		std::string key_path = GetContextKeyPath(opener, path, parsed_url);
 		auto &registered_state = client_context->registered_state;
 
 		// Ok, now use account in key, or otherwise skip the cache
@@ -343,7 +340,7 @@ timestamp_t AzureStorageFileSystem::ToTimestamp(const Azure::DateTime &dt) {
 	return timestamp_t(micros);
 }
 
-string AzureStorageFileSystem::StripETagQuotes(string etag) {
+std::string AzureStorageFileSystem::StripETagQuotes(std::string etag) {
 	if (etag.size() >= 2 && etag.front() == '"' && etag.back() == '"') {
 		return etag.substr(1, etag.size() - 2);
 	}

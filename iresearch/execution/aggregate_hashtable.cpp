@@ -4,7 +4,7 @@
 
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/exception.hpp"
@@ -32,8 +32,8 @@ namespace duckdb {
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
 GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, Allocator &allocator,
-                                                     vector<LogicalType> group_types, vector<LogicalType> payload_types,
-                                                     const vector<BoundAggregateExpression *> &bindings,
+                                                     std::vector<LogicalType> group_types, std::vector<LogicalType> payload_types,
+                                                     const std::vector<BoundAggregateExpression *> &bindings,
                                                      idx_t initial_capacity, idx_t radix_bits,
                                                      TupleDataValidityType group_validity)
     : GroupedAggregateHashTable(context, allocator, std::move(group_types), std::move(payload_types),
@@ -42,9 +42,9 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, All
 }
 
 GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context, Allocator &allocator,
-                                                     vector<LogicalType> group_types,
+                                                     std::vector<LogicalType> group_types,
                                                      TupleDataValidityType group_validity)
-    : GroupedAggregateHashTable(context, allocator, std::move(group_types), {}, vector<AggregateObject>(),
+    : GroupedAggregateHashTable(context, allocator, std::move(group_types), {}, std::vector<AggregateObject>(),
                                 InitialCapacity(), 0, group_validity) {
 }
 
@@ -62,14 +62,14 @@ AggregateHTLookupState::AggregateHTLookupState() : missing_vector(STANDARD_VECTO
 }
 
 GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, Allocator &allocator,
-                                                     vector<LogicalType> group_types_p,
-                                                     vector<LogicalType> payload_types_p,
-                                                     vector<AggregateObject> aggregate_objects_p,
+                                                     std::vector<LogicalType> group_types_p,
+                                                     std::vector<LogicalType> payload_types_p,
+                                                     std::vector<AggregateObject> aggregate_objects_p,
                                                      idx_t initial_capacity, idx_t radix_bits,
                                                      TupleDataValidityType group_validity)
     : BaseAggregateHashTable(context_p, allocator, aggregate_objects_p, std::move(payload_types_p)), context(context_p),
       radix_bits(radix_bits), count(0), capacity(0), sink_count(0), skip_lookups(false), adopted_rows(false),
-      enable_hll(false), aggregate_allocator(make_shared_ptr<ArenaAllocator>(allocator)), state(*aggregate_allocator) {
+      enable_hll(false), aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)), state(*aggregate_allocator) {
 	state.owner = this;
 	state.initialized = true;
 	clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
@@ -81,7 +81,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(ClientContext &context_p, A
 	// Append hash column to the end and initialise the row layout
 	group_types_p.emplace_back(LogicalType::HASH);
 
-	auto layout = make_shared_ptr<TupleDataLayout>();
+	auto layout = std::make_shared<TupleDataLayout>();
 	layout->Initialize(std::move(group_types_p), std::move(aggregate_objects_p), group_validity);
 	layout_ptr = std::move(layout);
 
@@ -103,7 +103,7 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
 	if (!partitioned_data ||
 	    RadixPartitioning::RadixBitsOfPowerOfTwo(partitioned_data->PartitionCount()) != radix_bits) {
 		D_ASSERT(!partitioned_data || partitioned_data->Count() == 0);
-		partitioned_data = make_uniq<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE,
+		partitioned_data = std::make_unique<PartitionedTupleData>(buffer_manager, layout_ptr, MemoryTag::HASH_TABLE,
 		                                                   radix_bits, layout_ptr->ColumnCount() - 1, context);
 	} else {
 		partitioned_data->Reset();
@@ -126,8 +126,8 @@ const PartitionedTupleData &GroupedAggregateHashTable::GetPartitionedData() cons
 	return *partitioned_data;
 }
 
-unique_ptr<PartitionedTupleData>
-GroupedAggregateHashTable::AcquirePartitionedData(unique_ptr<PartitionedTupleData> replacement) {
+std::unique_ptr<PartitionedTupleData>
+GroupedAggregateHashTable::AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement) {
 	// Flush/unpin partitioned data
 	partitioned_data->FlushAppendState(partitioned_append);
 	partitioned_data->Unpin();
@@ -163,7 +163,7 @@ void GroupedAggregateHashTable::Repartition() {
 	std::move(destroy).Cancel();
 }
 
-shared_ptr<ArenaAllocator> GroupedAggregateHashTable::GetAggregateAllocator() {
+std::shared_ptr<ArenaAllocator> GroupedAggregateHashTable::GetAggregateAllocator() {
 	return aggregate_allocator;
 }
 
@@ -247,7 +247,7 @@ void GroupedAggregateHashTable::DestroyStates(PartitionedTupleData &data) {
 	}
 }
 
-shared_ptr<TupleDataLayout> GroupedAggregateHashTable::GetLayoutPtr() {
+std::shared_ptr<TupleDataLayout> GroupedAggregateHashTable::GetLayoutPtr() {
 	return partitioned_data->GetLayoutPtr();
 }
 
@@ -422,7 +422,7 @@ void GroupedAggregateHashTable::ReinsertEntries(const ht_entry_t *old_entries, i
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, AggregateType filter) {
-	unsafe_vector<idx_t> aggregate_filter;
+	std::vector<idx_t> aggregate_filter;
 
 	auto &aggregates = layout_ptr->GetAggregates();
 	for (idx_t i = 0; i < aggregates.size(); i++) {
@@ -436,7 +436,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, AggregateType filter,
                                           const before_update_callback_t &before_update) {
-	unsafe_vector<idx_t> aggregate_filter;
+	std::vector<idx_t> aggregate_filter;
 	auto &aggregates = layout_ptr->GetAggregates();
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		if (aggregates[i].aggr_type == filter) {
@@ -458,7 +458,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 
 idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(DataChunk &groups, DataChunk &payload, AggregateType filter,
                                                          Vector &new_group_addresses, SelectionVector &new_groups_out) {
-	unsafe_vector<idx_t> aggregate_filter;
+	std::vector<idx_t> aggregate_filter;
 	auto &aggregates = layout_ptr->GetAggregates();
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		if (aggregates[i].aggr_type == filter) {
@@ -492,8 +492,8 @@ GroupedAggregateHashTable::AggregateDictionaryState::AggregateDictionaryState()
 
 template <class SLICE>
 optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, DataChunk &payload,
-                                                            const unsafe_vector<idx_t> &filter, idx_t dict_size,
-                                                            const string &dictionary_id, const SelectionVector &offsets,
+                                                            const std::vector<idx_t> &filter, idx_t dict_size,
+                                                            const std::string &dictionary_id, const SelectionVector &offsets,
                                                             const SLICE &slice) {
 	static constexpr idx_t DICTIONARY_THRESHOLD = 2;
 	if (dictionary_id.empty()) {
@@ -515,8 +515,8 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 	if (dict_state.dictionary_id.empty() || dict_state.dictionary_id != dictionary_id) {
 		// new dictionary - initialize the index state
 		if (dict_size > dict_state.capacity) {
-			dict_state.dictionary_addresses = make_uniq<Vector>(LogicalType::POINTER, dict_size);
-			dict_state.found_entry = make_unsafe_uniq_array<bool>(dict_size);
+			dict_state.dictionary_addresses = std::make_unique<Vector>(LogicalType::POINTER, dict_size);
+			dict_state.found_entry = std::make_unique<bool[]>(dict_size);
 			dict_state.capacity = dict_size;
 		}
 		memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
@@ -618,7 +618,7 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 }
 
 optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(DataChunk &groups, DataChunk &payload,
-                                                               const unsafe_vector<idx_t> &filter) {
+                                                               const std::vector<idx_t> &filter) {
 	// dictionary vector - check if this is a duplicate eliminated dictionary from the storage
 	const auto &dict_col = groups.data[0];
 	auto opt_dict_size = DictionaryVector::DictionarySize(dict_col);
@@ -636,13 +636,13 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(DataChunk &groups
 }
 
 optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(DataChunk &groups, DataChunk &payload,
-                                                                          const unsafe_vector<idx_t> &filter) {
+                                                                          const std::vector<idx_t> &filter) {
 	static constexpr idx_t MAX_DICTIONARY_COLUMNS = 8;
 	const auto column_count = groups.ColumnCount();
 	if (column_count > MAX_DICTIONARY_COLUMNS) {
 		return optional_idx();
 	}
-	array<idx_t, MAX_DICTIONARY_COLUMNS + 1> strides;
+	std::array<idx_t, MAX_DICTIONARY_COLUMNS + 1> strides;
 	auto &dict_state = state.dict_state;
 	auto &combined_id = dict_state.combined_id;
 	combined_id.clear();
@@ -695,7 +695,7 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(DataCh
 }
 
 optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, DataChunk &payload,
-                                                             const unsafe_vector<idx_t> &filter) {
+                                                             const std::vector<idx_t> &filter) {
 #ifndef DEBUG
 	if (groups.size() <= 1) {
 		// this only has a point if we have multiple groups
@@ -752,11 +752,16 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 
 void GroupedAggregateHashTable::SliceNewGroups(DataChunk &result, idx_t new_group_count) {
 	D_ASSERT(state.created_from && state.created);
+	if (skip_lookups) {
+		D_ASSERT(new_group_count == state.created_from->size());
+		result.Reference(*state.created_from);
+		return;
+	}
 	result.Slice(*state.created_from, *state.created, new_group_count);
 }
 
 optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups, DataChunk &payload,
-                                                               const unsafe_vector<idx_t> &filter) {
+                                                               const std::vector<idx_t> &filter) {
 	// all groups must be compressed
 	if (groups.AllConstant()) {
 		return TryAddConstantGroups(groups, payload, filter);
@@ -921,7 +926,7 @@ idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
 	return runs;
 }
 
-idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter) {
+idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
 	sink_count += groups.size();
 
 	// check if we can use an optimized path that utilizes compressed vectors
@@ -961,7 +966,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 	return new_group_count;
 }
 
-bool GroupedAggregateHashTable::UpdateAggregatesClustered(DataChunk &payload, const unsafe_vector<idx_t> &filter,
+bool GroupedAggregateHashTable::UpdateAggregatesClustered(DataChunk &payload, const std::vector<idx_t> &filter,
                                                           idx_t count, bool ht_offsets_valid) {
 	if (skip_lookups) {
 		return false;
@@ -1005,7 +1010,7 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(DataChunk &payload, co
 	return true;
 }
 
-void GroupedAggregateHashTable::UpdateAggregates(DataChunk &payload, const unsafe_vector<idx_t> &filter, idx_t count,
+void GroupedAggregateHashTable::UpdateAggregates(DataChunk &payload, const std::vector<idx_t> &filter, idx_t count,
                                                  bool ht_offsets_valid) {
 	if (UpdateAggregatesClustered(payload, filter, count, ht_offsets_valid)) {
 		Verify();
@@ -1042,7 +1047,7 @@ void GroupedAggregateHashTable::UpdateAggregates(DataChunk &payload, const unsaf
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, Vector &group_hashes, DataChunk &payload,
-                                          const unsafe_vector<idx_t> &filter) {
+                                          const std::vector<idx_t> &filter) {
 	if (groups.size() == 0) {
 		return 0;
 	}
@@ -1431,7 +1436,7 @@ struct FlushMoveState {
 	    : collection(collection_p), hashes(LogicalType::HASH), group_addresses(LogicalType::POINTER),
 	      new_groups_sel(STANDARD_VECTOR_SIZE) {
 		const auto &layout = collection.GetLayout();
-		vector<column_t> column_ids;
+		std::vector<column_t> column_ids;
 		column_ids.reserve(layout.ColumnCount() - 1);
 		for (idx_t col_idx = 0; col_idx < layout.ColumnCount() - 1; col_idx++) {
 			column_ids.emplace_back(col_idx);
@@ -1475,7 +1480,7 @@ void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable &other) {
 	}
 }
 
-void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optional_ptr<atomic<idx_t>> combined_chunks) {
+void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks) {
 	D_ASSERT(other_data.GetLayout().GetAggrWidth() == layout_ptr->GetAggrWidth());
 	D_ASSERT(other_data.GetLayout().GetDataWidth() == layout_ptr->GetDataWidth());
 	D_ASSERT(other_data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
@@ -1522,7 +1527,7 @@ void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optiona
 }
 
 idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, ValidityMask &alive, idx_t alive_offset,
-                                                optional_ptr<atomic<idx_t>> combined_chunks) {
+                                                optional_ptr<std::atomic<idx_t>> combined_chunks) {
 	D_ASSERT(data.GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
 	D_ASSERT(Count() == 0 && GetMaterializedCount() == 0);
 	if (data.Count() == 0) {
@@ -1532,7 +1537,7 @@ idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, Valid
 
 	const auto &layout = data.GetLayout();
 	const auto hash_col_idx = layout.ColumnCount() - 1;
-	vector<column_t> group_column_ids;
+	std::vector<column_t> group_column_ids;
 	for (idx_t col_idx = 0; col_idx < hash_col_idx; col_idx++) {
 		group_column_ids.push_back(col_idx);
 	}
@@ -1596,9 +1601,9 @@ idx_t GroupedAggregateHashTable::CombineInPlace(TupleDataCollection &data, Valid
 	return Count();
 }
 
-idx_t GroupedAggregateHashTable::CombineSliced(unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
+idx_t GroupedAggregateHashTable::CombineSliced(std::unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
                                                idx_t radix_bits, idx_t slice_bits,
-                                               optional_ptr<atomic<idx_t>> combined_chunks) {
+                                               optional_ptr<std::atomic<idx_t>> combined_chunks) {
 	D_ASSERT(data->GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
 	const auto row_count = data->Count();
 	const auto hash_col_idx = layout_ptr->ColumnCount() - 1;
@@ -1652,8 +1657,8 @@ idx_t GroupedAggregateHashTable::CombineSliced(unique_ptr<TupleDataCollection> &
 	return group_count;
 }
 
-static vector<column_t> GroupColumns(const TupleDataLayout &layout) {
-	vector<column_t> group_indexes(layout.ColumnCount() - 1);
+static std::vector<column_t> GroupColumns(const TupleDataLayout &layout) {
+	std::vector<column_t> group_indexes(layout.ColumnCount() - 1);
 	for (idx_t i = 0; i < group_indexes.size(); i++) {
 		group_indexes[i] = i;
 	}

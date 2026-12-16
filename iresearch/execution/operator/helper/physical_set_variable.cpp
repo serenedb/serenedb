@@ -24,8 +24,8 @@ public:
 	bool is_set = false;
 };
 
-unique_ptr<GlobalSinkState> PhysicalSetVariable::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<SetVariableGlobalState>();
+std::unique_ptr<GlobalSinkState> PhysicalSetVariable::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<SetVariableGlobalState>();
 }
 
 SinkResultType PhysicalSetVariable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {

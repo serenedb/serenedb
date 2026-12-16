@@ -85,7 +85,7 @@ public:
 private:
 	static constexpr idx_t PRECISION = 1000000000;
 	//! Updated when progress is requested, which only has const access to the operator state
-	mutable atomic<idx_t> max_fraction {0};
+	mutable std::atomic<idx_t> max_fraction {0};
 };
 
 //! Progress of a source that executes a known number of tasks - every task contributes UNITS_PER_TASK units once it
@@ -111,7 +111,7 @@ public:
 	}
 
 private:
-	atomic<idx_t> units {0};
+	std::atomic<idx_t> units {0};
 };
 
 //! Reports the progress of the task a thread is working on to a TaskProgress

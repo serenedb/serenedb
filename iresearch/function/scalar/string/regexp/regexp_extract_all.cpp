@@ -18,21 +18,21 @@ using regexp_util::TryParseConstantPattern;
 
 static constexpr idx_t REGEXP_EXTRACT_CHECK_MATCHES = 1 << 10;
 
-unique_ptr<FunctionLocalState>
+std::unique_ptr<FunctionLocalState>
 RegexpExtractAll::InitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
 	auto &info = bind_data->Cast<RegexpBaseBindData>();
 	if (info.constant_pattern) {
-		return make_uniq<RegexLocalState>(info, true);
+		return std::make_unique<RegexLocalState>(info, true);
 	}
-	return make_uniq<RegexPatternCacheState>(info);
+	return std::make_unique<RegexPatternCacheState>(info);
 }
 
-unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(ExpressionState &state,
+std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(ExpressionState &state,
                                                                       const BoundFunctionExpression &expr,
                                                                       FunctionData *bind_data) {
 	auto &info = bind_data->Cast<RegexpExtractAllStructBindData>();
 	if (info.constant_pattern) {
-		return make_uniq<RegexLocalState>(info, true);
+		return std::make_unique<RegexLocalState>(info, true);
 	}
 	return nullptr;
 }
@@ -122,11 +122,11 @@ void RegexpExtractAll::Execute(DataChunk &args, ExpressionState &state, Vector &
 	// for the result, all returned strings are substrings of the originals
 	StringVector::AddHeapReference(ListVector::GetChildMutable(result), strings);
 
-	unique_ptr<RegexStringPieceArgs> non_const_args;
+	std::unique_ptr<RegexStringPieceArgs> non_const_args;
 	optional_ptr<RegexPatternCache> cache;
 	optional_ptr<duckdb_re2::RE2> stored_re;
 	if (!info.constant_pattern) {
-		non_const_args = make_uniq<RegexStringPieceArgs>();
+		non_const_args = std::make_unique<RegexStringPieceArgs>();
 		cache = &ExecuteFunctionState::GetFunctionState(state)->Cast<RegexPatternCacheState>().cache;
 	}
 
@@ -189,8 +189,8 @@ static inline bool ExtractAllStruct(duckdb_re2::StringPiece &input, duckdb_re2::
 }
 
 static list_entry_t ExtractStructAllSingleTuple(ExpressionState &state, const string_t &string_val, duckdb_re2::RE2 &re,
-                                                vector<duckdb_re2::StringPiece> &group_spans,
-                                                vector<Vector> &child_entries, Vector &result) {
+                                                std::vector<duckdb_re2::StringPiece> &group_spans,
+                                                std::vector<Vector> &child_entries, Vector &result) {
 	const idx_t group_count = child_entries.size();
 	idx_t current_list_size = ListVector::GetListSize(result);
 	list_entry_t result_entry;
@@ -263,7 +263,7 @@ void RegexpExtractAllStruct::Execute(DataChunk &args, ExpressionState &state, Ve
 
 	auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<RegexLocalState>();
 
-	vector<duckdb_re2::StringPiece> group_spans(group_count + 1);
+	std::vector<duckdb_re2::StringPiece> group_spans(group_count + 1);
 
 	auto list_entries = FlatVector::Writer<list_entry_t>(result, args.size());
 	for (idx_t row = 0; row < args.size(); row++) {
@@ -279,7 +279,7 @@ void RegexpExtractAllStruct::Execute(DataChunk &args, ExpressionState &state, Ve
 	}
 }
 
-unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &function = input.GetBoundFunction();
 
@@ -290,7 +290,7 @@ unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInput &i
 	duckdb_re2::RE2::Options options;
 	options.set_thread_safe(false);
 	options.set_valid_utf8(true);
-	string constant_string;
+	std::string constant_string;
 	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
 	if (!constant_pattern) {
 		throw BinderException("%s with LIST requires a constant pattern", function.GetName());
@@ -299,16 +299,16 @@ unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInput &i
 		ParseRegexOptions(input.GetConstant(3), options);
 	}
 	options.set_log_errors(false);
-	vector<string> group_names;
+	std::vector<std::string> group_names;
 	child_list_t<LogicalType> struct_children;
 	regexp_util::ParseGroupNameList(function.GetName().GetIdentifierName(), input.GetConstant(2), constant_string,
 	                                options, true, group_names, struct_children);
 	function.SetReturnType(LogicalType::LIST(LogicalType::STRUCT(struct_children)));
-	return make_uniq<RegexpExtractAllStructBindData>(options, std::move(constant_string), constant_pattern,
+	return std::make_unique<RegexpExtractAllStructBindData>(options, std::move(constant_string), constant_pattern,
 	                                                 std::move(group_names));
 }
 
-unique_ptr<FunctionData> RegexpExtractAll::Bind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RegexpExtractAll::Bind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 
 	D_ASSERT(arguments.size() >= 2);
@@ -317,13 +317,13 @@ unique_ptr<FunctionData> RegexpExtractAll::Bind(BindScalarFunctionInput &input) 
 	options.set_thread_safe(false);
 	options.set_valid_utf8(true);
 
-	string constant_string;
+	std::string constant_string;
 	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
 
 	if (arguments.size() >= 4) {
 		ParseRegexOptions(input.GetConstant(3), options);
 	}
-	return make_uniq<RegexpExtractBindData>(options, std::move(constant_string), constant_pattern,
+	return std::make_unique<RegexpExtractBindData>(options, std::move(constant_string), constant_pattern,
 	                                        static_cast<int8_t>(0));
 }
 

@@ -19,7 +19,7 @@ struct TupleDataChunkState;
 //! Sizes and slices chunks for byte-limited COPY batches.
 class CopyBatchSlicer {
 public:
-	CopyBatchSlicer(const vector<LogicalType> &types, const optional_idx &batch_size_bytes);
+	CopyBatchSlicer(const std::vector<LogicalType> &types, const optional_idx &batch_size_bytes);
 	~CopyBatchSlicer();
 
 public:
@@ -35,7 +35,7 @@ private:
 	const optional_idx batch_size_bytes;
 	TupleDataLayout layout;
 	idx_t fixed_row_bytes = 0;
-	unique_ptr<TupleDataChunkState> row_bytes_state;
+	std::unique_ptr<TupleDataChunkState> row_bytes_state;
 	DataChunk partial;
 };
 

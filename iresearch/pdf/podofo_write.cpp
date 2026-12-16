@@ -20,6 +20,8 @@
 
 #include "iresearch/pdf/podofo_write.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_replace.h>
 #include <openssl/pem.h>
 #include <podofo/podofo.h>
 
@@ -27,6 +29,9 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -58,10 +63,11 @@ struct WriteBindData final : TableFunctionData {
   double margin = 54;
 };
 
-unique_ptr<FunctionData> WriteBind(ClientContext&, CopyFunctionBindInput& input,
-                                   const vector<Identifier>& names,
-                                   const vector<LogicalType>&) {
-  auto bind = make_uniq<WriteBindData>();
+std::unique_ptr<FunctionData> WriteBind(ClientContext&,
+                                        CopyFunctionBindInput& input,
+                                        const std::vector<Identifier>& names,
+                                        const std::vector<LogicalType>&) {
+  auto bind = std::make_unique<WriteBindData>();
   bind->column_count = names.size();
   for (const auto& [name, values] : input.info.options) {
     if (values.size() != 1 || values[0].IsNull()) {
@@ -95,13 +101,13 @@ unique_ptr<FunctionData> WriteBind(ClientContext&, CopyFunctionBindInput& input,
         bind->header = text;
       } else if (name == "footer") {
         bind->footer = text;
-      } else if (StringUtil::CIEquals(text, "letter")) {
+      } else if (absl::EqualsIgnoreCase(text, "letter")) {
         bind->width = 612;
         bind->height = 792;
-      } else if (StringUtil::CIEquals(text, "a4")) {
+      } else if (absl::EqualsIgnoreCase(text, "a4")) {
         bind->width = 595.275590551;
         bind->height = 841.889763780;
-      } else if (StringUtil::CIEquals(text, "legal")) {
+      } else if (absl::EqualsIgnoreCase(text, "legal")) {
         bind->width = 612;
         bind->height = 1008;
       } else {
@@ -148,8 +154,9 @@ struct WriteState final : GlobalFunctionData {
         bind.width, PoDoFo::PdfHorizontalAlignment::Center);
     }
     if (!bind.footer.empty()) {
-      const auto footer = StringUtil::Replace(
-        bind.footer, "{page}", std::to_string(document.GetPages().GetCount()));
+      const auto footer = absl::StrReplaceAll(
+        bind.footer,
+        {{"{page}", std::to_string(document.GetPages().GetCount())}});
       painter.DrawTextAligned(footer, 0, std::max(small, bind.margin / 2),
                               bind.width,
                               PoDoFo::PdfHorizontalAlignment::Center);
@@ -213,13 +220,14 @@ struct WriteState final : GlobalFunctionData {
 
 struct WriteLocalState final : LocalFunctionData {
   DataChunk strings;
-  vector<UnifiedVectorFormat> formats;
+  std::vector<UnifiedVectorFormat> formats;
 };
 
-unique_ptr<GlobalFunctionData> WriteInit(ClientContext&, FunctionData& data,
-                                         const string& path) {
+std::unique_ptr<GlobalFunctionData> WriteInit(ClientContext&,
+                                              FunctionData& data,
+                                              const std::string& path) {
   const auto& bind = data.Cast<WriteBindData>();
-  auto state = make_uniq<WriteState>();
+  auto state = std::make_unique<WriteState>();
   state->path = path;
   state->document.GetMetadata().SetTitle(PoDoFo::PdfString(bind.title));
   state->document.GetMetadata().SetAuthor(PoDoFo::PdfString(bind.author));
@@ -229,11 +237,11 @@ unique_ptr<GlobalFunctionData> WriteInit(ClientContext&, FunctionData& data,
   return state;
 }
 
-unique_ptr<LocalFunctionData> WriteLocalInit(ExecutionContext& context,
-                                             FunctionData& data) {
-  auto state = make_uniq<WriteLocalState>();
-  vector<LogicalType> types(data.Cast<WriteBindData>().column_count,
-                            LogicalType::VARCHAR);
+std::unique_ptr<LocalFunctionData> WriteLocalInit(ExecutionContext& context,
+                                                  FunctionData& data) {
+  auto state = std::make_unique<WriteLocalState>();
+  std::vector<LogicalType> types(data.Cast<WriteBindData>().column_count,
+                                 LogicalType::VARCHAR);
   state->strings.Initialize(context.client, types);
   state->formats.resize(types.size());
   return state;
@@ -313,7 +321,7 @@ void WriteFinalize(ClientContext& context, FunctionData&,
 
 void WriteText(DataChunk& args, ExpressionState& state, Vector& output) {
   auto& context = state.GetContext();
-  vector<UnifiedVectorFormat> inputs(args.ColumnCount());
+  std::vector<UnifiedVectorFormat> inputs(args.ColumnCount());
   for (idx_t i = 0; i < args.ColumnCount(); ++i) {
     args.data[i].ToUnifiedFormat(inputs[i]);
   }
@@ -351,7 +359,7 @@ void WriteText(DataChunk& args, ExpressionState& state, Vector& output) {
       writer.NewPage(bind);
       if (content.GetSize()) {
         writer.Text(bind,
-                    StringUtil::Replace(content.GetString(), "\t", "    "));
+                    absl::StrReplaceAll(content.AsView(), {{"\t", "    "}}));
       }
       writer.painter.FinishDrawing();
       writer.drawing = false;
@@ -380,11 +388,11 @@ struct SignBindData final : TableFunctionData {
   std::string signer_name;
 };
 
-unique_ptr<FunctionData> SignBind(ClientContext& context,
-                                  TableFunctionBindInput& input,
-                                  vector<LogicalType>& types,
-                                  vector<Identifier>& names) {
-  auto bind = make_uniq<SignBindData>();
+std::unique_ptr<FunctionData> SignBind(ClientContext& context,
+                                       TableFunctionBindInput& input,
+                                       std::vector<LogicalType>& types,
+                                       std::vector<Identifier>& names) {
+  auto bind = std::make_unique<SignBindData>();
   std::string* paths[] = {&bind->input, &bind->output, &bind->cert, &bind->key};
   auto& fs = FileSystem::GetFileSystem(context);
   for (size_t i = 0; i < 4; ++i) {
@@ -428,9 +436,9 @@ struct SignState final : GlobalTableFunctionState {
   bool done = false;
 };
 
-unique_ptr<GlobalTableFunctionState> SignInit(ClientContext&,
-                                              TableFunctionInitInput&) {
-  return make_uniq<SignState>();
+std::unique_ptr<GlobalTableFunctionState> SignInit(ClientContext&,
+                                                   TableFunctionInitInput&) {
+  return std::make_unique<SignState>();
 }
 
 std::string ReadPem(ClientContext& context, const std::string& path) {
@@ -538,15 +546,15 @@ void SignScan(ClientContext& context, TableFunctionInput& input,
 }
 
 struct VerifyBindData final : TableFunctionData {
-  vector<OpenFileInfo> files;
+  std::vector<OpenFileInfo> files;
   std::string password;
 };
 
-unique_ptr<FunctionData> VerifyBind(ClientContext& context,
-                                    TableFunctionBindInput& input,
-                                    vector<LogicalType>& types,
-                                    vector<Identifier>& names) {
-  auto bind = make_uniq<VerifyBindData>();
+std::unique_ptr<FunctionData> VerifyBind(ClientContext& context,
+                                         TableFunctionBindInput& input,
+                                         std::vector<LogicalType>& types,
+                                         std::vector<Identifier>& names) {
+  auto bind = std::make_unique<VerifyBindData>();
   if (input.inputs[0].IsNull()) {
     throw BinderException("pdf_signatures: path must not be NULL");
   }
@@ -575,9 +583,9 @@ struct VerifyState final : GlobalTableFunctionState {
   std::vector<PoDoFo::PdfSignature*> signatures;
 };
 
-unique_ptr<GlobalTableFunctionState> VerifyInit(ClientContext&,
-                                                TableFunctionInitInput&) {
-  return make_uniq<VerifyState>();
+std::unique_ptr<GlobalTableFunctionState> VerifyInit(ClientContext&,
+                                                     TableFunctionInitInput&) {
+  return std::make_unique<VerifyState>();
 }
 
 void SetNullableText(Vector& out, idx_t row,
@@ -670,7 +678,7 @@ void VerifyScan(ClientContext& context, TableFunctionInput& input,
 }  // namespace
 
 void CheckOutputPath(ClientContext& context, const std::string& output,
-                     const vector<string>& inputs) {
+                     const std::vector<std::string>& inputs) {
   auto& fs = FileSystem::GetFileSystem(context);
   if (output.find('\0') != std::string::npos) {
     throw InvalidInputException("PDF paths must not contain NUL bytes");
@@ -748,7 +756,7 @@ void LoadWriteFunctions(ExtensionLoader& loader) {
   loader.RegisterFunction(verify);
   for (const auto arity : {1, 2}) {
     ScalarFunction write("write_pdf",
-                         vector<LogicalType>(arity, LogicalType::VARCHAR),
+                         std::vector<LogicalType>(arity, LogicalType::VARCHAR),
                          LogicalType::VARCHAR, WriteText);
     write.SetStability(FunctionStability::VOLATILE);
     write.SetFallible();

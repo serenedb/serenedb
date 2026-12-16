@@ -28,6 +28,7 @@
 #include <podofo/main/PdfPageCollection.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -36,7 +37,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -64,18 +64,18 @@ namespace duckdb {
 namespace {
 
 struct PdfBindData final : TableFunctionData {
-  vector<OpenFileInfo> files;
+  std::vector<OpenFileInfo> files;
   std::string password;
   uint32_t first_page = 1;
   uint32_t last_page = std::numeric_limits<uint32_t>::max();
   bool blocks = false;
   bool tables = false;
   bool raw = false;
-  vector<LogicalType> types;
+  std::vector<LogicalType> types;
 };
 
 struct PdfGlobalState final : GlobalTableFunctionState {
-  atomic<bool> claimed{false};
+  std::atomic<bool> claimed{false};
 };
 
 struct PdfState final : LocalTableFunctionState {
@@ -96,15 +96,15 @@ struct PdfState final : LocalTableFunctionState {
   bool project_content = false;
   bool project_filename = false;
   uint32_t page_row = 0;
-  vector<idx_t> columns;
+  std::vector<idx_t> columns;
   DataChunk rows;
 };
 
-unique_ptr<FunctionData> PdfBind(ClientContext& context,
-                                 TableFunctionBindInput& input,
-                                 vector<LogicalType>& types,
-                                 vector<Identifier>& names) {
-  auto data = make_uniq<PdfBindData>();
+std::unique_ptr<FunctionData> PdfBind(ClientContext& context,
+                                      TableFunctionBindInput& input,
+                                      std::vector<LogicalType>& types,
+                                      std::vector<Identifier>& names) {
+  auto data = std::make_unique<PdfBindData>();
   data->blocks = input.table_function.GetName() == "read_pdf_blocks";
   data->tables = input.table_function.GetName() == "read_pdf_tables";
   for (const auto& [key, value] : input.named_parameters) {
@@ -114,7 +114,7 @@ unique_ptr<FunctionData> PdfBind(ClientContext& context,
     if (key == "password") {
       data->password = StringValue::Get(value);
     } else if (key == "layout") {
-      const auto layout = StringUtil::Lower(StringValue::Get(value));
+      const auto layout = absl::AsciiStrToLower(StringValue::Get(value));
       if (layout != "auto" && layout != "raw") {
         throw InvalidInputException("read_pdf: layout must be 'auto' or 'raw'");
       }
@@ -155,15 +155,15 @@ unique_ptr<FunctionData> PdfBind(ClientContext& context,
   return data;
 }
 
-unique_ptr<GlobalTableFunctionState> PdfInit(ClientContext&,
-                                             TableFunctionInitInput&) {
-  return make_uniq<PdfGlobalState>();
+std::unique_ptr<GlobalTableFunctionState> PdfInit(ClientContext&,
+                                                  TableFunctionInitInput&) {
+  return std::make_unique<PdfGlobalState>();
 }
 
-unique_ptr<LocalTableFunctionState> PdfInitLocal(ExecutionContext& context,
-                                                 TableFunctionInitInput& input,
-                                                 GlobalTableFunctionState*) {
-  auto state = make_uniq<PdfState>();
+std::unique_ptr<LocalTableFunctionState> PdfInitLocal(
+  ExecutionContext& context, TableFunctionInitInput& input,
+  GlobalTableFunctionState*) {
+  auto state = std::make_unique<PdfState>();
   const auto& bind = input.bind_data->Cast<PdfBindData>();
   const auto& file_input = TableFunctionFileInitInput::Get(input);
   for (const auto& column : input.column_indexes) {

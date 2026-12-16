@@ -32,9 +32,9 @@ struct RowOperationsState {
 	}
 
 	ArenaAllocator &allocator;
-	unique_ptr<Vector> addresses; // Re-usable vector for row_aggregate.cpp
+	std::unique_ptr<Vector> addresses; // Re-usable vector for row_aggregate.cpp
 	//! Per-aggregate slots in which the aggregates can cache state across finalize calls
-	vector<unique_ptr<FunctionLocalState>> local_states;
+	std::vector<std::unique_ptr<FunctionLocalState>> local_states;
 };
 
 // RowOperations contains a set of operations that operate on data using a TupleDataLayout
@@ -53,8 +53,8 @@ struct RowOperations {
 	static void UpdateFilteredStates(RowOperationsState &state, AggregateFilterData &filter_data, AggregateObject &aggr,
 	                                 Vector &addresses, DataChunk &payload, idx_t arg_idx);
 	//! clustered update loop shared by grouped and perfect aggregate hash tables
-	static void UpdateStatesClustered(RowOperationsState &state, vector<AggregateObject> &aggregates,
-	                                  AggregateFilterDataSet *filter_set, const unsafe_vector<idx_t> *filter,
+	static void UpdateStatesClustered(RowOperationsState &state, std::vector<AggregateObject> &aggregates,
+	                                  AggregateFilterDataSet *filter_set, const std::vector<idx_t> *filter,
 	                                  Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
 	                                  bool skip_addresses);
 	//! combine - unaligned addresses, updated

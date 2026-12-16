@@ -14,8 +14,8 @@
 
 namespace duckdb {
 
-MultiFilePushdownInfo::MultiFilePushdownInfo(TableIndex table_index, const vector<Identifier> &column_names,
-                                             const vector<ColumnIndex> &column_indexes, ExtraOperatorInfo &extra_info)
+MultiFilePushdownInfo::MultiFilePushdownInfo(TableIndex table_index, const std::vector<Identifier> &column_names,
+                                             const std::vector<ColumnIndex> &column_indexes, ExtraOperatorInfo &extra_info)
     : table_index(table_index), column_names(column_names), column_indexes(column_indexes), extra_info(extra_info) {
 	for (auto &col_id : column_indexes) {
 		column_ids.push_back(col_id.GetPrimaryIndex());
@@ -24,7 +24,7 @@ MultiFilePushdownInfo::MultiFilePushdownInfo(TableIndex table_index, const vecto
 
 // Helper method to do Filter Pushdown into a MultiFileList
 bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, MultiFilePushdownInfo &info,
-                      vector<unique_ptr<Expression>> &filters, vector<OpenFileInfo> &expanded_files) {
+                      std::vector<std::unique_ptr<Expression>> &filters, std::vector<OpenFileInfo> &expanded_files) {
 	HivePartitioningFilterInfo filter_info;
 	for (idx_t i = 0; i < info.column_ids.size(); i++) {
 		if (IsVirtualColumn(info.column_ids[i])) {
@@ -45,9 +45,9 @@ bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, M
 	return false;
 }
 
-bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, const vector<Identifier> &names,
-                      const vector<LogicalType> &types, const vector<ColumnIndex> &column_indexes,
-                      const TableFilterSet &filters, vector<OpenFileInfo> &expanded_files) {
+bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, const std::vector<Identifier> &names,
+                      const std::vector<LogicalType> &types, const std::vector<ColumnIndex> &column_indexes,
+                      const TableFilterSet &filters, std::vector<OpenFileInfo> &expanded_files) {
 	TableIndex table_index(0);
 	ExtraOperatorInfo extra_info;
 
@@ -55,7 +55,7 @@ bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, c
 	MultiFilePushdownInfo info(table_index, names, column_indexes, extra_info);
 
 	// construct the set of expressions from the table filters
-	vector<unique_ptr<Expression>> filter_expressions;
+	std::vector<std::unique_ptr<Expression>> filter_expressions;
 	for (auto &entry : filters) {
 		auto filter_idx = entry.GetIndex();
 		auto &column_idx = column_indexes[filter_idx];
@@ -64,7 +64,7 @@ bool PushdownInternal(ClientContext &context, const MultiFileOptions &options, c
 			continue;
 		}
 		auto column_ref =
-		    make_uniq<BoundColumnRefExpression>(types[primary_index], ColumnBinding(table_index, entry.GetIndex()));
+		    std::make_unique<BoundColumnRefExpression>(types[primary_index], ColumnBinding(table_index, entry.GetIndex()));
 		auto &expr_filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "MultiFilePushdownInfo::Pushdown");
 		auto filter_expr = expr_filter.ToExpression(*column_ref);
 		filter_expressions.push_back(std::move(filter_expr));
@@ -145,8 +145,8 @@ void MultiFileList::InitializeScan(MultiFileListScanData &iterator) const {
 	iterator.current_file_idx = 0;
 }
 
-vector<OpenFileInfo> MultiFileList::GetDisplayFileList(optional_idx max_files) const {
-	vector<OpenFileInfo> files;
+std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(optional_idx max_files) const {
+	std::vector<OpenFileInfo> files;
 	for (idx_t i = 0;; i++) {
 		if (max_files.IsValid() && files.size() >= max_files.GetIndex()) {
 			break;
@@ -160,7 +160,7 @@ vector<OpenFileInfo> MultiFileList::GetDisplayFileList(optional_idx max_files) c
 	return files;
 }
 
-vector<OpenFileInfo> MultiFileList::GetAllFiles() const {
+std::vector<OpenFileInfo> MultiFileList::GetAllFiles() const {
 	return MultiFileList::GetDisplayFileList();
 }
 
@@ -181,14 +181,14 @@ bool MultiFileList::Scan(MultiFileListScanData &iterator, OpenFileInfo &result_f
 		return false;
 	}
 
-	result_file = maybe_file;
+	result_file = std::move(maybe_file);
 	iterator.current_file_idx++;
 	return true;
 }
 
-unique_ptr<MultiFileList> MultiFileList::ComplexFilterPushdown(ClientContext &context, const MultiFileOptions &options,
+std::unique_ptr<MultiFileList> MultiFileList::ComplexFilterPushdown(ClientContext &context, const MultiFileOptions &options,
                                                                MultiFilePushdownInfo &info,
-                                                               vector<unique_ptr<Expression>> &filters) const {
+                                                               std::vector<std::unique_ptr<Expression>> &filters) const {
 	if (!options.hive_partitioning && !options.filename) {
 		return nullptr;
 	}
@@ -197,12 +197,12 @@ unique_ptr<MultiFileList> MultiFileList::ComplexFilterPushdown(ClientContext &co
 	auto file_copy = GetAllFiles();
 	auto res = PushdownInternal(context, options, info, filters, file_copy);
 	if (res) {
-		return make_uniq<SimpleMultiFileList>(std::move(file_copy));
+		return std::make_unique<SimpleMultiFileList>(std::move(file_copy));
 	}
 	return nullptr;
 }
 
-unique_ptr<MultiFileList>
+std::unique_ptr<MultiFileList>
 MultiFileList::DynamicFilterPushdown(MultiFileDynamicPushdownInfo &dynamic_pushdown_info) const {
 	auto &options = dynamic_pushdown_info.options;
 	auto &names = dynamic_pushdown_info.column_names;
@@ -219,13 +219,13 @@ MultiFileList::DynamicFilterPushdown(MultiFileDynamicPushdownInfo &dynamic_pushd
 	auto file_copy = GetAllFiles();
 	auto res = PushdownInternal(context, options, names, types, column_indexes, filters, file_copy);
 	if (res) {
-		return make_uniq<SimpleMultiFileList>(std::move(file_copy));
+		return std::make_unique<SimpleMultiFileList>(std::move(file_copy));
 	}
 
 	return nullptr;
 }
 
-unique_ptr<NodeStatistics> MultiFileList::GetCardinality(ClientContext &context) const {
+std::unique_ptr<NodeStatistics> MultiFileList::GetCardinality(ClientContext &context) const {
 	return nullptr;
 }
 
@@ -237,10 +237,6 @@ bool MultiFileList::IsEmpty() const {
 	return GetExpandResult() == FileExpandResult::NO_FILES;
 }
 
-unique_ptr<MultiFileList> MultiFileList::Copy() const {
-	return make_uniq<SimpleMultiFileList>(GetAllFiles());
-}
-
 bool MultiFileList::FileIsAvailable(idx_t i) const {
 	return true;
 }
@@ -248,7 +244,7 @@ bool MultiFileList::FileIsAvailable(idx_t i) const {
 //===--------------------------------------------------------------------===//
 // SimpleMultiFileList
 //===--------------------------------------------------------------------===//
-static vector<OpenFileInfo> NumberedFiles(vector<OpenFileInfo> files) {
+static std::vector<OpenFileInfo> NumberedFiles(std::vector<OpenFileInfo> files) {
 	for (idx_t i = 0; i < files.size(); i++) {
 		if (!files[i].file_index.IsValid()) {
 			files[i].file_index = i;
@@ -257,10 +253,10 @@ static vector<OpenFileInfo> NumberedFiles(vector<OpenFileInfo> files) {
 	return files;
 }
 
-SimpleMultiFileList::SimpleMultiFileList(vector<OpenFileInfo> paths_p) : paths(NumberedFiles(std::move(paths_p))) {
+SimpleMultiFileList::SimpleMultiFileList(std::vector<OpenFileInfo> paths_p) : paths(NumberedFiles(std::move(paths_p))) {
 }
 
-vector<OpenFileInfo> SimpleMultiFileList::GetAllFiles() const {
+std::vector<OpenFileInfo> SimpleMultiFileList::GetAllFiles() const {
 	return paths;
 }
 
@@ -292,22 +288,22 @@ idx_t SimpleMultiFileList::GetTotalFileCount() const {
 LazyMultiFileList::LazyMultiFileList(optional_ptr<ClientContext> context_p) : context(context_p) {
 }
 
-vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
-	lock_guard<mutex> lck(lock);
+std::vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
+	absl::MutexLock lck(lock);
 	while (ExpandNextPathInternal()) {
 	}
 	return expanded_files;
 }
 
 idx_t LazyMultiFileList::GetTotalFileCount() const {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	while (ExpandNextPathInternal()) {
 	}
 	return expanded_files.size();
 }
 
 MultiFileCount LazyMultiFileList::GetFileCount(idx_t min_exact_count) const {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	// expand files so that we get to min_exact_count
 	while (!all_files_expanded && expanded_files.size() < min_exact_count && ExpandNextPathInternal()) {
 	}
@@ -319,7 +315,7 @@ FileExpandResult LazyMultiFileList::GetExpandResult() const {
 	// GetFile(1) will ensure at least the first 2 files are expanded if they are available
 	(void)GetFile(1);
 
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	if (expanded_files.size() > 1) {
 		return FileExpandResult::MULTIPLE_FILES;
 	} else if (expanded_files.size() == 1) {
@@ -329,12 +325,12 @@ FileExpandResult LazyMultiFileList::GetExpandResult() const {
 }
 
 bool LazyMultiFileList::FileIsAvailable(idx_t i) const {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	return i < expanded_files.size();
 }
 
 OpenFileInfo LazyMultiFileList::GetFile(idx_t i) const {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	while (expanded_files.size() <= i) {
 		if (!ExpandNextPathInternal()) {
 			return OpenFileInfo("");
@@ -365,8 +361,8 @@ bool LazyMultiFileList::ExpandNextPathInternal() const {
 //===--------------------------------------------------------------------===//
 // GlobMultiFileList
 //===--------------------------------------------------------------------===//
-static vector<OpenFileInfo> PathsToFiles(vector<string> paths) {
-	vector<OpenFileInfo> result;
+static std::vector<OpenFileInfo> PathsToFiles(std::vector<std::string> paths) {
+	std::vector<OpenFileInfo> result;
 	result.reserve(paths.size());
 	for (auto &path : paths) {
 		result.emplace_back(std::move(path));
@@ -374,11 +370,11 @@ static vector<OpenFileInfo> PathsToFiles(vector<string> paths) {
 	return result;
 }
 
-GlobMultiFileList::GlobMultiFileList(ClientContext &context_p, vector<string> globs_p, FileGlobInput glob_input_p)
+GlobMultiFileList::GlobMultiFileList(ClientContext &context_p, std::vector<std::string> globs_p, FileGlobInput glob_input_p)
     : GlobMultiFileList(context_p, PathsToFiles(std::move(globs_p)), std::move(glob_input_p)) {
 }
 
-GlobMultiFileList::GlobMultiFileList(ClientContext &context_p, vector<OpenFileInfo> globs_p, FileGlobInput glob_input_p)
+GlobMultiFileList::GlobMultiFileList(ClientContext &context_p, std::vector<OpenFileInfo> globs_p, FileGlobInput glob_input_p)
     : LazyMultiFileList(&context_p), context(context_p), globs(std::move(globs_p)), glob_input(std::move(glob_input_p)),
       current_glob(0) {
 	for (auto &glob : globs) {
@@ -386,9 +382,9 @@ GlobMultiFileList::GlobMultiFileList(ClientContext &context_p, vector<OpenFileIn
 	}
 }
 
-vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(optional_idx max_files) const {
+std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(optional_idx max_files) const {
 	// for globs we display the actual globs in the ToString() - instead of expanding to the files read
-	vector<OpenFileInfo> result;
+	std::vector<OpenFileInfo> result;
 	for (auto &glob : globs) {
 		if (max_files.IsValid() && result.size() >= max_files.GetIndex()) {
 			break;
@@ -430,7 +426,7 @@ bool GlobMultiFileList::ExpandNextPath() const {
 		return true;
 	}
 	// we found a file as part of this glob - add it to the result
-	vector<OpenFileInfo> glob_files;
+	std::vector<OpenFileInfo> glob_files;
 	glob_files.push_back(std::move(file));
 
 	// now continue scanning files that are already available (i.e. that don't require extra I/O operations to fetch)

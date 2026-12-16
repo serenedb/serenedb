@@ -3,11 +3,12 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/fault_points.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
@@ -54,7 +55,7 @@ static const Permissions &TargetPermissions(idx_t overload_oid, CatalogEntry &ta
 }
 
 struct RelationColumn {
-	reference<const Identifier> name;
+	std::reference_wrapper<const Identifier> name;
 	std::span<const AclItem> acl;
 };
 
@@ -64,7 +65,7 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 	auto &permissions = TargetPermissions(object.overload_oid, entry);
 	const auto owner = permissions.owner;
 	const bool checked = !Check<AclMode::Own>(context, role, {entry, permissions});
-	vector<AclItem> defaults;
+	std::vector<AclItem> defaults;
 	std::span<const AclItem> stored = permissions.acl;
 	if (checked && permissions.UsesDefaultAcl()) {
 		defaults = Permissions::AclDefault(ObjectKindOf(object.type).acl_class, owner);
@@ -86,7 +87,7 @@ static void RequireGrantable(Binder &binder, const AlterPermissionsInfo &info, c
 	    (info.column_privileges.empty() && (!checked || implied == AclMode::NoRights))) {
 		return;
 	}
-	vector<RelationColumn> columns;
+	std::vector<RelationColumn> columns;
 	if (entry.type == CatalogType::TABLE_ENTRY) {
 		for (auto &column : entry.Cast<TableCatalogEntry>().GetColumns().Logical()) {
 			columns.push_back({column.Name(), column.Acl()});
@@ -158,7 +159,7 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 	if (object.type == CatalogType::SCHEMA_ENTRY) {
 		auto &path = name.Path();
 		auto schema = binder.EntryRetriever().GetSchema(
-		    AclMode::NoRights, path.front(), vector<Identifier>(path.begin() + 1, path.end()), info.if_not_found);
+		    AclMode::NoRights, path.front(), std::vector<Identifier>(path.begin() + 1, path.end()), info.if_not_found);
 		if (!schema) {
 			return nullptr;
 		}
@@ -198,6 +199,9 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
 		                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a view"));
 	}
+	if (info.is_domain && !entry->Cast<TypeCatalogEntry>().IsDomain()) {
+		throw BinderException("%s is not a domain", entry->name.GetIdentifierName());
+	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
 	object.name = QualifiedName::FromCatalogSchema(
 	    entry->ParentCatalog().GetName(),
@@ -213,17 +217,17 @@ static void RefuseOwnedSequence(ClientContext &context, CatalogEntry &sequence) 
 	}
 	auto &name = sequence.name.GetIdentifierName();
 	throw NotImplementedException(
-	    unordered_map<string, string> {{"detail", absl::StrCat("Sequence \"", name, "\" is linked to table \"",
+	    irs::containers::NodeHashMap<std::string, std::string> {{"detail", absl::StrCat("Sequence \"", name, "\" is linked to table \"",
 	                                                           table->name.GetIdentifierName(), "\".")}},
 	    absl::StrCat("cannot change owner of sequence \"", name, "\""));
 }
 
-static vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acting, std::string_view database) {
+static std::vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acting, std::string_view database) {
 	if (acting.is_superuser) {
 		return {};
 	}
 	auto snapshot = context.security.SnapshotIn(database);
-	return snapshot ? snapshot->InheritedRoles(acting.role) : vector<idx_t> {acting.role};
+	return snapshot ? snapshot->InheritedRoles(acting.role) : std::vector<idx_t> {acting.role};
 }
 
 static const RoleAccess &GrantingRole(Binder &binder, const AlterPermissionsInfo &info) {
@@ -258,13 +262,13 @@ static const RoleAccess &ResolveGrantors(Binder &binder, AlterPermissionsInfo &i
 	return role;
 }
 
-static vector<idx_t> ObjectGrantors(ClientContext &context, const AlterPermissionsInfo &info, const RoleAccess &role,
+static std::vector<idx_t> ObjectGrantors(ClientContext &context, const AlterPermissionsInfo &info, const RoleAccess &role,
                                     std::string_view database) {
 	auto &acting = context.security.AccessIn(role, database);
 	if (info.best_grantor || acting.is_superuser) {
 		return GrantorRoles(context, acting, database);
 	}
-	vector<idx_t> grantors {acting.role};
+	std::vector<idx_t> grantors {acting.role};
 	grantors.insert(grantors.end(), acting.closure.begin(), acting.closure.end());
 	return grantors;
 }
@@ -298,7 +302,7 @@ static void ResolveGrant(Binder &binder, AlterPermissionsInfo &info, const RoleA
 }
 
 static void RequireNewOwner(Binder &binder, CatalogEntry &entry, const RoleEntry &new_owner,
-                            optional_ptr<const unordered_set<idx_t>> reassigned_schemas) {
+                            optional_ptr<const irs::containers::NodeHashSet<idx_t>> reassigned_schemas) {
 	auto &role = binder.CheckAs();
 	if (role.is_superuser) {
 		return;
@@ -403,9 +407,9 @@ static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info)
 	info.SetQualifiedName(Identifier(), Identifier(), database);
 }
 
-static vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting, const vector<RoleSpec> &names,
-                                       const string &action) {
-	vector<idx_t> result;
+static std::vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting, const std::vector<RoleSpec> &names,
+                                       const std::string &action) {
+	std::vector<idx_t> result;
 	for (auto &name : names) {
 		auto &role = *binder.BindRole(name);
 		if (!Check<AclMode::Usage>(binder.context, acting, role)) {
@@ -419,7 +423,7 @@ static vector<idx_t> ResolveOwnedRoles(Binder &binder, const RoleAccess &acting,
 	return result;
 }
 
-static void RefuseBootstrapRole(Binder &binder, const vector<idx_t> &roles, const string &action) {
+static void RefuseBootstrapRole(Binder &binder, const std::vector<idx_t> &roles, const std::string &action) {
 	if (absl::c_linear_search(roles, BOOTSTRAP_ROLE_OID)) {
 		throw DependencyException("cannot %s owned by role %s because they are required by the database system", action,
 		                          binder.RoleName(BOOTSTRAP_ROLE_OID));
@@ -431,7 +435,7 @@ static void ListReassigned(Binder &binder, AlterOwnedInfo &info, const RoleEntry
 	const auto reassigned = [&](idx_t owner) {
 		return owner != info.new_owner_id && absl::c_linear_search(info.role_ids, owner);
 	};
-	unordered_set<idx_t> schemas;
+	irs::containers::NodeHashSet<idx_t> schemas;
 	const auto add = [&](CatalogTransaction transaction, CatalogEntry &entry, idx_t overload) {
 		RequireNewOwner(binder, entry, new_owner, schemas);
 		if (entry.type == CatalogType::SCHEMA_ENTRY) {
@@ -477,12 +481,12 @@ void Binder::ResolveOwned(AlterOwnedInfo &info) {
 
 static void ExpandAllInSchema(Binder &binder, AlterPermissionsInfo &grant) {
 	const auto kind = grant.entry_catalog_type;
-	vector<ObjectReference> objects;
+	std::vector<ObjectReference> objects;
 	for (auto &listed : grant.objects) {
 		const auto name = Binder::ResolveCatalog(binder.EntryRetriever(), listed.name);
 		auto &path = name.Path();
 		auto &schema = *binder.EntryRetriever().GetSchema(AclMode::NoRights, path.front(),
-		                                                  vector<Identifier>(path.begin() + 1, path.end()),
+		                                                  std::vector<Identifier>(path.begin() + 1, path.end()),
 		                                                  OnEntryNotFound::THROW_EXCEPTION);
 		const CatalogEntryRetriever retriever(binder.context, binder.CheckAs());
 		const auto scan = [&](CatalogType type) {

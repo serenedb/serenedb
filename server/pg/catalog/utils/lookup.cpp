@@ -127,11 +127,16 @@ duckdb::optional_ptr<duckdb::CatalogEntry> OwnerByOid(const Session& session,
 
 }  // namespace
 
+duckdb::optional_ptr<duckdb::CatalogEntry> ShownOwner(const Session& session,
+                                                      uint64_t oid) {
+  auto owner = OwnerByOid(session, oid);
+  return owner && Shown(session, *owner) ? owner : nullptr;
+}
+
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   const Session& session, uint64_t oid) {
-  auto owner = OwnerByOid(session, oid);
-  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
-      !Shown(session, *owner)) {
+  auto owner = ShownOwner(session, oid);
+  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY) {
     return nullptr;
   }
   return owner->Cast<duckdb::TableCatalogEntry>();
@@ -178,10 +183,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   return entry;
 }
 
-std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context) {
   auto& cluster = catalog::ClusterOf(context);
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> databases;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> databases;
   cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
     .Scan(cluster.GetCatalogTransaction(context),
           [&](duckdb::CatalogEntry& entry) { databases.emplace_back(entry); });

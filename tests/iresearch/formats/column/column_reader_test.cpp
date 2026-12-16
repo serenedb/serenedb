@@ -2976,7 +2976,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       sel.set_index(k, k);
     }
-    duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+    duckdb::Vector scratch{split.input.Type(), STANDARD_VECTOR_SIZE};
     kept += col.GatherFilter(sizes, pos, STANDARD_VECTOR_SIZE, sel,
                              STANDARD_VECTOR_SIZE, nonempty, *filter_state,
                              irs::NullCheckKind::None, scratch);
@@ -3150,7 +3150,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           sel.set_index(k, k);
         }
-        duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+        duckdb::Vector scratch{split.input.Type(), STANDARD_VECTOR_SIZE};
         kept += col.GatherFilter(state, pos, STANDARD_VECTOR_SIZE, sel,
                                  STANDARD_VECTOR_SIZE, filter, *filter_state,
                                  irs::NullCheckKind::None, scratch);

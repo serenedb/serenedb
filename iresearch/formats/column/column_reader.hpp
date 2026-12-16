@@ -417,9 +417,9 @@ class ColumnReader {
                std::vector<std::unique_ptr<ColumnReader>> children);
 
   static duckdb::Vector& Produced(ScanState& s, duckdb::Vector& result) {
-    return s.st.column == s.st.output
-             ? result
-             : codecs::Scratch(s.produced, s.st.column.Type());
+    return s.st.output.Derived() && s.st.column != s.st.output
+             ? codecs::Scratch(s.produced, s.st.column.Type())
+             : result;
   }
 
   static duckdb::TableFilterState& FilteredState(
@@ -440,7 +440,7 @@ class ColumnReader {
     fill(column);
     const auto kept = codecs::FilterRows(
       sel, column, FilteredState(s, filter_state), span, sel_count);
-    if (&column != &out && s.st.output.Derived()) {
+    if (&column != &out) {
       const duckdb::SelectionVector every_row;
       const auto& listed = kept == span ? every_row : sel;
       const auto survivor = [&listed](duckdb::idx_t i) {

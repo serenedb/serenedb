@@ -3424,8 +3424,9 @@ TEST_F(ColCodecsTest, OutputsMatchTheValues) {
                                       duckdb::idx_t stride) {
           SCOPED_TRACE(static_cast<int>(output));
           const bool lengths = irs::ScanColumn::IsLength(output);
-          const auto type = lengths ? duckdb::LogicalType::BIGINT
-                                    : duckdb::LogicalType::VARCHAR;
+          const auto type = lengths || output == irs::ColumnOutput::FilterOnly
+                              ? duckdb::LogicalType::BIGINT
+                              : duckdb::LogicalType::VARCHAR;
           auto state = col->InitScan(r.Ctx());
           const auto bound = BindFilter(*con.context, *col, state,
                                         output == irs::ColumnOutput::FilterOnly

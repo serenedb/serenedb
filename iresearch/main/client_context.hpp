@@ -15,7 +15,6 @@
 #include <deque>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
-#include "iresearch/common/enums/prepared_statement_mode.hpp"
 #include "iresearch/common/error_data.hpp"
 #include <utility>
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -47,6 +46,7 @@ class LogicalOperator;
 class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
+class SQLStatement;
 class StatementIterator;
 class BufferedFileWriter;
 class QueryProfiler;
@@ -432,7 +432,6 @@ private:
 	std::unique_ptr<PreparedStatement>
 	PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
 	          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom);
-	void LogQueryInternal(ClientContextLock &lock, std::string_view query);
 
 	std::unique_ptr<ClientContextLock> LockContext();
 

@@ -1,13 +1,21 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/statement/reindex_statement.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_reindex.hpp"
 #include "iresearch/planner/operator/logical_vacuum.hpp"
+#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/database_manager.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -79,17 +87,137 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 	info.columns = non_generated_column_names;
 }
 
-BoundStatement Binder::Bind(VacuumStatement &stmt) {
-	BoundStatement result;
+static Catalog &VacuumDatabase(ClientContext &context, CatalogEntryRetriever &retriever, const Identifier &name) {
+	auto found = Catalog::GetCatalogEntry(context, name);
+	if (!found || !retriever.Shows(found->GetAttached())) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("database \"", name.GetIdentifierName(), "\" does not exist"));
+	}
+	return *found;
+}
+
+BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
+	auto &info = *stmt.info;
+	auto &options = info.options;
+	const auto option = VacuumMaintenanceOption(options.maintenance, options.scope);
+	optional_ptr<Catalog> catalog;
+	optional_ptr<CatalogEntry> target;
+	if (options.scope == VacuumScope::ALL) {
+		if (info.ref) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("VACUUM (", option, ") does not take an argument"));
+		}
+	} else {
+		if (!info.ref) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("VACUUM (", option, ") requires an object name"));
+		}
+		auto name = info.ref->Cast<BaseTableRef>().GetQualifiedName();
+		auto &path = name.Path();
+		switch (options.scope) {
+		case VacuumScope::DATABASE:
+			if (path.size() != 1) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects a single database name"));
+			}
+			catalog = VacuumDatabase(context, entry_retriever, path[0]);
+			break;
+		case VacuumScope::SCHEMA: {
+			if (path.size() > 2) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects [<database>.]<schema>"));
+			}
+			const auto database = path.size() == 2 ? path[0] : DatabaseManager::GetDefaultDatabase(context);
+			catalog = VacuumDatabase(context, entry_retriever, database);
+			auto schema = entry_retriever.GetSchema(
+			    AclMode::NoRights,
+			    EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(catalog->GetName(), Identifier(), name.Name())),
+			    OnEntryNotFound::RETURN_NULL);
+			if (!schema) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG("schema \"", name.Name().GetIdentifierName(), "\" does not exist"));
+			}
+			target = schema.get();
+			break;
+		}
+		case VacuumScope::TABLE:
+		case VacuumScope::INDEX: {
+			const bool table = options.scope == VacuumScope::TABLE;
+			const auto type = table ? CatalogType::TABLE_ENTRY : CatalogType::INDEX_ENTRY;
+			BindSchemaOrCatalog(entry_retriever, name);
+			auto entry =
+			    entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, name), OnEntryNotFound::RETURN_NULL);
+			const auto database = !name.Catalog().empty() ? name.Catalog()
+			                      : entry                 ? entry->ParentCatalog().GetName()
+			                                              : DatabaseManager::GetDefaultDatabase(context);
+			catalog = VacuumDatabase(context, entry_retriever, database);
+			if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
+				THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("relation \"", name.Name().GetIdentifierName(), "\" does not exist"));
+			}
+			target = entry;
+			break;
+		}
+		case VacuumScope::ALL:
+			break;
+		}
+	}
 
 	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
-	BindVacuumTable(*vacuum);
+	vacuum->catalog = catalog;
+	vacuum->target = target;
 
+	BoundStatement result;
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 	result.plan = std::move(vacuum);
 
 	auto &properties = GetStatementProperties();
+	if (catalog) {
+		properties.RegisterDBRead(*catalog, context);
+	}
+	properties.return_type = StatementReturnType::NOTHING;
+	return result;
+}
+
+BoundStatement Binder::Bind(VacuumStatement &stmt) {
+	if (stmt.info->options.maintenance != VacuumMaintenance::NONE) {
+		return BindVacuumMaintenance(stmt);
+	}
+	auto vacuum = std::make_unique<LogicalVacuum>(std::move(stmt.info));
+	BindVacuumTable(*vacuum);
+
+	BoundStatement result;
+	result.names = {"Success"};
+	result.types = {LogicalType::BOOLEAN};
+	result.plan = std::move(vacuum);
+	GetStatementProperties().return_type = StatementReturnType::NOTHING;
+	return result;
+}
+
+BoundStatement Binder::Bind(ReindexStatement &stmt) {
+	auto name = BindTableName(stmt.index);
+	auto &parts = name.Path();
+	const bool has_catalog = parts.size() >= 3;
+	std::vector<Identifier> schema_path;
+	for (idx_t i = has_catalog ? 1 : 0; i + 1 < parts.size(); i++) {
+		if (!parts[i].empty()) {
+			schema_path.push_back(parts[i]);
+		}
+	}
+	const auto database = has_catalog ? parts.front() : DatabaseManager::GetDefaultDatabase(context);
+	auto catalog = Catalog::GetCatalogEntry(context, database);
+	if (!catalog) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CATALOG_NAME),
+		                ERR_MSG("database \"", database.GetIdentifierName(), "\" does not exist"));
+	}
+
+	BoundStatement result;
+	result.names = {"Success"};
+	result.types = {LogicalType::BOOLEAN};
+	result.plan = std::make_unique<LogicalReindex>(*catalog, QualifiedName::FromCatalogSchema(database, schema_path, name.Name()));
+
+	auto &properties = GetStatementProperties();
+	properties.RegisterDBRead(*catalog, context);
+	properties.result_eagerness = ResultEagerness::FORCED;
 	properties.return_type = StatementReturnType::NOTHING;
 	return result;
 }

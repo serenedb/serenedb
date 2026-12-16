@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Calendar",
+    "description": "The current calendar",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "gregorian",
+    "on_callbacks": [
+      "set"
+    ],
+    "rebind": true,
+    "superuser_read": true
+  }
+]

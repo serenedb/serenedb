@@ -13,6 +13,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -74,7 +75,7 @@ static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
 	                            StringValue::Get(value));
 }
 
-void JSONFunctions::ValidateGeometryFormat(ClientContext &, SetScope, Value &parameter) {
+void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
 	ParseGeometryFormat(parameter);
 }
 
@@ -1637,7 +1638,7 @@ static BoundCastInfo AnyToJSONCastBind(BindCastInput &input, const LogicalType &
 	    InitNestedToJSONLocalState);
 }
 
-void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
+void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions &loader) {
 	// Anything can be cast to JSON
 	for (const auto &type : LogicalType::AllTypes()) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
@@ -1665,7 +1666,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(ExtensionLoader &loader) {
 		// We prefer going to JSON over going to VARCHAR if a function can do either
 		const auto source_to_json_cost = MaxValue<int64_t>(
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);
-		loader.RegisterCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
+		loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
 	}
 }
 

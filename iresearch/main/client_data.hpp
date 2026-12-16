@@ -15,7 +15,6 @@
 namespace duckdb {
 
 class AttachedDatabase;
-class BufferedFileWriter;
 class ClientContext;
 class CatalogSearchPath;
 class FileOpener;
@@ -56,10 +55,6 @@ public:
 	std::unique_ptr<FileSystem> client_file_system;
 	//! The clients' buffer manager wrapper.
 	std::unique_ptr<BufferManager> client_buffer_manager;
-
-	//! The writer used to log queries, if logging is enabled.
-	//! DEPRECATED: Now, queries are written to the generic log.
-	std::unique_ptr<BufferedFileWriter> log_query_writer;
 
 public:
 	DUCKDB_API static ClientData &Get(ClientContext &context);

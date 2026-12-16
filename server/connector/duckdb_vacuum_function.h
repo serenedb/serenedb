@@ -24,14 +24,16 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
-}
+class Catalog;
+class CatalogEntry;
+class ClientContext;
+struct VacuumOptions;
 
+}  // namespace duckdb
 namespace sdb::connector {
 
-// Register sdb_vacuum() table function with DuckDB. The VACUUM grammar
-// lowers VACUUM (COMPACT_*|FLUSH_*) <object>
-// into `PRAGMA sdb_vacuum(option, name, [schema], [catalog])`.
-void RegisterVacuumFunction(duckdb::DatabaseInstance& db);
+void Vacuum(duckdb::ClientContext& context, duckdb::Catalog& database,
+            const duckdb::VacuumOptions& options,
+            duckdb::optional_ptr<duckdb::CatalogEntry> target);
 
 }  // namespace sdb::connector

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "binary_as_string",
+    "description": "In Parquet files, interpret binary data as a string.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "disable_parquet_prefetching",
+    "description": "Disable the prefetching mechanism in Parquet",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "enable_geoparquet_conversion",
+    "description": "Attempt to decode/encode geometry data in/as GeoParquet files.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "superuser_read": true
+  },
+  {
+    "name": "parquet_metadata_cache",
+    "description": "Cache Parquet metadata - useful when reading the same files multiple times",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "false",
+    "superuser_read": true
+  },
+  {
+    "name": "parquet_prefetch_column_gap",
+    "description": "Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)",
+    "type": "UBIGINT",
+    "default_scope": "local",
+    "default_value": null,
+    "superuser_read": true
+  }
+]

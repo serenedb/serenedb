@@ -37,10 +37,6 @@ Reload the database again:
 
 <SqlLogicTest id="reference/sql/statements/export-import-database/example_005" />
 
-Alternatively, use a `PRAGMA`:
-
-<SqlLogicTest id="reference/sql/statements/export-import-database/example_006" />
-
 For details regarding the writing of Parquet files, see [Write Parquet files](../../../data/formats/parquet.md#writing-to-parquet-files) and the [`COPY` Statement page](./copy.md).
 
 ## `EXPORT DATABASE`

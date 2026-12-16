@@ -359,7 +359,7 @@ static std::unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &
 		if (!prefix_range_filter || !prefix_range_filter->IsInitialized()) {
 			return nullptr;
 		}
-		prefix_range_filter->MarkPublished();
+		ht.MarkPrefixRangeFilterPublished(key_idx);
 		filter_expr = std::make_unique<BoundFunctionExpression>(
 		    BoundScalarFunction(PrefixRangeScalarFun::GetFunction(filter_input_type)), std::move(children),
 		    std::make_unique<PrefixRangeFunctionData>(prefix_range_filter, filters_null_values, key_name, key_type,
@@ -758,7 +758,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(const JoinFilter
 	const auto exact_prf_bits =
 	    MinValue<idx_t>(JoinFilterPushdownConfig::SMALL_EXACT_PRF_BITS, prefix_range_bit_budget);
 	bool registered_prf =
-	    can_emit_prf && span < exact_prf_bits &&
+	    can_emit_prf && (ht->GetPrefixRangeFilter(key_idx) || span < exact_prf_bits) &&
 	    pushdown.TryRegisterPrefixRangeFilter(info, *ht, op, pushdown_column, filter_col_idx, key_idx,
 	                                          min_val_before_cast, max_val_before_cast, exact_prf_bits, *gstate);
 

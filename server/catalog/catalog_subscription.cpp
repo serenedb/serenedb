@@ -49,7 +49,6 @@
 #include "replication/conninfo.h"
 #include "replication/publisher_session.h"
 #include "replication/subscription_engine.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::catalog {
 namespace {

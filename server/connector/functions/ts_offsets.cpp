@@ -356,8 +356,8 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
 
   auto root = std::make_unique<irs::BooleanFilter>();
   std::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
-  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts{
-    &match_owner, 1};
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts{&match_owner,
+                                                                 1};
   if (auto s =
         MakeSearchFilter(*root, conjuncts, column_getter, context, {}, nullptr);
       !s.ok()) {

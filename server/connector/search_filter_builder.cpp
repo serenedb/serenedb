@@ -93,7 +93,6 @@
 #include "pg/types/logical.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace magic_enum {
 

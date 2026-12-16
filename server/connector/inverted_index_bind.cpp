@@ -1317,8 +1317,7 @@ std::vector<ColumnId> KeyColumnIds(const duckdb::CatalogEntry& relation,
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
-  const std::vector<std::unique_ptr<duckdb::Expression>>&
-    bound_expressions,
+  const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
   const duckdb::LogicalType& generated_pk_type) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
   auto top_k_scorer = catalog::TopKScorer(context, entry.options);

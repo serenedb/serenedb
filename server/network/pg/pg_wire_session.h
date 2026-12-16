@@ -156,9 +156,8 @@ struct CopyKind {
 // that own them).
 
 template<SocketKind Kind>
-class PgWireSession
-  : public Transport<Kind, PgWireSession<Kind>>,
-    public std::enable_shared_from_this<PgWireSession<Kind>> {
+class PgWireSession : public Transport<Kind, PgWireSession<Kind>>,
+                      public std::enable_shared_from_this<PgWireSession<Kind>> {
  public:
   using Deps = PgServerContext;
   static constexpr SocketKind kSocketKind = Kind;

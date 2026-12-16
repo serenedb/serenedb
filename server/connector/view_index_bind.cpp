@@ -55,7 +55,6 @@
 #include "pg/types/logical.h"
 #include "query/config_variable_names.h"
 #include "search/store.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -47,7 +47,6 @@
 #include "pg/connection_context.h"
 #include "pg/types/mapping.h"
 #include "replication/settings.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::replication {
 namespace {

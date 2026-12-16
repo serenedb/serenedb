@@ -1143,7 +1143,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(const TableFilter &duckdb_filte
 
 	duckdb_parquet::BloomFilterHeader filter_header;
 	// TODO the bloom filter could be encrypted, too, so need to double check that this is NOT the case
-	ArenaAllocator header_arena(allocator);
+	irs::ArenaAllocator header_arena(allocator);
 	ResizeableBuffer header_copy;
 	ReadThrift(transport, header_arena, allocator, header_copy, filter_header);
 	if (!filter_header.algorithm.__isset.BLOCK || !filter_header.compression.__isset.UNCOMPRESSED ||

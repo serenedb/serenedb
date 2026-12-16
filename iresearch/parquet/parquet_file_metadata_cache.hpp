@@ -42,7 +42,7 @@ struct ParquetFooterView {
 	AllocatedData copy;
 	const_data_ptr_t data = nullptr;
 	idx_t size = 0;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	duckdb_parquet::FileMetaData root;
 	//! The crypto metadata of an encrypted footer, and the bytes it points into
 	ResizeableBuffer crypto_bytes;

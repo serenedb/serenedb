@@ -104,7 +104,7 @@ template <class T>
 struct ModeStandard {
 	using MAP_TYPE = sql_value_map_t<T, ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &) {
+	static MAP_TYPE *CreateEmpty(irs::ArenaAllocator &) {
 		return new MAP_TYPE();
 	}
 	static MAP_TYPE *CreateEmpty(irs::TrackedAllocator<>) {
@@ -133,7 +133,7 @@ struct ModeStandard {
 struct ModeString {
 	using MAP_TYPE = OwningStringMap<ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &allocator) {
+	static MAP_TYPE *CreateEmpty(irs::ArenaAllocator &allocator) {
 		return new MAP_TYPE(allocator);
 	}
 	static MAP_TYPE *CreateEmpty(irs::TrackedAllocator<> allocator) {

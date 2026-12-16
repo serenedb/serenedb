@@ -461,11 +461,11 @@ struct ST_ReadSHP {
 		ShapefileIO io;
 		SHPHandlePtr shp_handle;
 		DBFHandlePtr dbf_handle;
-		ArenaAllocator arena;
+		irs::ArenaAllocator arena;
 		std::vector<idx_t> column_ids;
 
 		explicit ShapefileGlobalState(ClientContext &context, const std::string &file_name, std::vector<idx_t> column_ids_p)
-		    : shape_idx(0), io(FileSystem::GetFileSystem(context)), arena(BufferAllocator::Get(context)),
+		    : shape_idx(0), io(FileSystem::GetFileSystem(context)), arena(BufferAllocator::Get(context), irs::kBatchChunks),
 		      column_ids(std::move(column_ids_p)) {
 			shp_handle = OpenSHPFile(io, file_name);
 
@@ -485,7 +485,7 @@ struct ST_ReadSHP {
 	// Geometry Conversion
 	//------------------------------------------------------------------------------------------------------------------
 	struct ConvertPoint {
-		static void Convert(sgl::geometry &point, const SHPObjectPtr &shape, ArenaAllocator &arena) {
+		static void Convert(sgl::geometry &point, const SHPObjectPtr &shape, irs::ArenaAllocator &arena) {
 
 			// Create a point
 			point.set_type(sgl::geometry_type::POINT);
@@ -503,7 +503,7 @@ struct ST_ReadSHP {
 	};
 
 	struct ConvertLineString {
-		static void Convert(sgl::geometry &line, const SHPObjectPtr &shape, ArenaAllocator &arena) {
+		static void Convert(sgl::geometry &line, const SHPObjectPtr &shape, irs::ArenaAllocator &arena) {
 			if (shape->nParts == 1) {
 				// Create a line
 				line.set_type(sgl::geometry_type::LINESTRING);
@@ -556,7 +556,7 @@ struct ST_ReadSHP {
 	};
 
 	struct ConvertPolygon {
-		static void Convert(sgl::geometry &poly, const SHPObjectPtr &shape, ArenaAllocator &arena) {
+		static void Convert(sgl::geometry &poly, const SHPObjectPtr &shape, irs::ArenaAllocator &arena) {
 			// First off, check if there are more than one polygon.
 			// Each polygon is identified by a part with clockwise winding order
 			// we calculate the winding order by checking the sign of the area
@@ -645,7 +645,7 @@ struct ST_ReadSHP {
 	};
 
 	struct ConvertMultiPoint {
-		static void Convert(sgl::geometry &mpoint, const SHPObjectPtr &shape, ArenaAllocator &arena) {
+		static void Convert(sgl::geometry &mpoint, const SHPObjectPtr &shape, irs::ArenaAllocator &arena) {
 			mpoint.set_type(sgl::geometry_type::MULTI_POINT);
 
 			for (int i = 0; i < shape->nVertices; i++) {
@@ -666,7 +666,7 @@ struct ST_ReadSHP {
 
 	template <class OP>
 	static void ConvertGeomLoop(Vector &result, int record_start, idx_t count, SHPHandle &shp_handle,
-	                            ArenaAllocator &arena) {
+	                            irs::ArenaAllocator &arena) {
 		for (idx_t result_idx = 0; result_idx < count; result_idx++) {
 			const auto shape_idx = record_start++;
 			auto shape = SHPObjectPtr(SHPReadObject(shp_handle, shape_idx));
@@ -694,7 +694,7 @@ struct ST_ReadSHP {
 	}
 
 	static void ConvertGeometryVector(Vector &result, int record_start, idx_t count, SHPHandle shp_handle,
-	                                  ArenaAllocator &arena, int geom_type) {
+	                                  irs::ArenaAllocator &arena, int geom_type) {
 		switch (geom_type) {
 		case SHPT_NULL:
 			FlatVector::ValidityMutable(result).SetAllInvalid(count);
@@ -857,7 +857,7 @@ struct ST_ReadSHP {
 		auto &gstate = input.global_state->Cast<ShapefileGlobalState>();
 
 		// Reset the buffer allocator
-		gstate.arena.Reset();
+		gstate.arena.Rewind();
 
 		// Calculate how many record we can fit in the output
 		const auto output_size = std::min<int>(STANDARD_VECTOR_SIZE, bind_data.shape_count - gstate.shape_idx);

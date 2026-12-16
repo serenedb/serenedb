@@ -265,8 +265,8 @@ std::unique_ptr<duckdb::FunctionData> JsonExtractBind(
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     auto value = input.TryGetConstant(i);
     if (!value) {
-      return std::make_unique<PgPathData>(
-        Args, std::vector<duckdb::Value>{}, false);
+      return std::make_unique<PgPathData>(Args, std::vector<duckdb::Value>{},
+                                          false);
     }
     constants.push_back(value->DefaultCastAs(PathType(Args)));
   }
@@ -293,7 +293,8 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
   JsonFunctionState(irs::TrackedAllocator<> allocator,
                     duckdb::JSONReadFlags flags)
     : parser{flags, allocator},
-      results{std::make_shared<duckdb::ArenaAllocator>(allocator)} {
+      results{
+        std::make_shared<irs::ArenaAllocator>(allocator, irs::kBatchChunks)} {
     texts.arena = results.get();
     types.arena = results.get();
   }
@@ -311,17 +312,16 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
       ->Cast<JsonFunctionState>();
   }
 
-  duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
-    results->Reset();
+  irs::ArenaAllocator& Results(duckdb::Vector& vector) {
+    results->Rewind();
     duckdb::StringVector::AddAuxiliaryData(
       vector,
-      std::make_unique<duckdb::SharedDataHolder<duckdb::ArenaAllocator>>(
-        results));
+      std::make_unique<duckdb::SharedDataHolder<irs::ArenaAllocator>>(results));
     return *results;
   }
 
   duckdb::JSONTreeParser parser;
-  std::shared_ptr<duckdb::ArenaAllocator> results;
+  std::shared_ptr<irs::ArenaAllocator> results;
   duckdb::JSONStringWriter writer{
     duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   PgJsonPath path;
@@ -636,7 +636,7 @@ struct JsonSetData final : duckdb::FunctionData {
 struct JsonSetState final : duckdb::LocalTableFunctionState {
   JsonSetState(irs::TrackedAllocator<> allocator, duckdb::JSONReadFlags flags)
     : parser{flags, allocator},
-      arena{allocator},
+      arena{allocator, irs::kBatchChunks},
       keys{duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)} {
     values.arena = &arena;
     values.borrowed = true;
@@ -646,7 +646,7 @@ struct JsonSetState final : duckdb::LocalTableFunctionState {
   }
 
   duckdb::JSONTreeParser parser;
-  duckdb::ArenaAllocator arena;
+  irs::ArenaAllocator arena;
   duckdb::Vector keys;
   duckdb::JSONPathMatches<duckdb::string_t> values;
   duckdb::JSONPathMatches<duckdb::list_entry_t> names;
@@ -694,7 +694,7 @@ class JsonSetColumn {
 
 template<JsonSetFunction Function>
 void ExtractItems(JsonSetState& state, std::string_view json) {
-  state.arena.Reset();
+  state.arena.Rewind();
   if constexpr (Function == JsonSetFunction::ArrayElements ||
                 Function == JsonSetFunction::ArrayElementsText) {
     constexpr auto kOutput = Function == JsonSetFunction::ArrayElements
@@ -1830,7 +1830,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     for (const auto& arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
-                                              duckdb::LogicalType::BOOLEAN}}) {
+                                           duckdb::LogicalType::BOOLEAN}}) {
       set.AddFunction(MakeJsonPopulateRecordsetFunction(arguments));
     }
     loader.AddFunction(std::move(set));
@@ -1840,7 +1840,7 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
     for (const auto& arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::ANY, JSON,
-                                              duckdb::LogicalType::BOOLEAN}}) {
+                                           duckdb::LogicalType::BOOLEAN}}) {
       duckdb::ScalarFunction function{
         "json_populate_record",     arguments,
         duckdb::LogicalType::ANY,   JsonPopulateRecordFunction,

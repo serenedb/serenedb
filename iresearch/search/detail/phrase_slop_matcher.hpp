@@ -63,7 +63,7 @@ struct MatchScratch {
   }
 
   MatchScratch(ArenaAllocator& arena, size_t n)
-    : MatchScratch{static_cast<std::byte*>(
+    : MatchScratch{reinterpret_cast<std::byte*>(
                      arena.AllocateAligned(Bytes(n), alignof(int64_t))),
                    n} {}
 

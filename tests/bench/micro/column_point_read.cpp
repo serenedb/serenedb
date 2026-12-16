@@ -388,7 +388,7 @@ void FetchAll(irs::ColumnReader::PointReader& reader,
     benchmark::DoNotOptimize(reader.FetchRow(rows[i], out, 0));
     if (out.GetType().InternalType() == duckdb::PhysicalType::VARCHAR &&
         (i & 1023) == 0) {
-      duckdb::StringVector::GetStringAllocator(out).Reset();
+      duckdb::StringVector::GetStringAllocator(out).Rewind();
     }
   }
 }

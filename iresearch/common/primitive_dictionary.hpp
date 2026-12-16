@@ -11,7 +11,7 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <optional>
 
@@ -65,12 +65,12 @@ public:
 	}
 
 	//! A dictionary whose buffers come from the arena and live as long as it does
-	PrimitiveDictionary(ArenaAllocator &arena_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
+	PrimitiveDictionary(irs::ArenaAllocator &arena_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
 	    : PrimitiveDictionary(std::nullopt, &arena_p, maximum_size_p, maximum_target_capacity_p) {
 	}
 
 private:
-	PrimitiveDictionary(std::optional<irs::TrackedAllocator<>> allocator_p, optional_ptr<ArenaAllocator> arena_p,
+	PrimitiveDictionary(std::optional<irs::TrackedAllocator<>> allocator_p, optional_ptr<irs::ArenaAllocator> arena_p,
 	                    idx_t maximum_size_p, idx_t maximum_target_capacity_p)
 	    : allocator(allocator_p), arena(arena_p), maximum_size(maximum_size_p), size(0),
 	      maximum_capacity(NextPowerOfTwo(maximum_size * LOAD_FACTOR)),
@@ -285,7 +285,7 @@ private:
 
 private:
 	std::optional<irs::TrackedAllocator<>> allocator;
-	optional_ptr<ArenaAllocator> arena;
+	optional_ptr<irs::ArenaAllocator> arena;
 
 	//! Maximum size and current size
 	const idx_t maximum_size;

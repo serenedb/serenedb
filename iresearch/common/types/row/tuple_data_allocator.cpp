@@ -26,7 +26,7 @@ TupleDataBlock::TupleDataBlock(TupleDataBlock &&other) noexcept : capacity(0), s
 }
 
 TupleDataAllocator::TupleDataAllocator(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
-                                       MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
+                                       MemoryTag tag_p, std::shared_ptr<irs::ArenaAllocator> stl_allocator_p,
                                        QueryContext context_p)
     : stl_allocator(std::move(stl_allocator_p)), buffer_manager(buffer_manager), context(context_p),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p), row_blocks(*stl_allocator),
@@ -90,7 +90,7 @@ irs::TrackedAllocator<> TupleDataAllocator::GetAllocator() {
 	return buffer_manager.GetBufferAllocator();
 }
 
-ArenaAllocator &TupleDataAllocator::GetStlAllocator() {
+irs::ArenaAllocator &TupleDataAllocator::GetStlAllocator() {
 	return *stl_allocator;
 }
 
@@ -124,7 +124,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 	D_ASSERT(count != 0);
 	auto &chunks = segment.chunks;
 	if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
-		chunks.push_back(stl_allocator->MakeUnsafePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
+		chunks.push_back(irs::MakeArenaUnique<TupleDataChunk>(*stl_allocator, *::new (stl_allocator->Allocate<absl::Mutex>(1)) absl::Mutex));
 	}
 	auto &chunk = *chunks.back();
 	D_ASSERT(chunk.count + count <= STANDARD_VECTOR_SIZE);
@@ -150,7 +150,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 				chunks.pop_back();
 			}
 		};
-		auto part_ptr = stl_allocator->MakeUnsafePtr<TupleDataChunkPart>(chunk.lock.get());
+		auto part_ptr = irs::MakeArenaUnique<TupleDataChunkPart>(*stl_allocator, chunk.lock.get());
 		part_ptr->row_block_index = row_block_index;
 		part_ptr->row_block_offset = NumericCast<uint32_t>(row_block.size);
 		part_ptr->count = 0;
@@ -212,8 +212,8 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment &segment, TupleDataPinSt
 
 void TupleDataAllocator::ReleasePreviousBlocks(TupleDataPinState &pin_state, TupleDataSegment &segment) {
 	D_ASSERT(this == segment.allocator.get());
-	const auto release = [&](arena_vector<BufferHandle> &pinned_handles, buffer_handle_map_t &handles,
-	                         arena_vector<TupleDataBlock> &blocks) {
+	const auto release = [&](irs::SharedArenaVector<BufferHandle> &pinned_handles, buffer_handle_map_t &handles,
+	                         irs::SharedArenaVector<TupleDataBlock> &blocks) {
 		if (handles.empty() || blocks.empty()) {
 			return;
 		}
@@ -646,9 +646,9 @@ void TupleDataAllocator::ReleaseOrStoreHandles(TupleDataPinState &pin_state, Tup
 }
 
 void TupleDataAllocator::ReleaseOrStoreHandlesInternal(TupleDataSegment &segment,
-                                                       arena_vector<BufferHandle> &pinned_handles,
+                                                       irs::SharedArenaVector<BufferHandle> &pinned_handles,
                                                        buffer_handle_map_t &handles, const ContinuousIdSet &block_ids,
-                                                       arena_vector<TupleDataBlock> &blocks,
+                                                       irs::SharedArenaVector<TupleDataBlock> &blocks,
                                                        TupleDataPinProperties properties) {
 	bool found_handle;
 	do {

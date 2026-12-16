@@ -93,7 +93,7 @@ UngroupedAggregateState::~UngroupedAggregateState() {
 		auto state_ptr = aggregate_data[i].get();
 		Vector state_vector(LogicalType::POINTER, data_ptr_cast(&state_ptr), 1);
 
-		ArenaAllocator allocator(irs::GlobalAccount());
+		irs::ArenaAllocator allocator(irs::GlobalAccount());
 		AggregateInputData aggr_input_data(functions[i], bind_data[i].get(), allocator);
 		destructor(state_vector, aggr_input_data, 1);
 	}
@@ -289,7 +289,7 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState &state, D
 // Local State
 //===--------------------------------------------------------------------===//
 LocalUngroupedAggregateState::LocalUngroupedAggregateState(GlobalUngroupedAggregateState &gstate)
-    : owned_allocator(std::make_unique<ArenaAllocator>(gstate.client_allocator)), allocator(*owned_allocator),
+    : owned_allocator(std::make_unique<irs::ArenaAllocator>(gstate.client_allocator)), allocator(*owned_allocator),
       state(gstate.state), repeated_state_vector(LogicalType::POINTER) {
 }
 

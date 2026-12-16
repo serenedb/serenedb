@@ -143,7 +143,7 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 }
 
 void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) {
-	ArenaAllocator arena(irs::GlobalAccount());
+	irs::ArenaAllocator arena(irs::GlobalAccount());
 	JSONBuilder builder(arena);
 	double total_time = 0;
 	bool has_timing = false;

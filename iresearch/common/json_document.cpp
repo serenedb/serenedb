@@ -17,7 +17,7 @@
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -232,7 +232,7 @@ using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
 
 struct JSONTreeParserState {
 	explicit JSONTreeParserState(irs::TrackedAllocator<> allocator)
-	    : buffers(allocator), nodes(JSONStateAllocator<JSONNode>(allocator)), strings(allocator) {
+	    : buffers(allocator), nodes(JSONStateAllocator<JSONNode>(allocator)), strings(allocator, irs::kBatchChunks) {
 		parser.set_allocator(&buffers.callbacks);
 	}
 
@@ -249,7 +249,7 @@ struct JSONTreeParserState {
 	JSONNodes nodes;
 	std::vector<JSONBuildFrame> frames;
 	std::vector<idx_t> open;
-	ArenaAllocator strings;
+	irs::ArenaAllocator strings;
 	std::vector<uint32_t> active;
 	std::vector<uint64_t> stamps;
 	uint64_t stamp = 0;
@@ -296,7 +296,7 @@ struct JSONBuildContext {
 	JSONReadFlags flags;
 	JSONNodes &nodes;
 	std::vector<JSONBuildFrame> &frames;
-	optional_ptr<ArenaAllocator> keep;
+	optional_ptr<irs::ArenaAllocator> keep;
 	const char *input;
 	const char *input_end;
 	bool borrowed = false;
@@ -792,7 +792,7 @@ idx_t JSONTreeParser::NodeCount() const {
 
 void JSONTreeParser::Clear() {
 	state->nodes.clear();
-	state->strings.Reset();
+	state->strings.Rewind();
 }
 
 const JSONNode *JSONTreeParser::Node(idx_t index) const {
@@ -1504,21 +1504,21 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+DUCKDB_NOINLINE static string_t CopyJSONText(irs::ArenaAllocator &arena, std::string_view text) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
 	auto copy = char_ptr_cast(arena.Allocate(size));
 	memcpy(copy, text.data(), size);
 	return string_t(copy, size);
 }
 
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
+static inline string_t KeepJSONText(irs::ArenaAllocator &arena, std::string_view text, bool borrow) {
 	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
 		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
 	}
 	return CopyJSONText(arena, text);
 }
 
-static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
+static simdjson::error_code KeepMinifiedJSON(irs::ArenaAllocator &arena, std::string_view text, string_t &result,
                                              bool borrow) {
 	if (!JSONHasWhitespace(text)) {
 		result = KeepJSONText(arena, text, borrow);
@@ -1900,7 +1900,7 @@ struct JSONPathCapture {
 		return code;
 	}
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 	const JSONSource &source;
 	JSONPathMatches<T> &matches;
 	optional_ptr<std::vector<idx_t>> trailing;
@@ -3406,7 +3406,7 @@ char *JSONStringWriter::WriteString(char *out, std::string_view value, JSONWrite
 	return WriteEscapedString(out, value);
 }
 
-JSONBuilder::JSONBuilder(ArenaAllocator &arena_p) : arena(arena_p) {
+JSONBuilder::JSONBuilder(irs::ArenaAllocator &arena_p) : arena(arena_p) {
 }
 
 JSONBuildValue *JSONBuilder::Make(JSONValueType type) {
@@ -3704,7 +3704,7 @@ struct JSONWriter::State {
 	State() : arena(irs::GlobalAccount()), builder(arena) {
 	}
 
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	JSONBuilder builder;
 	JSONBuildValue *root = nullptr;
 };

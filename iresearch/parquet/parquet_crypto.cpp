@@ -7,7 +7,7 @@
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/blob.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/assert.hpp"

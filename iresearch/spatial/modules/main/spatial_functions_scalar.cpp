@@ -39,7 +39,7 @@ namespace {
 
 class LocalState final : public FunctionLocalState {
 public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
+	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context), irs::kBatchChunks), allocator(arena) {
 	}
 
 	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
@@ -52,7 +52,7 @@ public:
 	sgl::geometry *DeserializeToHeap(const string_t &blob);
 	string_t Serialize(Vector &vector, const sgl::geometry &geom);
 
-	ArenaAllocator &GetArena() {
+	irs::ArenaAllocator &GetArena() {
 		return arena;
 	}
 	GeometryAllocator &GetAllocator() {
@@ -60,7 +60,7 @@ public:
 	}
 
 private:
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	GeometryAllocator allocator;
 };
 
@@ -71,7 +71,7 @@ std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, con
 
 LocalState &LocalState::ResetAndGet(ExpressionState &state) {
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-	local_state.arena.Reset();
+	local_state.arena.Rewind();
 	return local_state;
 }
 
@@ -133,7 +133,7 @@ struct ST_Affine {
 		for (idx_t out_idx = 0; out_idx < args.size(); out_idx++) {
 
 			// Reset the arena after every iteration, to avoid holding onto too much memory
-			lstate.GetArena().Reset();
+			lstate.GetArena().Rewind();
 
 			const auto geom_idx = geom_format.sel->get_index(out_idx);
 			if (!geom_format.validity.RowIsValid(geom_idx)) {
@@ -198,7 +198,7 @@ struct ST_Affine {
 		    [&](const string_t &geom_blob, const double a, const double b, const double d, const double e,
 		        const double xoff, const double yoff) {
 			    // Reset the arena after every iteration, to avoid holding onto too much memory
-			    lstate.GetArena().Reset();
+			    lstate.GetArena().Rewind();
 
 			    // Deserialize the geometry
 			    sgl::geometry geom;
@@ -4899,7 +4899,7 @@ struct ST_LocateAlong {
 		    args.data[0], args.data[1], args.data[2], result,
 		    [&](const string_t &blob, const double measure, const double offset) {
 			    // Reset after each execution, because this can be quite memory hungry
-			    lstate.GetArena().Reset();
+			    lstate.GetArena().Rewind();
 
 			    sgl::geometry geom;
 			    lstate.Deserialize(blob, geom);
@@ -5031,7 +5031,7 @@ struct ST_LocateBetween {
 			}
 
 			// Reset after each execution, because this can be quite memory hungry
-			lstate.GetArena().Reset();
+			lstate.GetArena().Rewind();
 
 			sgl::geometry geom;
 			lstate.Deserialize(geom_data[geom_idx], geom);

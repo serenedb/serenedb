@@ -134,12 +134,12 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionI
 }
 
 JSONFunctionLocalState::JSONFunctionLocalState(irs::TrackedAllocator<> allocator, JSONReadFlags read_flags)
-    : results(std::make_shared<ArenaAllocator>(allocator)), arena(allocator), parser(read_flags, allocator),
+    : results(std::make_shared<irs::ArenaAllocator>(allocator, irs::kBatchChunks)), arena(allocator, irs::kBatchChunks), parser(read_flags, allocator),
       second_parser(read_flags, allocator), writer(JSONCommon::WRITE_FLAG) {
 }
 
-ArenaAllocator &JSONFunctionLocalState::Results(Vector &strings) {
-	StringVector::AddAuxiliaryData(strings, std::make_unique<SharedDataHolder<ArenaAllocator>>(results));
+irs::ArenaAllocator &JSONFunctionLocalState::Results(Vector &strings) {
+	StringVector::AddAuxiliaryData(strings, std::make_unique<SharedDataHolder<irs::ArenaAllocator>>(results));
 	return *results;
 }
 
@@ -191,8 +191,8 @@ std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(C
 
 JSONFunctionLocalState &JSONFunctionLocalState::ResetAndGet(ExpressionState &state) {
 	auto &lstate = ExecuteFunctionState::GetFunctionState(state)->Cast<JSONFunctionLocalState>();
-	lstate.arena.Reset();
-	lstate.results->Reset();
+	lstate.arena.Rewind();
+	lstate.results->Rewind();
 	return lstate;
 }
 

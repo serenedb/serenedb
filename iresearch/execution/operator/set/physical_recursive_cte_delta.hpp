@@ -48,7 +48,7 @@ struct RecursiveCTEKeyDeltaState {
 	SelectionVector equal_groups_a;
 	SelectionVector equal_groups_b;
 	AggregateHTLookupState lookup_state;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	RowOperationsState row_state;
 	std::vector<data_ptr_t> new_group_addresses;
 	RecursiveCTEGroupAddressSet touched_addresses;

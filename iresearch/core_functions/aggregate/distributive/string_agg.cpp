@@ -49,7 +49,7 @@ struct StringAggFunction {
 		return true;
 	}
 
-	static inline void PerformOperation(StringAggState &state, ArenaAllocator &allocator, const char *str,
+	static inline void PerformOperation(StringAggState &state, irs::ArenaAllocator &allocator, const char *str,
 	                                    const char *sep, idx_t str_size, idx_t sep_size) {
 		idx_t new_size;
 		auto current_size = state.value.GetSize();
@@ -88,7 +88,7 @@ struct StringAggFunction {
 		state.value.SetSizeAndFinalize(new_size, state.alloc_size);
 	}
 
-	static inline void PerformOperation(StringAggState &state, ArenaAllocator &allocator, string_t str,
+	static inline void PerformOperation(StringAggState &state, irs::ArenaAllocator &allocator, string_t str,
 	                                    optional_ptr<FunctionData> data_p) {
 		auto &data = data_p->Cast<StringAggBindData>();
 		PerformOperation(state, allocator, str.GetData(), data.sep.c_str(), str.GetSize(), data.sep.size());

@@ -25,7 +25,7 @@
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/json/json_deserializer.hpp>
 #include <iresearch/json/json_serializer.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -69,7 +69,7 @@ void CheckSegmentFileSize(uint64_t size, std::string_view source) {
 
 std::string WriteSegmentList(std::span<const Segment* const> segments) {
   auto allocator = GlobalAccount();
-  duckdb::ArenaAllocator arena{allocator};
+  ArenaAllocator arena{allocator};
   duckdb::JSONBuilder builder{arena};
   duckdb::JsonSerializer out{builder, false, false, true};
   out.WriteProperty(kListVersion, "version",

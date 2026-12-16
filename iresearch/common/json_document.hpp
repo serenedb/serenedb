@@ -15,7 +15,7 @@
 #include <memory>
 #include <vector>
 #include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <cstring>
 #include <functional>
@@ -347,7 +347,7 @@ struct JSONPathMatches {
 	bool borrowed = false;
 	bool nul = false;
 	JSONValueType root = JSONValueType::INVALID;
-	optional_ptr<ArenaAllocator> arena;
+	optional_ptr<irs::ArenaAllocator> arena;
 	optional_ptr<Vector> keys;
 	idx_t key_rows = 0;
 	idx_t key_expected = 0;
@@ -495,7 +495,7 @@ public:
 	idx_t Size() const {
 		return used;
 	}
-	void Into(char *data, idx_t capacity, ArenaAllocator *arena = nullptr) {
+	void Into(char *data, idx_t capacity, irs::ArenaAllocator *arena = nullptr) {
 		Clear();
 		target = data;
 		target_capacity = capacity;
@@ -589,7 +589,7 @@ private:
 	std::string buffer;
 	char *target = nullptr;
 	idx_t target_capacity = 0;
-	ArenaAllocator *target_arena = nullptr;
+	irs::ArenaAllocator *target_arena = nullptr;
 	idx_t used = 0;
 	std::vector<uint32_t> counts;
 	std::vector<TreeFrame<JSONNode>> node_frames;
@@ -599,7 +599,7 @@ private:
 
 class JSONWriteTarget {
 public:
-	JSONWriteTarget(JSONStringWriter &writer_p, char *data, idx_t capacity, ArenaAllocator *arena = nullptr)
+	JSONWriteTarget(JSONStringWriter &writer_p, char *data, idx_t capacity, irs::ArenaAllocator *arena = nullptr)
 	    : writer(writer_p) {
 		writer.Into(data, capacity, arena);
 	}
@@ -625,7 +625,7 @@ bool JSONRewritePadded(JSONTreeParser &parser, JSONStringWriter &writer, const c
                        AllocatedData &out, idx_t &size, JSONParseError &error);
 
 template <class WRITE, class FINISH>
-bool JSONWriteBufferToArena(ArenaAllocator &allocator, idx_t size_hint, JSONStringWriter &writer, WRITE &&write,
+bool JSONWriteBufferToArena(irs::ArenaAllocator &allocator, idx_t size_hint, JSONStringWriter &writer, WRITE &&write,
                             FINISH &&finish) {
 	const auto capacity = JSONStringWriter::RewriteReserve(size_hint);
 	const auto buffer = StringVector::AllocateShrinkableBuffer(allocator, capacity);
@@ -653,7 +653,7 @@ bool JSONWriteToVector(Vector &vector, idx_t size_hint, JSONStringWriter &writer
 
 class JSONBuilder {
 public:
-	explicit JSONBuilder(ArenaAllocator &arena);
+	explicit JSONBuilder(irs::ArenaAllocator &arena);
 
 	JSONBuildValue *Null();
 	JSONBuildValue *Boolean(bool value);
@@ -674,7 +674,7 @@ private:
 	const char *CopyString(std::string_view value);
 
 private:
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 };
 
 class JSONValue {

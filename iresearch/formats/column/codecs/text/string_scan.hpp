@@ -33,7 +33,7 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -305,7 +305,7 @@ inline char* Reserve(TrackedScratchVector<char>& scratch, uint64_t bytes) {
   return scratch.data();
 }
 
-inline char* Reserve(duckdb::ArenaAllocator& arena, uint64_t bytes) {
+inline char* Reserve(ArenaAllocator& arena, uint64_t bytes) {
   return duckdb::char_ptr_cast(arena.Allocate(bytes));
 }
 
@@ -322,8 +322,8 @@ std::string_view DecodeAfter(const Decoder& decoder, std::string_view prefix,
   if (dec > room) [[unlikely]] {
     ThrowCorrupted("text", "entry is inconsistent");
   }
-  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-    out.ShrinkHead(room - dec);
+  if constexpr (std::is_same_v<Out, ArenaAllocator>) {
+    out.Shrink(at, prefix.size() + room, prefix.size() + dec);
   }
   return {at, prefix.size() + dec};
 }

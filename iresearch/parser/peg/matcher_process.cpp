@@ -25,7 +25,7 @@ private:
 	bool completed = false;
 };
 
-arena_ptr<MatchProcess> AtomicMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> AtomicMatcher::StartMatch(MatchState &state) const {
 	return state.Make<AtomicMatchProcess>(*this, state);
 }
 
@@ -101,7 +101,7 @@ private:
 	bool awaiting_child = false;
 };
 
-arena_ptr<MatchProcess> ListMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> ListMatcher::StartMatch(MatchState &state) const {
 	return state.Make<ListMatchProcess>(*this, state);
 }
 
@@ -187,11 +187,11 @@ private:
 	bool awaiting_child = false;
 };
 
-arena_ptr<MatchProcess> ChoiceMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> ChoiceMatcher::StartMatch(MatchState &state) const {
 	return state.Make<ChoiceMatchProcess<false>>(*this, state);
 }
 
-arena_ptr<MatchProcess> LiteralChoiceMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> LiteralChoiceMatcher::StartMatch(MatchState &state) const {
 	return state.Make<ChoiceMatchProcess<true>>(*this, state, SelectChild(state.token_iterator));
 }
 
@@ -230,7 +230,7 @@ private:
 	bool awaiting_child = false;
 };
 
-arena_ptr<MatchProcess> OptionalMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> OptionalMatcher::StartMatch(MatchState &state) const {
 	return state.Make<OptionalMatchProcess>(*this, state);
 }
 
@@ -285,7 +285,7 @@ private:
 	bool awaiting_child = false;
 };
 
-arena_ptr<MatchProcess> RepeatMatcher::StartMatch(MatchState &state) const {
+irs::ArenaUniquePtr<MatchProcess> RepeatMatcher::StartMatch(MatchState &state) const {
 	return state.Make<RepeatMatchProcess>(*this, state);
 }
 

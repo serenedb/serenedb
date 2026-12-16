@@ -27,7 +27,7 @@ namespace {
 
 class LocalState final : public FunctionLocalState {
 public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
+	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context), irs::kBatchChunks), allocator(arena) {
 	}
 
 	static std::unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &params);
@@ -37,7 +37,7 @@ public:
 	void Deserialize(const string_t &blob, sgl::geometry &geom);
 	string_t Serialize(Vector &vector, const sgl::geometry &geom);
 
-	ArenaAllocator &GetArena() {
+	irs::ArenaAllocator &GetArena() {
 		return arena;
 	}
 	GeometryAllocator &GetAllocator() {
@@ -45,7 +45,7 @@ public:
 	}
 
 private:
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	GeometryAllocator allocator;
 };
 
@@ -55,7 +55,7 @@ std::unique_ptr<FunctionLocalState> LocalState::InitCast(CastLocalStateParameter
 
 LocalState &LocalState::ResetAndGet(CastParameters &state) {
 	auto &local_state = state.local_state->Cast<LocalState>();
-	local_state.arena.Reset();
+	local_state.arena.Rewind();
 	return local_state;
 }
 

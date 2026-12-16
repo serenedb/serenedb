@@ -123,7 +123,7 @@ struct ApproxQuantileOperation {
 		if (!state.h) {
 			// the digest and its buffers live in the aggregate's arena, so an aborted query does not leak them
 			auto &allocator = unary_input.input.allocator;
-			state.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, 100);
+			state.h = ::new (allocator.Allocate<duckdb_tdigest::TDigest>(1)) duckdb_tdigest::TDigest(allocator, 100);
 		}
 		state.h->add(val);
 		state.pos++;
@@ -137,10 +137,10 @@ struct ApproxQuantileOperation {
 		D_ASSERT(source.h);
 		auto &allocator = aggr_input_data.allocator;
 		if (!target.h) {
-			target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, 100);
+			target.h = ::new (allocator.Allocate<duckdb_tdigest::TDigest>(1)) duckdb_tdigest::TDigest(allocator, 100);
 		} else if (&target.h->getAllocator() != &allocator) {
 			// Copied states can share a sink arena across partitions being combined in parallel.
-			target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
+			target.h = ::new (allocator.Allocate<duckdb_tdigest::TDigest>(1)) duckdb_tdigest::TDigest(allocator, *target.h);
 		}
 		target.h->merge(source.h);
 		target.pos += source.pos;
@@ -273,7 +273,7 @@ void ApproxQuantileImportState(AggregateImportInputData &input) {
 			throw InvalidInputException(
 			    "Invalid approx_quantile state - non-zero count requires at least one centroid");
 		}
-		arena_vector<duckdb_tdigest::Centroid> centroids(input.allocator);
+		irs::SharedArenaVector<duckdb_tdigest::Centroid> centroids(input.allocator);
 		centroids.reserve(centroid_list.GetListLength());
 		for (const auto centroid_entry : centroid_list.GetChildValues()) {
 			const auto mean_entry = centroid_entry.template GetChildValue<0>();
@@ -283,8 +283,8 @@ void ApproxQuantileImportState(AggregateImportInputData &input) {
 			}
 			centroids.emplace_back(mean_entry.GetValue(), weight_entry.GetValue());
 		}
-		auto digest = input.allocator.Make<duckdb_tdigest::TDigest>(
-		    std::move(centroids), duckdb::arena_vector<duckdb_tdigest::Centroid>(input.allocator), 100, 0, 0);
+		auto digest = ::new (input.allocator.Allocate<duckdb_tdigest::TDigest>(1)) duckdb_tdigest::TDigest(
+		    std::move(centroids), irs::SharedArenaVector<duckdb_tdigest::Centroid>(input.allocator), 100, 0, 0);
 		digest->setMinMax(min_entry.GetValue(), max_entry.GetValue());
 		state.pos = count_entry.GetValue();
 		state.h = digest;

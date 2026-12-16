@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/winapi.hpp"
 #include <string>
 #include <stdint.h>
@@ -15,7 +16,6 @@
 
 namespace duckdb {
 class StringHeap;
-class ArenaAllocator;
 
 struct bignum_t {
 	string_t data;
@@ -57,23 +57,23 @@ struct BignumIntermediate {
 	//! If the most significant bit of the first byte is set.
 	bool IsMSBSet() const;
 	//! Initializes our bignum to 0 and 1 byte
-	void Initialize(ArenaAllocator &allocator);
+	void Initialize(irs::ArenaAllocator &allocator);
 	//! If necessary, we reallocate our intermediate to the next power of 2.
-	void Reallocate(ArenaAllocator &allocator, idx_t min_size);
+	void Reallocate(irs::ArenaAllocator &allocator, idx_t min_size);
 	static uint32_t GetStartDataPos(data_ptr_t data, idx_t size, bool is_negative);
 	uint32_t GetStartDataPos() const;
 	//! In case we have unnecessary extra 0's or 1's in our bignum we trim them
 	static idx_t Trim(data_ptr_t data, uint32_t &size, bool is_negative);
 	void Trim();
 	//! Add a BignumIntermediate to another BignumIntermediate, equivalent of a +=
-	void AddInPlace(ArenaAllocator &allocator, const BignumIntermediate &rhs);
+	void AddInPlace(irs::ArenaAllocator &allocator, const BignumIntermediate &rhs);
 	//! Adds two BignumIntermediates and returns a string_t result, equivalent of a +
 	static string_t Add(StringHeap &heap, const BignumIntermediate &lhs, const BignumIntermediate &rhs);
 	//! Negates a value, e.g., -x
 	string_t Negate(StringHeap &heap) const;
 	void NegateInPlace();
 	//! Exports to a bignum, either arena allocated
-	bignum_t ToBignum(ArenaAllocator &allocator);
+	bignum_t ToBignum(irs::ArenaAllocator &allocator);
 	//! Check if an over/underflow has occurred
 	static bool OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative);
 	bool OverOrUnderflow() const;

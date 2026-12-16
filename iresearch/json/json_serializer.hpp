@@ -2,7 +2,7 @@
 
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -59,7 +59,7 @@ public:
 
 	template <class T>
 	static std::string SerializeToString(T &value) {
-		ArenaAllocator arena(irs::GlobalAccount());
+		irs::ArenaAllocator arena(irs::GlobalAccount());
 		JSONBuilder builder(arena);
 		JsonSerializer serializer(builder, false, false, false);
 		value.Serialize(serializer);

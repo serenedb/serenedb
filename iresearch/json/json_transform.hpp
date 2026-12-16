@@ -13,7 +13,7 @@
 #include "iresearch/formats/value_codecs.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/json/json_common.hpp"
 
 namespace duckdb {

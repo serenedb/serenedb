@@ -434,7 +434,7 @@ data_ptr_t MatchProcessArena::AllocateInNewChunk(idx_t size) {
 	return result;
 }
 
-ParseResultAllocator::ParseResultAllocator() : arena(irs::GlobalAccount(), INITIAL_ARENA_CAPACITY) {
+ParseResultAllocator::ParseResultAllocator() : arena(irs::GlobalAccount(), {.first = 32 * 1024}) {
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {

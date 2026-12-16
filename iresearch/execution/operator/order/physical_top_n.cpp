@@ -3,7 +3,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -229,8 +229,8 @@ private:
 	}
 
 private:
-	ArenaAllocator arena_allocator;
-	arena_vector<SORT_KEY> heap;
+	irs::ArenaAllocator arena_allocator;
+	irs::ArenaVector<SORT_KEY> heap;
 	StringHeap sort_key_heap;
 	std::unique_ptr<SORT_KEY[]> row_keys;
 	std::unique_ptr<data_ptr_t[]> row_targets;

@@ -113,8 +113,8 @@ IRS_FORCE_INLINE std::string_view DecodeEntry(
   const auto n =
     table.Decode(reinterpret_cast<const uint8_t*>(data) + m.comp_off, first,
                  count, at, capacity);
-  if constexpr (std::is_same_v<Out, duckdb::ArenaAllocator>) {
-    out.ShrinkHead(capacity - n);
+  if constexpr (std::is_same_v<Out, ArenaAllocator>) {
+    out.Shrink(at, capacity, n);
   }
   return {at, n};
 }

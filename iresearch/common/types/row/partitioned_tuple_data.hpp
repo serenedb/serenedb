@@ -113,7 +113,7 @@ private:
 	BufferManager &buffer_manager;
 	//! The query context, used to attribute eviction/spill I/O of the partitions to the query
 	QueryContext context;
-	std::shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<irs::ArenaAllocator> stl_allocator;
 
 	std::shared_ptr<TupleDataLayout> layout_ptr;
 	const TupleDataLayout &layout;

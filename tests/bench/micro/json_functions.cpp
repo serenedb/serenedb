@@ -24,7 +24,7 @@
 #include <benchmark/benchmark.h>
 
 #include <iresearch/common/json_document.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,7 +46,7 @@ class JsonExtractor {
 
   template<JSONPathOutput Output>
   duckdb::string_t Extract(std::string_view json) {
-    _arena.Reset();
+    _arena.Rewind();
     duckdb::JSONParseError error;
     _parser.MatchPaths<Output>(json.data(), json.size(), _path.Tree(), _matches,
                                error);
@@ -54,7 +54,7 @@ class JsonExtractor {
   }
 
  private:
-  duckdb::ArenaAllocator _arena{irs::GlobalAccount()};
+  irs::ArenaAllocator _arena{irs::GlobalAccount()};
   duckdb::JSONTreeParser _parser{duckdb::JSON_TYPE_READ_FLAGS};
   duckdb::JSONPathMatches<duckdb::string_t> _matches;
   sdb::connector::PgJsonPath _path;

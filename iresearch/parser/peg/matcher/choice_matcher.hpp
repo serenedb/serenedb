@@ -17,7 +17,7 @@ public:
 	explicit ChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
 
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
+	DUCKDB_API irs::ArenaUniquePtr<MatchProcess> StartMatch(MatchState &state) const override;
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		for (auto &child_matcher : matchers) {

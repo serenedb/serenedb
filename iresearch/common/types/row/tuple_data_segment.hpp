@@ -14,7 +14,7 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
 #include "iresearch/storage/buffer/buffer_handle.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -119,7 +119,7 @@ public:
 	TupleDataChunk &operator=(TupleDataChunk &&) noexcept;
 
 	//! Add a part to this chunk
-	TupleDataChunkPart &AddPart(TupleDataSegment &segment, arena_ptr<TupleDataChunkPart> part_ptr);
+	TupleDataChunkPart &AddPart(TupleDataSegment &segment, irs::ArenaUniquePtr<TupleDataChunkPart> part_ptr);
 	//! Verify counts of the parts in this chunk
 	void Verify(const TupleDataSegment &segment) const;
 
@@ -166,9 +166,9 @@ public:
 	std::shared_ptr<TupleDataAllocator> allocator;
 	const TupleDataLayout &layout;
 	//! The chunks of this segment
-	std::vector<arena_ptr<TupleDataChunk>> chunks;
+	std::vector<irs::ArenaUniquePtr<TupleDataChunk>> chunks;
 	//! The chunk parts of this segment
-	std::vector<arena_ptr<TupleDataChunkPart>> chunk_parts;
+	std::vector<irs::ArenaUniquePtr<TupleDataChunkPart>> chunk_parts;
 	//! The tuple count of this segment
 	idx_t count;
 	//! The data size of this segment
@@ -177,14 +177,12 @@ public:
 	//! Lock for modifying pinned_handles
 	absl::Mutex pinned_handles_lock;
 	//! Where handles to row blocks will be stored with TupleDataPinProperties::KEEP_EVERYTHING_PINNED
-	arena_vector<BufferHandle> pinned_row_handles;
+	irs::SharedArenaVector<BufferHandle> pinned_row_handles;
 	//! Where handles to heap blocks will be stored with TupleDataPinProperties::KEEP_EVERYTHING_PINNED
-	arena_vector<BufferHandle> pinned_heap_handles;
-};
-
-template <>
-struct arena_deleter<TupleDataSegment> {
-	void operator()(TupleDataSegment *segment);
+	irs::SharedArenaVector<BufferHandle> pinned_heap_handles;
 };
 
 } // namespace duckdb
+
+template <>
+void irs::ArenaDelete<duckdb::TupleDataSegment>::operator()(duckdb::TupleDataSegment *segment) const noexcept;

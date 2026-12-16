@@ -236,7 +236,7 @@ class TiedTermsSelector : private util::Noncopyable {
 
   void Grow() {
     const auto capacity = std::max(2 * _states.size(), 2 * _keys.size());
-    auto* data = static_cast<state_type*>(
+    auto* data = reinterpret_cast<state_type*>(
       _arena->Reallocate(_states.data(), _states.size_bytes(),
                          capacity * sizeof(state_type), alignof(state_type)));
     std::ranges::uninitialized_value_construct(

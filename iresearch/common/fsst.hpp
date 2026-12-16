@@ -43,7 +43,7 @@ private:
 public:
 	[[noreturn]] static void ThrowDecodedStringTooLarge();
 
-	static string_t DecompressValue(void *duckdb_fsst_decoder, ArenaAllocator &str_allocator,
+	static string_t DecompressValue(void *duckdb_fsst_decoder, irs::ArenaAllocator &str_allocator,
 	                                const char *compressed_string, const idx_t compressed_string_len) {
 		const auto max_uncompressed_length = compressed_string_len * 8;
 		const auto fsst_decoder = static_cast<duckdb_fsst_decoder_t *>(duckdb_fsst_decoder);
@@ -78,7 +78,7 @@ public:
 		result.str.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(decompressed_string_size), string_t::INLINE_LENGTH);
 		return result.str;
 	}
-	static string_t DecompressValueWithPrefix(void *duckdb_fsst_decoder, ArenaAllocator &str_allocator,
+	static string_t DecompressValueWithPrefix(void *duckdb_fsst_decoder, irs::ArenaAllocator &str_allocator,
 	                                          const char *prefix, idx_t prefix_len, const char *compressed_suffix,
 	                                          const idx_t compressed_suffix_len) {
 		const auto max_uncompressed_length = prefix_len + compressed_suffix_len * 8;

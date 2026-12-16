@@ -490,7 +490,7 @@ ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
 
 static bool JSONToAnyCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	auto &lstate = parameters.local_state->Cast<JSONTransformLocalState>();
-	lstate.arena.Reset();
+	lstate.arena.Rewind();
 
 	JSONTransformOptions options(true, true, true, true);
 	options.delay_error = true;

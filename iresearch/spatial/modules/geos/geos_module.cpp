@@ -34,11 +34,11 @@ public:
 
 	static LocalState &ResetAndGet(ExpressionState &state) {
 		auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-		local_state.arena.Reset();
+		local_state.arena.Rewind();
 		return local_state;
 	}
 
-	ArenaAllocator &GetArena() {
+	irs::ArenaAllocator &GetArena() {
 		return arena;
 	}
 
@@ -50,7 +50,7 @@ public:
 	string_t Serialize(Vector &result, const GeosGeometry &geom) const;
 
 	// Most GEOS functions do not use an arena, so just use the default allocator
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)) {
+	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context), irs::kBatchChunks) {
 		ctx = GEOS_init_r();
 
 		GEOSContext_setErrorMessageHandler_r(
@@ -62,7 +62,7 @@ public:
 	}
 
 private:
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	GEOSContextHandle_t ctx;
 };
 
@@ -2546,7 +2546,7 @@ struct GeosUnaryAggFunction {
 	}
 
 	// Deserialize a GEOS geometry
-	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, ArenaAllocator &arena, const string_t &blob) {
+	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, irs::ArenaAllocator &arena, const string_t &blob) {
 		const auto ptr = blob.GetData();
 		const auto size = blob.GetSize();
 
@@ -2712,7 +2712,7 @@ struct ST_Union_Agg {
 	}
 
 	// Deserialize a GEOS geometry
-	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, ArenaAllocator &arena, const string_t &blob) {
+	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, irs::ArenaAllocator &arena, const string_t &blob) {
 		const auto ptr = blob.GetData();
 		const auto size = blob.GetSize();
 
@@ -2919,7 +2919,7 @@ struct GEOSCoverageAggFunction {
 	}
 
 	// Deserialize a GEOS geometry
-	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, ArenaAllocator &arena, const string_t &blob) {
+	static GEOSGeometry *Deserialize(const GEOSContextHandle_t context, irs::ArenaAllocator &arena, const string_t &blob) {
 		const auto ptr = blob.GetData();
 		const auto size = blob.GetSize();
 

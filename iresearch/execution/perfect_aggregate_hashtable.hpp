@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
@@ -64,9 +64,9 @@ protected:
 	SelectionVector sel;
 
 	//! The active arena allocator used by the aggregates for their internal state
-	std::unique_ptr<ArenaAllocator> aggregate_allocator;
+	std::unique_ptr<irs::ArenaAllocator> aggregate_allocator;
 	//! Owning arena allocators that this HT has data from
-	std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::unique_ptr<irs::ArenaAllocator>> stored_allocators;
 
 	ClusteredAggrState clustered_state;
 

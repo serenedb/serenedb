@@ -84,7 +84,7 @@ struct InternalApproxTopKState {
 		filter.resize(filter_size);
 	}
 
-	static void CopyValue(ApproxTopKValue &value, const ApproxTopKString &input, ArenaAllocator &allocator) {
+	static void CopyValue(ApproxTopKValue &value, const ApproxTopKString &input, irs::ArenaAllocator &allocator) {
 		value.str_val.hash = input.hash;
 		if (input.str.IsInlined()) {
 			// no need to copy

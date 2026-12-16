@@ -812,7 +812,7 @@ struct XmlAgg {
     state.is_set = false;
   }
 
-  static void Reserve(XmlAggState& state, duckdb::ArenaAllocator& allocator,
+  static void Reserve(XmlAggState& state, irs::ArenaAllocator& allocator,
                       size_t size) {
     if (size <= state.capacity) {
       return;
@@ -829,7 +829,7 @@ struct XmlAgg {
     state.capacity = static_cast<uint32_t>(capacity);
   }
 
-  static void Append(XmlAggState& state, duckdb::ArenaAllocator& allocator,
+  static void Append(XmlAggState& state, irs::ArenaAllocator& allocator,
                      std::string_view xml) {
     const std::string_view current{state.data, state.size};
     if (state.is_set && current.starts_with(kDeclarationStart)) {

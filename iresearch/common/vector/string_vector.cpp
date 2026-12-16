@@ -192,7 +192,7 @@ VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {
 	return vector.BufferMutable().Cast<VectorStringBuffer>();
 }
 
-ArenaAllocator &StringVector::GetStringAllocator(Vector &vector) {
+irs::ArenaAllocator &StringVector::GetStringAllocator(Vector &vector) {
 	return GetStringBuffer(vector).GetStringAllocator();
 }
 

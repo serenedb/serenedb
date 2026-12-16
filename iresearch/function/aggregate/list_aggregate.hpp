@@ -59,7 +59,6 @@ inline void ListUpdateFunction(Vector inputs[], AggregateInputData &aggr_input_d
 		while (run_end < count && states[run_end].GetValue() == state && is_appended(run_end)) {
 			run_end++;
 		}
-		aggr_input_data.allocator.AlignNext();
 		functions.AppendRows(aggr_input_data.allocator, state->linked_list, input_data, i, run_end - i);
 		i = run_end;
 	}
@@ -84,7 +83,6 @@ inline void ListClusterUpdate(Vector inputs[], AggregateInputData &aggr_input_da
 
 		if (!IGNORE_NULLS && !run_sel) {
 			// contiguous run covering [0, run.count) without NULL filtering - append in a single batch
-			aggr_input_data.allocator.AlignNext();
 			functions.AppendRows(aggr_input_data.allocator, state.linked_list, input_data, 0, run.count);
 			continue;
 		}
@@ -108,7 +106,6 @@ inline void ListClusterUpdate(Vector inputs[], AggregateInputData &aggr_input_da
 			       is_appended(entry_at(run_end))) {
 				run_end++;
 			}
-			aggr_input_data.allocator.AlignNext();
 			functions.AppendRows(aggr_input_data.allocator, state.linked_list, input_data, entry_idx, run_end - k);
 			k = run_end;
 		}

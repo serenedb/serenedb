@@ -400,7 +400,7 @@ private:
 	CryptoMetaData aad_crypto_metadata;
 
 	//! The page header views point into the prefetched bytes, or into these where they could not be read in place
-	ArenaAllocator header_arena;
+	irs::ArenaAllocator header_arena;
 	ResizeableBuffer header_copy;
 	AllocatedData header_plain;
 

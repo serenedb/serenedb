@@ -686,7 +686,7 @@ void JsonScanGlobal::ThrowObjectSizeError(idx_t object_size) const {
 
 JsonScan::JsonScan(JsonScanGlobal &global_p)
     : global(global_p), options(global_p.options), window(*global_p.ranges),
-      arena(BufferAllocator::Get(global_p.context)),
+      arena(BufferAllocator::Get(global_p.context), irs::kBatchChunks),
       parser(global_p.read_flags, BufferAllocator::Get(global_p.context)), writer(JSONCommon::WRITE_FLAG),
       transform_options(global_p.columns.transform_options), direct_memory(BufferAllocator::Get(global_p.context)),
       decoder(global_p.nodes, transform_options, parser, writer) {
@@ -1051,7 +1051,7 @@ bool JsonScan::AfterArrayRecord(idx_t record_size) {
 void JsonScan::ResetBatch() {
 	count = 0;
 	batch_bytes = 0;
-	arena.Reset();
+	arena.Rewind();
 	parser.Clear();
 }
 

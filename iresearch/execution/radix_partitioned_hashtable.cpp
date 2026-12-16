@@ -111,9 +111,9 @@ struct AggregatePartition : StateWithBlockableTasks {
 	//! Data of this partition whose aggregate states were exported to spillable storage
 	std::unique_ptr<ColumnDataCollection> exported_data;
 	//! When states spill, each partition holds its own arenas, released once the partition is scanned
-	std::shared_ptr<ArenaAllocator> allocator;
+	std::shared_ptr<irs::ArenaAllocator> allocator;
 	//! Arena holding the imported states (combining may steal from them, so it must live as long)
-	std::shared_ptr<ArenaAllocator> import_allocator;
+	std::shared_ptr<irs::ArenaAllocator> import_allocator;
 	//! Combine progress of this partition
 	std::atomic<idx_t> combine_chunk_count {0};
 	std::atomic<idx_t> combined_chunks {0};
@@ -264,7 +264,7 @@ public:
 	std::vector<std::unique_ptr<PartitionedTupleData>> local_data;
 	std::vector<std::unique_ptr<PartitionedTupleData>> spare_data ABSL_GUARDED_BY(lock);
 	//! Allocators used during the Sink/Finalize
-	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::shared_ptr<irs::ArenaAllocator>> stored_allocators;
 	idx_t stored_allocators_size;
 
 	//! Partitions that are finalized during GetData
@@ -376,7 +376,7 @@ void RadixHTGlobalSinkState::Destroy() {
 		if (!data || data->Count() == 0 || !data->GetLayout().HasDestructor()) {
 			continue;
 		}
-		ArenaAllocator allocator(irs::GlobalAccount());
+		irs::ArenaAllocator allocator(irs::GlobalAccount());
 		RowOperationsState row_state(allocator);
 		GroupedAggregateHashTable::DestroyStates(row_state, *data, partition->destroyed_chunks,
 		                                         partition->destroyed_rows,
@@ -910,7 +910,7 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 		lstate.abandoned_exported_data.resize(partition_count);
 	}
 	auto exported_radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(lstate.abandoned_exported_data.size());
-	ArenaAllocator scratch_allocator(Allocator::Get(context));
+	irs::ArenaAllocator scratch_allocator(Allocator::Get(context));
 	auto &partitions = lstate.abandoned_data->GetPartitions();
 	for (idx_t partition_idx = 0; partition_idx < partition_count; partition_idx++) {
 		auto &partition = *partitions[partition_idx];
@@ -1200,7 +1200,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 		}
 		AbandonHTData(context.client, ht, *lstate.abandoned_data);
 		ExportAbandonedData(context.client, gstate, lstate);
-		ht.GetAggregateAllocator()->FreeAll();
+		ht.GetAggregateAllocator()->Release();
 	}
 
 	// TODO: combine early and often
@@ -1258,7 +1258,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (gstate.spill_plan && (must_export || ShouldExportStates(gstate, lstate, ht))) {
 		// Everything this thread produced is in abandoned_data now, export it and free the arena
 		ExportAbandonedData(context.client, gstate, lstate);
-		ht.GetAggregateAllocator()->FreeAll();
+		ht.GetAggregateAllocator()->Release();
 	}
 
 	auto aggregate_allocator = ht.GetAggregateAllocator();
@@ -1498,7 +1498,7 @@ public:
 private:
 	//! Allocator and layout for finalizing state
 	TupleDataLayout layout;
-	ArenaAllocator aggregate_allocator;
+	irs::ArenaAllocator aggregate_allocator;
 	RowOperationsState row_state;
 
 	//! State and chunk for scanning
@@ -1571,7 +1571,7 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &si
 }
 
 RadixHTLocalSourceState::RadixHTLocalSourceState(ExecutionContext &context, const RadixPartitionedHashTable &radix_ht)
-    : layout(radix_ht.GetLayout().Copy()), aggregate_allocator(BufferAllocator::Get(context.client)),
+    : layout(radix_ht.GetLayout().Copy()), aggregate_allocator(BufferAllocator::Get(context.client), irs::kBatchChunks),
       row_state(aggregate_allocator), alive_sel(STANDARD_VECTOR_SIZE), alive_row_locations(LogicalType::POINTER) {
 	auto allocator = BufferAllocator::Get(context.client);
 	auto scan_chunk_types = radix_ht.group_types;
@@ -1588,7 +1588,7 @@ void RadixHTLocalSourceState::ResetForReuse() {
 	task_idx = DConstants::INVALID_INDEX;
 	ht.reset();
 	scan_status = RadixHTScanStatus::DONE;
-	aggregate_allocator.Reset();
+	aggregate_allocator.Rewind();
 	row_state.addresses.reset();
 	scan_state.Reset();
 	scan_chunk.Reset();
@@ -1676,7 +1676,7 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 		// Rebuild the exported states on an arena of their own, one chunk at a time, and combine
 		// them like the rest. Combining may steal from the imported states, so the arena lives
 		// until the scan is done.
-		partition.import_allocator = std::make_shared<ArenaAllocator>(BufferAllocator::Get(gstate.context));
+		partition.import_allocator = std::make_shared<irs::ArenaAllocator>(BufferAllocator::Get(gstate.context));
 		AggregateStateSpilling::ImportStates(gstate.context, sink.radix_ht.GetLayoutPtr(), *sink.spill_plan,
 		                                     *partition.exported_data, *partition.import_allocator,
 		                                     [&](TupleDataCollection &imported) { ht->Combine(imported); });
@@ -1880,7 +1880,7 @@ SourceResultType RadixPartitionedHashTable::GetData(ExecutionContext &context, D
 			for (auto null_group : null_groups) {
 				ConstantVector::SetNull(chunk.data[null_group], count_t(1));
 			}
-			ArenaAllocator allocator(BufferAllocator::Get(context.client));
+			irs::ArenaAllocator allocator(BufferAllocator::Get(context.client));
 			for (idx_t i = 0; i < op.aggregates.size(); i++) {
 				D_ASSERT(op.aggregates[i]->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
 				auto &aggr = op.aggregates[i]->Cast<BoundAggregateExpression>();

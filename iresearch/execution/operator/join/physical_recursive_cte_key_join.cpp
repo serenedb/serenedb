@@ -193,7 +193,7 @@ private:
 	std::vector<UnifiedVectorFormat> key_formats;
 	std::unique_ptr<ExpressionExecutor> probe_key_executor;
 	std::unique_ptr<RecursiveCTEKeyJoinHashTableState> hash_table_state;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	RowOperationsState row_state;
 	idx_t valid_probe_position = 0;
 	idx_t valid_probe_count = 0;

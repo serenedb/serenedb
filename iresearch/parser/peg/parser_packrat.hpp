@@ -9,7 +9,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 class Matcher;
@@ -24,7 +24,7 @@ struct ParserPackratEntry {
 
 class ParserPackratCache {
 public:
-	ParserPackratCache(ArenaAllocator &arena, idx_t first_token, idx_t slot_count);
+	ParserPackratCache(irs::ArenaAllocator &arena, idx_t first_token, idx_t slot_count);
 
 	optional_ptr<const ParserPackratEntry> Lookup(idx_t slot, idx_t token_index) const {
 		auto offset = token_index - first_token;
@@ -48,7 +48,7 @@ private:
 		return reinterpret_cast<bool *>(block + BLOCK_TOKENS);
 	}
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 	std::vector<ParserPackratEntry *> blocks;
 	idx_t first_token;
 	idx_t slot_count;

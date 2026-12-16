@@ -79,7 +79,7 @@ public:
 	//! The tree allocators.
 	//! We need to hold onto them for the tree lifetime,
 	//! not the lifetime of the local state that constructed part of the tree
-	mutable std::vector<std::unique_ptr<ArenaAllocator>> tree_allocators;
+	mutable std::vector<std::unique_ptr<irs::ArenaAllocator>> tree_allocators;
 	//! Finalize guard
 	mutable absl::Mutex lock;
 	//! Finalize stage

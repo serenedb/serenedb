@@ -24,7 +24,7 @@ namespace {
 
 class LocalState final : public FunctionLocalState {
 public:
-	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
+	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context), irs::kBatchChunks), allocator(arena) {
 	}
 
 	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
@@ -38,7 +38,7 @@ public:
 	}
 
 private:
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	GeometryAllocator allocator;
 };
 
@@ -49,7 +49,7 @@ std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, con
 
 LocalState &LocalState::ResetAndGet(ExpressionState &state) {
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState>();
-	local_state.arena.Reset();
+	local_state.arena.Rewind();
 	return local_state;
 }
 
@@ -295,7 +295,7 @@ struct MVTLayer {
 		}
 	}
 
-	void Combine(ArenaAllocator &allocator, const MVTLayer &other) {
+	void Combine(irs::ArenaAllocator &allocator, const MVTLayer &other) {
 		// Copy the features from the other into this, but reference the same values
 		auto other_feature = other.features_head;
 		while (other_feature) {
@@ -678,7 +678,7 @@ public:
 		}
 	}
 
-	void AddProperty(idx_t key, const string_t &value, ArenaAllocator &allocator) {
+	void AddProperty(idx_t key, const string_t &value, irs::ArenaAllocator &allocator) {
 		// We need to copy the string into the arena, as the input string might be temporary
 
 		MVTValue v;
@@ -733,7 +733,7 @@ public:
 		return geometry.empty();
 	}
 
-	void Finalize(ArenaAllocator &arena, MVTLayer &layer) {
+	void Finalize(irs::ArenaAllocator &arena, MVTLayer &layer) {
 		if (geometry.empty()) {
 			// No geometry, skip
 			return;

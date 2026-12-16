@@ -12,7 +12,7 @@ public:
 		dispatch_on_literal = true;
 	}
 
-	arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
+	irs::ArenaUniquePtr<MatchProcess> StartMatch(MatchState &state) const override;
 
 	idx_t SelectChild(TokenIterator &tokens) const {
 		auto entry = literal_children.find(tokens.CurrentLiteralInfo(table).LiteralId());

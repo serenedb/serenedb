@@ -13,11 +13,11 @@ StringHeap::StringHeap(irs::TrackedAllocator<> allocator) : allocator(allocator)
 }
 
 void StringHeap::Destroy() {
-	allocator.Destroy();
+	allocator.Release();
 }
 
 void StringHeap::Move(StringHeap &other) {
-	other.allocator.Move(allocator);
+	allocator = std::move(other.allocator);
 }
 
 idx_t StringHeap::SizeInBytes() const {

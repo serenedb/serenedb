@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-ParserPackratCache::ParserPackratCache(ArenaAllocator &arena_p, idx_t first_token_p, idx_t slot_count_p)
+ParserPackratCache::ParserPackratCache(irs::ArenaAllocator &arena_p, idx_t first_token_p, idx_t slot_count_p)
     : arena(arena_p), first_token(first_token_p), slot_count(slot_count_p) {
 }
 

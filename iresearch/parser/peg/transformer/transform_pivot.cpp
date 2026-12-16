@@ -83,7 +83,7 @@ void PEGTransformerFactory::InitializePivotStatementTrampoline(PEGTransformer &t
 	process.PushChild({list_pr.GetChild(1)}, 0);
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizePivotStatementTrampoline(PEGTransformer &transformer,
                                                         GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
@@ -224,7 +224,7 @@ void PEGTransformerFactory::InitializeUnpivotStatementTrampoline(PEGTransformer 
 	process.PushChild({list_pr.GetChild(1)}, 0);
 }
 
-arena_ptr<TransformResultValue>
+irs::ArenaUniquePtr<TransformResultValue>
 PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transformer,
                                                           GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();

@@ -60,7 +60,7 @@ bool BignumIntermediate::IsMSBSet() const {
 	}
 	return (data[0] & 0x80) != 0;
 }
-void BignumIntermediate::Initialize(ArenaAllocator &allocator) {
+void BignumIntermediate::Initialize(irs::ArenaAllocator &allocator) {
 	is_negative = false;
 	size = 1;
 	data = allocator.Allocate(size);
@@ -85,7 +85,7 @@ uint32_t BignumIntermediate::GetStartDataPos() const {
 	return GetStartDataPos(data, size, is_negative);
 }
 
-void BignumIntermediate::Reallocate(ArenaAllocator &allocator, idx_t min_size) {
+void BignumIntermediate::Reallocate(irs::ArenaAllocator &allocator, idx_t min_size) {
 	if (min_size < size) {
 		return;
 	}
@@ -144,7 +144,7 @@ bool BignumIntermediate::OverOrUnderflow() const {
 	return OverOrUnderflow(data, size, is_negative);
 }
 
-bignum_t BignumIntermediate::ToBignum(ArenaAllocator &allocator) {
+bignum_t BignumIntermediate::ToBignum(irs::ArenaAllocator &allocator) {
 	// This must be trimmed before transforming
 	Trim();
 	bignum_t result;
@@ -292,7 +292,7 @@ string_t BignumIntermediate::Add(StringHeap &heap, const BignumIntermediate &lhs
 	target.SetSizeAndFinalize(result_size_data + Bignum::BIGNUM_HEADER_SIZE, result_size);
 	return target;
 }
-void BignumIntermediate::AddInPlace(ArenaAllocator &allocator, const BignumIntermediate &rhs) {
+void BignumIntermediate::AddInPlace(irs::ArenaAllocator &allocator, const BignumIntermediate &rhs) {
 	const bool same_sign = is_negative == rhs.is_negative;
 	idx_t actual_size = size - GetStartDataPos();
 	idx_t actual_rhs_size = rhs.size - rhs.GetStartDataPos();

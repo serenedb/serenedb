@@ -54,6 +54,8 @@ struct ArenaChunks {
 
 inline constexpr size_t kMaxRetainedArenaBytes = size_t{64} << 10;
 
+inline constexpr ArenaChunks kBatchChunks{.keep = size_t{16} << 20};
+
 class ArenaAllocator {
  public:
   explicit ArenaAllocator(TrackedAllocator<> account,
@@ -73,6 +75,7 @@ class ArenaAllocator {
       _pos{std::exchange(other._pos, nullptr)},
       _end{std::exchange(other._end, nullptr)},
       _next{std::exchange(other._next, other._chunks.first)},
+      _allocated{std::exchange(other._allocated, 0)},
       _chunks{other._chunks} {}
 
   ArenaAllocator& operator=(ArenaAllocator&& other) noexcept {
@@ -84,20 +87,22 @@ class ArenaAllocator {
     _pos = std::exchange(other._pos, nullptr);
     _end = std::exchange(other._end, nullptr);
     _next = std::exchange(other._next, other._chunks.first);
+    _allocated = std::exchange(other._allocated, 0);
     _chunks = other._chunks;
     return *this;
   }
 
   ~ArenaAllocator() { Release(); }
 
-  void* Allocate(size_t bytes) {
+  byte_type* Allocate(size_t bytes) {
     if (bytes > static_cast<size_t>(_end - _pos)) [[unlikely]] {
       return AddChunk(bytes, 1);
     }
     return std::exchange(_pos, _pos + bytes);
   }
 
-  void* AllocateAligned(size_t bytes, size_t alignment) {
+  byte_type* AllocateAligned(size_t bytes,
+                             size_t alignment = alignof(uint64_t)) {
     SDB_ASSERT(std::has_single_bit(alignment));
     if (bytes == 0) {
       return nullptr;
@@ -107,16 +112,18 @@ class ArenaAllocator {
     if (!std::align(alignment, bytes, p, space)) [[unlikely]] {
       return AddChunk(bytes, alignment);
     }
-    _pos = static_cast<byte_type*>(p) + bytes;
-    return p;
+    auto* data = static_cast<byte_type*>(p);
+    _pos = data + bytes;
+    return data;
   }
 
   template<typename T>
   T* Allocate(size_t count) {
     if constexpr (alignof(T) == 1) {
-      return static_cast<T*>(Allocate(count * sizeof(T)));
+      return reinterpret_cast<T*>(Allocate(count * sizeof(T)));
     } else {
-      return static_cast<T*>(AllocateAligned(count * sizeof(T), alignof(T)));
+      return reinterpret_cast<T*>(
+        AllocateAligned(count * sizeof(T), alignof(T)));
     }
   }
 
@@ -125,15 +132,16 @@ class ArenaAllocator {
     return {Allocate<T>(count), count};
   }
 
-  void* Reallocate(void* p, size_t old_bytes, size_t bytes, size_t alignment) {
+  byte_type* Reallocate(void* p, size_t old_bytes, size_t bytes,
+                        size_t alignment = alignof(uint64_t)) {
     auto* data = static_cast<byte_type*>(p);
     if (data && data + old_bytes == _pos &&
         bytes <= old_bytes + static_cast<size_t>(_end - _pos)) {
       _pos = data + bytes;
-      return p;
+      return data;
     }
     if (bytes <= old_bytes) {
-      return p;
+      return data;
     }
     auto* moved = AllocateAligned(bytes, alignment);
     if (old_bytes != 0) {
@@ -144,9 +152,15 @@ class ArenaAllocator {
 
   void Shrink(const void* p, size_t old_bytes, size_t bytes) noexcept {
     SDB_ASSERT(bytes <= old_bytes);
-    const auto* data = static_cast<const byte_type*>(p);
-    if (data + old_bytes == _pos) {
+    const auto* end = static_cast<const byte_type*>(p) + old_bytes;
+    if (end == _pos) {
       _pos -= old_bytes - bytes;
+      return;
+    }
+    auto* chunk = _head ? _head->prev : nullptr;
+    if (chunk && end == Data(chunk) + chunk->used) {
+      chunk->used -= old_bytes - bytes;
+      Promote(chunk);
     }
   }
 
@@ -169,6 +183,7 @@ class ArenaAllocator {
     _pos = nullptr;
     _end = nullptr;
     _next = _chunks.first;
+    _allocated = 0;
   }
 
   void Release() noexcept {
@@ -196,6 +211,7 @@ class ArenaAllocator {
       }
       other._pos = nullptr;
       other._end = nullptr;
+      _allocated += other._allocated;
     }
     other.Release();
   }
@@ -215,13 +231,7 @@ class ArenaAllocator {
     return total;
   }
 
-  size_t AllocationSize() const noexcept {
-    size_t total = 0;
-    for (const auto* chunk = _head; chunk; chunk = chunk->prev) {
-      total += chunk->size;
-    }
-    return total;
-  }
+  size_t AllocationSize() const noexcept { return _allocated; }
 
  private:
   struct alignas(16) Chunk {
@@ -250,20 +260,37 @@ class ArenaAllocator {
     _account.deallocate(reinterpret_cast<byte_type*>(chunk), chunk->size);
   }
 
-  void* AddChunk(size_t bytes, size_t alignment) {
+  void Promote(Chunk* chunk) noexcept {
+    SDB_ASSERT(chunk == _head->prev);
+    auto* pos = Data(chunk) + chunk->used;
+    auto* end = reinterpret_cast<byte_type*>(chunk) + chunk->size;
+    if (end - pos <= _end - _pos) {
+      return;
+    }
+    _head->used = static_cast<size_t>(_pos - Data(_head));
+    _head->prev = std::exchange(chunk->prev, _head);
+    _head = chunk;
+    _pos = pos;
+    _end = end;
+    _next = std::max(_next, std::min(2 * chunk->size, _chunks.largest));
+  }
+
+  byte_type* AddChunk(size_t bytes, size_t alignment) {
     auto* chunk =
       TakeChunk(std::max(sizeof(Chunk) + bytes + alignment - 1, _next));
     void* p = Data(chunk);
     auto space = chunk->size - sizeof(Chunk);
     p = std::align(alignment, bytes, p, space);
     SDB_ASSERT(p);
-    auto* used = static_cast<byte_type*>(p) + bytes;
+    _allocated += chunk->size;
+    auto* data = static_cast<byte_type*>(p);
+    auto* used = data + bytes;
     auto* end = reinterpret_cast<byte_type*>(chunk) + chunk->size;
     if (_head && end - used <= _end - _pos) {
       chunk->used = static_cast<size_t>(used - Data(chunk));
       chunk->prev = _head->prev;
       _head->prev = chunk;
-      return p;
+      return data;
     }
     if (_head) {
       _head->used = static_cast<size_t>(_pos - Data(_head));
@@ -273,7 +300,7 @@ class ArenaAllocator {
     _pos = used;
     _end = end;
     _next = std::min(2 * chunk->size, _chunks.largest);
-    return p;
+    return data;
   }
 
   TrackedAllocator<byte_type> _account;
@@ -282,6 +309,7 @@ class ArenaAllocator {
   byte_type* _pos = nullptr;
   byte_type* _end = nullptr;
   size_t _next;
+  size_t _allocated = 0;
   ArenaChunks _chunks;
 };
 
@@ -318,7 +346,7 @@ T* ArenaNew(ArenaAllocator& arena, Args&&... args) {
 }
 
 // NOLINTBEGIN
-template<typename T>
+template<typename T, bool kGivesBack = true>
 class ArenaStlAllocator {
  public:
   using value_type = T;
@@ -327,22 +355,30 @@ class ArenaStlAllocator {
   using propagate_on_container_swap = std::true_type;
   using is_always_equal = std::false_type;
 
+  template<typename U>
+  struct rebind {
+    using other = ArenaStlAllocator<U, kGivesBack>;
+  };
+
   ArenaStlAllocator(ArenaAllocator& arena) noexcept : _arena{&arena} {}
 
   template<typename U>
-  ArenaStlAllocator(const ArenaStlAllocator<U>& other) noexcept
+  ArenaStlAllocator(const ArenaStlAllocator<U, kGivesBack>& other) noexcept
     : _arena{&other.Arena()} {}
 
   T* allocate(size_t n) { return _arena->Allocate<T>(n); }
 
   void deallocate(T* p, size_t n) noexcept {
-    _arena->Shrink(p, n * sizeof(T), 0);
+    if constexpr (kGivesBack) {
+      _arena->Shrink(p, n * sizeof(T), 0);
+    }
   }
 
   ArenaAllocator& Arena() const noexcept { return *_arena; }
 
   template<typename U>
-  bool operator==(const ArenaStlAllocator<U>& other) const noexcept {
+  bool operator==(
+    const ArenaStlAllocator<U, kGivesBack>& other) const noexcept {
     return _arena == &other.Arena();
   }
 
@@ -353,6 +389,9 @@ class ArenaStlAllocator {
 
 template<typename T>
 using ArenaVector = std::vector<T, ArenaStlAllocator<T>>;
+
+template<typename T>
+using SharedArenaVector = std::vector<T, ArenaStlAllocator<T, false>>;
 
 template<typename T>
 class ArenaAppender {
@@ -389,7 +428,7 @@ class ArenaAppender {
     if (capacity <= _capacity) {
       return;
     }
-    _data = static_cast<T*>(_arena->Reallocate(
+    _data = reinterpret_cast<T*>(_arena->Reallocate(
       _data, _capacity * sizeof(T), capacity * sizeof(T), alignof(T)));
     _capacity = capacity;
   }
@@ -433,7 +472,7 @@ inline duckdb::string_t ArenaString(ArenaAllocator& arena,
   if (value.size() <= duckdb::string_t::INLINE_LENGTH) {
     return duckdb::string_t{value};
   }
-  auto* data = static_cast<char*>(arena.Allocate(value.size()));
+  auto* data = arena.Allocate<char>(value.size());
   std::memcpy(data, value.data(), value.size());
   return duckdb::string_t{std::string_view{data, value.size()}};
 }

@@ -20,7 +20,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -66,7 +66,7 @@ struct MatchRecognizeRowSpans {
 //! state, so the memberships outlive the walk however it ends, and it allocates through the buffer
 //! manager so that they count against the memory limit.
 struct MatchRecognizeSpanWriter {
-	explicit MatchRecognizeSpanWriter(ArenaAllocator &arena_p) : arena(arena_p) {
+	explicit MatchRecognizeSpanWriter(irs::ArenaAllocator &arena_p) : arena(arena_p) {
 	}
 
 	void Append(MatchRecognizeRowSpans &row, const MatchRecognizeSpan &span) {
@@ -82,7 +82,7 @@ struct MatchRecognizeSpanWriter {
 		row.last = node;
 	}
 
-	ArenaAllocator &arena;
+	irs::ArenaAllocator &arena;
 };
 
 struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
@@ -105,9 +105,9 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
 	}
 
 	//! An arena for a thread to fill, owned here so that what it holds survives a cut-short walk
-	ArenaAllocator &SpanArena(ClientContext &client) {
+	irs::ArenaAllocator &SpanArena(ClientContext &client) {
 		absl::MutexLock guard(state_lock);
-		span_arenas.push_back(std::make_unique<ArenaAllocator>(BufferManager::GetBufferManager(client).GetBufferAllocator()));
+		span_arenas.push_back(std::make_unique<irs::ArenaAllocator>(BufferManager::GetBufferManager(client).GetBufferAllocator()));
 		return *span_arenas.back();
 	}
 
@@ -129,7 +129,7 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
 	//! Where each row's memberships start, and how many there are
 	std::vector<MatchRecognizeRowSpans> row_spans;
 	//! The arenas the memberships above live in, one per thread that wrote any
-	std::vector<std::unique_ptr<ArenaAllocator>> span_arenas;
+	std::vector<std::unique_ptr<irs::ArenaAllocator>> span_arenas;
 };
 
 LogicalType WindowMatchRecognizeExecutor::ResultType() {
@@ -758,7 +758,7 @@ private:
 		if (run.begin != match_start || needed < run.folded || version != run.version) {
 			// what the state allocated while folding goes with it, or a pattern that keeps giving rows
 			// back keeps every rebuild's allocations for the whole query
-			run.running.allocator.Reset();
+			run.running.allocator.Rewind();
 			auto state = run.running.GetStatePtr(0);
 			AggregateStateInput state_input(run.aggr.function, run.aggr.GetFunctionData());
 			run.aggr.function.GetStateInitCallback()(state_input, &state, 1);

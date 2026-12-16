@@ -37,15 +37,15 @@ public:
 	bool ContainsVarchar() const;
 	void InitializeCandidateTypes(idx_t max_depth, bool convert_strings_to_integers,
 	                              bool user_specified_timestamp_format = false, idx_t depth = 0);
-	void RefineCandidateTypes(const JSONNode *vals[], idx_t val_count, Vector &string_vector, ArenaAllocator &allocator,
+	void RefineCandidateTypes(const JSONNode *vals[], idx_t val_count, Vector &string_vector, irs::ArenaAllocator &allocator,
 	                          MutableDateFormatMap &date_format_map, bool user_specified_timestamp_format = false);
 
 private:
 	void RefineCandidateTypesArray(const JSONNode *vals[], idx_t val_count, Vector &string_vector,
-	                               ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
+	                               irs::ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
 	                               bool user_specified_timestamp_format);
 	void RefineCandidateTypesObject(const JSONNode *vals[], idx_t val_count, Vector &string_vector,
-	                                ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
+	                                irs::ArenaAllocator &allocator, MutableDateFormatMap &date_format_map,
 	                                bool user_specified_timestamp_format);
 	void RefineCandidateTypesString(const JSONNode *vals[], idx_t val_count, Vector &string_vector,
 	                                MutableDateFormatMap &date_format_map, bool user_specified_timestamp_format);

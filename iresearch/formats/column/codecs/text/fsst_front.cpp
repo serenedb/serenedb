@@ -446,7 +446,7 @@ struct Scan {
                  .prev_len = 0},
                 end, enc_end, out, capacity,
                 [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(capacity - chain.written);
+    arena.Shrink(out, capacity, chain.written);
     group_heap_bytes += chain.written;
     const auto done = end == s.FrameEnd(f)
                         ? groups.Groups(f)
@@ -514,7 +514,7 @@ struct Scan {
       }
       written = chain.written;
     }
-    arena.ShrinkHead(capacity - written);
+    arena.Shrink(out, capacity, written);
   }
 
   template<typename Frames, typename Entry>
@@ -622,8 +622,7 @@ struct Scan {
   template<typename Frames, typename Visit>
   IRS_FORCE_INLINE void DecodeRows(Frames& s, uint32_t f, uint32_t g,
                                    uint32_t rows, uint32_t kept,
-                                   duckdb::ArenaAllocator& arena,
-                                   Visit&& visit) {
+                                   ArenaAllocator& arena, Visit&& visit) {
     const auto restart = s.frames[f].first_entry + g * kChainRestart;
     const uint32_t n = std::bit_width(rows);
     SDB_ASSERT(n != 0 && n <= kChainRestart && restart + n <= s.FrameEnd(f));
@@ -722,7 +721,7 @@ struct Scan {
       written += prev_len;
       visit(i, std::string_view{at, prev_len});
     }
-    arena.ShrinkHead(capacity + kCopyChunk - written);
+    arena.Shrink(out, capacity + kCopyChunk, written);
   }
 
   template<typename Frames>
@@ -833,7 +832,7 @@ struct Fetch {
       *decoder, {chain.data(), tail.lcp}, tail.in, tail.enc, heap);
     const duckdb::string_t value{decoded};
     if (value.IsInlined()) {
-      heap.ShrinkHead(decoded.size());
+      heap.Shrink(decoded.data(), decoded.size(), 0);
     }
     out[result_idx] = value;
   }

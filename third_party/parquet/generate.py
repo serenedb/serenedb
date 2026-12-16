@@ -292,11 +292,11 @@ def struct_printer(name, fields, enums):
 
 def outputs(enums, structs):
     order = struct_order(structs)
-    types_h = BANNER + ["#pragma once", "", '#include "duckdb/formats/arena_span.hpp"',
-                        '#include "thrift_compact_writer.hpp"', '#include "thrift_view.hpp"',
+    types_h = BANNER + ["#pragma once", "", '#include "iresearch/formats/arena_span.hpp"',
+                        '#include "iresearch/parquet/thrift_compact_writer.hpp"', '#include "iresearch/parquet/thrift_view.hpp"',
                         '#include "windows_compatibility.h"', "", "#include <cstdint>", "#include <ostream>",
                         "#include <string>", "#include <string_view>", "", "namespace duckdb_parquet {", "",
-                        "using duckdb::ArenaAllocator;", "using duckdb::ArenaSpan;", "using duckdb::ThriftCompactReader;",
+                        "using irs::ArenaAllocator;", "using duckdb::ArenaSpan;", "using duckdb::ThriftCompactReader;",
                         "using duckdb::ThriftCompactWriter;", ""]
     for name, values in enums.items():
         types_h += enum_declaration(name, values) + [""]

@@ -12,7 +12,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include <vector>
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <string_view>
 
@@ -63,7 +63,7 @@ struct TextStringCell {
 	const UnifiedVectorFormat *data = nullptr;
 	std::string_view null_text;
 	const void *context = nullptr;
-	ArenaAllocator *arena = nullptr;
+	irs::ArenaAllocator *arena = nullptr;
 	mutable idx_t plain_first = 0;
 	mutable const bool *plain = nullptr;
 };

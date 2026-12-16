@@ -295,7 +295,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot) {
   for (auto& c : Cols()) {
     if (c.field == field && c.extract_path.empty()) {
       const auto n = c.output_slots.size();
-      auto* slots = static_cast<duckdb::idx_t*>(_bound->arena.Reallocate(
+      auto* slots = reinterpret_cast<duckdb::idx_t*>(_bound->arena.Reallocate(
         c.output_slots.data(), n * sizeof(duckdb::idx_t),
         (n + 1) * sizeof(duckdb::idx_t), alignof(duckdb::idx_t)));
       slots[n] = slot;

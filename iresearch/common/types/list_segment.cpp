@@ -22,8 +22,8 @@ static idx_t GetAllocationSize(uint16_t capacity) {
 }
 
 template <class T>
-static data_ptr_t AllocatePrimitiveData(ArenaAllocator &allocator, uint16_t capacity) {
-	return allocator.Allocate(GetAllocationSize<T>(capacity));
+static data_ptr_t AllocatePrimitiveData(irs::ArenaAllocator &allocator, uint16_t capacity) {
+	return allocator.AllocateAligned(GetAllocationSize<T>(capacity));
 }
 
 template <class T>
@@ -44,8 +44,8 @@ static idx_t GetStringAllocationSize(uint16_t capacity) {
 	return AlignValue(sizeof(ListSegment) + (capacity * (sizeof(char))));
 }
 
-static data_ptr_t AllocateStringData(ArenaAllocator &allocator, uint16_t capacity) {
-	return allocator.Allocate(GetStringAllocationSize(capacity));
+static data_ptr_t AllocateStringData(irs::ArenaAllocator &allocator, uint16_t capacity) {
+	return allocator.AllocateAligned(GetStringAllocationSize(capacity));
 }
 
 static char *GetStringData(ListSegment *segment) {
@@ -63,8 +63,8 @@ static idx_t GetAllocationSizeList(uint16_t capacity) {
 	return AlignValue(sizeof(ListSegment) + capacity * (sizeof(bool) + sizeof(uint64_t)) + sizeof(LinkedList));
 }
 
-static data_ptr_t AllocateListData(ArenaAllocator &allocator, uint16_t capacity) {
-	return allocator.Allocate(GetAllocationSizeList(capacity));
+static data_ptr_t AllocateListData(irs::ArenaAllocator &allocator, uint16_t capacity) {
+	return allocator.AllocateAligned(GetAllocationSizeList(capacity));
 }
 
 static uint64_t *GetListLengthData(ListSegment *segment) {
@@ -95,8 +95,8 @@ static idx_t GetAllocationSizeArray(uint16_t capacity) {
 	return AlignValue(sizeof(ListSegment) + capacity * (sizeof(bool)) + sizeof(LinkedList));
 }
 
-static data_ptr_t AllocateArrayData(ArenaAllocator &allocator, uint16_t capacity) {
-	return allocator.Allocate(GetAllocationSizeArray(capacity));
+static data_ptr_t AllocateArrayData(irs::ArenaAllocator &allocator, uint16_t capacity) {
+	return allocator.AllocateAligned(GetAllocationSizeArray(capacity));
 }
 
 static const LinkedList *GetArrayChildData(const ListSegment *segment) {
@@ -116,8 +116,8 @@ static idx_t GetAllocationSizeStruct(uint16_t capacity, idx_t child_count) {
 	return AlignValue(sizeof(ListSegment) + capacity * sizeof(bool) + child_count * sizeof(ListSegment *));
 }
 
-static data_ptr_t AllocateStructData(ArenaAllocator &allocator, uint16_t capacity, idx_t child_count) {
-	return allocator.Allocate(GetAllocationSizeStruct(capacity, child_count));
+static data_ptr_t AllocateStructData(irs::ArenaAllocator &allocator, uint16_t capacity, idx_t child_count) {
+	return allocator.AllocateAligned(GetAllocationSizeStruct(capacity, child_count));
 }
 
 static ListSegment **GetStructData(ListSegment *segment) {
@@ -150,7 +150,7 @@ static uint16_t GetCapacityForNewSegment(uint16_t capacity) {
 // Create
 //===--------------------------------------------------------------------===//
 template <class T>
-static ListSegment *CreatePrimitiveSegment(const ListSegmentFunctions &, ArenaAllocator &allocator, uint16_t capacity) {
+static ListSegment *CreatePrimitiveSegment(const ListSegmentFunctions &, irs::ArenaAllocator &allocator, uint16_t capacity) {
 	// allocate data and set the header
 	auto segment = reinterpret_cast<ListSegment *>(AllocatePrimitiveData<T>(allocator, capacity));
 	segment->capacity = capacity;
@@ -159,7 +159,7 @@ static ListSegment *CreatePrimitiveSegment(const ListSegmentFunctions &, ArenaAl
 	return segment;
 }
 
-static ListSegment *CreateVarcharDataSegment(const ListSegmentFunctions &, ArenaAllocator &allocator,
+static ListSegment *CreateVarcharDataSegment(const ListSegmentFunctions &, irs::ArenaAllocator &allocator,
                                              uint16_t capacity) {
 	// allocate data and set the header
 	auto segment = reinterpret_cast<ListSegment *>(AllocateStringData(allocator, capacity));
@@ -169,7 +169,7 @@ static ListSegment *CreateVarcharDataSegment(const ListSegmentFunctions &, Arena
 	return segment;
 }
 
-static ListSegment *CreateListSegment(const ListSegmentFunctions &, ArenaAllocator &allocator, uint16_t capacity) {
+static ListSegment *CreateListSegment(const ListSegmentFunctions &, irs::ArenaAllocator &allocator, uint16_t capacity) {
 	// allocate data and set the header
 	auto segment = reinterpret_cast<ListSegment *>(AllocateListData(allocator, capacity));
 	segment->capacity = capacity;
@@ -184,7 +184,7 @@ static ListSegment *CreateListSegment(const ListSegmentFunctions &, ArenaAllocat
 	return segment;
 }
 
-static ListSegment *CreateStructSegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static ListSegment *CreateStructSegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                         uint16_t capacity) {
 	// allocate data and set header
 	auto segment =
@@ -204,7 +204,7 @@ static ListSegment *CreateStructSegment(const ListSegmentFunctions &functions, A
 	return segment;
 }
 
-static ListSegment *CreateArraySegment(const ListSegmentFunctions &, ArenaAllocator &allocator, uint16_t capacity) {
+static ListSegment *CreateArraySegment(const ListSegmentFunctions &, irs::ArenaAllocator &allocator, uint16_t capacity) {
 	// allocate data and set header
 	auto segment = reinterpret_cast<ListSegment *>(AllocateArrayData(allocator, capacity));
 
@@ -220,7 +220,7 @@ static ListSegment *CreateArraySegment(const ListSegmentFunctions &, ArenaAlloca
 	return segment;
 }
 
-static ListSegment *GetSegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static ListSegment *GetSegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                LinkedList &linked_list) {
 	ListSegment *segment;
 
@@ -249,7 +249,7 @@ static ListSegment *GetSegment(const ListSegmentFunctions &functions, ArenaAlloc
 // Append
 //===--------------------------------------------------------------------===//
 template <class T>
-static void WriteDataToPrimitiveSegment(const ListSegmentFunctions &, ArenaAllocator &, ListSegment *segment,
+static void WriteDataToPrimitiveSegment(const ListSegmentFunctions &, irs::ArenaAllocator &, ListSegment *segment,
                                         RecursiveUnifiedVectorFormat &input_data, idx_t offset, idx_t count) {
 	auto null_mask = GetNullMask(segment);
 	auto segment_data = GetPrimitiveData<T>(segment);
@@ -270,7 +270,7 @@ static void WriteDataToPrimitiveSegment(const ListSegmentFunctions &, ArenaAlloc
 	}
 }
 
-static void WriteDataToVarcharSegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static void WriteDataToVarcharSegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                       ListSegment *segment, RecursiveUnifiedVectorFormat &input_data, idx_t offset,
                                       idx_t count) {
 	auto null_mask = GetNullMask(segment);
@@ -316,7 +316,7 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions &functions, Are
 	Store<LinkedList>(child_segments, data_ptr_cast(GetListChildData(segment)));
 }
 
-static void WriteDataToListSegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static void WriteDataToListSegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                    ListSegment *segment, RecursiveUnifiedVectorFormat &input_data, idx_t offset,
                                    idx_t count) {
 	auto null_mask = GetNullMask(segment);
@@ -351,7 +351,7 @@ static void WriteDataToListSegment(const ListSegmentFunctions &functions, ArenaA
 	Store<LinkedList>(child_segments, data_ptr_cast(GetListChildData(segment)));
 }
 
-static void WriteDataToStructSegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static void WriteDataToStructSegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                      ListSegment *segment, RecursiveUnifiedVectorFormat &input_data, idx_t offset,
                                      idx_t count) {
 	// write null validity
@@ -375,7 +375,7 @@ static void WriteDataToStructSegment(const ListSegmentFunctions &functions, Aren
 	}
 }
 
-static void WriteDataToArraySegment(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+static void WriteDataToArraySegment(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                     ListSegment *segment, RecursiveUnifiedVectorFormat &input_data, idx_t offset,
                                     idx_t count) {
 	auto null_mask = GetNullMask(segment);
@@ -400,7 +400,7 @@ static void WriteDataToArraySegment(const ListSegmentFunctions &functions, Arena
 	Store<LinkedList>(child_segments, data_ptr_cast(GetArrayChildData(segment)));
 }
 
-void ListSegmentFunctions::AppendRows(ArenaAllocator &allocator, LinkedList &linked_list,
+void ListSegmentFunctions::AppendRows(irs::ArenaAllocator &allocator, LinkedList &linked_list,
                                       RecursiveUnifiedVectorFormat &input_data, idx_t offset, idx_t count) const {
 	auto &write_data_to_segment = *this;
 	idx_t appended = 0;
@@ -417,10 +417,9 @@ void ListSegmentFunctions::AppendRows(ArenaAllocator &allocator, LinkedList &lin
 	}
 }
 
-void ListSegmentFunctions::AppendListEntry(ArenaAllocator &allocator, LinkedList &linked_list,
+void ListSegmentFunctions::AppendListEntry(irs::ArenaAllocator &allocator, LinkedList &linked_list,
                                            RecursiveUnifiedVectorFormat &child_data,
                                            const list_entry_t &list_entry) const {
-	allocator.AlignNext();
 	AppendRows(allocator, linked_list, child_data, list_entry.offset, list_entry.length);
 }
 

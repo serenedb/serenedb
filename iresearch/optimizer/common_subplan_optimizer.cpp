@@ -6,8 +6,7 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
-#include "iresearch/common/arena_containers/arena_unordered_map.hpp"
-#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -17,6 +16,9 @@
 #include <span>
 
 namespace duckdb {
+
+template <class KEY, class VALUE>
+using ArenaIndexMap = irs::ArenaNodeHashMap<KEY, VALUE, std::hash<KEY>>;
 
 //===--------------------------------------------------------------------===//
 // Subplan Signature/Info
@@ -76,7 +78,7 @@ enum class ConversionType {
 
 class PlanSignatureColumnIndexMap {
 public:
-	explicit PlanSignatureColumnIndexMap(ArenaAllocator &allocator)
+	explicit PlanSignatureColumnIndexMap(irs::ArenaAllocator &allocator)
 	    : to_canonical(allocator), restore_original(allocator) {
 	}
 
@@ -101,25 +103,25 @@ public:
 
 private:
 	template <ConversionType TYPE>
-	const arena_unordered_map<ProjectionIndex, ProjectionIndex> &GetMap() const {
+	const ArenaIndexMap<ProjectionIndex, ProjectionIndex> &GetMap() const {
 		return TYPE == ConversionType::TO_CANONICAL ? to_canonical : restore_original;
 	}
 
 private:
 	//! Map from original column index to canonical column index (and reverse)
-	arena_unordered_map<ProjectionIndex, ProjectionIndex> to_canonical;
-	arena_unordered_map<ProjectionIndex, ProjectionIndex> restore_original;
+	ArenaIndexMap<ProjectionIndex, ProjectionIndex> to_canonical;
+	ArenaIndexMap<ProjectionIndex, ProjectionIndex> restore_original;
 };
 
 class PlanSignatureTableIndexMap {
 public:
-	explicit PlanSignatureTableIndexMap(ArenaAllocator &allocator_p)
+	explicit PlanSignatureTableIndexMap(irs::ArenaAllocator &allocator_p)
 	    : allocator(allocator_p), table_index_map(allocator), to_canonical_table_index(allocator),
 	      restore_original_table_index(allocator), restore_original_table_filter_index(allocator) {
 	}
 
 public:
-	const arena_unordered_map<TableIndex, PlanSignatureColumnIndexMap> &GetMap() const {
+	const ArenaIndexMap<TableIndex, PlanSignatureColumnIndexMap> &GetMap() const {
 		return table_index_map;
 	}
 
@@ -524,16 +526,16 @@ private:
 	static constexpr idx_t CANONICAL_TABLE_INDEX_OFFSET = 10000000000000;
 
 	//! For batching allocations
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 
 	//! Map from original table index to column index map
-	arena_unordered_map<TableIndex, PlanSignatureColumnIndexMap> table_index_map;
+	ArenaIndexMap<TableIndex, PlanSignatureColumnIndexMap> table_index_map;
 
 	//! Temporary map from original table index to canonical table index (and reverse)
-	arena_unordered_map<TableIndex, TableIndex> to_canonical_table_index;
-	arena_unordered_map<TableIndex, TableIndex> restore_original_table_index;
+	ArenaIndexMap<TableIndex, TableIndex> to_canonical_table_index;
+	ArenaIndexMap<TableIndex, TableIndex> restore_original_table_index;
 	//! Temporary map from canonical table filter index to original table filter index
-	arena_unordered_map<ProjectionIndex, ProjectionIndex> restore_original_table_filter_index;
+	ArenaIndexMap<ProjectionIndex, ProjectionIndex> restore_original_table_filter_index;
 	//! Temporary vector to store table indices
 	std::vector<TableIndex> table_indices;
 	//! Temporary vector to store projection maps
@@ -562,7 +564,7 @@ public:
 	BinarySerializer serializer;
 
 	//! For batching allocations together
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 
 	//! Manages mappings
 	PlanSignatureTableIndexMap table_index_map;
@@ -578,7 +580,7 @@ public:
 	}
 
 public:
-	static arena_ptr<PlanSignature> Create(PlanSignatureCreateState &state, LogicalOperator &op,
+	static irs::ArenaUniquePtr<PlanSignature> Create(PlanSignatureCreateState &state, LogicalOperator &op,
 	                                       std::vector<std::reference_wrapper<PlanSignature>> &&child_signatures) {
 		if (!OperatorIsSupported(op)) {
 			return nullptr;
@@ -609,7 +611,7 @@ public:
 		for (auto &child_signature : child_signatures) {
 			operator_count += child_signature.get().OperatorCount();
 		}
-		return state.allocator.MakePtr<PlanSignature>(state.stream, offset, length, std::move(child_signatures),
+		return irs::MakeArenaUnique<PlanSignature>(state.allocator, state.stream, offset, length, std::move(child_signatures),
 		                                              operator_count);
 	}
 
@@ -733,24 +735,24 @@ struct PlanSignatureEquality {
 	}
 };
 
-using occurrence_map_t = arena_unordered_map<TableIndex, TableIndex>;
+using occurrence_map_t = ArenaIndexMap<TableIndex, TableIndex>;
 
 struct Subplan {
 	std::reference_wrapper<std::unique_ptr<LogicalOperator>> op;
-	arena_vector<ColumnBinding> canonical_bindings;
-	arena_ptr<occurrence_map_t> occurrences;
+	irs::ArenaVector<ColumnBinding> canonical_bindings;
+	irs::ArenaUniquePtr<occurrence_map_t> occurrences;
 };
 
 struct SubplanInfo {
-	SubplanInfo(ArenaAllocator &allocator, std::unique_ptr<LogicalOperator> &op,
-	            arena_vector<idx_t> &&canonical_table_indices_p, arena_vector<ColumnBinding> &&canonical_bindings,
+	SubplanInfo(irs::ArenaAllocator &allocator, std::unique_ptr<LogicalOperator> &op,
+	            irs::ArenaVector<idx_t> &&canonical_table_indices_p, irs::ArenaVector<ColumnBinding> &&canonical_bindings,
 	            idx_t discovery_order_p)
 	    : canonical_table_indices(std::move(canonical_table_indices_p)), subplans(allocator),
 	      lowest_common_ancestor(op), discovery_order(discovery_order_p) {
 		subplans.push_back({op, std::move(canonical_bindings), nullptr});
 	}
-	arena_vector<idx_t> canonical_table_indices;
-	arena_vector<Subplan> subplans;
+	irs::ArenaVector<idx_t> canonical_table_indices;
+	irs::ArenaVector<Subplan> subplans;
 	std::reference_wrapper<std::unique_ptr<LogicalOperator>> lowest_common_ancestor;
 	idx_t discovery_order;
 };
@@ -773,7 +775,7 @@ private:
 
 		std::unique_ptr<LogicalOperator> &parent;
 		const idx_t visit_order;
-		arena_ptr<PlanSignature> signature;
+		irs::ArenaUniquePtr<PlanSignature> signature;
 	};
 
 	struct StackNode {
@@ -810,7 +812,7 @@ private:
 public:
 	void FindCommonSubplans(std::reference_wrapper<std::unique_ptr<LogicalOperator>> root) {
 		// Recurse through query plan using stack-based recursion
-		arena_vector<StackNode> stack(state.allocator);
+		irs::ArenaVector<StackNode> stack(state.allocator);
 		idx_t visit_order = 0;
 		stack.emplace_back(root, visit_order, false);
 		operator_infos.emplace(root, OperatorInfo(root, visit_order));
@@ -840,7 +842,7 @@ public:
 					auto it = subplans.find(*signature);
 					if (it == subplans.end()) {
 						// New subplan, map table indices
-						arena_vector<idx_t> canonical_table_indices(state.allocator);
+						irs::ArenaVector<idx_t> canonical_table_indices(state.allocator);
 						for (auto &table_index : current_op_table_index) {
 							const auto next_canonical_table_index = to_canonical_table_index.size();
 							canonical_table_indices.push_back(next_canonical_table_index);
@@ -947,7 +949,7 @@ public:
 
 			std::vector<std::vector<ColumnBinding>> old_bindings(subplan_info.subplans.size());
 			std::vector<std::vector<LogicalType>> old_types(subplan_info.subplans.size());
-			arena_vector<ColumnBinding> required_canonical_bindings(state.allocator);
+			irs::ArenaVector<ColumnBinding> required_canonical_bindings(state.allocator);
 			column_binding_set_t required_canonical_binding_set;
 			for (idx_t subplan_idx = 0; subplan_idx < subplan_info.subplans.size(); subplan_idx++) {
 				auto &subplan = subplan_info.subplans[subplan_idx];
@@ -1115,7 +1117,7 @@ public:
 	}
 
 private:
-	arena_ptr<PlanSignature> CreatePlanSignature(const std::unique_ptr<LogicalOperator> &op) {
+	irs::ArenaUniquePtr<PlanSignature> CreatePlanSignature(const std::unique_ptr<LogicalOperator> &op) {
 		std::vector<std::reference_wrapper<PlanSignature>> child_signatures;
 		for (auto &child : op->children) {
 			auto it = operator_infos.find(child);
@@ -1128,7 +1130,7 @@ private:
 		return PlanSignature::Create(state, *op, std::move(child_signatures));
 	}
 
-	std::unique_ptr<LogicalOperator> &LowestCommonAncestor(const arena_vector<StackNode> &stack,
+	std::unique_ptr<LogicalOperator> &LowestCommonAncestor(const irs::ArenaVector<StackNode> &stack,
 	                                                  std::reference_wrapper<std::unique_ptr<LogicalOperator>> op) {
 		auto op_it = operator_infos.find(op);
 		D_ASSERT(op_it != operator_infos.end());
@@ -1157,9 +1159,9 @@ private:
 		return ColumnBinding(table_index, table_map.Get<ConversionType::TO_CANONICAL>(original.column_index));
 	}
 
-	arena_vector<ColumnBinding> GetCanonicalBindings(const std::vector<ColumnBinding> &bindings,
+	irs::ArenaVector<ColumnBinding> GetCanonicalBindings(const std::vector<ColumnBinding> &bindings,
 	                                                 optional_ptr<const occurrence_map_t> occurrences) {
-		arena_vector<ColumnBinding> canonical_bindings(state.allocator);
+		irs::ArenaVector<ColumnBinding> canonical_bindings(state.allocator);
 		canonical_bindings.reserve(bindings.size());
 		for (auto &binding : bindings) {
 			canonical_bindings.push_back(GetCanonicalBinding(binding, occurrences));
@@ -1167,9 +1169,9 @@ private:
 		return canonical_bindings;
 	}
 
-	arena_vector<TableIndex> GetSubtreeTableIndices(LogicalOperator &root) {
-		arena_vector<TableIndex> table_indices(state.allocator);
-		arena_vector<std::reference_wrapper<LogicalOperator>> stack(state.allocator);
+	irs::ArenaVector<TableIndex> GetSubtreeTableIndices(LogicalOperator &root) {
+		irs::ArenaVector<TableIndex> table_indices(state.allocator);
+		irs::ArenaVector<std::reference_wrapper<LogicalOperator>> stack(state.allocator);
 		stack.push_back(root);
 		while (!stack.empty()) {
 			auto &op = stack.back().get();
@@ -1184,8 +1186,8 @@ private:
 		return table_indices;
 	}
 
-	bool RepeatsCanonicalTableIndex(const arena_vector<TableIndex> &table_indices) {
-		arena_vector<TableIndex> sources(state.allocator);
+	bool RepeatsCanonicalTableIndex(const irs::ArenaVector<TableIndex> &table_indices) {
+		irs::ArenaVector<TableIndex> sources(state.allocator);
 		sources.reserve(table_indices.size());
 		for (auto &table_index : table_indices) {
 			sources.push_back(to_canonical_table_index.at(table_index));
@@ -1206,7 +1208,7 @@ private:
 				table_indices = GetSubtreeTableIndices(*subplan.op.get());
 			}
 			D_ASSERT(table_indices.size() == table_index_count);
-			subplan.occurrences = state.allocator.MakePtr<occurrence_map_t>(state.allocator);
+			subplan.occurrences = irs::MakeArenaUnique<occurrence_map_t>(state.allocator, state.allocator);
 			for (idx_t occurrence = 0; occurrence < table_index_count; occurrence++) {
 				subplan.occurrences->emplace(table_indices[occurrence], TableIndex(occurrence));
 			}

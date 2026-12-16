@@ -61,9 +61,9 @@ class TupleDataCollection {
 public:
 	//! Constructs a TupleDataCollection with the specified layout
 	TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                    std::shared_ptr<ArenaAllocator> stl_allocator = nullptr, QueryContext context = QueryContext());
+	                    std::shared_ptr<irs::ArenaAllocator> stl_allocator = nullptr, QueryContext context = QueryContext());
 	TupleDataCollection(ClientContext &context, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                    std::shared_ptr<ArenaAllocator> stl_allocator = nullptr);
+	                    std::shared_ptr<irs::ArenaAllocator> stl_allocator = nullptr);
 
 	~TupleDataCollection();
 
@@ -249,7 +249,7 @@ private:
 	//! Gets all column ids
 	void GetAllColumnIDs(std::vector<column_t> &column_ids);
 	//! Adds a segment to this TupleDataCollection
-	void AddSegment(arena_ptr<TupleDataSegment> segment);
+	void AddSegment(irs::ArenaUniquePtr<TupleDataSegment> segment);
 
 	//! Computes the heap sizes for the specific Vector that will be appended
 	static void ComputeHeapSizes(Vector &heap_sizes_v, const Vector &source_v, TupleDataVectorFormat &source,
@@ -293,7 +293,7 @@ private:
 	//! Task scheduler for parallel destruction
 	TaskScheduler &scheduler;
 	//! Shared allocator for STL allocations
-	std::shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<irs::ArenaAllocator> stl_allocator;
 	//! The layout of the TupleDataCollection
 	std::shared_ptr<TupleDataLayout> layout_ptr;
 	const TupleDataLayout &layout;
@@ -306,11 +306,11 @@ private:
 	//! The size (in bytes) of this TupleDataCollection
 	idx_t data_size;
 	//! The data segments of the TupleDataCollection
-	arena_vector<arena_ptr<TupleDataSegment>> segments;
+	irs::SharedArenaVector<irs::ArenaUniquePtr<TupleDataSegment>> segments;
 	//! The set of scatter functions
-	arena_vector<TupleDataScatterFunction> scatter_functions;
+	irs::SharedArenaVector<TupleDataScatterFunction> scatter_functions;
 	//! The set of gather functions
-	arena_vector<TupleDataGatherFunction> gather_functions;
+	irs::SharedArenaVector<TupleDataGatherFunction> gather_functions;
 	//! Partition index (optional, if partitioned)
 	optional_idx partition_index;
 };

@@ -55,7 +55,7 @@ public:
 	//! The tree allocators.
 	//! We need to hold onto them for the tree lifetime,
 	//! not the lifetime of the local state that constructed part of the tree
-	std::vector<std::unique_ptr<ArenaAllocator>> tree_allocators;
+	std::vector<std::unique_ptr<irs::ArenaAllocator>> tree_allocators;
 
 	// TREE_FANOUT needs to cleanly divide STANDARD_VECTOR_SIZE
 	static constexpr idx_t TREE_FANOUT = 16;
@@ -68,7 +68,7 @@ public:
 
 	enum FramePart : uint8_t { FULL = 0, LEFT = 1, RIGHT = 2 };
 
-	WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr, std::unique_ptr<WindowCursor> cursor,
+	WindowSegmentTreePart(irs::ArenaAllocator &allocator, const AggregateObject &aggr, std::unique_ptr<WindowCursor> cursor,
 	                      const ValidityArray &filter_mask);
 	~WindowSegmentTreePart();
 
@@ -108,7 +108,7 @@ protected:
 
 public:
 	//! Allocator for aggregates
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	//! The aggregate function
 	const AggregateObject &aggr;
 	//! Order insensitive aggregate (we can optimise internal combines)
@@ -159,7 +159,7 @@ void WindowSegmentTree::Finalize(ExecutionContext &context, CollectionPtr collec
 	++gasink.finalized;
 }
 
-WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr,
+WindowSegmentTreePart::WindowSegmentTreePart(irs::ArenaAllocator &allocator, const AggregateObject &aggr,
                                              std::unique_ptr<WindowCursor> cursor_p, const ValidityArray &filter_mask)
     : allocator(allocator), aggr(aggr),
       order_insensitive(aggr.function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT),

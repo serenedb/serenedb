@@ -1187,7 +1187,7 @@ public:
 	DataChunk aggregate_rows;
 	AggregateHTLookupState lookup_state;
 	SelectionVector found_groups;
-	ArenaAllocator arena;
+	irs::ArenaAllocator arena;
 	RowOperationsState row_state;
 };
 

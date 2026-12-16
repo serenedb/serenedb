@@ -34,18 +34,18 @@ class BoundAggregateExpression;
 
 struct AggregateInputData {
 	AggregateInputData(const BoundAggregateFunction &function_p, optional_ptr<FunctionData> bind_data_p,
-	                   ArenaAllocator &allocator_p,
+	                   irs::ArenaAllocator &allocator_p,
 	                   AggregateCombineType combine_type_p = AggregateCombineType::PRESERVE_INPUT)
 	    : function(function_p), bind_data(bind_data_p), allocator(allocator_p), combine_type(combine_type_p) {
 	}
-	AggregateInputData(const BoundAggregateExpression &expr, ArenaAllocator &allocator_p,
+	AggregateInputData(const BoundAggregateExpression &expr, irs::ArenaAllocator &allocator_p,
 	                   AggregateCombineType combine_type_p = AggregateCombineType::PRESERVE_INPUT);
-	AggregateInputData(const AggregateObject &aggr, ArenaAllocator &allocator_p,
+	AggregateInputData(const AggregateObject &aggr, irs::ArenaAllocator &allocator_p,
 	                   AggregateCombineType combine_type_p = AggregateCombineType::PRESERVE_INPUT);
 
 	const BoundAggregateFunction &function;
 	optional_ptr<FunctionData> bind_data;
-	ArenaAllocator &allocator;
+	irs::ArenaAllocator &allocator;
 	AggregateCombineType combine_type;
 	optional_ptr<const ClusteredAggr> clustered;
 	optional_ptr<const Vector> combine_multiplicities;
@@ -79,11 +79,11 @@ struct AggregateStateInput {
 //! re-used across multiple finalize calls (e.g. for the duration of a hash table scan).
 struct AggregateFinalizeInputData : public AggregateInputData {
 	DUCKDB_API AggregateFinalizeInputData(const BoundAggregateFunction &function_p,
-	                                      optional_ptr<FunctionData> bind_data_p, ArenaAllocator &allocator_p,
+	                                      optional_ptr<FunctionData> bind_data_p, irs::ArenaAllocator &allocator_p,
 	                                      optional_ptr<FunctionLocalState> local_state_p = nullptr);
-	DUCKDB_API AggregateFinalizeInputData(const BoundAggregateExpression &expr, ArenaAllocator &allocator_p,
+	DUCKDB_API AggregateFinalizeInputData(const BoundAggregateExpression &expr, irs::ArenaAllocator &allocator_p,
 	                                      optional_ptr<FunctionLocalState> local_state_p = nullptr);
-	DUCKDB_API AggregateFinalizeInputData(const AggregateObject &aggr, ArenaAllocator &allocator_p,
+	DUCKDB_API AggregateFinalizeInputData(const AggregateObject &aggr, irs::ArenaAllocator &allocator_p,
 	                                      optional_ptr<FunctionLocalState> local_state_p = nullptr);
 
 	//! The local state of the finalize (set if the function defines an "init_local_state_finalize" callback)

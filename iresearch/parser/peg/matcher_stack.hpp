@@ -40,7 +40,7 @@ public:
 public:
 	const Matcher &matcher;
 	MatchState &match_state;
-	arena_ptr<MatchProcess> process;
+	irs::ArenaUniquePtr<MatchProcess> process;
 	std::optional<MatcherResult> child_result;
 	std::optional<MatcherResult> result;
 	PackratMatchState packrat_state;

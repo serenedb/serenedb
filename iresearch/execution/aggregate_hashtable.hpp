@@ -12,7 +12,7 @@
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
@@ -151,7 +151,7 @@ public:
 	std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement = nullptr);
 	void Abandon();
 	void Repartition();
-	std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
+	std::shared_ptr<irs::ArenaAllocator> GetAggregateAllocator();
 
 	//! Resize the HT to the specified size. Must be larger than the current size.
 	void Resize(idx_t size);
@@ -250,13 +250,13 @@ private:
 	HyperLogLog hll;
 
 	//! The active arena allocator used by the aggregates for their internal state
-	std::shared_ptr<ArenaAllocator> aggregate_allocator;
+	std::shared_ptr<irs::ArenaAllocator> aggregate_allocator;
 	//! Owning arena allocators that this HT has data from
-	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::shared_ptr<irs::ArenaAllocator>> stored_allocators;
 
 	//! Append state
 	struct AggregateHTAppendState : public AggregateHTProbeState {
-		explicit AggregateHTAppendState(ArenaAllocator &allocator);
+		explicit AggregateHTAppendState(irs::ArenaAllocator &allocator);
 
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;

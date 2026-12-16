@@ -2,7 +2,7 @@
 
 #include "iresearch/function/aggregate_state_serialization.hpp"
 
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
@@ -78,7 +78,7 @@ std::unique_ptr<AggregateStateSpillPlan> AggregateStateSpilling::TryCreateSpillP
 void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDataLayout &layout,
                                           const AggregateStateSpillPlan &plan, TupleDataCollection &source,
                                           std::vector<std::unique_ptr<ColumnDataCollection>> &exported, idx_t exported_radix_bits,
-                                          ArenaAllocator &allocator) {
+                                          irs::ArenaAllocator &allocator) {
 	auto &state_layouts = plan.state_layouts;
 	auto &exported_types = plan.exported_types;
 	if (source.Count() == 0) {
@@ -165,7 +165,7 @@ void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDat
 
 void AggregateStateSpilling::ImportStates(ClientContext &context, const std::shared_ptr<TupleDataLayout> &layout,
                                           const AggregateStateSpillPlan &plan, ColumnDataCollection &exported,
-                                          ArenaAllocator &allocator,
+                                          irs::ArenaAllocator &allocator,
                                           const std::function<void(TupleDataCollection &)> &combine) {
 	auto &state_layouts = plan.state_layouts;
 	if (exported.Count() == 0) {

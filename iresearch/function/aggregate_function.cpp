@@ -39,12 +39,12 @@ std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(Clie
 	return result;
 }
 
-AggregateInputData::AggregateInputData(const BoundAggregateExpression &expr, ArenaAllocator &allocator_p,
+AggregateInputData::AggregateInputData(const BoundAggregateExpression &expr, irs::ArenaAllocator &allocator_p,
                                        AggregateCombineType combine_type_p)
     : AggregateInputData(expr.Function(), expr.BindInfo().get(), allocator_p, combine_type_p) {
 }
 
-AggregateInputData::AggregateInputData(const AggregateObject &aggr, ArenaAllocator &allocator_p,
+AggregateInputData::AggregateInputData(const AggregateObject &aggr, irs::ArenaAllocator &allocator_p,
                                        AggregateCombineType combine_type_p)
     : AggregateInputData(aggr.function, aggr.bind_data_wrapper ? aggr.bind_data_wrapper->function_data.get() : nullptr,
                          allocator_p, combine_type_p) {
@@ -52,20 +52,20 @@ AggregateInputData::AggregateInputData(const AggregateObject &aggr, ArenaAllocat
 
 AggregateFinalizeInputData::AggregateFinalizeInputData(const BoundAggregateFunction &function_p,
                                                        optional_ptr<FunctionData> bind_data_p,
-                                                       ArenaAllocator &allocator_p,
+                                                       irs::ArenaAllocator &allocator_p,
                                                        optional_ptr<FunctionLocalState> local_state_p)
     : AggregateInputData(function_p, bind_data_p, allocator_p), local_state(local_state_p) {
 	InitializeLocalState();
 }
 
 AggregateFinalizeInputData::AggregateFinalizeInputData(const BoundAggregateExpression &expr,
-                                                       ArenaAllocator &allocator_p,
+                                                       irs::ArenaAllocator &allocator_p,
                                                        optional_ptr<FunctionLocalState> local_state_p)
     : AggregateInputData(expr, allocator_p), local_state(local_state_p) {
 	InitializeLocalState();
 }
 
-AggregateFinalizeInputData::AggregateFinalizeInputData(const AggregateObject &aggr, ArenaAllocator &allocator_p,
+AggregateFinalizeInputData::AggregateFinalizeInputData(const AggregateObject &aggr, irs::ArenaAllocator &allocator_p,
                                                        optional_ptr<FunctionLocalState> local_state_p)
     : AggregateInputData(aggr, allocator_p), local_state(local_state_p) {
 	InitializeLocalState();

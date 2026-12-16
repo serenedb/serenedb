@@ -518,9 +518,9 @@ struct Delimiter {
 };
 
 IRS_FORCE_INLINE void StoreRow(duckdb::string_t& text,
-                               duckdb::ArenaAllocator& arena, char* begin,
+                               irs::ArenaAllocator& arena, char* begin,
                                size_t room, size_t length) {
-  arena.ShrinkHead(room - length);
+  arena.Shrink(begin, room, length);
   if (length > duckdb::string_t::INLINE_LENGTH) {
     std::construct_at(&text, begin, static_cast<uint32_t>(length));
   } else {

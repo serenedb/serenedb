@@ -1253,7 +1253,7 @@ struct Scan {
 
   template<typename Frames, typename Entry, typename Writer>
   void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
-                Entry entry_at, duckdb::ArenaAllocator& arena, Writer& writer) {
+                Entry entry_at, ArenaAllocator& arena, Writer& writer) {
     const auto& m = s.frames[f];
     const auto first = m.first_entry;
     const auto prefix = static_cast<uint32_t>(entry_at(j - 1)) - first + 1;

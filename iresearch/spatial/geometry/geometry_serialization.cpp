@@ -8,7 +8,7 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -155,19 +155,19 @@ void Serde::Serialize(const sgl::geometry &geom, char *buffer, size_t buffer_siz
 }
 
 template <class GEOM_TYPE = sgl::geometry>
-void Prepare(GEOM_TYPE &type, ArenaAllocator &allocator) {
+void Prepare(GEOM_TYPE &type, irs::ArenaAllocator &allocator) {
 }
 
 // Specialize for prepared_geometry
 template <>
-void Prepare<sgl::prepared_geometry>(sgl::prepared_geometry &type, ArenaAllocator &allocator) {
+void Prepare<sgl::prepared_geometry>(sgl::prepared_geometry &type, irs::ArenaAllocator &allocator) {
 	GeometryAllocator alloc(allocator);
 	type.build(alloc);
 	type.set_prepared(true);
 }
 
 template <class GEOM_TYPE = sgl::geometry>
-static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const char *buffer, size_t buffer_size) {
+static void DeserializeInternal(GEOM_TYPE &result, irs::ArenaAllocator &arena, const char *buffer, size_t buffer_size) {
 	if (buffer_size == 0) {
 		throw InvalidInputException("Unexpected end of binary data at position 0");
 	}
@@ -284,11 +284,11 @@ static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const 
 	}
 }
 
-void Serde::Deserialize(sgl::geometry &result, ArenaAllocator &arena, const char *buffer, size_t buffer_size) {
+void Serde::Deserialize(sgl::geometry &result, irs::ArenaAllocator &arena, const char *buffer, size_t buffer_size) {
 	DeserializeInternal<sgl::geometry>(result, arena, buffer, buffer_size);
 }
 
-void Serde::DeserializePrepared(sgl::prepared_geometry &result, ArenaAllocator &arena, const char *buffer,
+void Serde::DeserializePrepared(sgl::prepared_geometry &result, irs::ArenaAllocator &arena, const char *buffer,
                                 size_t buffer_size) {
 	DeserializeInternal<sgl::prepared_geometry>(result, arena, buffer, buffer_size);
 }

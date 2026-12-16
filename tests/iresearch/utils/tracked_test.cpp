@@ -54,10 +54,10 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
+#include <iresearch/utils/arena_allocator.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/containers/fixed.hpp>
 #include <iresearch/utils/containers/flat_rows.hpp>
@@ -462,18 +462,18 @@ TEST_F(TrackedTest, ArenaAlignsOverAlignedObjects) {
 TEST_F(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
-  auto* first = static_cast<char*>(arena.AllocateAligned(16, 8));
-  EXPECT_EQ(first, arena.Reallocate(first, 16, 64, 8));
+  auto* first = reinterpret_cast<char*>(arena.AllocateAligned(16, 8));
+  EXPECT_EQ(static_cast<void*>(first), arena.Reallocate(first, 16, 64, 8));
   EXPECT_EQ(64, arena.SizeInBytes());
-  EXPECT_EQ(first, arena.Reallocate(first, 64, 32, 8));
+  EXPECT_EQ(static_cast<void*>(first), arena.Reallocate(first, 64, 32, 8));
   EXPECT_EQ(32, arena.SizeInBytes());
   std::memset(first, 'a', 32);
   arena.AllocateAligned(8, 8);
-  EXPECT_EQ(first, arena.Reallocate(first, 32, 16, 8));
+  EXPECT_EQ(static_cast<void*>(first), arena.Reallocate(first, 32, 16, 8));
   EXPECT_EQ(40, arena.SizeInBytes());
   arena.Shrink(first, 32, 0);
   EXPECT_EQ(40, arena.SizeInBytes());
-  auto* moved = static_cast<char*>(arena.Reallocate(first, 32, 128, 8));
+  auto* moved = reinterpret_cast<char*>(arena.Reallocate(first, 32, 128, 8));
   EXPECT_NE(first, moved);
   EXPECT_EQ(std::string(32, 'a'), (std::string_view{moved, 32}));
   EXPECT_EQ(168, arena.SizeInBytes());
@@ -484,10 +484,10 @@ TEST_F(TrackedTest, ArenaResizesOnlyItsNewestAllocationInPlace) {
 TEST_F(TrackedTest, ArenaAlignsOnlyWhatAsksForIt) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
-  auto* first = static_cast<char*>(arena.Allocate(3));
-  auto* second = static_cast<char*>(arena.Allocate(5));
+  auto* first = reinterpret_cast<char*>(arena.Allocate(3));
+  auto* second = reinterpret_cast<char*>(arena.Allocate(5));
   EXPECT_EQ(first + 3, second);
-  auto* aligned = static_cast<char*>(arena.AllocateAligned(8, 8));
+  auto* aligned = reinterpret_cast<char*>(arena.AllocateAligned(8, 8));
   EXPECT_EQ(0, reinterpret_cast<uintptr_t>(aligned) % 8);
   EXPECT_EQ(16, arena.SizeInBytes());
   EXPECT_EQ(aligned + 8, arena.Allocate<char>(1));
@@ -496,12 +496,44 @@ TEST_F(TrackedTest, ArenaAlignsOnlyWhatAsksForIt) {
 TEST_F(TrackedTest, ArenaLargeAllocationKeepsTheCurrentChunk) {
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
-  auto* first = static_cast<char*>(arena.Allocate(16));
-  auto* large = arena.AllocateAligned(64 * 1024, 8);
+  auto* first = arena.Allocate<char>(16);
+  arena.AllocateAligned(64 * 1024, 8);
   EXPECT_EQ(16 + 64 * 1024, arena.SizeInBytes());
-  arena.Shrink(large, 64 * 1024, 0);
-  EXPECT_EQ(16 + 64 * 1024, arena.SizeInBytes());
-  EXPECT_EQ(first + 16, arena.Allocate(16));
+  EXPECT_EQ(first + 16, arena.Allocate<char>(16));
+}
+
+TEST_F(TrackedTest, ArenaReusesWhatALargeAllocationGivesBack) {
+  constexpr size_t kBound = 100 * 1024;
+  constexpr size_t kUsed = 12 * 1024;
+  constexpr size_t kCount = 64;
+  irs::LocalBudget arena_budget{TestAccount()};
+  irs::ArenaAllocator arena{arena_budget};
+  auto* first = arena.Allocate<char>(16);
+  std::memset(first, 'f', 16);
+  std::vector<std::string_view> kept;
+  for (size_t i = 0; i != kCount; ++i) {
+    auto* text = arena.Allocate<char>(kBound);
+    std::memset(text, static_cast<int>('a' + i % 26), kUsed);
+    arena.Shrink(text, kBound, kUsed);
+    kept.emplace_back(text, kUsed);
+  }
+  EXPECT_EQ(16 + kCount * kUsed, arena.SizeInBytes());
+  EXPECT_GT(3 * kCount * kUsed, arena.AllocationSize());
+  EXPECT_EQ(std::string(16, 'f'), (std::string_view{first, 16}));
+  for (size_t i = 0; i != kCount; ++i) {
+    EXPECT_EQ(std::string(kUsed, static_cast<char>('a' + i % 26)), kept[i]);
+  }
+}
+
+TEST_F(TrackedTest, SharedArenaVectorLeavesItsMemoryInTheArena) {
+  irs::LocalBudget arena_budget{TestAccount()};
+  irs::ArenaAllocator arena{arena_budget};
+  {
+    irs::SharedArenaVector<uint64_t> values{arena};
+    values.reserve(4);
+  }
+  EXPECT_EQ(4 * sizeof(uint64_t), arena.SizeInBytes());
+  EXPECT_EQ(4, irs::SharedArenaVector<uint64_t>(4, 1, arena).size());
 }
 
 TEST_F(TrackedTest, ScopedArenaLeavesItsParent) {
@@ -663,7 +695,7 @@ TEST_F(TrackedTest, ArenaMemoryIsPoisonedAfterRewind) {
 #endif
   irs::LocalBudget arena_budget{TestAccount()};
   irs::ArenaAllocator arena{arena_budget};
-  auto* p = static_cast<volatile char*>(arena.Allocate(64));
+  auto* p = reinterpret_cast<volatile char*>(arena.Allocate(64));
   arena.Rewind();
   EXPECT_DEATH(p[0] = 1, "use-after-poison");
 }
@@ -708,7 +740,7 @@ TEST_F(TrackedTest, ArenaOverTheLimitThrowsAndKeepsItsData) {
   {
     irs::LocalBudget arena_budget{TestAccount()};
     irs::ArenaAllocator arena{arena_budget};
-    auto* kept = static_cast<char*>(arena.AllocateAligned(64, 8));
+    auto* kept = reinterpret_cast<char*>(arena.AllocateAligned(64, 8));
     std::memset(kept, 'k', 64);
     {
       MemoryLimit limit{16 * kMiB};
@@ -1289,15 +1321,17 @@ TEST_F(TrackedTest, ValueHashIsTheVectorHashAndTakesNoMemory) {
 }
 
 TEST_F(TrackedTest, LargeArenaAllocationChargesOnlyItsSize) {
+  constexpr int64_t kHeader = 32;
+  constexpr int64_t kFirst = 4 * kMiB + 1 + kHeader;
   const auto base = TrackedMemory();
   {
-    duckdb::ArenaAllocator arena{TestAccount()};
+    irs::ArenaAllocator arena{TestAccount()};
     std::memset(arena.Allocate(4 * kMiB + 1), 1, 4 * kMiB + 1);
-    EXPECT_EQ(base + 4 * kMiB + 8, TrackedMemory());
+    EXPECT_EQ(base + kFirst, TrackedMemory());
     std::memset(arena.AllocateAligned(64), 2, 64);
-    EXPECT_EQ(base + 12 * kMiB + 24, TrackedMemory());
+    EXPECT_EQ(base + 3 * kFirst, TrackedMemory());
     arena.Allocate(32 * kMiB);
-    EXPECT_EQ(base + 44 * kMiB + 24, TrackedMemory());
+    EXPECT_EQ(base + 3 * kFirst + 32 * kMiB + kHeader, TrackedMemory());
   }
   EXPECT_EQ(base, TrackedMemory());
 }

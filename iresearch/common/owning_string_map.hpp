@@ -13,7 +13,7 @@
 #include "iresearch/common/allocator.hpp"
 #include <utility>
 #include <map>
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include <cstring>
 #include <optional>
 
@@ -34,7 +34,7 @@ public:
 public:
 	explicit OwningStringMap(irs::TrackedAllocator<> allocator) : allocator(allocator) {
 	}
-	explicit OwningStringMap(ArenaAllocator &arena) : arena(&arena) {
+	explicit OwningStringMap(irs::ArenaAllocator &arena) : arena(&arena) {
 	}
 	~OwningStringMap() {
 		Destroy();
@@ -153,7 +153,7 @@ private:
 
 private:
 	std::optional<irs::TrackedAllocator<>> allocator;
-	optional_ptr<ArenaAllocator> arena;
+	optional_ptr<irs::ArenaAllocator> arena;
 	STRING_MAP_TYPE map;
 };
 

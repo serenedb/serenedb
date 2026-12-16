@@ -3,6 +3,15 @@
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 
+template <>
+void irs::ArenaDelete<duckdb::TupleDataSegment>::operator()(duckdb::TupleDataSegment *segment) const noexcept {
+	auto arena_owner = std::move(segment->allocator);
+	if (arena_owner) {
+		arena_owner->SetDestroyBufferUponUnpin();
+	}
+	std::destroy_at(segment);
+}
+
 namespace duckdb {
 
 TupleDataChunkPart::TupleDataChunkPart(absl::Mutex &lock_p) : lock(lock_p) {
@@ -35,7 +44,7 @@ TupleDataChunk &TupleDataChunk::operator=(TupleDataChunk &&other) noexcept {
 	return *this;
 }
 
-TupleDataChunkPart &TupleDataChunk::AddPart(TupleDataSegment &segment, arena_ptr<TupleDataChunkPart> part_ptr) {
+TupleDataChunkPart &TupleDataChunk::AddPart(TupleDataSegment &segment, irs::ArenaUniquePtr<TupleDataChunkPart> part_ptr) {
 	auto &part = *part_ptr;
 	const auto part_id = UnsafeNumericCast<uint32_t>(segment.chunk_parts.size());
 	segment.chunk_parts.emplace_back(std::move(part_ptr));
@@ -64,14 +73,6 @@ void TupleDataChunk::Verify(const TupleDataSegment &segment) const {
 TupleDataSegment::TupleDataSegment(std::shared_ptr<TupleDataAllocator> allocator_p)
     : allocator(std::move(allocator_p)), layout(allocator->GetLayout()), count(0), data_size(0),
       pinned_row_handles(allocator->GetStlAllocator()), pinned_heap_handles(allocator->GetStlAllocator()) {
-}
-
-void arena_deleter<TupleDataSegment>::operator()(TupleDataSegment *segment) {
-	auto arena_owner = std::move(segment->allocator);
-	if (arena_owner) {
-		arena_owner->SetDestroyBufferUponUnpin();
-	}
-	segment->~TupleDataSegment();
 }
 
 TupleDataSegment::~TupleDataSegment() {

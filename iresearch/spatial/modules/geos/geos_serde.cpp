@@ -6,7 +6,7 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/spatial/util/binary_writer.hpp"
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
@@ -206,15 +206,15 @@ void GeosSerde::Serialize(GEOSContextHandle_t ctx, const GEOSGeom_t *geom, char 
 //------------------------------------------------------------------------------
 // Deserialize
 //------------------------------------------------------------------------------
-static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, ArenaAllocator &arena, GEOSContextHandle_t ctx);
+static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, irs::ArenaAllocator &arena, GEOSContextHandle_t ctx);
 
 template <class T>
-static T *MakeArray(ArenaAllocator &arena, size_t count) {
+static T *MakeArray(irs::ArenaAllocator &arena, size_t count) {
 	return reinterpret_cast<T *>(arena.AllocateAligned(count * sizeof(T)));
 }
 
 template <class V = VertexXY>
-static GEOSGeom_t *DeserializeTemplated(BinaryReader &reader, ArenaAllocator &arena, GEOSContextHandle_t ctx,
+static GEOSGeom_t *DeserializeTemplated(BinaryReader &reader, irs::ArenaAllocator &arena, GEOSContextHandle_t ctx,
                                         sgl::geometry_type type) {
 	constexpr auto VERTEX_SIZE = V::HAS_Z + V::HAS_M + 2;
 
@@ -303,7 +303,7 @@ static GEOSGeom_t *DeserializeTemplated(BinaryReader &reader, ArenaAllocator &ar
 	}
 }
 
-static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, ArenaAllocator &arena, GEOSContextHandle_t ctx) {
+static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, irs::ArenaAllocator &arena, GEOSContextHandle_t ctx) {
 
 	while (true) {
 		const auto le = reader.Read<uint8_t>();
@@ -331,13 +331,13 @@ static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, ArenaAllocator &are
 	}
 }
 
-GEOSGeom_t *GeosSerde::Deserialize(GEOSContextHandle_t ctx, ArenaAllocator &arena, const char *buffer,
+GEOSGeom_t *GeosSerde::Deserialize(GEOSContextHandle_t ctx, irs::ArenaAllocator &arena, const char *buffer,
                                    size_t buffer_size) {
 	// GEOS always does full copies of the data,
 	// so reset the arena after each deserialization
 	// TODO: Do this, for now we cant because some aggregates will reuse the arena for their own state
 	// and then we cant reset it
-	// arena.Reset();
+	// arena.Rewind();
 
 	// Deserialize the geometry
 	BinaryReader reader(buffer, buffer_size);

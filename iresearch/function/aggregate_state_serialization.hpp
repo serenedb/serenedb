@@ -8,12 +8,12 @@
 
 #pragma once
 
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 
 namespace duckdb {
 
 class Vector;
-class ArenaAllocator;
 class BoundAggregateFunction;
 struct FunctionData;
 
@@ -32,7 +32,7 @@ struct AggregateStateSerialization {
 	//! Serialize `count` states into `result` (of the layout's logical type) at [offset, offset + count)
 	static void SerializeStates(const BoundAggregateFunction &aggr, optional_ptr<FunctionData> bind_data,
 	                            const AggregateStateLayout &layout, Vector &states, idx_t count, Vector &result,
-	                            ArenaAllocator &allocator, idx_t offset);
+	                            irs::ArenaAllocator &allocator, idx_t offset);
 	//! Serialize `count` states at the given addresses, without an aggregate-specific export callback
 	static void SerializeStates(const AggregateStateLayout &layout, Vector &result, idx_t count,
 	                            const data_ptr_t *addresses, idx_t offset);
@@ -40,7 +40,7 @@ struct AggregateStateSerialization {
 	//! With OWNED ownership, all variable size state data is allocated from `allocator`;
 	//! with BORROWED ownership, primitive string values may point into `input`.
 	static void DeserializeStates(const BoundAggregateFunction &aggr, const AggregateStateLayout &layout,
-	                              const Vector &input, idx_t count, data_ptr_t dest_buffer, ArenaAllocator &allocator,
+	                              const Vector &input, idx_t count, data_ptr_t dest_buffer, irs::ArenaAllocator &allocator,
 	                              StateMemoryOwnership ownership);
 };
 

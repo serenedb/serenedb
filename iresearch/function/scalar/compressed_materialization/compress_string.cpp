@@ -115,7 +115,7 @@ std::string StringDecompressFunctionName() {
 
 struct StringDecompressLocalState : public FunctionLocalState {
 public:
-	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::Get(context)) {
+	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::Get(context), irs::kBatchChunks) {
 	}
 
 	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
@@ -124,11 +124,11 @@ public:
 	}
 
 public:
-	ArenaAllocator allocator;
+	irs::ArenaAllocator allocator;
 };
 
 template <class INPUT_TYPE>
-inline string_t StringDecompress(const INPUT_TYPE &input, ArenaAllocator &allocator) {
+inline string_t StringDecompress(const INPUT_TYPE &input, irs::ArenaAllocator &allocator) {
 	const auto le_input = BSwapIfBE(input);
 	const auto le_input_str = const_data_ptr_cast(&le_input);
 	string_t result(le_input_str[0]);
@@ -149,7 +149,7 @@ inline string_t StringDecompress(const INPUT_TYPE &input, ArenaAllocator &alloca
 }
 
 template <class INPUT_TYPE>
-inline string_t MiniStringDecompress(const INPUT_TYPE &input, ArenaAllocator &allocator) {
+inline string_t MiniStringDecompress(const INPUT_TYPE &input, irs::ArenaAllocator &allocator) {
 	const auto le_input = BSwapIfBE(input);
 	if (le_input == 0) {
 		string_t result(uint32_t(0));
@@ -171,14 +171,14 @@ inline string_t MiniStringDecompress(const INPUT_TYPE &input, ArenaAllocator &al
 }
 
 template <>
-inline string_t StringDecompress(const uint8_t &input, ArenaAllocator &allocator) {
+inline string_t StringDecompress(const uint8_t &input, irs::ArenaAllocator &allocator) {
 	return MiniStringDecompress<uint8_t>(input, allocator);
 }
 
 template <class INPUT_TYPE>
 void StringDecompressFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &allocator = ExecuteFunctionState::GetFunctionState(state)->Cast<StringDecompressLocalState>().allocator;
-	allocator.Reset();
+	allocator.Rewind();
 	UnaryExecutor::Execute<INPUT_TYPE, string_t>(
 	    args.data[0], result, [&](const INPUT_TYPE &input) { return StringDecompress<INPUT_TYPE>(input, allocator); },
 	    FunctionErrors::CANNOT_ERROR);

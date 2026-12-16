@@ -13,7 +13,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/setting_info.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/common/json_raw_reader.hpp"
 #include "iresearch/json/json_common.hpp"
 
@@ -71,7 +71,7 @@ public:
 
 public:
 	const TimestampTzZone *Zone(ClientContext &context);
-	ArenaAllocator &Results(Vector &strings);
+	irs::ArenaAllocator &Results(Vector &strings);
 	const JSONPathTree &RowTree(const string_t &path, bool integral);
 	const JSONPathTree &RootTree();
 	template <JSONPathOutput OUTPUT>
@@ -79,8 +79,8 @@ public:
 		return std::get<JSONPathMatches<typename JSONPathValue<OUTPUT>::T>>(matches);
 	}
 
-	std::shared_ptr<ArenaAllocator> results;
-	ArenaAllocator arena;
+	std::shared_ptr<irs::ArenaAllocator> results;
+	irs::ArenaAllocator arena;
 	JSONTreeParser parser;
 	JSONTreeParser second_parser;
 	JSONStringWriter writer;

@@ -16,7 +16,7 @@ PartitionedTupleData::PartitionedTupleData(BufferManager &buffer_manager_p, std:
                                            const MemoryTag tag_p, const idx_t radix_bits_p, const idx_t hash_col_idx_p,
                                            QueryContext context_p, const idx_t skip_bits_p)
     : buffer_manager(buffer_manager_p), context(context_p),
-      stl_allocator(std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
+      stl_allocator(std::make_shared<irs::ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p), radix_bits(radix_bits_p),
       hash_col_idx(hash_col_idx_p), skip_bits(skip_bits_p), count(0), data_size(0) {
 	D_ASSERT(radix_bits + skip_bits <= RadixPartitioning::MAX_RADIX_BITS);

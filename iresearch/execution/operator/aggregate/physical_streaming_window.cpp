@@ -80,7 +80,7 @@ public:
 		//! The aggregate expression
 		BoundWindowExpression &wexpr;
 		//! The allocator to use for aggregate data structures
-		ArenaAllocator arena_allocator;
+		irs::ArenaAllocator arena_allocator;
 		//! Reusable executor for the children
 		ExpressionExecutor executor;
 		//! Shared executor for FILTER clauses

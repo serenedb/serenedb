@@ -88,7 +88,7 @@ inline Node& AddChild(Node& parent, const Node& child) {
   auto* data = parent.details.data();
   if (size == 0 || (size >= kFirstCapacity && std::has_single_bit(size))) {
     const auto capacity = size == 0 ? kFirstCapacity : 2 * size;
-    data = static_cast<Node*>(parent.arena->Reallocate(
+    data = reinterpret_cast<Node*>(parent.arena->Reallocate(
       data, size * sizeof(Node), capacity * sizeof(Node), alignof(Node)));
   }
   auto* added = std::construct_at(data + size, child);

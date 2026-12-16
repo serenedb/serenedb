@@ -809,9 +809,9 @@ void RunDictRef(benchmark::State& state, const C& corpus, size_t reserve = 0) {
 
 template<typename C>
 void RunDictDirect(benchmark::State& state, const C& corpus) {
-  duckdb::ArenaAllocator arena{irs::GlobalAccount()};
+  irs::ArenaAllocator arena{irs::GlobalAccount()};
   for (auto _ : state) {
-    arena.Reset();
+    arena.Rewind();
     absl::flat_hash_set<DirectDictEntry, DirectDictHash, DirectDictEq> set;
     for (size_t i = 0; i < kTokens; ++i) {
       const auto t = corpus.Term(i);
@@ -1171,9 +1171,9 @@ struct PairKeyEq {
 
 template<typename C>
 void RunDictPairMap(benchmark::State& state, const C& corpus) {
-  duckdb::ArenaAllocator arena{irs::GlobalAccount()};
+  irs::ArenaAllocator arena{irs::GlobalAccount()};
   for (auto _ : state) {
-    arena.Reset();
+    arena.Rewind();
     absl::flat_hash_map<PairKey, std::array<doc_id_t, 2>, PairKeyHash,
                         PairKeyEq>
       map;

@@ -65,7 +65,7 @@ struct ExtentAggFunction {
 			}
 		}
 
-		aggregate.input.allocator.Reset();
+		aggregate.input.allocator.Rewind();
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>

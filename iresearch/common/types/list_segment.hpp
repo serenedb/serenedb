@@ -44,9 +44,9 @@ struct ListSegmentScanState {
 
 // forward declarations
 struct ListSegmentFunctions;
-typedef ListSegment *(*create_segment_t)(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+typedef ListSegment *(*create_segment_t)(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                          uint16_t capacity);
-typedef void (*write_data_to_segment_t)(const ListSegmentFunctions &functions, ArenaAllocator &allocator,
+typedef void (*write_data_to_segment_t)(const ListSegmentFunctions &functions, irs::ArenaAllocator &allocator,
                                         ListSegment *segment, RecursiveUnifiedVectorFormat &input_data, idx_t offset,
                                         idx_t count);
 //! Scans up to "count" rows from the state's current position into the result vector at result_offset,
@@ -63,10 +63,10 @@ struct ListSegmentFunctions {
 	std::vector<ListSegmentFunctions> child_functions;
 
 	//! Append "count" rows of input_data (starting at "offset") to the linked list
-	void AppendRows(ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &input_data,
+	void AppendRows(irs::ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &input_data,
 	                idx_t offset, idx_t count) const;
 	//! Append all rows of the given list entry (indexing into child_data) to the linked list
-	void AppendListEntry(ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &child_data,
+	void AppendListEntry(irs::ArenaAllocator &allocator, LinkedList &linked_list, RecursiveUnifiedVectorFormat &child_data,
 	                     const list_entry_t &list_entry) const;
 	void BuildListVector(const LinkedList &linked_list, Vector &result, idx_t total_count) const;
 

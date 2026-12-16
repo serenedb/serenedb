@@ -173,7 +173,7 @@ class PackedU32Column : util::Noncopyable {
   }
 
   uint32_t* Alloc16(size_t bytes) {
-    return static_cast<uint32_t*>(_arena->AllocateAligned(bytes, 16));
+    return reinterpret_cast<uint32_t*>(_arena->AllocateAligned(bytes, 16));
   }
 
   IRS_NO_INLINE void Grow() {

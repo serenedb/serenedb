@@ -9,7 +9,7 @@
 #pragma once
 
 #include <string>
-#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/arena_allocator.hpp"
 
 #include <cstring>
 #include <new>
@@ -18,7 +18,7 @@
 
 namespace duckdb {
 
-//! A list whose elements live in an ArenaAllocator: decoded wire formats keep their lists in one, so a decoded
+//! A list whose elements live in an irs::ArenaAllocator: decoded wire formats keep their lists in one, so a decoded
 //! message is a few arena blocks instead of a vector per list. Appending past its capacity moves it to twice the
 //! capacity in the arena, whose old storage is freed with the arena
 template <class T>
@@ -28,7 +28,7 @@ class ArenaSpan {
 public:
 	ArenaSpan() = default;
 
-	static ArenaSpan Allocate(ArenaAllocator &arena, idx_t count) {
+	static ArenaSpan Allocate(irs::ArenaAllocator &arena, idx_t count) {
 		ArenaSpan result;
 		if (count == 0) {
 			return result;
@@ -41,13 +41,13 @@ public:
 		return result;
 	}
 
-	void Reserve(ArenaAllocator &arena, idx_t needed) {
+	void Reserve(irs::ArenaAllocator &arena, idx_t needed) {
 		if (count + needed > capacity) {
 			Grow(arena, UnsafeNumericCast<uint32_t>(count + needed));
 		}
 	}
 
-	T &Append(ArenaAllocator &arena) {
+	T &Append(irs::ArenaAllocator &arena) {
 		if (count == capacity) {
 			Grow(arena, capacity ? capacity * 2 : 1);
 		}
@@ -55,7 +55,7 @@ public:
 		return elements[count++];
 	}
 
-	void push_back(ArenaAllocator &arena, const T &value) { // NOLINT
+	void push_back(irs::ArenaAllocator &arena, const T &value) { // NOLINT
 		Append(arena) = value;
 	}
 
@@ -95,11 +95,11 @@ public:
 	}
 
 private:
-	void Grow(ArenaAllocator &arena, uint32_t grown) {
+	void Grow(irs::ArenaAllocator &arena, uint32_t grown) {
 		if constexpr (std::is_trivially_copyable<T>::value) {
 			if (elements) {
-				elements = reinterpret_cast<T *>(arena.ReallocateAligned(
-				    data_ptr_cast(elements), AlignValue<idx_t>(capacity * sizeof(T)), grown * sizeof(T)));
+				elements = reinterpret_cast<T *>(arena.Reallocate(
+				    elements, capacity * sizeof(T), grown * sizeof(T)));
 				capacity = grown;
 				return;
 			}
@@ -116,14 +116,5 @@ private:
 	uint32_t count = 0;
 	uint32_t capacity = 0;
 };
-
-inline std::string_view ArenaString(ArenaAllocator &arena, std::string_view value) {
-	if (value.empty()) {
-		return std::string_view();
-	}
-	auto memory = char_ptr_cast(arena.Allocate(value.size()));
-	memcpy(memory, value.data(), value.size());
-	return std::string_view(memory, value.size());
-}
 
 } // namespace duckdb

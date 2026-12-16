@@ -400,11 +400,7 @@ class StreamTransport : public TransportBase {
     }
   }
 
-  bool IsLocal() {
-    asio_ns::error_code ec;
-    const auto endpoint = _stream.Lowest().local_endpoint(ec);
-    return !ec && endpoint.data()->sa_family == AF_UNIX;
-  }
+  bool IsLocal() { return LocalFamily() == AF_UNIX; }
 
   std::optional<asio_ns::ip::address> ClientAddress() {
     if (_proxy_client) {
@@ -414,47 +410,25 @@ class StreamTransport : public TransportBase {
                 : std::optional<asio_ns::ip::address>{
                     pg::hba::Canonical(address)};
     }
-    if (!_remote_read) {
-      _remote_read = true;
-      asio_ns::error_code ec;
-      const auto remote = _stream.Lowest().remote_endpoint(ec);
-      if (!ec) {
-        _remote = Address(remote, _remote_port);
-      }
-    }
-    return _remote;
+    return RemoteAddress();
   }
 
   bool TcpEndpoints(asio_ns::ip::tcp::endpoint& local,
                     asio_ns::ip::tcp::endpoint& remote) {
-    asio_ns::error_code ec;
-    const auto near = _stream.Lowest().local_endpoint(ec);
-    if (ec) {
+    LocalFamily();
+    const auto far = RemoteAddress();
+    if (!_local || !far) {
       return false;
     }
-    const auto far = _stream.Lowest().remote_endpoint(ec);
-    if (ec) {
-      return false;
-    }
-    uint16_t near_port = 0;
-    uint16_t far_port = 0;
-    const auto near_address = Address(near, near_port);
-    const auto far_address = Address(far, far_port);
-    if (!near_address || !far_address) {
-      return false;
-    }
-    local = {*near_address, near_port};
-    remote = {*far_address, far_port};
+    local = {*_local, _local_port};
+    remote = {*far, _remote_port};
     return true;
   }
 
   void CaptureNetwork() {
     _client = ClientAddress();
     _client_port = _proxy_client ? _proxy_port : _remote_port;
-    asio_ns::error_code ec;
-    if (const auto local = _stream.Lowest().local_endpoint(ec); !ec) {
-      _local = Address(local, _local_port);
-    }
+    LocalFamily();
     if (_stream.IsTls()) {
       _tls = pg::CaptureSslFacts(_stream.Tls());
     }
@@ -510,6 +484,31 @@ class StreamTransport : public TransportBase {
   static std::shared_ptr<CpuResumer> MakeResumer() {
     return std::make_shared<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+  }
+
+  int LocalFamily() {
+    if (_local_family == AF_UNSPEC) {
+      asio_ns::error_code ec;
+      const auto endpoint = _stream.Lowest().local_endpoint(ec);
+      if (ec) {
+        return AF_UNSPEC;
+      }
+      _local_family = endpoint.data()->sa_family;
+      _local = Address(endpoint, _local_port);
+    }
+    return _local_family;
+  }
+
+  const std::optional<asio_ns::ip::address>& RemoteAddress() {
+    if (!_remote_read) {
+      _remote_read = true;
+      asio_ns::error_code ec;
+      const auto remote = _stream.Lowest().remote_endpoint(ec);
+      if (!ec) {
+        _remote = Address(remote, _remote_port);
+      }
+    }
+    return _remote;
   }
 
   static std::optional<asio_ns::ip::address> Address(
@@ -722,6 +721,7 @@ class StreamTransport : public TransportBase {
   uint16_t _remote_port = 0;
   std::optional<asio_ns::ip::address> _client;
   uint16_t _client_port = 0;
+  int _local_family = AF_UNSPEC;
   std::optional<asio_ns::ip::address> _local;
   uint16_t _local_port = 0;
   pg::SslFacts _tls;

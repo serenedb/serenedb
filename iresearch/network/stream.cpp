@@ -758,15 +758,31 @@ int Stream::ReadCipher(char* out, int size, BIO* bio) {
     return -1;
   }
   if (_input_begin != _input_end) {
-    return static_cast<int>(TakeInput(out, static_cast<size_t>(size)));
+    const auto taken = TakeInput(out, static_cast<size_t>(size));
+    if (_input_begin == _input_end && SSL_in_init(_ssl) == 0) {
+      _input.reset();
+    }
+    return static_cast<int>(taken);
   }
   if (_input_eof) {
     return 0;
   }
-  const auto got = ::recv(_socket.native_handle(), out,
-                          static_cast<size_t>(size), MSG_DONTWAIT);
+  const bool staged = SSL_in_init(_ssl) != 0;
+  if (!staged) {
+    _input.reset();
+  } else if (!_input) {
+    _input = std::make_unique_for_overwrite<char[]>(kInputSize);
+  }
+  const auto got =
+    ::recv(_socket.native_handle(), staged ? _input.get() : out,
+           staged ? kInputSize : static_cast<size_t>(size), MSG_DONTWAIT);
   if (got > 0) {
     _received += static_cast<size_t>(got);
+    if (staged) {
+      _input_begin = 0;
+      _input_end = static_cast<size_t>(got);
+      return static_cast<int>(TakeInput(out, static_cast<size_t>(size)));
+    }
     return static_cast<int>(got);
   }
   if (got == 0) {

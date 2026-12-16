@@ -252,7 +252,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
   yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<LoginStatus> AuthenticateScram(ScramVerifier verifier,
+  yaclib::Task<LoginStatus> AuthenticateScram(irs::pg::ScramVerifier verifier,
                                               bool doomed);
 
   yaclib::Task<> Serve();

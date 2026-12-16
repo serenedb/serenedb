@@ -25,9 +25,6 @@
 #include <string_view>
 
 #include "network/credentials.h"
-#include "network/pg/scram_messages.h"
-
-using namespace sdb::network::pg;
 
 // --- md5 password verifier crypto ------------------------------------------
 
@@ -54,54 +51,4 @@ TEST(NetworkPgMd5, VerifyCleartext) {
     sdb::network::VerifyCleartextAgainstMd5(stored, "eph_md5", "wrong"));
   EXPECT_FALSE(  // right password, wrong user -> different hash
     sdb::network::VerifyCleartextAgainstMd5(stored, "other", "md5pw"));
-}
-
-TEST(NetworkPgScram, ClientFirstNoBinding) {
-  const auto p = ParseScramClientFirst("n,,n=,r=clientnonce");
-  ASSERT_TRUE(p.has_value());
-  EXPECT_EQ(p->cbind_flag, "n");
-  EXPECT_TRUE(p->authzid.empty());
-  EXPECT_EQ(p->gs2_header, "n,,");
-  EXPECT_EQ(p->client_first_bare, "n=,r=clientnonce");
-}
-
-TEST(NetworkPgScram, ClientFirstBindingDeclinedAndPlus) {
-  const auto y = ParseScramClientFirst("y,,n=,r=abc");
-  ASSERT_TRUE(y.has_value());
-  EXPECT_EQ(y->cbind_flag, "y");
-  EXPECT_EQ(y->gs2_header, "y,,");
-
-  const auto plus = ParseScramClientFirst("p=tls-server-end-point,,n=,r=xyz");
-  ASSERT_TRUE(plus.has_value());
-  EXPECT_EQ(plus->cbind_flag, "p=tls-server-end-point");
-  EXPECT_EQ(plus->gs2_header, "p=tls-server-end-point,,");
-  EXPECT_EQ(plus->client_first_bare, "n=,r=xyz");
-}
-
-TEST(NetworkPgScram, ClientFirstAuthzidIsExposed) {
-  const auto p = ParseScramClientFirst("n,a=admin,n=,r=abc");
-  ASSERT_TRUE(p.has_value());
-  EXPECT_EQ(p->authzid, "a=admin");  // caller rejects a non-empty authzid
-  EXPECT_EQ(p->gs2_header, "n,a=admin,");
-}
-
-TEST(NetworkPgScram, ClientFirstRejectsMissingSecondComma) {
-  EXPECT_FALSE(ParseScramClientFirst("n").has_value());
-  EXPECT_FALSE(ParseScramClientFirst("n,").has_value());
-  EXPECT_FALSE(ParseScramClientFirst("n,onlyonecomma").has_value());
-}
-
-TEST(NetworkPgScram, ClientFinalWellFormed) {
-  const auto p = ParseScramClientFinal("c=biws,r=clientserver,p=cHJvb2Y=");
-  ASSERT_TRUE(p.has_value());
-  EXPECT_EQ(p->channel_binding, "biws");
-  EXPECT_EQ(p->nonce, "clientserver");
-  EXPECT_EQ(p->proof, "cHJvb2Y=");
-  EXPECT_EQ(p->without_proof, "c=biws,r=clientserver");
-}
-
-TEST(NetworkPgScram, ClientFinalRejectsMalformed) {
-  EXPECT_FALSE(ParseScramClientFinal("c=biws,r=xyz").has_value());    // no ,p=
-  EXPECT_FALSE(ParseScramClientFinal("x=biws,r=y,p=z").has_value());  // no c=
-  EXPECT_FALSE(ParseScramClientFinal("c=biws,p=proof").has_value());  // no ,r=
 }

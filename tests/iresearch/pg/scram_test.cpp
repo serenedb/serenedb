@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <iresearch/pg/scram.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
 #include <string_view>
 
@@ -203,6 +204,192 @@ TEST(PgScram, Md5AndHelpers) {
   uint8_t random[16] = {};
   EXPECT_TRUE(RandomBytes(random));
   EXPECT_EQ(SaslPrep("plain"), "plain");
+}
+
+ScramVerifier VerifierOf(std::string_view password, ScramSecret& secret) {
+  ScramVerifier verifier{.salt = "0123456789abcdef", .iterations = 4096};
+  EXPECT_TRUE(DeriveScramSecret(password, Bytes(verifier.salt),
+                                verifier.iterations, secret));
+  verifier.stored_key = secret.stored_key;
+  verifier.server_key = secret.server_key;
+  return verifier;
+}
+
+std::string ServerNonce(std::string_view server_first) {
+  const auto nonce = server_first.substr(2);
+  return std::string{nonce.substr(0, nonce.find(','))};
+}
+
+std::string NoBinding() { return {}; }
+
+std::string Binding() { return "certificate-hash"; }
+
+ScramServer::Proof Exchange(ScramServer& server, ScramClient& client, bool bind,
+                            std::string& server_final) {
+  const auto first = client.ClientFirst(bind, bind, bind ? Binding() : "");
+  EXPECT_TRUE(first);
+  const auto server_first = server.ClientFirst(
+    bind ? ScramClient::kMechanismPlus : ScramClient::kMechanism, *first,
+    Binding);
+  EXPECT_TRUE(server_first) << server.Error().errmsg;
+  std::string error;
+  const auto final = client.ServerFirst(server_first.value_or(""), error);
+  EXPECT_TRUE(final) << error;
+  return server.ClientFinal(final.value_or(""), server_final);
+}
+
+TEST(PgScramServer, TheClientProvesThePasswordAndTheServerItsKey) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("s3cr3t-pw", secret), false};
+  EXPECT_EQ(server.Mechanisms(), std::string_view("SCRAM-SHA-256\0\0", 15));
+  ScramClient client{"s3cr3t-pw", {}, {}};
+  std::string server_final;
+  ASSERT_EQ(Exchange(server, client, false, server_final),
+            ScramServer::Proof::Valid);
+  EXPECT_EQ(server.ClientKey(), secret.client_key);
+  std::string error;
+  EXPECT_TRUE(client.ServerFinal(server_final, error)) << error;
+}
+
+TEST(PgScramServer, TheClientBindsTheChannel) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("pw", secret), true};
+  EXPECT_EQ(server.Mechanisms(),
+            std::string_view("SCRAM-SHA-256-PLUS\0SCRAM-SHA-256\0\0", 34));
+  ScramClient client{"pw", {}, {}};
+  std::string server_final;
+  ASSERT_EQ(Exchange(server, client, true, server_final),
+            ScramServer::Proof::Valid);
+  std::string error;
+  EXPECT_TRUE(client.ServerFinal(server_final, error)) << error;
+  EXPECT_TRUE(client.ChannelBound());
+}
+
+TEST(PgScramServer, AWrongPasswordFailsTheProof) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("correct-pw", secret), false};
+  ScramClient client{"wrong-pw", {}, {}};
+  std::string server_final;
+  EXPECT_EQ(Exchange(server, client, false, server_final),
+            ScramServer::Proof::Invalid);
+  EXPECT_TRUE(server_final.empty());
+}
+
+TEST(PgScramServer, TheClientNonceIsTheAttributeAfterTheUserName) {
+  ScramSecret secret;
+  for (const std::string_view first : {
+         "n,,n=ar=3Db,r=nonce",
+         "n,,n=,r=nonce,x=extension",
+         "n,,n=user,r=nonce,",
+       }) {
+    ScramServer server{VerifierOf("pw", secret), false};
+    const auto server_first =
+      server.ClientFirst(ScramClient::kMechanism, first, NoBinding);
+    ASSERT_TRUE(server_first) << first << ": " << server.Error().errdetail;
+    EXPECT_TRUE(ServerNonce(*server_first).starts_with("nonce")) << first;
+    EXPECT_GT(ServerNonce(*server_first).size(), 5) << first;
+  }
+}
+
+TEST(PgScramServer, TheChannelBindingFlagMatchesTheMechanism) {
+  struct Case {
+    bool tls;
+    std::string_view mechanism;
+    std::string_view first;
+    int code;
+    std::string_view message;
+  };
+  ScramSecret secret;
+  for (const auto& [tls, mechanism, first, code, message] : {
+         Case{false, ScramClient::kMechanismPlus,
+              "p=tls-server-end-point,,n=,r=x", ERRCODE_PROTOCOL_VIOLATION,
+              "unsupported SASL mechanism: SCRAM-SHA-256-PLUS"},
+         Case{true, ScramClient::kMechanismPlus, "n,,n=,r=x",
+              ERRCODE_PROTOCOL_VIOLATION,
+              "SCRAM-SHA-256-PLUS selected without channel binding"},
+         Case{true, ScramClient::kMechanism, "y,,n=,r=x",
+              ERRCODE_PROTOCOL_VIOLATION, "channel binding required"},
+         Case{true, ScramClient::kMechanismPlus, "p=tls-unique,,n=,r=x",
+              ERRCODE_PROTOCOL_VIOLATION,
+              "unsupported SCRAM channel binding type"},
+       }) {
+    ScramServer server{VerifierOf("pw", secret), tls};
+    EXPECT_FALSE(server.ClientFirst(mechanism, first, Binding)) << first;
+    EXPECT_EQ(server.Error().errcode, code) << first;
+    EXPECT_EQ(server.Error().errmsg, message) << first;
+  }
+  ScramServer server{VerifierOf("pw", secret), true};
+  EXPECT_FALSE(server.ClientFirst(ScramClient::kMechanismPlus,
+                                  "p=tls-server-end-point,,n=,r=x", NoBinding));
+  EXPECT_EQ(server.Error().errcode, ERRCODE_INTERNAL_ERROR);
+  EXPECT_EQ(server.Error().errmsg, "channel binding data unavailable");
+}
+
+TEST(PgScramServer, TheFirstMessageFollowsPostgresqlsAttributeRules) {
+  struct Case {
+    std::string_view first;
+    int code;
+    std::string_view message;
+    std::string_view detail;
+  };
+  constexpr std::string_view kMalformed = "malformed SCRAM message";
+  ScramSecret secret;
+  for (const auto& [first, code, message, detail] : {
+         Case{"n,,m=extension,n=,r=nonce", ERRCODE_FEATURE_NOT_SUPPORTED,
+              "client requires an unsupported SCRAM extension", ""},
+         Case{"n,,r=nonce", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Expected attribute \"n\" but found \"'r'\"."},
+         Case{"n,,n", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Expected character \"=\" for attribute \"n\"."},
+         Case{"n,,n=", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Expected attribute \"r\" but found \"0x00\"."},
+         Case{"n,,n=,x=1,r=nonce", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Expected attribute \"r\" but found \"'x'\"."},
+         Case{"n,,n=,r=non ce", ERRCODE_PROTOCOL_VIOLATION,
+              "non-printable characters in SCRAM nonce", ""},
+         Case{"n,,n=,r=nonce,1=x", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Attribute expected, but found invalid character \"'1'\"."},
+         Case{"n,,n=,r=nonce,x", ERRCODE_PROTOCOL_VIOLATION, kMalformed,
+              "Expected character \"=\" for attribute \"x\"."},
+       }) {
+    ScramServer server{VerifierOf("pw", secret), false};
+    EXPECT_FALSE(server.ClientFirst(ScramClient::kMechanism, first, NoBinding))
+      << first;
+    EXPECT_EQ(server.Error().errcode, code) << first;
+    EXPECT_EQ(server.Error().errmsg, message) << first;
+    EXPECT_EQ(server.Error().errdetail, detail) << first;
+  }
+}
+
+TEST(PgScramServer, TheFinalMessageEchoesTheExchange) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("pw", secret), false};
+  const auto server_first =
+    server.ClientFirst(ScramClient::kMechanism, "n,,n=,r=nonce", NoBinding);
+  ASSERT_TRUE(server_first);
+  const auto nonce = ServerNonce(*server_first);
+  const auto proof = absl::Base64Escape(std::string(kScramKeyLen, '\0'));
+  struct Case {
+    std::string final;
+    std::string_view message;
+  };
+  for (const auto& [final, message] : {
+         Case{"c=biws", "malformed SCRAM message"},
+         Case{"c=biws,r=" + nonce + "x,p=" + proof, "SCRAM nonce mismatch"},
+         Case{"c=eSws,r=" + nonce + ",p=" + proof,
+              "SCRAM channel binding check failed"},
+         Case{"c=biws,r=" + nonce + ",p=AAAA", "malformed SCRAM proof"},
+       }) {
+    std::string server_final;
+    EXPECT_EQ(server.ClientFinal(final, server_final),
+              ScramServer::Proof::Malformed)
+      << final;
+    EXPECT_EQ(server.Error().errmsg, message) << final;
+  }
+  std::string server_final;
+  EXPECT_EQ(
+    server.ClientFinal("c=biws,r=" + nonce + ",p=" + proof, server_final),
+    ScramServer::Proof::Invalid);
 }
 
 }  // namespace

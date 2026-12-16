@@ -82,13 +82,11 @@
 
 namespace sdb::network::pg {
 
-using irs::pg::Base64Decode;
 using irs::pg::BuildMd5Response;
 using irs::pg::ConstantTimeEqual;
 using irs::pg::Frame;
 using irs::pg::FrameKind;
 using irs::pg::FrameStatus;
-using irs::pg::kScramKeyLen;
 using irs::pg::ParseErrorResponse;
 using irs::pg::RandomBytes;
 using irs::pg::StartupCode;
@@ -1139,24 +1137,9 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
 }
 
 yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
-  ScramVerifier verifier, bool doomed) {
-  const auto fail = [&](int code, auto&&... msg) {
-    WriteFatalResponse(
-      this->_send,
-      SQL_ERROR_DATA(ERR_CODE(code),
-                     ERR_MSG(std::forward<decltype(msg)>(msg)...)));
-  };
-
-  // Channel binding (-PLUS) requires TLS, so offer it only then.
-  std::string mechanisms;
-  if (this->_stream.IsTls()) {
-    mechanisms = "SCRAM-SHA-256-PLUS";
-    mechanisms.push_back('\0');
-  }
-  mechanisms += "SCRAM-SHA-256";
-  mechanisms.push_back('\0');
-  mechanisms.push_back('\0');
-  WriteAuthRequest(this->_send, 10, mechanisms);  // AuthenticationSASL
+  irs::pg::ScramVerifier verifier, bool doomed) {
+  irs::pg::ScramServer scram{std::move(verifier), this->_stream.IsTls()};
+  WriteAuthRequest(this->_send, 10, scram.Mechanisms());
   co_await this->Flush();
 
   std::string first;
@@ -1165,127 +1148,41 @@ yaclib::Task<LoginStatus> PgWireSession::AuthenticateScram(
   }
   const auto initial = ParseSaslInitialResponse(first);
   if (initial.mechanism.empty()) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SASL initial response");
+    WriteFatalResponse(
+      this->_send, SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                                  ERR_MSG("malformed SASL initial response")));
     co_return LoginStatus::kAnswered;
   }
-  const bool plus = initial.mechanism == "SCRAM-SHA-256-PLUS";
-  if (initial.mechanism != "SCRAM-SHA-256" &&
-      !(plus && this->_stream.IsTls())) {
-    fail(ERRCODE_PROTOCOL_VIOLATION,
-         "unsupported SASL mechanism: ", initial.mechanism);
+  const auto server_first =
+    scram.ClientFirst(initial.mechanism, initial.data, [&] {
+      return irs::network::EndPointBinding(
+        SSL_get_certificate(this->_stream.Tls()));
+    });
+  if (!server_first) {
+    WriteFatalResponse(this->_send, scram.Error());
     co_return LoginStatus::kAnswered;
   }
-  const std::string_view client_first = initial.data;
-  const auto parsed = ParseScramClientFirst(client_first);
-  if (!parsed) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return LoginStatus::kAnswered;
-  }
-  const auto cbind_flag = parsed->cbind_flag;
-  std::string cbind_data;
-  if (cbind_flag.starts_with("p=")) {
-    if (!plus || cbind_flag.substr(2) != "tls-server-end-point") {
-      fail(ERRCODE_PROTOCOL_VIOLATION,
-           "unsupported SCRAM channel binding type");
-      co_return LoginStatus::kAnswered;
-    }
-    cbind_data =
-      irs::network::EndPointBinding(SSL_get_certificate(this->_stream.Tls()));
-    if (cbind_data.empty()) {
-      fail(ERRCODE_INTERNAL_ERROR, "channel binding data unavailable");
-      co_return LoginStatus::kAnswered;
-    }
-  } else if (cbind_flag == "n" || cbind_flag == "y") {
-    if (plus) {
-      fail(ERRCODE_PROTOCOL_VIOLATION,
-           "SCRAM-SHA-256-PLUS selected without channel binding");
-      co_return LoginStatus::kAnswered;
-    }
-    if (cbind_flag == "y" && this->_stream.IsTls()) {
-      // We advertised -PLUS, so a binding-capable client that declined it
-      // signals a possible downgrade -- reject (RFC 5802 gs2-cbind-flag "y").
-      fail(ERRCODE_PROTOCOL_VIOLATION, "channel binding required");
-      co_return LoginStatus::kAnswered;
-    }
-  } else {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM channel binding flag");
-    co_return LoginStatus::kAnswered;
-  }
-  if (!parsed->authzid.empty()) {
-    fail(ERRCODE_FEATURE_NOT_SUPPORTED, "authorization identity not supported");
-    co_return LoginStatus::kAnswered;
-  }
-  const std::string gs2_header{parsed->gs2_header};
-  const std::string client_first_bare{parsed->client_first_bare};
-  const auto r_pos = client_first_bare.find("r=");
-  if (r_pos == std::string::npos) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return LoginStatus::kAnswered;
-  }
-  std::string_view client_nonce{client_first_bare};
-  client_nonce.remove_prefix(r_pos + 2);
-  if (const auto end = client_nonce.find(','); end != std::string_view::npos) {
-    client_nonce = client_nonce.substr(0, end);
-  }
-
-  // --- server-first (SASLContinue) ---
-  // 18 raw bytes base64-expand to the 24-char server portion appended to the
-  // client nonce (RFC 5802 leaves the server-nonce length to the server).
-  static constexpr size_t kScramServerNonceBytes = 18;
-  uint8_t raw_nonce[kScramServerNonceBytes];
-  if (!RandomBytes(raw_nonce)) {
-    fail(ERRCODE_INTERNAL_ERROR, "could not generate nonce");
-    co_return LoginStatus::kAnswered;
-  }
-  const std::string combined_nonce = absl::StrCat(
-    client_nonce, absl::Base64Escape({reinterpret_cast<const char*>(raw_nonce),
-                                      sizeof(raw_nonce)}));
-  const std::string server_first =
-    absl::StrCat("r=", combined_nonce, ",s=", absl::Base64Escape(verifier.salt),
-                 ",i=", verifier.iterations);
-  WriteAuthRequest(this->_send, 11, server_first);
+  WriteAuthRequest(this->_send, 11, *server_first);
   co_await this->Flush();
 
   std::string client_final;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", client_final)) {
     co_return LoginStatus::kAnswered;
   }
-  const auto parsed_final = ParseScramClientFinal(client_final);
-  if (!parsed_final) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM message");
-    co_return LoginStatus::kAnswered;
+  std::string server_final;
+  switch (scram.ClientFinal(client_final, server_final)) {
+    case irs::pg::ScramServer::Proof::Malformed:
+      WriteFatalResponse(this->_send, scram.Error());
+      co_return LoginStatus::kAnswered;
+    case irs::pg::ScramServer::Proof::Invalid:
+      co_return LoginStatus::kFailed;
+    case irs::pg::ScramServer::Proof::Valid:
+      break;
   }
-  const std::string_view without_proof = parsed_final->without_proof;
-  const std::string_view proof_b64 = parsed_final->proof;
-  const std::string_view c_value = parsed_final->channel_binding;
-  const std::string_view r_value = parsed_final->nonce;
-  if (r_value != combined_nonce) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM nonce mismatch");
-    co_return LoginStatus::kAnswered;
-  }
-  std::string expected_cbind = gs2_header;
-  expected_cbind.append(cbind_data.begin(), cbind_data.end());
-  const auto cbind = Base64Decode(c_value);
-  if (!cbind || *cbind != expected_cbind) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "SCRAM channel binding check failed");
-    co_return LoginStatus::kAnswered;
-  }
-  const auto proof = Base64Decode(proof_b64);
-  if (!proof || proof->size() != static_cast<size_t>(kScramKeyLen)) {
-    fail(ERRCODE_PROTOCOL_VIOLATION, "malformed SCRAM proof");
-    co_return LoginStatus::kAnswered;
-  }
-  const std::string auth_message =
-    absl::StrCat(client_first_bare, ",", server_first, ",", without_proof);
-  if (!VerifyClientProof(verifier, auth_message, *proof) || doomed) {
+  if (doomed) {
     co_return LoginStatus::kFailed;
   }
-  const auto signature = ScramServerSignature(verifier, auth_message);
-  WriteAuthRequest(
-    this->_send, 12,
-    absl::StrCat(
-      "v=", absl::Base64Escape({reinterpret_cast<const char*>(signature.data()),
-                                signature.size()})));
+  WriteAuthRequest(this->_send, 12, server_final);
   co_return LoginStatus::kOk;
 }
 

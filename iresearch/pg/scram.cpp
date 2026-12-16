@@ -20,18 +20,85 @@
 
 #include "iresearch/pg/scram.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 
 #include <cstring>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace irs::pg {
 namespace {
+
+constexpr std::string_view kChannelBindingType = "tls-server-end-point";
+constexpr size_t kServerNonceBytes = 18;
+
+std::string Shown(char c) {
+  if (c >= 0x21 && c <= 0x7e) {
+    return absl::StrCat("'", std::string_view{&c, 1}, "'");
+  }
+  return absl::StrFormat("0x%02x", static_cast<unsigned char>(c));
+}
+
+SqlErrorData Malformed(std::string_view detail = {}) {
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                        ERR_MSG("malformed SCRAM message"), ERR_DETAIL(detail));
+}
+
+std::string_view TakeValue(std::string_view& rest) {
+  rest.remove_prefix(2);
+  const auto end = rest.find(',');
+  const auto value = rest.substr(0, end);
+  rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+  return value;
+}
+
+std::optional<std::string_view> TakeAttribute(std::string_view& rest, char name,
+                                              SqlErrorData& error) {
+  const char found = rest.empty() ? '\0' : rest.front();
+  if (found != name) {
+    error = Malformed(absl::StrCat("Expected attribute \"",
+                                   std::string_view{&name, 1},
+                                   "\" but found \"", Shown(found), "\"."));
+    return std::nullopt;
+  }
+  if (rest.size() < 2 || rest[1] != '=') {
+    error = Malformed(absl::StrCat("Expected character \"=\" for attribute \"",
+                                   std::string_view{&name, 1}, "\"."));
+    return std::nullopt;
+  }
+  return TakeValue(rest);
+}
+
+bool TakeAnyAttribute(std::string_view& rest, SqlErrorData& error) {
+  const char name = rest.front();
+  if (!absl::ascii_isalpha(static_cast<unsigned char>(name))) {
+    error = Malformed(
+      absl::StrCat("Attribute expected, but found invalid character \"",
+                   Shown(name), "\"."));
+    return false;
+  }
+  if (rest.size() < 2 || rest[1] != '=') {
+    error = Malformed(absl::StrCat("Expected character \"=\" for attribute \"",
+                                   std::string_view{&name, 1}, "\"."));
+    return false;
+  }
+  TakeValue(rest);
+  return true;
+}
+
+bool Printable(std::string_view nonce) {
+  return absl::c_all_of(
+    nonce, [](char c) { return c >= 0x21 && c <= 0x7e && c != ','; });
+}
 
 std::span<const uint8_t> Bytes(std::string_view text) {
   return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
@@ -237,6 +304,150 @@ bool ScramClient::ServerFinal(std::string_view server_final,
   }
   _finished = true;
   return true;
+}
+
+std::string_view ScramServer::Mechanisms() const noexcept {
+  static constexpr char kPlus[] = "SCRAM-SHA-256-PLUS\0SCRAM-SHA-256\0";
+  static constexpr char kPlain[] = "SCRAM-SHA-256\0";
+  return _tls ? std::string_view{kPlus, sizeof(kPlus)}
+              : std::string_view{kPlain, sizeof(kPlain)};
+}
+
+std::optional<std::string> ScramServer::ClientFirst(
+  std::string_view mechanism, std::string_view message,
+  absl::FunctionRef<std::string()> channel_binding) {
+  const bool plus = mechanism == ScramClient::kMechanismPlus;
+  if (mechanism != ScramClient::kMechanism && !(plus && _tls)) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("unsupported SASL mechanism: ", mechanism));
+    return std::nullopt;
+  }
+  const auto flag_end = message.find(',');
+  const auto header_end = flag_end == std::string_view::npos
+                            ? std::string_view::npos
+                            : message.find(',', flag_end + 1);
+  if (header_end == std::string_view::npos) {
+    _error = Malformed();
+    return std::nullopt;
+  }
+  const auto flag = message.substr(0, flag_end);
+  _binding = message.substr(0, header_end + 1);
+  if (flag.starts_with("p=")) {
+    if (!plus || flag.substr(2) != kChannelBindingType) {
+      _error =
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                       ERR_MSG("unsupported SCRAM channel binding type"));
+      return std::nullopt;
+    }
+    const auto data = channel_binding();
+    if (data.empty()) {
+      _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("channel binding data unavailable"));
+      return std::nullopt;
+    }
+    _binding += data;
+  } else if (flag == "n" || flag == "y") {
+    if (plus) {
+      _error = SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("SCRAM-SHA-256-PLUS selected without channel binding"));
+      return std::nullopt;
+    }
+    if (flag == "y" && _tls) {
+      _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                              ERR_MSG("channel binding required"));
+      return std::nullopt;
+    }
+  } else {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("malformed SCRAM channel binding flag"));
+    return std::nullopt;
+  }
+  if (header_end != flag_end + 1) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                            ERR_MSG("authorization identity not supported"));
+    return std::nullopt;
+  }
+  const auto bare = message.substr(header_end + 1);
+  if (bare.starts_with('m')) {
+    _error =
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                     ERR_MSG("client requires an unsupported SCRAM extension"));
+    return std::nullopt;
+  }
+  auto rest = bare;
+  if (!TakeAttribute(rest, 'n', _error)) {
+    return std::nullopt;
+  }
+  const auto client_nonce = TakeAttribute(rest, 'r', _error);
+  if (!client_nonce) {
+    return std::nullopt;
+  }
+  if (!Printable(*client_nonce)) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("non-printable characters in SCRAM nonce"));
+    return std::nullopt;
+  }
+  while (!rest.empty()) {
+    if (!TakeAnyAttribute(rest, _error)) {
+      return std::nullopt;
+    }
+  }
+  std::array<uint8_t, kServerNonceBytes> server_nonce;
+  if (!RandomBytes(server_nonce)) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("could not generate nonce"));
+    return std::nullopt;
+  }
+  _client_first_bare = bare;
+  _nonce = absl::StrCat(*client_nonce, absl::Base64Escape(Chars(server_nonce)));
+  _server_first =
+    absl::StrCat("r=", _nonce, ",s=", absl::Base64Escape(_verifier.salt),
+                 ",i=", _verifier.iterations);
+  return _server_first;
+}
+
+ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
+                                            std::string& server_final) {
+  const auto proof_at = message.rfind(",p=");
+  const auto without_proof =
+    message.substr(0, proof_at == std::string_view::npos ? 0 : proof_at);
+  const auto nonce_at = without_proof.find(",r=");
+  if (proof_at == std::string_view::npos || !message.starts_with("c=") ||
+      nonce_at == std::string_view::npos) {
+    _error = Malformed();
+    return Proof::Malformed;
+  }
+  if (without_proof.substr(nonce_at + 3) != _nonce) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("SCRAM nonce mismatch"));
+    return Proof::Malformed;
+  }
+  const auto binding = Base64Decode(without_proof.substr(2, nonce_at - 2));
+  if (!binding || *binding != _binding) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("SCRAM channel binding check failed"));
+    return Proof::Malformed;
+  }
+  const auto proof = Base64Decode(message.substr(proof_at + 3));
+  if (!proof || proof->size() != kScramKeyLen) {
+    _error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("malformed SCRAM proof"));
+    return Proof::Malformed;
+  }
+  const auto auth_message =
+    absl::StrCat(_client_first_bare, ",", _server_first, ",", without_proof);
+  const auto signature = ScramHmac(_verifier.stored_key, auth_message);
+  for (size_t i = 0; i != kScramKeyLen; ++i) {
+    _client_key[i] = static_cast<uint8_t>((*proof)[i]) ^ signature[i];
+  }
+  if (!ConstantTimeEqual(ScramHash(_client_key), _verifier.stored_key)) {
+    return Proof::Invalid;
+  }
+  server_final = absl::StrCat(
+    "v=",
+    absl::Base64Escape(Chars(ScramHmac(_verifier.server_key, auth_message))));
+  return Proof::Valid;
 }
 
 }  // namespace irs::pg

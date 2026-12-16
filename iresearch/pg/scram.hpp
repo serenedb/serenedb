@@ -20,13 +20,17 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace irs::pg {
 
@@ -38,6 +42,13 @@ struct ScramSecret {
   ScramKey client_key{};
   ScramKey stored_key{};
   ScramKey server_key{};
+};
+
+struct ScramVerifier {
+  ScramKey stored_key{};
+  ScramKey server_key{};
+  std::string salt;
+  int iterations = 0;
 };
 
 bool RandomBytes(std::span<uint8_t> out);
@@ -90,6 +101,37 @@ class ScramClient {
   std::optional<ScramKey> _expected_server_signature;
   bool _bound = false;
   bool _finished = false;
+};
+
+class ScramServer {
+ public:
+  enum class Proof : uint8_t {
+    Valid,
+    Invalid,
+    Malformed,
+  };
+
+  ScramServer(ScramVerifier verifier, bool tls)
+    : _verifier{std::move(verifier)}, _tls{tls} {}
+
+  std::string_view Mechanisms() const noexcept;
+  std::optional<std::string> ClientFirst(
+    std::string_view mechanism, std::string_view message,
+    absl::FunctionRef<std::string()> channel_binding);
+  Proof ClientFinal(std::string_view message, std::string& server_final);
+
+  const SqlErrorData& Error() const noexcept { return _error; }
+  const ScramKey& ClientKey() const noexcept { return _client_key; }
+
+ private:
+  ScramVerifier _verifier;
+  bool _tls;
+  std::string _binding;
+  std::string _client_first_bare;
+  std::string _server_first;
+  std::string _nonce;
+  ScramKey _client_key{};
+  SqlErrorData _error;
 };
 
 }  // namespace irs::pg

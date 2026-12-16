@@ -110,7 +110,7 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
     return credential;
   }
 
-  network::ScramVerifier MockScram(std::string_view username) const final {
+  irs::pg::ScramVerifier MockScram(std::string_view username) const final {
     return network::MockScramVerifier(
       username, backup::PositionSource::Instance().GetMockNonce());
   }

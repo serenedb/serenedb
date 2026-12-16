@@ -152,14 +152,50 @@ NO_PROOF = base64.b64encode(bytes(32)).decode()
      ("0A000", "authorization identity not supported")),
     (_sasl(b"SCRAM-SHA-256", b"n,,n="),
      ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,m=extension,n=,r=nonce"),
+     ("0A000", "client requires an unsupported SCRAM extension")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,r=nonce"),
+     ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,x=1,r=nonce"),
+     ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,r=non\x7fce"),
+     ("08P01", "non-printable characters in SCRAM nonce")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n=,r=nonce,1=x"),
+     ("08P01", "malformed SCRAM message")),
 ], ids=["no mechanism", "unknown mechanism", "plus without tls",
         "no gs2 header", "channel binding without plus", "unknown binding flag",
-        "authorization identity", "no nonce"])
+        "authorization identity", "no nonce", "mandatory extension",
+        "no user name", "nonce after another attribute", "non-printable nonce",
+        "malformed extension"])
 def test_a_malformed_scram_first_message_is_refused(server, message, error):
     with _Wire(server, "drv_pg_login_scram") as wire:
         assert wire.request()[0] == 10
         wire.send(b"p", message)
         assert wire.error() == error
+
+
+@pytest.mark.parametrize("first", [
+    b"n,,n=ar=3Db,r=nonce",
+    b"n,,n=,r=nonce,x=extension",
+], ids=["user name holding r=", "extension"])
+def test_the_client_nonce_is_the_attribute_after_the_user_name(server, first):
+    with _Wire(server, "drv_pg_login_scram") as wire:
+        assert wire.request()[0] == 10
+        wire.send(b"p", _sasl(b"SCRAM-SHA-256", first))
+        code, server_first = wire.request()
+        assert code == 11
+        nonce = dict(field.split("=", 1)
+                     for field in server_first.decode().split(","))["r"]
+        assert nonce.startswith("nonce") and len(nonce) > len("nonce")
+
+
+def test_a_scram_login_over_tls_binds_the_channel(server):
+    dsn = (f"host=127.0.0.1 port={server.port} user=drv_pg_login_scram "
+           f"password={PASSWORD} dbname=postgres sslmode=require "
+           "channel_binding=require")
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT current_user").fetchone() == (
+            "drv_pg_login_scram",)
 
 
 @pytest.mark.parametrize("message, error", [

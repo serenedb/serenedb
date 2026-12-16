@@ -35,18 +35,8 @@ namespace sdb::network {
 inline constexpr int kScramIterations = 4096;
 inline constexpr size_t kScramSaltLen = 16;
 
-// A parsed SCRAM-SHA-256 verifier (the secret a server keeps; never the
-// password). StoredKey = H(HMAC(SaltedPassword,"Client Key")),
-// ServerKey = HMAC(SaltedPassword,"Server Key").
-struct ScramVerifier {
-  irs::pg::ScramKey stored_key{};
-  irs::pg::ScramKey server_key{};
-  std::string salt;
-  int iterations = 0;
-};
-
 struct Credential {
-  std::optional<ScramVerifier> scram;
+  std::optional<irs::pg::ScramVerifier> scram;
   std::string md5;
 };
 
@@ -55,11 +45,12 @@ class CredentialProvider {
   virtual ~CredentialProvider() = default;
   virtual std::optional<Credential> LookupCredential(
     std::string_view username) const = 0;
-  virtual ScramVerifier MockScram(std::string_view username) const = 0;
+  virtual irs::pg::ScramVerifier MockScram(std::string_view username) const = 0;
 };
 
 // Parse "SCRAM-SHA-256$<iters>:<b64 salt>$<b64 StoredKey>:<b64 ServerKey>".
-std::optional<ScramVerifier> ParseScramVerifier(std::string_view verifier);
+std::optional<irs::pg::ScramVerifier> ParseScramVerifier(
+  std::string_view verifier);
 
 // True iff `s` is a well-formed SCRAM-SHA-256 stored verifier (the mirror of
 // IsMd5Verifier; recognizes the rolpassword form without needing the struct).
@@ -67,15 +58,16 @@ bool IsScramVerifier(std::string_view s);
 
 // Render a verifier back to the PG "SCRAM-SHA-256$..." string (inverse of
 // ParseScramVerifier) -- used to store rolpassword on a role.
-std::string ScramVerifierToString(const ScramVerifier& verifier);
+std::string ScramVerifierToString(const irs::pg::ScramVerifier& verifier);
 
 // Derive a fresh verifier from a cleartext password (random salt, default
 // iterations) -- used to hash CREATE/ALTER ROLE ... PASSWORD and by the config
 // credential source.
-std::optional<ScramVerifier> BuildScramVerifier(std::string_view password);
+std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
+  std::string_view password);
 
-ScramVerifier MockScramVerifier(std::string_view username,
-                                std::span<const uint8_t> nonce);
+irs::pg::ScramVerifier MockScramVerifier(std::string_view username,
+                                         std::span<const uint8_t> nonce);
 
 // Hash a cleartext password straight to the stored SCRAM verifier string
 // (BuildScramVerifier + ScramVerifierToString); nullopt on crypto failure. The
@@ -92,22 +84,13 @@ using Sha256Digest = std::array<uint8_t, SHA256_DIGEST_LENGTH>;
 
 Sha256Digest Sha256(std::string_view data);
 
-// Verify the SCRAM client proof against the verifier + AuthMessage
-// (constant-time). `proof` must be kScramKeyLen bytes.
-bool VerifyClientProof(const ScramVerifier& verifier,
-                       std::string_view auth_message, std::string_view proof);
-
 // Verify a cleartext password against a stored SCRAM verifier (derive
 // StoredKey, constant-time compare). Lets HTTP Basic auth share the same
 // credential store as the pg wire's SCRAM exchange.
-bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
+bool VerifyCleartextAgainstScram(const irs::pg::ScramVerifier& verifier,
                                  std::string_view password);
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
                      std::string_view password);
-
-// ServerSignature = HMAC(ServerKey, AuthMessage), for the server-final v=.
-irs::pg::ScramKey ScramServerSignature(const ScramVerifier& verifier,
-                                       std::string_view auth_message);
 
 }  // namespace sdb::network

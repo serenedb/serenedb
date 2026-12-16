@@ -51,8 +51,9 @@ Sha256Digest Sha256(std::string_view data) {
   return digest;
 }
 
-std::optional<ScramVerifier> BuildScramVerifier(std::string_view password) {
-  ScramVerifier verifier;
+std::optional<irs::pg::ScramVerifier> BuildScramVerifier(
+  std::string_view password) {
+  irs::pg::ScramVerifier verifier;
   verifier.iterations = kScramIterations;
   verifier.salt.resize(kScramSaltLen);
   if (!irs::pg::RandomBytes({reinterpret_cast<uint8_t*>(verifier.salt.data()),
@@ -69,20 +70,21 @@ std::optional<ScramVerifier> BuildScramVerifier(std::string_view password) {
   return verifier;
 }
 
-ScramVerifier MockScramVerifier(std::string_view username,
-                                std::span<const uint8_t> nonce) {
+irs::pg::ScramVerifier MockScramVerifier(std::string_view username,
+                                         std::span<const uint8_t> nonce) {
   std::string input{username};
   input.append(Chars(nonce));
   uint8_t digest[SHA256_DIGEST_LENGTH];
   SHA256(reinterpret_cast<const uint8_t*>(input.data()), input.size(), digest);
   static_assert(kScramSaltLen <= SHA256_DIGEST_LENGTH);
-  ScramVerifier verifier;
+  irs::pg::ScramVerifier verifier;
   verifier.iterations = kScramIterations;
   verifier.salt.assign(reinterpret_cast<const char*>(digest), kScramSaltLen);
   return verifier;
 }
 
-std::optional<ScramVerifier> ParseScramVerifier(std::string_view verifier) {
+std::optional<irs::pg::ScramVerifier> ParseScramVerifier(
+  std::string_view verifier) {
   constexpr std::string_view kPrefix = "SCRAM-SHA-256$";
   if (!verifier.starts_with(kPrefix)) {
     return std::nullopt;
@@ -92,7 +94,7 @@ std::optional<ScramVerifier> ParseScramVerifier(std::string_view verifier) {
   if (colon == std::string_view::npos) {
     return std::nullopt;
   }
-  ScramVerifier result;
+  irs::pg::ScramVerifier result;
   const auto iters = verifier.substr(0, colon);
   if (fast_float::from_chars(iters.data(), iters.data() + iters.size(),
                              result.iterations)
@@ -138,38 +140,19 @@ std::optional<std::string> BuildScramVerifierString(std::string_view password) {
   return ScramVerifierToString(*verifier);
 }
 
-std::string ScramVerifierToString(const ScramVerifier& verifier) {
+std::string ScramVerifierToString(const irs::pg::ScramVerifier& verifier) {
   return absl::StrCat("SCRAM-SHA-256$", verifier.iterations, ":",
                       absl::Base64Escape(verifier.salt), "$",
                       absl::Base64Escape(Chars(verifier.stored_key)), ":",
                       absl::Base64Escape(Chars(verifier.server_key)));
 }
 
-bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
+bool VerifyCleartextAgainstScram(const irs::pg::ScramVerifier& verifier,
                                  std::string_view password) {
   irs::pg::ScramSecret secret;
   return irs::pg::DeriveScramSecret(password, Bytes(verifier.salt),
                                     verifier.iterations, secret) &&
          irs::pg::ConstantTimeEqual(secret.stored_key, verifier.stored_key);
-}
-
-bool VerifyClientProof(const ScramVerifier& verifier,
-                       std::string_view auth_message, std::string_view proof) {
-  if (proof.size() != irs::pg::kScramKeyLen) {
-    return false;
-  }
-  const auto signature = irs::pg::ScramHmac(verifier.stored_key, auth_message);
-  irs::pg::ScramKey client_key{};
-  for (size_t i = 0; i != irs::pg::kScramKeyLen; ++i) {
-    client_key[i] = static_cast<uint8_t>(proof[i]) ^ signature[i];
-  }
-  return irs::pg::ConstantTimeEqual(irs::pg::ScramHash(client_key),
-                                    verifier.stored_key);
-}
-
-irs::pg::ScramKey ScramServerSignature(const ScramVerifier& verifier,
-                                       std::string_view auth_message) {
-  return irs::pg::ScramHmac(verifier.server_key, auth_message);
 }
 
 bool IsMd5Verifier(std::string_view s) {

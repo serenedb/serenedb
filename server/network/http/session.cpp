@@ -26,11 +26,11 @@ yaclib::Task<bool> HttpSession::Negotiate() {
   if (!co_await ReadProxyPreface(_proxy, _proxy_from)) {
     co_return false;
   }
-  if (_tls_context == nullptr) {
+  if (!_tls) {
     co_return true;
   }
   SetDeadline(Clock::now() + gHttpHeaderTimeout);
-  const bool handshaken = co_await Handshake(_tls_context);
+  const bool handshaken = co_await Handshake(_tls->Current().get());
   ClearDeadline();
   co_return handshaken;
 }
@@ -315,7 +315,7 @@ yaclib::Task<> HttpSession::Serve() {
           }
           if (token_rule) {
             const auto refusal =
-              http::Refuse(*token_rule, request, _tls_context != nullptr);
+              http::Refuse(*token_rule, request, _tls != nullptr);
             writer.Fixed(refusal.status, http::kJsonContentType, refusal.body,
                          refusal.headers);
           } else {

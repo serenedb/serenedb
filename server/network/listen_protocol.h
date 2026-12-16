@@ -66,8 +66,8 @@ struct ListenTls {
 
 AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec);
 
-SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
-                   ListenTls tls);
+std::unique_ptr<ListenerTls> MakeTls(const ListenContext& context,
+                                     const ListenSpec& spec, ListenTls tls);
 
 void LogListening(const ListenSpec& spec, bool tls);
 

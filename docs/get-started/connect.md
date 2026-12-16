@@ -83,6 +83,8 @@ The server does not start when an endpoint with `require` or a `verify-` mode ha
 
 A client either asks the endpoint for TLS before the handshake, as every PostgreSQL client can, or starts the TLS handshake as soon as it connects, which saves a round trip. A client that starts the handshake at once has to offer the `postgresql` application protocol (ALPN) in it, or the endpoint closes the connection after the handshake. A client that offers application protocols but not `postgresql` fails the handshake with the `no_application_protocol` alert, whichever way it starts TLS. An `https://` endpoint offers `http/1.1` the same way, and refuses a client that offers only other protocols, such as `h2`, with the same alert.
 
+`SELECT pg_reload_conf()` reads the certificate, key and CA files of every endpoint again, so a certificate renewed in place takes effect without a restart: connections that start after it use the files as they are then, and open connections keep the certificate they started with. When a file does not load, the endpoint keeps its certificate and `pg_reload_conf()` raises a warning that names the file and the error.
+
 The `verify-` modes check who signed a client certificate. To log a client in by the name in its certificate, use a `hostssl` rule with the `cert` method or with `clientcert=verify-full`, as [Client authentication](../operate/security/client-authentication.md) describes.
 
 ### Client

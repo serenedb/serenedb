@@ -75,6 +75,7 @@
 #include "network/pg/ldap_client.h"
 #include "network/pg/radius_client.h"
 #include "network/stream_transport.h"
+#include "network/tls_context.h"
 #include "pg/connection_context.h"
 #include "server/utils/message_buffer.h"
 #include "server/utils/metrics.h"
@@ -83,7 +84,7 @@ namespace sdb::network {
 
 struct HttpServerContext {
   HttpRouter& router;
-  SSL_CTX* ssl = nullptr;
+  const ListenerTls* tls = nullptr;
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
@@ -121,7 +122,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
     : StreamTransport<HttpSession>{exec},
-      _tls_context{ctx.ssl},
+      _tls{ctx.tls},
       _router{ctx.router},
       _credentials{ctx.credentials},
       _login{ctx.login},
@@ -451,7 +452,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   };
   BodyDecoding DecodeRequestBody(HttpRequest& request);
 
-  SSL_CTX* _tls_context = nullptr;
+  const ListenerTls* _tls = nullptr;
   HttpRouter& _router;
   RouteScratch _route;
   const CredentialProvider* _credentials = nullptr;

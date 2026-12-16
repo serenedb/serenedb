@@ -72,6 +72,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -87,6 +88,7 @@
 #include "connector/common.h"
 #include "network/cancel_registry.h"
 #include "network/pg/login.h"
+#include "network/tls_context.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
@@ -605,7 +607,9 @@ void PgReloadConfFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
   auto& conn_ctx = ConnectionContext::Get(state.GetContext());
-  for (const auto& error : network::pg::ReloadAuthConfig()) {
+  auto errors = network::pg::ReloadAuthConfig();
+  absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
+  for (const auto& error : errors) {
     SDB_WARN(GENERAL, error);
     conn_ctx.AddNotice(
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));

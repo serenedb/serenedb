@@ -24,6 +24,8 @@
 #include <absl/time/time.h>
 
 #include <iresearch/utils/log.hpp>
+#include <memory>
+#include <utility>
 
 ABSL_FLAG(
   absl::Duration, auth_timeout, absl::Seconds(30),
@@ -46,8 +48,8 @@ AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec) {
   };
 }
 
-SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
-                   ListenTls tls) {
+std::unique_ptr<ListenerTls> MakeTls(const ListenContext& context,
+                                     const ListenSpec& spec, ListenTls tls) {
   TlsOptions options = context.tls;
   if (!spec.cert.empty()) {
     options.cert_file = spec.cert;
@@ -73,7 +75,7 @@ SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
   }
   options.require_client_cert = tls.client_cert;
   options.alpn = tls.alpn;
-  return BuildServerTlsContext(options);
+  return std::make_unique<ListenerTls>(std::move(options));
 }
 
 void LogListening(const ListenSpec& spec, bool tls) {

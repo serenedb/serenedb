@@ -20,18 +20,32 @@
 
 #include "network/tls_context.h"
 
+#include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
 #include <array>
+#include <exception>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
 #include <utility>
 
 namespace sdb::network {
 namespace {
+
+struct Listeners {
+  absl::Mutex mutex;
+  irs::containers::FlatHashSet<ListenerTls*> all ABSL_GUARDED_BY(mutex);
+
+  static Listeners& Get() {
+    static absl::NoDestructor<Listeners> listeners;
+    return *listeners;
+  }
+};
 
 std::string LastSslError() {
   char reason[256];
@@ -118,6 +132,50 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
     const_cast<std::string_view*>(
       &kAlpnProtocols[std::to_underlying(options.alpn)]));
   return context;
+}
+
+ListenerTls::ListenerTls(TlsOptions options)
+  : _options{std::move(options)}, _context{BuildServerTlsContext(_options)} {
+  auto& listeners = Listeners::Get();
+  absl::MutexLock lock{&listeners.mutex};
+  listeners.all.insert(this);
+}
+
+ListenerTls::~ListenerTls() {
+  auto& listeners = Listeners::Get();
+  absl::MutexLock lock{&listeners.mutex};
+  listeners.all.erase(this);
+}
+
+SslContext ListenerTls::Current() const {
+  absl::ReaderMutexLock lock{&_mutex};
+  SSL_CTX_up_ref(_context.get());
+  return SslContext{_context.get()};
+}
+
+std::string ListenerTls::Reload() {
+  SslContext context;
+  try {
+    context = BuildServerTlsContext(_options);
+  } catch (const std::exception& exception) {
+    return irs::pg::ToSqlError(exception).errmsg;
+  }
+  absl::MutexLock lock{&_mutex};
+  _context.swap(context);
+  return {};
+}
+
+std::vector<std::string> ReloadListenerTls() {
+  std::vector<std::string> errors;
+  auto& listeners = Listeners::Get();
+  absl::MutexLock lock{&listeners.mutex};
+  for (auto* listener : listeners.all) {
+    if (auto error = listener->Reload(); !error.empty()) {
+      errors.push_back(
+        absl::StrCat("SSL configuration was not reloaded: ", error));
+    }
+  }
+  return errors;
 }
 
 }  // namespace sdb::network

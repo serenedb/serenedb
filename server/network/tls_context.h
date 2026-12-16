@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 #include <openssl/ssl.h>
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace sdb::network {
 
@@ -62,5 +65,25 @@ struct TlsOptions {
 // offer it, the no_application_protocol alert. Throws on a missing/invalid cert
 // or key.
 SslContext BuildServerTlsContext(const TlsOptions& options);
+
+class ListenerTls {
+ public:
+  explicit ListenerTls(TlsOptions options);
+  ~ListenerTls();
+
+  ListenerTls(const ListenerTls&) = delete;
+  ListenerTls& operator=(const ListenerTls&) = delete;
+
+  SslContext Current() const;
+
+  std::string Reload();
+
+ private:
+  const TlsOptions _options;
+  mutable absl::Mutex _mutex;
+  SslContext _context ABSL_GUARDED_BY(_mutex);
+};
+
+std::vector<std::string> ReloadListenerTls();
 
 }  // namespace sdb::network

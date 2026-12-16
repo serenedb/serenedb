@@ -141,21 +141,21 @@ class PgListener final : public AcceptorBase {
   void ListenOnTcp(const ListenContext& context, const ListenSpec& spec) {
     const auto sslmode = PgOptions(spec).sslmode;
     if (sslmode != SslMode::Disable) {
-      _ssl = MakeTls(context, spec,
+      _tls = MakeTls(context, spec,
                      {
                        .alpn = AlpnProtocol::Postgresql,
                        .required = RequireTls(sslmode),
                        .client_cert = RequireClientCert(sslmode),
                      });
     }
-    _deps.ssl = _ssl.get();
-    _deps.require_tls = RequireTls(sslmode) && _ssl;
+    _deps.tls = _tls.get();
+    _deps.require_tls = RequireTls(sslmode) && _tls;
     _acceptor = std::make_shared<Acceptor<pg::PgWireSession>>(
       context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    LogListening(spec, static_cast<bool>(_ssl));
+    LogListening(spec, static_cast<bool>(_tls));
   }
 
-  SslContext _ssl;
+  std::unique_ptr<ListenerTls> _tls;
   pg::PgServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;
 };

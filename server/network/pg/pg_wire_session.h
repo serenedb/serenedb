@@ -95,16 +95,17 @@
 #include "network/pg/wire_collector.h"
 #include "network/pg/wire_frames.h"
 #include "network/stream_transport.h"
+#include "network/tls_context.h"
 #include "pg/command_tag.h"
 #include "pg/connection_context.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network::pg {
 
-// `ssl` is non-null when TLS is configured; then the pg endpoint answers
+// `tls` is non-null when TLS is configured; then the pg endpoint answers
 // SSLRequest with 'S' + an in-band upgrade.
 struct PgServerContext {
-  SSL_CTX* ssl = nullptr;
+  const ListenerTls* tls = nullptr;
   const CredentialProvider* credentials = nullptr;
   bool allow_cleartext_without_tls = false;
   // sslmode=require/verify-ca/verify-full: reject a plaintext startup.
@@ -161,7 +162,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
 
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
     : StreamTransport<PgWireSession>{exec},
-      _tls_context{ctx.ssl},
+      _tls{ctx.tls},
       _credentials{ctx.credentials},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
@@ -372,7 +373,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                        duckdb::QueryResult& result,
                        duckdb::StatementReturnType return_type);
 
-  SSL_CTX* const _tls_context;
+  const ListenerTls* const _tls;
   const CredentialProvider* _credentials = nullptr;
   bool _allow_cleartext = false;
   bool _require_tls = false;

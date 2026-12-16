@@ -2773,7 +2773,7 @@ yaclib::Task<bool> PgWireSession::AcceptDirectTls() {
   if (this->_recv.Front().front() != kTlsHandshakeRecord) {
     co_return true;
   }
-  if (!_tls_context || !co_await this->Handshake(_tls_context)) {
+  if (!_tls || !co_await this->Handshake(_tls->Current().get())) {
     co_return false;
   }
   const unsigned char* protocol = nullptr;
@@ -2812,7 +2812,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         co_return StartupOutcome::Close;
       }
       ssl_done = true;
-      if (_tls_context != nullptr && !this->_stream.IsTls()) {
+      if (_tls && !this->_stream.IsTls()) {
         // CVE-2021-23214: the client must send nothing between SSLRequest and
         // the TLS ClientHello -- any buffered plaintext here is a bug or a
         // MITM injection, so refuse rather than process it post-TLS.
@@ -2825,7 +2825,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
           writer.Commit(false);
         }
         co_await this->Flush();
-        if (!co_await this->Handshake(_tls_context)) {
+        if (!co_await this->Handshake(_tls->Current().get())) {
           co_return StartupOutcome::Close;
         }
         // A completed TLS handshake also rules out a later GSS request.

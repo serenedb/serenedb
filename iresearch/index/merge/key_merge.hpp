@@ -46,7 +46,20 @@ class KeyOrder {
  public:
   static constexpr uint64_t kNotIsolated = std::numeric_limits<uint64_t>::max();
 
+  enum class PhaseKind : uint8_t {
+    Init,
+    Concat,
+    SortRuns,
+    Split,
+    Locate,
+    PlanParts,
+    Expand,
+    Isolate,
+    Finish,
+  };
+
   struct Phase {
+    PhaseKind kind = PhaseKind::Init;
     uint32_t items = 0;
     uint64_t cost = 0;
   };
@@ -71,7 +84,7 @@ class KeyOrder {
 
   ItemMemory Memory(size_t phase, size_t index) const;
 
-  bool Permuted() const noexcept { return _mode == Mode::Runs; }
+  bool Permuted() const noexcept { return _permuted; }
 
   uint64_t IsolatedBegin(size_t input) const noexcept {
     return _isolated[input];
@@ -80,12 +93,6 @@ class KeyOrder {
   const MergeOrder& Order() const noexcept { return *_order; }
 
  private:
-  enum class Mode : uint8_t {
-    Concat,
-    Runs,
-    Presorted,
-  };
-
   class ConcatItem;
   class ExpandItem;
 
@@ -114,7 +121,7 @@ class KeyOrder {
   const std::vector<SortKey>& _spec;
   duckdb::ObjectCache* _cache;
   bool _presorted;
-  Mode _mode = Mode::Concat;
+  bool _permuted = false;
   uint64_t _rows = 0;
   uint64_t _key_width = 0;
   uint64_t _key_bytes = 0;

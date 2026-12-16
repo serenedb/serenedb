@@ -46,6 +46,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -283,6 +284,26 @@ TEST_F(MergePlanTest, DocIdsAreMappedAtMostAStepOfDocsAtATime) {
   auto stopped = MakePlan(stopped_out, nullptr, [&] { return ++calls < 2; });
   EXPECT_FALSE(PreparePlan(stopped, 1));
   EXPECT_EQ(2, calls);
+}
+
+TEST_F(MergePlanTest, AStopIsFinalForEveryUnit) {
+  bool stop = false;
+  const auto out = MemoryDir();
+  auto plan =
+    MakePlan(out, nullptr, [&] { return !std::exchange(stop, false); });
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  const auto units = plan.Units();
+  std::vector<size_t> columns;
+  for (size_t unit = 0; unit != units.size(); ++unit) {
+    if (units[unit].kind == MergeUnitKind::Column) {
+      columns.push_back(unit);
+    }
+  }
+  ASSERT_LT(1, columns.size());
+  stop = true;
+  EXPECT_FALSE(RunUnit(plan, columns[0]));
+  EXPECT_FALSE(stop);
+  EXPECT_FALSE(RunUnit(plan, columns[1]));
 }
 
 TEST_F(MergePlanTest, MergePastTheDocIdLimitIsRefused) {

@@ -215,6 +215,11 @@ class MergePlan {
     Terms,
   };
 
+  enum class TermsPhase : uint32_t {
+    Sample,
+    Cut,
+  };
+
   struct PrepGroup {
     PrepKind kind;
     uint32_t split = 0;
@@ -230,6 +235,10 @@ class MergePlan {
     }
     return _key_order->Permuted() ? MergedDocOrder::Permuted
                                   : MergedDocOrder::Interleaved;
+  }
+
+  bool Aborted() const noexcept {
+    return _aborted.load(std::memory_order_relaxed);
   }
 
   void FinishSetup(uint64_t live_docs);
@@ -311,7 +320,7 @@ class MergePlan {
   std::vector<TermPartRef> _term_parts;
   uint64_t _term_volume = 0;
   bool _ivf = false;
-  std::unique_ptr<PostingsItem> _postings_item;
+  PostingsSteps _write_postings;
 };
 
 }  // namespace irs

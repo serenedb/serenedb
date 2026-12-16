@@ -68,11 +68,6 @@ uint64_t TermVolume(const TermReader& terms) noexcept;
 std::optional<uint64_t> LiveDocsWith(const SegmentView& segment,
                                      const TermReader& terms) noexcept;
 
-class SplitTerms : public BasicTermReader {
- public:
-  [[nodiscard]] virtual bool Failed() const noexcept = 0;
-};
-
 class SplitDict {
  public:
   struct Target {
@@ -120,9 +115,6 @@ class SplitDict {
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const;
 
   std::unique_ptr<MergeItem> StartPart(size_t part, uint32_t ordinal_bytes);
-  bool PartFailed(size_t part) const noexcept {
-    return _parts[part].terms->Failed();
-  }
   term_dict::DictPart& Part(size_t part) noexcept {
     return *_parts[part].writer;
   }
@@ -139,13 +131,13 @@ class SplitDict {
   };
 
   struct PartState {
-    std::unique_ptr<SplitTerms> terms;
+    std::unique_ptr<BasicTermReader> terms;
     std::unique_ptr<FileTracker> files;
     std::unique_ptr<term_dict::DictPart> writer;
     uint64_t held = 0;
   };
 
-  std::unique_ptr<SplitTerms> MakeTerms(size_t part) const;
+  std::unique_ptr<BasicTermReader> MakeTerms(size_t part) const;
 
   void HoldPart(size_t part) noexcept;
 

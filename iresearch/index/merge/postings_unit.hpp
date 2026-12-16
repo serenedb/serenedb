@@ -20,6 +20,10 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
+
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -30,7 +34,6 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_terms.hpp"
 #include "iresearch/index/merge/term_split.hpp"
@@ -44,13 +47,9 @@ using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
 FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
                                       const MergedNormIdMap& merged_norm_ids);
 
-class PostingsItem : public MergeItem {
- public:
-  [[nodiscard]] virtual bool Failed() const noexcept = 0;
-  virtual void AllowParts(size_t parts) noexcept = 0;
-};
+using PostingsSteps = absl::AnyInvocable<bool(size_t parts)>;
 
-std::unique_ptr<PostingsItem> WritePostings(
+PostingsSteps WritePostings(
   const FlushState& flush_state, const MergeDocMap& inputs,
   MergedDocOrder order, const IndexFieldOptions* field_options,
   const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,

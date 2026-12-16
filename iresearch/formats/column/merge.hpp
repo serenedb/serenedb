@@ -38,8 +38,8 @@
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/misc.hpp"
 
 namespace irs {
 
@@ -109,7 +109,7 @@ class ColumnMerger {
 
  private:
   struct KeptRows {
-    OnceFlag once;
+    BlockingOnce once;
     std::vector<duckdb::sel_t> rows;
     std::vector<uint32_t> starts;
   };

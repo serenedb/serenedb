@@ -20,12 +20,12 @@
 
 #include "iresearch/index/merge/merge_admission.hpp"
 
-#include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/helper.hpp>
-#include <absl/synchronization/mutex.h>
 #include <iresearch/storage/shared_object_cache.hpp>
+#include <vector>
 
 #include "iresearch/utils/assert.hpp"
 
@@ -61,7 +61,7 @@ bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,
                            bool fits) {
   {
     absl::MutexLock lock{&_mutex};
-    const auto waiting = absl::c_find(_waiting, waker.get());
+    const auto waiting = _waiting.find(waker.get());
     const bool waits = waiting != _waiting.end();
     if (fits ? waits || _waiting.empty() : _open == 0) {
       if (waits) {
@@ -71,9 +71,9 @@ bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,
       return true;
     }
     if (!fits && !waits) {
-      _waiting.push_back(waker.get());
+      _waiting.insert(waker.get());
     }
-    ParkLocked(waker);
+    _parked.insert(waker);
   }
   if (!fits) {
     SDB_PARK_ONCE_ON_FAILURE("irs::MergeAdmission::Wait");
@@ -83,7 +83,7 @@ bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,
 
 void MergeAdmission::Park(const std::shared_ptr<MergeWaker>& waker) {
   absl::MutexLock lock{&_mutex};
-  ParkLocked(waker);
+  _parked.insert(waker);
 }
 
 void MergeAdmission::Close() {
@@ -94,7 +94,7 @@ void MergeAdmission::Close() {
 void MergeAdmission::Leave(const MergeWaker& waker, bool open) {
   {
     absl::MutexLock lock{&_mutex};
-    std::erase(_waiting, &waker);
+    _waiting.erase(&waker);
     if (open) {
       CloseLocked();
     }
@@ -103,19 +103,13 @@ void MergeAdmission::Leave(const MergeWaker& waker, bool open) {
 }
 
 void MergeAdmission::Wake() {
-  std::vector<std::shared_ptr<MergeWaker>> parked;
+  containers::FlatHashSet<std::shared_ptr<MergeWaker>> parked;
   {
     absl::MutexLock lock{&_mutex};
     parked.swap(_parked);
   }
   for (const auto& waker : parked) {
     waker->Wake();
-  }
-}
-
-void MergeAdmission::ParkLocked(const std::shared_ptr<MergeWaker>& waker) {
-  if (!absl::c_linear_search(_parked, waker)) {
-    _parked.push_back(waker);
   }
 }
 

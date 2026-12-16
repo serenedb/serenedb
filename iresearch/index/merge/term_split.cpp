@@ -66,7 +66,7 @@ uint32_t Stride(uint32_t width) noexcept {
 }
 
 template<typename Postings>
-class PartTerms final : public SplitTerms {
+class PartTerms final : public BasicTermReader {
  public:
   PartTerms(const SplitDict& dict, size_t part, const MergeProgress& progress)
     : _dict{dict}, _part{part}, _it{progress} {
@@ -91,8 +91,6 @@ class PartTerms final : public SplitTerms {
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
     _dict.SampleTerms(bytes, visit);
   }
-
-  bool Failed() const noexcept final { return _it.Aborted(); }
 
  private:
   const SplitDict& _dict;
@@ -228,12 +226,13 @@ void SplitDict::SampleTerms(
   }
 }
 
-std::unique_ptr<SplitTerms> SplitDict::MakeTerms(size_t part) const {
-  return Resolve(_target.order,
-                 [&]<MergedDocOrder Order>() -> std::unique_ptr<SplitTerms> {
-                   return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(
-                     *this, part, _progress);
-                 });
+std::unique_ptr<BasicTermReader> SplitDict::MakeTerms(size_t part) const {
+  return Resolve(
+    _target.order,
+    [&]<MergedDocOrder Order>() -> std::unique_ptr<BasicTermReader> {
+      return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(*this, part,
+                                                                  _progress);
+    });
 }
 
 std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,

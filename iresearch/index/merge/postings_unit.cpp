@@ -34,6 +34,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms.tpp"
@@ -46,14 +47,14 @@ namespace irs {
 namespace {
 
 template<typename Postings>
-class FieldsItem final : public PostingsItem {
+class FieldsWriter {
  public:
-  FieldsItem(const FlushState& flush_state, const MergeDocMap& inputs,
-             const IndexFieldOptions* field_options,
-             const MergeProgress& progress,
-             const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
-             std::span<const std::unique_ptr<SplitDict>> splits,
-             PostingsInputs& postings)
+  FieldsWriter(const FlushState& flush_state, const MergeDocMap& inputs,
+               const IndexFieldOptions* field_options,
+               const MergeProgress& progress,
+               const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+               std::span<const std::unique_ptr<SplitDict>> splits,
+               PostingsInputs& postings)
     : _fields{inputs, progress, field_options},
       _merged_norm_ids{merged_norm_ids},
       _splits{splits},
@@ -61,13 +62,13 @@ class FieldsItem final : public PostingsItem {
     _writer.prepare(flush_state, keyed_dicts);
   }
 
-  bool Step() final {
+  bool Step(size_t parts) {
     SDB_ASSERT(!_done);
-    if (Failed()) {
+    if (_fields.Aborted()) {
       return false;
     }
     if (_writer.Step(PostingsStepBudget())) {
-      return !Failed();
+      return !_fields.Aborted();
     }
     _slot.reset();
     _slot_terms.reset();
@@ -77,7 +78,7 @@ class FieldsItem final : public PostingsItem {
       _written = nullptr;
     }
     if (_split) {
-      return StepSplit();
+      return StepSplit(parts);
     }
     if (_ended) {
       _postings = _writer.TakePostings();
@@ -113,7 +114,7 @@ class FieldsItem final : public PostingsItem {
       _writer.Start(meta.dict, _fields);
       return true;
     }
-    if (Failed()) {
+    if (_fields.Aborted()) {
       return false;
     }
     SDB_ASSERT(_next_split == _splits.size());
@@ -122,12 +123,8 @@ class FieldsItem final : public PostingsItem {
     return true;
   }
 
-  bool Failed() const noexcept final { return _fields.Aborted(); }
-
-  void AllowParts(size_t parts) noexcept final { _allowed = parts; }
-
  private:
-  bool StepSplit() {
+  bool StepSplit(size_t parts) {
     if (_split_part != 0) {
       _split->ReleasePart(_split_part - 1);
     }
@@ -136,7 +133,8 @@ class FieldsItem final : public PostingsItem {
       _written = std::exchange(_split, nullptr);
       return true;
     }
-    if (_next_part == _allowed) {
+    SDB_ASSERT(_next_part <= parts);
+    if (_next_part == parts) {
       return false;
     }
     _writer.StartAppend(_split->Part(_split_part++));
@@ -156,7 +154,6 @@ class FieldsItem final : public PostingsItem {
   size_t _next_split = 0;
   size_t _split_part = 0;
   size_t _next_part = 0;
-  size_t _allowed = 0;
   bool _ended = false;
   bool _done = false;
 };
@@ -174,18 +171,20 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
   return props;
 }
 
-std::unique_ptr<PostingsItem> WritePostings(
+PostingsSteps WritePostings(
   const FlushState& flush_state, const MergeDocMap& inputs,
   MergedDocOrder order, const IndexFieldOptions* field_options,
   const MergeProgress& progress, const MergedNormIdMap& merged_norm_ids,
   uint64_t keyed_dicts, std::span<const std::unique_ptr<SplitDict>> splits,
   PostingsInputs& postings) {
-  return Resolve(order,
-                 [&]<MergedDocOrder Order>() -> std::unique_ptr<PostingsItem> {
-                   return std::make_unique<FieldsItem<MergedPostingsOf<Order>>>(
-                     flush_state, inputs, field_options, progress,
-                     merged_norm_ids, keyed_dicts, splits, postings);
-                 });
+  return Resolve(order, [&]<MergedDocOrder Order>() -> PostingsSteps {
+    auto writer = std::make_unique<FieldsWriter<MergedPostingsOf<Order>>>(
+      flush_state, inputs, field_options, progress, merged_norm_ids,
+      keyed_dicts, splits, postings);
+    return [writer = std::move(writer)](size_t parts) {
+      return writer->Step(parts);
+    };
+  });
 }
 
 }  // namespace irs

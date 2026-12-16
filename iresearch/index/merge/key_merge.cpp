@@ -493,19 +493,33 @@ void KeyOrder::Begin(size_t partitions) {
   }
   _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
-  const Phase init{.items = inputs + 1, .cost = _rows / (inputs + 1) + 1};
-  const Phase finish{.items = 1, .cost = _rows + 1};
+  const Phase init{
+    .kind = PhaseKind::Init,
+    .items = inputs + 1,
+    .cost = _rows / (inputs + 1) + 1,
+  };
+  const Phase finish{
+    .kind = PhaseKind::Finish,
+    .items = 1,
+    .cost = _rows + 1,
+  };
   if (_keys.empty() || _rows == 0) {
-    _mode = Mode::Concat;
-    _phases = {init, {.items = 1, .cost = _rows + 1}, finish};
+    _phases = {
+      init,
+      {.kind = PhaseKind::Concat, .items = 1, .cost = _rows + 1},
+      finish,
+    };
     return;
   }
   if (!_presorted) {
-    _mode = Mode::Runs;
-    _phases = {init, {.items = 1, .cost = 2 * _rows + 1}, finish};
+    _permuted = true;
+    _phases = {
+      init,
+      {.kind = PhaseKind::SortRuns, .items = 1, .cost = 2 * _rows + 1},
+      finish,
+    };
     return;
   }
-  _mode = Mode::Presorted;
   std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> keys;
   for (const auto& input : _doc_map) {
     keys.emplace_back(
@@ -516,11 +530,11 @@ void KeyOrder::Begin(size_t partitions) {
   const auto parts = static_cast<uint32_t>(std::max<size_t>(partitions, 1));
   _phases = {
     init,
-    {.items = 1, .cost = 1},
-    {.items = inputs, .cost = 1},
-    {.items = 1, .cost = inputs + 1},
-    {.items = parts, .cost = _rows / parts + 1},
-    {.items = 1, .cost = inputs + 1},
+    {.kind = PhaseKind::Split, .items = 1, .cost = 1},
+    {.kind = PhaseKind::Locate, .items = inputs, .cost = 1},
+    {.kind = PhaseKind::PlanParts, .items = 1, .cost = inputs + 1},
+    {.kind = PhaseKind::Expand, .items = parts, .cost = _rows / parts + 1},
+    {.kind = PhaseKind::Isolate, .items = 1, .cost = inputs + 1},
     finish,
   };
 }
@@ -533,73 +547,63 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
         return false;
       });
   };
-  if (phase == 0) {
-    if (index == _doc_map.size()) {
-      return call([this] {
-        _order.emplace(_doc_map.size(), _rows,
-                       _doc_map.get_allocator().Manager());
-      });
-    }
-    return call([this, index] {
-      auto& input = _doc_map[index];
-      input.remap.id_map.resize(input.reader->Docs() + doc_limits::min(),
-                                doc_limits::eof());
-      if (_mode == Mode::Presorted) {
-        _merge->Sample(*_partition, index);
+  SDB_ASSERT(phase < _phases.size());
+  switch (_phases[phase].kind) {
+    case PhaseKind::Init:
+      if (index == _doc_map.size()) {
+        return call([this] {
+          _order.emplace(_doc_map.size(), _rows,
+                         _doc_map.get_allocator().Manager());
+        });
       }
-    });
-  }
-  if (phase + 1 == _phases.size()) {
-    return std::make_unique<FinishOrderItem>(*_order);
-  }
-  switch (_mode) {
-    case Mode::Concat:
+      return call([this, index] {
+        auto& input = _doc_map[index];
+        input.remap.id_map.resize(input.reader->Docs() + doc_limits::min(),
+                                  doc_limits::eof());
+        if (_merge) {
+          _merge->Sample(*_partition, index);
+        }
+      });
+    case PhaseKind::Concat:
       return std::make_unique<ConcatItem>(*this);
-    case Mode::Runs:
+    case PhaseKind::SortRuns:
       return std::make_unique<SortedRunsItem>(
         _doc_map, _keys, _types, _modifiers, _rows, _cache, *_order);
-    case Mode::Presorted:
-      break;
-  }
-  switch (phase) {
-    case 1:
+    case PhaseKind::Split:
       return call([this] { _merge->Split(*_partition); });
-    case 2:
+    case PhaseKind::Locate:
       return call([this, index] { _merge->Locate(*_partition, index); });
-    case 3:
+    case PhaseKind::PlanParts:
       return call([this] {
         _merge->EndPartition(*_partition);
         _partition.reset();
         PlanParts();
-        SDB_ASSERT(_parts.size() <= _phases[4].items);
       });
-    case 4:
+    case PhaseKind::Expand:
+      SDB_ASSERT(_parts.size() <= _phases[phase].items);
       if (index >= _parts.size()) {
         return nullptr;
       }
       return std::make_unique<ExpandItem>(*this, *_merge, index);
-    case 5:
+    case PhaseKind::Isolate:
       return call([this] { IsolateInputs(); });
-    default:
-      SDB_UNREACHABLE();
+    case PhaseKind::Finish:
+      return std::make_unique<FinishOrderItem>(*_order);
   }
+  SDB_UNREACHABLE();
 }
 
 KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
+  SDB_ASSERT(phase < _phases.size());
   const auto inputs = _doc_map.size();
-  if (phase == 0) {
-    const auto bytes = index == inputs
-                         ? _rows * MergeOrder::InputIdBytes(inputs)
-                         : IdMapBytes(Reader(index));
-    return {.open = bytes, .held = bytes};
-  }
-  if (phase + 1 == _phases.size()) {
-    return {};
-  }
-  switch (_mode) {
-    case Mode::Concat:
-      return {};
-    case Mode::Runs: {
+  switch (_phases[phase].kind) {
+    case PhaseKind::Init: {
+      const auto bytes = index == inputs
+                           ? _rows * MergeOrder::InputIdBytes(inputs)
+                           : IdMapBytes(Reader(index));
+      return {.open = bytes, .held = bytes};
+    }
+    case PhaseKind::SortRuns: {
       const auto permutation = _rows * sizeof(uint32_t);
       return {
         .open = duckdb::RowSort::Bytes(_key_width, _rows, _key_bytes) +
@@ -607,10 +611,15 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
         .held = permutation,
       };
     }
-    case Mode::Presorted:
-      return {.open = phase == 4
-                        ? inputs * STANDARD_VECTOR_SIZE * _key_row_bytes
-                        : 0};
+    case PhaseKind::Expand:
+      return {.open = inputs * STANDARD_VECTOR_SIZE * _key_row_bytes};
+    case PhaseKind::Concat:
+    case PhaseKind::Split:
+    case PhaseKind::Locate:
+    case PhaseKind::PlanParts:
+    case PhaseKind::Isolate:
+    case PhaseKind::Finish:
+      return {};
   }
   SDB_UNREACHABLE();
 }

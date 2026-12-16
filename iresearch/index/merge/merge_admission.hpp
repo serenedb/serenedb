@@ -31,7 +31,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs {
 
@@ -67,14 +68,13 @@ class MergeAdmission final : public duckdb::ObjectCacheEntry {
   void Wake();
 
  private:
-  void ParkLocked(const std::shared_ptr<MergeWaker>& waker)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void CloseLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   absl::Mutex _mutex;
   size_t _open ABSL_GUARDED_BY(_mutex) = 0;
-  std::vector<std::shared_ptr<MergeWaker>> _parked ABSL_GUARDED_BY(_mutex);
-  std::vector<const MergeWaker*> _waiting ABSL_GUARDED_BY(_mutex);
+  containers::FlatHashSet<std::shared_ptr<MergeWaker>> _parked
+    ABSL_GUARDED_BY(_mutex);
+  containers::FlatHashSet<const MergeWaker*> _waiting ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs

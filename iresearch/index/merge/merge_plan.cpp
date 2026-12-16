@@ -281,7 +281,14 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                                               _db)}},
     _workers{options.workers ? options.workers : &*_serial},
     _progress{[this, outer = progress] {
-      return !_aborted.load(std::memory_order_relaxed) && (!outer || outer());
+      if (Aborted()) {
+        return false;
+      }
+      if (outer && !outer()) {
+        Abort();
+        return false;
+      }
+      return true;
     }},
     _key_order{options.sort ? std::make_unique<KeyOrder>(doc_map, *options.sort,
                                                          &_cache, presorted)
@@ -664,7 +671,7 @@ uint32_t MergePlan::OrdinalWidth() const {
 }
 
 std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
-  if (!_postings_item) {
+  if (!_write_postings) {
     for (const auto* reader : _idx->Clusters()) {
       _index_features |= reader->properties().index_features;
     }
@@ -680,23 +687,22 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       .index = &*_idx,
       .clusters = _idx->Clusters(),
     };
-    _postings_item = WritePostings(
+    _write_postings = WritePostings(
       state, _doc_map, DocsOrder(), _field_options, _progress, _merged_norm_ids,
       KeyedDicts(_field_meta_map), _splits, _postings);
   }
-  _postings_item->AllowParts(std::min(link + 1, _term_parts.size()));
-  return MakeFunctionItem([this] { return _postings_item->Step(); });
+  return MakeFunctionItem(
+    [this, parts = std::min(link + 1, _term_parts.size())] {
+      return _write_postings(parts);
+    });
 }
 
 bool MergePlan::EndPostings(size_t link) {
-  if (!_postings_item) {
-    return true;
-  }
-  if (_postings_item->Failed()) {
+  if (Aborted()) {
     return false;
   }
   if (link + 1 >= _term_parts.size()) {
-    _postings_item.reset();
+    _write_postings = nullptr;
   }
   return true;
 }
@@ -822,8 +828,8 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
     const auto group = AddPrepGroup({.kind = PrepKind::Terms, .split = split});
     const auto inputs =
       static_cast<uint32_t>(_candidates[split]->Inputs().size());
-    AddPrepUnits(group, 0, inputs, 1);
-    AddPrepUnits(group, 1, 1, 1);
+    AddPrepUnits(group, std::to_underlying(TermsPhase::Sample), inputs, 1);
+    AddPrepUnits(group, std::to_underlying(TermsPhase::Cut), 1, 1);
   }
   _prep_units.push_back({.group = kPlanGroup, .cost = 1});
 }
@@ -860,13 +866,13 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
       break;
   }
   auto& split = *_candidates[group.split];
-  switch (work.phase) {
-    case 0:
+  switch (TermsPhase{work.phase}) {
+    case TermsPhase::Sample:
       return make(nullptr, [&split, input = work.index] {
         split.Sample(input);
         return true;
       });
-    case 1:
+    case TermsPhase::Cut:
       return make(nullptr, [&split] {
         split.Cut();
         if (split.PartCount() > 1) {
@@ -874,9 +880,8 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
         }
         return true;
       });
-    default:
-      SDB_UNREACHABLE();
   }
+  SDB_UNREACHABLE();
 }
 
 bool MergePlan::Plan() {
@@ -1002,9 +1007,9 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       });
     case MergeUnitKind::TermPart: {
       const auto [split, part] = _term_parts[work.part];
-      return make(
-        MergeStep::Postings, _splits[split]->StartPart(part, OrdinalWidth()),
-        [this, split, part] { return !_splits[split]->PartFailed(part); });
+      return make(MergeStep::Postings,
+                  _splits[split]->StartPart(part, OrdinalWidth()),
+                  [this] { return !Aborted(); });
     }
     case MergeUnitKind::Postings:
       return make(MergeStep::Postings, MergePostings(work.part),

@@ -186,6 +186,7 @@ uint64_t ColumnMerger::KeptRowsBytes(uint64_t docs, uint64_t live) noexcept {
 std::span<duckdb::sel_t> ColumnMerger::KeptFor(size_t si, uint64_t pos) {
   auto& kept = _kept_rows[si];
   kept.once.Call([&] {
+    SDB_ASSERT(kept.rows.empty() && kept.starts.empty());
     const auto& source = _sources[si];
     auto mask = MakeGenericDocsMask(*source.reader);
     const uint64_t docs = source.reader->Docs();

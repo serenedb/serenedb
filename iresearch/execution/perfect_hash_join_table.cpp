@@ -3,6 +3,7 @@
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 
 #include <array>
+#include <bit>
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 
@@ -22,15 +23,37 @@ void PerfectHashJoinTable::InitializeEntries(idx_t from, idx_t to) {
 	}
 }
 
-void PerfectHashJoinTable::ConvertToDictionary(idx_t pointer_offset) {
+idx_t PerfectHashJoinTable::GetRowsInKeyOrder(array_ptr<data_ptr_t> rows) const {
 	D_ASSERT(type == Type::ROWS);
-	auto directory = GetEntries();
-	for (auto &entry : directory) {
+	idx_t count = 0;
+	for (const auto entry : GetEntries()) {
 		if (entry) {
-			// One-based dictionary positions preserve zero as the miss sentinel.
-			entry = static_cast<uint64_t>(Load<uint32_t>(cast_uint64_to_pointer(entry) + pointer_offset)) + 1;
+			rows[count++] = cast_uint64_to_pointer(entry);
 		}
 	}
+	return count;
+}
+
+void PerfectHashJoinTable::ConvertToDictionary(Allocator &allocator, idx_t pointer_offset) {
+	D_ASSERT(type == Type::ROWS);
+	const auto directory = GetEntries();
+	const auto word_count = (directory.size() + 63) / 64;
+	auto ranks = allocator.Allocate(word_count * 2 * sizeof(uint64_t));
+	auto words = reinterpret_cast<uint64_t *>(ranks.get());
+	uint64_t position = 0;
+	for (idx_t word = 0; word < word_count; word++) {
+		uint64_t bits = 0;
+		words[2 * word + 1] = position;
+		for (idx_t slot = word * 64; slot < MinValue<idx_t>(directory.size(), (word + 1) * 64); slot++) {
+			if (directory[slot]) {
+				D_ASSERT(Load<uint32_t>(cast_uint64_to_pointer(directory[slot]) + pointer_offset) == position);
+				bits |= static_cast<uint64_t>(1) << (slot % 64);
+				position++;
+			}
+		}
+		words[2 * word] = bits;
+	}
+	entries = std::move(ranks);
 	type = Type::DICTIONARY;
 }
 
@@ -218,19 +241,20 @@ public:
 	idx_t ProbeDictionary(const Vector &keys, SelectionVector &probe_sel, SelectionVector &build_sel) const override {
 		D_ASSERT(GetType() == Type::DICTIONARY);
 		auto values = keys.Values<T>();
-		auto directory = GetEntries();
+		const auto words = GetEntries();
 		idx_t count = 0;
 		for (idx_t i = 0; i < values.size(); i++) {
 			auto entry = values[i];
-			uint64_t position = 0;
-			if (!entry.IsValid()) {
-				position = directory[domain_size];
-			} else if (InRange(entry.GetValue())) {
-				position = directory[GetIndex(entry.GetValue())];
+			if (entry.IsValid() && !InRange(entry.GetValue())) {
+				continue;
 			}
-			if (position) {
+			const auto slot = entry.IsValid() ? GetIndex(entry.GetValue()) : domain_size;
+			const auto bits = words[2 * (slot / 64)];
+			const auto bit = slot % 64;
+			if ((bits >> bit) & 1) {
 				probe_sel.set_index(count, i);
-				build_sel.set_index(count++, position - 1);
+				build_sel.set_index(count++, words[2 * (slot / 64) + 1] +
+				                                 std::popcount(bits & ((static_cast<uint64_t>(1) << bit) - 1)));
 			}
 		}
 		return count;

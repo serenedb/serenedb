@@ -50,7 +50,8 @@ public:
 	                            array_ptr<data_ptr_t> result, bool matched) const = 0;
 
 	void InitializeEntries(idx_t from, idx_t to);
-	void ConvertToDictionary(idx_t pointer_offset);
+	idx_t GetRowsInKeyOrder(array_ptr<data_ptr_t> rows) const;
+	void ConvertToDictionary(Allocator &allocator, idx_t pointer_offset);
 	idx_t EntryCount() const {
 		return entries.GetSize() / sizeof(uint64_t);
 	}

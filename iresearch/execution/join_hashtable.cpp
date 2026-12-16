@@ -3706,6 +3706,11 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 	for (const auto &type : op.rhs_output_columns.col_types) {
 		dict_on_every_chunk &= !type.IsNested();
 	}
+	if (dict_on_every_chunk && CanUsePerfectDictionaryLookup()) {
+		[[maybe_unused]] const auto ordered = perfect_hash_table->GetRowsInKeyOrder(
+		    array_ptr<data_ptr_t>(FlatVector::GetDataMutable<data_ptr_t>(row_pointer_vector), build_count));
+		D_ASSERT(ordered == build_count);
+	}
 
 	// gather RHS output columns into columnar dictionary arrays
 	const auto &sel = *FlatVector::IncrementalSelectionVector();
@@ -3761,7 +3766,7 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 
 	// Nested output can fall back to native gathering, which needs the original row pointers.
 	if (CanUsePerfectDictionaryLookup() && !HasNestedDictionary(materialized_dictionary->columns)) {
-		perfect_hash_table->ConvertToDictionary(pointer_offset);
+		perfect_hash_table->ConvertToDictionary(buffer_manager.GetBufferAllocator(), pointer_offset);
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "DictionaryLookup", {});
 	}
 }

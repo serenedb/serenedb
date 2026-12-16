@@ -1075,7 +1075,7 @@ bool Exchange::Next() {
     const auto status = _head->status;
     const bool throttled = status == 429 || status == 503;
     if (IsRetryable(status) && _method != Method::Post &&
-        _budget.Allows(throttled)) {
+        (!throttled || _options.retry_throttled) && _budget.Allows(throttled)) {
       const std::string retry_after{
         _head->headers.Find("Retry-After").value_or("")};
       Log();

@@ -115,6 +115,7 @@ struct Options {
   uint32_t retries = 3;
   std::chrono::milliseconds retry_wait{100};
   float retry_backoff = 4;
+  bool retry_throttled = true;
   bool keep_alive = true;
   bool follow_redirects = true;
   bool verify = true;

@@ -203,8 +203,9 @@ Document Fetch(const std::string& url) {
     return {};
   }
   duckdb::DatabaseFileOpener opener{irs::Runtime::Get().Db()};
-  auto response =
-    irs::http::Fetch({.url = url}, irs::http::ReadOptions(&opener));
+  auto options = irs::http::ReadOptions(&opener);
+  options.retry_throttled = false;
+  auto response = irs::http::Fetch({.url = url}, options);
   if (response.status == 0) {
     SDB_INFO(GENERAL, "could not fetch \"", url, "\": ", response.error);
     return {};

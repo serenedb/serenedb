@@ -876,6 +876,13 @@ def run(binary):
                 check("jwt, the last key set while the issuer fails",
                       login(f"{local} user=alice", jwt),
                       "jwt:alice@example.com")
+                issuer.key_status = 503
+                started = time.monotonic()
+                check("jwt, the last key set while the issuer throttles",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+                check("jwt, a throttling issuer does not hold up a login",
+                      time.monotonic() - started < 1, True)
             finally:
                 issuer.key_status = 200
                 su("SET sdb_faults = '-key_set_lifetime_ends'")

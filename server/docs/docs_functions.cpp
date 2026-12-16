@@ -539,13 +539,13 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
 
 std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   duckdb::ClientContext&, duckdb::ReplacementScanInput& input) {
-  if (!absl::EqualsIgnoreCase(input.schema_name,
+  if (!absl::EqualsIgnoreCase(input.name.Schema().GetIdentifierName(),
                               irs::StaticStrings::kDocsSchema)) {
     return nullptr;
   }
   const auto table = absl::c_find_if(kTables, [&](const Table& candidate) {
     return candidate.arguments.empty() &&
-           absl::EqualsIgnoreCase(candidate.name, input.table_name);
+           absl::EqualsIgnoreCase(candidate.name, input.name.Name().GetIdentifierName());
   });
   if (table == kTables.end()) {
     return nullptr;

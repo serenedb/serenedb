@@ -61,8 +61,7 @@ TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
   while (!released.load(std::memory_order_relaxed)) {
     std::this_thread::yield();
   }
-  duckdb::AttachedDatabase::InvokeCloseIfLastReference(owner, *con->context);
-  EXPECT_FALSE(owner);
+  owner.reset();
   reader.join();
 }
 

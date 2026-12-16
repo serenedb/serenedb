@@ -28,6 +28,8 @@
 #include <unistd.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <future>
 #include <iresearch/pg/client.hpp>
 #include <iresearch/pg/conninfo.hpp>
@@ -106,6 +108,8 @@ struct Step {
   std::string reply;
   bool read = true;
   bool gated = false;
+  size_t rows = 0;
+  std::function<std::string(size_t)> row;
 };
 
 class FakeServer {
@@ -198,7 +202,11 @@ class FakeServer {
       if (step.gated) {
         gate.wait();
       }
-      if (!Send(peer, step.reply)) {
+      bool sent = Send(peer, step.reply);
+      for (size_t i = 0; sent && i != step.rows; ++i) {
+        sent = Send(peer, step.row(i));
+      }
+      if (!sent) {
         break;
       }
     }
@@ -222,6 +230,16 @@ std::string Pattern(size_t size) {
     bytes[i] = static_cast<char>('a' + i % 23);
   }
   return bytes;
+}
+
+std::string TextColumn(std::string_view name) {
+  std::string field = Cstr(name);
+  const auto at = field.size();
+  field.append(18, '\0');
+  absl::big_endian::Store32(field.data() + at + 6, 25);
+  absl::big_endian::Store16(field.data() + at + 10, 0xFFFF);
+  absl::big_endian::Store32(field.data() + at + 12, 0xFFFFFFFF);
+  return Message(PQ_MSG_ROW_DESCRIPTION, std::string{"\0\1", 2} + field);
 }
 
 TEST(PgClient, CopyPiecesCarryEveryPayloadByte) {
@@ -347,6 +365,47 @@ TEST(PgClient, InvalidCopyDataLengthBreaksTheConnection) {
   EXPECT_EQ(conn.Error().errmsg,
             "lost synchronization with server: got message type with invalid "
             "length");
+}
+
+TEST(PgClient, ResultPastFourGibibytesKeepsEveryValue) {
+  if (!std::getenv("SDB_LONG_TESTS")) {
+    GTEST_SKIP() << "too long for a PR run: test.py --long-tests runs it";
+  }
+  constexpr size_t kValue = (size_t{64} << 20) + 7;
+  constexpr size_t kRows = (size_t{4} << 30) / kValue + 2;
+  const auto pattern = Pattern(kValue);
+  FakeServer server{{
+    {.reply = Welcome()},
+    {.reply = TextColumn("value"),
+     .rows = kRows,
+     .row =
+       [&](size_t i) {
+         std::string row(6, '\0');
+         absl::big_endian::Store16(row.data(), 1);
+         absl::big_endian::Store32(row.data() + 2,
+                                   static_cast<uint32_t>(kValue));
+         row += pattern;
+         absl::big_endian::Store64(row.data() + 6, i);
+         return Message(PQ_MSG_DATA_ROW, row);
+       }},
+    {.reply =
+       Message(PQ_MSG_COMMAND_COMPLETE, Cstr(absl::StrCat("SELECT ", kRows))) +
+       Ready(),
+     .read = false},
+  }};
+  Connection conn;
+  ASSERT_TRUE(conn.Connect(server.Info(), {})) << conn.ErrorText();
+  Result result;
+  ASSERT_TRUE(conn.Execute("SELECT value FROM big", &result))
+    << conn.ErrorText();
+  ASSERT_EQ(result.Rows(), kRows);
+  const auto tail = std::string_view{pattern}.substr(sizeof(uint64_t));
+  for (size_t i = 0; i != kRows; ++i) {
+    const auto value = result.Value(i, 0);
+    ASSERT_EQ(value.size(), kValue) << i;
+    EXPECT_EQ(absl::big_endian::Load64(value.data()), i) << i;
+    EXPECT_TRUE(value.substr(sizeof(uint64_t)) == tail) << i;
+  }
 }
 
 TEST(PgClient, CopyDoneEndsCopyBoth) {

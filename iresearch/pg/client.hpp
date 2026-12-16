@@ -75,9 +75,10 @@ class Result {
   }
   std::string_view Value(size_t row, size_t column) const noexcept {
     const auto& cell = _cells[row * _fields.size() + column];
-    return cell.size < 0 ? std::string_view{}
-                         : std::string_view{_data}.substr(
-                             cell.offset, static_cast<size_t>(cell.size));
+    return cell.size < 0
+             ? std::string_view{}
+             : std::string_view{_data}.substr(_row_starts[row] + cell.offset,
+                                              static_cast<size_t>(cell.size));
   }
   std::string_view RowData() const noexcept { return _data; }
   std::string_view CommandTag() const noexcept { return _tag; }
@@ -99,6 +100,7 @@ class Result {
 
   std::vector<Field> _fields;
   std::vector<uint32_t> _parameter_types;
+  std::vector<uint64_t> _row_starts;
   std::vector<Cell> _cells;
   std::string _data;
   std::string _tag;

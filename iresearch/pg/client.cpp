@@ -203,6 +203,7 @@ void Result::Clear() noexcept {
 
 void Result::ClearRows() noexcept {
   _fields.clear();
+  _row_starts.clear();
   _cells.clear();
   _data.clear();
   _tag.clear();
@@ -242,7 +243,7 @@ bool Result::AddRow(std::string_view payload) {
       absl::big_endian::Load16(payload.data()) != _fields.size()) {
     return false;
   }
-  const auto base = _data.size();
+  _row_starts.push_back(_data.size());
   _data.append(payload);
   size_t at = 2;
   for (size_t i = 0; i != _fields.size(); ++i) {
@@ -259,7 +260,7 @@ bool Result::AddRow(std::string_view payload) {
     if (payload.size() - at < static_cast<size_t>(size)) {
       return false;
     }
-    _cells.push_back({static_cast<uint32_t>(base + at), size});
+    _cells.push_back({static_cast<uint32_t>(at), size});
     at += static_cast<size_t>(size);
   }
   ++_rows;

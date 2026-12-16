@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
 #include <cstddef>
@@ -78,7 +79,7 @@ class ColWriter final {
     return it == self._by_id.end()
              ? static_cast<Writer*>(nullptr)
              : static_cast<Writer*>(
-                 self._columns[it->second].parts.front().writer.get());
+                 self._columns[it->second].front().writer.get());
   }
 
   void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
@@ -130,14 +131,9 @@ class ColWriter final {
     ColumnMeta meta;
   };
 
-  struct Column {
-    Column(uint32_t count, bool whole) : parts(count), whole{whole} {}
+  using Column = absl::InlinedVector<ColumnEntry, 1>;
 
-    std::vector<ColumnEntry> parts;
-    bool whole;
-  };
-
-  Column& AddColumn(field_id id, uint32_t parts, bool whole);
+  Column& AddColumn(field_id id, uint32_t parts);
 
   Column& ColumnOf(field_id id);
 

@@ -877,6 +877,7 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
   constexpr irs::field_id kNested = kFirstColumn + 1;
   constexpr irs::field_id kRecord = kFirstColumn + 2;
   constexpr irs::field_id kDistinct = kFirstColumn + 3;
+  constexpr irs::field_id kRecords = kFirstColumn + 4;
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto ints = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
   const auto map_type = duckdb::LogicalType::MAP(text, text);
@@ -886,6 +887,7 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
                                  {"tags", duckdb::LogicalType::LIST(text)}});
   const auto distinct_type =
     duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto records_type = duckdb::LogicalType::LIST(record_type);
   const auto fill = [&](auto& doc, size_t row) {
     if (row % 11 != 4) {
       std::vector<duckdb::Value> keys;
@@ -925,6 +927,28 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
                  duckdb::LogicalType::BIGINT,
                  {duckdb::Value::BIGINT(static_cast<int64_t>(row)),
                   duckdb::Value::BIGINT(static_cast<int64_t>(row * 3))}));
+    if (row % 17 == 5) {
+      return;
+    }
+    std::vector<duckdb::Value> records;
+    for (size_t i = 0; i != row % 4; ++i) {
+      const auto n = row + i;
+      if (n % 19 == 0) {
+        records.emplace_back(record_type);
+        continue;
+      }
+      std::vector<duckdb::Value> items;
+      for (size_t t = 0; t != n % 3; ++t) {
+        items.emplace_back(absl::StrCat("item", (n * 5 + t) % 11));
+      }
+      records.push_back(duckdb::Value::STRUCT(
+        {{"a", duckdb::Value::INTEGER(static_cast<int32_t>(n % 700))},
+         {"tags", n % 23 == 0
+                    ? duckdb::Value{duckdb::LogicalType::LIST(text)}
+                    : duckdb::Value::LIST(text, std::move(items))}}));
+    }
+    WriteValue(doc, kRecords, records_type,
+               duckdb::Value::LIST(record_type, std::move(records)));
   };
   for (size_t s = 0; s != 3; ++s) {
     AddSegment(3000, fill);
@@ -938,14 +962,86 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
   std::span<const irs::MergeUnit> units;
   const auto merged = Merge(out, 256, 16, &units);
   ASSERT_NE(nullptr, merged);
-  for (const auto id : {kMap, kNested, kRecord, kDistinct}) {
+  for (const auto id : {kMap, kNested, kRecord, kDistinct, kRecords}) {
     SCOPED_TRACE(id);
     EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, id).size());
   }
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-  for (const auto id : {kMap, kNested, kRecord, kDistinct}) {
+  for (const auto id : {kMap, kNested, kRecord, kDistinct, kRecords}) {
     SCOPED_TRACE(id);
     ExpectGathersMatchScans(*merged, id);
+  }
+}
+
+TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
+  constexpr irs::field_id kText = kFirstColumn;
+  constexpr irs::field_id kVariant = kFirstColumn + 1;
+  constexpr irs::field_id kVariants = kFirstColumn + 2;
+  constexpr irs::field_id kBoxed = kFirstColumn + 3;
+  constexpr size_t kSegmentRows = 3000;
+  const auto variant = duckdb::LogicalType::VARIANT();
+  const auto variants_type = duckdb::LogicalType::LIST(variant);
+  const auto boxed_type = duckdb::LogicalType::STRUCT(
+    {{"n", duckdb::LogicalType::INTEGER}, {"any", variant}});
+  const auto any = [&](size_t row) {
+    if (row % 7 == 2) {
+      return duckdb::Value{variant};
+    }
+    const auto value =
+      row % kSegmentRows < kSegmentRows / 2
+        ? duckdb::Value::INTEGER(static_cast<int32_t>(row % 1000))
+        : duckdb::Value{absl::StrCat("any-", row % 300)};
+    return value.DefaultCastAs(variant);
+  };
+  for (size_t s = 0; s != 3; ++s) {
+    AddSegment(kSegmentRows, [&](auto& doc, size_t row) {
+      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
+                 duckdb::Value{TemplatedLine(row)});
+      WriteValue(doc, kVariant, variant, any(row));
+      std::vector<duckdb::Value> values;
+      for (size_t i = 0; i != row % 4; ++i) {
+        values.push_back(any(row + i));
+      }
+      WriteValue(doc, kVariants, variants_type,
+                 row % 13 == 6
+                   ? duckdb::Value{variants_type}
+                   : duckdb::Value::LIST(variant, std::move(values)));
+      WriteValue(
+        doc, kBoxed, boxed_type,
+        duckdb::Value::STRUCT(
+          {{"n", duckdb::Value::INTEGER(static_cast<int32_t>(row % 9))},
+           {"any", any(row + 1)}}));
+    });
+  }
+  std::vector<std::string> removed;
+  for (size_t row = 0; row < 3 * kSegmentRows; row += 13) {
+    removed.emplace_back(absl::StrCat("doc-", row));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  const absl::Cleanup restore = [&] {
+    con->Query("RESET GLOBAL variant_minimum_shredding_size");
+  };
+  for (const int64_t min_rows : {-1, 0}) {
+    SCOPED_TRACE(min_rows);
+    const auto set = con->Query(absl::StrCat(
+      "SET GLOBAL variant_minimum_shredding_size = ", min_rows));
+    ASSERT_FALSE(set->HasError()) << set->GetError();
+    const auto out = MemoryDir();
+    std::span<const irs::MergeUnit> units;
+    const auto merged = Merge(out, 256, 16, &units);
+    ASSERT_NE(nullptr, merged);
+    EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, kText).size());
+    for (const auto id : {kVariant, kVariants, kBoxed}) {
+      SCOPED_TRACE(id);
+      EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::Column, id).size());
+      EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, id).empty());
+    }
+    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+    for (const auto id : {kVariant, kVariants, kBoxed}) {
+      SCOPED_TRACE(id);
+      ExpectGathersMatchScans(*merged, id);
+    }
   }
 }
 

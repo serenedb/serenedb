@@ -300,11 +300,14 @@ static bool OperatorHasVolatileExpressions(const LogicalOperator &op) {
 
 class FilterTargetContext {
 public:
-	FilterTargetContext(EqualityPropagation equality_propagation, bool for_scan_order)
-	    : equality_propagation(equality_propagation), for_scan_order(for_scan_order) {
+	explicit FilterTargetContext(EqualityPropagation equality_propagation, bool cross_secure_views = false,
+	                             bool for_scan_order = false)
+	    : equality_propagation(equality_propagation), cross_secure_views(cross_secure_views),
+	      for_scan_order(for_scan_order) {
 	}
 
 	EqualityPropagation equality_propagation;
+	bool cross_secure_views;
 	bool for_scan_order;
 	bool include_cte_references = false;
 
@@ -614,6 +617,15 @@ static void FindFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdow
 	case LogicalOperatorType::LOGICAL_FILTER:
 		FindFilterTargets(*op.children[0], std::move(columns), targets, context);
 		break;
+	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+		if (!context.cross_secure_views) {
+			break;
+		}
+		// a join filter enters the view as a pushed WHERE filter would, and needs no barrier: it cannot fail, as a cast
+		// that can fail is a TRY_CAST that keeps the rows it cannot convert for the join
+		// (PreserveRuntimeFilterCastErrors)
+		FindFilterTargets(*op.children[0], std::move(columns), targets, context);
+		break;
 	default:
 		break;
 	}
@@ -623,8 +635,8 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
                                                            std::vector<JoinFilterPushdownColumn> columns,
                                                            std::vector<PushdownFilterTarget> &targets,
                                                            EqualityPropagation equality_propagation,
-                                                           bool for_scan_order) {
-	FilterTargetContext context(equality_propagation, for_scan_order);
+                                                           bool cross_secure_views, bool for_scan_order) {
+	FilterTargetContext context(equality_propagation, cross_secure_views, for_scan_order);
 	std::vector<FilterTarget> result;
 	FindFilterTargets(op, std::move(columns), result, context);
 	for (auto &target : result) {
@@ -635,7 +647,7 @@ void JoinFilterPushdownOptimizer::GetPushdownFilterTargets(LogicalOperator &op,
 void JoinFilterPushdownOptimizer::GetCTEFilterTargets(
     LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
     reference_map_t<LogicalCTERef, std::vector<JoinFilterPushdownColumn>> &targets) {
-	FilterTargetContext context(EqualityPropagation::DISABLED, false);
+	FilterTargetContext context(EqualityPropagation::DISABLED);
 	context.include_cte_references = true;
 	std::vector<FilterTarget> result;
 	FindFilterTargets(op, std::move(columns), result, context);
@@ -758,8 +770,8 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 	}
 	// recurse the query tree to find the LogicalGets in which we can push the filter info
 	std::vector<PushdownFilterTarget> pushdown_filter_targets;
-	GetPushdownFilterTargets(*join.children[0], pushdown_columns, pushdown_filter_targets,
-	                         EqualityPropagation::ENABLED);
+	GetPushdownFilterTargets(*join.children[0], pushdown_columns, pushdown_filter_targets, EqualityPropagation::ENABLED,
+	                         true);
 	for (auto &target : pushdown_filter_targets) {
 		std::vector<JoinFilterPushdownColumn> get_columns;
 		for (auto &column : target.columns) {

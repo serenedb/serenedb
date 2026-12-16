@@ -708,6 +708,11 @@ def test_an_extension_forks_tests_and_data_go_under_its_name(conv, tmp_path, mon
         "SELECT count(*) FROM '${TEST_RESOURCES}/duckdb_demo/data/csv/a.csv'"]
 
 
+def test_duckdbs_working_directory_alone_is_where_its_data_went(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nSET VARIABLE w = 'file:///' || ltrim('{WORKING_DIRECTORY}', '/')\n")
+    assert sql_of(conv, out) == ["SET VARIABLE w = 'file:///' || ltrim('${TEST_RESOURCES}/duckdb', '/')"]
+
+
 def test_a_write_to_duckdbs_data_goes_to_the_tests_directory(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement error\nCOPY t TO '{DATA_DIR}/csv/a.csv' (encoding 'utf-16')\n----\n"
                                        "not supported\n\nquery I\nSELECT count(*) FROM '{DATA_DIR}/csv/b.csv'\n----\n1\n")

@@ -653,7 +653,10 @@ void Executor::FailExecution() {
 
 QueryResultState Executor::FinishExecution() {
 	D_ASSERT(!task);
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	absl::MutexLock elock(executor_lock);
+	early_to_destroy = std::move(rescheduled_early);
+	rescheduled_early.clear();
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {

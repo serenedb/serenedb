@@ -222,7 +222,7 @@ double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types, con
 	// This is a not a smooth cost function, so instead we do the average, which is ~3 * sizeof(ht_entry_t)
 	row_width += 3 * sizeof(ht_entry_t);
 
-	return static_cast<double>(row_width * cardinality);
+	return MaxValue<double>(static_cast<double>(row_width) * static_cast<double>(cardinality), sizeof(ht_entry_t));
 }
 
 bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator &op) {

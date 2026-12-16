@@ -41,6 +41,7 @@ SELECT count(*),sum(b.v) FROM (VALUES (0::BIGINT),(63),(127)) p(k) LEFT JOIN b U
 statement ok
 SET threads=1;
 
+# serened's default reservation keeps these joins in memory: an explicit limit makes them spill.
 statement ok
 SET memory_limit='24MB';
 

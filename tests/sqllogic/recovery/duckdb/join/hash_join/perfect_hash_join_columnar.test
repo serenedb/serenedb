@@ -8,6 +8,7 @@ statement ok
 SET VARIABLE check_perfect_activation =
     NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer');
 
+# serened has no constant_propagation optimizer to disable.
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation';
 

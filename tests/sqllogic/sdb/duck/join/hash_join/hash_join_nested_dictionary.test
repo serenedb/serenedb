@@ -122,6 +122,7 @@ CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN []
 ELSE [union_value(n := i)::UNION(n BIGINT, s VARCHAR),
       union_value(s := repeat('x', 40) || i)::UNION(n BIGINT, s VARCHAR), NULL] END;
 
+# A regular macro, as serened does not search pg_temp for functions.
 statement ok
 CREATE MACRO expected_variants(i) AS
 CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN []

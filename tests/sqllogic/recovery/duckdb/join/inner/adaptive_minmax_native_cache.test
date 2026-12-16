@@ -87,13 +87,7 @@ SELECT count(*),sum(p.n) FROM rle_frequency p JOIN numeric_build b ON p.w=b.w AN
 statement ok
 SET explain_output_format = 'CLI'
 
-onlyif duckdb
-query
-EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_frequency p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
-----
-analyzed_plan	<REGEX>:(?s).*rle_frequency[^}]*},\s*"intermediate_rows": 122880,.*
-
-skipif duckdb
+# serened's scan drops the 60 rows with k=1 itself instead of passing the whole batch on.
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_frequency p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----
@@ -121,25 +115,13 @@ EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_segments p JOIN 
 ----
 analyzed_plan	<REGEX>:(?s).*rle_segments[^}]*},\s*"intermediate_rows": (614[4-9][0-9]|61500),.*
 
-onlyif duckdb
-query
-EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_frequency p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
-----
-analyzed_plan	<REGEX>:(?s).*dict_frequency[^}]*},\s*"intermediate_rows": 122880,.*
-
-skipif duckdb
+# serened's scan drops the 60 rows with k=1 itself instead of passing the whole batch on.
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_frequency p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----
 analyzed_plan	<REGEX>:(?s).*dict_frequency[^}]*},\s*"intermediate_rows": 122820,.*
 
-onlyif duckdb
-query
-EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_recovery p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
-----
-analyzed_plan	<REGEX>:(?s).*dict_recovery[^}]*},\s*"intermediate_rows": 20480,.*
-
-skipif duckdb
+# serened's dictionary scan judges each dictionary entry once and never pauses the filter: only the matching rows pass.
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_recovery p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----

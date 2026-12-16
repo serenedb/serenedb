@@ -40,23 +40,26 @@ CALL enable_logging('PhysicalOperator', storage='memory');
 statement error More than one row returned by a subquery used as an expression
 SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) FROM p;
 
-onlyif duckdb
-statement ok
+# serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
+statement error
 SET scalar_subquery_error_on_multiple_rows=false;
+----
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
 
-onlyif duckdb
-query
+Did you mean: "ca_cert_file"
+
+
+# serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
+statement error
 SELECT k,CASE WHEN k=1 THEN v IN (10,20) WHEN k=2 THEN v=7 ELSE v IS NULL END
 FROM (SELECT k,(SELECT b.v FROM b WHERE b.k=p.k AND b.v!=p.v) v FROM p) ORDER BY k;
 ----
-1	true
-2	true
-3	true
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
 
 statement ok
 CALL disable_logging();
 
-onlyif duckdb
 query
 SELECT NOT getvariable('check_perfect_activation') OR count(*)=2
 FROM sdb_logs_parsed('PhysicalOperator')
@@ -64,18 +67,15 @@ WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='direct';
 ----
 true
 
-skipif duckdb
-query
-SELECT NOT getvariable('check_perfect_activation') OR count(*)=1
-FROM sdb_logs_parsed('PhysicalOperator')
-WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='direct';
-----
-true
-
 # The duplicate-match check also applies to the normal hash backend.
-onlyif duckdb
-statement ok
+# serened has no scalar_subquery_error_on_multiple_rows: it always checks.
+statement error
 SET scalar_subquery_error_on_multiple_rows=true;
+----
+db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
+
+Did you mean: "ca_cert_file"
+
 
 statement ok
 CREATE TABLE p_string AS SELECT k::VARCHAR k, v FROM p;

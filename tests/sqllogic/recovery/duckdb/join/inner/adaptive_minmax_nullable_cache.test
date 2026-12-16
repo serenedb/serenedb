@@ -102,13 +102,7 @@ SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND
 statement ok
 SET explain_output_format = 'CLI'
 
-onlyif duckdb
-query
-EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
-----
-analyzed_plan	<REGEX>:(?s).*dict_nullable[^}]*},\s*"intermediate_rows": 20480,.*
-
-skipif duckdb
+# serened's dictionary scan judges each dictionary entry once and never pauses the filter: the NULL rows never pass.
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----

@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/enums/http_status_code.hpp>
@@ -275,6 +276,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   }
   const auto slash = url.path.rfind('/', wildcard);
   const auto pattern = url.path;
+  const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);
   const auto limit = Setting<uint64_t>(opener, "hf_max_per_page", 0);
   std::vector<std::string> files;
@@ -305,9 +307,16 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     if (!page.empty() && !absl::StartsWith(page, url.endpoint)) {
       page = Join(url.endpoint, page);
     }
+    const auto listed = directories.size();
     ParseListing(response.body, files, directories);
+    directories.erase(
+      std::remove_if(
+        directories.begin() + static_cast<ptrdiff_t>(listed), directories.end(),
+        [&](const std::string& directory) {
+          return !MatchGlob(SplitPath(directory), pattern_parts, true);
+        }),
+      directories.end());
   }
-  const auto pattern_parts = SplitPath(pattern);
   std::vector<duckdb::OpenFileInfo> result;
   for (auto& file : files) {
     const auto parts = SplitPath(file);

@@ -229,6 +229,44 @@ TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
   EXPECT_TRUE(listed);
 }
 
+TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {
+  cloud::test::Environment env;
+  env.Unset("HF_ENDPOINT");
+  Objects hub;
+  constexpr std::string_view kTree = "/api/datasets/owner/repo/tree/main";
+  hub.Add(std::string{kTree},
+          R"([{"type": "directory", "path": "en"},
+              {"type": "directory", "path": "fr"},
+              {"type": "file", "path": "README.md"}])");
+  hub.Add(absl::StrCat(kTree, "/en"),
+          R"([{"type": "directory", "path": "en/train"},
+              {"type": "directory", "path": "en/test"}])");
+  hub.Add(absl::StrCat(kTree, "/fr"),
+          R"([{"type": "directory", "path": "fr/test"}])");
+  hub.Add(absl::StrCat(kTree, "/en/train"),
+          R"([{"type": "file", "path": "en/train/a.csv"},
+              {"type": "directory", "path": "en/train/deep"}])");
+  for (const auto* directory : {"/en/test", "/fr/test", "/en/train/deep"}) {
+    hub.Add(absl::StrCat(kTree, directory), "[]");
+  }
+  hub.Add("/datasets/owner/repo/resolve/main/en/train/a.csv", "x\n7\n");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
+  const auto output = Execute(
+    *connection,
+    "SELECT sum(x) FROM read_csv('hf://datasets/owner/repo/*/train/*.csv')");
+  EXPECT_TRUE(absl::StrContains(output, "7")) << output;
+  Execute(*connection, "RESET hf_endpoint");
+  std::vector<std::string> listed;
+  for (const auto& seen : hub.Requests()) {
+    if (seen.target.starts_with(kTree)) {
+      listed.push_back(seen.target.substr(kTree.size()));
+    }
+  }
+  std::sort(listed.begin(), listed.end());
+  EXPECT_EQ(listed, (std::vector<std::string>{"", "/en", "/en/train", "/fr"}));
+}
+
 TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
   Objects store;
   store.Add("/bucket/file.txt", "hello");

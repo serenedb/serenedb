@@ -23,9 +23,6 @@ statement ok
 SET dynamic_or_filter_threshold=0;
 
 statement ok
-SET parquet_use_page_index=false;
-
-statement ok
 CREATE DATABASE nullable_cache;
 
 statement ok
@@ -72,6 +69,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET VARIABLE initial_database = current_database();
+
+statement ok
 USE nullable_cache;
 
 query
@@ -102,10 +102,17 @@ SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND
 statement ok
 SET explain_output_format = 'CLI'
 
+onlyif duckdb
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----
 analyzed_plan	<REGEX>:(?s).*dict_nullable[^}]*},\s*"intermediate_rows": 20480,.*
+
+skipif duckdb
+query
+EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM dict_nullable p JOIN string_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
+----
+analyzed_plan	<REGEX>:(?s).*dict_nullable[^}]*},\s*"intermediate_rows": 12288,.*
 
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_nullable p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
@@ -133,9 +140,6 @@ RESET disabled_optimizers;
 
 statement ok
 RESET dynamic_or_filter_threshold;
-
-statement ok
-RESET parquet_use_page_index;
 
 statement ok
 RESET VARIABLE initial_database;

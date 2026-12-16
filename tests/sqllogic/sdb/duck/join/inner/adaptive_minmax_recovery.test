@@ -19,9 +19,6 @@ statement ok
 SET dynamic_or_filter_threshold=0;
 
 statement ok
-SET parquet_use_page_index=false;
-
-statement ok
 CREATE TABLE recovery_build AS
 SELECT 1::BIGINT AS w,1::BIGINT AS d,k,k>=2700 AS keep FROM range(1,3001) t(k);
 
@@ -72,6 +69,3 @@ RESET disabled_optimizers;
 
 statement ok
 RESET dynamic_or_filter_threshold;
-
-statement ok
-RESET parquet_use_page_index;

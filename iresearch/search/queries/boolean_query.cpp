@@ -195,10 +195,42 @@ bool BooleanBuilder::Absorb(QueryKind kind, Occur occur) {
   }
 }
 
+void BooleanBuilder::TakeVisitOnly(QueryBuilder::ptr visit_only) {
+  if (!visit_only) {
+    return;
+  }
+  auto& query = VisitOnlyQuery::Of(*visit_only);
+  Append(_visit_terms, query.Terms());
+  Append(_visit_filters, query.Filters());
+}
+
+QueryBuilder::ptr BooleanBuilder::MakeVisitOnly() {
+  return memory::make_tracked<VisitOnlyQuery>(
+    _memory, _segment, std::move(_visit_terms), std::move(_visit_filters));
+}
+
+QueryBuilder::ptr BooleanBuilder::Unmatched() {
+  if (!_needs_terms) {
+    return QueryBuilder::Empty();
+  }
+  for (const auto occur : {Occur::Must, Occur::Should}) {
+    auto& bucket = _clauses[OccurIndex(occur)];
+    Append(_visit_terms, bucket.postings);
+    Append(_visit_filters, bucket.filters);
+  }
+  if (!HasVisitOnly()) {
+    return QueryBuilder::Empty();
+  }
+  return MakeVisitOnly();
+}
+
 void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
                              score_t boost, Occur occur,
                              detail::StatsRecord stats) {
   if (_empty) {
+    if (KeepsVisitOnly(occur) && meta.docs_count != 0) {
+      _visit_terms.emplace_back(TermState{reader, meta}, boost, 0, stats);
+    }
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
@@ -217,7 +249,13 @@ void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
 }
 
 void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
+  if (query && VisitOnlyQuery::Is(*query) && KeepsVisitOnly(occur)) {
+    TakeVisitOnly(std::move(query));
+  }
   if (_empty) {
+    if (query && !QueryBuilder::IsEmpty(*query) && KeepsVisitOnly(occur)) {
+      _visit_filters.emplace_back(std::move(query));
+    }
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
@@ -326,12 +364,18 @@ void BooleanBuilder::MergeBucket(BooleanQuery::PreparedBucket& from, Occur to) {
 }
 
 void BooleanBuilder::Inherit(const BooleanQuery& nested) {
+  if (_needs_terms) {
+    TakeVisitOnly(BooleanQuery::TakeVisitOnly(nested));
+  }
   for (const auto occur : kAllOccur) {
     MergeBucket(BooleanQuery::Steal(nested, occur), occur);
   }
 }
 
 void BooleanBuilder::Merge(const BooleanQuery& nested, Occur to) {
+  if (KeepsVisitOnly(to)) {
+    TakeVisitOnly(BooleanQuery::TakeVisitOnly(nested));
+  }
   switch (to) {
     case Occur::Must:
       MergeBucket(BooleanQuery::Steal(nested, Occur::Must), Occur::Must);
@@ -424,7 +468,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   auto& should = _clauses[OccurIndex(Occur::Should)];
   auto& must_not = _clauses[OccurIndex(Occur::MustNot)];
   if (_empty || should.size() < _msm) {
-    return QueryBuilder::Empty();
+    return Unmatched();
   }
   auto msm = _msm;
   if (msm != 0 && msm == should.size()) {
@@ -434,7 +478,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     _msm = msm = 0;
     FlattenAll();
     if (_empty) {
-      return QueryBuilder::Empty();
+      return Unmatched();
     }
   }
   Order(must, true);
@@ -445,13 +489,13 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
   });
 
   if (Dedup(msm) && _empty) {
-    return QueryBuilder::Empty();
+    return Unmatched();
   }
   for (auto& bucket : _clauses) {
     bucket.disjoint = count::Disjoint(bucket.postings);
   }
   if (must.postings.size() >= 2 && must.disjoint) {
-    return QueryBuilder::Empty();
+    return Unmatched();
   }
 
   if (must_not.empty() && must.all_docs.empty() && should.all_docs.empty()) {
@@ -468,17 +512,22 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
       }
       return nullptr;
     };
+    const bool bare = !HasVisitOnly();
     if (msm == 0 && should.empty()) {
       if (must.empty()) {
         auto all = memory::make_tracked<AllQuery>(_memory, _segment, _boost);
         all->SetStats(_collector != nullptr ? _collector->Record()
                                             : detail::StatsRecord{});
-        return all;
+        if (bare) {
+          return all;
+        }
+        must.filters.emplace_back(std::move(all));
+      } else if (bare) {
+        if (auto only = lone(must)) {
+          return only;
+        }
       }
-      if (auto only = lone(must)) {
-        return only;
-      }
-    } else if (msm == 1 && must.empty()) {
+    } else if (bare && msm == 1 && must.empty()) {
       if (auto only = lone(should)) {
         return only;
       }
@@ -526,7 +575,7 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     expected = some_of(estimate);
   } else if (!must_not.empty()) {
     if (must.all_docs.empty() && should.all_docs.empty()) {
-      return QueryBuilder::Empty();
+      return Unmatched();
     }
     const uint64_t excluded = must_not.filters.empty() && must_not.disjoint
                                 ? SumEstimate(must_not)
@@ -549,6 +598,9 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
     matches, estimate, _merge_type);
   query->SetStats(_collector != nullptr ? _collector->Record()
                                         : detail::StatsRecord{});
+  if (HasVisitOnly()) {
+    query->SetVisitOnly(MakeVisitOnly());
+  }
   return query;
 }
 
@@ -570,6 +622,20 @@ void BooleanQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
     for (const auto& child : bucket.filters) {
       child->Visit(visitor, boost);
     }
+  }
+  if (_visit_only) {
+    _visit_only->Visit(visitor, boost);
+  }
+}
+
+void VisitOnlyQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
+  for (const auto& clause : _terms) {
+    if (!visitor.Visit(clause.state, boost * clause.boost)) {
+      return;
+    }
+  }
+  for (const auto& child : _filters) {
+    child->Visit(visitor, boost);
   }
 }
 

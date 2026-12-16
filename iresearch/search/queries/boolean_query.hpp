@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -131,8 +132,17 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
     return const_cast<BooleanQuery&>(query)._clauses[OccurIndex(occur)];
   }
 
+  void SetVisitOnly(QueryBuilder::ptr visit_only) noexcept {
+    _visit_only = std::move(visit_only);
+  }
+
+  static QueryBuilder::ptr TakeVisitOnly(const BooleanQuery& query) noexcept {
+    return std::move(const_cast<BooleanQuery&>(query)._visit_only);
+  }
+
  private:
   Clauses _clauses;
+  QueryBuilder::ptr _visit_only;
   uint32_t _declared_msm;
   uint32_t _min_should_match;
   score_t _boost;
@@ -140,6 +150,62 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 };
 
 extern template class QueryBuilderImpl<BooleanQuery>;
+
+class VisitOnlyQuery : public QueryBuilder {
+ public:
+  VisitOnlyQuery(const SegmentView& segment,
+                 ManagedVector<detail::PostingClause>&& terms,
+                 BooleanQuery::Filters&& filters) noexcept
+    : QueryBuilder{segment, 0, QueryKind::Empty},
+      _terms{std::move(terms)},
+      _filters{std::move(filters)} {}
+
+  static bool Is(const QueryBuilder& query) noexcept {
+    return QueryBuilder::IsEmpty(query) &&
+           &query != QueryBuilder::Empty().get();
+  }
+
+  static VisitOnlyQuery& Of(const QueryBuilder& query) noexcept {
+    SDB_ASSERT(Is(query));
+    return const_cast<VisitOnlyQuery&>(
+      irs::utils::downCast<VisitOnlyQuery>(query));
+  }
+
+  ManagedVector<detail::PostingClause>& Terms() noexcept { return _terms; }
+  BooleanQuery::Filters& Filters() noexcept { return _filters; }
+
+  void Visit(PreparedStateVisitor& visitor, score_t boost) const final;
+
+  score_t Boost() const noexcept final { return kNoBoost; }
+
+  count::Root::ptr PlanCount(const count::Context& ctx) const final {
+    return Empty()->PlanCount(ctx);
+  }
+  docs::Root::ptr PlanDocs(const docs::Context& ctx) const final {
+    return Empty()->PlanDocs(ctx);
+  }
+  hits::Root::ptr PlanScored(const hits::Context& ctx) const final {
+    return Empty()->PlanScored(ctx);
+  }
+  top::Root::ptr PlanTop(const top::Context& ctx) const final {
+    return Empty()->PlanTop(ctx);
+  }
+  lead::Node::ptr PlanLead(const detail::ScoredCtx& ctx) const final {
+    return Empty()->PlanLead(ctx);
+  }
+  probe::Node::ptr PlanProbe(const detail::ScoredCtx& ctx,
+                             uint64_t interrogations) const final {
+    return Empty()->PlanProbe(ctx, interrogations);
+  }
+  fill::Node::ptr PlanFill(const detail::ScoredCtx& ctx,
+                           ScoreMergeType merge) const final {
+    return Empty()->PlanFill(ctx, merge);
+  }
+
+ private:
+  ManagedVector<detail::PostingClause> _terms;
+  BooleanQuery::Filters _filters;
+};
 
 class BooleanBuilder {
  public:
@@ -151,6 +217,8 @@ class BooleanBuilder {
     : _clauses{BooleanQuery::PreparedBucket{memory},
                BooleanQuery::PreparedBucket{memory},
                BooleanQuery::PreparedBucket{memory}},
+      _visit_terms{{memory}},
+      _visit_filters{{memory}},
       _segment{segment},
       _memory{memory},
       _collector{collector},
@@ -176,6 +244,20 @@ class BooleanBuilder {
   bool Absorb(QueryKind kind, Occur occur);
 
   bool KeepsTerms() const noexcept { return _collector || _needs_terms; }
+
+  bool KeepsVisitOnly(Occur occur) const noexcept {
+    return _needs_terms && occur != Occur::MustNot;
+  }
+
+  void TakeVisitOnly(QueryBuilder::ptr visit_only);
+
+  bool HasVisitOnly() const noexcept {
+    return !_visit_terms.empty() || !_visit_filters.empty();
+  }
+
+  QueryBuilder::ptr MakeVisitOnly();
+
+  QueryBuilder::ptr Unmatched();
 
   bool SplicesTerms(Occur occur) const noexcept {
     return occur == Occur::MustNot || (occur == Occur::Should && _msm == 1);
@@ -206,6 +288,8 @@ class BooleanBuilder {
     const BooleanQuery::PreparedBucket& bucket) const noexcept;
 
   BooleanQuery::Clauses _clauses;
+  ManagedVector<detail::PostingClause> _visit_terms;
+  BooleanQuery::Filters _visit_filters;
   const SegmentView& _segment;
   IResourceManager& _memory;
   PrepareCollector* _collector;

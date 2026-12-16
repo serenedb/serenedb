@@ -208,7 +208,7 @@ std::string RedactUrl(std::string_view url) {
 
 void LogConnection(const Options& options, std::string_view type,
                    const Url& url) {
-  auto* logger = options.logger;
+  auto* logger = options.logger.get();
   if (logger == nullptr || !logger->LogEnabled() ||
       !logger->ShouldLog(duckdb::HTTPFSInfoLogType::NAME,
                          duckdb::HTTPFSInfoLogType::LEVEL)) {
@@ -1055,7 +1055,7 @@ Result Exchange::Finish() {
 }
 
 bool Exchange::Logged() const {
-  auto* logger = _options.logger;
+  auto* logger = _options.logger.get();
   return logger != nullptr && logger->LogEnabled() &&
          logger->ShouldLog(duckdb::HTTPLogType::NAME,
                            duckdb::HTTPLogType::LEVEL);
@@ -1069,7 +1069,7 @@ void Exchange::Log() {
   if (!Logged()) {
     return;
   }
-  auto* logger = _options.logger;
+  auto* logger = _options.logger.get();
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;
     each([&](std::string_view name, std::string_view value) {

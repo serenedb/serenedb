@@ -471,7 +471,7 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
     auto region = failure.Header("x-amz-bucket-region");
     if (region && !region->empty() && *region != config->region) {
       attempts.redirected = true;
-      if (auto* logger = _options.logger) {
+      if (auto* logger = _options.logger.get()) {
         if (logger->ShouldLog(duckdb::DefaultLogType::NAME,
                               duckdb::LogLevel::LOG_WARNING)) {
           logger->WriteLog(

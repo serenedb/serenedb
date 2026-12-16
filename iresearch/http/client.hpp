@@ -118,7 +118,7 @@ struct Options {
   std::string user_agent;
   std::vector<std::pair<std::string, std::string>> extra_headers;
   Stats* stats = nullptr;
-  duckdb::Logger* logger = nullptr;
+  std::shared_ptr<duckdb::Logger> logger;
 };
 
 struct Request {

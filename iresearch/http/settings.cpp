@@ -106,10 +106,10 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
     }
     options.user_agent =
       absl::StrCat(db->config.UserAgent(), " ", duckdb::DuckDB::SourceID());
-    options.logger = &db->GetLogManager().GlobalLogger();
+    options.logger = db->GetLogManager().GlobalLoggerReference();
   }
   if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    options.logger = context->logger.get();
+    options.logger = context->logger;
   }
   return options;
 }

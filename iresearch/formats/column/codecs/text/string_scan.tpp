@@ -104,18 +104,6 @@ struct EntryFrames {
     return opened;
   }
 
-  template<typename Visit>
-  void Empties(uint32_t first, uint32_t end, Visit&& visit) {
-    length_reader.ForEach(
-      first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-        bool empty = len == 0;
-        if constexpr (Leaf::kPrefixedEntries) {
-          empty = empty && prefix_reader.At(e) == 0;
-        }
-        visit(static_cast<uint32_t>(e), empty);
-      });
-  }
-
   void LoadFrames() {
     frames.resize(header.frame_count);
     frame_off.resize(header.frame_count);
@@ -167,16 +155,22 @@ struct EntryFrames {
     f = FrameOf(e);
   }
 
-  template<typename Visit>
+  template<typename OnValue, typename OnFrame>
   IRS_FORCE_INLINE void ForEachFrame(uint32_t first, uint32_t end,
-                                     Visit&& visit) {
+                                     OnValue&& on_value, OnFrame&& on_frame) {
     if (first >= end) {
       return;
     }
     LocateFrame(first, run_frame);
     for (auto f = run_frame; first < end; ++f) {
       const auto to = std::min(end, FrameEnd(f));
-      visit(f, frames[f], first, to);
+      if (decoded[f]) {
+        for (auto e = first; e < to; ++e) {
+          on_value(e, values[e]);
+        }
+      } else {
+        on_frame(f, frames[f], first, to);
+      }
       first = to;
       run_frame = f;
     }
@@ -186,20 +180,26 @@ struct EntryFrames {
   void ValuePrefixes(uint32_t first, uint32_t end, Visit& visit) {
     ForEachFrame(
       first, end,
+      [&](uint32_t e, string_t value) IRS_FORCE_INLINE {
+        visit.Value(e, value.AsView(), true);
+      },
       [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-        if (decoded[f]) {
-          for (auto e = from; e < to; ++e) {
-            visit.Value(e, values[e].AsView(), true);
-          }
-          return;
-        }
         leaf->FramePrefixes(*this, f, m, from, to, visit);
       });
   }
 
   template<ColumnOutput O, typename Visit>
   IRS_FORCE_INLINE void Lengths(uint32_t first, uint32_t end, Visit&& visit) {
-    if constexpr (O == ColumnOutput::OctetLength && Leaf::kStoredSizes) {
+    if constexpr (O == ColumnOutput::Emptiness) {
+      length_reader.ForEach(
+        first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
+          bool filled = len != 0;
+          if constexpr (Leaf::kPrefixedEntries) {
+            filled = filled || prefix_reader.At(e) != 0;
+          }
+          visit(static_cast<uint32_t>(e), uint64_t{filled});
+        });
+    } else if constexpr (O == ColumnOutput::OctetLength && Leaf::kStoredSizes) {
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
           visit(static_cast<uint32_t>(e), uint64_t{len});
@@ -207,13 +207,10 @@ struct EntryFrames {
     } else {
       ForEachFrame(
         first, end,
+        [&](uint32_t e, string_t value) IRS_FORCE_INLINE {
+          visit(e, static_cast<uint64_t>(Output<O>::Of(value)));
+        },
         [&](uint32_t f, const FrameMeta& m, uint32_t from, uint32_t to) {
-          if (decoded[f]) {
-            for (auto e = from; e < to; ++e) {
-              visit(e, static_cast<uint64_t>(Output<O>::Of(values[e])));
-            }
-            return;
-          }
           leaf->template FrameLengths<O>(*this, f, m, from, to, visit);
         });
     }

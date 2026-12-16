@@ -30,7 +30,6 @@
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/string_type.hpp>
-#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -40,12 +39,7 @@
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-
-#if defined(__x86_64__)
-#include <immintrin.h>
-#endif
 
 namespace irs::codecs::text::fsst {
 
@@ -245,82 +239,6 @@ struct SharedEncoder final : State {
 
   Encoder<Impl> encoder;
 };
-
-#if defined(__x86_64__)
-struct SizeLanes {
-  __m512i low_a;
-  __m512i low_b;
-  __m512i high_a;
-  __m512i high_b;
-};
-
-inline constexpr uint64_t kEscapedSize = std::numeric_limits<uint64_t>::max();
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline SizeLanes LoadSizeLanes(
-  const uint8_t* sizes) noexcept {
-  return {_mm512_loadu_si512(sizes), _mm512_loadu_si512(sizes + 64),
-          _mm512_loadu_si512(sizes + 128),
-          _mm512_maskz_loadu_epi8(~__mmask64{0} >> 1, sizes + 192)};
-}
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline uint64_t CodesSize512(
-  const SizeLanes& lanes, const unsigned char* in, size_t size) noexcept {
-  const auto escape = _mm512_set1_epi8(static_cast<char>(FSST_ESC));
-  const auto zero = _mm512_setzero_si512();
-  auto sum = zero;
-  for (size_t i = 0; i < size; i += 64) {
-    const auto left = size - i;
-    const __mmask64 mask =
-      left >= 64 ? ~__mmask64{0} : _bzhi_u64(~uint64_t{0}, left);
-    const auto codes = _mm512_maskz_loadu_epi8(mask, in + i);
-    if (_mm512_mask_cmpeq_epi8_mask(mask, codes, escape) != 0) [[unlikely]] {
-      return kEscapedSize;
-    }
-    const auto low = _mm512_permutex2var_epi8(lanes.low_a, codes, lanes.low_b);
-    const auto high =
-      _mm512_permutex2var_epi8(lanes.high_a, codes, lanes.high_b);
-    const auto sizes = _mm512_maskz_mov_epi8(
-      mask, _mm512_mask_blend_epi8(_mm512_movepi8_mask(codes), low, high));
-    sum = _mm512_add_epi64(sum, _mm512_sad_epu8(sizes, zero));
-  }
-  return static_cast<uint64_t>(_mm512_reduce_add_epi64(sum));
-}
-
-struct SizePlanes {
-  std::array<uint64_t, 4> bits;
-  uint64_t escapes;
-};
-
-IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline SizePlanes LoadSizePlanes(
-  const SizeLanes& lanes, const unsigned char* in, uint64_t count) noexcept {
-  const __mmask64 mask = _bzhi_u64(~uint64_t{0}, static_cast<uint32_t>(count));
-  const auto codes = _mm512_maskz_loadu_epi8(mask, in);
-  const auto low = _mm512_permutex2var_epi8(lanes.low_a, codes, lanes.low_b);
-  const auto high = _mm512_permutex2var_epi8(lanes.high_a, codes, lanes.high_b);
-  const auto sizes =
-    _mm512_mask_blend_epi8(_mm512_movepi8_mask(codes), low, high);
-  return {
-    .bits = {_mm512_test_epi8_mask(sizes, _mm512_set1_epi8(1)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(2)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(4)),
-             _mm512_test_epi8_mask(sizes, _mm512_set1_epi8(8))},
-    .escapes = _mm512_mask_cmpeq_epi8_mask(
-      mask, codes, _mm512_set1_epi8(static_cast<char>(FSST_ESC))),
-  };
-}
-
-IRS_FORCE_INLINE inline uint64_t PlanesSize(const SizePlanes& planes,
-                                            uint64_t range) noexcept {
-  return uint64_t{
-           static_cast<uint32_t>(std::popcount(planes.bits[0] & range))} +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[1] & range))}
-          << 1) +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[2] & range))}
-          << 2) +
-         (uint64_t{static_cast<uint32_t>(std::popcount(planes.bits[3] & range))}
-          << 3);
-}
-#endif
 
 template<typename Impl>
 class Decoder {

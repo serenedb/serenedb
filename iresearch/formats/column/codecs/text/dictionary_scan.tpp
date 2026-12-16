@@ -727,8 +727,8 @@ struct DictionaryScan final : SegmentScanState {
       if constexpr (O == ColumnOutput::Emptiness) {
         return true;
       } else {
-        return DerivedOf<O>().entries ||
-               (O == ColumnOutput::OctetLength && (full || Leaf::kStoredSizes));
+        return (O == ColumnOutput::OctetLength && Leaf::kStoredSizes) ||
+               AsLengths<O>::Ready(*this);
       }
     });
   }
@@ -741,9 +741,10 @@ struct DictionaryScan final : SegmentScanState {
     for (uint32_t first = kFirstEntry; first < last && found == n;) {
       const auto end =
         first + static_cast<uint32_t>(std::min<idx_t>(last - first, kGroup));
-      entries.Empties(first, end,
-                      [&](uint32_t e, bool entry_empty)
-                        IRS_FORCE_INLINE { found = entry_empty ? e : found; });
+      entries.template Lengths<ColumnOutput::Emptiness>(
+        first, end, [&](uint32_t e, uint64_t filled) IRS_FORCE_INLINE {
+          found = filled != 0 ? found : e;
+        });
       first = end;
     }
     return found;

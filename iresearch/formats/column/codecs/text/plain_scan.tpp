@@ -108,13 +108,10 @@ struct PlainScan final : SegmentScanState {
     const auto put = [out, first](uint32_t e, auto n) IRS_FORCE_INLINE {
       out[e - first] = static_cast<int64_t>(n);
     };
-    if constexpr (O == ColumnOutput::Emptiness) {
-      entries.Empties(first, end, [&](uint32_t e, bool empty)
-                                    IRS_FORCE_INLINE { put(e, !empty); });
-    } else {
+    if constexpr (O != ColumnOutput::Emptiness) {
       entries.Open();
-      entries.template Lengths<O>(first, end, put);
     }
+    entries.template Lengths<O>(first, end, put);
   }
 
   IRS_FORCE_INLINE idx_t Restart(idx_t e, uint32_t& f) const noexcept {
@@ -235,21 +232,6 @@ struct PlainScan final : SegmentScanState {
       static_cast<uint32_t>(start), static_cast<uint32_t>(start + span));
   }
 
-  IRS_FORCE_INLINE void SliceRun(duckdb::Vector& result, string_t* out,
-                                 idx_t start,
-                                 const duckdb::SelectionVector& rows,
-                                 uint64_t& want, idx_t i, idx_t first,
-                                 idx_t end) {
-    auto k = i;
-    Slices(result, static_cast<uint32_t>(start + first),
-           static_cast<uint32_t>(start + end), want,
-           [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
-             if (e == start + rows.get_index(k)) {
-               out[k++] = slice();
-             }
-           });
-  }
-
   template<ColumnOutput O>
   void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
               idx_t span, const duckdb::SelectionVector& rows, idx_t count,
@@ -275,15 +257,25 @@ struct PlainScan final : SegmentScanState {
         auto* out =
           duckdb::FlatVector::GetDataMutable<string_t>(result) + result_offset;
         uint64_t want = 0;
+        const auto slice_run = [&](idx_t i, idx_t first,
+                                   idx_t end) IRS_FORCE_INLINE {
+          Slices(result, static_cast<uint32_t>(start + first),
+                 static_cast<uint32_t>(start + end), want,
+                 [&](uint32_t e, auto slice) IRS_FORCE_INLINE {
+                   if (e == start + rows.get_index(i)) {
+                     out[i++] = slice();
+                   }
+                 });
+        };
         if constexpr (!Leaf::kWalksGroups) {
           ForEachRun(rows, 0, count,
                      [&](idx_t i, idx_t, idx_t first, idx_t end) {
-                       SliceRun(result, out, start, rows, want, i, first, end);
+                       slice_run(i, first, end);
                      });
           return;
         } else if (TryPlanWalk(start, rows, count)) {
           for (const auto& run : runs) {
-            SliceRun(result, out, start, rows, want, run.i, run.first, run.end);
+            slice_run(run.i, run.first, run.end);
           }
           return;
         }

@@ -231,14 +231,9 @@ duckdb_fsst12_decompress_prefix(
       memcpy((void*) (strOut+posOut), &symbol[code1], sizeof(unsigned long long));
       posOut += len[code1];
    }
-   if (posOut < size && posIn+3 == lenIn) {
+   while (posOut < size && posIn+3 <= lenIn) {
       unsigned int code = 0, code0, code1;
-      if (posIn != 0) {
-         memcpy(&code, strIn+posIn-1, sizeof(unsigned int));
-         code >>= 8;
-      } else {
-         memcpy(&code, strIn, 3);
-      }
+      memcpy(&code, strIn+posIn, 3);
       code0 = code & 4095;
       code1 = (code >> 12) & 4095;
       posIn += 3;

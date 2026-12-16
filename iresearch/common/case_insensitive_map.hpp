@@ -18,6 +18,7 @@
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ struct CaseInsensitiveStringEquality {
 	using is_transparent = void;
 
 	bool operator()(std::string_view a, std::string_view b) const {
-		return StringUtil::CIEquals(a, b);
+		return absl::EqualsIgnoreCase(a, b);
 	}
 };
 
@@ -74,7 +75,7 @@ struct CaseInsensitivePairHash {
 struct CaseInsensitivePairEquality {
 	bool operator()(const std::pair<std::string_view, std::string_view> &a,
 	                const std::pair<std::string_view, std::string_view> &b) const {
-		return StringUtil::CIEquals(a.first, b.first) && StringUtil::CIEquals(a.second, b.second);
+		return absl::EqualsIgnoreCase(a.first, b.first) && absl::EqualsIgnoreCase(a.second, b.second);
 	}
 };
 

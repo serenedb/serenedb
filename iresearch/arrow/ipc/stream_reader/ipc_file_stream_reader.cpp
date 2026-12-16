@@ -1,6 +1,7 @@
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "absl/cleanup/cleanup.h"
@@ -117,7 +118,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	}
 	// A remote file pays a round trip per read, so its name says whether it is a stream
 	if (remote) {
-		if (StringUtil::EndsWith(file_reader.handle->GetPath(), ".arrows")) {
+		if (absl::EndsWith(file_reader.handle->GetPath(), ".arrows")) {
 			return false;
 		}
 	} else {

@@ -13,6 +13,8 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/unordered_set.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 typedef unordered_map<string, Value> profiler_metrics_t;
@@ -28,7 +30,7 @@ public:
 		if (metric_name.size() < group_name.size() + 1) {
 			return false;
 		}
-		if (!StringUtil::StartsWith(metric_name, group_name)) {
+		if (!absl::StartsWith(metric_name, group_name)) {
 			return false;
 		}
 		return metric_name[group_name.size()] == '.';

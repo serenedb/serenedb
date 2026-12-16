@@ -1,3 +1,4 @@
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_join.h>
 
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
@@ -523,7 +524,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 			throw ParserException("Compression option must be written as name = value, got '%s'", option->ToString());
 		}
 		auto name =
-		    StringUtil::Lower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+		    absl::AsciiStrToLower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		auto value = comparison.Right().Cast<ConstantExpression>().GetLiteral().ToValue();
 		if (name != "compression_level") {
 			throw ParserException("Unknown compression option '%s', expected compression_level", name);
@@ -544,7 +545,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 }
 
 static CompressionType TransformCompressionName(const Identifier &col_id_or_string) {
-	return EnumFromString<CompressionType>(StringUtil::Lower(col_id_or_string.GetIdentifierName()));
+	return EnumFromString<CompressionType>(absl::AsciiStrToLower(col_id_or_string.GetIdentifierName()));
 }
 
 ColumnConstraintEntry

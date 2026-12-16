@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_highlight.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/shell/shell_state.hpp"
@@ -180,10 +181,10 @@ void ShellHighlight::PrintError(string error_msg) {
 	}
 	vector<duckdb::SimplifiedToken> tokens;
 	string error_type;
-	auto error_location = duckdb::StringUtil::Find(error_msg, "Error: ");
-	if (error_location.IsValid()) {
-		error_type = error_msg.substr(0, error_location.GetIndex() + 6);
-		error_msg = error_msg.substr(error_location.GetIndex() + 7);
+	const auto error_location = error_msg.find("Error: ");
+	if (error_location != string::npos) {
+		error_type = error_msg.substr(0, error_location + 6);
+		error_msg = error_msg.substr(error_location + 7);
 	}
 	try {
 		tokens = duckdb::Parser::TokenizeError(error_msg);
@@ -249,7 +250,7 @@ void ShellHighlight::PrintError(string error_msg) {
 
 HighlightElementType ShellHighlight::TryGetHighlightElement(const char *element_type, string &error_msg) {
 	for (idx_t i = 0; highlight_elements[i].name; i++) {
-		if (StringUtil::CIEquals(element_type, highlight_elements[i].name)) {
+		if (absl::EqualsIgnoreCase(element_type, highlight_elements[i].name)) {
 			return static_cast<HighlightElementType>(i);
 		}
 	}
@@ -342,13 +343,13 @@ bool ShellHighlight::SetColor(const char *element_type, const char *color, const
 	}
 	PrintIntensity print_intensity = PrintIntensity::STANDARD;
 	if (intensity) {
-		if (duckdb::StringUtil::CIEquals(intensity, "standard")) {
+		if (absl::EqualsIgnoreCase(intensity, "standard")) {
 			print_intensity = PrintIntensity::STANDARD;
-		} else if (duckdb::StringUtil::CIEquals(intensity, "bold")) {
+		} else if (absl::EqualsIgnoreCase(intensity, "bold")) {
 			print_intensity = PrintIntensity::BOLD;
-		} else if (duckdb::StringUtil::CIEquals(intensity, "underline")) {
+		} else if (absl::EqualsIgnoreCase(intensity, "underline")) {
 			print_intensity = PrintIntensity::UNDERLINE;
-		} else if (duckdb::StringUtil::CIEquals(intensity, "bold_underline")) {
+		} else if (absl::EqualsIgnoreCase(intensity, "bold_underline")) {
 			print_intensity = PrintIntensity::BOLD_UNDERLINE;
 		} else {
 			state.Print(PrintOutput::STDERR,
@@ -627,7 +628,7 @@ optional_ptr<const HighlightColorInfo> ShellHighlight::GetColorInfo(PrintColor c
 
 bool ShellHighlight::TryGetPrintColor(const char *name, PrintColor &result, string &error_msg) {
 	for (idx_t i = 0; highlight_color_info[i].color_name; i++) {
-		if (StringUtil::CIEquals(name, highlight_color_info[i].color_name)) {
+		if (absl::EqualsIgnoreCase(name, highlight_color_info[i].color_name)) {
 			result = static_cast<PrintColor>(i);
 			return true;
 		}

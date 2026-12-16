@@ -24,6 +24,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -340,7 +341,7 @@ static void WriteCopyStatement(FileSystem &fs, string &out, CopyInfo &info, Expo
 		absl::StrAppend(&out, " (", absl::StrJoin(columns, ", "), ")");
 	}
 	// write the copy options
-	absl::StrAppend(&out, " FROM ", SQLString::ToString(StringUtil::Replace(exported_table.file_path, "\\", "/")),
+	absl::StrAppend(&out, " FROM ", SQLString::ToString(absl::StrReplaceAll(exported_table.file_path, {{"\\", "/"}})),
 	                " (FORMAT '", info.format, "'");
 	if (info.format == "csv") {
 		info.options.erase("force_not_null");

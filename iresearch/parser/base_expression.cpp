@@ -14,6 +14,8 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 // Port of PostgreSQL's FigureColnameInternal.
@@ -33,7 +35,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 			// don't produce column names
 			return 0;
 		}
-		name = StringUtil::Lower(function.FunctionName().GetIdentifierName());
+		name = absl::AsciiStrToLower(function.FunctionName().GetIdentifierName());
 		if (name == "count_star") {
 			name = "count";
 		} else if (name == "trim") {
@@ -45,7 +47,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 		auto &cast = expr.Cast<CastExpression>();
 		int strength = FigureColnameInternal(cast.Child(), name);
 		if (strength <= 1) {
-			name = StringUtil::Lower(cast.TargetType().ToString());
+			name = absl::AsciiStrToLower(cast.TargetType().ToString());
 			while (name.ends_with("[]")) {
 				name = name.substr(0, name.size() - 2);
 			}
@@ -102,7 +104,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 				if (select.select_list.size() == 1) {
 					auto &target = *select.select_list[0];
 					if (!target.GetAlias().empty()) {
-						name = StringUtil::Lower(target.GetAlias().GetIdentifierName());
+						name = absl::AsciiStrToLower(target.GetAlias().GetIdentifierName());
 						return 2;
 					}
 					return FigureColnameInternal(target, name);
@@ -144,7 +146,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
 				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
 				if (literal.kind == LiteralKind::STRING) {
-					name = StringUtil::Lower(literal.text);
+					name = absl::AsciiStrToLower(literal.text);
 					return 2;
 				}
 			}
@@ -155,7 +157,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 	}
 	case ExpressionClass::WINDOW: {
 		auto &window = expr.Cast<WindowExpression>();
-		name = StringUtil::Lower(window.FunctionName().GetIdentifierName());
+		name = absl::AsciiStrToLower(window.FunctionName().GetIdentifierName());
 		return 2;
 	}
 	default:

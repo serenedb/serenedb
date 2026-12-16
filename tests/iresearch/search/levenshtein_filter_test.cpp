@@ -310,7 +310,6 @@ TEST_P(ByEditDistanceTestCase, test_order) {
 
   {
     Docs docs{28, 29};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -338,7 +337,6 @@ TEST_P(ByEditDistanceTestCase, test_order) {
 
   {
     Docs docs{28, 29};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -366,7 +364,6 @@ TEST_P(ByEditDistanceTestCase, test_order) {
 
   {
     Docs docs{28};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;

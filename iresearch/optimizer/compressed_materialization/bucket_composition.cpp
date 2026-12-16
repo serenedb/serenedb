@@ -37,6 +37,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <cmath>
 #include <numeric>
 
@@ -294,7 +296,7 @@ bool IsEpochBase(const Folder &folder, Expression &expr, optional_ptr<Expression
 	} else if (children.size() == 2 && NameIn(name, {"date_part", "datepart", "extract"})) {
 		Value part;
 		if (folder.TryValue(*children[0], part) && part.type().id() == LogicalTypeId::VARCHAR &&
-		    StringUtil::Lower(StringValue::Get(part)) == "epoch") {
+		    absl::EqualsIgnoreCase(StringValue::Get(part), "epoch")) {
 			argument = children[1].get();
 		}
 	}
@@ -921,11 +923,11 @@ bool SeparatorFits(const LabelPart &separator, const LabelPart &leaf, bool leaf_
 	const char boundary = leaf_before ? separator.text.front() : separator.text.back();
 	switch (leaf.kind) {
 	case LabelPart::Kind::NUMERIC:
-		return !StringUtil::CharacterIsDigit(boundary);
+		return !absl::ascii_isdigit(boundary);
 	case LabelPart::Kind::ALPHA:
-		return !StringUtil::CharacterIsAlpha(boundary);
+		return !absl::ascii_isalpha(boundary);
 	default:
-		return !StringUtil::CharacterIsAlphaNumeric(boundary);
+		return !absl::ascii_isalnum(boundary);
 	}
 }
 

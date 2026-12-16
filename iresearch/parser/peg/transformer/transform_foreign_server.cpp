@@ -5,6 +5,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 // ServerOptions <- 'OPTIONS' Parens(List(ServerOption)) — the optional child at `child_idx`.
@@ -22,7 +24,7 @@ static void TransformServerOptionsInto(PEGTransformer &transformer, ListParseRes
 		// ServerOption <- ColLabel StringLiteral. Pass raw children to
 		// Transform<string> so it dispatches on each node's actual type
 		// (ColLabel resolves a keyword/identifier; StringLiteral a literal).
-		auto opt_name = StringUtil::Lower(transformer.Transform<string>(elem_pr.GetChild(0)));
+		auto opt_name = absl::AsciiStrToLower(transformer.Transform<string>(elem_pr.GetChild(0)));
 		auto opt_value = transformer.Transform<string>(elem_pr.GetChild(1));
 		auto [_, inserted] = options.emplace(opt_name, std::move(opt_value));
 		if (!inserted) {

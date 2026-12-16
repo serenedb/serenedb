@@ -26,7 +26,6 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/unique_ptr.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
@@ -48,8 +47,6 @@ inline constexpr duckdb::idx_t kTSQuerySlopChild = 3;
 inline constexpr duckdb::idx_t kTSQueryScorerChild = 4;
 inline constexpr duckdb::idx_t kTSQueryMergeChild = 5;
 inline constexpr duckdb::idx_t kTSQueryMinMatchChild = 6;
-
-inline constexpr int64_t kMaxSlop = std::numeric_limits<uint16_t>::max();
 
 bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out);
 

@@ -10,8 +10,11 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 #include <fast_float/fast_float.h>
 
 namespace duckdb {
@@ -355,26 +358,26 @@ static string DisplayName(const string &name, bool upper_case) {
 		// keep the raw operator name (e.g. HASH_JOIN)
 		return name;
 	}
-	auto result = StringUtil::Title(StringUtil::Replace(name, "_", " "));
+	auto result = StringUtil::Title(absl::StrReplaceAll(name, {{"_", " "}}));
 	// keep known acronyms capitalized (title-casing turns "CTE" into "Cte" and "IE" into "Ie")
-	result = StringUtil::Replace(std::move(result), "Cte", "CTE");
-	result = StringUtil::Replace(std::move(result), "Ie Join", "IE Join");
+	absl::StrReplaceAll({{"Cte", "CTE"}}, &result);
+	absl::StrReplaceAll({{"Ie Join", "IE Join"}}, &result);
 	return result;
 }
 
 static TreeRenderType GetOperatorType(const ExplainTreeNode &node) {
 	auto &name = node.name;
-	if (StringUtil::Contains(name, "SCAN") || StringUtil::Contains(name, "GET")) {
+	if (absl::StrContains(name, "SCAN") || absl::StrContains(name, "GET")) {
 		return TreeRenderType::NODE_NAME_SCAN;
 	}
-	if (StringUtil::Contains(name, "JOIN") || name == "CROSS_PRODUCT") {
+	if (absl::StrContains(name, "JOIN") || name == "CROSS_PRODUCT") {
 		return TreeRenderType::NODE_NAME_JOIN;
 	}
-	if (StringUtil::Contains(name, "AGGREGATE") || StringUtil::Contains(name, "GROUP_BY") ||
-	    StringUtil::Contains(name, "DISTINCT") || StringUtil::Contains(name, "WINDOW")) {
+	if (absl::StrContains(name, "AGGREGATE") || absl::StrContains(name, "GROUP_BY") ||
+	    absl::StrContains(name, "DISTINCT") || absl::StrContains(name, "WINDOW")) {
 		return TreeRenderType::NODE_NAME_AGGREGATE;
 	}
-	if (StringUtil::Contains(name, "ORDER_BY") || StringUtil::Contains(name, "TOP_N")) {
+	if (absl::StrContains(name, "ORDER_BY") || absl::StrContains(name, "TOP_N")) {
 		return TreeRenderType::NODE_NAME_ORDER;
 	}
 	if (node.children.empty()) {
@@ -489,8 +492,8 @@ static unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree &tree, idx_t x, i
 		}
 		ExplainDetail detail;
 		// internal keys (e.g. __projections__) are cleaned up for display: __projections__ -> "Projections"
-		detail.key = StringUtil::StartsWith(key, "__")
-		                 ? StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "))
+		detail.key = absl::StartsWith(key, "__")
+		                 ? StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
 		                 : key;
 		detail.values = std::move(values);
 		detail.timing = value.IsTiming();
@@ -1625,7 +1628,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 
 void TextTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
 	for (auto &entry : settings) {
-		auto name = StringUtil::Lower(entry.first);
+		auto name = absl::AsciiStrToLower(entry.first);
 		auto &value = entry.second;
 		if (name == "max_extra_lines") {
 			config.max_extra_lines = value.DefaultCastAs(LogicalType::UBIGINT).GetValue<idx_t>();
@@ -1648,7 +1651,7 @@ void TextTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
 		} else if (name == "expand_all") {
 			config.expand_all = value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		} else if (name == "operator_casing") {
-			auto casing = StringUtil::Lower(value.ToString());
+			auto casing = absl::AsciiStrToLower(value.ToString());
 			if (casing == "upper") {
 				config.upper_case_operators = true;
 			} else if (casing == "title") {

@@ -10,7 +10,10 @@
 #include "fast_float/fast_float.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -108,7 +111,7 @@ void ParseHeader(CsvOptionValue &option, const vector<Value> &values) {
 		return;
 	}
 	const auto text = OptionText(values);
-	if (StringUtil::CIEquals(text, "match")) {
+	if (absl::EqualsIgnoreCase(text, "match")) {
 		option.flag = true;
 		option.match = true;
 		return;
@@ -225,13 +228,13 @@ CsvOptionValue ParsePostgresBinaryOption(const CopyDialect &dialect, const Ident
 		ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED, "cannot specify HEADER in BINARY mode");
 	}
 	if (key == "quote" || key == "escape" || key == "force_quote" || key == "force_not_null" || key == "force_null") {
-		ThrowRequiresCsv(StringUtil::Upper(key.GetIdentifierName()));
+		ThrowRequiresCsv(absl::AsciiStrToUpper(key.GetIdentifierName()));
 	}
 	ThrowNotRecognized(key.GetIdentifierName());
 }
 
 string UnescapeNewLine(const string &text) {
-	return StringUtil::Replace(StringUtil::Replace(text, "\\r", "\r"), "\\n", "\n");
+	return absl::StrReplaceAll(absl::StrReplaceAll(text, {{"\\r", "\r"}}), {{"\\n", "\n"}});
 }
 
 LogicalTypeId FormatOptionType(CopyOptionId id) {
@@ -331,7 +334,7 @@ CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier 
 		return option;
 	}
 	if (key == "force_quote" || key == "force_not_null" || key == "force_null") {
-		const auto name = StringUtil::Upper(key.GetIdentifierName());
+		const auto name = absl::AsciiStrToUpper(key.GetIdentifierName());
 		if (!csv) {
 			ThrowRequiresCsv(name);
 		}
@@ -441,7 +444,7 @@ bool ParseDuckDBBaseOption(const CopyDialect &dialect, const Identifier &key, co
 		option.id = CopyOptionId::DELIMITER;
 		option.text = CopyOptionString(value, key);
 		if (dialect.tab_escape) {
-			option.text = StringUtil::Replace(std::move(option.text), "\\t", "\t");
+			absl::StrReplaceAll({{"\\t", "\t"}}, &option.text);
 		}
 		if (option.text.size() > dialect.max_delimiter_bytes) {
 			throw InvalidInputException("The delimiter option cannot exceed a size of %d bytes.",
@@ -781,10 +784,10 @@ CopyDialect CopyDialect::ForDuckDB(bool from) {
 }
 
 string ParseDateFormatOption(LogicalTypeId type, const string &text) {
-	if (StringUtil::CIEquals(text, "auto")) {
+	if (absl::EqualsIgnoreCase(text, "auto")) {
 		return {};
 	}
-	if (StringUtil::CIEquals(text, "iso")) {
+	if (absl::EqualsIgnoreCase(text, "iso")) {
 		return type == LogicalTypeId::DATE ? ISO_DATE_FORMAT : ISO_TIMESTAMP_FORMAT;
 	}
 	return text;
@@ -905,7 +908,7 @@ static optional_ptr<const Value> SingleCompressionOption(const identifier_map_t<
 		return nullptr;
 	}
 	if (it->second.size() != 1) {
-		throw BinderException("%s requires exactly one argument", StringUtil::Upper(key));
+		throw BinderException("%s requires exactly one argument", absl::AsciiStrToUpper(key));
 	}
 	return &it->second[0];
 }
@@ -1070,13 +1073,13 @@ void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::st
 
 bool ParsePostgresBool(const string &text, bool &result) {
 	for (auto word : {"1", "on", "true"}) {
-		if (StringUtil::CIEquals(text, word)) {
+		if (absl::EqualsIgnoreCase(text, word)) {
 			result = true;
 			return true;
 		}
 	}
 	for (auto word : {"0", "off", "false"}) {
-		if (StringUtil::CIEquals(text, word)) {
+		if (absl::EqualsIgnoreCase(text, word)) {
 			result = false;
 			return true;
 		}
@@ -1111,8 +1114,8 @@ void NormalizeCopyErrorOptions(identifier_map_t<vector<Value>> &options) {
 	auto on_error = options.find("on_error");
 	if (on_error != options.end()) {
 		const auto value = OptionText(on_error->second);
-		const bool ignore = StringUtil::CIEquals(value, "ignore");
-		if (!ignore && !StringUtil::CIEquals(value, "stop")) {
+		const bool ignore = absl::EqualsIgnoreCase(value, "ignore");
+		if (!ignore && !absl::EqualsIgnoreCase(value, "stop")) {
 			ThrowInvalid(absl::StrCat("invalid value for parameter \"on_error\": \"", value, "\""));
 		}
 		options.erase(on_error);
@@ -1140,13 +1143,13 @@ bool IsCopyFormatOption(const Identifier &key) {
 
 CopyLogVerbosity ParseCopyLogVerbosity(const vector<Value> &values) {
 	const auto text = OptionText(values);
-	if (StringUtil::CIEquals(text, "default")) {
+	if (absl::EqualsIgnoreCase(text, "default")) {
 		return CopyLogVerbosity::DEFAULT;
 	}
-	if (StringUtil::CIEquals(text, "verbose")) {
+	if (absl::EqualsIgnoreCase(text, "verbose")) {
 		return CopyLogVerbosity::VERBOSE;
 	}
-	if (StringUtil::CIEquals(text, "silent")) {
+	if (absl::EqualsIgnoreCase(text, "silent")) {
 		return CopyLogVerbosity::SILENT;
 	}
 	ThrowInvalid(absl::StrCat("COPY LOG_VERBOSITY \"", text, "\" not recognized"));
@@ -1180,7 +1183,7 @@ string CopyEncodingName(const string &name, bool postgres) {
 	key.reserve(name.size());
 	for (auto c : name) {
 		if (c != '-' && c != '_') {
-			key.push_back(StringUtil::CharacterToLower(c));
+			key.push_back(absl::ascii_tolower(c));
 		}
 	}
 	if (key == "utf8" || key == "unicode" || key == "sqlascii") {
@@ -1202,7 +1205,7 @@ string CopyEncodingName(const string &name, bool postgres) {
 		return "utf-32be";
 	}
 	if (!postgres) {
-		return StringUtil::Lower(name);
+		return absl::AsciiStrToLower(name);
 	}
 	for (auto unsupported : UNSUPPORTED_POSTGRES_ENCODINGS) {
 		if (key == unsupported) {
@@ -1218,7 +1221,7 @@ string CopyEncodingTitle(const string &name) {
 	title.reserve(name.size());
 	for (auto c : name) {
 		if (c != '-' && c != '_') {
-			title.push_back(StringUtil::CharacterToUpper(c));
+			title.push_back(absl::ascii_toupper(c));
 		}
 	}
 	return title;

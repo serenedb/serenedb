@@ -29,14 +29,14 @@ static constexpr double MAX_INACCURACY = 0.5;
 ProgressVerifier::ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const string &ignore_str)
     : context(context), mode(mode) {
 	for (std::string_view entry : absl::StrSplit(ignore_str, ',', absl::SkipWhitespace())) {
-		ignore_list.insert(StringUtil::Upper(absl::StripAsciiWhitespace(entry)));
+		ignore_list.insert(absl::AsciiStrToUpper(absl::StripAsciiWhitespace(entry)));
 	}
 }
 
 string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
 	if (op.type == PhysicalOperatorType::TABLE_SCAN) {
 		// table functions implement progress individually - attribute to the function
-		return StringUtil::Upper(op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
+		return absl::AsciiStrToUpper(op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
 	}
 	return string(PhysicalOperatorToString(op.type));
 }

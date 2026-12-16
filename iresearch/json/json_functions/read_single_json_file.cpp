@@ -12,6 +12,8 @@
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 struct ReadSingleJSONFileData : public JSONScanData {
@@ -355,7 +357,7 @@ bool ReadSingleJSONFileSupportsLookup(optional_ptr<const FunctionData> bind_data
 	}
 	auto &json_data = bind_data->Cast<ReadSingleJSONFileData>();
 	auto &compression = json_data.options.compression;
-	const auto path = StringUtil::Lower(json_data.file.path);
+	const auto path = absl::AsciiStrToLower(json_data.file.path);
 	const bool compressed = compression.IsCompressed() ||
 	                        (compression.IsAutoDetect() && (IsFileCompressed(path, FileCompressionType::GZIP) ||
 	                                                        IsFileCompressed(path, FileCompressionType::ZSTD)));

@@ -52,7 +52,7 @@ engine = SereneDBEngine.from_connection_string(
 )
 ```
 
-The bootstrap superuser `postgres` connects locally without a password while it has none; other roles authenticate with their [role password](../../security/client_authentication.md), which belongs in the connection string.
+The bootstrap superuser `postgres` connects locally without a password while it has none; other roles authenticate with their [role password](../../operate/security/client-authentication.md), which belongs in the connection string.
 
 ### `from_pool()` {#from_pool}
 
@@ -240,7 +240,7 @@ store = SereneDBVectorStore.create_sync(
 With `hybrid_index_config`, pass such a `vector_index` too.
 
 :::note
-For a large bulk load, create the index *after* the data is in place: the store writes each document as an upsert, and upserts run [several times slower](../../sql/indexes/inverted/maintenance.md#performance) on an indexed table. Create the table alone, load, then call [`apply_vector_index()`](./indexes.md#apply_vector_index). Creating the index up front is the convenient choice for incremental workloads.
+For a large bulk load, create the index *after* the data is in place: the store writes each document as an upsert, and upserts run [several times slower](../../search/visibility-and-maintenance.md#performance) on an indexed table. Create the table alone, load, then call [`apply_vector_index()`](./indexes.md#apply_vector_index). Creating the index up front is the convenient choice for incremental workloads.
 :::
 
 `overwrite_existing=True` drops and recreates the table. `if_not_exists=True` instead makes the call idempotent: the table and index are created only when absent, so re-running keeps existing data. The two are mutually exclusive and raise `ValueError` together.
@@ -251,7 +251,7 @@ For a large bulk load, create the index *after* the data is in place: the store 
 
 ## Write visibility {#visibility}
 
-A write is visible to every search that starts after its call returns, full-text and vector alike: each write commits, and SereneDB shows a committed row through the table and through its index at once. See [Visibility](../../sql/indexes/inverted/maintenance.md#visibility).
+A write is visible to every search that starts after its call returns, full-text and vector alike: each write commits, and SereneDB shows a committed row through the table and through its index at once. See [Visibility](../../search/visibility-and-maintenance.md#visibility).
 
 ## Dropping and closing {#lifecycle}
 
@@ -275,5 +275,5 @@ Disposes of the connection pool, also when the pool is your own from [`from_pool
 
 - [Vector Store](./vector-store.md) — building a store on top of the table
 - [Indexes and Tuning](./indexes.md) — building the index after the fact
-- [Inverted Index](../../sql/indexes/inverted/index.md) · [Maintenance & Introspection](../../sql/indexes/inverted/maintenance.md)
+- [Inverted Index](../../search/index.md) · [Maintenance & Introspection](../../search/visibility-and-maintenance.md)
 - [FAQ](./faq.md)

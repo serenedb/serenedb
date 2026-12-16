@@ -22,6 +22,7 @@
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "re2/re2.h"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <optional>
@@ -722,7 +723,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
 	auto avro_codec =
 	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!StringUtil::CIEquals(avro_codec, "null")) {
+	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
 		copy_info.options["codec"].push_back(Value(avro_codec));
 	}
 

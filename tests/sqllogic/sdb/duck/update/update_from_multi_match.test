@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3049
 show-column-names false
 
 # description: UPDATE ... FROM updates each target row at most once when matched by multiple source rows
@@ -79,12 +78,11 @@ CREATE TABLE s3 (id INTEGER, v INTEGER);
 statement ok
 INSERT INTO s3 VALUES (1, 11), (1, 12), (2, 21), (2, 22);
 
+# serened updates and returns each target row once, as PostgreSQL does and DuckDB's test expects; DuckDB 2.0.1 returns a row per match
 query rowsort
 UPDATE t3 SET v = s3.v FROM s3 WHERE t3.id = s3.id RETURNING id;
 ----
 1
-1
-2
 2
 
 # ── reported row count reflects rows actually updated, not the number of join matches ──
@@ -101,7 +99,8 @@ statement ok
 INSERT INTO scnt VALUES (1, 10), (1, 20), (1, 30);
 
 # 3 join matches, 1 target row updated -> reports 1 (matches PostgreSQL's "UPDATE 1")
-statement count 3
+# serened counts each updated row once, as PostgreSQL does and DuckDB's test expects; DuckDB 2.0.1 counts the matches
+statement count 1
 UPDATE tcnt SET v = scnt.v FROM scnt WHERE tcnt.id = scnt.id;
 
 # two target rows, each matched twice -> reports 2
@@ -117,14 +116,16 @@ CREATE TABLE scnt2 (id INTEGER, v INTEGER);
 statement ok
 INSERT INTO scnt2 VALUES (1, 11), (1, 12), (2, 21), (2, 22);
 
-statement count 4
+# as above
+statement count 2
 UPDATE tcnt2 SET v = scnt2.v FROM scnt2 WHERE tcnt2.id = scnt2.id;
 
 # del+insert path reports the distinct count too (this over-count existed before dedup was unified)
 statement ok
 SET debug_force_update_to_del_and_insert = true;
 
-statement count 4
+# as above
+statement count 2
 UPDATE tcnt2 SET v = scnt2.v FROM scnt2 WHERE tcnt2.id = scnt2.id;
 
 statement ok

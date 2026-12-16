@@ -540,7 +540,7 @@ public:
 
 	~HashJoinGlobalSinkState() override {
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
+		           {{"total_probe_matches", absl::StrCat(hash_table->GetTotalProbeMatches())}});
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);

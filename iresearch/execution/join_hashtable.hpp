@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/column/column_data_consumer.hpp"
@@ -170,7 +171,7 @@ public:
 		idx_t last_match_count;
 		SelectionVector last_sel_vector;
 
-		// thread-local probe match count, flushed to ht.total_probe_matches once per thread to avoid contention
+		// Thread-local probe match count, flushed when the current chunk's pointer scan is exhausted.
 		idx_t local_probe_matches = 0;
 
 		explicit ScanStructure(JoinHashTable &ht, TupleDataChunkState &key_state);
@@ -317,7 +318,10 @@ public:
 	//! Combines the partitions in sink_collection into data_collection, as if it were not partitioned
 	void Unpartition();
 	//! Allocate the pointer table for the probe
-	void AllocatePointerTable();
+	void AllocatePointerTable(bool use_radix_layout = false);
+	idx_t GetBucketShift() const {
+		return bucket_shift;
+	}
 	//! Initialize the pointer table for the probe
 	void InitializePointerTable(idx_t entry_idx_from, idx_t entry_idx_to);
 	//! Finalize the build of the HT, constructing the actual hash table and making the HT ready for probing.
@@ -456,8 +460,8 @@ public:
 	bool use_dict_emission = false;
 	//! Bitmask for getting relevant bits from the hashes to determine the position
 	uint64_t bitmask = DConstants::INVALID_INDEX;
-	//! Number of probe matches
-	std::atomic<idx_t> total_probe_matches {0};
+	//! Number of probe matches, isolated from immutable probe metadata.
+	PaddedAtomic<idx_t> total_probe_matches {0};
 	//! Residual predicate to evaluate during probing
 	optional_ptr<Expression> residual_predicate;
 	//! Residual predicate mapping info
@@ -546,6 +550,8 @@ private:
 
 	//! The hash map of the HT, created after finalization
 	AllocatedData hash_map;
+	//! Shift to align fully resident buckets with radix partitions; zero selects the external/low-bit layout.
+	idx_t bucket_shift = 0;
 	//! Whether or not NULL values are considered equal in each of the comparisons
 	std::vector<bool> null_values_are_equal;
 	//! An empty tuple that's a "dead end", can be used to stop chains early

@@ -1,11 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 control substitution on
 
 # description: Prepared table functions that hold a catalog entry must be rebound after DDL
 
-foreach func pragma_storage_info duckdb_table_sample
+# serened has no table function that samples a table, so the loop runs pragma_storage_info alone
+foreach func pragma_storage_info
 
 statement ok
 CREATE TABLE t(a INTEGER)
@@ -34,15 +34,15 @@ endloop
 statement ok
 CREATE TABLE t(a INTEGER)
 
-onlyif duckdb
+# serened has no pragma_table_info: the prepared statement reads information_schema.columns, whose types are
+# PostgreSQL's names
 statement ok
-PREPARE p AS SELECT name, type FROM pragma_table_info('t')
+PREPARE p AS SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 't' ORDER BY column_name
 
-onlyif duckdb
 query
 EXECUTE p
 ----
-a	INTEGER
+a	integer
 
 statement ok
 DROP TABLE t
@@ -50,9 +50,8 @@ DROP TABLE t
 statement ok
 CREATE TABLE t(zzz VARCHAR, q DOUBLE)
 
-onlyif duckdb
 query rowsort
 EXECUTE p
 ----
-q	DOUBLE
-zzz	VARCHAR
+q	double precision
+zzz	text

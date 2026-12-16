@@ -167,6 +167,18 @@ AREAS = [
     ("avro/*", "duck", "read_avro and COPY to Avro"),
     ("arrow/*", "duck", "Arrow"),
     ("markdown/*", "duck", "the markdown extension"),
+    ("formats/number_text.test", "sdb",
+     "serened prints an infinite DOUBLE, and a boolean in CSV, as PostgreSQL does"),
+    ("formats/number_text_batches.test", "sdb",
+     "serened's `format()` is PostgreSQL's, which takes `%s` placeholders"),
+    ("formats/number_text_wide.test", "sdb",
+     "serened prints a zero before the point of a DECIMAL(38,38), as PostgreSQL does"),
+    ("formats/value_text.test", "sdb",
+     "serened prints decimals and intervals as PostgreSQL does, and its CSV and Markdown differ from its casts "
+     "(serenedb/serenedb#2684)"),
+    ("formats/value_text_timetz_tzns.test", "sdb",
+     "serened's cast to VARCHAR drops the seconds of a historical zone offset, which its CSV keeps "
+     "(serenedb/serenedb#1965)"),
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/duckdb_constraints_issue12863.test", "sdb",
@@ -232,6 +244,12 @@ AREAS = [
      "of two transactions that change the same rows, the first to commit wins in serened, where DuckDB reports a conflict"),
     ("update/update_from_multi_match.test", "sdb", "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("aoc24/*", "duck", "DuckDB's benchmark queries"),
+    ("prepared/prepared_null_binding.test", "sdb",
+     "serened's `/` between two integers truncates, as PostgreSQL's does"),
+    ("prepared/prepared_stale_statistics.test", "sdb",
+     "DuckDB 2.0.1 reuses stale statistics in a prepared plan, and serened answers with the current data"),
+    ("prepared/prepare_catalog_table_functions.test", "sdb",
+     "serened has no table-sampling function and no `pragma_table_info`"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")

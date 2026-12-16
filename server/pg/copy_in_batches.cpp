@@ -116,7 +116,7 @@ void CopyInBatches::Push(std::unique_ptr<CopyBatch> batch,
 
 bool CopyInBatches::ParkUntilPush(const duckdb::InterruptState& state) {
   Guard guard{_waiters.lock};
-  if (_taken != _pushed || _finished || _aborted || _nudged || _error) {
+  if (_taken != _pushed || _finished || _aborted || _error) {
     return false;
   }
   _waiters.BlockTask(state);

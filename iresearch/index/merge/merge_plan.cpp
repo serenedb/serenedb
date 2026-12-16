@@ -428,10 +428,11 @@ uint64_t MergePlan::AddColumns() {
     if (ranges.empty()) {
       continue;
     }
+    const bool splits = target != 0 && _columns->Splittable(id);
     std::vector<uint32_t> starts{0};
     uint64_t part_cost = 0;
     for (uint32_t i = 0; i != ranges.size(); ++i) {
-      if (target != 0 && i != starts.back() &&
+      if (splits && i != starts.back() &&
           part_cost + ranges[i].cost > target) {
         starts.push_back(i);
         part_cost = 0;

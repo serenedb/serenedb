@@ -39,6 +39,7 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iterator>
 #include <numeric>
@@ -1494,6 +1495,89 @@ TEST_F(ColumnCopyTest, NestedSketchedAndOptionlessColumnsAreNotCopied) {
   ASSERT_NE(nullptr, MergeSegments(bare, {a.get()}, kRowGroup, 1, &units));
   EXPECT_EQ(0, std::ranges::count(units, MergeUnitKind::ColumnCopy,
                                   &irs::MergeUnit::kind));
+}
+
+class SketchedCopyTest : public ColumnCopyTest {
+ protected:
+  static irs::ColumnOptionsProvider NumberOptions(
+    duckdb::CompressionType compression, irs::DistinctStats distinct) {
+    return [=](irs::field_id id) {
+      return id == kNumber ? irs::ColumnOptions{.compression = compression,
+                                                .distinct = distinct}
+                           : irs::ColumnOptions{};
+    };
+  }
+
+  void ExpectCleanInputsCopied(irs::DistinctStats mode) {
+    constexpr auto kAuto = duckdb::CompressionType::COMPRESSION_AUTO;
+    constexpr auto kRaw = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
+    _writer =
+      OpenWriter(_dir, WriterOptions(kRowGroup, NumberOptions(kAuto, mode)));
+    const auto clean_dir = MemoryDir();
+    _merge_columns = NumberOptions(kRaw, mode);
+    const auto clean = MergeWritten(clean_dir);
+    const auto bare_dir = MemoryDir();
+    _merge_columns = NumberOptions(kRaw, irs::DistinctStats::None);
+    const auto bare = MergeWritten(bare_dir);
+    ASSERT_NE(nullptr, clean->Column(kNumber)->Distinct());
+    ASSERT_EQ(nullptr, bare->Column(kNumber)->Distinct());
+    AddSegment(900, FillRow);
+    const std::vector<std::string> removed{absl::StrCat("doc-", _next - 1)};
+    RemoveTerms(*_writer, kIdField, removed);
+    AddSegment(100, FillRow);
+    const auto fresh = Fresh(2);
+    ASSERT_TRUE(fresh[0]->HasDeletes());
+    ASSERT_NE(nullptr, fresh[0]->Column(kNumber)->Distinct());
+    ASSERT_NE(nullptr, fresh[1]->Column(kNumber)->Distinct());
+    _merge_columns = NumberOptions(kAuto, mode);
+    for (const size_t threads : {1, 8}) {
+      SCOPED_TRACE(threads);
+      const auto out = MemoryDir();
+      std::span<const irs::MergeUnit> units;
+      const auto merged =
+        MergeSegments(out, {clean.get(), fresh[0], bare.get(), fresh[1]},
+                      kRowGroup, threads, &units);
+      ASSERT_NE(nullptr, merged);
+      EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::Column, kNumber).size());
+      EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).empty());
+      EXPECT_TRUE(HoldsBlocksOf(*merged, *clean, kNumber));
+      uint64_t raw_rows = 0;
+      for (const auto& [rows, bytes, codec] : BlocksOf(*merged, kNumber)) {
+        raw_rows += codec == kRaw ? rows : 0;
+      }
+      EXPECT_EQ(clean->Docs(), raw_rows);
+      const auto* distinct = merged->Column(kNumber)->Distinct();
+      ASSERT_NE(nullptr, distinct);
+      EXPECT_EQ(merged->Docs(), distinct->total_count.load());
+      auto actual = Dump(*merged);
+      if (mode == irs::DistinctStats::Exact) {
+        EXPECT_EQ(merged->Docs(), distinct->sample_count.load());
+      } else {
+        EXPECT_GT(merged->Docs(), distinct->sample_count.load());
+        for (auto& column : actual.columns) {
+          column.sketch_matches_values = true;
+        }
+      }
+      EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), actual));
+    }
+    const auto out = MemoryDir();
+    std::span<const irs::MergeUnit> units;
+    const auto copied = MergeSegments(out, {clean.get()}, kRowGroup, 1, &units);
+    ASSERT_NE(nullptr, copied);
+    EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
+    EXPECT_EQ(BlocksOf(*clean, kNumber), BlocksOf(*copied, kNumber));
+    ASSERT_NE(nullptr, copied->Column(kNumber)->Distinct());
+    EXPECT_EQ(clean->Column(kNumber)->Distinct()->GetCount(),
+              copied->Column(kNumber)->Distinct()->GetCount());
+  }
+};
+
+TEST_F(SketchedCopyTest, ExactCountsCopyTheInputsTheyReuse) {
+  ExpectCleanInputsCopied(irs::DistinctStats::Exact);
+}
+
+TEST_F(SketchedCopyTest, SampledCountsCopyTheInputsTheyReuse) {
+  ExpectCleanInputsCopied(irs::DistinctStats::Sampled);
 }
 
 TEST_F(ColumnCopyTest, SkippedValidityCopiesOnlyColumnsWithoutNulls) {

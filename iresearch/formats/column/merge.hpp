@@ -138,6 +138,8 @@ class ColumnMerger {
 
   ColumnOptions Options(field_id column) const;
 
+  bool ReusesDistinct(field_id column, size_t input) const;
+
   ColCodecParams CodecParams(const ColumnOptions& opts) const;
 
   ColumnWriterOptions WriterOptions(field_id column) const;

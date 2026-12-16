@@ -749,42 +749,46 @@ class ColumnMerger::PermutedCursor final : public Cursor {
 
 class ColumnMerger::DistinctMerger {
  public:
-  explicit DistinctMerger(DistinctStats mode)
-    : _mode{mode},
-      _distinct{std::make_shared<duckdb::DistinctStatistics>()} {}
-
-  bool MergeStored(const ColumnReader& col) {
-    if (const auto* src = col.Distinct()) {
-      _distinct->Merge(*src);
-      return true;
+  DistinctMerger(const ColumnMerger& merger, field_id column)
+    : _mode{merger.Options(column).distinct} {
+    if (_mode == DistinctStats::None) {
+      return;
     }
-    return false;
+    _distinct = std::make_shared<duckdb::DistinctStatistics>();
+    _reused.resize(merger._sources.size());
+    for (size_t input = 0; input != _reused.size(); ++input) {
+      if (merger.ReusesDistinct(column, input)) {
+        _distinct->Merge(
+          *ColumnOf(merger._sources[input], column)->Distinct());
+        _reused[input] = true;
+      }
+    }
   }
 
-  void MergeValues(const duckdb::Vector& values, duckdb::idx_t count) {
-    UpdateDistinct(*_distinct, _mode, values, count, _hashes);
+  void Count(const Batch& batch) {
+    if (_distinct && !_reused[batch.source]) {
+      UpdateDistinct(*_distinct, _mode, *batch.values, batch.count, _hashes);
+    }
   }
 
-  std::shared_ptr<duckdb::DistinctStatistics> Take() {
-    SDB_ASSERT(_distinct);
-    return std::move(_distinct);
+  void Finish(ColumnWriter& cw) {
+    if (_distinct) {
+      cw.SetDistinct(std::move(_distinct));
+    }
   }
 
  private:
   DistinctStats _mode;
   std::shared_ptr<duckdb::DistinctStatistics> _distinct;
+  std::vector<bool> _reused;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 
 class ColumnMerger::Filler {
  public:
   Filler(std::unique_ptr<Cursor> cursor, ColumnWriter& cw, uint64_t end,
-         DistinctMerger* distinct = nullptr, std::vector<bool> stored = {})
-    : _cursor{std::move(cursor)},
-      _cw{&cw},
-      _end{end},
-      _distinct{distinct},
-      _stored{std::move(stored)} {}
+         DistinctMerger& distinct)
+    : _cursor{std::move(cursor)}, _cw{&cw}, _end{end}, _distinct{&distinct} {}
 
   bool Step() {
     if (!_pending.values && _cursor) {
@@ -803,9 +807,7 @@ class ColumnMerger::Filler {
     if (_pending.values) {
       SDB_ASSERT(_cw->NextRow() == _pending.at);
       _cw->Append(*_pending.values, _pending.count);
-      if (_distinct && (_stored.empty() || !_stored[_pending.source])) {
-        _distinct->MergeValues(*_pending.values, _pending.count);
-      }
+      _distinct->Count(_pending);
       _pending = {};
       return true;
     }
@@ -817,7 +819,6 @@ class ColumnMerger::Filler {
   ColumnWriter* _cw;
   uint64_t _end;
   DistinctMerger* _distinct;
-  std::vector<bool> _stored;
   Batch _pending;
 };
 
@@ -870,23 +871,19 @@ class ColumnMerger::Copier {
 
 class ColumnMerger::ColumnItem final : public MergeItem {
  public:
-  ColumnItem(field_id column, ColWriter& output, ColumnWriter& cw,
-             std::unique_ptr<Cursor> cursor, uint64_t rows,
-             std::optional<DistinctMerger> distinct, std::vector<bool> stored)
+  ColumnItem(const ColumnMerger& merger, field_id column, ColWriter& output,
+             ColumnWriter& cw, std::unique_ptr<Cursor> cursor, uint64_t rows)
     : _column{column},
       _output{&output},
       _cw{&cw},
-      _distinct{std::move(distinct)},
-      _fill{std::move(cursor), cw, rows, _distinct ? &*_distinct : nullptr,
-            std::move(stored)} {}
+      _distinct{merger, column},
+      _fill{std::move(cursor), cw, rows, _distinct} {}
 
   bool Step() final {
     if (_fill.Step()) {
       return true;
     }
-    if (_distinct) {
-      _cw->SetDistinct(_distinct->Take());
-    }
+    _distinct.Finish(*_cw);
     _output->CloseColumn(_column);
     return false;
   }
@@ -895,7 +892,7 @@ class ColumnMerger::ColumnItem final : public MergeItem {
   field_id _column;
   ColWriter* _output;
   ColumnWriter* _cw;
-  std::optional<DistinctMerger> _distinct;
+  DistinctMerger _distinct;
   Filler _fill;
 };
 
@@ -909,13 +906,15 @@ class ColumnMerger::PartItem final : public MergeItem {
       _part{part},
       _ranges{ranges},
       _output{&output},
-      _cw{&merger.OpenPart(column, part, ranges.front().begin, output)} {
+      _cw{&merger.OpenPart(column, part, ranges.front().begin, output)},
+      _distinct{merger, column} {
     _cw->SetBudget(budget);
   }
 
   bool Step() final {
     if (!_run) {
       if (_next == _ranges.size()) {
+        _distinct.Finish(*_cw);
         _output->CloseColumnPart(_column, _part);
         return false;
       }
@@ -923,7 +922,7 @@ class ColumnMerger::PartItem final : public MergeItem {
       if (range.input == ColumnRange::kEncode) {
         _run.emplace(std::in_place_type<Filler>,
                      _merger->RangeCursor(_column, range.begin, range.end),
-                     *_cw, range.end);
+                     *_cw, range.end, _distinct);
       } else {
         _run.emplace(std::in_place_type<Copier>, *_merger, _column, range,
                      *_cw);
@@ -942,6 +941,7 @@ class ColumnMerger::PartItem final : public MergeItem {
   std::span<const ColumnRange> _ranges;
   ColWriter* _output;
   ColumnWriter* _cw;
+  DistinctMerger _distinct;
   std::optional<std::variant<Filler, Copier>> _run;
   size_t _next = 0;
 };
@@ -1028,9 +1028,18 @@ bool ColumnMerger::Splittable(field_id column) const {
                                         duckdb::LogicalTypeId::VARIANT);
 }
 
+bool ColumnMerger::ReusesDistinct(field_id column, size_t input) const {
+  const auto& source = _sources[input];
+  const auto* col = ColumnOf(source, column);
+  return !_order && col && !source.reader->HasDeletes() && !col->Patched() &&
+         col->Distinct();
+}
+
 bool ColumnMerger::Copyable(field_id column, size_t input) const {
   const auto* col = ColumnOf(_sources[input], column);
-  return _field_options && col && Splittable(column) &&
+  return _field_options && col &&
+         (Options(column).distinct == DistinctStats::None ||
+          ReusesDistinct(column, input)) &&
          ColumnWriter::CopiesBlocks(*col, First(column).Type(),
                                     WriterOptions(column));
 }
@@ -1062,14 +1071,8 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(
   field_id column, ColWriter& output, const StagingBudget& budget) {
   auto& cw = output.OpenedColumn(column);
   cw.SetBudget(budget);
-  const auto opts = Options(column);
-  std::optional<DistinctMerger> distinct;
-  if (opts.distinct != DistinctStats::None) {
-    distinct.emplace(opts.distinct);
-  }
   uint64_t rows = 0;
   std::unique_ptr<Cursor> cursor;
-  std::vector<bool> stored;
   if (_order) {
     rows = _order->Rows();
     if (_order->Permuted()) {
@@ -1078,19 +1081,13 @@ std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(
       cursor = std::make_unique<OrderedCursor>(*this, column, 0, rows);
     }
   } else {
-    stored.resize(_sources.size());
-    for (size_t si = 0; si != _sources.size(); ++si) {
-      const auto& s = _sources[si];
-      rows += s.alive_count;
-      const auto* col = ColumnOf(s, column);
-      stored[si] = distinct && col && !s.reader->HasDeletes() &&
-                   !col->Patched() && distinct->MergeStored(*col);
+    for (const auto& source : _sources) {
+      rows += source.alive_count;
     }
     cursor = std::make_unique<RowsCursor>(*this, column, 0, rows);
   }
-  return std::make_unique<ColumnItem>(column, output, cw, std::move(cursor),
-                                      rows, std::move(distinct),
-                                      std::move(stored));
+  return std::make_unique<ColumnItem>(*this, column, output, cw,
+                                      std::move(cursor), rows);
 }
 
 }  // namespace irs

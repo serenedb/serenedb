@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 
 using irs::pg::CopyBatch;
 using irs::pg::CopyBatchBuilder;
@@ -614,6 +615,36 @@ TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
 
 TEST(PgCopyInStream, ConcurrentViewersSeeTheStreamInOrder) {
   ReadConcurrently(true);
+}
+
+TEST(PgCopyInStream, ReaderParksAfterANudgeThatCameWithABatch) {
+  constexpr std::string_view kBlocked = "pause_copy_take_blocked";
+  if (!duckdb::FaultPoints::Arm(kBlocked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  CopyInBatches queue;
+  irs::pg::CopyInStream stream{queue, 4};
+  std::thread reader{[&] {
+    std::vector<duckdb::RowView> views;
+    EXPECT_EQ(stream.View(0, 100, views), 2);
+  }};
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kBlocked, ":parked"))) {
+    std::this_thread::yield();
+  }
+  queue.Push(MakeBatch("0\n"), {});
+  stream.Nudge();
+  duckdb::FaultPoints::Arm(absl::StrCat(kBlocked, ":release"));
+  reader.join();
+  ASSERT_FALSE(stream.Available(2));
+  auto signal = std::make_shared<duckdb::InterruptDoneSignalState>();
+  ASSERT_TRUE(
+    stream.Park(2, duckdb::InterruptState{
+                     std::weak_ptr<duckdb::InterruptDoneSignalState>{signal}}));
+  queue.Push(MakeBatch("1\n"), {});
+  signal->Await();
+  std::vector<duckdb::RowView> views;
+  EXPECT_EQ(stream.View(2, 100, views), 2);
 }
 
 }  // namespace

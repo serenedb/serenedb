@@ -195,7 +195,7 @@ std::string RenderCtidFilter(const Expression &expr) {
 			}
 			absl::StrAppend(&in_list, in_list.empty() ? "" : ", ", CtidLiteral(rowid));
 		}
-		return in_list.empty() ? std::string("FALSE") : absl::StrCat("ctid IN (", in_list, ")");
+		return in_list.empty() ? "FALSE" : absl::StrCat("ctid IN (", in_list, ")");
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
 		auto &func = expr.Cast<BoundFunctionExpression>();

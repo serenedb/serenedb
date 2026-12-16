@@ -54,6 +54,7 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -61,7 +62,6 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/queries/phrase_query.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
@@ -388,7 +388,7 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -435,7 +435,7 @@ Corpus BuildSyntheticIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -486,7 +486,7 @@ Corpus BuildDense3Index() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -530,7 +530,7 @@ Corpus BuildAllSameIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};
@@ -578,7 +578,7 @@ Corpus BuildFarApartIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
+  auto* db = &::irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = tmp_root.string();
   tests::IndexDir dir{*db, fs, root};

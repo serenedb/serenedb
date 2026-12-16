@@ -1,7 +1,9 @@
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/parallel/task_notifier.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <tuple>
 
 namespace duckdb {
 
@@ -23,7 +25,6 @@ public:
 		}
 		TaskExecutionResult result;
 		try {
-			TaskNotifier task_notifier {executor.context};
 			do {
 				result = task->ExecuteTaskStep();
 			} while (result == TaskExecutionResult::TASK_NOT_FINISHED && !TaskScheduler::ShouldYield(mode));
@@ -260,6 +261,37 @@ void TaskExecutor::WorkOnTasks() {
 		// throw the error
 		ThrowError();
 	}
+}
+
+bool TaskExecutor::WorkOnTasks(InterruptListeners *interrupts) {
+	InterruptFlag interrupted(interrupts, token->producer_lock);
+	std::shared_ptr<Task> task;
+	while (true) {
+		{
+			absl::MutexLock lk(token->producer_lock);
+			if (total_tasks == completed_tasks) {
+				break;
+			}
+			if (interrupted.Raised()) {
+				return false;
+			}
+			if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
+				const auto epoch = token->epoch;
+				const auto progressed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+					return total_tasks == completed_tasks || token->epoch != epoch || interrupted.Raised();
+				};
+				TaskScheduler::BlockingScope blocking;
+				token->producer_lock.Await(absl::Condition(&progressed));
+				continue;
+			}
+		}
+		std::ignore = task->Execute(TaskExecutionMode::PROCESS_ALL);
+		task.reset();
+	}
+	if (HasError()) {
+		ThrowError();
+	}
+	return true;
 }
 
 void TaskExecutor::Join() {

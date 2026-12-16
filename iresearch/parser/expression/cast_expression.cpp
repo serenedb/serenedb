@@ -8,8 +8,8 @@
 namespace duckdb {
 
 CastExpression::CastExpression(std::unique_ptr<TypeExpression> target, std::unique_ptr<ParsedExpression> child_p, bool try_cast_p)
-    : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST), cast_type(std::move(target)),
-      try_cast(try_cast_p) {
+    : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST), try_cast(try_cast_p),
+      cast_type(std::move(target)) {
 	D_ASSERT(child_p);
 	D_ASSERT(cast_type);
 	this->child = std::move(child_p);

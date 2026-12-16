@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -83,14 +84,14 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
 	Value skip_verification;
-	if (!context.context.TryGetCurrentSetting(SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE, skip_verification) ||
+	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
 	    !skip_verification.GetValue<bool>()) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
 		if (auto error = std::get_if<std::string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "
 			                                    "blobs. To read those files, run \"SET "
 			                                    "%s = true\"",
-			                                    *error, SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE);
+			                                    *error, IcebergUnsafeSkipPuffinVerificationSetting::Name);
 		}
 	}
 
@@ -281,10 +282,10 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 		delete_file_infos.emplace_back(delete_file_path);
 		auto &file_info = delete_file_infos.back();
 		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		file_info.extended_info->options["file_size"] = Value::UBIGINT(data_file.file_size_in_bytes);
+		file_info.extended_info->file_size = UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
-		file_info.extended_info->options["etag"] = Value("");
-		file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+		file_info.extended_info->etag = std::string();
+		file_info.extended_info->last_modified = timestamp_t(0);
 	}
 
 	auto iceberg_deletes_scan = IcebergFunctions::GetIcebergDeletesScanFunction(context.context);

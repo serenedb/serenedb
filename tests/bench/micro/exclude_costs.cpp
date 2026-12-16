@@ -29,9 +29,9 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/exclude_block.hpp>
 #include <iresearch/search/detail/exclusion_of.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
@@ -102,7 +102,7 @@ const Index& IndexOf() {
     std::filesystem::temp_directory_path() / "serenedb-bench-exclude-costs";
   std::filesystem::remove_all(index.path);
   std::filesystem::create_directories(index.path);
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = index.path.string();
   tests::IndexDir dir{*db, fs, root};

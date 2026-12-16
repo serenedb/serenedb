@@ -28,9 +28,11 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <system_error>
@@ -42,7 +44,6 @@
 #include "catalog/transaction.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
-#include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
@@ -137,8 +138,13 @@ StorageConfig ReadStorageConfig() {
                  directory);
     RequireLocal("temp_directory", absl::GetFlag(FLAGS_temp_directory),
                  directory);
-  } else if (duckdb::Path::IsRemote(config.layout.wal)) {
-    RequireLocal("wal_directory", config.layout.wal, directory);
+  } else {
+    if (duckdb::Path::IsRemote(config.layout.wal)) {
+      RequireLocal("wal_directory", config.layout.wal, directory);
+    }
+    if (duckdb::Path::IsRemote(config.layout.temp)) {
+      RequireLocal("temp_directory", config.layout.temp, directory);
+    }
   }
   const auto resolve = [&](std::string path, std::string_view name) {
     if (path.empty()) {
@@ -152,7 +158,7 @@ StorageConfig ReadStorageConfig() {
   return config;
 }
 
-Storage::Storage(Runtime& runtime, const StorageConfig& config)
+Storage::Storage(irs::Runtime& runtime, const StorageConfig& config)
   : _runtime{runtime}, _search{runtime}, _layout{config.layout} {
   if (!config.layout.InMemory()) {
     Lock(config.layout);
@@ -182,7 +188,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     bool created = false;
     try {
       created = fs.CreateDirectoryExtended(
-        path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
+        path,
+        {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
@@ -253,10 +260,14 @@ bool Storage::Close() noexcept {
       closed = false;
     }
   }
-  auto& engine = irs::DuckDBEngine::Instance();
+  auto& databases = duckdb::DatabaseManager::Get(_runtime.Db());
   if (final) {
     try {
-      engine.CloseUserDatabases();
+      for (const auto& db : databases.GetDatabases()) {
+        if (!db->IsSystem()) {
+          db->Close();
+        }
+      }
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
         catalog::ReleaseServerOwner(_layout);
@@ -276,7 +287,7 @@ bool Storage::Close() noexcept {
     }
   }
   try {
-    engine.CloseDatabases();
+    databases.ResetDatabases();
     if (final) {
       transactions.Close();
     } else {

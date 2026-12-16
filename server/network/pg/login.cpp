@@ -29,7 +29,7 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
 #if !defined(__APPLE__)
@@ -96,8 +96,7 @@ std::string LocalUserName(uint32_t uid) {
 }
 
 std::vector<std::string> ReloadAuthConfig() {
-  auto& config =
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance());
+  auto& config = duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db());
   std::vector<std::string> errors;
   std::string text;
   if (auto error = hba::LoadHbaFile(text); error.empty()) {

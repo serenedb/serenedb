@@ -337,7 +337,7 @@ A stored generated column calls `ai_system_one` when a row is inserted, and agai
 
 ## Errors, retries and quotas {#errors}
 
-These settings apply to every AI function:
+[Error codes](../../error-codes.md) lists the SQLSTATE of each failure, such as `53000` when the provider's quota is used up. These settings apply to every AI function:
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |

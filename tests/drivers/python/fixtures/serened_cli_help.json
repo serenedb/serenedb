@@ -159,7 +159,7 @@
           "flag": "--io_threads",
           "type": "",
           "defaultValue": "0",
-          "description": "IO threads for HTTP and pg-wire connections and for timers (0 = one per physical core).",
+          "description": "IO threads for HTTP and pg-wire connections and for timers (0 = one per eight physical cores).",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"

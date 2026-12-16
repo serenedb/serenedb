@@ -96,23 +96,6 @@ bool MbedTlsWrapper::IsValidSha256Signature(const std::string &pubkey, const std
 	return valid;
 }
 
-// used in s3fs
-void MbedTlsWrapper::Hmac256(const char *key, size_t key_len, const char *message, size_t message_len, char *out) {
-	mbedtls_md_context_t hmac_ctx;
-	const mbedtls_md_info_t *md_type = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-	if (!md_type) {
-		throw std::runtime_error("failed to init hmac");
-	}
-
-	if (mbedtls_md_setup(&hmac_ctx, md_type, 1) ||
-	    mbedtls_md_hmac_starts(&hmac_ctx, reinterpret_cast<const unsigned char *>(key), key_len) ||
-	    mbedtls_md_hmac_update(&hmac_ctx, reinterpret_cast<const unsigned char *>(message), message_len) ||
-	    mbedtls_md_hmac_finish(&hmac_ctx, reinterpret_cast<unsigned char *>(out))) {
-		throw std::runtime_error("HMAC256 Error");
-	}
-	mbedtls_md_free(&hmac_ctx);
-}
-
 void MbedTlsWrapper::ToBase16(char *in, char *out, size_t len) {
 	static char const HEX_CODES[] = "0123456789abcdef";
 	size_t i, j;
@@ -216,16 +199,6 @@ MbedTlsWrapper::AESStateMBEDTLSFactory::CreateHashState(duckdb::CryptoHashFuncti
 	return std::make_unique<MbedTLSCryptoHashState>(function);
 }
 
-void MbedTlsWrapper::AESStateMBEDTLSFactory::Hmac(duckdb::CryptoHashFunction function, duckdb::const_data_ptr_t key,
-                                                  duckdb::idx_t key_len, duckdb::const_data_ptr_t input,
-                                                  duckdb::idx_t input_len, duckdb::data_ptr_t output) const {
-	if (function != duckdb::CryptoHashFunction::SHA256) {
-		throw duckdb::NotImplementedException("MbedTLS HMAC currently only supports SHA256");
-	}
-	MbedTlsWrapper::Hmac256(duckdb::const_char_ptr_cast(key), key_len, duckdb::const_char_ptr_cast(input), input_len,
-	                        duckdb::char_ptr_cast(output));
-}
-
 bool MbedTlsWrapper::AESStateMBEDTLSFactory::SupportsHash(duckdb::CryptoHashFunction function) const {
 	switch (function) {
 	case duckdb::CryptoHashFunction::MD5:
@@ -235,10 +208,6 @@ bool MbedTlsWrapper::AESStateMBEDTLSFactory::SupportsHash(duckdb::CryptoHashFunc
 	default:
 		return false;
 	}
-}
-
-bool MbedTlsWrapper::AESStateMBEDTLSFactory::SupportsHmac(duckdb::CryptoHashFunction function) const {
-	return function == duckdb::CryptoHashFunction::SHA256;
 }
 
 MbedTlsWrapper::SHA256State::SHA256State() : sha_context(new mbedtls_sha256_context()) {

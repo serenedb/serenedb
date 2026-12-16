@@ -2,8 +2,8 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
-void RegisterBoostModule(ExtensionLoader &loader);
+void RegisterBoostModule(BuiltinFunctions &loader);
 
 } // namespace duckdb

@@ -107,7 +107,7 @@ class InetTermWriter {
     const auto family = static_cast<inet_terms::Family>(ip_type);
     auto upper = static_cast<uint64_t>(address.upper);
     if (family == inet_terms::Family::V6) {
-      upper ^= pg::kInetV6SortBit;
+      upper ^= irs::pg::kInetV6SortBit;
     }
     const auto written =
       inet_terms::WriteTerms(family, upper, address.lower, mask,
@@ -377,9 +377,9 @@ void SearchSinkInsertBaseImpl::WriteInetColumn(const Field& field,
   // copied.
   const auto& entries = duckdb::StructVector::GetEntries(vec);
   auto& [types, addresses, masks] = batch.fields;
-  entries[pg::kInetIpTypeChild].ToUnifiedFormat(types);
-  entries[pg::kInetAddressChild].ToUnifiedFormat(addresses);
-  entries[pg::kInetMaskChild].ToUnifiedFormat(masks);
+  entries[irs::pg::kInetIpTypeChild].ToUnifiedFormat(types);
+  entries[irs::pg::kInetAddressChild].ToUnifiedFormat(addresses);
+  entries[irs::pg::kInetMaskChild].ToUnifiedFormat(masks);
   const auto* type_data = duckdb::UnifiedVectorFormat::GetData<uint8_t>(types);
   const auto* address_data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::hugeint_t>(addresses);
@@ -871,7 +871,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       WriteBoolColumn(count);
       return;
     case duckdb::LogicalTypeId::STRUCT:
-      if (!pg::IsInetOrCidr(type)) {
+      if (!irs::pg::IsInetOrCidr(type)) {
         return;
       }
       _field.PrepareForBlockValue(irs::StringLayout::kStrings);

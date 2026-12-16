@@ -39,6 +39,7 @@ public:
 	bool is_procedure = false;
 	bool is_routine = false;
 	bool is_macro = false;
+	bool is_domain = false;
 	std::vector<ObjectReference> objects;
 
 	//! Extra info related to this drop

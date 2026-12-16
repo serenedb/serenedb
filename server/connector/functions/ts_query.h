@@ -22,7 +22,7 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -30,6 +30,6 @@ namespace sdb::connector {
 // Registers everything TSQUERY: the value type and modifier types
 // (tokenize/boost), casts, constructors, parser functions, operators,
 // predicate stubs and the constant-folding optimizer pass.
-void RegisterTSQueryFunctions(duckdb::ExtensionLoader& loader);
+void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

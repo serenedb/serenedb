@@ -23,12 +23,16 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/pg/copy_batch_builder.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -38,24 +42,22 @@
 #include <thread>
 #include <tuple>
 #include <vector>
-#include <yaclib/async/future.hpp>
-#include <yaclib/coro/coro.hpp>
-#include <yaclib/coro/future.hpp>
-#include <yaclib/coro/on.hpp>
-#include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "iresearch/common/fault_points.hpp"
-#include "pg/copy_batch_builder.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
+#include "iresearch/parallel/interrupt.hpp"
+
+using irs::pg::CopyBatch;
+using irs::pg::CopyBatchBuilder;
+using irs::pg::CopyBatchFormat;
+using irs::pg::CopyInBatches;
 
 namespace {
 
-using sdb::pg::CopyBatch;
-using sdb::pg::CopyBatchBuilder;
-using sdb::pg::CopyBatchFormat;
-using sdb::pg::CopyBatchLease;
-using sdb::pg::CopyInBatches;
+using irs::pg::CopyBatch;
+using irs::pg::CopyBatchBuilder;
+using irs::pg::CopyBatchFormat;
+using irs::pg::CopyBatchLease;
+using irs::pg::CopyInBatches;
 
 std::string Join(const CopyBatch& batch) {
   std::string out;
@@ -220,6 +222,27 @@ TEST(PgCopyBatchBuilder, BinaryFeedSaysWhetherTheBatchViewsItsBytes) {
   EXPECT_TRUE(copied.HasRows());
 }
 
+TEST(PgCopyBatchBuilder, BinaryRowInSmallPiecesMovesItsBufferLogarithmically) {
+  const auto row = BinaryRow({std::string(size_t{1} << 20, 'x')});
+  const auto input = row + BinaryTrailer();
+  const std::string_view bytes{input};
+  constexpr size_t kPiece = 1024;
+  CopyBatchBuilder builder{CopyBatchFormat::Binary};
+  const char* buffer = nullptr;
+  size_t moves = 0;
+  for (size_t pos = 0; pos < input.size(); pos += kPiece) {
+    builder.Feed(bytes.substr(pos, kPiece), true);
+    if (const auto partial = builder.Partial();
+        !partial.empty() && partial.data() != buffer) {
+      buffer = partial.data();
+      ++moves;
+    }
+  }
+  EXPECT_TRUE(builder.Ended());
+  EXPECT_LT(moves, 64);
+  EXPECT_EQ(Join(*builder.Take()), row);
+}
+
 TEST(PgCopyBatchBuilder, RawFeedSaysWhetherTheBatchViewsItsBytes) {
   CopyBatchBuilder builder{CopyBatchFormat::Raw};
   EXPECT_TRUE(builder.Feed("a\n", true));
@@ -290,7 +313,7 @@ TEST(PgCopyInBatches, NextReadsInOrderUntilFinish) {
 TEST(PgCopyInBatches, WaitingConsumerSignalsStarvationUntilPush) {
   CopyInBatches queue;
   std::atomic<size_t> starved{0};
-  queue.OnStarve([&] { ++starved; });
+  queue.OnWake([&] { ++starved; });
   EXPECT_FALSE(queue.Starving());
   std::thread consumer{[&] {
     auto batch = queue.Next();
@@ -417,7 +440,6 @@ TEST(PgCopyInBatches, DroppedLeaseMarksItsBatchDone) {
   auto moved = std::move(first);
   EXPECT_FALSE(first);
   second.Reset();
-  queue.ResetSpace();
   EXPECT_FALSE(queue.NeedSpace());
   queue.Push(MakeBatch("f"), {});
   EXPECT_TRUE(queue.NeedSpace());
@@ -455,18 +477,35 @@ TEST(PgCopyInBatches, NextBlocksUntilPush) {
   consumer.join();
 }
 
-yaclib::Future<> Produce(CopyInBatches& queue, yaclib::IExecutor& io,
-                         size_t count) {
-  co_await yaclib::On(io);
-  for (size_t i = 0; i < count; ++i) {
-    if (queue.NeedSpace()) {
-      co_await queue.SpaceReady(io);
-      queue.ResetSpace();
+class SpaceWaiter {
+ public:
+  explicit SpaceWaiter(CopyInBatches& queue) : _queue{queue} {
+    queue.OnWake([this] {
+      absl::MutexLock lock{&_mutex};
+      _woken = true;
+    });
+  }
+
+  void Wait() {
+    while (_queue.NeedSpace()) {
+      absl::MutexLock lock{&_mutex};
+      _mutex.Await(absl::Condition{&_woken});
+      _woken = false;
     }
+  }
+
+ private:
+  CopyInBatches& _queue;
+  absl::Mutex _mutex;
+  bool _woken = false;
+};
+
+void Produce(CopyInBatches& queue, SpaceWaiter& space, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    space.Wait();
     queue.Push(MakeBatch(std::to_string(i)), {});
   }
   queue.Finish();
-  co_return {};
 }
 
 TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
@@ -474,7 +513,7 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
   constexpr size_t kConsumers = 4;
   for (int round = 0; round < 20; ++round) {
     CopyInBatches queue{4};
-    yaclib::FairThreadPool io{1};
+    SpaceWaiter space{queue};
     std::vector<std::vector<uint64_t>> seen(kConsumers);
     std::vector<std::thread> consumers;
     for (size_t c = 0; c < kConsumers; ++c) {
@@ -489,12 +528,10 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
         }
       });
     }
-    std::ignore = Produce(queue, io, kBatches).Get();
+    Produce(queue, space, kBatches);
     for (auto& consumer : consumers) {
       consumer.join();
     }
-    io.Stop();
-    io.Wait();
     std::vector<int> count(kBatches);
     for (const auto& seqs : seen) {
       for (const auto seq : seqs) {
@@ -508,22 +545,17 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
   }
 }
 
-yaclib::Future<> ProduceStream(CopyInBatches& queue, yaclib::IExecutor& io,
-                               std::string_view data, uint64_t seed) {
-  co_await yaclib::On(io);
+void ProduceStream(CopyInBatches& queue, SpaceWaiter& space,
+                   std::string_view data, uint64_t seed) {
   std::mt19937_64 rng{seed};
   for (size_t at = 0; at < data.size();) {
-    if (queue.NeedSpace()) {
-      co_await queue.SpaceReady(io);
-      queue.ResetSpace();
-    }
+    space.Wait();
     const auto size = std::min<size_t>(1 + rng() % 512, data.size() - at);
     queue.Push(MakeBatch(std::string{data.substr(at, size)}), {});
     at += size;
     std::this_thread::yield();
   }
   queue.Finish();
-  co_return {};
 }
 
 void ReadConcurrently(bool viewed) {
@@ -535,8 +567,8 @@ void ReadConcurrently(bool viewed) {
   const size_t region = data.size() / kReaders;
   for (uint64_t round = 0; round < 20; ++round) {
     CopyInBatches queue{8};
-    sdb::pg::CopyInStream stream{queue, 4};
-    yaclib::FairThreadPool io{1};
+    SpaceWaiter space{queue};
+    irs::pg::CopyInStream stream{queue, 4};
     std::vector<std::thread> readers;
     for (size_t r = 0; r < kReaders; ++r) {
       readers.emplace_back([&, r] {
@@ -570,12 +602,10 @@ void ReadConcurrently(bool viewed) {
         }
       });
     }
-    std::ignore = ProduceStream(queue, io, data, round).Get();
+    ProduceStream(queue, space, data, round);
     for (auto& reader : readers) {
       reader.join();
     }
-    io.Stop();
-    io.Wait();
   }
 }
 
@@ -585,6 +615,36 @@ TEST(PgCopyInStream, ConcurrentReadersSeeTheStreamInOrder) {
 
 TEST(PgCopyInStream, ConcurrentViewersSeeTheStreamInOrder) {
   ReadConcurrently(true);
+}
+
+TEST(PgCopyInStream, ReaderParksAfterANudgeThatCameWithABatch) {
+  constexpr std::string_view kBlocked = "pause_copy_take_blocked";
+  if (!duckdb::FaultPoints::Arm(kBlocked)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  CopyInBatches queue;
+  irs::pg::CopyInStream stream{queue, 4};
+  std::thread reader{[&] {
+    std::vector<duckdb::RowView> views;
+    EXPECT_EQ(stream.View(0, 100, views), 2);
+  }};
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kBlocked, ":parked"))) {
+    std::this_thread::yield();
+  }
+  queue.Push(MakeBatch("0\n"), {});
+  stream.Nudge();
+  duckdb::FaultPoints::Arm(absl::StrCat(kBlocked, ":release"));
+  reader.join();
+  ASSERT_FALSE(stream.Available(2));
+  auto signal = std::make_shared<duckdb::InterruptDoneSignalState>();
+  ASSERT_TRUE(
+    stream.Park(2, duckdb::InterruptState{
+                     std::weak_ptr<duckdb::InterruptDoneSignalState>{signal}}));
+  queue.Push(MakeBatch("1\n"), {});
+  signal->Await();
+  std::vector<duckdb::RowView> views;
+  EXPECT_EQ(stream.View(2, 100, views), 2);
 }
 
 }  // namespace

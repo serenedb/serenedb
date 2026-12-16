@@ -24,7 +24,7 @@
 #include <fstream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
@@ -1450,7 +1450,7 @@ void AddSql(std::vector<Spec>& out) {
 bool ModelsAvailable() { return HasModel(); }
 
 duckdb::Connection Connect() {
-  return duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
+  return duckdb::Connection{irs::Runtime::Get().Db()};
 }
 
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,

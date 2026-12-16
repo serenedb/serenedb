@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3013
 show-column-names false
 control comparemode duckdb
 
@@ -40,16 +39,18 @@ SELECT string_agg(s, ',' ORDER BY s COLLATE C) FROM accents
 ----
 e,f,é
 
-statement error Cannot combine types with different collation
+# serened's "default" takes away a value's collation, as its docs say, so NOCASE applies
+statement ok
 SELECT 'A' COLLATE "default" = 'a' COLLATE NOCASE
 
 statement ok
 SET default_collation = 'nocase'
 
+# serened's "default" takes away a value's collation, as its docs say, so default_collation applies
 query
 SELECT 'A' COLLATE "default" = 'a', 'A' COLLATE pg_catalog.default = 'a'
 ----
-f	f
+t	t
 
 query
 SELECT 'A' COLLATE C = 'a', 'A' COLLATE "binary" = 'a'

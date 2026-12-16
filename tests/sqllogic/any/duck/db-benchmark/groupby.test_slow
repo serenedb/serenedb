@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3070
 show-column-names false
 
 # description: Group By benchmark (0.5GB - small dataset) from h2oai db-benchmark (https://github.com/h2oai/db-benchmark)
@@ -91,10 +90,15 @@ CREATE TABLE ans AS SELECT id4, id5, quantile_cont(v3, 0.5) AS median_v3, stddev
 
 # WARNING: this result might be incorrect
 # could not verify using Postgres because of lack of median
+# serened adds this parallel sum of doubles in another order, so its last digits differ: compare as DuckDB's runner does
+control comparemode duckdb
+
 query
 SELECT COUNT(*), sum(median_v3) AS median_v3, sum(sd_v3) AS sd_v3 FROM ans
 ----
 9216	460771.2164440001	266006.9046221106
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans;
@@ -147,10 +151,15 @@ DROP TABLE ans;
 statement ok
 CREATE TABLE ans AS SELECT id1, id2, id3, id4, id5, id6, sum(v3) AS v3, count(*) AS count FROM x GROUP BY id1, id2, id3, id4, id5, id6;
 
+# serened adds this parallel sum of doubles in another order, so its last digits differ: compare as DuckDB's runner does
+control comparemode duckdb
+
 query
 SELECT sum(v3) AS v3, sum(count) AS count FROM ans;
 ----
 474969574.0477807	10000000
+
+control comparemode exact
 
 statement ok
 DROP TABLE ans

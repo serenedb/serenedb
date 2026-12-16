@@ -163,6 +163,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, std::
 		auto &use = uses[column_of(parameter)];
 		inline_all = IsCheap(argument) || (use.references <= 1 && !argument.IsVolatile() && !use.captured);
 	}
+	for (idx_t column = parameter_count + 1; column < children.size() && inline_all; column++) {
+		inline_all = !children[column]->IsVolatile();
+	}
 	if (inline_all) {
 		return Inline(invoke);
 	}
@@ -195,6 +198,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, std::
 			continue;
 		}
 		extra_columns[i] = new_count + extra_count++;
+	}
+	if (new_count == 0) {
+		return nullptr;
 	}
 
 	if (!changed) {

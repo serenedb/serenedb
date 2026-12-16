@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
 #include "iresearch/search/count/term_counts.hpp"
-#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -36,20 +37,21 @@ class TermCountsOf : public TermCounts {
  public:
   TermCountsOf(detail::LazyBitset& set, const duckdb::InputFile* doc,
                IndexFeatures layout, bool bounds) noexcept
-    : _set{set}, _reader{doc}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
+    : _set{set}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
     if (max <= term.first || term.last < min) {
       return 0;
     }
-    detail::CountAgainst sink{_set, min, max};
     if (IsInline(term)) {
-      detail::ReadInline(term, sink);
-    } else {
-      _reader.Read(term, FeaturesHaveFreq(_layout), sink);
+      return CountInline(term, min, max);
     }
-    return sink.Total();
+    max = std::min(max, _set.End());
+    _set.Reach(max);
+    detail::PostingFill<Input> posting{term, _doc, _layout, _bounds,
+                                       FeaturesHaveFreq(_layout)};
+    return posting.CountIn(min, max, _set.Words());
   }
 
   bool Any(uint32_t ordinal, const PostingMeta& term, doc_id_t min,
@@ -61,6 +63,8 @@ class TermCountsOf : public TermCounts {
     if (IsInline(term)) {
       return AnyInline(term, min, max);
     }
+    min = std::max(min, term.first);
+    max = std::min(max, term.last + 1);
     if (ordinal == kNoOrdinal) {
       detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
@@ -82,59 +86,61 @@ class TermCountsOf : public TermCounts {
       return AnyInline(term, doc_limits::kMin, doc_limits::kEOF);
     }
     detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
-    auto doc = term.first;
-    for (;;) {
-      doc = posting.Probe(doc);
-      if (doc_limits::eof(doc)) {
-        return false;
-      }
-      const auto next = _set.Probe(doc);
-      if (next == doc) {
-        return true;
-      }
-      if (doc_limits::eof(next)) {
-        return false;
-      }
-      doc = next;
-    }
+    return Scan(posting, term.first, term.last + 1);
   }
 
  private:
+  bool Has(doc_id_t doc, doc_id_t min, doc_id_t max) {
+    return min <= doc && doc < max && _set.Contains(doc);
+  }
+
+  uint64_t CountInline(const PostingMeta& term, doc_id_t min, doc_id_t max) {
+    const auto span = InlineSpan::Of(term);
+    if (span.pair) {
+      return uint64_t{Has(span.first, min, max)} +
+             uint64_t{Has(span.last, min, max)};
+    }
+    if (span.first == span.last) {
+      return Has(span.first, min, max);
+    }
+    const auto lo = std::max(min, span.first);
+    const auto hi = std::min({max, span.last + 1, _set.End()});
+    if (lo >= hi) {
+      return 0;
+    }
+    _set.Reach(hi);
+    return CountBitRange(_set.Words(), static_cast<uint64_t>(lo),
+                         static_cast<uint64_t>(hi));
+  }
+
   bool AnyInline(const PostingMeta& term, doc_id_t min, doc_id_t max) {
     const auto span = InlineSpan::Of(term);
     if (span.pair) {
-      const auto has = [&](doc_id_t doc) {
-        return min <= doc && doc < max && _set.Contains(doc);
-      };
-      return has(span.first) || has(span.last);
+      return Has(span.first, min, max) || Has(span.last, min, max);
     }
     const auto lo = std::max(min, span.first);
     const auto hi = std::min(max, span.last + 1);
-    return lo < hi && _set.Probe(lo) < hi;
+    return lo < hi && _set.Probe(lo, hi) < hi;
   }
 
-  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t min,
+  IRS_FORCE_INLINE bool Scan(detail::PostingProbe<Input>& posting, doc_id_t doc,
                              doc_id_t max) {
-    auto doc = min;
-    for (;;) {
-      doc = posting.Probe(doc);
-      if (doc >= max) {
-        return false;
+    while (doc < max) {
+      if (const auto hint = posting.Probe(doc); hint != doc) {
+        doc = hint;
+        continue;
       }
-      const auto next = _set.Probe(doc);
+      const auto next = _set.Probe(doc, max);
       if (next == doc) {
         return true;
       }
-      if (next >= max) {
-        return false;
-      }
       doc = next;
     }
+    return false;
   }
 
   detail::LazyBitset& _set;
   std::vector<std::unique_ptr<detail::PostingProbe<Input>>> _probes;
-  detail::PostingReader<Input> _reader;
   const duckdb::InputFile* _doc;
   IndexFeatures _layout;
   bool _bounds;

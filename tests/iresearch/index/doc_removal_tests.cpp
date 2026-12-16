@@ -30,7 +30,7 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -51,8 +51,7 @@ namespace {
 constexpr uint32_t kSegments = 8;
 
 struct IndexOfSegments {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader reader = [this] {
     auto writer = dir.Session();
     for (uint32_t segment = 0; segment != kSegments; ++segment) {

@@ -59,6 +59,9 @@ static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_exp
 
 	auto &equal_cast = equal_expr.Cast<BoundFunctionExpression>();
 	auto &and_cast = and_expr.Cast<BoundConjunctionExpression>();
+	if (equal_cast.IsVolatile()) {
+		return nullptr;
+	}
 
 	if (and_cast.GetChildren().size() != 2) {
 		return nullptr;

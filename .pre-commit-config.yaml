@@ -6,21 +6,19 @@ exclude: |
   ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)|
   ^iresearch/(
     LICENSE\.duckdb|
-    duckdb\.hpp
+    duckdb\.hpp|
+    httpfs/crypto\.(cpp|hpp)
   )$|
   ^iresearch/(
     arrow|
     autocomplete|
     avro|
-    azure|
     catalog|
-    clickhouse|
     common|
     core_functions|
     database_connector|
     execution|
     function|
-    httpfs|
     iceberg|
     icu|
     inet|

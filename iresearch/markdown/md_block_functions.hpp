@@ -101,7 +101,7 @@ public:
 	/**
 	 * @brief Register all md_block functions with DuckDB
 	 */
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	/**
 	 * @brief Render a single md_block to Markdown string
@@ -134,9 +134,9 @@ public:
 	                                     std::string_view key);
 
 private:
-	static void RegisterMdBlockToMdFunction(ExtensionLoader &loader);
-	static void RegisterMdBlocksToMdFunction(ExtensionLoader &loader);
-	static void RegisterMdBlocksToSectionsFunction(ExtensionLoader &loader);
+	static void RegisterMdBlockToMdFunction(BuiltinFunctions &loader);
+	static void RegisterMdBlocksToMdFunction(BuiltinFunctions &loader);
+	static void RegisterMdBlocksToSectionsFunction(BuiltinFunctions &loader);
 
 	// Render block-level element to markdown
 	static std::string RenderBlockElementToMarkdown(JSONTreeParser &parser, std::string_view element_type,

@@ -773,7 +773,7 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(length(b)), sum(octet_length(b)) FROM slk_bytea;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sum(length(b)), sum(octet_length(b))
+PROJECTION (est=1) Projections: sum(octet_length(b)), sum(octet_length(b))
   UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
     IRESEARCH_SCAN (est=5000) Table: slk_bytea; Projections: octet_length(b)
 

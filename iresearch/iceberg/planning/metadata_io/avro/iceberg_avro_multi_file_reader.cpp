@@ -726,8 +726,8 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(Client
 		file_info.extended_info = std::make_unique<ExtendedOpenFileInfo>();
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
 		file_info.extended_info->options["force_full_download"] = Value::BOOLEAN(true);
-		file_info.extended_info->options["etag"] = Value("");
-		file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+		file_info.extended_info->etag = std::string();
+		file_info.extended_info->last_modified = timestamp_t(0);
 	} else {
 		auto &manifest_files_scan = scan_info->Cast<IcebergManifestFileScanInfo>();
 		auto &manifest_files = manifest_files_scan.manifest_files;
@@ -745,10 +745,10 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(Client
 			file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
 			file_info.extended_info->options["force_full_download"] = Value::BOOLEAN(true);
 			if (manifest.file.manifest_length > 0) {
-				file_info.extended_info->options["file_size"] = Value::UBIGINT(manifest.file.manifest_length);
+				file_info.extended_info->file_size = NumericCast<idx_t>(manifest.file.manifest_length);
 			}
-			file_info.extended_info->options["etag"] = Value("");
-			file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+			file_info.extended_info->etag = std::string();
+			file_info.extended_info->last_modified = timestamp_t(0);
 			file_info.extended_info->options["partition_spec_id"] = Value::INTEGER(manifest.file.partition_spec_id);
 			if (!manifest.file.sequence_number) {
 				throw InvalidConfigurationException("manifest_file.sequence_number is not set");

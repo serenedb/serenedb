@@ -13,6 +13,8 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/function/table_function.hpp"
+#include "iresearch/logging/log_type.hpp"
+#include "iresearch/logging/logger.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
@@ -461,6 +463,11 @@ AsyncResult ParquetReader::ScheduleIO(ClientContext &context, GlobalTableFunctio
 	auto read = scan_state.row_groups_read - read_before;
 	auto skipped = scan_state.row_groups_skipped - skipped_before;
 	gstate.total_row_groups_to_scan += read + skipped;
+	if (skipped != 0) {
+		FinishRowGroup(context, scan_state,
+		               Logger::Get(context).ShouldLog(ParquetPrefetchLogType::NAME, ParquetPrefetchLogType::LEVEL));
+		return SourceResultType::FINISHED;
+	}
 	return ScheduleRowGroupReads(scan_state, strategy);
 }
 

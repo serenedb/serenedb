@@ -72,10 +72,6 @@ public:
 	}
 	virtual void WriteProfilingInformation(std::string *out) {
 	}
-	virtual void OnTaskStart(ClientContext &context) {
-	}
-	virtual void OnTaskStop(ClientContext &context) {
-	}
 
 public:
 	template <class TARGET>

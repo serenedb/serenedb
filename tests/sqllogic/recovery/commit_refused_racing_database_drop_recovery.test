@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+CREATE DATABASE crrd_insert;
+
+
+statement ok
+CREATE TABLE crrd_insert.public.t (a INTEGER);
+
+
+statement ok
+CREATE DATABASE crrd_create;
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+INSERT INTO crrd_insert.public.t VALUES (1);
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate';
+
+
+connection writer
+statement async error
+COMMIT;
+----
+db error: ERROR: database "crrd_insert" was dropped by another transaction
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_in_gate:parked';
+
+
+connection dropper
+statement ok
+DROP DATABASE crrd_insert;
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate:release';
+
+
+wait
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+CREATE TABLE crrd_create.public.t (a INTEGER);
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate';
+
+
+connection writer
+statement async error
+COMMIT;
+----
+db error: ERROR: database "crrd_create" was dropped by another transaction
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_in_gate:parked';
+
+
+connection dropper
+statement ok
+DROP DATABASE crrd_create;
+
+
+statement ok
+SET sdb_faults = 'pause_commit_in_gate:release';
+
+
+wait
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM pg_database WHERE datname IN ('crrd_insert', 'crrd_create');
+----
+n
+0

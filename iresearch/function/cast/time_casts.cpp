@@ -35,7 +35,7 @@ struct TryCastTimestampErrorMessage {
 
 template <class SRC, class DST>
 [[gnu::noinline]] bool TimestampPartFailure(SRC input, CastParameters &parameters) {
-	HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters);
+	HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 	return false;
 }
 

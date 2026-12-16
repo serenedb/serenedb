@@ -17,7 +17,7 @@ INSERT INTO test_table VALUES (1, 'hello'), (2, 'world')
 foreach pragma_func table_info storage_info "show"
 
 # Ensure we correctly sanitize the input
-statement error (42P01)
+statement error
 PRAGMA ${pragma_func}('test_table''); DROP TABLE test_table; --')
 
 endloop

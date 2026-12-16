@@ -18,7 +18,7 @@ i
 
 # FIXME: NULL without cast (should this work?)
 skipif postgres
-statement error (42804)
+statement error (42883)
 SELECT i FROM UNNEST(NULL) AS tbl(i);
 
 onlyif postgres

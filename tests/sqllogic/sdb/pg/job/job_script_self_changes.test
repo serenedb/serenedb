@@ -156,7 +156,7 @@ statement ok
 CREATE JOB jss_blocked AFTER 1 HOUR AS $$INSERT INTO jss_log VALUES (5, 'before'); DROP JOB jss_blocked_missing; INSERT INTO jss_log VALUES (6, 'after');$$;
 
 
-statement error (2BP01)
+statement error (42704)
 EXECUTE JOB jss_blocked;
 ----
 db error: ERROR: Job with name jss_blocked_missing does not exist!<slt:ignore>

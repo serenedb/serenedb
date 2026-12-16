@@ -116,7 +116,7 @@ statement error Zero-length delimited identifier
 SELECT * FROM pragma_table_info('""."t"')
 
 skipif duckdb
-statement error (42602)
+statement error (42601)
 DESCRIBE ""."t"
 ----
 db error: ERROR: zero-length delimited identifier

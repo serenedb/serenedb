@@ -216,7 +216,7 @@ select row_to_json(row(42, 'duck'))
 ----
 {"f1":42,"f2":"duck"}
 
-statement error (42804)
+statement error (42883)
 select row_to_json([42])
 
 query
@@ -240,7 +240,7 @@ select array_to_json(NULL)
 ----
 NULL
 
-statement error (42804)
+statement error (42883)
 select array_to_json({a: 42})
 
 # Check both node traversal branches at the exact recursion boundary.

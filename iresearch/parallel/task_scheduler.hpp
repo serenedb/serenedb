@@ -102,6 +102,8 @@ public:
 	//! Run tasks forever until "marker" is set to false, "marker" must remain valid until the thread is joined
 	void ExecuteForever(std::atomic<bool> *marker);
 	void ExecuteSpare(std::atomic<bool> *marker);
+	void FlushThread();
+	static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 	DUCKDB_API static bool ShouldYield();
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();

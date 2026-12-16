@@ -220,11 +220,13 @@ void CreateTablespaceDirectory(const std::string& location) {
   fs.CreateDirectoryExtended(
     location, {.mode = remote ? duckdb::CreateDirectoryMode::SINGLE
                               : duckdb::CreateDirectoryMode::RECURSIVE,
-               .sync = true});
+               .sync = true,
+               .owner_only = true});
   ClaimLocation(location);
-  fs.CreateDirectoryExtended(
-    StoreDirOf(location),
-    {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
+  fs.CreateDirectoryExtended(StoreDirOf(location),
+                             {.mode = duckdb::CreateDirectoryMode::SINGLE,
+                              .sync = true,
+                              .owner_only = true});
 }
 
 class BuiltinTablespaces final : public duckdb::DefaultGenerator {

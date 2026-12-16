@@ -545,6 +545,10 @@ idx_t RowRanges::SyncIn(RowBytes &bytes, idx_t from, idx_t &want, idx_t position
 	}
 }
 
+idx_t RowRanges::MaxThreads(ClientContext &context) const {
+	return MaxValue<idx_t>(Intake() ? TaskScheduler::QueryThreads(context) : RangeCount(), 1);
+}
+
 bool RowRanges::Claim(idx_t &range) {
 	const absl::MutexLock guard(&lock);
 	const bool left = intake ? !failed && intake_begin < size.load(std::memory_order_relaxed)

@@ -9,7 +9,11 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/types/hash.hpp"
+
+#include <limits>
+#include <memory>
 
 namespace duckdb {
 
@@ -25,7 +29,8 @@ enum class LiteralKind : uint8_t {
 	NULL_LITERAL = 1,
 	//! TRUE / FALSE - text is "true" or "false"
 	BOOLEAN = 2,
-	//! Decimal digits, or 0x, 0o or 0b and digits of that base, with an optional leading '-' and '_' separators
+	//! An integer: negative and magnitude when its magnitude fits in 64 bits; otherwise the text of its decimal
+	//! digits, or of 0x, 0o or 0b and digits of that base, with an optional leading '-' and '_' separators
 	INTEGER = 3,
 	//! Number text with a '.' and/or an exponent
 	NUMERIC = 4,
@@ -42,12 +47,18 @@ enum class LiteralKind : uint8_t {
 //! A literal atom as written in the query text. Holds no type information: the binder turns it into a Value.
 struct Literal {
 public:
-	Literal() = default;
+	Literal();
 	Literal(LiteralKind kind, std::string text);
+	Literal(const Literal &other);
+	Literal(Literal &&other) noexcept;
+	~Literal();
+	Literal &operator=(const Literal &other);
+	Literal &operator=(Literal &&other) noexcept;
 
 	static Literal Null();
 	static Literal Boolean(bool value);
 	static Literal Integer(int64_t value);
+	static Literal Integer(bool negative, uint64_t magnitude);
 	//! Classifies the number text as INTEGER or NUMERIC
 	static Literal Number(std::string_view text);
 	static Literal String(std::string text);
@@ -63,7 +74,7 @@ public:
 	bool IsNull() const;
 	//! Whether this is an INTEGER literal that fits in an int64_t
 	bool TryGetInt64(int64_t &result) const;
-	//! Negates a numeric literal by toggling the leading '-'
+	//! Negates a numeric literal
 	Literal Negate() const;
 
 	//! Converts the literal into a Value
@@ -80,7 +91,87 @@ public:
 
 public:
 	LiteralKind kind = LiteralKind::INVALID;
-	std::string text;
+	//! Whether an INTEGER holds negative and magnitude; any other literal holds text
+	bool holds_magnitude = false;
+	bool negative = false;
+	union {
+		uint64_t magnitude;
+		std::string text;
+	};
+
+private:
+	Literal(bool negative, uint64_t magnitude);
+	static Literal SpelledNumber(std::string_view text, idx_t pos, uint64_t value);
 };
+
+inline Literal::Literal() : text() {
+}
+
+inline Literal::Literal(bool negative_p, uint64_t magnitude_p)
+    : kind(LiteralKind::INTEGER), holds_magnitude(true), negative(negative_p && magnitude_p != 0),
+      magnitude(magnitude_p) {
+}
+
+inline Literal::Literal(const Literal &other)
+    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative) {
+	if (holds_magnitude) {
+		magnitude = other.magnitude;
+	} else {
+		std::construct_at(&text, other.text);
+	}
+}
+
+inline Literal::Literal(Literal &&other) noexcept
+    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative) {
+	if (holds_magnitude) {
+		magnitude = other.magnitude;
+	} else {
+		std::construct_at(&text, std::move(other.text));
+	}
+}
+
+inline Literal::~Literal() {
+	if (!holds_magnitude) {
+		std::destroy_at(&text);
+	}
+}
+
+inline Literal &Literal::operator=(const Literal &other) {
+	return *this = Literal(other);
+}
+
+inline Literal &Literal::operator=(Literal &&other) noexcept {
+	if (this != &other) {
+		std::destroy_at(this);
+		std::construct_at(this, std::move(other));
+	}
+	return *this;
+}
+
+inline Literal Literal::Integer(bool negative, uint64_t magnitude) {
+	return Literal(negative, magnitude);
+}
+
+inline Literal Literal::Number(std::string_view text) {
+	const auto unchecked_end = MinValue<idx_t>(text.size(), std::numeric_limits<uint64_t>::digits10);
+	uint64_t value = 0;
+	idx_t pos = 0;
+	for (; pos != unchecked_end; pos++) {
+		const auto digit = static_cast<uint8_t>(text[pos] - '0');
+		if (digit > 9) {
+			break;
+		}
+		value = value * 10 + digit;
+	}
+	if (pos != text.size()) {
+		return SpelledNumber(text, pos, value);
+	}
+	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
+		if (text.size() > 1 && text[0] == '0') {
+			return Literal(LiteralKind::INTEGER, std::string(text));
+		}
+	}
+	return Integer(false, value);
+}
 
 } // namespace duckdb

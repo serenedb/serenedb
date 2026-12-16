@@ -661,6 +661,7 @@ bool SearchTableEntry::PatchesColumns(
     const auto& column = list.GetColumn(index);
     const auto field = connector::TableColumnId(column);
     return irs::ColumnPatch::Patchable(column.Type()) &&
+           !absl::c_contains(domain_columns, index) &&
            !(config && config->ReadsColumn(field)) &&
            absl::c_none_of(_keys,
                            [&](const search::KeySpec& spec) {

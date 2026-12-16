@@ -73,6 +73,12 @@ bool BoundFunctionExpression::RequiresOrderedExecution() const {
 	       Expression::RequiresOrderedExecution();
 }
 
+bool BoundFunctionExpression::IsParallelUnsafe() const {
+	auto lambda_expr = GetLambdaExpression(*this);
+	return function.IsParallelUnsafe() || (lambda_expr && lambda_expr->IsParallelUnsafe()) ||
+	       Expression::IsParallelUnsafe();
+}
+
 std::string BoundFunctionExpression::ToString() const {
 	if (function.HasToStringCallback()) {
 		FunctionToStringInput input(function, bind_info.get(), children);

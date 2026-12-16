@@ -127,11 +127,16 @@ duckdb::optional_ptr<duckdb::CatalogEntry> OwnerByOid(const Session& session,
 
 }  // namespace
 
+duckdb::optional_ptr<duckdb::CatalogEntry> ShownOwner(const Session& session,
+                                                      uint64_t oid) {
+  auto owner = OwnerByOid(session, oid);
+  return owner && Shown(session, *owner) ? owner : nullptr;
+}
+
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   const Session& session, uint64_t oid) {
-  auto owner = OwnerByOid(session, oid);
-  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
-      !Shown(session, *owner)) {
+  auto owner = ShownOwner(session, oid);
+  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY) {
     return nullptr;
   }
   return owner->Cast<duckdb::TableCatalogEntry>();

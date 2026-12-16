@@ -81,8 +81,8 @@ void FaultPoints::WaitWhileArmed(std::string_view name) {
 	if (!Armed(name)) {
 		return;
 	}
-	auto &registry = GetRegistry();
 	TaskScheduler::BlockingScope blocking;
+	auto &registry = GetRegistry();
 	const absl::MutexLock guard(&registry.lock);
 	const auto disarmed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
 		return !registry.armed.contains(name);
@@ -94,8 +94,8 @@ void FaultPoints::ParkOnce(std::string_view name) {
 	if (!Armed(name)) {
 		return;
 	}
-	auto &registry = GetRegistry();
 	TaskScheduler::BlockingScope blocking;
+	auto &registry = GetRegistry();
 	const absl::MutexLock guard(&registry.lock);
 	if (registry.armed.erase(name) == 0) {
 		return;

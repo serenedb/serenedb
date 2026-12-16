@@ -275,7 +275,7 @@ std::string ByteSequence(std::string_view bytes, size_t length) {
 
 void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (encoding == pg::kUtf8Encoding) {
-    if (!duckdb::CopyValidText(bytes)) {
+    if (!simdutf::validate_utf8_text(bytes.data(), bytes.size())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                       ERR_MSG(duckdb::CopyInvalidUtf8(bytes)));
     }

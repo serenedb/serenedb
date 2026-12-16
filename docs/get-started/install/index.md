@@ -62,8 +62,8 @@ Memory use scales with your dataset size, index size and query concurrency. Full
 | OS | Support |
 |---|---|
 | **Linux** | Fully supported on any modern 64-bit distribution. Release binaries are statically linked, so there is no system library version to match. |
-| **macOS** | No native binary yet — run it with [Docker](./docker.md). |
-| **Windows** | No native binary yet — run it with [Docker](./docker.md). |
+| **macOS** | No native binary: run it with [Docker](./docker.md). |
+| **Windows** | No native binary: run it with [Docker](./docker.md). |
 
 Release binaries look users, groups and host names up in `/etc/passwd`, `/etc/group`, `/etc/hosts` and DNS only. Sources that `/etc/nsswitch.conf` adds through modules, such as sssd, LDAP, systemd or mDNS, are skipped: a statically linked program cannot load them.
 
@@ -79,7 +79,7 @@ ulimit -n 131072
 
 SereneDB speaks the **PostgreSQL wire protocol** on port **7890** by default. A single-node deployment needs no other ports.
 
-By default the server binds to **`127.0.0.1`** and only accepts connections from the same host. To accept remote connections you change the endpoint to `0.0.0.0` — see the [Debian / Ubuntu](./debian-ubuntu.md#connect-from-another-machine) guide or the [command line reference](../../reference/cli/serened.mdx). The [Docker](./docker.md) image already binds `0.0.0.0` inside the container.
+By default the server binds to **`127.0.0.1`** and only accepts connections from the same host. To accept remote connections you change the endpoint to `0.0.0.0` — see the [Debian / Ubuntu](./debian-ubuntu.md#connect-from-another-machine) guide or the [command line reference](../../reference/cli/serened.mdx). The [Docker](./docker.md) image already binds `0.0.0.0` inside the container. [Connect](../connect.md) shows the connection strings, TLS and connection pools, and [Configure the server](../../operate/configure.md) shows how to keep flags in a flag file.
 
 ---
 

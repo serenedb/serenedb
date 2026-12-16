@@ -12,7 +12,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <cmath>
+#include <span>
 
 namespace duckdb {
 
@@ -54,8 +56,8 @@ idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 // Sink State
 //===--------------------------------------------------------------------===//
 RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecursiveCTE &op)
-    : op(op), executor(context), new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE),
-      allow_executor_reuse(Settings::Get<EnableCachingOperatorsSetting>(context)), metrics(context, op),
+    : allow_executor_reuse(Settings::Get<EnableCachingOperatorsSetting>(context)), op(op), executor(context),
+      new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE), metrics(context, op),
       scheduler(op.shared_executor_pool, allow_executor_reuse),
       intermediate_table(context, op.using_key ? op.internal_types : op.GetTypes()), context(context),
       preaggregation_hashes(LogicalType::HASH, nullptr, 0) {
@@ -1663,6 +1665,12 @@ InsertionOrderPreservingMap<std::string> PhysicalRecursiveCTE::ParamsToString() 
 	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
 	result["Table Index"] = absl::StrCat(table_index.index);
+	if (using_key) {
+		result["Keys"] =
+		    absl::StrJoin(distinct_idx, "\n", [](std::string *out, idx_t index) { absl::StrAppend(out, "#", index); });
+		result["Aggregates"] =
+		    absl::StrJoin(std::span(payload_aggregates.data(), payload_idx.size()), "\n", AggregateNameFormatter());
+	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

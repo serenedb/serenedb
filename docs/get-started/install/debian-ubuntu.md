@@ -32,6 +32,8 @@ sudo systemctl enable --now serenedb
 
 SereneDB now starts on boot and runs as the dedicated `serenedb` user.
 
+The server directory `/var/lib/serenedb` holds passwords, secrets and data, and the log directory `/var/log/serenedb` can hold query text, so the package creates both with mode `700`: only the `serenedb` user can open them. One that exists keeps the permissions it has, through every install and upgrade.
+
 Your server is running. Continue with the [Quick Start](../quick-start.md) to connect and run your first query.
 
 ## Connect from another machine

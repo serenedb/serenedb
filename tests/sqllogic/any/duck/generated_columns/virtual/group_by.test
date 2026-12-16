@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 control substitution on
@@ -28,10 +27,18 @@ statement ok
 CREATE TABLE non_generated as select * from tbl;
 
 # Verify that the created table contains only regular columns (not generated)
+onlyif duckdb
 query
 SELECT sql FROM sqlite_master WHERE name = 'tbl' and contains(sql, 'GENERATED');
 ----
 CREATE TABLE tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)), foobar INTEGER);
+
+# sqlite_master lists every database on serened's server, so this reads the file's own; a definition names its schema
+skipif duckdb
+query
+SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'tbl' AND contains(sql, 'GENERATED');
+----
+CREATE TABLE public.tbl(foo INTEGER, bar INTEGER GENERATED ALWAYS AS((foo + 1)), foobar INTEGER);
 
 query
 SELECT sql FROM sqlite_master WHERE name = 'non_generated' and contains(sql, 'GENERATED');

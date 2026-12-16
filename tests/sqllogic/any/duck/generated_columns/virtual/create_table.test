@@ -1,14 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3021
 show-column-names false
 
 # description: Add a generated column on creation of a table
 
 # Creating tables with only generated columns is not supported
+onlyif duckdb
 statement error
 CREATE TEMP TABLE t0(c0 AS (1));
 ----
 <REGEX>:.*not supported.*
 
+
+# serened creates a table whose only column is generated, as PostgreSQL 18 does
+skipif duckdb
+statement ok
+CREATE TEMP TABLE t0(c0 AS (1));
 
 # Function doesn't exist
 statement error

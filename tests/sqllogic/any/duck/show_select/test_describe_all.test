@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3042
 show-column-names false
 
 # description: Test describe all
@@ -9,10 +8,18 @@ CREATE TABLE integers(i INTEGER, j INTEGER, a INTEGER);
 statement ok
 DESCRIBE;
 
+onlyif duckdb
 query
 DESCRIBE
 ----
 memory	main	integers	{i,j,a}	{INTEGER,INTEGER,INTEGER}	f
+
+# DESCRIBE lists every database on serened's server, so this keeps the file's own; its tables are in public
+skipif duckdb
+query
+SELECT * FROM (DESCRIBE) WHERE database = current_database()
+----
+<slt:ignore>	public	integers	{i,j,a}	{INTEGER,INTEGER,INTEGER}	f
 
 # Issue 6393
 
@@ -22,7 +29,15 @@ DROP TABLE integers
 statement ok
 CREATE TABLE t(plant TEXT, dt DATE, mwh BIGINT);
 
+onlyif duckdb
 query
 DESCRIBE;
 ----
 memory	main	t	{plant,dt,mwh}	{VARCHAR,DATE,BIGINT}	f
+
+# as above
+skipif duckdb
+query
+SELECT * FROM (DESCRIBE) WHERE database = current_database()
+----
+<slt:ignore>	public	t	{plant,dt,mwh}	{VARCHAR,DATE,BIGINT}	f

@@ -21,6 +21,7 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <vector>
@@ -51,6 +52,8 @@ void NewDeleteTracked(benchmark::State& state) {
 
 template<typename Vector>
 void Fill(Vector& values, uint32_t n) {
+  benchmark::DoNotOptimize(&values);
+  benchmark::ClobberMemory();
   for (uint32_t i = 0; i < n; ++i) {
     values.push_back(i);
   }
@@ -74,9 +77,24 @@ void GrowthTracked(benchmark::State& state) {
   }
 }
 
+template<typename T>
+void GrowthScratch(benchmark::State& state) {
+  const auto n = static_cast<size_t>(state.range(0));
+  irs::LocalBudget budget{TestAccount()};
+  for (auto _ : state) {
+    irs::TrackedScratchVector<T> values{irs::TrackedAllocator<>{budget}};
+    for (size_t size = 64; size <= n; size *= 2) {
+      values.resize(size);
+      benchmark::DoNotOptimize(values.data());
+    }
+  }
+}
+
 BENCHMARK(NewDelete)->ThreadRange(1, 32);
 BENCHMARK(NewDeleteTracked)->ThreadRange(1, 32);
 BENCHMARK(Growth)->Arg(16)->Arg(1024)->Arg(1 << 20);
 BENCHMARK(GrowthTracked)->Arg(16)->Arg(1024)->Arg(1 << 20);
+BENCHMARK(GrowthScratch<char>)->Arg(4096)->Arg(1 << 20);
+BENCHMARK(GrowthScratch<uint32_t>)->Arg(4096)->Arg(1 << 20);
 
 }  // namespace

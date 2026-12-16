@@ -193,6 +193,8 @@ Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The s
 
 Returns the `TIMESTAMP` that many microseconds after 1970-01-01 00:00:00.
 
+<a id="epoch_msmilliseconds"></a>
+
 ### make_timestamp_ms(milliseconds)
 
 Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00.

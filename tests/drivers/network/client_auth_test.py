@@ -208,6 +208,18 @@ class Issuer(http.server.ThreadingHTTPServer):
         ]}
         self.cache_control = "max-age=600"
         self.key_status = 200
+        self.stalling = False
+        self.stalled = threading.Event()
+        self.release = threading.Event()
+
+    def stall(self):
+        self.release.clear()
+        self.stalled.clear()
+        self.stalling = True
+
+    def resume(self):
+        self.stalling = False
+        self.release.set()
 
     def token(self, claims, kid="rsa", **header):
         rsa_signed = kid.startswith("rsa")
@@ -233,6 +245,9 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/jwks":
             body = issuer.jwks
             issuer.key_fetches += 1
+            if issuer.stalling:
+                issuer.stalled.set()
+                issuer.release.wait(120)
             if issuer.key_status != 200:
                 self.send_error(issuer.key_status)
                 return
@@ -240,13 +255,16 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         data = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        if self.path == "/jwks":
-            self.send_header("Cache-Control", issuer.cache_control)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            if self.path == "/jwks":
+                self.send_header("Cache-Control", issuer.cache_control)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def log_message(self, *args):
         pass
@@ -869,9 +887,15 @@ def run(binary):
         if faults:
             su("SET sdb_faults = 'key_set_lifetime_ends'")
             try:
-                check("jwt, a withdrawn key once the key set expires",
+                refused = 'JWT authentication failed for user "alice"'
+                deadline = time.monotonic() + 10
+                while (cleartext_login(socket_path, "alice", es256.encode())
+                       != refused and time.monotonic() < deadline):
+                    time.sleep(0.1)
+                check("jwt, a withdrawn key once the expired key set is "
+                      "fetched again",
                       cleartext_login(socket_path, "alice", es256.encode()),
-                      'JWT authentication failed for user "alice"')
+                      refused)
                 issuer.key_status = 404
                 check("jwt, the last key set while the issuer fails",
                       login(f"{local} user=alice", jwt),
@@ -883,7 +907,18 @@ def run(binary):
                       "jwt:alice@example.com")
                 check("jwt, a throttling issuer does not hold up a login",
                       time.monotonic() - started < 1, True)
+                issuer.key_status = 200
+                issuer.stall()
+                started = time.monotonic()
+                check("jwt, the kept key set while the issuer stalls",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+                check("jwt, a stalled issuer does not hold up a login",
+                      time.monotonic() - started < 1, True)
+                check("jwt, the expired key set is fetched in the background",
+                      issuer.stalled.wait(10), True)
             finally:
+                issuer.resume()
                 issuer.key_status = 200
                 su("SET sdb_faults = '-key_set_lifetime_ends'")
         issuer.jwks["keys"].append(withdrawn)
@@ -1112,7 +1147,20 @@ def run(binary):
             "NULL AND inet_server_addr() IS NULL AND inet_server_port() IS "
             "NULL, client_addr IS NULL, client_port FROM pg_stat_activity "
             "WHERE pid = pg_backend_pid()"), "t|t|-1")
+        if faults:
+            su(f"SET hba = 'local all all {jwt_rule}'")
+            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            issuer.stall()
+            check("jwt, a login while the key set refresh stalls",
+                  login(f"{local} user=alice", jwt), "jwt:alice@example.com")
+            check("jwt, the key set refresh stalls at the issuer",
+                  issuer.stalled.wait(10), True)
+            started = time.monotonic()
+            code = srv.graceful_stop(timeout=60)
+            check("a stop ends a stalled key set refresh",
+                  (code, time.monotonic() - started < 10), (0, True))
     finally:
+        issuer.resume()
         srv.stop()
         issuer.shutdown()
         shutil.rmtree(pki, ignore_errors=True)

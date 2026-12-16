@@ -47,6 +47,7 @@
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
 #include "network/pg/login.h"
+#include "network/pg/oauth.h"
 #include "network/tls_context.h"
 
 ABSL_FLAG(
@@ -158,6 +159,7 @@ Server::~Server() {
   _cancel.TerminateAll();
   _sessions.Done();
   _sessions.Wait();
+  network::pg::StopKeySetRefreshes();
   backup::BackupSession::Instance().End();
 }
 

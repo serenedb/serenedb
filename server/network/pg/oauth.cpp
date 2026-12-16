@@ -21,6 +21,7 @@
 #include "network/pg/oauth.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
@@ -42,12 +43,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <iresearch/http/client.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
@@ -582,6 +585,8 @@ std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
   return provider;
 }
 
+using Loader = std::function<std::shared_ptr<const Provider>()>;
+
 struct ProviderEntry {
   std::shared_ptr<const Provider> provider;
   std::optional<std::chrono::steady_clock::time_point> loaded;
@@ -593,7 +598,24 @@ struct Providers {
   absl::Mutex mutex;
   irs::containers::NodeHashMap<std::string, ProviderEntry> by_source
     ABSL_GUARDED_BY(mutex);
+  size_t refreshes ABSL_GUARDED_BY(mutex) = 0;
+  bool stopping ABSL_GUARDED_BY(mutex) = false;
+  std::shared_ptr<duckdb::SchedulerAccount> account ABSL_GUARDED_BY(mutex);
 };
+
+Providers& GetProviders() {
+  static absl::NoDestructor<Providers> providers;
+  return *providers;
+}
+
+void Store(ProviderEntry& entry, uint64_t version,
+           std::shared_ptr<const Provider> loaded) {
+  entry.idle = true;
+  if (loaded) {
+    entry.provider = std::move(loaded);
+    entry.version = version;
+  }
+}
 
 bool Lasts(const Provider& provider,
            std::chrono::steady_clock::time_point now) {
@@ -607,49 +629,85 @@ bool FetchedLately(const ProviderEntry& entry,
   return entry.loaded && now - *entry.loaded < kKeyRefreshInterval;
 }
 
+void RefreshInBackground(ProviderEntry& entry, uint64_t version, Loader load,
+                         std::shared_ptr<duckdb::SchedulerAccount> account) {
+  irs::Runtime::Get()
+    .Run(
+      [&entry, version, load = std::move(load), account = std::move(account)] {
+        std::shared_ptr<const Provider> loaded;
+        {
+          duckdb::TaskScheduler::InterruptScope scope{account};
+          try {
+            loaded = load();
+          } catch (const std::exception& ex) {
+            SDB_INFO(GENERAL, "could not fetch a key set again: ", ex.what());
+          }
+        }
+        auto& providers = GetProviders();
+        absl::MutexLock lock{&providers.mutex};
+        Store(entry, version, std::move(loaded));
+        --providers.refreshes;
+      })
+    .Detach();
+}
+
 std::shared_ptr<const Provider> GetProvider(
   std::string_view source, uint64_t version, bool refresh,
-  absl::FunctionRef<std::shared_ptr<const Provider>()> load) {
-  static Providers gProviders;
+  absl::FunctionRef<Loader()> loader) {
+  auto& providers = GetProviders();
   ProviderEntry* entry = nullptr;
   std::shared_ptr<const Provider> cached;
+  std::shared_ptr<duckdb::SchedulerAccount> account;
   {
-    absl::MutexLock lock{&gProviders.mutex};
-    entry = &gProviders.by_source[source];
+    absl::MutexLock lock{&providers.mutex};
+    entry = &providers.by_source[source];
     const auto current = [&] {
       return entry->version == version ? entry->provider : nullptr;
     };
     cached = current();
-    if (cached &&
-        ((!refresh && Lasts(*cached, std::chrono::steady_clock::now())) ||
-         !entry->idle)) {
-      return cached;
-    }
-    if (!entry->idle) {
-      duckdb::TaskScheduler::BlockingScope blocking;
-      gProviders.mutex.Await(absl::Condition(&entry->idle));
-    }
-    cached = current();
-    const auto now = std::chrono::steady_clock::now();
-    if ((cached && !refresh && Lasts(*cached, now)) ||
-        (entry->version == version && FetchedLately(*entry, now))) {
-      return cached;
+    auto now = std::chrono::steady_clock::now();
+    if (cached && !refresh) {
+      if (Lasts(*cached, now) || !entry->idle || FetchedLately(*entry, now) ||
+          providers.stopping) {
+        return cached;
+      }
+      if (!providers.account) {
+        providers.account =
+          duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db())
+            .CreateAccount(duckdb::SchedulerClass::BACKGROUND);
+      }
+      account = providers.account;
+      ++providers.refreshes;
+    } else {
+      if (cached && !entry->idle) {
+        return cached;
+      }
+      if (!entry->idle) {
+        duckdb::TaskScheduler::BlockingScope blocking;
+        providers.mutex.Await(absl::Condition(&entry->idle));
+      }
+      cached = current();
+      now = std::chrono::steady_clock::now();
+      if ((cached && !refresh && Lasts(*cached, now)) ||
+          (entry->version == version && FetchedLately(*entry, now))) {
+        return cached;
+      }
     }
     entry->idle = false;
     entry->loaded = now;
   }
+  if (account) {
+    RefreshInBackground(*entry, version, loader(), std::move(account));
+    return cached;
+  }
   std::shared_ptr<const Provider> loaded;
   absl::Cleanup finish = [&] {
-    absl::MutexLock lock{&gProviders.mutex};
-    entry->idle = true;
-    if (loaded) {
-      entry->provider = loaded;
-      entry->version = version;
-    }
+    absl::MutexLock lock{&providers.mutex};
+    Store(*entry, version, loaded);
   };
   {
     duckdb::TaskScheduler::InterruptScope held;
-    loaded = load();
+    loaded = loader()();
   }
   return loaded ? loaded : cached;
 }
@@ -1028,26 +1086,28 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
 
 VerifiedToken ValidateBearer(const hba::OauthOptions& options,
                              std::string_view token) {
-  return Verify({
-                  .what = "OAuth bearer token",
-                  .keys =
-                    [&](bool refresh) {
-                      return GetProvider(options.issuer, 0, refresh,
-                                         [&] { return LoadProvider(options); });
-                    },
-                  .issuer =
-                    [](std::string_view issuer, const Provider& provider) {
-                      return issuer == provider.issuer;
-                    },
-                  .audience =
-                    [&](const TokenClaims& claims) {
-                      return options.audience.empty() ||
-                             HasAudience(claims, options.audience);
-                    },
-                  .scope = options.scope,
-                  .identity = "sub",
-                },
-                token);
+  return Verify(
+    {
+      .what = "OAuth bearer token",
+      .keys =
+        [&](bool refresh) {
+          return GetProvider(options.issuer, 0, refresh, [&] {
+            return Loader{[options] { return LoadProvider(options); }};
+          });
+        },
+      .issuer =
+        [](std::string_view issuer, const Provider& provider) {
+          return issuer == provider.issuer;
+        },
+      .audience =
+        [&](const TokenClaims& claims) {
+          return options.audience.empty() ||
+                 HasAudience(claims, options.audience);
+        },
+      .scope = options.scope,
+      .identity = "sub",
+    },
+    token);
 }
 
 VerifiedToken ValidateJwt(const hba::JwtOptions& options,
@@ -1056,27 +1116,29 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
   const auto source =
     absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
   const uint64_t version = file ? catalog::Transactions::Get().AuthEpoch() : 0;
-  return Verify({
-                  .what = "JWT",
-                  .keys =
-                    [&](bool refresh) {
-                      return GetProvider(source, version, refresh,
-                                         [&] { return LoadJwtKeys(options); });
-                    },
-                  .issuer =
-                    [&](std::string_view issuer, const Provider&) {
-                      return absl::c_linear_search(options.issuers, issuer);
-                    },
-                  .audience =
-                    [&](const TokenClaims& claims) {
-                      return absl::c_any_of(
-                        options.audiences, [&](const std::string& audience) {
-                          return HasAudience(claims, audience);
-                        });
-                    },
-                  .identity = options.matching_claim_key,
-                },
-                token);
+  return Verify(
+    {
+      .what = "JWT",
+      .keys =
+        [&](bool refresh) {
+          return GetProvider(source, version, refresh, [&] {
+            return Loader{[options] { return LoadJwtKeys(options); }};
+          });
+        },
+      .issuer =
+        [&](std::string_view issuer, const Provider&) {
+          return absl::c_linear_search(options.issuers, issuer);
+        },
+      .audience =
+        [&](const TokenClaims& claims) {
+          return absl::c_any_of(options.audiences,
+                                [&](const std::string& audience) {
+                                  return HasAudience(claims, audience);
+                                });
+        },
+      .identity = options.matching_claim_key,
+    },
+    token);
 }
 
 std::vector<std::string> UnverifiedIdentities(std::string_view token,
@@ -1091,6 +1153,24 @@ std::vector<std::string> UnverifiedIdentities(std::string_view token,
     return {};
   }
   return Identities(json.Document(), claim);
+}
+
+void StopKeySetRefreshes() {
+  auto& providers = GetProviders();
+  std::shared_ptr<duckdb::SchedulerAccount> account;
+  {
+    absl::MutexLock lock{&providers.mutex};
+    providers.stopping = true;
+    account = providers.account;
+  }
+  if (account) {
+    account->interrupts.Interrupt();
+  }
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&providers.mutex};
+  providers.mutex.Await(absl::Condition(
+    +[](size_t* refreshes) { return *refreshes == 0; }, &providers.refreshes));
+  providers.account.reset();
 }
 
 }  // namespace sdb::network::pg

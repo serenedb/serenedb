@@ -55,4 +55,6 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
 std::vector<std::string> UnverifiedIdentities(std::string_view token,
                                               std::string_view claim);
 
+void StopKeySetRefreshes();
+
 }  // namespace sdb::network::pg

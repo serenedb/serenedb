@@ -14,7 +14,7 @@ query
 SELECT title, author, pages FROM read_pdf_meta('${__TEST_DIR__}/varusik_default.pdf');
 ----
 title	author	pages
-		1
+(empty)	(empty)	1
 
 statement ok
 COPY (SELECT 'varusik banochka' AS name) TO '${__TEST_DIR__}/varusik_options.pdf'

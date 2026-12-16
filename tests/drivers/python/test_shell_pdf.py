@@ -1,16 +1,15 @@
 import csv
 import io
-import os
 from pathlib import Path
 import subprocess
 import random
 
 import psycopg
 import pytest
+from shell_harness import shell
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SERENED = os.environ.get("SDB_DRV_SERENED_BIN", str(ROOT / "build/bin/serened"))
 
 
 @pytest.fixture(scope="module")
@@ -20,9 +19,9 @@ def pdf():
 
 
 @pytest.mark.parametrize("function", ["read_pdf", "read_pdf_blocks"])
-def test_pdf_extension_in_shell(pdf, function):
+def test_pdf_extension_in_shell(pdf, function, shell):
     result = subprocess.run(
-        [SERENED, "shell", ":memory:", "-csv", "-noheader", "-c",
+        [*shell, ":memory:", "-csv", "-noheader", "-c",
          f"SELECT page, text FROM {function}('{pdf}') ORDER BY page;"],
         capture_output=True, text=True, timeout=30,
     )
@@ -32,11 +31,11 @@ def test_pdf_extension_in_shell(pdf, function):
     ]
 
 
-def test_pdf_tables_in_shell(pdf):
+def test_pdf_tables_in_shell(pdf, shell):
     path = ROOT / "resources/tests/pdf/rendered/business_report.pdf"
     escaped = str(path).replace("'", "''")
     result = subprocess.run(
-        [SERENED, "shell", ":memory:", "-csv", "-noheader", "-c",
+        [*shell, ":memory:", "-csv", "-noheader", "-c",
          f"SELECT row_index, cells[1], cells[4] FROM read_pdf_tables('{escaped}') "
          "ORDER BY row_index;"], capture_output=True, text=True, timeout=30,
     )

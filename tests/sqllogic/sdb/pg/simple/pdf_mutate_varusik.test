@@ -21,10 +21,8 @@ FROM read_pdf('${__TEST_DIR__}/varusik_parts/*.pdf');
 files	pages
 2	2
 
-statement error
+statement error paths must not be NULL
 SELECT * FROM pdf_split(NULL, '${__TEST_DIR__}/varusik_parts');
-----
-paths must not be NULL
 
 query
 SELECT pdf_merge(['${RESOURCES}/tests/pdf/basic/varusik.pdf',
@@ -115,40 +113,26 @@ SELECT pdf_encrypt(NULL, '${__TEST_DIR__}/varusik_null.pdf', 'varusik') IS NULL 
 null_input	null_output	null_range
 t	t	t
 
-statement error
+statement error input list must not be empty
 SELECT pdf_merge([], '${__TEST_DIR__}/varusik_bad.pdf');
-----
-input list must not be empty
 
-statement error
+statement error input paths must not be NULL
 SELECT pdf_merge(['${RESOURCES}/tests/pdf/basic/varusik.pdf', NULL], '${__TEST_DIR__}/varusik_bad.pdf');
-----
-input paths must not be NULL
 
-statement error
+statement error invalid page number
 SELECT pdf_pages('${RESOURCES}/tests/pdf/basic/varusik.pdf', '${__TEST_DIR__}/varusik_bad.pdf', '0');
-----
-invalid page number
 
-statement error
+statement error invalid page number
 SELECT pdf_pages('${RESOURCES}/tests/pdf/basic/varusik.pdf', '${__TEST_DIR__}/varusik_bad.pdf', '1,');
-----
-invalid page number
 
-statement error
+statement error multiple of 90
 SELECT pdf_rotate('${RESOURCES}/tests/pdf/basic/varusik.pdf', '${__TEST_DIR__}/varusik_bad.pdf', 45);
-----
-multiple of 90
 
-statement error
+statement error InvalidPassword
 SELECT pdf_decrypt('${__TEST_DIR__}/varusik_locked.pdf', '${__TEST_DIR__}/varusik_bad.pdf', 'wrong');
-----
-InvalidPassword
 
-statement error
+statement error must differ from every input file
 SELECT pdf_pages('${__TEST_DIR__}/varusik_plain.pdf', '${__TEST_DIR__}/./varusik_plain.pdf', '1');
-----
-must differ from every input file
 
 query
 SELECT pages FROM read_pdf_meta('${__TEST_DIR__}/varusik_plain.pdf');

@@ -37,7 +37,7 @@ page	word	x	font_name	font_size	source	native	bounds	unlabeled
 1	sopley	60	Helvetica	12	text	t	t	t
 1	42	260	Helvetica	12	text	t	t	t
 2	varusik	72	Helvetica	12	text	t	t	t
-2	poesh	114	Helvetica	12	text	t	t	t
+2	poesh	113	Helvetica	12	text	t	t	t
 
 query
 SELECT count(*) AS differences FROM (

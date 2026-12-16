@@ -71,12 +71,8 @@ FROM pdf_pages_info('${RESOURCES}/tests/pdf/basic/varusik*.pdf', password := 'va
 pages	files
 4	2
 
-statement error
+statement error cyclic or oversized page label tree
 SELECT * FROM pdf_pages_info('${RESOURCES}/tests/pdf/rendered/inspect_label_cycle.pdf');
-----
-cyclic or oversized page label tree
 
-statement error
+statement error PDF is encrypted
 SELECT * FROM pdf_info('${RESOURCES}/tests/pdf/basic/varusik_encrypted.pdf', password := 'wrong');
-----
-PDF is encrypted

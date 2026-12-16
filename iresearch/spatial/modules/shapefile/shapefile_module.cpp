@@ -910,7 +910,7 @@ struct ST_ReadSHP {
 	}
 
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		auto &table_name = input.table_name;
+		auto &table_name = input.name.Name().GetIdentifierName();
 		// Check if the table name ends with .shp
 		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
 			return nullptr;

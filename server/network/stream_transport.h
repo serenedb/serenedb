@@ -267,7 +267,13 @@ class StreamTransport : public TransportBase {
       Stop();
       return false;
     }
-    return _recv.ReadableEnd() != before;
+    if (_recv.ReadableEnd() == before) {
+      return false;
+    }
+    if (!_stream.ReadArmed()) {
+      _stream.HoldReads();
+    }
+    return true;
   }
 
   void SetReadSize(size_t block, size_t chunk) noexcept {

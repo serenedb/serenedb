@@ -127,6 +127,7 @@ class Stream final {
 
   template<typename Deliver, typename Handler>
   void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
+    LowWater(1);
     _read_armed.store(true, std::memory_order_relaxed);
     ReadOp<std::decay_t<Deliver>, std::decay_t<Handler>> op{
       this, std::forward<Deliver>(deliver), std::forward<Handler>(handler)};

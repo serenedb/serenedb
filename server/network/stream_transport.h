@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/mutex.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 
@@ -39,6 +40,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
@@ -100,6 +102,11 @@ class StreamTransport : public TransportBase {
  public:
   using Clock = std::chrono::steady_clock;
   using Status = irs::network::Stream::Status;
+  enum class Sender : uint8_t {
+    Caller,
+    Io,
+    Task,
+  };
 
   explicit StreamTransport(irs::network::IoExecutor& exec)
     : _stream{exec}, _task{MakeResumer()}, _timer{exec.Context()} {
@@ -173,11 +180,27 @@ class StreamTransport : public TransportBase {
            kSendHighWater;
   }
 
+  void Poll() {
+    if (_resume.exchange(false, std::memory_order_acq_rel)) {
+      if (message::SequenceView next; WriteView() && _send.FlushDone(next)) {
+        WriteViews(next);
+      }
+    }
+  }
+
   void KickSend() {
     Poll();
     if (HasUnsentBytes()) {
       _send.Flush();
     }
+  }
+
+  void DriveWrites(bool on, bool parallel) noexcept {
+    const auto sender = !on               ? Sender::Caller
+                        : _stream.IsTls() ? Sender::Task
+                        : parallel        ? Sender::Io
+                                          : Sender::Caller;
+    _sender.store(sender, std::memory_order_relaxed);
   }
 
   void ReleaseWriters() {
@@ -331,6 +354,13 @@ class StreamTransport : public TransportBase {
 
   yaclib::Task<> Quiesce() {
     Stop();
+    if (_writer) {
+      _writer_stop.store(true, std::memory_order_release);
+      _writer->RequestRun();
+      while (!_writer_done.load(std::memory_order_acquire)) {
+        co_await Park();
+      }
+    }
     while (_stream.ReadArmed() || _stream.WriteArmed()) {
       co_await Park();
     }
@@ -538,14 +568,6 @@ class StreamTransport : public TransportBase {
     return std::nullopt;
   }
 
-  void Poll() {
-    if (_resume.exchange(false, std::memory_order_acq_rel)) {
-      if (message::SequenceView next; WriteView() && _send.FlushDone(next)) {
-        WriteViews(next);
-      }
-    }
-  }
-
   std::span<uint8_t> ReserveRead() {
     return _recv.Reserve(_read_block.load(std::memory_order_relaxed),
                          _read_chunk.load(std::memory_order_relaxed));
@@ -554,8 +576,11 @@ class StreamTransport : public TransportBase {
   bool TryReadNow() {
     auto into = ReserveRead();
     size_t read = 0;
-    const auto status = _stream.TryRead(
-      {reinterpret_cast<char*>(into.data()), into.size()}, read);
+    const auto status = [&] {
+      absl::MutexLockMaybe lock{_stream.IsTls() ? &_tls_lock : nullptr};
+      return _stream.TryRead(
+        {reinterpret_cast<char*>(into.data()), into.size()}, read);
+    }();
     switch (status) {
       case Status::Done:
         _recv.CommitWrite(read);
@@ -605,17 +630,44 @@ class StreamTransport : public TransportBase {
       });
   }
 
-  void OnSendViewReady(message::SequenceView view) { WriteViews(view); }
+  void OnSendViewReady(message::SequenceView view) {
+    switch (_sender.load(std::memory_order_relaxed)) {
+      case Sender::Io:
+        asio_ns::post(_stream.Lowest().get_executor(),
+                      [this, self = Self().shared_from_this(), view] {
+                        WriteViews(view);
+                        _task->RequestRun();
+                      });
+        return;
+      case Sender::Task:
+        if (!_writer) {
+          _writer = MakeResumer();
+          _writer_loop = WriterLoop();
+          _writer->Start();
+        }
+        PrepareView(view);
+        _resume.store(true, std::memory_order_release);
+        _writer->RequestRun();
+        return;
+      case Sender::Caller:
+        WriteViews(view);
+        return;
+    }
+  }
+
+  void PrepareView(message::SequenceView view) {
+    auto& pieces = _stream.Outgoing();
+    pieces.clear();
+    _view_bytes = 0;
+    for (auto bytes : view) {
+      pieces.emplace_back(bytes.data(), bytes.size());
+      _view_bytes += bytes.size();
+    }
+  }
 
   void WriteViews(message::SequenceView view) {
     do {
-      auto& pieces = _stream.Outgoing();
-      pieces.clear();
-      _view_bytes = 0;
-      for (auto bytes : view) {
-        pieces.emplace_back(bytes.data(), bytes.size());
-        _view_bytes += bytes.size();
-      }
+      PrepareView(view);
     } while (WriteView() && _send.FlushDone(view));
   }
 
@@ -628,7 +680,7 @@ class StreamTransport : public TransportBase {
       Stop();
       return false;
     }
-    switch (_stream.TryWrite()) {
+    switch (TryWriteLocked()) {
       case Status::Done:
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
         return true;
@@ -650,6 +702,10 @@ class StreamTransport : public TransportBase {
     }
     if (_stream.IsTls()) {
       _resume.store(true, std::memory_order_release);
+      if (_sender.load(std::memory_order_relaxed) == Sender::Task) {
+        _writer->RequestRun();
+        return;
+      }
     } else {
       _send_written.fetch_add(_view_bytes, std::memory_order_release);
       if (message::SequenceView next; _send.FlushDone(next)) {
@@ -659,11 +715,32 @@ class StreamTransport : public TransportBase {
     _task->RequestRun();
   }
 
+  Status TryWriteLocked() {
+    absl::MutexLockMaybe lock{_stream.IsTls() ? &_tls_lock : nullptr};
+    return _stream.TryWrite();
+  }
+
+  yaclib::Future<> WriterLoop() {
+    co_await _writer->Park();
+    while (!_writer_stop.load(std::memory_order_acquire)) {
+      const auto written = _send_written.load(std::memory_order_relaxed);
+      Poll();
+      if (_send_written.load(std::memory_order_relaxed) != written) {
+        _task->RequestRun();
+      }
+      co_await _writer->Park();
+    }
+    _writer_done.store(true, std::memory_order_release);
+    _task->RequestRun();
+    _writer->Finish();
+    co_return {};
+  }
+
   bool FlushCipher() {
     if (_stream.WriteArmed() || _stream.PendingOutput() == 0) {
       return true;
     }
-    switch (_stream.TryWrite()) {
+    switch (TryWriteLocked()) {
       case Status::Done:
         return true;
       case Status::Again:
@@ -718,6 +795,12 @@ class StreamTransport : public TransportBase {
   std::atomic<bool> _read_ahead{false};
   std::atomic<bool> _resume{false};
   size_t _view_bytes = 0;
+  std::atomic<Sender> _sender{Sender::Caller};
+  absl::Mutex _tls_lock;
+  std::shared_ptr<CpuResumer> _writer;
+  yaclib::Future<> _writer_loop;
+  std::atomic<bool> _writer_stop{false};
+  std::atomic<bool> _writer_done{false};
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;
   bool _remote_read = false;

@@ -737,6 +737,7 @@ bool PgWireSession::DrainWire(WireSinkContext& wire) {
   // ahead of direct_committed -- between paged Executes the session itself
   // appends (PortalSuspended) and the writer sends it -- so clamp the unsigned
   // delta instead of underflowing.
+  this->Poll();
   const auto committed = wire.direct_committed.load(std::memory_order_acquire);
   const auto written = this->_send_written.load(std::memory_order_acquire);
   const auto unsent = committed > written ? committed - written : 0;
@@ -1252,6 +1253,9 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
 
 yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
   duckdb::QueryResult& pending, WireSinkContext* wire) {
+  this->DriveWrites(wire != nullptr,
+                    wire && wire->mode != WireSinkContext::Mode::Direct);
+  absl::Cleanup inline_writes = [this] { this->DriveWrites(false, false); };
   for (;;) {
     if (wire && !DrainWire(*wire)) {
       _conn->context->Interrupt();

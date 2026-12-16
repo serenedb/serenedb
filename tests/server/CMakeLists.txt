@@ -21,6 +21,7 @@ add_library(
     lifecycle_test.cpp
     meta_transaction_snapshot_test.cpp
     metrics_test.cpp
+    network_acceptor_test.cpp
     network_duck_pump_test.cpp
     network_h1_codec_test.cpp
     network_header_test.cpp

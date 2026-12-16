@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/asio_awaitable.hpp>
@@ -158,6 +159,7 @@ class Acceptor final
       _running = false;
       asio_ns::error_code ec;
       _acceptor.close(ec);
+      _pause.cancel();
       done.Notify();
     });
     done.WaitForNotification();
@@ -183,16 +185,23 @@ class Acceptor final
       _deps.sessions->Done();
     };
     bool accept_failing = false;
+    std::shared_ptr<Session> connection;
     while (_running) {
-      auto connection = std::make_shared<Session>(_deps, _pool.Next());
+      if (!connection) {
+        connection = std::make_shared<Session>(_deps, _pool.Next());
+      }
       if (const auto ec = co_await AcceptInto(connection->Lowest()).NoThrow()) {
-        // Accept failed: either a clean shutdown closed the acceptor, or a
-        // transient error (e.g. fd exhaustion) -- drop this attempt and retry.
         if (!_running) {
           break;
         }
         if (!std::exchange(accept_failing, true)) {
           SDB_WARN(GENERAL, "accept failed: ", ec.message());
+        }
+        if (OutOfResources(ec)) {
+          _pause.expires_after(kAcceptPause);
+          co_await irs::network::Async<void>([this](auto&& handler) {
+            _pause.async_wait(std::forward<decltype(handler)>(handler));
+          }).NoThrow();
         }
         continue;
       }
@@ -237,21 +246,47 @@ class Acceptor final
       // group's hold every session-to-be is already counted.
       _deps.sessions->Add();
       absl::Cleanup release_slot = [this] { _deps.sessions->Done(); };
-      connection->Start();
+      std::exchange(connection, nullptr)->Start();
       std::move(release_slot).Cancel();
     }
     co_return {};
   }
 
+  static bool OutOfResources(const asio_ns::error_code& ec) noexcept {
+    if (ec.category() != asio_ns::error::get_system_category()) {
+      return false;
+    }
+    switch (ec.value()) {
+      case EMFILE:
+      case ENFILE:
+      case ENOBUFS:
+      case ENOMEM:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   template<typename Socket>
   [[nodiscard]] auto AcceptInto(Socket& peer) {
     return irs::network::Async<void>([this, &peer](auto&& handler) {
+      SDB_IF_FAILURE("acceptor_out_of_descriptors") {
+        asio_ns::post(
+          _acceptor.get_executor(),
+          [handler = std::forward<decltype(handler)>(handler)]() mutable {
+            handler(asio_ns::error::no_descriptors);
+          });
+        return;
+      }
       _acceptor.async_accept(peer, std::forward<decltype(handler)>(handler));
     });
   }
 
+  static constexpr auto kAcceptPause = std::chrono::milliseconds{100};
+
   irs::network::IoThreadPool& _pool;
   typename Protocol::acceptor _acceptor;
+  asio_ns::steady_timer _pause{_acceptor.get_executor()};
   typename Session::Deps& _deps;
   AcceptorOptions _opts;
   bool _running{true};

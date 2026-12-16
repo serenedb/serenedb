@@ -206,8 +206,7 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(std::move(single_file_set));
 }
 
-std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input,
-                                        optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	auto lower_name = absl::AsciiStrToLower(table_name);
 	// remove any compression
@@ -236,8 +235,6 @@ std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, Replacement
 void BuiltinFunctions::RegisterReadFunctions() {
 	CSVCopyFunction::RegisterFunction(*this);
 	ReadCSVTableFunction::RegisterFunction(*this);
-	auto &config = DBConfig::GetConfig(*transaction.db);
-	config.replacement_scans.emplace_back(ReadCSVReplacement);
 }
 
 } // namespace duckdb

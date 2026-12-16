@@ -1,6 +1,6 @@
 #include "iresearch/icu/icu-dateadd.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
@@ -45,18 +45,18 @@ ScalarFunction GetCurrentDateFun() {
 	return current_date;
 }
 
-void RegisterICUCurrentFunctions(ExtensionLoader &loader) {
+void RegisterICUCurrentFunctions(BuiltinFunctions &loader) {
 	//	temporal + interval
 	ScalarFunctionSet current_time("get_current_time");
 	current_time.AddFunction(GetCurrentTimeFun());
-	loader.RegisterFunction(current_time);
+	loader.AddFunction(current_time);
 
 	ScalarFunctionSet current_date("current_date");
 	current_date.AddFunction(GetCurrentDateFun());
-	loader.RegisterFunction(current_date);
+	loader.AddFunction(current_date);
 
 	current_date.SetName("today");
-	loader.RegisterFunction(current_date);
+	loader.AddFunction(current_date);
 }
 
 } // namespace duckdb

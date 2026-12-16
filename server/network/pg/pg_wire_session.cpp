@@ -1608,8 +1608,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
 
   std::vector<sdb::pg::VarFormat> formats{sdb::pg::VarFormat::Binary};
   if (!binary) {
-    formats =
-      sdb::connector::CopyFieldFormats(options, *copy.info, prepared->GetNames());
+    formats = sdb::connector::CopyFieldFormats(options, *copy.info,
+                                               prepared->GetNames());
   }
 
   // CopyOutResponse before arming/PendingQuery (see comment above).

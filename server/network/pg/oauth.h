@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +36,9 @@ struct VerifiedToken {
   int64_t expires = 0;
   std::string claims;
 };
+
+std::chrono::seconds KeySetLifetime(
+  std::optional<std::string_view> cache_control);
 
 std::string_view ParseOauthBearer(std::string_view message);
 

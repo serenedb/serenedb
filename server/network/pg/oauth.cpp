@@ -31,6 +31,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 #include <ada.h>
+#include <fast_float/fast_float.h>
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
@@ -39,6 +40,7 @@
 #include <openssl/rsa.h>
 #include <simdjson.h>
 
+#include <algorithm>
 #include <chrono>
 #include <iresearch/http/client.hpp>
 #include <iresearch/http/settings.hpp>
@@ -53,6 +55,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
@@ -67,7 +70,8 @@ namespace {
 
 constexpr char kKvSep = '\x01';
 constexpr std::string_view kBearerScheme = "Bearer ";
-constexpr auto kKeyRefreshInterval = std::chrono::minutes{1};
+constexpr std::chrono::seconds kKeyRefreshInterval = std::chrono::minutes{1};
+constexpr std::chrono::seconds kKeySetLifetime = std::chrono::minutes{10};
 
 std::string Shown(std::string_view rest) {
   const char c = rest.empty() ? '\0' : rest.front();
@@ -107,6 +111,45 @@ std::string_view BearerToken(std::string_view header) {
   return token;
 }
 
+std::chrono::seconds KeySetLifetime(
+  std::optional<std::string_view> cache_control) {
+  constexpr std::string_view kMaxAge = "max-age=";
+  constexpr uint64_t kLongestDelta = uint64_t{1} << 31;
+  if (!cache_control) {
+    return kKeySetLifetime;
+  }
+  std::optional<uint64_t> max_age;
+  for (const std::string_view part : absl::StrSplit(*cache_control, ',')) {
+    auto directive = absl::StripAsciiWhitespace(part);
+    if (absl::EqualsIgnoreCase(directive, "no-cache") ||
+        absl::EqualsIgnoreCase(directive, "no-store")) {
+      return kKeyRefreshInterval;
+    }
+    if (max_age || !absl::StartsWithIgnoreCase(directive, kMaxAge)) {
+      continue;
+    }
+    directive.remove_prefix(kMaxAge.size());
+    if (directive.size() > 1 && directive.front() == '"' &&
+        directive.back() == '"') {
+      directive = directive.substr(1, directive.size() - 2);
+    }
+    uint64_t seconds = 0;
+    const auto* end = directive.data() + directive.size();
+    const auto parsed = fast_float::from_chars(directive.data(), end, seconds);
+    if (parsed.ptr != end || (parsed.ec != std::errc{} &&
+                              parsed.ec != std::errc::result_out_of_range)) {
+      return kKeyRefreshInterval;
+    }
+    max_age = parsed.ec == std::errc{} ? std::min(seconds, kLongestDelta)
+                                       : kLongestDelta;
+  }
+  if (!max_age) {
+    return kKeySetLifetime;
+  }
+  return std::max(kKeyRefreshInterval,
+                  std::chrono::seconds{static_cast<int64_t>(*max_age)});
+}
+
 namespace {
 
 struct KeyFree {
@@ -117,6 +160,7 @@ using Key = std::unique_ptr<EVP_PKEY, KeyFree>;
 
 struct Jwk {
   std::string kid;
+  std::string alg;
   Key key;
   std::string secret;
 };
@@ -124,6 +168,13 @@ struct Jwk {
 struct Provider {
   std::string issuer;
   std::vector<Jwk> keys;
+  std::chrono::steady_clock::time_point expires =
+    std::chrono::steady_clock::time_point::max();
+};
+
+struct Document {
+  std::string body;
+  std::chrono::seconds lifetime = kKeySetLifetime;
 };
 
 bool SecureUrl(std::string_view url) {
@@ -144,7 +195,7 @@ bool SecureUrl(std::string_view url) {
          (host == "localhost" || (!ec && address.is_loopback()));
 }
 
-std::string Fetch(const std::string& url) {
+Document Fetch(const std::string& url) {
   if (!SecureUrl(url)) {
     SDB_INFO(GENERAL, "could not fetch \"", url,
              "\": OAuth documents are fetched only over https");
@@ -162,7 +213,10 @@ std::string Fetch(const std::string& url) {
              response.status);
     return {};
   }
-  return std::move(response.body);
+  return {
+    .body = std::move(response.body),
+    .lifetime = KeySetLifetime(response.Find("Cache-Control")),
+  };
 }
 
 Key FromParams(const char* type, OSSL_PARAM* params) {
@@ -296,6 +350,8 @@ struct DiscoveryDocument {
 struct WebKey {
   Text kty;
   Text kid;
+  Text use;
+  Text alg;
   Text n;
   Text e;
   Text crv;
@@ -403,6 +459,31 @@ std::vector<std::string> Identities(simdjson::ondemand::document& doc,
   return identities;
 }
 
+const EVP_MD* ShaDigest(std::string_view bits) {
+  return bits == "256"   ? EVP_sha256()
+         : bits == "384" ? EVP_sha384()
+         : bits == "512" ? EVP_sha512()
+                         : nullptr;
+}
+
+bool SignsWith(std::string_view type, std::string_view curve,
+               std::string_view algorithm) {
+  const auto family = algorithm.substr(0, 2);
+  const bool digest = algorithm.size() == 5 && ShaDigest(algorithm.substr(2));
+  if (type == "RSA") {
+    return digest && (family == "RS" || family == "PS");
+  }
+  if (type == "EC") {
+    return (algorithm == "ES256" && curve == "P-256") ||
+           (algorithm == "ES384" && curve == "P-384") ||
+           (algorithm == "ES512" && curve == "P-521");
+  }
+  if (type == "OKP") {
+    return algorithm == "EdDSA";
+  }
+  return type == "oct" && digest && family == "HS";
+}
+
 bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   utils::JsonParser json;
   WebKeySet set;
@@ -412,6 +493,12 @@ bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   for (const auto& [entry] : *set.keys) {
     const auto& type = entry.kty.value;
     const auto& curve = entry.crv.value;
+    const auto& use = entry.use.value;
+    const auto& algorithm = entry.alg.value;
+    if ((!use.empty() && use != "sig") ||
+        (!algorithm.empty() && !SignsWith(type, curve, algorithm))) {
+      continue;
+    }
     Key key;
     std::string secret;
     if (type == "RSA") {
@@ -430,7 +517,8 @@ bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
       std::ignore = absl::WebSafeBase64Unescape(entry.k.value, &secret);
     }
     if (key || !secret.empty()) {
-      keys.emplace_back(entry.kid.value, std::move(key), std::move(secret));
+      keys.emplace_back(entry.kid.value, algorithm, std::move(key),
+                        std::move(secret));
     }
   }
   return true;
@@ -447,7 +535,7 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   DiscoveryDocument document;
   auto& issuer = document.issuer.value;
   const auto& jwks_uri = document.jwks_uri.value;
-  if (discovery.empty() || !ReadJson(json, discovery, document) ||
+  if (discovery.body.empty() || !ReadJson(json, discovery.body, document) ||
       issuer.empty() || jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
@@ -460,29 +548,34 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   }
   auto provider = std::make_shared<Provider>();
   provider->issuer = std::move(issuer);
-  if (!ParseKeys(Fetch(jwks_uri), false, provider->keys)) {
+  const auto jwks = Fetch(jwks_uri);
+  if (!ParseKeys(jwks.body, false, provider->keys)) {
     SDB_INFO(GENERAL, "OAuth key set \"", jwks_uri, "\" has no keys");
     return nullptr;
   }
+  provider->expires = std::chrono::steady_clock::now() + jwks.lifetime;
   return provider;
 }
 
 std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
   const bool file = options.jwks_url.empty();
-  std::string jwks;
+  Document jwks;
   if (!file) {
     jwks = Fetch(options.jwks_url);
   } else if (const auto error =
-               ReadAuthConfig("JWT key set", options.jwks_path, jwks);
+               ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
              !error.empty()) {
     SDB_INFO(GENERAL, error);
     return nullptr;
   }
   auto provider = std::make_shared<Provider>();
-  if (!ParseKeys(jwks, file, provider->keys)) {
+  if (!ParseKeys(jwks.body, file, provider->keys)) {
     SDB_INFO(GENERAL, "JWT key set \"",
              file ? options.jwks_path : options.jwks_url, "\" has no keys");
     return nullptr;
+  }
+  if (!file) {
+    provider->expires = std::chrono::steady_clock::now() + jwks.lifetime;
   }
   return provider;
 }
@@ -500,6 +593,18 @@ struct Providers {
     ABSL_GUARDED_BY(mutex);
 };
 
+bool Lasts(const Provider& provider,
+           std::chrono::steady_clock::time_point now) {
+  SDB_IF_FAILURE("key_set_lifetime_ends") { return false; }
+  return now < provider.expires;
+}
+
+bool FetchedLately(const ProviderEntry& entry,
+                   std::chrono::steady_clock::time_point now) {
+  SDB_IF_FAILURE("key_set_lifetime_ends") { return false; }
+  return entry.loaded && now - *entry.loaded < kKeyRefreshInterval;
+}
+
 std::shared_ptr<const Provider> GetProvider(
   std::string_view source, uint64_t version, bool refresh,
   absl::FunctionRef<std::shared_ptr<const Provider>()> load) {
@@ -513,14 +618,16 @@ std::shared_ptr<const Provider> GetProvider(
       return entry->version == version ? entry->provider : nullptr;
     };
     cached = current();
-    if (cached && (!refresh || !entry->idle)) {
+    if (cached &&
+        ((!refresh && Lasts(*cached, std::chrono::steady_clock::now())) ||
+         !entry->idle)) {
       return cached;
     }
     gProviders.mutex.Await(absl::Condition(&entry->idle));
     cached = current();
     const auto now = std::chrono::steady_clock::now();
-    if ((cached && !refresh) || (entry->version == version && entry->loaded &&
-                                 now - *entry->loaded < kKeyRefreshInterval)) {
+    if ((cached && !refresh && Lasts(*cached, now)) ||
+        (entry->version == version && FetchedLately(*entry, now))) {
       return cached;
     }
     entry->idle = false;
@@ -537,13 +644,6 @@ std::shared_ptr<const Provider> GetProvider(
   };
   loaded = load();
   return loaded ? loaded : cached;
-}
-
-const EVP_MD* ShaDigest(std::string_view bits) {
-  return bits == "256"   ? EVP_sha256()
-         : bits == "384" ? EVP_sha384()
-         : bits == "512" ? EVP_sha512()
-                         : nullptr;
 }
 
 bool VerifyHmac(const Jwk& jwk, std::string_view algorithm,
@@ -841,6 +941,7 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
   utils::JsonParser json;
   std::string algorithm;
   std::string key_id;
+  bool critical = false;
   if (json.Parse(header) != simdjson::SUCCESS ||
       !ForEachField(
         json.Document(),
@@ -849,13 +950,19 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
             ReadText(value, algorithm);
           } else if (key == "kid") {
             ReadText(value, key_id);
+          } else if (key == "crit") {
+            critical = true;
           }
         }) ||
       algorithm.empty()) {
     return reject("the token header names no algorithm");
   }
+  if (critical) {
+    return reject("the token header names critical extensions");
+  }
   const auto candidate = [&](const Jwk& jwk) {
-    return key_id.empty() || jwk.kid == key_id;
+    return (key_id.empty() || jwk.kid == key_id) &&
+           (jwk.alg.empty() || jwk.alg == algorithm);
   };
   auto provider = rules.keys(false);
   if (!provider || !absl::c_any_of(provider->keys, candidate)) {

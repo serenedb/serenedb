@@ -195,20 +195,27 @@ class Issuer(http.server.ThreadingHTTPServer):
         self.ec = ec.generate_private_key(ec.SECP256R1())
         numbers = self.rsa.public_key().public_numbers()
         point = self.ec.public_key().public_numbers()
+        public = {"kty": "RSA", "n": b64url(numbers.n.to_bytes(256, "big")),
+                  "e": b64url(numbers.e.to_bytes(3, "big"))}
         self.jwks = {"keys": [
-            {"kty": "RSA", "kid": "rsa", "alg": "RS256",
-             "n": b64url(numbers.n.to_bytes(256, "big")),
-             "e": b64url(numbers.e.to_bytes(3, "big"))},
+            dict(public, kid="rsa", alg="RS256"),
             {"kty": "EC", "kid": "ec", "crv": "P-256",
              "x": b64url(point.x.to_bytes(32, "big")),
              "y": b64url(point.y.to_bytes(32, "big"))},
+            dict(public, kid="rsa-enc", use="enc"),
+            dict(public, kid="rsa-es", alg="ES256"),
+            dict(public, kid="rsa-384", alg="RS384"),
         ]}
+        self.cache_control = "max-age=600"
+        self.key_status = 200
 
-    def token(self, claims, kid="rsa"):
-        alg = "RS256" if kid == "rsa" else "ES256"
-        signing = (b64url(json.dumps({"alg": alg, "kid": kid}).encode()) +
+    def token(self, claims, kid="rsa", **header):
+        rsa_signed = kid.startswith("rsa")
+        fields = {"alg": "RS256" if rsa_signed else "ES256", "kid": kid,
+                  **header}
+        signing = (b64url(json.dumps(fields).encode()) +
                    "." + b64url(json.dumps(claims).encode()))
-        if kid == "rsa":
+        if rsa_signed:
             signature = self.rsa.sign(signing.encode(), padding.PKCS1v15(),
                                       hashes.SHA256())
         else:
@@ -226,6 +233,9 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/jwks":
             body = issuer.jwks
             issuer.key_fetches += 1
+            if issuer.key_status != 200:
+                self.send_error(issuer.key_status)
+                return
         else:
             self.send_error(404)
             return
@@ -233,6 +243,8 @@ class IssuerHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        if self.path == "/jwks":
+            self.send_header("Cache-Control", issuer.cache_control)
         self.end_headers()
         self.wfile.write(data)
 
@@ -474,6 +486,7 @@ def make_pki(directory):
 
 def run(binary):
     failures = []
+    faults = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
 
     def check(name, got, want):
         ok = got == want
@@ -832,6 +845,41 @@ def run(binary):
             socket_path, "alice",
             issuer.token(dict(jwt_claims, iss="https://evil.example.com"))
             .encode()), 'JWT authentication failed for user "alice"')
+        for name, token in [
+            ("a header that lists critical extensions",
+             issuer.token(jwt_claims, crit=["exp"])),
+            ("a key whose use is encryption",
+             issuer.token(jwt_claims, kid="rsa-enc")),
+            ("a key whose algorithm does not fit it",
+             issuer.token(jwt_claims, kid="rsa-es")),
+            ("a key for another algorithm than the token's",
+             issuer.token(jwt_claims, kid="rsa-384")),
+        ]:
+            check(f"jwt, {name}",
+                  cleartext_login(socket_path, "alice", token.encode()),
+                  'JWT authentication failed for user "alice"')
+        es256 = issuer.token(jwt_claims, kid="ec")
+        check("jwt, an es256 token", login(f"{local} user=alice", es256),
+              "jwt:alice@example.com")
+        withdrawn = next(key for key in issuer.jwks["keys"]
+                         if key["kid"] == "ec")
+        issuer.jwks["keys"].remove(withdrawn)
+        check("jwt, a withdrawn key while the key set lasts",
+              login(f"{local} user=alice", es256), "jwt:alice@example.com")
+        if faults:
+            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            try:
+                check("jwt, a withdrawn key once the key set expires",
+                      cleartext_login(socket_path, "alice", es256.encode()),
+                      'JWT authentication failed for user "alice"')
+                issuer.key_status = 404
+                check("jwt, the last key set while the issuer fails",
+                      login(f"{local} user=alice", jwt),
+                      "jwt:alice@example.com")
+            finally:
+                issuer.key_status = 200
+                su("SET sdb_faults = '-key_set_lifetime_ends'")
+        issuer.jwks["keys"].append(withdrawn)
         check("http jwt, the token as the password",
               http_login(srv.http_port, "alice", jwt),
               (200, "jwt:alice@example.com"))

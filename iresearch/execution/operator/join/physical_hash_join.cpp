@@ -582,7 +582,14 @@ public:
 	//! The memory available to the hash table: the reservation minus what partitioning the probe side requires
 	idx_t GetMaxExternalHTSize() const {
 		const auto reservation = temporary_memory_state->GetReservation();
-		return reservation > probe_side_requirement ? reservation - probe_side_requirement : 0;
+		const auto retained_size = probe_side_requirement + hash_table->GetRetainedDictionarySize();
+		return reservation > retained_size ? reservation - retained_size : 0;
+	}
+
+	idx_t GetMaxInMemoryHTSize() const {
+		// The external minimum reservation can exceed the memory limit.
+		return MinValue(temporary_memory_state->GetReservation(),
+		                BufferManager::GetBufferManager(context).GetMaxMemory());
 	}
 
 	idx_t total_size;
@@ -720,7 +727,7 @@ static std::shared_ptr<TupleDataLayout> BuildJoinLayout(const std::vector<Logica
 }
 
 //! Join-level eligibility for preserving build-side dictionary slots.
-static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, const JoinHashTable &ht, bool build_side_multi_source) {
+static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, bool build_side_multi_source) {
 	// external is safe here: the dictionary is an in-memory self-owned copy and the index is a plain row-store
 	// column, so a spill/repartition preserves both (unlike the pointer-embedding dict-emission/compressed-probe paths)
 	// a multi-source build (UNION ALL, CTE) can deliver a later chunk flat or as a different dictionary under the
@@ -728,20 +735,6 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin &op, const JoinHashTa
 	// the build subtree is fine: its second phase only ever delivers NULL-only probe columns, which the reserved
 	// NULL index of the owned dictionary encodes.
 	if (build_side_multi_source) {
-		return false;
-	}
-	// SINGLE joins need FlatVector::SetNull on unmatched rows; dictionary vectors cannot supply it
-	if (ht.join_type == JoinType::SINGLE) {
-		return false;
-	}
-	// LEFT may dispatch into NextUniqueLeftJoin, which gathers payload via ScanStructure::GatherResult and
-	// bypasses GatherRHS' dict branch; the narrowed slot would be read as native type and trip the gather type check.
-	if (ht.join_type == JoinType::LEFT) {
-		return false;
-	}
-	// OUTER fills unmatched-probe rows with CONSTANT_NULL (NextLeftJoin), mixing dict chunks with flat fill chunks;
-	// admitting it would re-emit a falsely global dictionary a downstream consumer cannot trust.
-	if (ht.join_type == JoinType::OUTER) {
 		return false;
 	}
 	if (op.rhs_output_columns.col_types.empty()) {
@@ -756,7 +749,7 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstat
 		const auto &build_types = lstate.hash_table->build_types;
 
 		std::shared_ptr<const DictSurvivingInfo> dict_info;
-		if (CanUseDictSurvivingJoin(op, *lstate.hash_table, build_side_multi_source)) {
+		if (CanUseDictSurvivingJoin(op, build_side_multi_source)) {
 			// Per-column width decision lives on the JHT (GetDictSurvivingIndexWidth); feed it each arriving vector.
 			// The dictionary a narrowed slot indexes into is created here, once, and handed to every thread with the
 			// layout: a later chunk may carry no dictionary at all (NULL-only), so no thread can pin it lazily.
@@ -1063,15 +1056,17 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &
 		}
 		gstate.layout_gate.layout_ptr = std::move(layout);
 	});
-	const auto &ht = *gstate.hash_table;
+	auto &ht = *gstate.hash_table;
 
+	ht.MergePerfectHashBounds(gstate.local_hash_tables);
 	gstate.total_size =
 	    ht.GetTotalSize(gstate.local_hash_tables, gstate.max_partition_size, gstate.max_partition_count);
 	gstate.probe_side_requirement =
 	    GetPartitioningSpaceRequirement(context, gstate.probe_types, ht.GetRadixBits(), gstate.num_threads);
 	const auto max_partition_ht_size =
 	    gstate.max_partition_size + gstate.hash_table->PointerTableSize(gstate.max_partition_count);
-	gstate.temporary_memory_state->SetMinimumReservation(max_partition_ht_size + gstate.probe_side_requirement);
+	gstate.temporary_memory_state->SetMinimumReservation(max_partition_ht_size + gstate.probe_side_requirement +
+	                                                     ht.GetRetainedDictionarySize());
 
 	bool all_constant;
 	gstate.temporary_memory_state->SetMaterializationPenalty(GetTupleWidth(gstate.probe_types, all_constant));
@@ -1350,9 +1345,18 @@ private:
 
 		// Both finalize paths finish writing the chains before reaching here,
 		// so dictionary emission is safe on either path
-		if (sink.hash_table->CanUseDictionaryEmission(sink.op, sink.external,
-		                                              sink.op.children[0].get().estimated_cardinality)) {
-			sink.hash_table->BuildDictionaryArrays(sink.op);
+		const auto dictionary_size = sink.hash_table->GetDictionaryReservationSize(
+		    sink.op, sink.external, sink.op.children[0].get().estimated_cardinality);
+		if (dictionary_size > 0) {
+			auto &memory = *sink.temporary_memory_state;
+			const auto requested_size = sink.total_size + dictionary_size;
+			memory.SetRemainingSizeAndUpdateReservation(sink.context, requested_size);
+			if (sink.GetMaxInMemoryHTSize() >= requested_size) {
+				sink.hash_table->BuildDictionaryArrays(sink.op, dictionary_size);
+			}
+			const auto retained_size = sink.total_size + sink.hash_table->GetMaterializedDictionarySize();
+			memory.SetMinimumReservation(retained_size);
+			memory.SetRemainingSizeAndUpdateReservation(sink.context, retained_size);
 		}
 
 		if (sink.global_filter_state) {
@@ -1514,14 +1518,16 @@ public:
 		const auto num_partitions = RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits());
 		std::vector<idx_t> partition_sizes(num_partitions, 0);
 		std::vector<idx_t> partition_counts(num_partitions, 0);
+		sink.hash_table->GetSinkCollection().GetSizesAndCounts(partition_sizes, partition_counts);
 		sink.total_size = sink.hash_table->GetTotalSize(partition_sizes, partition_counts, sink.max_partition_size,
 		                                                sink.max_partition_count);
 		sink.probe_side_requirement =
 		    GetPartitioningSpaceRequirement(sink.context, op.types, sink.hash_table->GetRadixBits(), sink.num_threads);
 
-		sink.temporary_memory_state->SetMinimumReservation(sink.max_partition_size +
-		                                                   sink.hash_table->PointerTableSize(sink.max_partition_count) +
-		                                                   sink.probe_side_requirement);
+		sink.temporary_memory_state->SetMinimumReservation(
+		    sink.max_partition_size + sink.hash_table->PointerTableSize(sink.max_partition_count) +
+		    sink.probe_side_requirement + sink.hash_table->GetRetainedDictionarySize());
+		sink.temporary_memory_state->SetRemainingSize(sink.total_size);
 		sink.temporary_memory_state->UpdateReservation(executor.context);
 
 		FinalizeExternalRuntimeFilters(sink.context, op, sink);
@@ -1905,7 +1911,7 @@ bool JoinFilterPushdownInfo::PushInFilter(ClientContext &context, const JoinFilt
 		}
 		filter_input = std::move(input.expression);
 	} else {
-		filter_input = std::make_unique<BoundReferenceExpression>(column.storage_type, idx_t(0));
+		filter_input = std::make_unique<BoundReferenceExpression>(column.storage_type, static_cast<idx_t>(0));
 	}
 
 	const auto dynamic_or_filter_threshold = Settings::Get<DynamicOrFilterThresholdSetting>(context);
@@ -2209,7 +2215,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 	ht.SealBloomFilter();
 
 	sink.temporary_memory_state->UpdateReservation(context);
-	sink.external = sink.temporary_memory_state->GetReservation() < sink.total_size;
+	sink.external = sink.GetMaxInMemoryHTSize() < sink.total_size;
 	if (sink.external) {
 		// For external join we reduce the load factor, this may even prevent the external join altogether
 		ht.load_factor = JoinHashTable::EXTERNAL_LOAD_FACTOR;
@@ -2219,7 +2225,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		idx_t temp_total_size =
 		    ht.GetTotalSize(sink.local_hash_tables, temp_max_partition_size, temp_max_partition_count);
 
-		if (temp_total_size < sink.temporary_memory_state->GetReservation()) {
+		if (temp_total_size <= sink.GetMaxInMemoryHTSize()) {
 			// We prevented the external join by reducing the load factor. Update the state accordingly
 			sink.temporary_memory_state->SetMinimumReservation(temp_total_size);
 			sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, temp_total_size);
@@ -2232,19 +2238,23 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 	}
 	DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalHashJoin", "Finalize",
-	           {{"external", absl::StrCat(sink.external)}});
+	           {{"external", absl::StrCat(sink.external)},
+	            {"build_size", absl::StrCat(sink.total_size)},
+	            {"reservation", absl::StrCat(sink.temporary_memory_state->GetReservation())}});
 	if (sink.external) {
 		// External Hash Join
 		// Recursive preserved-build reuse only applies to the in-memory finalized HT. External hash join
 		// runs through repeated build/probe rounds with partition/probe-spill state, so it cannot be
 		// treated as a stable materialized build that later recursive iterations may skip entirely.
 		sink.preserve_build_for_reuse = false;
+		sink.total_size = ht.GetTotalSize(sink.local_hash_tables, sink.max_partition_size, sink.max_partition_count,
+		                                  JoinHashTable::LookupSizing::HASH_ONLY);
+		sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, sink.total_size);
 
 		const auto max_partition_ht_size = sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
 		const auto very_very_skewed = // No point in repartitioning if it's this skewed
 		    static_cast<double>(max_partition_ht_size) >= 0.8 * static_cast<double>(sink.total_size);
-		if (!very_very_skewed &&
-		    (max_partition_ht_size + sink.probe_side_requirement) > sink.temporary_memory_state->GetReservation()) {
+		if (!very_very_skewed && max_partition_ht_size > sink.GetMaxExternalHTSize()) {
 			// We have to repartition
 			const auto radix_bits_before = ht.GetRadixBits();
 			ht.SetRepartitionRadixBits(sink.GetMaxExternalHTSize(), sink.max_partition_size, sink.max_partition_count);
@@ -2271,6 +2281,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 	}
 
 	// In-memory Hash Join
+	sink.temporary_memory_state->SetMinimumReservation(sink.total_size);
 	for (auto &local_ht : sink.local_hash_tables) {
 		ht.Merge(local_ht.get());
 	}
@@ -2302,9 +2313,6 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 static bool CanUseCompressedProbe(const HashJoinGlobalSinkState &sink, const std::vector<JoinCondition> &conditions) {
 	if (sink.external) {
 		// external joins re-finalize the HT mid-probe, invalidating the per-id pointer cache
-		return false;
-	}
-	if (!sink.hash_table->SupportsCompressedProbe()) {
 		return false;
 	}
 	if (conditions.size() != 1) {
@@ -2364,8 +2372,8 @@ public:
 		if (spill_chunk.ColumnCount() != 0) {
 			spill_chunk.Reset();
 		}
-		// discard cached build-side pointers; the HT may have been reset between iterations (e.g. recursive CTE)
-		if (probe_state.dict_state) {
+		probe_state.dict_state.reset();
+		if (CanUseCompressedProbe(op.sink_state->Cast<HashJoinGlobalSinkState>(), op.conditions)) {
 			probe_state.dict_state = std::make_unique<JoinHashTable::ProbeDictionaryState>();
 		}
 	}
@@ -2733,6 +2741,7 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState &sink) {
 
 	auto &data_collection = ht.GetDataCollection();
 	if (data_collection.Count() == 0 && op.EmptyResultIfRHSIsEmpty()) {
+		ht.Reset();
 		PrepareBuild(sink);
 		return;
 	}

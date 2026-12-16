@@ -40,8 +40,8 @@ public:
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 
 private:
-	class CTEFilterCollector;
-	void GenerateCTEFilters(LogicalOperator &op);
+	void CollectCTEFilters(LogicalOperator &op);
+	void GenerateCTEFilters(LogicalMaterializedCTE &cte);
 	void GenerateJoinFilters(LogicalComparisonJoin &join);
 	static bool CanGenerateJoinFilters(const LogicalComparisonJoin &join);
 	static void GetCTEFilterTargets(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns,

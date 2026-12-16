@@ -120,7 +120,9 @@ class Stream final {
   Status TryHandshake();
   Status TryRead(std::span<char> into, size_t& read);
   Status TryWrite();
-  size_t PendingOutput() const noexcept { return _output.size(); }
+  size_t PendingOutput() const noexcept {
+    return _output.size() - _output_sent;
+  }
   bool ReadArmed() const noexcept {
     return _read_armed.load(std::memory_order_acquire);
   }
@@ -159,8 +161,11 @@ class Stream final {
     };
     if (_ssl != nullptr) {
       _inflight.swap(_output);
-      asio_ns::async_write(_socket, asio_ns::buffer(_inflight),
-                           std::move(done));
+      const auto sent = std::exchange(_output_sent, 0);
+      asio_ns::async_write(
+        _socket,
+        asio_ns::buffer(_inflight.data() + sent, _inflight.size() - sent),
+        std::move(done));
     } else {
       asio_ns::async_write(
         _socket,
@@ -269,6 +274,7 @@ class Stream final {
   Pieces _outgoing;
   size_t _outgoing_begin = 0;
   std::string _output;
+  size_t _output_sent = 0;
   std::string _inflight;
   std::string _peer;
   std::string _error;

@@ -18,13 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/notification.h>
+#include <arpa/inet.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -34,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "network/http_server.hpp"
 
@@ -192,6 +199,75 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
   options.crl_dir = crl_dir;
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+}
+
+TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
+  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  absl::Cleanup close_listener = [&] { ::close(listener); };
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(
+    ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)),
+    0);
+  socklen_t size = sizeof(address);
+  ASSERT_EQ(
+    ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size), 0);
+  ASSERT_EQ(::listen(listener, 1), 0);
+  const auto port = ntohs(address.sin_port);
+
+  std::string body(32 << 20, '\0');
+  for (size_t i = 0; i < body.size(); ++i) {
+    body[i] = static_cast<char>('a' + i % 23);
+  }
+  absl::Notification read;
+  std::string received;
+  std::thread peer{[&] {
+    const int fd = ::accept(listener, nullptr, nullptr);
+    auto* context = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_use_certificate(context, _leaf.cert);
+    SSL_CTX_use_PrivateKey(context, _leaf.key);
+    auto* ssl = SSL_new(context);
+    SSL_set_fd(ssl, fd);
+    if (SSL_accept(ssl) == 1) {
+      read.WaitForNotification();
+      char chunk[64 * 1024];
+      while (received.size() < body.size()) {
+        const int got = SSL_read(ssl, chunk, sizeof(chunk));
+        if (got <= 0) {
+          break;
+        }
+        received.append(chunk, static_cast<size_t>(got));
+      }
+    }
+    SSL_free(ssl);
+    SSL_CTX_free(context);
+    ::close(fd);
+  }};
+  absl::Cleanup join = [&] {
+    ::shutdown(listener, SHUT_RDWR);
+    if (!read.HasBeenNotified()) {
+      read.Notify();
+    }
+    peer.join();
+  };
+
+  Stream stream{_pool.Next()};
+  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
+  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
+    << stream.Error();
+  stream.Outgoing().emplace_back(body.data(), body.size());
+  EXPECT_EQ(stream.TryWrite(), Stream::Status::Again);
+  EXPECT_LE(stream.PendingOutput(), Stream::kInputSize + 1024);
+  const auto unencrypted =
+    stream.Outgoing().empty() ? 0 : stream.Outgoing().back().size();
+  EXPECT_GE(unencrypted, body.size() / 2);
+
+  read.Notify();
+  EXPECT_TRUE(stream.Write()) << stream.Error();
+  std::move(join).Invoke();
+  EXPECT_EQ(received.size(), body.size());
+  EXPECT_TRUE(received == body);
 }
 
 }  // namespace

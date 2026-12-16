@@ -384,6 +384,28 @@ TEST(HttpClientTest, ReadsATlsBodyWhoseRecordsArriveInParts) {
   EXPECT_TRUE(response.body == body);
 }
 
+TEST(HttpClientTest, SendsALargeBodyOverTls) {
+  Certificate certificate;
+  std::string large(32 << 20, '\0');
+  for (size_t i = 0; i < large.size(); ++i) {
+    large[i] = static_cast<char>('a' + i % 23);
+  }
+  Server server{[&](const std::string&, const std::string& body) {
+                  return Reply{Ok(body == large ? "same" : "different")};
+                },
+                &certificate};
+  auto options = Fast();
+  options.retries = 0;
+  options.ca_file = certificate.path;
+  const std::span<const char> pieces[] = {
+    std::span{large}.first(large.size() / 3),
+    std::span{large}.subspan(large.size() / 3)};
+  auto response = Fetch(
+    {.method = Method::Put, .url = server.Url("/"), .body = pieces}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "same");
+}
+
 TEST(HttpClientTest, ReadsOptionsFromSettings) {
   static constexpr std::string_view kSettings[] = {
     "http_timeout = 7",

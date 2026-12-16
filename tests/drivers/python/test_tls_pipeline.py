@@ -123,3 +123,38 @@ def test_pipelined_requests_whose_records_arrive_together_are_all_answered(serve
         received = b""
         while received.count(b"HTTP/1.1 ") < 2:
             received += tls.read()
+
+
+def _rows(tls: _Tls, buffer: bytes) -> int:
+    rows = 0
+    data = bytearray(buffer)
+    while True:
+        at = 0
+        while len(data) - at >= 5:
+            (length,) = struct.unpack_from("!I", data, at + 1)
+            if len(data) - at < length + 1:
+                break
+            kind = data[at]
+            at += length + 1
+            if kind == ord("D"):
+                rows += 1
+            elif kind == ord("Z"):
+                return rows
+        del data[:at]
+        data += tls.read()
+
+
+def test_a_large_result_to_a_slow_reader_arrives_whole(server):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        sock.settimeout(60)
+        sock.connect(("127.0.0.1", server.port))
+        sock.sendall(struct.pack("!II", 8, 80877103))
+        assert sock.recv(1) == b"S"
+        tls = _Tls(sock)
+        params = b"user\0postgres\0database\0postgres\0\0"
+        tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
+        rest = _ready_for_query(tls, b"", 1)
+        tls.write(_message(
+            b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 10000)\0"))
+        assert _rows(tls, rest) == 10000

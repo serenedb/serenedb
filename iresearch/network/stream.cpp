@@ -468,6 +468,7 @@ void Stream::Close() noexcept {
   _outgoing.clear();
   _outgoing_begin = 0;
   _output.clear();
+  _output_sent = 0;
   _inflight.clear();
 }
 
@@ -860,18 +861,23 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
                             size_t& skip) {
   if (_ssl != nullptr) {
     if (!_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
-      const auto sent = ::send(_socket.native_handle(), _output.data(),
-                               _output.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+      const auto sent =
+        ::send(_socket.native_handle(), _output.data() + _output_sent,
+               PendingOutput(), MSG_DONTWAIT | MSG_NOSIGNAL);
       if (sent < 0 && !WouldBlock(errno)) {
         FailErrno("Send failure", errno);
         return Status::Failed;
       }
       if (sent > 0) {
         _sent += static_cast<size_t>(sent);
-        _output.erase(0, static_cast<size_t>(sent));
+        _output_sent += static_cast<size_t>(sent);
+        if (_output_sent == _output.size()) {
+          _output.clear();
+          _output_sent = 0;
+        }
       }
     }
-    while (!rest.empty()) {
+    while (!rest.empty() && _output.empty()) {
       const auto& piece = rest.front();
       if (skip == piece.size()) {
         rest = rest.subspan(1);
@@ -894,7 +900,7 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
       }
       skip += written;
     }
-    return _output.empty() ? Status::Done : Status::Again;
+    return rest.empty() && _output.empty() ? Status::Done : Status::Again;
   }
   while (!rest.empty()) {
     iovec pieces[64];

@@ -540,7 +540,9 @@ class StreamTransport : public TransportBase {
 
   void Poll() {
     if (_resume.exchange(false, std::memory_order_acq_rel)) {
-      WriteViews(_resume_view);
+      if (message::SequenceView next; WriteView() && _send.FlushDone(next)) {
+        WriteViews(next);
+      }
     }
   }
 
@@ -606,11 +608,18 @@ class StreamTransport : public TransportBase {
   void OnSendViewReady(message::SequenceView view) { WriteViews(view); }
 
   void WriteViews(message::SequenceView view) {
-    while (WriteView(view) && _send.FlushDone(view)) {
-    }
+    do {
+      auto& pieces = _stream.Outgoing();
+      pieces.clear();
+      _view_bytes = 0;
+      for (auto bytes : view) {
+        pieces.emplace_back(bytes.data(), bytes.size());
+        _view_bytes += bytes.size();
+      }
+    } while (WriteView() && _send.FlushDone(view));
   }
 
-  bool WriteView(message::SequenceView view) {
+  bool WriteView() {
     if (SendBroken()) {
       return false;
     }
@@ -618,13 +627,6 @@ class StreamTransport : public TransportBase {
       duckdb::FaultPoints::Disarm("send_write_error");
       Stop();
       return false;
-    }
-    auto& pieces = _stream.Outgoing();
-    pieces.clear();
-    _view_bytes = 0;
-    for (auto bytes : view) {
-      pieces.emplace_back(bytes.data(), bytes.size());
-      _view_bytes += bytes.size();
     }
     switch (_stream.TryWrite()) {
       case Status::Done:
@@ -646,12 +648,11 @@ class StreamTransport : public TransportBase {
       Stop();
       return;
     }
-    _send_written.fetch_add(_view_bytes, std::memory_order_release);
-    if (message::SequenceView next; _send.FlushDone(next)) {
-      if (_stream.IsTls()) {
-        _resume_view = next;
-        _resume.store(true, std::memory_order_release);
-      } else {
+    if (_stream.IsTls()) {
+      _resume.store(true, std::memory_order_release);
+    } else {
+      _send_written.fetch_add(_view_bytes, std::memory_order_release);
+      if (message::SequenceView next; _send.FlushDone(next)) {
         WriteViews(next);
       }
     }
@@ -716,7 +717,6 @@ class StreamTransport : public TransportBase {
   std::atomic<size_t> _read_chunk{0};
   std::atomic<bool> _read_ahead{false};
   std::atomic<bool> _resume{false};
-  message::SequenceView _resume_view;
   size_t _view_bytes = 0;
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;

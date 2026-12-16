@@ -125,7 +125,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
-  auto formats = CopyFieldFormats(options, names);
+  auto formats = CopyFieldFormats(options, input.info, names);
   return std::make_unique<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }
@@ -178,11 +178,26 @@ void SetCopyFormat(sdb::pg::SerializationContext& context,
 }
 
 std::vector<sdb::pg::VarFormat> CopyFieldFormats(
-  const duckdb::CopyFormatOptions& options,
+  const duckdb::CopyFormatOptions& options, const duckdb::CopyInfo& info,
   const std::vector<duckdb::Identifier>& names) {
   if (options.format == duckdb::CopyFormat::TEXT) {
     return std::vector<sdb::pg::VarFormat>(names.size(),
                                            sdb::pg::VarFormat::CopyText);
+  }
+  if (info.select_list.empty()) {
+    for (const auto& name : options.force_quote.names) {
+      if (duckdb::FindCopyColumn(names, name).IsValid()) {
+        continue;
+      }
+      const auto& relation = info.GetQualifiedName().Name().GetIdentifierName();
+      if (relation.empty()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("column \"", name, "\" does not exist"));
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("column \"", name, "\" of relation \"", relation,
+                              "\" does not exist"));
+    }
   }
   const auto quoted =
     duckdb::CopyColumnMask(options.force_quote, names, "FORCE_QUOTE",

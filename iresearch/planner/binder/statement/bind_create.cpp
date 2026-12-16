@@ -9,6 +9,7 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
+#include "iresearch/catalog/default/default_schemas.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -195,7 +196,8 @@ void Binder::SearchSchema(CreateInfo &info) {
 		const bool relation = info.type == CatalogType::TABLE_ENTRY || info.type == CatalogType::VIEW_ENTRY ||
 		                      info.type == CatalogType::SEQUENCE_ENTRY;
 		if (relation && !schema_path.empty() &&
-		    !entry_retriever.GetSchema(AclMode::NoRights, catalog, schema_path, OnEntryNotFound::RETURN_NULL) &&
+		    (DefaultSchemaGenerator::IsDefaultSchema(schema_path[0]) ||
+		     !entry_retriever.GetSchema(AclMode::NoRights, catalog, schema_path, OnEntryNotFound::RETURN_NULL)) &&
 		    entry_retriever.GetSchema(AclMode::NoRights, search_path->ResolveCatalog(schema_path[0]), schema_path,
 		                              OnEntryNotFound::RETURN_NULL)) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),

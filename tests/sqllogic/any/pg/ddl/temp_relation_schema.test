@@ -25,6 +25,12 @@ CREATE TEMP SEQUENCE public.temp_rel_s
 db error: ERROR: cannot create temporary relation in non-temporary schema
 
 
+statement error (42P16)
+CREATE TEMP TABLE pg_catalog.temp_rel_t (a int)
+----
+db error: ERROR: cannot create temporary relation in non-temporary schema
+
+
 onlyif postgres
 statement error (3F000)
 CREATE TEMP TABLE temp_rel_nosuch.temp_rel_t (a int)

@@ -427,6 +427,24 @@ COPY ccsv_three (a, b) FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_
 db error: ERROR: FORCE_NOT_NULL column "c" not referenced by COPY
 
 
+statement error (42703)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_NULL (nosuch));
+----
+db error: ERROR: column "nosuch" of relation "ccsv_three" does not exist
+
+
+statement error (42703)
+COPY ccsv_three TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE (nosuch));
+----
+db error: ERROR: column "nosuch" of relation "ccsv_three" does not exist
+
+
+statement error (42703)
+COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/ccsv_quote.csv' (FORMAT csv, FORCE_QUOTE (nosuch));
+----
+db error: ERROR: column "nosuch" does not exist
+
+
 statement error (0A000)
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER 'ab');
 ----

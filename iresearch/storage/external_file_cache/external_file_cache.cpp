@@ -657,6 +657,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks &blocks) {
 		blocks.copies.clear();
 		blocks.copy_count.store(0, std::memory_order_relaxed);
 	}
+	TaskScheduler::InterruptScope held;
 	for (auto &entry : dropped) {
 		auto &memory = entry.get();
 		while (!memory.TryClaim()) {
@@ -936,7 +937,10 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 		}
 		task->Execute(TaskExecutionMode::PROCESS_ALL);
 	}
-	memory.WaitForLoad();
+	const auto account = TaskScheduler::CurrentAccount();
+	if (!memory.WaitForLoad(account ? &account->interrupts : nullptr)) {
+		throw InterruptException();
+	}
 }
 
 bool ExternalFileCache::IsCached(const InputFile &file, idx_t offset, idx_t size) const {

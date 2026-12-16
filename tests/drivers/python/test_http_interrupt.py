@@ -101,6 +101,57 @@ def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
             assert not fake.uploads
 
 
+def _shared_parquet(conn, fake: FakeS3, tmp_path: Path) -> tuple:
+    conn.execute(
+        "CREATE SECRET shared (TYPE s3, KEY_ID 'key', SECRET 'secret', "
+        f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false)")
+    conn.execute("SET GLOBAL external_file_cache_remote_max_block_size = 262144")
+    local = tmp_path / "data.parquet"
+    conn.execute(
+        "COPY (SELECT hash(i) AS x FROM range(2000000) t(i)) "
+        f"TO '{local}' (FORMAT parquet, ROW_GROUP_SIZE 2000000)")
+    fake.replace("bucket", "solo.parquet", local.read_bytes())
+    fake.replace("bucket", "shared.parquet", local.read_bytes())
+    return conn.execute(f"SELECT sum(x) FROM '{local}'").fetchone()
+
+
+def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
+        own_server, tmp_path) -> None:
+    with FakeS3() as fake, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as loader, \
+            psycopg.connect(own_server.dsn(), autocommit=True) as waiter:
+        expected = _shared_parquet(loader, fake, tmp_path)
+        query = "SELECT sum(x) FROM 's3://bucket/shared.parquet'"
+        loaded: list[tuple] = []
+        waited: list[float] = []
+
+        def load() -> None:
+            loaded.append(loader.execute(query).fetchone())
+
+        def wait() -> None:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                waiter.execute(query).fetchall()
+            waited.append(time.monotonic())
+
+        fake.hold_read("shared.parquet", 64 * 1024, every=True)
+        loading = threading.Thread(target=load)
+        waiting = threading.Thread(target=wait)
+        try:
+            loading.start()
+            assert fake.read_held.wait(30)
+            waiting.start()
+            time.sleep(1)
+            cancelled_at = time.monotonic()
+            waiter.cancel()
+            waiting.join(30)
+            assert waited and waited[0] - cancelled_at < 5
+        finally:
+            fake.read_resumed.set()
+            waiting.join(30)
+            loading.join(60)
+        assert loaded == [expected]
+
+
 def test_ctrl_c_in_the_shell_stops_a_stalled_read() -> None:
     with FakeS3() as fake:
         fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * 2_000_000)

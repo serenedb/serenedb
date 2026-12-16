@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
 import threading
 import time
+from pathlib import Path
 
 import psycopg
 import pytest
 from fake_s3 import FakeS3
+
+SERENEDB_BIN = os.environ.get(
+    "SDB_DRV_SERENEDB_BIN",
+    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serenedb"),
+)
 
 
 @pytest.mark.parametrize("read", ["direct", "cached", "pieces"])
@@ -90,3 +99,35 @@ def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
             assert returned - throttled_at[0] < 2
             assert fake.requests["ABORT_UPLOAD"] == 1, dict(fake.requests)
             assert not fake.uploads
+
+
+def test_ctrl_c_in_the_shell_stops_a_stalled_read() -> None:
+    with FakeS3() as fake:
+        fake.replace("bucket", "data.csv", b"a\n" + b"1\n" * 2_000_000)
+        fake.hold_read("data.csv", 64 * 1024)
+        script = (
+            "CREATE SECRET stalled (TYPE s3, KEY_ID 'key', SECRET 'secret', "
+            f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false);\n"
+            "SET http_timeout = 60;\n"
+            "SELECT count(*) FROM read_csv('s3://bucket/data.csv');\n")
+        shell = subprocess.Popen(
+            [SERENEDB_BIN, "shell", "-no-agent", ":memory:", "--csv"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True,
+            env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"})
+        try:
+            shell.stdin.write(script)
+            shell.stdin.close()
+            assert fake.read_held.wait(30)
+            held_at = time.monotonic()
+            shell.send_signal(signal.SIGINT)
+            shell.wait(timeout=30)
+            returned = time.monotonic()
+        finally:
+            fake.read_resumed.set()
+            if shell.poll() is None:
+                shell.kill()
+                shell.wait()
+        output = shell.stdout.read() + shell.stderr.read()
+        assert returned - held_at < 5, output
+        assert "2000000" not in output, output

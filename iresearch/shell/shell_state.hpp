@@ -13,6 +13,7 @@
 #include <string_view>
 #include <cstdint>
 #include <memory>
+#include <thread>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -272,6 +273,10 @@ public:
 
 	//! True if an interrupt (Control-C) has been received.
 	std::atomic<idx_t> seenInterrupt;
+	//! The context an interrupt cancels, once the database is open
+	std::atomic<duckdb::ClientContext *> interrupt_context {nullptr};
+	int interrupt_pipe[2] = {-1, -1};
+	std::thread interrupt_watcher;
 	//! Name of our program
 	const char *program_name;
 	//! Subcommand context for help rendering. Drives the Usage line, the
@@ -384,6 +389,8 @@ public:
 	MetadataResult DisplayManual(const std::vector<std::string> &args);
 	void ShowConfiguration();
 	void ClearInterrupt();
+	void StartInterruptWatcher();
+	void StopInterruptWatcher();
 
 	static void Exit(int exit_code);
 	static idx_t RenderLength(const char *str, idx_t str_len);

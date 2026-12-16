@@ -89,6 +89,7 @@
 #include <cmath>
 
 #if !defined(_WIN32) && !defined(WIN32)
+#include <fcntl.h>
 #include <signal.h>
 #if !defined(__RTP__) && !defined(_WRS_KERNEL)
 #include <pwd.h>
@@ -120,6 +121,10 @@
 #include "iresearch/shell/shell_docs.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+
+#include <tuple>
+#include <utility>
 
 using namespace duckdb_shell;
 
@@ -458,6 +463,8 @@ ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
 }
 
 ShellState::~ShellState() {
+	interrupt_context.store(nullptr, std::memory_order_release);
+	StopInterruptWatcher();
 }
 
 bool ShellState::IsSpace(char c) {
@@ -848,10 +855,58 @@ static void InterruptHandler(int NotUsed) {
 	if (state.seenInterrupt > 2) {
 		std::_Exit(1);
 	}
-	if (state.conn) {
-		state.conn->context->InterruptFromSignal();
+#if !defined(_WIN32) && !defined(WIN32)
+	if (state.interrupt_pipe[1] >= 0) {
+		const int saved = errno;
+		const char byte = 0;
+		std::ignore = write(state.interrupt_pipe[1], &byte, 1);
+		errno = saved;
+		return;
+	}
+#endif
+	if (auto *context = state.interrupt_context.load(std::memory_order_acquire)) {
+		context->InterruptFromSignal();
 	}
 }
+}
+
+void ShellState::StartInterruptWatcher() {
+#if !defined(_WIN32) && !defined(WIN32)
+	int ends[2];
+	if (pipe(ends) != 0) {
+		return;
+	}
+	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+	fcntl(ends[1], F_SETFL, O_NONBLOCK);
+	interrupt_pipe[0] = ends[0];
+	interrupt_watcher = std::thread([this, read_end = ends[0]] {
+		for (;;) {
+			char byte;
+			const auto got = read(read_end, &byte, 1);
+			if (got == 1) {
+				if (auto *context = interrupt_context.load(std::memory_order_acquire)) {
+					context->Interrupt();
+				}
+			} else if (got == 0 || errno != EINTR) {
+				return;
+			}
+		}
+	});
+	interrupt_pipe[1] = ends[1];
+#endif
+}
+
+void ShellState::StopInterruptWatcher() {
+#if !defined(_WIN32) && !defined(WIN32)
+	if (!interrupt_watcher.joinable()) {
+		return;
+	}
+	signal(SIGINT, SIG_IGN);
+	close(std::exchange(interrupt_pipe[1], -1));
+	interrupt_watcher.join();
+	close(std::exchange(interrupt_pipe[0], -1));
+#endif
 }
 
 #if (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
@@ -1372,6 +1427,7 @@ void ShellState::OpenDB() {
 			db = std::make_unique<duckdb::DuckDB>(*engine.open());
 			RegisterShellLogger(*db, storage_ptr);
 			conn = std::make_unique<duckdb::Connection>(*db);
+			interrupt_context.store(conn->context.get(), std::memory_order_release);
 		} catch (std::exception &ex) {
 			PrintDatabaseError(duckdb::ErrorData(ex));
 			ShellState::Exit(1);
@@ -4085,6 +4141,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 #elif (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
 	SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 #endif
+	data.StartInterruptWatcher();
 
 	/* Do an initial pass through the command-line argument to locate
 	** the name of the initialization file and the first command to execute.
@@ -4222,6 +4279,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.DetectAgentMode();
 
 	data.OpenDB();
+	duckdb::TaskScheduler::InterruptScope interrupts(data.conn->context->GetSchedulerAccount());
 
 	/* Process the initialization file if there is one.  If no -init option
 	** is given on the command line, look for a file named ~/.duckdbrc and
@@ -4421,6 +4479,8 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.PrintExitHint(rc);
 	data.SetTableName(0);
 	data.last_result.reset();
+	data.interrupt_context.store(nullptr, std::memory_order_release);
+	data.StopInterruptWatcher();
 	data.db.reset();
 	data.conn.reset();
 	data.ResetOutput();

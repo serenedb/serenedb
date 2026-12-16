@@ -60,14 +60,13 @@ public:
 		//! No one's: cleanup that has to finish after a cancel, and work other queries wait on as well
 		InterruptScope() : InterruptScope(nullptr) {
 		}
-		//! [account]'s: a query's work that runs on a thread of another account
+		//! [account]'s: a query's work that runs on a thread of another account or of no task, as a shell's main thread
 		explicit InterruptScope(std::shared_ptr<SchedulerAccount> account);
 		~InterruptScope();
 		InterruptScope(const InterruptScope &) = delete;
 		InterruptScope &operator=(const InterruptScope &) = delete;
 
 	private:
-		SchedulerWorker *worker;
 		std::optional<std::shared_ptr<SchedulerAccount>> previous;
 	};
 

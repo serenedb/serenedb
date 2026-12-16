@@ -53,7 +53,6 @@ struct SchedulerWorker {
 	int64_t blocked_ticks = 0;
 	int64_t blocked_since = 0;
 	idx_t blocking_depth = 0;
-	std::optional<std::shared_ptr<SchedulerAccount>> interrupts;
 	bool in_task = false;
 	bool holds_slot = false;
 	bool released_slot = false;
@@ -66,8 +65,9 @@ struct SchedulerWorker {
 #endif
 };
 
-static thread_local SchedulerWorker *current_worker = nullptr; // NOLINT
-static thread_local int64_t driver_slice_start = 0;            // NOLINT
+static thread_local SchedulerWorker *current_worker = nullptr;                          // NOLINT
+static thread_local int64_t driver_slice_start = 0;                                     // NOLINT
+static thread_local std::optional<std::shared_ptr<SchedulerAccount>> thread_interrupts; // NOLINT
 
 static int64_t MinSliceTicks() {
 	static const int64_t ticks = TimePoint::FromNanos(MIN_SLICE_NANOS);
@@ -125,16 +125,12 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 }
 
-TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account) : worker(current_worker) {
-	if (worker) {
-		previous = std::exchange(worker->interrupts, std::move(account));
-	}
+TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account)
+    : previous(std::exchange(thread_interrupts, std::move(account))) {
 }
 
 TaskScheduler::InterruptScope::~InterruptScope() {
-	if (worker) {
-		worker->interrupts = std::move(previous);
-	}
+	thread_interrupts = std::move(previous);
 }
 
 TaskScheduler::DriverSlice::DriverSlice() : previous(driver_slice_start) {
@@ -822,14 +818,11 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 }
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CurrentAccount() {
+	if (thread_interrupts) {
+		return *thread_interrupts;
+	}
 	auto worker = current_worker;
-	if (!worker) {
-		return nullptr;
-	}
-	if (worker->interrupts) {
-		return *worker->interrupts;
-	}
-	return worker->in_task ? worker->account : nullptr;
+	return worker && worker->in_task ? worker->account : nullptr;
 }
 
 bool TaskScheduler::ShouldYield() {

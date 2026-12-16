@@ -175,7 +175,8 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (entry->type == CatalogType::TYPE_ENTRY) {
 			auto &type = entry->Cast<TypeCatalogEntry>();
 			if (!type.IsDomain() && info.is_domain) {
-				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+				                ERR_MSG("\"", entry->name.GetIdentifierName(), "\" is not a domain"));
 			}
 		}
 		// keep the entry's full (possibly nested) schema path so execution navigates the same schema

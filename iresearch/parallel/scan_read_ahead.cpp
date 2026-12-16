@@ -306,7 +306,8 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 void ScanReadAhead::SkipBatch(idx_t batch_index) {
 	absl::MutexLock guard(lock);
 	if (batch_index < next_batch_index || !pending_jobs.emplace(batch_index, nullptr).second) {
-		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Read-ahead jobs must have unique batch indexes, assigned densely from 0"));
 	}
 	AdmitPendingJobs();
 }

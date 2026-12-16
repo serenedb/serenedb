@@ -1566,7 +1566,8 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		} else {
 			if (create_type_info.domain_info) {
 				if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-					throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("domains are supported only in a PostgreSQL-compatible database"));
 				}
 				QualifyUserFunctions(schema, *create_type_info.domain_info);
 			}
@@ -1575,21 +1576,24 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			BindLogicalType(create_type_info.type);
 			RequireStoredTypes(create_type_info, catalog);
 			if (!create_type_info.domain_info && TypeCatalogEntry::IsDomain(create_type_info.type)) {
-				throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
-				                      create_type_info.GetTypeName().GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+				                ERR_MSG("type ", create_type_info.GetTypeName().GetIdentifierName(),
+				                        " cannot be defined as a domain, use CREATE DOMAIN instead"));
 			}
 			if (create_type_info.domain_info) {
 				if (create_type_info.temporary) {
-					throw NotImplementedException("temporary domains are not supported");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("temporary domains are not supported"));
 				}
 				if (create_type_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-					throw ParserException("syntax error at or near \"DOMAIN\"");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("syntax error at or near \"DOMAIN\""));
 				}
 				auto &domain_info = *create_type_info.domain_info;
 				if (!create_type_info.collation.empty()) {
 					if (create_type_info.type.id() != LogicalTypeId::VARCHAR) {
-						throw BinderException("collations are not supported by type %s",
-						                      create_type_info.type.ToString());
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+						                ERR_MSG("collations are not supported by type ",
+						                        create_type_info.type.ToString()));
 					}
 					ExpressionBinder::TestCollation(context, create_type_info.collation);
 
@@ -1605,10 +1609,11 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				}
 				auto base_domain = TypeCatalogEntry::TryGetDomain(context, create_type_info.type);
 				if (base_domain && &base_domain->ParentCatalog() != &catalog) {
-					throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
-					                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
-					                              base_domain->ParentSchema(context).name.GetIdentifierName(),
-					                              base_domain->name.GetIdentifierName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("cross-database references are not implemented: ",
+					                        base_domain->ParentCatalog().GetName().GetIdentifierName(), ".",
+					                        base_domain->ParentSchema(context).name.GetIdentifierName(), ".",
+					                        base_domain->name.GetIdentifierName()));
 				}
 				domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
 				if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {

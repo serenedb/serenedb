@@ -203,7 +203,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropDefault(PEG
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainSetNotNull(PEGTransformer &transformer) {
-	throw NotImplementedException("ALTER DOMAIN ... SET NOT NULL is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ALTER DOMAIN ... SET NOT NULL is not supported"));
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropNotNull(PEGTransformer &transformer) {
@@ -231,7 +231,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainRenameConstrain
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformValidateConstraint(PEGTransformer &transformer,
                                                                          const Identifier &constraint_name) {
-	throw NotImplementedException("ALTER DOMAIN ... VALIDATE CONSTRAINT is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ALTER DOMAIN ... VALIDATE CONSTRAINT is not supported"));
 }
 
 bool PEGTransformerFactory::TransformNotValid(PEGTransformer &transformer) {

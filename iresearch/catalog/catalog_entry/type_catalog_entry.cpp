@@ -211,8 +211,9 @@ std::unique_ptr<CatalogEntry> TypeCatalogEntry::AlterEntry(ClientContext &contex
 		auto &constraints = result_domain_info->constraints;
 		auto removed = std::erase_if(constraints, HasConstraintName(alter.constraint_name));
 		if (removed == 0 && !alter.constraint_if_exists) {
-			throw CatalogException("constraint \"%s\" of domain \"%s\" does not exist", alter.constraint_name,
-			                       name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("constraint \"", alter.constraint_name, "\" of domain \"", name.GetIdentifierName(),
+			                        "\" does not exist"));
 		}
 		break;
 	}
@@ -220,18 +221,21 @@ std::unique_ptr<CatalogEntry> TypeCatalogEntry::AlterEntry(ClientContext &contex
 		auto &constraints = result_domain_info->constraints;
 		auto it = std::find_if(constraints.begin(), constraints.end(), HasConstraintName(alter.constraint_name));
 		if (it == constraints.end()) {
-			throw CatalogException("constraint \"%s\" of domain \"%s\" does not exist", alter.constraint_name,
-			                       name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("constraint \"", alter.constraint_name, "\" of domain \"", name.GetIdentifierName(),
+			                        "\" does not exist"));
 		}
 		if (std::any_of(constraints.begin(), constraints.end(), HasConstraintName(alter.new_constraint_name))) {
-			throw CatalogException("constraint \"%s\" for domain \"%s\" already exists", alter.new_constraint_name,
-			                       name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("constraint \"", alter.new_constraint_name, "\" for domain \"",
+			                        name.GetIdentifierName(), "\" already exists"));
 		}
 		(*it)->constraint_name = alter.new_constraint_name;
 		break;
 	}
 	case AlterDomainType::RENAME:
-		throw InternalException("ALTER DOMAIN RENAME is handled by CatalogEntry::AlterEntry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ALTER DOMAIN RENAME is handled by CatalogEntry::AlterEntry"));
 	}
 
 	if (info.bind_mode != AlterBindMode::SKIP_BINDING) {

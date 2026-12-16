@@ -193,7 +193,8 @@ void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) 
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	auto option = DBConfig::GetOptionByName(name);
 	if (!option) {
-		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("The following options were not recognized: ", name.GetIdentifierName()));
 	}
 	if (is_user_config) {
 		// for user config we just set the option in the `user_options`

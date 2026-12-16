@@ -3,6 +3,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p, QueryErrorContext error_context_p)
@@ -78,7 +80,8 @@ irs::pg::SqlErrorData MissingEntryError(const EntryLookupInfo &lookup_info, std:
 	    ERR_CODE(CatalogTypeUndefinedCode(type)),
 	    ERR_MSG(CatalogTypeToString(type), " with name ", lookup_info.GetEntryName(), " does not exist",
 	            at_clause ? " at " : "",
-	            at_clause ? StringUtil::Lower(at_clause->Unit().GetIdentifierName()) : std::string(), at_clause ? " " : "",
+	            at_clause ? absl::AsciiStrToLower(at_clause->Unit().GetIdentifierName()) : std::string(),
+	            at_clause ? " " : "",
 	            at_clause ? at_clause->GetValue().ToString() : std::string(), "!",
 	            has_suggestion ? "\nDid you mean \"" : "", suggestion, has_suggestion ? "\"?" : ""),
 	    CURSOR_POS(lookup_info.GetErrorContext().query_location));

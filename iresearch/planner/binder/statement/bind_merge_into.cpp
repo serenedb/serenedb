@@ -156,10 +156,12 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			if (!inserts_checked && column.Generated() &&
 			    action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 				if (listed) {
-					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
-					                      column.Name().GetIdentifierName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+					                ERR_MSG("Cannot insert a non-DEFAULT value into generated column \"",
+					                        column.Name().GetIdentifierName(), "\""));
 				}
-				throw BinderException("Cannot insert into a generated column \"%s\"", column.Name().GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+				                ERR_MSG("Cannot insert into a generated column \"", column.Name().GetIdentifierName(), "\""));
 			}
 
 			InsertBinder insert_binder(*this, context);

@@ -733,8 +733,9 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			table_binding->SetColumnType(i.index, col.Type());
 		}
 		if (col.Category() == TableColumnType::GENERATED_VIRTUAL && TypeCatalogEntry::ContainsDomain(col.Type())) {
-			throw NotImplementedException("virtual generated column \"%s\" cannot have a domain type",
-			                              col.Name().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("virtual generated column \"", col.Name().GetIdentifierName(),
+			                        "\" cannot have a domain type"));
 		}
 
 		bound_indices.insert(i);

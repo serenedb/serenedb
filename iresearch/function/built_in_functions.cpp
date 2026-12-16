@@ -172,7 +172,8 @@ optional_ptr<CatalogEntry> BuiltinFunctions::TryGetFunction(const Identifier &na
 ScalarFunctionCatalogEntry &BuiltinFunctions::GetFunction(const Identifier &name) {
 	auto entry = TryGetFunction(name);
 	if (!entry) {
-		throw InvalidInputException("Function with name %s not found", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function with name ", SQLQuotedIdentifier::ToString(name), " not found"));
 	}
 	return entry->Cast<ScalarFunctionCatalogEntry>();
 }
@@ -184,7 +185,8 @@ optional_ptr<CatalogEntry> BuiltinFunctions::TryGetTableFunction(const Identifie
 TableFunctionCatalogEntry &BuiltinFunctions::GetTableFunction(const Identifier &name) {
 	auto entry = TryGetTableFunction(name);
 	if (!entry) {
-		throw InvalidInputException("Table function with name %s not found", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Table function with name ", SQLQuotedIdentifier::ToString(name), " not found"));
 	}
 	return entry->Cast<TableFunctionCatalogEntry>();
 }
@@ -196,7 +198,8 @@ optional_ptr<CatalogEntry> BuiltinFunctions::TryGetAggregateFunction(const Ident
 AggregateFunctionCatalogEntry &BuiltinFunctions::GetAggregateFunction(const Identifier &name) {
 	auto entry = TryGetAggregateFunction(name);
 	if (!entry) {
-		throw InvalidInputException("Aggregate function with name %s not found", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Aggregate function with name ", SQLQuotedIdentifier::ToString(name), " not found"));
 	}
 	return entry->Cast<AggregateFunctionCatalogEntry>();
 }

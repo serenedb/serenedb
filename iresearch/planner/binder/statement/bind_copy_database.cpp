@@ -142,8 +142,9 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_ca
 BoundStatement Binder::Bind(CopyDatabaseStatement &stmt) {
 	Check<StatementRule::CopyDatabase>(CheckAs()).Require();
 	if (stmt.copy_type == CopyDatabaseType::COPY_SCHEMA_AND_DATA) {
-		throw BinderException(
-		    "COPY FROM DATABASE without (SCHEMA) or (DATA) runs as two statements and cannot be explained");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("COPY FROM DATABASE without (SCHEMA) or (DATA) runs as two statements and cannot be explained"));
 	}
 	BoundStatement result;
 

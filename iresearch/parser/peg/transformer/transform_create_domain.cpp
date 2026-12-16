@@ -15,7 +15,7 @@ static std::unique_ptr<Constraint> ConstraintFromEntry(ColumnConstraintEntry &en
 	} else if (entry.constraint_name == "CheckConstraint") {
 		return std::move(entry.constraint);
 	} else {
-		throw InternalException("unexpected domain constraint %s", entry.constraint_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unexpected domain constraint ", entry.constraint_name));
 	}
 }
 
@@ -36,12 +36,12 @@ PEGTransformerFactory::TransformCreateDomainStmt(PEGTransformer &transformer, co
 		for (auto &entry : *domain_clause) {
 			if (entry.constraint_name == "DefaultValue") {
 				if (domain.default_value) {
-					throw ParserException("multiple default expressions");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("multiple default expressions"));
 				}
 				domain.default_value = std::move(entry.expression);
 			} else if (entry.constraint_name == "ColumnCollation") {
 				if (has_collation) {
-					throw ParserException("multiple COLLATE clauses not allowed");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("multiple COLLATE clauses not allowed"));
 				}
 				has_collation = true;
 				info->collation = entry.expression->Cast<ConstantExpression>().GetLiteral().ToValue().ToString();
@@ -54,12 +54,12 @@ PEGTransformerFactory::TransformCreateDomainStmt(PEGTransformer &transformer, co
 			} else if (entry.constraint_name == "CheckConstraint") {
 				domain.constraints.push_back(ConstraintFromEntry(entry));
 			} else {
-				throw InternalException("unexpected domain clause");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unexpected domain clause"));
 			}
 		}
 	}
 	if (has_explicit_null && domain.IsNotNull()) {
-		throw ParserException("conflicting NULL/NOT NULL constraints");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting NULL/NOT NULL constraints"));
 	}
 
 	auto result = std::make_unique<CreateStatement>();
@@ -72,14 +72,16 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddDomainConstraint(P
                                                                           const std::optional<bool> &not_valid) {
 	if (domain_constraint.constraint_name == "NotNullConstraint" &&
 	    domain_constraint.constraint_type_info.type != ConstraintType::NOT_NULL) {
-		throw ParserException("a domain constraint must be NOT NULL or CHECK");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("a domain constraint must be NOT NULL or CHECK"));
 	}
 	auto constraint = ConstraintFromEntry(domain_constraint);
 	if (constraint->type == ConstraintType::NOT_NULL) {
-		throw NotImplementedException("ALTER DOMAIN ... ADD CONSTRAINT ... NOT NULL is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ALTER DOMAIN ... ADD CONSTRAINT ... NOT NULL is not supported"));
 	}
 	if (!(not_valid && *not_valid)) {
-		throw NotImplementedException("ALTER DOMAIN ... ADD CONSTRAINT without NOT VALID is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ALTER DOMAIN ... ADD CONSTRAINT without NOT VALID is not supported"));
 	}
 	constraint->validated = false;
 	auto result = std::make_unique<AlterDomainInfo>(AlterDomainType::ADD_CONSTRAINT, AlterEntryData());

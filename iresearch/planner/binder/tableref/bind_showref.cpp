@@ -290,7 +290,8 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	} else if (lname == "__show_tables_expanded") {
 		sql = PragmaShowTablesExpanded(context);
 	} else {
-		throw InternalException("Unexpected DESCRIBE target \"%s\"", lname.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected DESCRIBE target \"", lname.GetIdentifierName(), "\""));
 	}
 	auto parser = Parser::GetBuiltinParser();
 	auto select = CreateViewInfo::ParseSelect(parser, sql);

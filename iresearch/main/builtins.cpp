@@ -121,12 +121,7 @@ void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOpe
 
 bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error) {
 #ifndef IRESEARCH_BENCH
-	if (error.Type() != ExceptionType::BINDER) {
-		return false;
-	}
-	const auto &extra_info = error.ExtraInfo();
-	const auto subtype = extra_info.find("error_subtype");
-	if (subtype == extra_info.end() || subtype->second != "COLUMN_NOT_FOUND") {
+	if (error.Code() != ERRCODE_UNDEFINED_COLUMN) {
 		return false;
 	}
 	ClearPostgresCaches(context);

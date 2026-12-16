@@ -130,7 +130,7 @@ Value S3ListConcurrencySetting::GetDefault() {
 
 void S3ListConcurrencySetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-		throw InvalidInputException("s3_list_concurrency must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("s3_list_concurrency must be at least 1"));
 	}
 }
 
@@ -140,7 +140,8 @@ Value S3UploaderPartsInFlightSetting::GetDefault() {
 
 void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-		throw InvalidInputException("s3_uploader_parts_in_flight must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("s3_uploader_parts_in_flight must be at least 1"));
 	}
 }
 

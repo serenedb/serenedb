@@ -411,11 +411,13 @@ void Catalog::Vacuum(ClientContext &context, const VacuumOptions &options, optio
 }
 
 void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {
-	throw NotImplementedException("REINDEX is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("REINDEX is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::ExecuteJob(ClientContext &context, CatalogEntry &job) {
-	throw NotImplementedException("EXECUTE JOB is not supported by a %s catalog", GetCatalogType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("EXECUTE JOB is not supported by a ", GetCatalogType(), " catalog"));
 }
 
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {

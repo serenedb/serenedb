@@ -221,7 +221,7 @@ void LastvalFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterSequenceFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   const auto int8 = duckdb::LogicalType::BIGINT;

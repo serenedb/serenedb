@@ -90,16 +90,24 @@ CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);
 
+using SetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                     duckdb::SetScope scope,
+                                     duckdb::Value& parameter);
+using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                       duckdb::SetScope scope);
+
 struct VariableDescription {
   duckdb::SettingAccess access;
   duckdb::LogicalTypeId type;
   std::string_view description;
-  duckdb::Value (*default_value)() = nullptr;  // called at registration time
-  duckdb::set_option_callback_t set_callback = nullptr;
-  duckdb::reset_option_callback_t reset_callback = nullptr;
+  duckdb::Value (*default_value)() = nullptr;
+  SetVariableCallback set_callback = nullptr;
+  ResetVariableCallback reset_callback = nullptr;
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   bool rebind = false;
 };
+
+const VariableDescription* FindVariable(std::string_view name);
 
 std::string_view GetOriginalName(std::string_view name);
 
@@ -109,8 +117,6 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
 bool IsNonTransactionalSetting(std::string_view name);
 
 namespace connector {
-
-void RegisterConfigVariables(duckdb::DBConfig& config);
 
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,

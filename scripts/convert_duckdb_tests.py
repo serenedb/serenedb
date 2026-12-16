@@ -218,12 +218,16 @@ DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZ
 CREATE_INDEX = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", re.I)
 ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\b", re.I | re.S)
 SYSTEM_FUNCTIONS = re.compile(
-    r"\b(truncate_|parse_)?duckdb_(approx_database_count|available_metrics|catalog_sets|columns|connection_count|constraints|"
+    r"\b(truncate_|parse_)?duckdb_(available_metrics|catalog_sets|columns|constraints|"
     r"coordinate_systems|databases|deferred_catalog|dependencies|encode_key|eviction_queues|external_file_cache|"
     r"external_resource_types|external_resources|format_sql|functions|indexes|keywords|log_contexts|log_message|"
     r"logs_parsed|logs|md_to_ansi|memory|optimizers|prepared_statements|profiling_settings|schemas|"
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
+EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
+OLD_DEBUG_SETTINGS = re.compile(
+    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
+    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -1122,6 +1126,7 @@ class Converter:
         if "iceberg" in self.needs:
             text = re.sub(r"\b(?:127\.0\.0\.1|localhost):9000\b", "${MINIO_HOST}:${MINIO_PORT}", text)
             text = re.sub(r"\bhttps?://(?:127\.0\.0\.1|localhost):8181\b", "${ICEBERG_REST_URL}", text)
+            text = re.sub(r"\bENDPOINT(\s+'\$\{ICEBERG_REST_URL\})", r"URI\1", text, flags=re.I)
             text = re.sub(r"(\bKEY_ID\s+)'admin'", r"\1'${MINIO_ACCESS_KEY}'", text, flags=re.I)
             text = re.sub(r"(\bSECRET\s+)'password'", r"\1'${MINIO_SECRET_KEY}'", text, flags=re.I)
             text = text.replace("s3://warehouse/", "s3://${MINIO_BUCKET}/warehouse/")
@@ -1398,6 +1403,14 @@ class Converter:
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
+        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
+        if debug != renamed:
+            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
+        renamed = debug
+        named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
+        if named != renamed:
+            self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")
+        renamed = named
         own = ART_INDEX.sub(r"\1", renamed)
         if own != renamed:
             self.change(line, "an ART index is created as serened's own index")
@@ -2297,7 +2310,8 @@ def node_to_ours(node):
     if node[0] == "atom":
         return atom_to_ours(node[1])
     if node[0] == "list":
-        return "{" + ",".join(pg_quote(node_to_ours(n), "array") for n in node[1]) + "}"
+        return "{" + ",".join(node_to_ours(n) if n[0] in ("list", "map") else pg_quote(node_to_ours(n), "array")
+                              for n in node[1]) + "}"
     if node[0] == "struct":
         return "(" + ",".join(pg_quote(node_to_ours(v), "record") for _, v in node[1]) + ")"
     pairs = ["(" + pg_quote(node_to_ours(k), "record") + "," + pg_quote(node_to_ours(v), "record") + ")"

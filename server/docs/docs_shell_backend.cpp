@@ -33,10 +33,10 @@
 #include <exception>
 #include <initializer_list>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/shell/shell_docs.hpp>
 #include <iresearch/utils/log.hpp>

@@ -20,7 +20,7 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
@@ -89,7 +89,7 @@ static bool IcebergScanSupportsPushdownType(const FunctionData &bind_data_p, idx
 	return true;
 }
 
-TableFunctionSet IcebergFunctions::GetIcebergScanFunction(ExtensionLoader &loader) {
+TableFunctionSet IcebergFunctions::GetIcebergScanFunction(BuiltinFunctions &loader) {
 	// The iceberg_scan function is constructed by grabbing the parquet scan from the Catalog, then injecting the
 	// IcebergMultiFileReader into it to create a Iceberg-based multi file read
 

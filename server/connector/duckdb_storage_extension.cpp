@@ -21,9 +21,10 @@
 #include "connector/duckdb_storage_extension.h"
 
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/storage/storage_extension.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -72,21 +73,25 @@ std::vector<std::shared_ptr<search::Store>> InvertedStorages(
   return storages;
 }
 
-void RegisterSereneDBStorage(duckdb::DBConfig& config) {
-  auto extension = std::make_shared<duckdb::StorageExtension>();
-  extension->attach = AttachSereneDB;
-  extension->create_transaction_manager = catalog::CreateTransactionManager;
-  duckdb::StorageExtension::Register(config, "serenedb", std::move(extension));
-}
-
-void RegisterSereneDBOptimizers(duckdb::DatabaseInstance& db) {
-  duckdb::PlannerExtension::Register(
-    duckdb::DBConfig::GetConfig(db),
-    duckdb::PlannerExtension{
-      .post_bind_function = &optimizer::WrapVariantOutputs,
-      .get_sql_value_function = &pg::SystemUserValueFunction,
-    });
-  optimizer::RegisterIResearchPlanOptimizer(db);
-}
-
 }  // namespace sdb::connector
+
+duckdb::StorageExtension& duckdb::SereneDBStorage() {
+  static auto storage = [] {
+    duckdb::StorageExtension result;
+    result.attach = sdb::connector::AttachSereneDB;
+    result.create_transaction_manager = sdb::catalog::CreateTransactionManager;
+    return result;
+  }();
+  return storage;
+}
+
+void duckdb::WrapVariantResults(duckdb::PlannerPassInput& input,
+                                duckdb::BoundStatement& statement) {
+  sdb::optimizer::WrapVariantOutputs(input, statement);
+}
+
+duckdb::GetSQLValueFunctionReturnType duckdb::BindSystemUser(
+  duckdb::PlannerPassInput& input, const std::string& column_name,
+  std::unique_ptr<duckdb::ParsedExpression>& result) {
+  return sdb::pg::SystemUserValueFunction(input, column_name, result);
+}

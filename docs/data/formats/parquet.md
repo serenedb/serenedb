@@ -77,7 +77,7 @@ The `read_parquet` function does the same and also reads files with any other ex
 
 <SqlLogicTest id="data/formats/parquet/read_filtered" />
 
-A file whose name does not end in `.parquet`, such as `tickets.parq`, needs `read_parquet`. In the `FROM` clause alone it fails with `No extension found that is capable of reading the file`.
+A file whose name does not end in `.parquet`, such as `tickets.parq`, needs `read_parquet`. In the `FROM` clause alone it fails with `No reader can read the file`.
 
 ## Look inside the file: columns, types, row groups and statistics
 

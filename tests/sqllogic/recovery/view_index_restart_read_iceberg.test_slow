@@ -55,8 +55,13 @@ body
 pudge goes mid
 
 connection after_crash
+statement ok
+REINDEX INDEX virr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('virr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'virr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -66,8 +71,13 @@ statement count 1
 INSERT INTO virr.${__DATABASE__}.t VALUES (4, 'after the restart too');
 
 connection after_crash
+statement ok
+REINDEX INDEX virr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('virr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'virr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

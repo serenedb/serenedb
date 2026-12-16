@@ -404,7 +404,6 @@ void ClusterCatalog::Initialize(bool load_builtin) {
   }
   duckdb::BuiltinFunctions builtin{data, *this};
   builtin.Initialize();
-  duckdb::FunctionList::RegisterFunctions(*this, data);
 }
 
 EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {

@@ -86,23 +86,19 @@ static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
 	if (!hash_aggregate.grouped_aggregate_data.aggregates.empty()) {
 		return false;
 	}
+	if (hash_aggregate.groupings[0].table_data->ReturnsTopGroups()) {
+		return false;
+	}
 	return true;
 }
 
 static void TrySetGroupLimit(PhysicalOperator &plan, idx_t limit) {
-	auto *child = &plan;
-	if (child->type == PhysicalOperatorType::PROJECTION && child->children.size() == 1) {
-		child = &child->children[0].get();
-	}
-	if (child->type != PhysicalOperatorType::HASH_GROUP_BY) {
+	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+	if (!aggregate) {
 		return;
 	}
-	auto &hash_aggregate = child->Cast<PhysicalHashAggregate>();
-	auto &data = hash_aggregate.grouped_aggregate_data;
-	if (GroupedAggregateData::CanLimitGroups(data.groups, data.aggregates, hash_aggregate.grouping_sets,
-	                                         !data.GetGroupingFunctions().empty())) {
-		data.group_limit.limit = limit;
-	}
+	aggregate->grouped_aggregate_data.group_limit.limit = limit;
+	aggregate->TryFuseTopN(0);
 }
 
 static PhysicalOperator &CreateLimitedDistinct(PhysicalPlanGenerator &generator, PhysicalHashAggregate &hash_aggregate,

@@ -37,6 +37,8 @@ public:
 	std::vector<BoundAggregateExpression *> bindings;
 	idx_t filter_count;
 	GroupLimit group_limit;
+	optional_idx minimum_count_aggregate;
+	int64_t minimum_count = 0;
 
 public:
 	idx_t GroupCount() const;
@@ -46,6 +48,7 @@ public:
 	static bool CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
+	static bool SortKeysMatchValues(const std::vector<std::unique_ptr<Expression>> &keys);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,
 	                       std::vector<std::vector<ProjectionIndex>> grouping_functions);

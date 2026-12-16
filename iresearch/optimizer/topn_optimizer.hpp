@@ -10,6 +10,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -32,12 +33,14 @@ public:
 	static bool CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context = nullptr);
 	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
 	                                                                ColumnBinding binding, const LogicalType &type,
-	                                                                bool nulls_first, ExpressionType comparison_type);
+	                                                                bool nulls_first, ExpressionType comparison_type,
+	                                                                optional_idx max_pipeline_breakers = optional_idx());
 
 private:
 	void PushdownDynamicFilters(LogicalTopN &op);
 	void PushdownGroupLimitFilter(LogicalLimit &limit);
 	bool PushdownGroupOrderBound(LogicalTopN &op);
+	void ReserveGroupFilter(LogicalTopN &op);
 	bool PushdownDistinctOrderBound(LogicalTopN &op, idx_t total);
 
 private:

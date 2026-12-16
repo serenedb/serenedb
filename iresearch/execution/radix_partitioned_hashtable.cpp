@@ -12,74 +12,31 @@
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/execution/operator/aggregate/group_sort_keys.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "pdqsort.h"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 RadixPartitionedHashTable::RadixPartitionedHashTable(GroupingSet &grouping_set_p, const GroupedAggregateData &op_p,
                                                      TupleDataValidityType group_validity_p)
-    : grouping_set(grouping_set_p), op(op_p), group_validity(group_validity_p) {
-	auto groups_count = op.GroupCount();
-	for (auto group_idx : ProjectionIndex::GetIndexes(groups_count)) {
-		if (grouping_set.find(group_idx) == grouping_set.end()) {
-			null_groups.push_back(group_idx);
-		}
-	}
-	if (grouping_set.empty()) {
-		// Fake a single group with a constant value for aggregation without groups
-		group_types.emplace_back(LogicalType::TINYINT);
-	}
-	for (auto &entry : grouping_set) {
-		group_types.push_back(op.group_types[entry]);
-	}
-	SetGroupingValues();
-
-	auto group_types_copy = group_types;
-	group_types_copy.emplace_back(LogicalType::HASH);
-
-	auto layout = std::make_shared<TupleDataLayout>();
-	auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-	layout->Initialize(std::move(group_types_copy), std::move(aggregate_objects), group_validity);
-	layout_ptr = std::move(layout);
+    : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {
 }
 
-void RadixPartitionedHashTable::SetGroupingValues() {
-	// Compute the GROUPING values:
-	// For each parameter to the GROUPING clause, we check if the hash table groups on this particular group
-	// If it does, we return 0, otherwise we return 1
-	// We then use bitshifts to combine these values
-	auto &grouping_functions = op.GetGroupingFunctions();
-	for (auto &grouping : grouping_functions) {
-		int64_t grouping_value = 0;
-		D_ASSERT(grouping.size() < sizeof(int64_t) * 8);
-		for (idx_t i = 0; i < grouping.size(); i++) {
-			if (grouping_set.find(grouping[i]) == grouping_set.end()) {
-				// We don't group on this value!
-				grouping_value += 1LL << (grouping.size() - (i + 1));
-			}
-		}
-		grouping_values.push_back(Value::BIGINT(grouping_value));
+void RadixPartitionedHashTable::AddParams(InsertionOrderPreservingMap<std::string> &result) const {
+	if (op.group_limit.limit.IsValid()) {
+		result["Group Limit"] = absl::StrCat(op.group_limit.limit.GetIndex());
 	}
-}
-
-std::shared_ptr<TupleDataLayout> RadixPartitionedHashTable::GetLayoutPtr() const {
-	return layout_ptr;
-}
-
-const TupleDataLayout &RadixPartitionedHashTable::GetLayout() const {
-	return *layout_ptr;
-}
-
-std::unique_ptr<GroupedAggregateHashTable> RadixPartitionedHashTable::CreateHT(ClientContext &context, const idx_t capacity,
-                                                                          const idx_t radix_bits) const {
-	return std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), group_types, op.payload_types,
-	                                            op.bindings, capacity, radix_bits, group_validity);
+	if (op.minimum_count_aggregate.IsValid()) {
+		result["Minimum Count"] = absl::StrCat(op.minimum_count);
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -206,6 +163,380 @@ public:
 	static constexpr idx_t EXPORTED_STATE_MEMORY_MULTIPLIER = 2;
 };
 
+struct GroupRank {
+	struct Column {
+		bool aggregate;
+		idx_t index;
+	};
+
+	GroupRank(const RadixPartitionedHashTable &radix_ht, const GroupLimit &group_limit);
+
+	static std::unique_ptr<GroupRank> TryCreate(const RadixPartitionedHashTable &radix_ht);
+
+	idx_t limit;
+	std::vector<Column> columns;
+	std::vector<column_t> group_columns;
+	std::vector<LogicalType> types;
+	std::vector<OrderModifiers> order;
+	idx_t key_width;
+	SortKeyBoundary boundary;
+};
+
+struct CountPruning {
+	CountPruning(idx_t count_offset_p, idx_t limit_p, int64_t minimum_p, bool strict_p)
+	    : count_offset(count_offset_p), limit(limit_p), minimum(minimum_p), strict(strict_p), floor(minimum_p) {
+	}
+
+	static std::unique_ptr<CountPruning> TryCreate(const RadixPartitionedHashTable &radix_ht, optional_ptr<GroupRank> rank);
+
+	void Reset() {
+		floor = minimum;
+	}
+
+	const idx_t count_offset;
+	const idx_t limit;
+	const int64_t minimum;
+	const bool strict;
+	std::atomic<int64_t> floor;
+};
+
+static LogicalType GroupRankType(const RadixPartitionedHashTable &radix_ht, idx_t column) {
+	const auto group_count = radix_ht.op.GroupCount();
+	return column < group_count ? radix_ht.group_types[column]
+	                            : radix_ht.op.aggregate_return_types[column - group_count];
+}
+
+GroupRank::GroupRank(const RadixPartitionedHashTable &radix_ht, const GroupLimit &group_limit)
+    : limit(group_limit.limit.GetIndex()), order(group_limit.order),
+      boundary(GroupRankType(radix_ht, group_limit.columns[0]), group_limit.order[0], nullptr) {
+	const auto group_count = radix_ht.op.GroupCount();
+	for (const auto column : group_limit.columns) {
+		if (column < group_count) {
+			columns.push_back({false, group_columns.size()});
+			group_columns.push_back(column);
+		} else {
+			columns.push_back({true, column - group_count});
+		}
+		types.push_back(GroupRankType(radix_ht, column));
+	}
+	key_width = ConstantSortKeyWidth(types);
+}
+
+std::unique_ptr<GroupRank> GroupRank::TryCreate(const RadixPartitionedHashTable &radix_ht) {
+	auto &group_limit = radix_ht.op.group_limit;
+	if (!group_limit.RanksByAggregate(radix_ht.op.GroupCount())) {
+		return nullptr;
+	}
+	D_ASSERT(group_limit.limit.IsValid() && group_limit.limit.GetIndex() != 0);
+	return std::make_unique<GroupRank>(radix_ht, group_limit);
+}
+
+std::unique_ptr<CountPruning> CountPruning::TryCreate(const RadixPartitionedHashTable &radix_ht,
+                                                 optional_ptr<GroupRank> rank) {
+	const auto &layout = radix_ht.GetLayout();
+	const auto &data = radix_ht.op;
+	if (!rank) {
+		if (!data.minimum_count_aggregate.IsValid()) {
+			return nullptr;
+		}
+		const auto count_offset = layout.GetOffsets()[layout.ColumnCount() + data.minimum_count_aggregate.GetIndex()];
+		return std::make_unique<CountPruning>(count_offset, 0, data.minimum_count, false);
+	}
+	const auto &first = rank->columns[0];
+	if (!first.aggregate || rank->order[0].order_type != OrderType::DESCENDING) {
+		return nullptr;
+	}
+	for (idx_t i = 1; i < rank->columns.size(); i++) {
+		if (rank->columns[i].aggregate) {
+			return nullptr;
+		}
+	}
+	const auto &name = layout.GetAggregates()[first.index].function.GetName();
+	if (name != CountStarFun::Name && name != CountFun::Name) {
+		return nullptr;
+	}
+	return std::make_unique<CountPruning>(layout.GetOffsets()[layout.ColumnCount() + first.index], rank->limit,
+	                                      NumericLimits<int64_t>::Minimum(), rank->columns.size() == 1);
+}
+
+static idx_t KeepCounted(const data_ptr_t rows[], idx_t count, idx_t count_offset, int64_t minimum, data_ptr_t kept[]) {
+	idx_t kept_count = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = rows[i];
+		kept[kept_count] = row;
+		kept_count += Load<int64_t>(row + count_offset) >= minimum;
+	}
+	return kept_count;
+}
+
+static int64_t NthLargestCount(const CountPruning &pruning, const data_ptr_t group_rows[], const idx_t count,
+                               int64_t counts[]) {
+	D_ASSERT(count >= pruning.limit);
+	for (idx_t i = 0; i < count; i++) {
+		counts[i] = Load<int64_t>(group_rows[i] + pruning.count_offset);
+	}
+	const auto nth = counts + pruning.limit - 1;
+	duckdb_pdqsort::nth_element_branchless(counts, nth, counts + count, std::greater<int64_t>());
+	return *nth;
+}
+
+static void RaiseFloorFromTable(CountPruning &pruning, const GroupedAggregateHashTable &ht) {
+	static constexpr idx_t SAMPLED_GROUPS = 65536;
+	const auto sampled = MinValue<idx_t>(ht.Count(), SAMPLED_GROUPS);
+	if (sampled < pruning.limit) {
+		return;
+	}
+	auto group_rows = std::make_unique_for_overwrite<data_ptr_t[]>(sampled);
+	const auto found = ht.GroupRows(group_rows.get(), sampled);
+	if (found < pruning.limit) {
+		return;
+	}
+	auto counts = std::make_unique_for_overwrite<int64_t[]>(found);
+	const auto floor = NthLargestCount(pruning, group_rows.get(), found, counts.get()) - int64_t(pruning.strict);
+	AtomicMax(pruning.floor, floor, std::memory_order_relaxed);
+}
+
+class TopCandidates {
+public:
+	explicit TopCandidates(CountPruning &pruning_p) : pruning(pruning_p) {
+	}
+
+	void Reset(idx_t partition_rows);
+	void Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count);
+	bool GaveUp() const {
+		return gave_up;
+	}
+	void Refresh() {
+		if (!gave_up && row_count >= pruning.limit) {
+			Shrink();
+		}
+	}
+	idx_t Finish();
+	data_ptr_t *Rows() {
+		return rows.get();
+	}
+
+private:
+	idx_t FirstCompaction() const {
+		return MaxValue<idx_t>(4 * pruning.limit, 2 * STANDARD_VECTOR_SIZE);
+	}
+	void Compact();
+	void Shrink();
+
+	CountPruning &pruning;
+	idx_t maximum = 0;
+	idx_t capacity = 0;
+	std::unique_ptr<data_ptr_t[]> rows;
+	std::unique_ptr<int64_t[]> counts;
+	idx_t row_count = 0;
+	idx_t next_compaction = 0;
+	bool filtering = false;
+	bool distinct = true;
+	bool gave_up = false;
+};
+
+void TopCandidates::Reset(idx_t partition_rows) {
+	maximum = MaxValue<idx_t>(MaxValue<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE), partition_rows / 16);
+	const auto needed = MinValue<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
+	if (needed > capacity) {
+		capacity = needed;
+		rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
+		counts = std::make_unique_for_overwrite<int64_t[]>(capacity);
+	}
+	row_count = 0;
+	next_compaction = FirstCompaction();
+	filtering = false;
+	distinct = true;
+	gave_up = false;
+}
+
+void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_locations[], idx_t count) {
+	if (gave_up) {
+		return;
+	}
+	D_ASSERT(row_count + count <= capacity);
+	const auto out = rows.get() + row_count;
+	idx_t offered = 0;
+	if (filtering) {
+		const auto minimum = pruning.floor.load(std::memory_order_relaxed) + pruning.strict;
+		offered = KeepCounted(group_rows, count, pruning.count_offset, minimum, out);
+		distinct = distinct && offered == 0;
+	} else {
+		for (idx_t i = 0; i < count; i++) {
+			const auto row = group_rows[i];
+			out[offered] = row;
+			offered += row == row_locations[i];
+		}
+	}
+	row_count += offered;
+	if (row_count >= next_compaction) {
+		Shrink();
+	}
+}
+
+void TopCandidates::Shrink() {
+	Compact();
+	if (row_count > maximum) {
+		gave_up = true;
+		row_count = 0;
+		return;
+	}
+	next_compaction = MaxValue<idx_t>(2 * row_count, FirstCompaction());
+}
+
+void TopCandidates::Compact() {
+	const auto begin = rows.get();
+	auto count = row_count;
+	if (!distinct) {
+		duckdb_pdqsort::pdqsort_branchless(begin, begin + count);
+		count = NumericCast<idx_t>(std::ranges::unique(begin, begin + count).begin() - begin);
+		distinct = true;
+	}
+	if (count >= pruning.limit) {
+		AtomicMax(pruning.floor, NthLargestCount(pruning, begin, count, counts.get()), std::memory_order_relaxed);
+	}
+	row_count =
+	    KeepCounted(begin, count, pruning.count_offset, pruning.floor.load(std::memory_order_relaxed), begin);
+	filtering = true;
+}
+
+idx_t TopCandidates::Finish() {
+	D_ASSERT(!gave_up);
+	Compact();
+	return row_count;
+}
+
+class CountBins final : public GroupedAggregateHashTable::RowFilter {
+public:
+	CountBins(CountPruning &pruning_p, idx_t hash_offset_p) : pruning(pruning_p), hash_offset(hash_offset_p) {
+	}
+
+	bool Prunes(idx_t row_count, double mean_count) const {
+		return double(Threshold()) * double(BinCount(row_count)) > mean_count * double(row_count);
+	}
+	idx_t KeptRows(idx_t row_count) const;
+	void Reset(idx_t row_count) final;
+	void ResetPositional(idx_t row_count);
+	void Add(const data_ptr_t rows[], idx_t count) final;
+	void Split(optional_idx position, const data_ptr_t rows[], idx_t count, sel_t merge[], idx_t &merge_count,
+	           sel_t drop[], idx_t &drop_count) final;
+
+private:
+	static constexpr idx_t ROWS_PER_BIN = 16;
+	static constexpr idx_t MINIMUM_BITS = 6;
+	static constexpr idx_t MAXIMUM_BITS = 16;
+
+	template <bool POSITIONAL>
+	void AddRows(const data_ptr_t rows[], idx_t count);
+
+	static idx_t BinCount(idx_t row_count) {
+		idx_t bits = MINIMUM_BITS;
+		while (bits < MAXIMUM_BITS && (ROWS_PER_BIN << bits) < row_count) {
+			bits++;
+		}
+		return idx_t(1) << bits;
+	}
+	uint32_t Threshold() const {
+		return uint32_t(std::clamp<int64_t>(pruning.floor.load(std::memory_order_relaxed), 0,
+		                                    NumericLimits<uint32_t>::Maximum()));
+	}
+
+	CountPruning &pruning;
+	const idx_t hash_offset;
+	std::vector<uint32_t> bounds;
+	hash_t mask = 0;
+	std::unique_ptr<uint32_t[]> row_bins;
+	idx_t row_bins_capacity = 0;
+	idx_t positions = 0;
+	bool positional = false;
+};
+
+void CountBins::Reset(const idx_t row_count) {
+	const auto bin_count = BinCount(row_count);
+	mask = bin_count - 1;
+	bounds.assign(bin_count, 0);
+	positional = false;
+	positions = 0;
+}
+
+void CountBins::ResetPositional(const idx_t row_count) {
+	Reset(row_count);
+	positional = true;
+	if (row_count > row_bins_capacity) {
+		row_bins_capacity = row_count;
+		row_bins = std::make_unique_for_overwrite<uint32_t[]>(row_bins_capacity);
+	}
+}
+
+idx_t CountBins::KeptRows(const idx_t row_count) const {
+	const auto threshold = Threshold();
+	const auto bin_count = mask + 1;
+	idx_t kept = 0;
+	for (idx_t bin = 0; bin < bin_count; bin++) {
+		kept += bounds[bin] >= threshold;
+	}
+	return (row_count * kept + bin_count - 1) / bin_count;
+}
+
+template <bool POSITIONAL>
+void CountBins::AddRows(const data_ptr_t rows[], const idx_t count) {
+	const auto count_offset = pruning.count_offset;
+	const auto bin_bounds = bounds.data();
+	const auto bins_of_rows = row_bins.get() + positions;
+	for (idx_t i = 0; i < count; i++) {
+		const auto row = rows[i];
+		const auto bin = uint32_t(Load<hash_t>(row + hash_offset) & mask);
+		auto &bound = bin_bounds[bin];
+		bound = uint32_t(MinValue<uint64_t>(uint64_t(bound) + uint64_t(Load<int64_t>(row + count_offset)),
+		                                    NumericLimits<uint32_t>::Maximum()));
+		if constexpr (POSITIONAL) {
+			bins_of_rows[i] = bin;
+		}
+	}
+	if constexpr (POSITIONAL) {
+		positions += count;
+	}
+}
+
+void CountBins::Add(const data_ptr_t rows[], const idx_t count) {
+	if (positional) {
+		AddRows<true>(rows, count);
+	} else {
+		AddRows<false>(rows, count);
+	}
+}
+
+template <class BIN_OF>
+static void SplitByBins(const uint32_t bin_bounds[], const uint32_t threshold, const idx_t count, BIN_OF &&bin_of,
+                        sel_t merge[], idx_t &merge_count, sel_t drop[], idx_t &drop_count) {
+	idx_t merged = 0;
+	idx_t dropped = 0;
+	for (idx_t i = 0; i < count; i++) {
+		const auto keep = bin_bounds[bin_of(i)] >= threshold;
+		merge[merged] = sel_t(i);
+		merged += keep;
+		drop[dropped] = sel_t(i);
+		dropped += !keep;
+	}
+	merge_count = merged;
+	drop_count = dropped;
+}
+
+void CountBins::Split(const optional_idx position, const data_ptr_t rows[], const idx_t count, sel_t merge[],
+                      idx_t &merge_count, sel_t drop[], idx_t &drop_count) {
+	if (positional && position.IsValid()) {
+		D_ASSERT(position.GetIndex() + count <= positions);
+		const auto bins_of_rows = row_bins.get() + position.GetIndex();
+		SplitByBins(
+		    bounds.data(), Threshold(), count, [&](const idx_t i) { return bins_of_rows[i]; }, merge, merge_count,
+		    drop, drop_count);
+		return;
+	}
+	SplitByBins(
+	    bounds.data(), Threshold(), count, [&](const idx_t i) { return Load<hash_t>(rows[i] + hash_offset) & mask; },
+	    merge, merge_count, drop, drop_count);
+}
+
 class RadixHTGlobalSinkState : public GlobalSinkState {
 public:
 	RadixHTGlobalSinkState(ClientContext &context, const RadixPartitionedHashTable &radix_ht);
@@ -274,6 +605,7 @@ public:
 
 	//! Total count before combining
 	idx_t count_before_combining;
+	idx_t sink_rows = 0;
 	//! Maximum partition size if all unique
 	idx_t max_partition_size;
 
@@ -281,6 +613,8 @@ public:
 	std::unique_ptr<GroupedAggregateHashTable> admitted ABSL_GUARDED_BY(admission_lock);
 	std::atomic<const GroupedAggregateHashTable *> full_admitted {nullptr};
 	std::unique_ptr<GroupLimitBound> group_bound;
+	std::unique_ptr<GroupRank> rank;
+	std::unique_ptr<CountPruning> pruning;
 };
 
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p)
@@ -298,6 +632,8 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 	stored_allocators.reserve(number_of_threads);
 	if (radix_ht.grouping_set.size() == radix_ht.op.GroupCount()) {
 		group_bound = GroupLimitBound::TryCreate(radix_ht.group_types, radix_ht.op.group_limit);
+		rank = GroupRank::TryCreate(radix_ht);
+		pruning = CountPruning::TryCreate(radix_ht, rank.get());
 	}
 
 	minimum_reservation = MinimumReservation();
@@ -522,11 +858,10 @@ public:
 	idx_t generation_count = 0;
 
 	std::unique_ptr<GroupedAggregateHashTable> admitted;
-	AggregateHTLookupState lookup_state;
-	AggregateHTLookupState full_lookup_state;
+	std::unique_ptr<AggregateHTLookupState> lookup_state;
+	std::unique_ptr<AggregateHTLookupState> full_lookup_state;
 	SelectionVector admitted_sel {STANDARD_VECTOR_SIZE};
-	DataChunk admitted_groups;
-	DataChunk admitted_payload;
+	AdmittedGroups admitted_groups;
 	std::unique_ptr<GroupLimitBoundSink> bound;
 };
 
@@ -559,8 +894,8 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	generations.clear();
 	generation_count = 0;
 	admitted.reset();
-	lookup_state.initialized = false;
-	full_lookup_state.initialized = false;
+	lookup_state.reset();
+	full_lookup_state.reset();
 	bound.reset();
 	if (!ht) {
 		adapted = false;
@@ -615,6 +950,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	gstate.finalize_done = 0;
 	gstate.scan_pin_properties = TupleDataPinProperties::DESTROY_AFTER_DONE;
 	gstate.count_before_combining = 0;
+	gstate.sink_rows = 0;
 	gstate.max_partition_size = 0;
 	{
 		const absl::MutexLock guard {gstate.admission_lock};
@@ -624,6 +960,12 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	if (gstate.group_bound) {
 		gstate.group_bound->Reset();
 	}
+	if (gstate.rank) {
+		gstate.rank->boundary.Reset();
+	}
+	if (gstate.pruning) {
+		gstate.pruning->Reset();
+	}
 	gstate.frozen = false;
 }
 
@@ -632,25 +974,6 @@ void RadixPartitionedHashTable::ResetLocalSinkState(ExecutionContext &context, G
 	auto &gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
 	auto &lstate = lstate_p.Cast<RadixHTLocalSinkState>();
 	lstate.ResetForReuse(*this, gstate);
-}
-
-void RadixPartitionedHashTable::PopulateGroupChunk(DataChunk &group_chunk, DataChunk &input_chunk) const {
-	idx_t chunk_index = 0;
-	// Populate the group_chunk
-	for (auto &group_idx : grouping_set) {
-		// Retrieve the expression containing the index in the input chunk
-		auto &group = op.groups[group_idx];
-		D_ASSERT(group->GetExpressionType() == ExpressionType::BOUND_REF);
-		auto &bound_ref_expr = group->Cast<BoundReferenceExpression>();
-		// Reference from input_chunk[group.index] -> group_chunk[chunk_index]
-		group_chunk.data[chunk_index++].Reference(input_chunk.data[bound_ref_expr.Index()]);
-	}
-	group_chunk.SetChildCardinality(input_chunk.size());
-	// the fake group for empty grouping_set was created with v_size=STANDARD_VECTOR_SIZE - resize to match
-	if (grouping_set.empty()) {
-		FlatVector::SetSize(group_chunk.data[0], count_t(input_chunk.size()));
-	}
-	group_chunk.Verify();
 }
 
 void CopyGroups(GroupedAggregateHashTable &source, GroupedAggregateHashTable &target,
@@ -669,8 +992,12 @@ void CopyGroups(GroupedAggregateHashTable &source, GroupedAggregateHashTable &ta
 
 idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix_ht, RadixHTGlobalSinkState &gstate,
                   RadixHTLocalSinkState &lstate, DataChunk &groups) {
+	if (!lstate.lookup_state) {
+		lstate.lookup_state = std::make_unique<AggregateHTLookupState>();
+		lstate.full_lookup_state = std::make_unique<AggregateHTLookupState>();
+	}
 	if (const auto full = gstate.full_admitted.load(std::memory_order_acquire)) {
-		return full->LookupGroups(groups, lstate.full_lookup_state, lstate.admitted_sel);
+		return full->LookupGroups(groups, *lstate.full_lookup_state, lstate.admitted_sel);
 	}
 	auto &allocator = BufferAllocator::Get(context);
 	if (!lstate.admitted) {
@@ -678,7 +1005,7 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 		    std::make_unique<GroupedAggregateHashTable>(context, allocator, radix_ht.group_types, radix_ht.group_validity);
 	}
 	auto &local = *lstate.admitted;
-	const auto found = local.LookupGroups(groups, lstate.lookup_state, lstate.admitted_sel);
+	const auto found = local.LookupGroups(groups, *lstate.lookup_state, lstate.admitted_sel);
 	if (found == groups.size()) {
 		return found;
 	}
@@ -719,11 +1046,11 @@ idx_t AdmitGroups(ClientContext &context, const RadixPartitionedHashTable &radix
 		}
 		if (global.Count() >= limit) {
 			gstate.full_admitted.store(&global, std::memory_order_release);
-			return global.LookupGroups(groups, lstate.full_lookup_state, lstate.admitted_sel);
+			return global.LookupGroups(groups, *lstate.full_lookup_state, lstate.admitted_sel);
 		}
 		CopyGroups(global, local, radix_ht.group_types);
 	}
-	return local.LookupGroups(groups, lstate.lookup_state, lstate.admitted_sel);
+	return local.LookupGroups(groups, *lstate.lookup_state, lstate.admitted_sel);
 }
 
 void FreezeGroupBound(ClientContext &context, const RadixPartitionedHashTable &radix_ht,
@@ -1098,25 +1425,15 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 				    std::make_unique<GroupLimitBoundSink>(BufferAllocator::Get(context.client), *gstate.group_bound);
 			}
 			bound = lstate.bound.get();
-			admitted = bound->Select(*gstate.group_bound, group_chunk, lstate.admitted_sel);
+			admitted = bound->Admit(*gstate.group_bound, group_chunk, lstate.admitted_sel);
 		} else {
 			admitted = AdmitGroups(context.client, *this, gstate, lstate, group_chunk);
 		}
 		if (admitted == 0) {
 			return;
 		}
-		idx_t new_groups;
-		if (admitted < group_chunk.size()) {
-			if (lstate.admitted_groups.ColumnCount() == 0) {
-				lstate.admitted_groups.InitializeEmpty(group_chunk.GetTypes());
-				lstate.admitted_payload.InitializeEmpty(payload_input.GetTypes());
-			}
-			lstate.admitted_groups.Slice(group_chunk, lstate.admitted_sel, admitted);
-			lstate.admitted_payload.Slice(payload_input, lstate.admitted_sel, admitted);
-			new_groups = ht.AddChunk(lstate.admitted_groups, lstate.admitted_payload, filter);
-		} else {
-			new_groups = ht.AddChunk(group_chunk, payload_input, filter);
-		}
+		const auto new_groups =
+		    lstate.admitted_groups.Add(ht, group_chunk, payload_input, filter, lstate.admitted_sel, admitted);
 		if (bound && new_groups != 0) {
 			bound->AddNewGroups(*gstate.group_bound, ht, new_groups, group_chunk.GetTypes(), gstate.any_abandoned);
 		}
@@ -1213,6 +1530,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (!lstate.ht) {
 		return;
 	}
+	if (gstate.rank && gstate.pruning) {
+		RaiseFloorFromTable(*gstate.pruning, *lstate.ht);
+	}
 
 	// Set any_combined, then check one last time whether we need to repartition
 	gstate.any_combined = true;
@@ -1265,6 +1585,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 
 	const absl::MutexLock guard {gstate.lock};
 	D_ASSERT(!gstate.finalized);
+	if (gstate.pruning) {
+		gstate.sink_rows += ht.GetSinkCount();
+	}
 	gstate.local_data.push_back(std::move(lstate.abandoned_data));
 	if (!lstate.abandoned_exported_data.empty()) {
 		if (gstate.uncombined_exported_data.empty()) {
@@ -1457,16 +1780,91 @@ struct GroupBoundSourceState {
 	GroupBoundSourceState(Allocator &allocator, const std::vector<LogicalType> &group_types, const GroupLimitBound &bound)
 	    : filter(allocator, bound) {
 		groups.InitializeEmpty(group_types);
-		for (idx_t i = 0; i < group_types.size(); i++) {
-			columns.push_back(i);
+	}
+
+	GroupLimitBoundFilter filter;
+	DataChunk groups;
+	optional_ptr<const GroupedAggregateHashTable> admitted;
+	AggregateHTLookupState lookup_state;
+};
+
+class RankedRows {
+public:
+	virtual ~RankedRows() = default;
+	virtual void Add(GroupRank &rank, DataChunk &values, const data_ptr_t *rows) = 0;
+	virtual void Finish(GroupRank &rank, std::vector<data_ptr_t> &rows) = 0;
+};
+
+template <typename CODEC>
+class BufferedRankedRows final : public RankedRows {
+public:
+	BufferedRankedRows(Allocator &allocator, const GroupRank &rank)
+	    : buffer(allocator, rank.key_width, rank.limit), filter(allocator, rank.types, rank.order),
+	      sel(STANDARD_VECTOR_SIZE) {
+		admitted.InitializeEmpty(rank.types);
+	}
+
+	void Add(GroupRank &rank, DataChunk &values, const data_ptr_t *rows) final {
+		auto count = values.size();
+		std::reference_wrapper<DataChunk> keys = values;
+		if (filter.Refresh(rank.boundary)) {
+			const auto kept = filter.Admit(values, sel);
+			if (kept == 0) {
+				return;
+			}
+			if (kept < count) {
+				admitted.Slice(values, sel, kept);
+				for (idx_t i = 0; i < kept; i++) {
+					admitted_rows[i] = rows[sel.get_index(i)];
+				}
+				rows = admitted_rows;
+				count = kept;
+				keys = admitted;
+			}
+		}
+		const auto encoded = buffer.Encode(keys.get(), rank.order);
+		for (idx_t i = 0; i < count; i++) {
+			encoded[i].SetPayload(rows[i]);
+		}
+		if (buffer.Add(encoded, count)) {
+			rank.boundary.Update(buffer.LimitBytes());
 		}
 	}
 
-	GroupLimitBoundSource filter;
-	DataChunk groups;
-	std::vector<column_t> columns;
-	optional_ptr<const GroupedAggregateHashTable> admitted;
-	AggregateHTLookupState lookup_state;
+	void Finish(GroupRank &rank, std::vector<data_ptr_t> &rows) final {
+		buffer.Finish(rank.boundary);
+		rows.clear();
+		for (auto &key : buffer.Keys()) {
+			rows.push_back(key.GetPayload());
+		}
+	}
+
+private:
+	GroupSortKeyBuffer<CODEC> buffer;
+	SortKeyBoundaryFilter filter;
+	DataChunk admitted;
+	SelectionVector sel;
+	data_ptr_t admitted_rows[STANDARD_VECTOR_SIZE];
+};
+
+static std::unique_ptr<RankedRows> CreateRankedRows(Allocator &allocator, const GroupRank &rank) {
+	return CreateForSortKeyWidth<BufferedRankedRows, RankedRows, SortKeyType::PAYLOAD_FIXED_16,
+	                             SortKeyType::PAYLOAD_FIXED_24, SortKeyType::PAYLOAD_FIXED_32>(rank.key_width,
+	                                                                                           allocator, rank);
+}
+
+struct GroupRankSource {
+	GroupRankSource(Allocator &allocator, const GroupRank &rank, const TupleDataLayout &layout) {
+		chunk.Initialize(allocator, rank.types);
+		if (!rank.group_columns.empty()) {
+			TupleDataCollection::InitializeChunkState(gather_state, layout.GetTypes(), rank.group_columns);
+		}
+	}
+
+	DataChunk chunk;
+	TupleDataChunkState gather_state;
+	std::vector<data_ptr_t> rows;
+	idx_t emitted = 0;
 };
 
 class RadixHTLocalSourceState : public LocalSourceState {
@@ -1483,7 +1881,15 @@ public:
 private:
 	//! Execute the finalize or scan task
 	void Finalize(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate);
+	void CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition,
+	                   idx_t radix_bits, idx_t max_slice_bits);
 	void Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk);
+	void SelectRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition);
+	void RankRows(GroupRank &rank, RankedRows &ranked, TupleDataCollection &data, Vector &rows, idx_t count);
+	void PublishFloor(CountPruning &pruning);
+	void ScanRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition,
+	                DataChunk &chunk);
+	void EndScan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition);
 
 public:
 	//! Current status of a Scan
@@ -1511,6 +1917,12 @@ private:
 	std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
 	SelectionVector bound_sel {STANDARD_VECTOR_SIZE};
 	std::unique_ptr<GroupBoundSourceState> bound;
+	std::unique_ptr<TopCandidates> candidates;
+	idx_t candidates_partition = DConstants::INVALID_INDEX;
+	std::unique_ptr<CountBins> bins;
+	std::vector<int64_t> top_counts;
+	std::unique_ptr<GroupRankSource> rank_source;
+	bool ranked = false;
 };
 
 std::unique_ptr<GlobalSourceState> RadixPartitionedHashTable::GetGlobalSourceState(ClientContext &context) const {
@@ -1593,6 +2005,12 @@ void RadixHTLocalSourceState::ResetForReuse() {
 	scan_state.Reset();
 	scan_chunk.Reset();
 	bound.reset();
+	candidates.reset();
+	candidates_partition = DConstants::INVALID_INDEX;
+	bins.reset();
+	top_counts.clear();
+	rank_source.reset();
+	ranked = false;
 }
 
 void RadixPartitionedHashTable::ResetLocalSourceState(ExecutionContext &context, LocalSourceState &lstate_p) const {
@@ -1615,6 +2033,111 @@ void RadixHTLocalSourceState::ExecuteTask(RadixHTGlobalSinkState &sink, RadixHTG
 	}
 }
 
+static idx_t FinalizeCapacityLimit(ClientContext &context, const TupleDataCollection &data) {
+	const auto n_threads = TaskScheduler::QueryThreads(context);
+	const auto memory_limit = BufferManager::GetBufferManager(context).GetMaxMemory();
+	const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
+	const idx_t size_per_entry = data.SizeInBytes() / MaxValue<idx_t>(data.Count(), 1) +
+	                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
+	return MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
+}
+
+void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
+                                            AggregatePartition &partition, const idx_t radix_bits,
+                                            const idx_t max_slice_bits) {
+	if (!bins) {
+		const auto &layout = sink.radix_ht.GetLayout();
+		bins = std::make_unique<CountBins>(*sink.pruning, layout.GetOffsets()[layout.ColumnCount() - 1]);
+	}
+	const auto mean_count = double(sink.sink_rows) / double(MaxValue<idx_t>(sink.count_before_combining, 1));
+	auto combined_rows = partition.data->Count();
+	const auto filtered = bins->Prunes(combined_rows, mean_count);
+	if (filtered) {
+		bins->ResetPositional(combined_rows);
+		GroupedAggregateHashTable::InPlaceCombine::AddRows(*bins, *partition.data);
+		combined_rows = bins->KeptRows(combined_rows);
+	}
+	const auto sliceable = sink.radix_ht.GetLayout().AllConstant();
+	const auto slice_bits_for = [&](const idx_t rows) {
+		idx_t bits = 0;
+		while (sliceable && (rows >> bits) > sink.config.sink_capacity && bits < max_slice_bits) {
+			bits++;
+		}
+		return bits;
+	};
+	const auto slice_bits = slice_bits_for(combined_rows);
+	const auto ranks_counts = sink.rank != nullptr;
+	auto may_filter = !filtered;
+	const auto skewed = ranks_counts && double(sink.pruning->floor.load(std::memory_order_relaxed)) > mean_count;
+	auto decide_later = ranks_counts && sink.count_before_combining < sink.sink_rows &&
+	                    (filtered ? slice_bits != 0 : skewed && combined_rows > sink.config.sink_capacity);
+
+	const auto table_rows = decide_later ? sink.config.sink_capacity : combined_rows >> slice_bits;
+	const auto capacity_limit = FinalizeCapacityLimit(gstate.context, *partition.data);
+	const auto capacity = MinValue<idx_t>(GroupedAggregateHashTable::GetCapacityForCount(table_rows), capacity_limit);
+	if (!ht) {
+		ht = sink.radix_ht.CreateHT(gstate.context, capacity, 0);
+	} else {
+		ht->Abandon(capacity);
+	}
+
+	partition.combine_chunk_count = partition.data->ChunkCount();
+	partition.combined_in_place = true;
+	if (ranks_counts) {
+		if (!candidates) {
+			candidates = std::make_unique<TopCandidates>(*sink.pruning);
+		}
+		candidates->Reset(partition.data->Count());
+		candidates_partition = task_idx;
+	}
+	GroupedAggregateHashTable::InPlaceCombine combine(*ht, partition.data, partition.alive, radix_bits, ranks_counts);
+	if (filtered) {
+		combine.UseFilter(*bins);
+	}
+	if (slice_bits != 0 && !decide_later) {
+		combine.Slice(slice_bits);
+	}
+	const auto start_filter = [&] {
+		if (may_filter && 2 * combine.PendingRows() >= combine.UnfinishedRows() &&
+		    bins->Prunes(combine.UnfinishedRows(), mean_count)) {
+			combine.Filter(*bins);
+			may_filter = false;
+		}
+	};
+	start_filter();
+	while (combine.Next()) {
+		partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
+		if (ranks_counts) {
+			candidates->Offer(combine.ChunkGroups(), combine.ChunkRows(), combine.ChunkSize());
+		}
+		start_filter();
+		if (decide_later && combine.PendingRows() != 0 && ht->Count() + STANDARD_VECTOR_SIZE > ht->ResizeThreshold()) {
+			decide_later = false;
+			candidates->Refresh();
+			start_filter();
+			const auto kept_rows = [&](const idx_t rows) {
+				return may_filter ? rows : bins->KeptRows(rows);
+			};
+			const auto bits = slice_bits_for(kept_rows(combine.UnfinishedRows()));
+			if (bits != 0) {
+				combine.Slice(bits);
+				candidates->Reset(combine.UnfinishedRows());
+			} else {
+				const auto needed = MinValue<idx_t>(
+				    GroupedAggregateHashTable::GetCapacityForCount(ht->Count() + kept_rows(combine.PendingRows())),
+				    capacity_limit);
+				if (needed > ht->Capacity()) {
+					ht->Resize(needed);
+				}
+			}
+		}
+	}
+	partition.group_count = combine.Finish();
+	if (ranks_counts && partition.group_count <= sink.rank->limit) {
+		partition.data->Unpin();
+	}
+}
+
 void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate) {
 	D_ASSERT(task == RadixHTSourceTaskType::FINALIZE);
 	D_ASSERT(scan_status != RadixHTScanStatus::IN_PROGRESS);
@@ -1627,50 +2150,54 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 	const auto max_slice_bits =
 	    MinValue(RadixHTConfig::MAXIMUM_FINALIZE_SLICE_BITS,
 	             RadixPartitioning::MAX_RADIX_BITS - MinValue(radix_bits, RadixPartitioning::MAX_RADIX_BITS));
-	idx_t slice_bits = 0;
-	if (!imports_states && sink.radix_ht.GetLayout().AllConstant()) {
-		while ((partition.data->Count() >> slice_bits) > sink.config.sink_capacity && slice_bits < max_slice_bits) {
-			slice_bits++;
-		}
-	}
-	const auto fresh_ht = !ht || imports_states;
-	if (fresh_ht) {
-		// This capacity would always be sufficient for all data
-		const auto exported_count = partition.exported_data ? partition.exported_data->Count() : 0;
-		const auto capacity =
-		    GroupedAggregateHashTable::GetCapacityForCount((partition.data->Count() >> slice_bits) + exported_count);
-
-		// However, we will limit the initial capacity so we don't do a huge over-allocation
-		const auto n_threads = TaskScheduler::QueryThreads(gstate.context);
-		const auto memory_limit = BufferManager::GetBufferManager(gstate.context).GetMaxMemory();
-		const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
-
-		const idx_t size_per_entry = partition.data->SizeInBytes() / MaxValue<idx_t>(partition.data->Count(), 1) +
-		                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
-		// but not lower than the initial capacity
-		const auto capacity_limit =
-		    MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
-
-		ht = sink.radix_ht.CreateHT(gstate.context, MinValue<idx_t>(capacity, capacity_limit), 0);
-	} else {
-		ht->Abandon();
-	}
-
-	// Now combine the uncombined data using this thread's HT
-	partition.combine_chunk_count = partition.data->ChunkCount();
 	const auto in_place =
 	    !imports_states &&
 	    absl::c_none_of(sink.radix_ht.GetLayout().GetTypes(),
 	                    [](const LogicalType &type) { return TypeVisitor::Contains(type, LogicalTypeId::ARRAY); });
-	partition.combined_in_place = in_place;
-	if (in_place && slice_bits != 0) {
-		partition.group_count =
-		    ht->CombineSliced(partition.data, partition.alive, radix_bits, slice_bits, &partition.combined_chunks);
-	} else if (in_place) {
-		partition.alive.Initialize(partition.data->Count());
-		partition.group_count = ht->CombineInPlace(*partition.data, partition.alive, 0, &partition.combined_chunks);
+	if (in_place && sink.pruning) {
+		CombinePruned(sink, gstate, partition, radix_bits, max_slice_bits);
 	} else {
-		ht->Combine(*partition.data, &partition.combined_chunks);
+		idx_t slice_bits = 0;
+		if (!imports_states && sink.radix_ht.GetLayout().AllConstant()) {
+			while ((partition.data->Count() >> slice_bits) > sink.config.sink_capacity && slice_bits < max_slice_bits) {
+				slice_bits++;
+			}
+		}
+		const auto fresh_ht = !ht || imports_states;
+		if (fresh_ht) {
+			// This capacity would always be sufficient for all data
+			const auto exported_count = partition.exported_data ? partition.exported_data->Count() : 0;
+			const auto capacity =
+			    GroupedAggregateHashTable::GetCapacityForCount((partition.data->Count() >> slice_bits) + exported_count);
+
+			// However, we will limit the initial capacity so we don't do a huge over-allocation
+			const auto n_threads = TaskScheduler::QueryThreads(gstate.context);
+			const auto memory_limit = BufferManager::GetBufferManager(gstate.context).GetMaxMemory();
+			const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
+
+			const idx_t size_per_entry = partition.data->SizeInBytes() / MaxValue<idx_t>(partition.data->Count(), 1) +
+			                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
+			// but not lower than the initial capacity
+			const auto capacity_limit =
+			    MaxValue(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
+
+			ht = sink.radix_ht.CreateHT(gstate.context, MinValue<idx_t>(capacity, capacity_limit), 0);
+		} else {
+			ht->Abandon();
+		}
+
+		// Now combine the uncombined data using this thread's HT
+		partition.combine_chunk_count = partition.data->ChunkCount();
+		partition.combined_in_place = in_place;
+		if (in_place && slice_bits != 0) {
+			partition.group_count =
+			    ht->CombineSliced(partition.data, partition.alive, radix_bits, slice_bits, &partition.combined_chunks);
+		} else if (in_place) {
+			partition.alive.Initialize(partition.data->Count());
+			partition.group_count = ht->CombineInPlace(*partition.data, partition.alive, 0, &partition.combined_chunks);
+		} else {
+			ht->Combine(*partition.data, &partition.combined_chunks);
+		}
 	}
 	if (partition.exported_data) {
 		// Rebuild the exported states on an arena of their own, one chunk at a time, and combine
@@ -1732,12 +2259,22 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 	auto &data_collection = *partition.data;
 
 	if (scan_status == RadixHTScanStatus::INIT) {
-		data_collection.InitializeScan(scan_state, partition.combined_in_place ? std::vector<column_t>() : gstate.column_ids,
-		                               sink.scan_pin_properties);
 		scan_status = RadixHTScanStatus::IN_PROGRESS;
 		scan_row_offset = 0;
 		gstate.started_rows.fetch_add(partition.group_count, std::memory_order_relaxed);
 		gstate.started_partitions.fetch_add(1, std::memory_order_relaxed);
+		ranked = sink.rank && partition.group_count > sink.rank->limit;
+		if (ranked) {
+			SelectRanked(sink, gstate, partition);
+		} else {
+			data_collection.InitializeScan(scan_state,
+			                               partition.combined_in_place ? std::vector<column_t>() : gstate.column_ids,
+			                               sink.scan_pin_properties);
+		}
+	}
+	if (ranked) {
+		ScanRanked(sink, gstate, partition, chunk);
+		return;
 	}
 
 	const auto group_cols = layout.ColumnCount() - 1;
@@ -1829,20 +2366,150 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 			const absl::MutexLock guard {sink.admission_lock};
 			bound->admitted = sink.admitted.get();
 		}
-		bound->groups.ReferenceColumns(scan_chunk, bound->columns);
+		bound->groups.ReferenceColumns(scan_chunk, gstate.column_ids);
 		kept = bound->admitted->LookupGroups(bound->groups, bound->lookup_state, bound_sel);
 	} else {
-		const auto selected = bound->filter.Select(*sink.group_bound, scan_chunk, bound_sel);
-		if (!selected.IsValid()) {
-			return;
-		}
-		kept = selected.GetIndex();
+		kept = bound->filter.Admit(*sink.group_bound, scan_chunk, bound_sel);
 	}
 	if (kept == 0) {
 		chunk.Reset();
 	} else if (kept != chunk.size()) {
 		chunk.Slice(bound_sel, kept);
 	}
+}
+
+void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
+                                      AggregatePartition &partition) {
+	if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE) {
+		partition.data->Reset();
+		partition.allocator.reset();
+		partition.import_allocator.reset();
+	}
+	scan_status = RadixHTScanStatus::DONE;
+	const absl::MutexLock guard {sink.lock};
+	if (++gstate.task_done == sink.partitions.size()) {
+		gstate.finished = true;
+	}
+}
+
+void RadixHTLocalSourceState::RankRows(GroupRank &rank, RankedRows &ranked, TupleDataCollection &data, Vector &rows,
+                                       idx_t count) {
+	auto &source = *rank_source;
+	FlatVector::SetSize(rows, count_t(count));
+	source.chunk.Reset();
+	TupleDataCollection::ResetCachedCastVectors(source.gather_state, rank.group_columns);
+	for (idx_t i = 0; i < rank.columns.size(); i++) {
+		const auto &column = rank.columns[i];
+		if (column.aggregate) {
+			RowOperations::FinalizeState(row_state, layout, rows, column.index, source.chunk.data[i]);
+		} else {
+			data.Gather(rows, *FlatVector::IncrementalSelectionVector(), count, rank.group_columns[column.index],
+			            source.chunk.data[i], *FlatVector::IncrementalSelectionVector(),
+			            source.gather_state.cached_cast_vectors[column.index].get());
+		}
+	}
+	source.chunk.SetChildCardinality(count);
+	ranked.Add(rank, source.chunk, FlatVector::GetData<data_ptr_t>(rows));
+}
+
+void RadixHTLocalSourceState::PublishFloor(CountPruning &pruning) {
+	for (const auto row : rank_source->rows) {
+		const auto count = Load<int64_t>(row + pruning.count_offset);
+		if (top_counts.size() < pruning.limit) {
+			top_counts.push_back(count);
+			std::push_heap(top_counts.begin(), top_counts.end(), std::greater<int64_t>());
+		} else if (count > top_counts.front()) {
+			std::pop_heap(top_counts.begin(), top_counts.end(), std::greater<int64_t>());
+			top_counts.back() = count;
+			std::push_heap(top_counts.begin(), top_counts.end(), std::greater<int64_t>());
+		}
+	}
+	if (top_counts.size() == pruning.limit) {
+		AtomicMax(pruning.floor, top_counts.front(), std::memory_order_relaxed);
+	}
+}
+
+void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
+                                           AggregatePartition &partition) {
+	auto &rank = *sink.rank;
+	if (!rank_source) {
+		rank_source = std::make_unique<GroupRankSource>(BufferAllocator::Get(gstate.context), rank, layout);
+	}
+	auto &source = *rank_source;
+	source.emitted = 0;
+	const auto offered = candidates_partition == task_idx && !candidates->GaveUp();
+	candidates_partition = DConstants::INVALID_INDEX;
+	idx_t candidate_count = 0;
+	if (offered) {
+		candidate_count = candidates->Finish();
+		gstate.scanned_rows.fetch_add(partition.group_count, std::memory_order_relaxed);
+		if (candidate_count <= rank.limit) {
+			const auto candidate_rows = candidates->Rows();
+			source.rows.assign(candidate_rows, candidate_rows + candidate_count);
+			PublishFloor(*sink.pruning);
+			return;
+		}
+	}
+	auto ranked = CreateRankedRows(BufferAllocator::Get(gstate.context), rank);
+	auto &data_collection = *partition.data;
+	if (offered) {
+		const auto candidate_rows = candidates->Rows();
+		for (idx_t offset = 0; offset < candidate_count; offset += STANDARD_VECTOR_SIZE) {
+			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, candidate_count - offset);
+			Vector candidate_vector(LogicalType::POINTER, data_ptr_cast(candidate_rows + offset), count);
+			RankRows(rank, *ranked, data_collection, candidate_vector, count);
+		}
+	} else {
+		data_collection.InitializeScan(scan_state, std::vector<column_t>(), TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
+		auto &locations = scan_state.chunk_state.row_locations;
+		idx_t row_offset = 0;
+		while (data_collection.Scan(scan_state, location_chunk)) {
+			const auto count = location_chunk.size();
+			auto alive_count = count;
+			std::reference_wrapper<Vector> rows = locations;
+			if (partition.combined_in_place) {
+				alive_count = GroupedAggregateHashTable::SelectAlive(
+				    partition.alive, row_offset, FlatVector::GetData<data_ptr_t>(locations), count,
+				    FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations));
+				rows = alive_row_locations;
+			}
+			row_offset += count;
+			if (alive_count == 0) {
+				continue;
+			}
+			gstate.scanned_rows.fetch_add(alive_count, std::memory_order_relaxed);
+			RankRows(rank, *ranked, data_collection, rows.get(), alive_count);
+		}
+	}
+	ranked->Finish(rank, source.rows);
+	if (sink.pruning) {
+		PublishFloor(*sink.pruning);
+	}
+}
+
+void RadixHTLocalSourceState::ScanRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
+                                         AggregatePartition &partition, DataChunk &chunk) {
+	auto &source = *rank_source;
+	auto &data_collection = *partition.data;
+	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, source.rows.size() - source.emitted);
+	if (count == 0) {
+		D_ASSERT(sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE);
+		scan_state.Reset();
+		if (layout.HasDestructor()) {
+			GroupedAggregateHashTable::DestroyStates(row_state, data_collection, 0, 0,
+			                                         partition.combined_in_place ? &partition.alive : nullptr);
+		}
+		EndScan(sink, gstate, partition);
+		return;
+	}
+	Vector ranked_rows(LogicalType::POINTER, data_ptr_cast(source.rows.data() + source.emitted), count);
+	source.emitted += count;
+	scan_chunk.Reset();
+	data_collection.Gather(ranked_rows, *FlatVector::IncrementalSelectionVector(), count, gstate.column_ids, scan_chunk,
+	                       *FlatVector::IncrementalSelectionVector(), alive_cast_vectors);
+	scan_chunk.SetChildCardinality(count);
+	RowOperations::FinalizeStates(row_state, layout, ranked_rows, scan_chunk, layout.ColumnCount() - 1);
+	sink.radix_ht.PopulateOutput(scan_chunk, chunk);
 }
 
 bool RadixHTLocalSourceState::TaskFinished() {

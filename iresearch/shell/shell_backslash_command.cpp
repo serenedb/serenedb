@@ -563,7 +563,7 @@ bool ShellState::SetPrintOption(const std::string &name, const char *value, bool
 			} else {
 				return fail(absl::StrCat("format \"", value,
 				                         "\" is not supported; use a psql format (aligned, unaligned, "
-				                         "wrapped, csv, html, latex) or a duckdb mode (",
+				                         "wrapped, csv, html, latex) or a shell mode (",
 				                         DuckDBModeNames(), ")"));
 			}
 			cMode = mode;

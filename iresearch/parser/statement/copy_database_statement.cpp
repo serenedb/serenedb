@@ -21,18 +21,19 @@ std::unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
 }
 
 std::string CopyDatabaseStatement::ToString() const {
-	const auto copy_type_name = [&]() -> std::string_view {
+	const auto copy_type_option = [&]() -> std::string_view {
 		switch (copy_type) {
 		case CopyDatabaseType::COPY_DATA:
-			return "DATA";
+			return " (DATA)";
 		case CopyDatabaseType::COPY_SCHEMA:
-			return "SCHEMA";
-		default:
-			throw InternalException("Unsupported CopyDatabaseType");
+			return " (SCHEMA)";
+		case CopyDatabaseType::COPY_SCHEMA_AND_DATA:
+			return "";
 		}
+		throw InternalException("Unsupported CopyDatabaseType");
 	}();
 	return absl::StrCat("COPY FROM DATABASE ", SQLIdentifier::ToString(from_database), " TO ",
-	                    SQLIdentifier::ToString(to_database), " (", copy_type_name, ")");
+	                    SQLIdentifier::ToString(to_database), copy_type_option);
 }
 
 } // namespace duckdb

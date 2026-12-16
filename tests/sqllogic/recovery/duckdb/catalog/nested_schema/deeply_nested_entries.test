@@ -160,22 +160,20 @@ SELECT nextval('s1.s2.s3.seq'), nextval('${__DATABASE__}.s1.s2.s3.seq');
 ----
 5	6
 
-# PRAGMA table_info takes the same dotted path
-
 statement ok
 CREATE TABLE s1.s2.s3.s4.info_tbl(i INTEGER, j VARCHAR);
 
 query rowsort
-SELECT name FROM pragma_table_info('s1.s2.s3.s4.info_tbl');
+DESCRIBE s1.s2.s3.s4.info_tbl;
 ----
-i
-j
+i	INTEGER	YES	NULL	NULL	NULL
+j	VARCHAR	YES	NULL	NULL	NULL
 
 query rowsort
-SELECT name FROM pragma_table_info('${__DATABASE__}.s1.s2.s3.s4.info_tbl');
+DESCRIBE ${__DATABASE__}.s1.s2.s3.s4.info_tbl;
 ----
-i
-j
+i	INTEGER	YES	NULL	NULL	NULL
+j	VARCHAR	YES	NULL	NULL	NULL
 
 # an attached catalog holding a deep schema path
 

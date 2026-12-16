@@ -10,8 +10,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/query_profiler.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_config.hpp"
-#include "iresearch/main/profiler_extension.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
@@ -90,10 +90,8 @@ std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFo
 }
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
-	// registered renderers take precedence over the built-in formats
-	auto extension = ProfilerExtension::Find(context, name);
-	if (extension && extension->create_renderer) {
-		return extension->create_renderer(context);
+	if (auto renderer = CreateBuiltinRenderer(context, name)) {
+		return renderer;
 	}
 	auto renderer = CreateRenderer(name);
 	if (renderer) {

@@ -20,6 +20,7 @@
 
 namespace duckdb {
 class PostgresCatalog;
+struct SettingCallbackInfo;
 struct PostgresLocalState;
 struct PostgresGlobalState;
 class PostgresTransaction;
@@ -112,7 +113,7 @@ class PostgresClearCacheFunction : public TableFunction {
 public:
 	PostgresClearCacheFunction();
 
-	static void ClearCacheOnSetting(ClientContext &context, SetScope scope, Value &parameter);
+	static void ClearCacheOnSetting(SettingCallbackInfo &info);
 	static void ClearPostgresCaches(ClientContext &context);
 };
 

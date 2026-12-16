@@ -50,7 +50,7 @@ def test_import_sum(shell, generated_file):
     result.check_stdout("126")
 
 
-def test_pragma(shell):
+def test_describe(shell):
     test = (
         ShellTest(shell)
         .statement(".mode csv")
@@ -58,11 +58,11 @@ def test_pragma(shell):
         .statement(".sep |")
         .statement('.nullvalue ""')
         .statement("CREATE TABLE t0(c0 INT);")
-        .statement("PRAGMA table_info('t0');")
+        .statement("DESCRIBE t0;")
     )
 
     result = test.run()
-    result.check_stdout("0|c0|INTEGER|false||false")
+    result.check_stdout("c0|INTEGER|YES|||")
 
 
 def test_system_functions(shell):
@@ -351,7 +351,8 @@ def test_pragma_display(shell):
     test = (
         ShellTest(shell)
         .statement("CREATE TABLE table1 (mylittlecolumn INTEGER);")
-        .statement("pragma table_info('table1');")
+        .statement("INSERT INTO table1 VALUES (1);")
+        .statement("pragma storage_info('table1');")
     )
     result = test.run()
     result.check_stdout("mylittlecolumn")

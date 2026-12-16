@@ -2,30 +2,22 @@ show-column-names false
 
 # description: Test CREATE OR REPLACE TABLE
 
-onlyif duckdb
-statement error
-CREATE TABLE integers(i INTEGER) PARTITIONED BY (i);
-----
-<REGEX>:.*PARTITIONED BY is not supported for tables in a duckdb catalog.*
-
-
 # serened accepts PARTITIONED BY on its tables and drops it: https://github.com/serenedb/serenedb/issues/3581
-skipif duckdb
 statement ok
 CREATE TABLE integers(i INTEGER) PARTITIONED BY (i);
 
-# DuckDB refuses SORTED BY; serened accepts it too, so it fails only on the table it created above
+# serened accepts SORTED BY too, so the statement fails only on the table it created above
 statement error
 CREATE TABLE integers(i INTEGER) SORTED BY (i);
 ----
-<REGEX>:.*(SORTED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
+db error: ERROR: relation "integers" already exists
 
 
-# DuckDB refuses PARTITIONED BY; serened fails on the table name, as above
+# as above
 statement error
 CREATE TABLE integers(i INTEGER) PARTITIONED BY (i) SORTED BY (i);
 ----
-<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|relation "integers" already exists).*
+db error: ERROR: relation "integers" already exists
 
 
 # serened refuses the WITH option format with PostgreSQL's message, here and below
@@ -40,7 +32,7 @@ WITH (
     'format'='parquet'
 );
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # with statement key is not quoted
@@ -55,7 +47,7 @@ WITH (
     format = 'parquet'
 );
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # serened ignores PARTITIONED BY and SORTED BY, the bug above, and fails on the WITH option
@@ -72,7 +64,7 @@ WITH (
   format='parquet'
 );
 ----
-<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # as above
@@ -88,7 +80,7 @@ WITH (
   format='parquet'
 );
 ----
-<REGEX>:.*(SORTED BY is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 statement error
@@ -102,7 +94,7 @@ WITH (
   format='parquet'
 );
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # different orders
@@ -120,7 +112,7 @@ WITH (
   format='parquet'
 );
 ----
-<REGEX>:.*(PARTITIONED BY is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # WITH must come after sorted and partition options
@@ -141,19 +133,7 @@ statement ok
 SET VARIABLE location_var='boop'
 
 # Paritioned by variable
-onlyif duckdb
-statement error
-CREATE TABLE iceberg_table (
-  id int,
-  data string,
-  category string)
-Partitioned by (getvariable('location_var'));
-----
-<REGEX>:.*PARTITIONED BY is not supported for tables in a duckdb catalog.*
-
-
 # serened accepts PARTITIONED BY and drops it, the bug above
-skipif duckdb
 statement ok
 CREATE TABLE iceberg_table (
   id int,
@@ -173,7 +153,7 @@ WITH (
   format='parquet'
 )
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # check when option keys are quoted
@@ -188,7 +168,7 @@ WITH (
   'format'='parquet'
 )
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # single value options are also supported (default to True)
@@ -203,7 +183,7 @@ WITH (
   'format'
 )
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"
 
 
 # single value options are also supported (not quoted)
@@ -218,4 +198,4 @@ WITH (
   format
 )
 ----
-<REGEX>:.*(WITH clause is not supported for tables in a duckdb catalog|unrecognized parameter "format").*
+db error: ERROR: unrecognized parameter "format"

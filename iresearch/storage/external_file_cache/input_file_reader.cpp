@@ -6,7 +6,7 @@ namespace duckdb {
 
 InputFileReader::Block &InputFileReader::GetBlock() {
 	if (!block) {
-		block = make_uniq<Block>();
+		block = std::make_unique<Block>();
 		// a reader that names no end may read up to the end of the file
 		ahead.Arm(Position(), NumericLimits<idx_t>::Maximum(), 0);
 	}

@@ -23,7 +23,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/unique_ptr.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <memory>
@@ -61,7 +60,7 @@ class MergeStatement {
 
  private:
   StatementRun _run;
-  duckdb::unique_ptr<duckdb::QueryResult> _result;
+  std::unique_ptr<duckdb::QueryResult> _result;
 };
 
 class RunningMerge {

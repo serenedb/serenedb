@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 
 #include <absl/strings/str_cat.h>
 
@@ -58,7 +58,7 @@ bool CSVSchema::CanWeCastIt(LogicalTypeId source, LogicalTypeId destination) {
 
 void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	// TODO: We could also merge names, maybe by giving preference to non-generated names?
-	const array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
+	const std::array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
 	                                                         LogicalType::HUGEINT, LogicalType::BIGNUM,
 	                                                         LogicalType::DOUBLE,  LogicalType::VARCHAR};
 	for (idx_t i = 0; i < columns.size() && i < other.columns.size(); i++) {
@@ -90,14 +90,14 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	}
 }
 
-CSVSchema::CSVSchema(const vector<Identifier> &names, const vector<LogicalType> &types, const string &file_path,
+CSVSchema::CSVSchema(const std::vector<Identifier> &names, const std::vector<LogicalType> &types, const std::string &file_path,
                      idx_t rows_read_p, const bool empty_p)
     : rows_read(rows_read_p), empty(empty_p) {
 	Initialize(names, types, file_path);
 }
 
-void CSVSchema::Initialize(const vector<Identifier> &names, const vector<LogicalType> &types,
-                           const string &file_path_p) {
+void CSVSchema::Initialize(const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
+                           const std::string &file_path_p) {
 	if (!columns.empty()) {
 		throw InternalException("CSV Schema is already populated, this should not happen.");
 	}
@@ -112,16 +112,16 @@ void CSVSchema::Initialize(const vector<Identifier> &names, const vector<Logical
 	}
 }
 
-vector<string> CSVSchema::GetNames() const {
-	vector<string> names;
+std::vector<std::string> CSVSchema::GetNames() const {
+	std::vector<std::string> names;
 	for (auto &column : columns) {
 		names.push_back(column.name.GetIdentifierName());
 	}
 	return names;
 }
 
-vector<LogicalType> CSVSchema::GetTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> CSVSchema::GetTypes() const {
+	std::vector<LogicalType> types;
 	for (auto &column : columns) {
 		types.push_back(column.type);
 	}
@@ -144,10 +144,10 @@ idx_t CSVSchema::GetRowsRead() const {
 	return rows_read;
 }
 
-bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_result, const string &cur_file_path,
+bool CSVSchema::SchemasMatch(std::string &error_message, SnifferResult &sniffer_result, const std::string &cur_file_path,
                              bool is_minimal_sniffer) const {
 	D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
-	unordered_map<string, TypeIdxPair> current_schema;
+	irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
 
 	for (idx_t i = 0; i < sniffer_result.names.size(); i++) {
 		// Populate our little schema
@@ -195,7 +195,7 @@ bool CSVSchema::SchemasMatch(string &error_message, SnifferResult &sniffer_resul
 	// We consider it's not a match if:
 	// 1. The file misses columns that were defined in the original schema.
 	// 2. They have a column match, but the types do not match.
-	string mismatches;
+	std::string mismatches;
 	for (auto &column : columns) {
 		auto &name = column.name.GetIdentifierName();
 		auto entry = current_schema.find(name);

@@ -112,7 +112,7 @@ static DistinctCount GetDistinctCountFromStats(BaseStatistics &base_stats, idx_t
 	return DistinctCount(0, DistinctCountSource::CARDINALITY);
 }
 
-unique_ptr<BaseStatistics> RelationStatisticsHelper::GetColumnStatistics(LogicalGet &get, ClientContext &context,
+std::unique_ptr<BaseStatistics> RelationStatisticsHelper::GetColumnStatistics(LogicalGet &get, ClientContext &context,
                                                                          const ColumnIndex &column_id) {
 	if (!get.bind_data || (!get.function.statistics && !get.function.statistics_extended)) {
 		return nullptr;

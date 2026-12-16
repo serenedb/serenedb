@@ -1386,7 +1386,7 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
       tests::InsertField(doc, id);
       WriteValue(doc, kBigint, duckdb::LogicalType::BIGINT,
                  duckdb::Value::BIGINT((kDocs - i) * 2 + parity));
-      duckdb::vector<duckdb::Value> coords;
+      std::vector<duckdb::Value> coords;
       for (int j = 0; j != kVectorDim; ++j) {
         coords.push_back(duckdb::Value::FLOAT(coord(rng)));
       }

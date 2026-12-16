@@ -8,7 +8,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -24,8 +24,8 @@ namespace duckdb {
 
 static_assert(sizeof(timestamp_t) == sizeof(int64_t), "timestamp_t was padded");
 
-atomic<TimeZoneNames::known_t> TimeZoneNames::known {nullptr};
-atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations {nullptr};
+std::atomic<TimeZoneNames::known_t> TimeZoneNames::known {nullptr};
+std::atomic<TimeZoneNames::abbreviation_t> TimeZoneNames::abbreviations {nullptr};
 
 static bool CanStartTimestampSuffix(char c, bool zone_names) {
 	return c == 'Z' || c == '+' || c == '-' || absl::ascii_isspace(c) ||
@@ -233,30 +233,30 @@ TimestampCastResult Timestamp::TryConvertTimestamp(const char *str, idx_t len, t
 	return success;
 }
 
-string Timestamp::FormatError(std::string_view str) {
+std::string Timestamp::FormatError(std::string_view str) {
 	return absl::StrCat("invalid timestamp field format: \"", str,
 	                    "\", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])");
 }
 
-string Timestamp::UnsupportedTimezoneError(std::string_view str) {
+std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
 	return absl::StrCat("timestamp field value \"", str,
 	                    "\" has a timestamp that is not UTC.\nUse the TIMESTAMPTZ type with the ICU extension loaded "
 	                    "to handle non-UTC timestamps.");
 }
 
-string Timestamp::RangeError(std::string_view str) {
+std::string Timestamp::RangeError(std::string_view str) {
 	return absl::StrCat("timestamp field value out of range: \"", str, "\"");
 }
 
-string Timestamp::FormatError(string_t str) {
+std::string Timestamp::FormatError(string_t str) {
 	return Timestamp::FormatError(str.AsView());
 }
 
-string Timestamp::UnsupportedTimezoneError(string_t str) {
+std::string Timestamp::UnsupportedTimezoneError(string_t str) {
 	return Timestamp::UnsupportedTimezoneError(str.AsView());
 }
 
-string Timestamp::RangeError(string_t str) {
+std::string Timestamp::RangeError(string_t str) {
 	return Timestamp::RangeError(str.AsView());
 }
 
@@ -410,13 +410,13 @@ bool Timestamp::TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &h
 	return true;
 }
 
-timestamp_t Timestamp::FromString(const string &str, bool use_offset) {
+timestamp_t Timestamp::FromString(const std::string &str, bool use_offset) {
 	return Timestamp::FromCString(str.c_str(), str.size(), use_offset);
 }
 
-string Timestamp::ToString(timestamp_t timestamp) {
+std::string Timestamp::ToString(timestamp_t timestamp) {
 	char buffer[TimestampToStringCast::MAX_LENGTH];
-	return string(buffer, TimestampToStringCast::Write(timestamp, buffer));
+	return std::string(buffer, TimestampToStringCast::Write(timestamp, buffer));
 }
 
 date_t Timestamp::GetDate(timestamp_t timestamp) {
@@ -498,8 +498,8 @@ void Timestamp::Convert(timestamp_ns_t input, date_t &out_date, dtime_t &out_tim
 }
 
 timestamp_t Timestamp::GetCurrentTimestamp() {
-	auto now = system_clock::now();
-	auto epoch_micros = duration_cast<microseconds>(now.time_since_epoch()).count();
+	auto now = std::chrono::system_clock::now();
+	auto epoch_micros = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
 	return FromEpochMicroSeconds(epoch_micros);
 }
 

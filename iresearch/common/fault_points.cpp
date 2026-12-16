@@ -17,7 +17,7 @@ namespace {
 
 struct Registry {
 	absl::Mutex lock;
-	absl::flat_hash_set<string> armed ABSL_GUARDED_BY(lock);
+	absl::flat_hash_set<std::string> armed ABSL_GUARDED_BY(lock);
 	uint64_t clears ABSL_GUARDED_BY(lock) = 0;
 	std::atomic<bool> any {false};
 
@@ -66,9 +66,9 @@ void FaultPoints::Clear() noexcept {
 	registry.Refresh();
 }
 
-vector<string> FaultPoints::List() {
+std::vector<std::string> FaultPoints::List() {
 	auto &registry = GetRegistry();
-	vector<string> names;
+	std::vector<std::string> names;
 	{
 		const absl::ReaderMutexLock guard(&registry.lock);
 		names.assign(registry.armed.begin(), registry.armed.end());

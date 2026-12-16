@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -37,16 +37,16 @@ private:
 
 	DatabaseInstance &db;
 	//! The active background threads of the task scheduler
-	vector<unique_ptr<TaskSchedulerThread>> threads;
+	std::vector<std::unique_ptr<TaskSchedulerThread>> threads;
 	//! Markers used by the various threads, if the markers are set to "false" the thread execution is stopped
-	vector<unique_ptr<atomic<bool>>> markers;
+	std::vector<std::unique_ptr<std::atomic<bool>>> markers;
 	//! Requested thread count (set by the 'threads' setting)
-	atomic<idx_t> requested_thread_count;
+	std::atomic<idx_t> requested_thread_count;
 	//! The amount of threads currently running
-	atomic<idx_t> current_thread_count;
-	mutex spare_lock;
-	atomic<bool> spares_stopped {false};
-	vector<unique_ptr<TaskSchedulerSpare>> spares;
+	std::atomic<idx_t> current_thread_count;
+	absl::Mutex spare_lock;
+	std::atomic<bool> spares_stopped {false};
+	std::vector<std::unique_ptr<TaskSchedulerSpare>> spares;
 };
 
 }; // namespace duckdb

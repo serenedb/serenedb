@@ -126,7 +126,7 @@ duckdb::Value Generator::Value(const duckdb::LogicalType& type) {
       return duckdb::Value::BLOB_RAW(bytes);
     }
     case duckdb::LogicalTypeId::LIST: {
-      duckdb::vector<duckdb::Value> items;
+      std::vector<duckdb::Value> items;
       const auto n = Uniform(0, 4);
       for (size_t i = 0; i != n; ++i) {
         items.push_back(

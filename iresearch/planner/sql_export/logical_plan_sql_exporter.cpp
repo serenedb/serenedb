@@ -30,7 +30,7 @@ static LogicalPlanVerificationIssue UnsupportedOperator(const LogicalPlanVerific
 	                                   "The logical operator does not have a SQL AST representation in this exporter");
 }
 
-static optional<Value> ConstantSQLInput(const Expression &expression, LogicalOperator &input) {
+static std::optional<Value> ConstantSQLInput(const Expression &expression, LogicalOperator &input) {
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 		return expression.Cast<BoundConstantExpression>().GetValue();
 	}
@@ -77,7 +77,7 @@ static optional<Value> ConstantSQLInput(const Expression &expression, LogicalOpe
 }
 
 static LogicalPlanSQLExportResult ApplyOutputNames(LogicalPlanSQLExportResult result,
-                                                   const vector<Identifier> &output_names) {
+                                                   const std::vector<Identifier> &output_names) {
 	if (result.HasError()) {
 		return result;
 	}
@@ -95,10 +95,10 @@ static LogicalPlanSQLExportResult ApplyOutputNames(LogicalPlanSQLExportResult re
 	}
 	auto fields = result.GetValue().fields;
 	LogicalPlanSQLExportedChild child {std::move(result.GetValue()), Identifier("exported_query")};
-	auto select = make_uniq<SelectNode>();
+	auto select = std::make_unique<SelectNode>();
 	for (idx_t i = 0; i < output_names.size(); i++) {
 		auto expression =
-		    make_uniq<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(i), child.relation_alias);
+		    std::make_unique<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(i), child.relation_alias);
 		expression->SetAlias(output_names[i]);
 		select->select_list.push_back(std::move(expression));
 	}
@@ -107,7 +107,7 @@ static LogicalPlanSQLExportResult ApplyOutputNames(LogicalPlanSQLExportResult re
 }
 
 struct LogicalPlanSQLExportContext::SourceScope {
-	SourceScope(LogicalPlanSQLExportContext &context_p, const vector<LogicalPlanSQLExportSource> &sources_p)
+	SourceScope(LogicalPlanSQLExportContext &context_p, const std::vector<LogicalPlanSQLExportSource> &sources_p)
 	    : context(context_p), sources(sources_p), parent(context.source_scope) {
 		context.source_scope = this;
 	}
@@ -116,7 +116,7 @@ struct LogicalPlanSQLExportContext::SourceScope {
 	}
 
 	LogicalPlanSQLExportContext &context;
-	const vector<LogicalPlanSQLExportSource> &sources;
+	const std::vector<LogicalPlanSQLExportSource> &sources;
 	optional_ptr<const SourceScope> parent;
 };
 
@@ -151,7 +151,7 @@ idx_t LogicalPlanSQLExportContext::PopNamedRelation() {
 	return references;
 }
 
-optional<Identifier> LogicalPlanSQLExportContext::ReferenceNamedRelation(TableIndex index, bool is_recurring) {
+std::optional<Identifier> LogicalPlanSQLExportContext::ReferenceNamedRelation(TableIndex index, bool is_recurring) {
 	for (idx_t i = named_relations.size(); i > 0; i--) {
 		auto &relation = named_relations[i - 1];
 		if (relation.index == index && relation.is_recurring == is_recurring) {
@@ -159,7 +159,7 @@ optional<Identifier> LogicalPlanSQLExportContext::ReferenceNamedRelation(TableIn
 			return relation.name;
 		}
 	}
-	return optional<Identifier>();
+	return std::optional<Identifier>();
 }
 
 Identifier LogicalPlanSQLExportContext::NextRelationAlias(const Identifier &preferred) {
@@ -186,18 +186,18 @@ LogicalPlanSQLExportContext::ExportChild(LogicalOperator &child, const LogicalPl
 
 LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>
 LogicalPlanSQLExportContext::ExportChild(LogicalOperator &child, const LogicalPlanVerificationPath &path,
-                                         const vector<LogicalPlanSQLExportSource> &sources) {
+                                         const std::vector<LogicalPlanSQLExportSource> &sources) {
 	SourceScope scope(*this, sources);
 	return ExportChild(child, path);
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>> LogicalPlanSQLExportContext::ExportExpression(
-    const LogicalOperator &op, const vector<reference<const Expression>> &expressions, idx_t expression_ordinal,
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>> LogicalPlanSQLExportContext::ExportExpression(
+    const LogicalOperator &op, const std::vector<std::reference_wrapper<const Expression>> &expressions, idx_t expression_ordinal,
     const BoundExpressionSQLExportContext &expression_context, const LogicalPlanVerificationPath &path,
     optional_ptr<BoundExpressionSQLExportState> composition) {
 	D_ASSERT(expression_ordinal < expressions.size());
 	auto &expression = expressions[expression_ordinal].get();
-	unique_ptr<Expression> restored;
+	std::unique_ptr<Expression> restored;
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE && op.children.size() == 1) {
 		auto &arguments = expression.Cast<BoundAggregateExpression>().GetChildren();
 		for (idx_t i = 0; i < arguments.size(); i++) {
@@ -210,7 +210,7 @@ LogicalPlanVerificationResult<unique_ptr<ParsedExpression>> LogicalPlanSQLExport
 					restored = expression.Copy();
 				}
 				restored->Cast<BoundAggregateExpression>().GetChildrenMutable()[i] =
-				    make_uniq<BoundConstantExpression>(*value);
+				    std::make_unique<BoundConstantExpression>(*value);
 			}
 		}
 	}
@@ -223,10 +223,10 @@ LogicalPlanVerificationResult<unique_ptr<ParsedExpression>> LogicalPlanSQLExport
 	    LogicalPlanSQLExportHelpers::PlanExpressionPath(path, expression_ordinal));
 }
 
-unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(const LogicalPlanSQLExportedChild &child,
-                                                                  const vector<LogicalPlanSQLExportField> &fields,
+std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(const LogicalPlanSQLExportedChild &child,
+                                                                  const std::vector<LogicalPlanSQLExportField> &fields,
                                                                   optional_ptr<const SelectNode> plain) {
-	auto select = make_uniq<SelectNode>();
+	auto select = std::make_unique<SelectNode>();
 	for (auto &field : fields) {
 		bool found = false;
 		for (idx_t i = 0; i < child.relation.fields.size(); i++) {

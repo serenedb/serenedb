@@ -1,9 +1,9 @@
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <memory>
+#include <string>
 
 #include <cstdint>
 #include <exception>
@@ -13,9 +13,9 @@
 namespace duckdb {
 
 struct AWSCredentials {
-	string access_key_id;
-	string secret_access_key;
-	string session_token;
+	std::string access_key_id;
+	std::string secret_access_key;
+	std::string session_token;
 	optional_idx expiration;
 };
 
@@ -26,7 +26,7 @@ public:
 
 	static AWSCredentialChain &Get();
 
-	shared_ptr<const AWSCredentials> Current();
+	std::shared_ptr<const AWSCredentials> Current();
 
 	static std::optional<AWSCredentials> Environment();
 	static std::optional<AWSCredentials> ParseJSON(std::string_view json);
@@ -39,9 +39,9 @@ private:
 	static Source Detect();
 	static AWSCredentials Fetch(Source source);
 
-	mutex lock;
+	absl::Mutex lock;
 	Source source = Source::UNKNOWN;
-	shared_ptr<const AWSCredentials> current;
+	std::shared_ptr<const AWSCredentials> current;
 	bool refreshing = false;
 	int64_t retry_at = 0;
 	int64_t retry_after = RETRY_AFTER_SECONDS;

@@ -865,8 +865,8 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
     duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
   const auto fill = [&](auto& doc, size_t row) {
     if (row % 11 != 4) {
-      duckdb::vector<duckdb::Value> keys;
-      duckdb::vector<duckdb::Value> values;
+      std::vector<duckdb::Value> keys;
+      std::vector<duckdb::Value> values;
       for (size_t k = 0; k != row % 4; ++k) {
         keys.emplace_back(absl::StrCat("key", k));
         values.emplace_back(absl::StrCat("service-", row % 7, "-", k));
@@ -875,9 +875,9 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
         doc, kMap, map_type,
         duckdb::Value::MAP(text, text, std::move(keys), std::move(values)));
     }
-    duckdb::vector<duckdb::Value> outer;
+    std::vector<duckdb::Value> outer;
     for (size_t i = 0; i != row % 3; ++i) {
-      duckdb::vector<duckdb::Value> inner;
+      std::vector<duckdb::Value> inner;
       for (size_t j = 0; j != (row + i) % 4; ++j) {
         inner.push_back(duckdb::Value::INTEGER(
           static_cast<int32_t>((row * 31 + i * 7 + j) % 1000)));
@@ -889,7 +889,7 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
     }
     WriteValue(doc, kNested, nested_type,
                duckdb::Value::LIST(ints, std::move(outer)));
-    duckdb::vector<duckdb::Value> tags;
+    std::vector<duckdb::Value> tags;
     for (size_t t = 0; t != row % 3; ++t) {
       tags.emplace_back(absl::StrCat("tag", (row + t) % 5));
     }

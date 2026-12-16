@@ -25,7 +25,7 @@
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
@@ -35,7 +35,7 @@ namespace duckdb {
 
 class RowSort {
 public:
-	RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers, idx_t capacity);
+	RowSort(const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers, idx_t capacity);
 
 	static idx_t Bytes(idx_t key_width, idx_t rows, idx_t key_bytes);
 
@@ -47,15 +47,15 @@ public:
 	idx_t MergeRuns(std::span<sel_t> order);
 
 private:
-	vector<OrderModifiers> modifiers;
+	std::vector<OrderModifiers> modifiers;
 	idx_t sort_width;
 	SortKeyType sort_key_type;
 	idx_t capacity;
 	idx_t count;
 	AllocatedData keys;
 	ArenaAllocator heap;
-	vector<idx_t> run_ends;
-	vector<idx_t> run_next;
+	std::vector<idx_t> run_ends;
+	std::vector<idx_t> run_next;
 	LoserTree<> tree;
 };
 

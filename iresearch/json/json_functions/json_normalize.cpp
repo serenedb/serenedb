@@ -15,8 +15,8 @@ struct NormalizeFrame {
 	const JSONNode *next_element;
 };
 
-static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, vector<const JSONNode *> &keys,
-                            vector<NormalizeFrame> &frames) {
+static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, std::vector<const JSONNode *> &keys,
+                            std::vector<NormalizeFrame> &frames) {
 	auto node = &root;
 	while (true) {
 		switch (node->type) {
@@ -77,8 +77,8 @@ static void NormalizeFunction(DataChunk &args, ExpressionState &state, Vector &r
 	args.data[0].ToUnifiedFormat(input_data);
 	auto inputs = UnifiedVectorFormat::GetData<string_t>(input_data);
 
-	vector<const JSONNode *> keys;
-	vector<NormalizeFrame> frames;
+	std::vector<const JSONNode *> keys;
+	std::vector<NormalizeFrame> frames;
 	auto result_data = FlatVector::Writer<string_t>(result, count);
 	for (idx_t i = 0; i < count; i++) {
 		auto idx = input_data.sel->get_index(i);

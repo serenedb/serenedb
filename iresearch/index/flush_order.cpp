@@ -38,8 +38,8 @@ namespace irs {
 std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
                                  ColWriter& columns, uint64_t rows) {
   std::vector<const ColumnWriter*> keys;
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::OrderModifiers> modifiers;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::OrderModifiers> modifiers;
   keys.reserve(spec.size());
   types.reserve(spec.size());
   modifiers.reserve(spec.size());

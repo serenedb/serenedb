@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-PostgresBinaryReader::PostgresBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
+PostgresBinaryReader::PostgresBinaryReader(PostgresConnection &con_p, const std::vector<column_t> &column_ids,
                                            const PostgresBindData &bind_data)
     : PostgresResultReader(con_p, column_ids, bind_data),
       parser(bind_data.types, bind_data.postgres_types, bind_data.type_config) {
@@ -19,7 +19,7 @@ PostgresBinaryReader::~PostgresBinaryReader() {
 	FreeBuffer();
 }
 
-void PostgresBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresBinaryReader::BeginCopy(ClientContext &context, const std::string &sql) {
 	con.BeginCopyFrom(context, sql, PGRES_COPY_OUT);
 	if (!FetchNextBuffer()) {
 		throw IOException("Failed to fetch header for COPY \"%s\"", sql);
@@ -87,13 +87,13 @@ void PostgresBinaryReader::FreeBuffer() {
 	buffer = nullptr;
 }
 
-PostgresParamBinaryReader::PostgresParamBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
+PostgresParamBinaryReader::PostgresParamBinaryReader(PostgresConnection &con_p, const std::vector<column_t> &column_ids,
                                                      const PostgresBindData &bind_data)
     : PostgresResultReader(con_p, column_ids, bind_data),
       parser(bind_data.types, bind_data.postgres_types, bind_data.type_config) {
 }
 
-void PostgresParamBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresParamBinaryReader::BeginCopy(ClientContext &context, const std::string &sql) {
 	auto result = con.Query(context, sql, bind_data.params, /*result_format=*/1);
 	auto res = result->res;
 	const int rows = PQntuples(res);

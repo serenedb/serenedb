@@ -91,8 +91,8 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
   duckdb::idx_t MaxThreads() final { return run.threads; }
 
   StatementRun& run;
-  duckdb::unique_ptr<duckdb::TemporaryMemoryState> reservation;
-  duckdb::shared_ptr<MergeAdmission> admission;
+  std::unique_ptr<duckdb::TemporaryMemoryState> reservation;
+  std::shared_ptr<MergeAdmission> admission;
   std::shared_ptr<MergeWaker> waker;
 };
 
@@ -102,7 +102,7 @@ struct MergeWorkLocalState final : duckdb::LocalSourceState {
   uint64_t memory = 0;
 };
 
-using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
+using Guard = absl::MutexLock;
 
 void FinishUnit(MergeWorkGlobalState& global, StageUnit unit, uint64_t memory,
                 bool ok) {
@@ -138,17 +138,17 @@ class PhysicalMergeWork final : public duckdb::PhysicalOperator {
     return duckdb::OrderPreservationType::NO_ORDER;
   }
 
-  duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
+  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final {
-    return duckdb::make_uniq<MergeWorkGlobalState>(context, _run);
+    return std::make_unique<MergeWorkGlobalState>(context, _run);
   }
 
-  duckdb::unique_ptr<duckdb::LocalSourceState> GetLocalSourceState(
+  std::unique_ptr<duckdb::LocalSourceState> GetLocalSourceState(
     duckdb::ExecutionContext&, duckdb::GlobalSourceState&) const final {
-    return duckdb::make_uniq<MergeWorkLocalState>();
+    return std::make_unique<MergeWorkLocalState>();
   }
 
-  duckdb::string GetName() const final { return "MERGE_WORK"; }
+  std::string GetName() const final { return "MERGE_WORK"; }
 
  protected:
   duckdb::SourceResultType GetDataInternal(
@@ -228,15 +228,15 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
 
   void ResolveTypes() final { types = {duckdb::LogicalType::BIGINT}; }
 
-  duckdb::vector<duckdb::ColumnBinding> GetColumnBindings() final {
+  std::vector<duckdb::ColumnBinding> GetColumnBindings() final {
     return GenerateColumnBindings(duckdb::TableIndex{0}, 1);
   }
 
-  duckdb::vector<duckdb::TableIndex> GetTableIndex() const final {
+  std::vector<duckdb::TableIndex> GetTableIndex() const final {
     return {duckdb::TableIndex{0}};
   }
 
-  duckdb::string GetName() const final { return "MERGE_WORK"; }
+  std::string GetName() const final { return "MERGE_WORK"; }
 
   bool RequireOptimizer() const final { return false; }
 
@@ -251,15 +251,15 @@ class LogicalMergeWork final : public duckdb::LogicalExtensionOperator {
   StatementRun& _run;
 };
 
-duckdb::unique_ptr<duckdb::QueryResult> SubmitMerge(
+std::unique_ptr<duckdb::QueryResult> SubmitMerge(
   duckdb::ClientContext& context, StatementRun& run) {
   SDB_IF_FAILURE("irs::ExecuteMerge") { return nullptr; }
-  auto root = duckdb::make_uniq<LogicalMergeWork>(run);
+  auto root = std::make_unique<LogicalMergeWork>(run);
   root->ResolveOperatorTypes();
   duckdb::QueryParameters parameters;
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
   return context.Submit(
-    duckdb::make_uniq<duckdb::LogicalPlanStatement>(std::move(root)),
+    std::make_unique<duckdb::LogicalPlanStatement>(std::move(root)),
     parameters);
 }
 

@@ -48,8 +48,8 @@ const duckdb::OrderModifiers kDescNullsFirst{
 
 struct Shape {
   std::string_view name;
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::OrderModifiers> modifiers;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::OrderModifiers> modifiers;
 };
 
 duckdb::Value RandomValue(const duckdb::LogicalType& type,

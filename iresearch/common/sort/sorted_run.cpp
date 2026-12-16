@@ -139,9 +139,9 @@ void SortedRunScanState::TemplatedScan(const SortedRun &sorted_run, const Vector
 //===--------------------------------------------------------------------===//
 SortedRun::SortedRun(ClientContext &context_p, const Sort &sort_p, bool is_index_sort_p)
     : context(context_p), sort(sort_p),
-      key_data(make_uniq<TupleDataCollection>(context, sort.key_layout, MemoryTag::ORDER_BY)),
+      key_data(std::make_unique<TupleDataCollection>(context, sort.key_layout, MemoryTag::ORDER_BY)),
       payload_data(sort.payload_layout && sort.payload_layout->ColumnCount() != 0
-                       ? make_uniq<TupleDataCollection>(context, sort.payload_layout, MemoryTag::ORDER_BY)
+                       ? std::make_unique<TupleDataCollection>(context, sort.payload_layout, MemoryTag::ORDER_BY)
                        : nullptr),
       is_index_sort(is_index_sort_p), finalized(false) {
 	key_data->InitializeAppend(key_append_state, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
@@ -150,8 +150,8 @@ SortedRun::SortedRun(ClientContext &context_p, const Sort &sort_p, bool is_index
 	}
 }
 
-unique_ptr<SortedRun> SortedRun::CreateRunForMaterialization() const {
-	auto res = make_uniq<SortedRun>(context, sort, is_index_sort);
+std::unique_ptr<SortedRun> SortedRun::CreateRunForMaterialization() const {
+	auto res = std::make_unique<SortedRun>(context, sort, is_index_sort);
 	res->key_append_state.pin_state.properties = TupleDataPinProperties::UNPIN_AFTER_DONE;
 	res->payload_append_state.pin_state.properties = TupleDataPinProperties::UNPIN_AFTER_DONE;
 	res->finalized = true;
@@ -266,13 +266,13 @@ static void ReorderPayloadData(TupleDataCollection &new_payload_data,
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-static void TemplatedReorder(ClientContext &context, unique_ptr<TupleDataCollection> &key_data,
-                             unique_ptr<TupleDataCollection> &payload_data) {
+static void TemplatedReorder(ClientContext &context, std::unique_ptr<TupleDataCollection> &key_data,
+                             std::unique_ptr<TupleDataCollection> &payload_data) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	using BLOCK_ITERATOR_STATE = BlockIteratorState<BlockIteratorStateType::IN_MEMORY>;
 
 	// Initialize new key data (if necessary)
-	unique_ptr<TupleDataCollection> new_key_data;
+	std::unique_ptr<TupleDataCollection> new_key_data;
 	TupleDataAppendState new_key_data_append_state;
 	if (!SORT_KEY::CONSTANT_SIZE) {
 		new_key_data = key_data->CreateUnique();
@@ -281,7 +281,7 @@ static void TemplatedReorder(ClientContext &context, unique_ptr<TupleDataCollect
 	}
 
 	// Initialize new payload data (if necessary)
-	unique_ptr<TupleDataCollection> new_payload_data;
+	std::unique_ptr<TupleDataCollection> new_payload_data;
 	TupleDataAppendState new_payload_data_append_state;
 	if (SORT_KEY::HAS_PAYLOAD) {
 		new_payload_data = payload_data->CreateUnique();
@@ -336,8 +336,8 @@ static void TemplatedReorder(ClientContext &context, unique_ptr<TupleDataCollect
 	}
 }
 
-static void Reorder(ClientContext &context, unique_ptr<TupleDataCollection> &key_data,
-                    unique_ptr<TupleDataCollection> &payload_data) {
+static void Reorder(ClientContext &context, std::unique_ptr<TupleDataCollection> &key_data,
+                    std::unique_ptr<TupleDataCollection> &payload_data) {
 	const auto sort_key_type = key_data->GetLayout().GetSortKeyType();
 	switch (sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \

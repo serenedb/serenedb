@@ -22,12 +22,12 @@ static bool IsEmptyString(ClientContext &context, Expression &expr) {
 	       value.type().id() == LogicalTypeId::VARCHAR && StringValue::Get(value).empty();
 }
 
-static unique_ptr<Expression> TryRemoveEmptyStringConcat(ClientContext &context, BoundFunctionExpression &root) {
+static std::unique_ptr<Expression> TryRemoveEmptyStringConcat(ClientContext &context, BoundFunctionExpression &root) {
 	if (root.GetReturnType().id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
 	auto &children = root.GetChildrenMutable();
-	vector<bool> empty(children.size());
+	std::vector<bool> empty(children.size());
 	idx_t empty_count = 0;
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		empty[child_idx] = IsEmptyString(context, *children[child_idx]);
@@ -36,7 +36,7 @@ static unique_ptr<Expression> TryRemoveEmptyStringConcat(ClientContext &context,
 	if (empty_count == 0 || empty_count == children.size()) {
 		return nullptr;
 	}
-	vector<unique_ptr<Expression>> remaining;
+	std::vector<std::unique_ptr<Expression>> remaining;
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		if (!empty[child_idx]) {
 			remaining.push_back(std::move(children[child_idx]));
@@ -55,17 +55,17 @@ static unique_ptr<Expression> TryRemoveEmptyStringConcat(ClientContext &context,
 
 EmptyNeedleRemovalRule::EmptyNeedleRemovalRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a FunctionExpression that has a foldable ConstantExpression
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::SOME;
 
 	static const case_insensitive_set_view_t functions {"prefix", "contains", "suffix", "||"};
-	func->function = make_uniq<ManyFunctionMatcher>(&functions);
+	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
 	root = std::move(func);
 }
 
-unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                      bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	if (root.Function().GetName() == "||") {
@@ -89,7 +89,7 @@ unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, vector
 	}
 
 	if (prefix_value.IsNull()) {
-		return make_uniq<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
+		return std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
 	}
 
 	D_ASSERT(prefix_value.type() == prefix_expr.GetReturnType());
@@ -109,16 +109,16 @@ unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, vector
 }
 
 NoopReplaceRemovalRule::NoopReplaceRemovalRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = make_uniq<FunctionExpressionMatcher>();
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
-	func->matchers.push_back(make_uniq<ExpressionMatcher>());
+	auto func = std::make_unique<FunctionExpressionMatcher>();
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
-	func->function = make_uniq<SpecificFunctionMatcher>("replace");
+	func->function = std::make_unique<SpecificFunctionMatcher>("replace");
 	root = std::move(func);
 }
 
-unique_ptr<Expression> NoopReplaceRemovalRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                      bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	D_ASSERT(root.GetChildren().size() == 3);

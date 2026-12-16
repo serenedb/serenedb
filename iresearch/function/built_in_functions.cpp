@@ -32,7 +32,7 @@ static void AsBuiltin(Catalog &catalog, CreateInfo &info) {
 	info.SetQualifiedName(QualifiedName(name.Catalog(), *catalog.GetDefaultSchema(), name.Name()));
 }
 
-void BuiltinFunctions::AddCollation(string name, ScalarFunction function, bool combinable,
+void BuiltinFunctions::AddCollation(std::string name, ScalarFunction function, bool combinable,
                                     bool not_required_for_equality) {
 	CreateCollationInfo info(Identifier(std::move(name)), std::move(function), combinable, not_required_for_equality);
 	AsBuiltin(catalog, info);
@@ -45,7 +45,7 @@ void BuiltinFunctions::AddFunction(PragmaFunction function) {
 	catalog.CreatePragmaFunction(transaction, info);
 }
 
-void BuiltinFunctions::AddFunction(const string &name, PragmaFunctionSet functions) {
+void BuiltinFunctions::AddFunction(const std::string &name, PragmaFunctionSet functions) {
 	CreatePragmaFunctionInfo info(Identifier(name), std::move(functions));
 	AsBuiltin(catalog, info);
 	catalog.CreatePragmaFunction(transaction, info);

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
 #include "iresearch/optimizer/join_order/query_graph.hpp"
@@ -36,30 +36,30 @@ public:
 	bool SolveJoinOrder();
 	void InitLeafPlans();
 
-	const reference_map_t<JoinRelationSet, unique_ptr<DPJoinNode>> &GetPlans() const;
+	const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>> &GetPlans() const;
 
 private:
-	unique_ptr<DPJoinNode> CreateJoinTree(JoinRelationSet &set,
-	                                      const vector<reference<NeighborInfo>> &possible_connections, DPJoinNode &left,
+	std::unique_ptr<DPJoinNode> CreateJoinTree(JoinRelationSet &set,
+	                                      const std::vector<std::reference_wrapper<NeighborInfo>> &possible_connections, DPJoinNode &left,
 	                                      DPJoinNode &right);
 
 	//! Emit a pair as a potential join candidate. Returns the best plan found for the (left, right) connection (either
 	//! the newly created plan, or an existing plan). Returns nullptr if the partition violates a non-inner join's
 	//! semantic input sides.
 	optional_ptr<DPJoinNode> EmitPair(JoinRelationSet &left, JoinRelationSet &right,
-	                                  const vector<reference<NeighborInfo>> &info);
+	                                  const std::vector<std::reference_wrapper<NeighborInfo>> &info);
 	//! Tries to emit a potential join candidate pair. Returns false if too many pairs have already been emitted,
 	//! cancelling the dynamic programming step.
-	bool TryEmitPair(JoinRelationSet &left, JoinRelationSet &right, const vector<reference<NeighborInfo>> &info);
-	const vector<reference<NeighborInfo>> &GetConnections(JoinRelationSet &left, JoinRelationSet &right);
-	const vector<reference<JoinRelationSet>> &GetAllNeighborRelationSets(vector<RelationIndex> neighbors);
+	bool TryEmitPair(JoinRelationSet &left, JoinRelationSet &right, const std::vector<std::reference_wrapper<NeighborInfo>> &info);
+	const std::vector<std::reference_wrapper<NeighborInfo>> &GetConnections(JoinRelationSet &left, JoinRelationSet &right);
+	const std::vector<std::reference_wrapper<JoinRelationSet>> &GetAllNeighborRelationSets(std::vector<RelationIndex> neighbors);
 
 	bool EnumerateCmpRecursive(JoinRelationSet &left, JoinRelationSet &right,
-	                           unordered_set<RelationIndex> &exclusion_set);
+	                           irs::containers::NodeHashSet<RelationIndex> &exclusion_set);
 	//! Emit a relation set node
 	bool EmitCSG(JoinRelationSet &node);
 	//! Enumerate the possible connected subgraphs that can be joined together in the join graph
-	bool EnumerateCSGRecursive(JoinRelationSet &node, unordered_set<RelationIndex> &exclusion_set);
+	bool EnumerateCSGRecursive(JoinRelationSet &node, irs::containers::NodeHashSet<RelationIndex> &exclusion_set);
 	//! Solve the join order exactly using dynamic programming. Returns true if it was completed successfully (i.e. did
 	//! not time-out)
 	bool SolveJoinOrderExactly();
@@ -79,12 +79,12 @@ private:
 	//! Cost model to evaluate cost of joins
 	CostModel &cost_model;
 	//! A map to store the optimal join plan found for a specific JoinRelationSet*
-	reference_map_t<JoinRelationSet, unique_ptr<DPJoinNode>> plans;
-	reference_map_t<JoinRelationSet, reference_map_t<JoinRelationSet, vector<reference<NeighborInfo>>>>
+	reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>> plans;
+	reference_map_t<JoinRelationSet, reference_map_t<JoinRelationSet, std::vector<std::reference_wrapper<NeighborInfo>>>>
 	    connection_cache;
-	unordered_map<idx_t, vector<reference<JoinRelationSet>>> neighbor_set_cache;
+	irs::containers::NodeHashMap<idx_t, std::vector<std::reference_wrapper<JoinRelationSet>>> neighbor_set_cache;
 
-	unordered_set<string> join_nodes_in_full_plan;
+	irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
 };
 
 } // namespace duckdb

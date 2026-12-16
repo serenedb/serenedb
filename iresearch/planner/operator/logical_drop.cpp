@@ -1,14 +1,15 @@
 #include "iresearch/planner/operator/logical_drop.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-LogicalDrop::LogicalDrop(unique_ptr<DropInfo> info_p)
+LogicalDrop::LogicalDrop(std::unique_ptr<DropInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_DROP), info(std::move(info_p)) {
 }
 
-LogicalDrop::LogicalDrop(unique_ptr<ParseInfo> info_p)
+LogicalDrop::LogicalDrop(std::unique_ptr<ParseInfo> info_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_DROP),
-      info(unique_ptr_cast<ParseInfo, DropInfo>(std::move(info_p))) {
+      info(irs::utils::downCast<DropInfo>(std::move(info_p))) {
 }
 
 LogicalDrop::~LogicalDrop() {

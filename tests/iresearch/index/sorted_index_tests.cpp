@@ -230,7 +230,7 @@ uint64_t LiveMatches(const tests::Reader& reader, irs::field_id field,
 }
 
 duckdb::Value Tags(std::span<const std::string_view> tags) {
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   for (const auto tag : tags) {
     values.emplace_back(std::string{tag});
   }
@@ -869,7 +869,7 @@ TEST_P(SortedIndexTestCase, sorted_flush_of_every_column_kind) {
     "{'x': i % 3, 'tags': ['t' || (i % 4), 'u']} AS st "
     "FROM range(5000) t(i)");
   ASSERT_FALSE(result->HasError()) << result->GetError();
-  std::vector<duckdb::unique_ptr<duckdb::DataChunk>> chunks;
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
   while (auto chunk = result->Fetch()) {
     chunk->Flatten();
     chunks.push_back(std::move(chunk));

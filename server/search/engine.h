@@ -48,7 +48,7 @@ class SearchEngine;
 const irs::Workers& BuildWorkers();
 
 struct MergeWorkers {
-  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  std::shared_ptr<duckdb::SchedulerAccount> account;
   size_t threads = 1;
 };
 
@@ -56,8 +56,8 @@ struct MergeWorkers {
 
 class MergeContexts final {
   struct Idle {
-    duckdb::unique_ptr<duckdb::Connection> connection;
-    duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+    std::unique_ptr<duckdb::Connection> connection;
+    std::shared_ptr<duckdb::SchedulerAccount> account;
   };
 
  public:
@@ -124,7 +124,7 @@ class SearchEngine final {
  private:
   Runtime& _runtime;
   irs::Workers _build_workers;
-  duckdb::shared_ptr<duckdb::SchedulerAccount> _merge_account;
+  std::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;
   absl::Mutex _merging_mutex;
   size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;

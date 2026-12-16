@@ -43,7 +43,7 @@ namespace {
 
 struct SyncFiles {
   duckdb::FileSystem* fs;
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
 };
 
 void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
@@ -68,7 +68,7 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
-  duckdb::vector<std::string> paths;
+  std::vector<std::string> paths;
   for (const auto& file : SegmentFileNames(name, kinds)) {
     paths.push_back(fs.JoinPath(root, file));
   }

@@ -34,7 +34,7 @@ struct FrameBounds {
 };
 
 // A set of window subframes for windowed EXCLUDE
-using SubFrames = vector<FrameBounds>;
+using SubFrames = std::vector<FrameBounds>;
 
 class AggregateExecutor {
 private:

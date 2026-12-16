@@ -1156,7 +1156,7 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
       tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
       id.id = kIdField;
       tests::InsertField(doc, id);
-      duckdb::vector<duckdb::Value> coords;
+      std::vector<duckdb::Value> coords;
       for (int j = 0; j != kVectorDim; ++j) {
         coords.push_back(duckdb::Value::FLOAT(coord(rng)));
       }

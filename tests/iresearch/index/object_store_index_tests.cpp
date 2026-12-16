@@ -244,8 +244,7 @@ constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr uint64_t kPieceSize = 4 * 1024 * 1024;
 constexpr uint64_t kBlocks = 16;
 
-duckdb::shared_ptr<duckdb::InputFile> WriteUncached(
-  const tests::IndexDir& dir) {
+std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
   const std::vector<irs::byte_type> block(kBlock, 0x5A);
   {
     auto out = dir.Create("blocks");

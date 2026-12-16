@@ -45,7 +45,7 @@ public:
 	virtual bool CanYield() const = 0;
 };
 
-duckdb::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(duckdb::ClientContext &context, double sf,
+std::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(duckdb::ClientContext &context, double sf,
                                                           const duckdb::Identifier &catalog,
                                                           const duckdb::Identifier &schema, std::string suffix);
 

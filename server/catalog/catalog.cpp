@@ -96,7 +96,7 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
   explicit BuiltinWrappers(duckdb::Catalog& catalog)
     : duckdb::DefaultGenerator{catalog} {}
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
+  std::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
     const auto* wrapper =
       pg::FindSystemObject(pg::kForeignDataWrappers, name.GetIdentifierName());
@@ -107,11 +107,11 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
     info.SetName(name);
     info.oid = wrapper->oid;
     info.permissions.owner = pg::kRootUser;
-    return duckdb::make_uniq<ForeignDataWrapperCatalogEntry>(catalog, info);
+    return std::make_unique<ForeignDataWrapperCatalogEntry>(catalog, info);
   }
 
-  duckdb::vector<duckdb::Identifier> GetDefaultEntries() final {
-    duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::Identifier> GetDefaultEntries() final {
+    std::vector<duckdb::Identifier> names;
     for (const auto& wrapper : pg::kForeignDataWrappers) {
       names.emplace_back(wrapper.name);
     }
@@ -342,7 +342,7 @@ void SereneDBCatalog::LogSequenceValue(const duckdb::SequenceValue& value) {
 }
 
 void SereneDBCatalog::Initialize(bool) {
-  _wrappers.SetDefaults(duckdb::make_uniq<BuiltinWrappers>(*this));
+  _wrappers.SetDefaults(std::make_unique<BuiltinWrappers>(*this));
   auto data = duckdb::CatalogTransaction::GetSystemTransaction(GetDatabase());
   duckdb::CreateSchemaInfo info;
   info.SetQualifiedName(
@@ -413,7 +413,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::CreateForeignServer(
   duckdb::CatalogTransaction transaction,
   duckdb::CreateForeignServerInfo& info) {
   auto result = AddTo(_servers, transaction,
-                      duckdb::make_uniq<ForeignServerCatalogEntry>(*this, info),
+                      std::make_unique<ForeignServerCatalogEntry>(*this, info),
                       info.on_conflict);
   if (result) {
     result->Cast<ForeignServerCatalogEntry>().Attach(transaction.GetContext());
@@ -427,18 +427,18 @@ void SereneDBCatalog::DropForeignServer(duckdb::CatalogTransaction transaction,
            info);
 }
 
-void SereneDBCatalog::ReplayCreate(
-  duckdb::ClientContext& context, duckdb::unique_ptr<duckdb::CreateInfo> info) {
+void SereneDBCatalog::ReplayCreate(duckdb::ClientContext& context,
+                                   std::unique_ptr<duckdb::CreateInfo> info) {
   switch (info->type) {
     case duckdb::CatalogType::FOREIGN_SERVER_ENTRY:
       AddTo(_servers, GetCatalogTransaction(context),
-            duckdb::make_uniq<ForeignServerCatalogEntry>(
+            std::make_unique<ForeignServerCatalogEntry>(
               *this, info->Cast<duckdb::CreateForeignServerInfo>()),
             info->on_conflict);
       return;
     case duckdb::CatalogType::SUBSCRIPTION_ENTRY:
       AddTo(_subscriptions, GetCatalogTransaction(context),
-            duckdb::make_uniq<SubscriptionCatalogEntry>(
+            std::make_unique<SubscriptionCatalogEntry>(
               *this, info->Cast<duckdb::CreateSubscriptionInfo>()),
             info->on_conflict);
       return;
@@ -473,7 +473,7 @@ void SereneDBCatalog::DropSchemaEntry(
   if (!database) {
     return;
   }
-  std::vector<duckdb::unique_ptr<duckdb::AlterPermissionsInfo>> revokes;
+  std::vector<std::unique_ptr<duckdb::AlterPermissionsInfo>> revokes;
   for (const auto& row :
        database->Cast<duckdb::DatabaseEntry>().DefaultAcls()) {
     if (row.scope != schema.oid) {
@@ -481,7 +481,7 @@ void SereneDBCatalog::DropSchemaEntry(
     }
     for (const auto& item : row.acl) {
       auto& revoke =
-        *revokes.emplace_back(duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
+        *revokes.emplace_back(std::make_unique<duckdb::AlterPermissionsInfo>(
           duckdb::CatalogType::DATABASE_ENTRY,
           duckdb::QualifiedName{cluster.GetName(), duckdb::Identifier{},
                                 database->name}));
@@ -604,7 +604,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
   const auto dropped = [&](duckdb::idx_t owner) {
     return absl::c_linear_search(info.role_ids, owner);
   };
-  std::vector<duckdb::unique_ptr<duckdb::AlterPermissionsInfo>> revokes;
+  std::vector<std::unique_ptr<duckdb::AlterPermissionsInfo>> revokes;
   duckdb::catalog_entry_vector_t entries;
   std::vector<duckdb::DropInfo> overload_drops;
   ScanOwned(transaction, [&](duckdb::CatalogEntry& entry) {
@@ -615,7 +615,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
     const auto revoke = [&](duckdb::idx_t role, duckdb::idx_t overload,
                             const duckdb::Permissions& permissions) {
       auto& alter =
-        *revokes.emplace_back(duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
+        *revokes.emplace_back(std::make_unique<duckdb::AlterPermissionsInfo>(
           entry.type == duckdb::CatalogType::VIEW_ENTRY
             ? duckdb::CatalogType::TABLE_ENTRY
             : entry.type,
@@ -750,7 +750,7 @@ void SereneDBCatalog::RefuseUnsupportedAlter(duckdb::ClientContext& context,
   }
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeTable(
+std::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeTable(
   duckdb::CatalogTransaction transaction, Schema& schema,
   duckdb::BoundCreateTableInfo& info) {
   SDB_IF_FAILURE("unable_to_create") {
@@ -758,14 +758,14 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeTable(
   }
   Place(transaction, info.Base(), nullptr);
   auto entry =
-    duckdb::make_uniq<SearchTableEntry>(*this, schema, info, transaction);
+    std::make_unique<SearchTableEntry>(*this, schema, info, transaction);
   if (info.Base().oid == 0) {
     entry->Storage()->StartTasks();
   }
   return entry;
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
+std::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
   duckdb::CatalogTransaction transaction, Schema& schema,
   duckdb::CreateIndexInfo& info, duckdb::CatalogEntry& relation) {
   if (info.index_type != kInvertedIndexTypeName) {
@@ -778,8 +778,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
     table = &relation.Cast<duckdb::TableCatalogEntry>();
   }
   Place(transaction, info, relation);
-  auto entry =
-    duckdb::make_uniq<InvertedIndexEntry>(*this, schema, info, table);
+  auto entry = std::make_unique<InvertedIndexEntry>(*this, schema, info, table);
   if (info.oid == 0) {
     return entry;
   }
@@ -836,8 +835,8 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
 
 duckdb::ConflictReplace SereneDBCatalog::GetConflictReplace(
   duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
-  const duckdb::unordered_set<duckdb::column_t>& key,
-  const duckdb::vector<duckdb::PhysicalIndex>& columns) {
+  const irs::containers::NodeHashSet<duckdb::column_t>& key,
+  const std::vector<duckdb::PhysicalIndex>& columns) {
   const auto& definitions = table.GetColumns();
   return {
     .in_place =
@@ -990,10 +989,10 @@ void SereneDBCatalog::BindIndexDefinition(duckdb::Binder& binder,
   }
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateIndex(
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateIndex(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::TableCatalogEntry& table,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
+  std::unique_ptr<duckdb::LogicalOperator> plan) {
   if (table.internal || !IsSearchTable(table)) {
     RefuseSystemCatalog(table);
   }
@@ -1004,11 +1003,10 @@ duckdb::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateIndex(
     binder, stmt, table.Cast<SearchTableEntry>(), std::move(plan), plain);
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator>
-SereneDBCatalog::BindCreateViewIndex(
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateViewIndex(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
+  std::unique_ptr<duckdb::LogicalOperator> plan) {
   if (view.internal) {
     RefuseSystemCatalog(view);
   }
@@ -1021,13 +1019,13 @@ SereneDBCatalog::BindCreateViewIndex(
   return connector::BindCreateIndexOnView(binder, stmt, view, std::move(plan));
 }
 
-duckdb::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
   duckdb::Binder&, duckdb::TableCatalogEntry&,
-  duckdb::unique_ptr<duckdb::LogicalOperator>,
-  duckdb::unique_ptr<duckdb::CreateIndexInfo>,
-  duckdb::unique_ptr<duckdb::AlterTableInfo> alter_info) {
-  return duckdb::make_uniq<duckdb::LogicalAlter>(
-    duckdb::unique_ptr<duckdb::AlterInfo>{std::move(alter_info)});
+  std::unique_ptr<duckdb::LogicalOperator>,
+  std::unique_ptr<duckdb::CreateIndexInfo>,
+  std::unique_ptr<duckdb::AlterTableInfo> alter_info) {
+  return std::make_unique<duckdb::LogicalAlter>(
+    std::unique_ptr<duckdb::AlterInfo>{std::move(alter_info)});
 }
 
 duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
@@ -1091,7 +1089,7 @@ std::shared_ptr<const CatalogSnapshot> CatalogSnapshots::Get(
   return _snapshots.try_emplace(&set, std::move(snapshot)).first->second;
 }
 
-duckdb::vector<duckdb::shared_ptr<duckdb::AttachedDatabase>> SereneDBDatabases(
+std::vector<std::shared_ptr<duckdb::AttachedDatabase>> SereneDBDatabases(
   duckdb::DatabaseManager& manager) {
   auto databases = manager.GetDatabases();
   std::erase_if(databases, [](const auto& db) {

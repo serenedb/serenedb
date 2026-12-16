@@ -135,7 +135,7 @@ class IndexDir {
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
-  duckdb::shared_ptr<duckdb::InputFile> Open(
+  std::shared_ptr<duckdb::InputFile> Open(
     std::string_view name, duckdb::MappedFileAccess access) const;
   irs::bstring ReadWhole(std::string_view name) const;
   bool Has(std::string_view name) const;

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/string.hpp"
+#include <optional>
+#include <string>
 #include "iresearch/function/table_function.hpp"
 
 namespace duckdb {
@@ -21,11 +21,11 @@ namespace duckdb {
 //! reads.
 struct IcebergBoundSnapshot {
 	//! The snapshot id, or unset for a table with no snapshot (an empty table).
-	optional<int64_t> snapshot_id;
+	std::optional<int64_t> snapshot_id;
 	//! The schema id the scan reads with.
 	int32_t schema_id;
 	//! The table's metadata location.
-	string metadata_location;
+	std::string metadata_location;
 };
 
 } // namespace duckdb

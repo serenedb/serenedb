@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/mutex.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
@@ -85,7 +84,7 @@ class FinishGate {
       absl::MutexLock lock{&_mutex};
       state = _blockable;
     }
-    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{state->lock};
+    absl::MutexLock guard{state->lock};
     state->UnblockTasks();
   }
 
@@ -109,24 +108,24 @@ struct FinishGateTask final : duckdb::LocalTableFunctionState {
   bool parked = false;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> FinishGateBind(
+std::unique_ptr<duckdb::FunctionData> FinishGateBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   return_types.push_back(duckdb::LogicalType::BIGINT);
   names.emplace_back("i");
   return nullptr;
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> FinishGateInitGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> FinishGateInitGlobal(
   duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-  return duckdb::make_uniq<duckdb::GlobalTableFunctionState>();
+  return std::make_unique<duckdb::GlobalTableFunctionState>();
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> FinishGateInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> FinishGateInitLocal(
   duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<FinishGateTask>();
+  return std::make_unique<FinishGateTask>();
 }
 
 void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
@@ -143,7 +142,7 @@ void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
         duckdb::AsyncResultsExecutionMode::TASK_EXECUTOR) {
     throw duckdb::InternalException("finish_gate cannot park");
   }
-  duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{
+  absl::MutexLock guard{
     input.blockable->lock};
   task.parked = input.blockable->BlockTask(*input.interrupt_state);
   if (!task.parked) {
@@ -204,7 +203,7 @@ duckdb::QueryParameters Forced() {
   return parameters;
 }
 
-duckdb::unique_ptr<duckdb::QueryResult> Submit(
+std::unique_ptr<duckdb::QueryResult> Submit(
   duckdb::Connection& con, std::string_view query,
   const duckdb::QueryParameters& parameters = {}) {
   auto handle = con.Submit(query, parameters);

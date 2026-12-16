@@ -132,11 +132,11 @@ public:
 
 public:
 	//! Convert a string to an interval object
-	static bool FromString(const string &str, interval_t &result);
+	static bool FromString(const std::string &str, interval_t &result);
 	//! Convert a string to an interval object
-	static bool FromCString(const char *str, idx_t len, interval_t &result, string *error_message, bool strict);
+	static bool FromCString(const char *str, idx_t len, interval_t &result, std::string *error_message, bool strict);
 	//! Convert an interval object to a string
-	static string ToString(const interval_t &val);
+	static std::string ToString(const interval_t &val);
 
 	static interval_t FromMonthDayMillis(const_data_ptr_t input) {
 		constexpr auto limit = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());

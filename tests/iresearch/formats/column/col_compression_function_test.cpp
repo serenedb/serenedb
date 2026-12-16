@@ -668,8 +668,8 @@ TEST_F(ColCompressionFunctionTest,
   const duckdb::ExpressionFilter filter{
     duckdb::BoundComparisonExpression::Create(
       duckdb::ExpressionType::COMPARE_LESSTHAN,
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0),
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0),
+      std::make_unique<duckdb::BoundConstantExpression>(
         duckdb::Value::DOUBLE(10)))};
   auto filter_state =
     duckdb::TableFilterState::Initialize(*con.context, filter);

@@ -21,14 +21,13 @@
 #pragma once
 
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/sorting/loser_tree.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/function/create_sort_key.hpp"
 
 namespace duckdb {
@@ -45,7 +44,7 @@ public:
 	virtual ~PresortedMergeInput() = default;
 
 	virtual idx_t Count() const = 0;
-	virtual unique_ptr<PresortedMergeReader> CreateReader() const = 0;
+	virtual std::unique_ptr<PresortedMergeReader> CreateReader() const = 0;
 };
 
 struct PresortedRun {
@@ -56,18 +55,18 @@ struct PresortedRun {
 
 class PresortedKeyEncoder {
 public:
-	PresortedKeyEncoder(const vector<LogicalType> &types, const vector<OrderModifiers> &modifiers);
+	PresortedKeyEncoder(const std::vector<LogicalType> &types, const std::vector<OrderModifiers> &modifiers);
 
-	unique_ptr<Vector> Load(PresortedMergeReader &reader, idx_t begin, idx_t count);
-	string Encode(PresortedMergeReader &reader, idx_t row);
+	std::unique_ptr<Vector> Load(PresortedMergeReader &reader, idx_t begin, idx_t count);
+	std::string Encode(PresortedMergeReader &reader, idx_t row);
 
 private:
-	const vector<OrderModifiers> &modifiers;
+	const std::vector<OrderModifiers> &modifiers;
 	DataChunk chunk;
 };
 
 struct PresortedKeyRow {
-	string key;
+	std::string key;
 	idx_t input;
 	idx_t row;
 };
@@ -75,18 +74,18 @@ struct PresortedKeyRow {
 struct PresortedPartitionState {
 	idx_t max_partitions;
 	bool sampling;
-	vector<unique_ptr<PresortedMergeReader>> readers;
-	vector<vector<PresortedKeyRow>> sampled;
-	vector<reference<const PresortedKeyRow>> splits;
-	vector<vector<idx_t>> located;
+	std::vector<std::unique_ptr<PresortedMergeReader>> readers;
+	std::vector<std::vector<PresortedKeyRow>> sampled;
+	std::vector<std::reference_wrapper<const PresortedKeyRow>> splits;
+	std::vector<std::vector<idx_t>> located;
 };
 
 struct PresortedCursor {
 	idx_t input;
 	idx_t next;
 	idx_t end;
-	unique_ptr<PresortedMergeReader> reader;
-	unique_ptr<Vector> keys;
+	std::unique_ptr<PresortedMergeReader> reader;
+	std::unique_ptr<Vector> keys;
 	const string_t *data = nullptr;
 	idx_t window_begin = 0;
 	idx_t size = 0;
@@ -106,14 +105,14 @@ struct PresortedCursor {
 
 class PresortedMergeState {
 public:
-	PresortedMergeState(vector<PresortedCursor> cursors, const vector<LogicalType> &types,
-	                    const vector<OrderModifiers> &modifiers);
+	PresortedMergeState(std::vector<PresortedCursor> cursors, const std::vector<LogicalType> &types,
+	                    const std::vector<OrderModifiers> &modifiers);
 
 	bool Done() const {
 		return done;
 	}
 
-	void Merge(vector<PresortedRun> &runs, idx_t max_runs);
+	void Merge(std::vector<PresortedRun> &runs, idx_t max_runs);
 
 private:
 	void Load(PresortedCursor &cursor);
@@ -122,7 +121,7 @@ private:
 	idx_t RunnerUp() const;
 	idx_t RunEnd(PresortedCursor &cursor, idx_t rival);
 
-	vector<PresortedCursor> cursors;
+	std::vector<PresortedCursor> cursors;
 	PresortedKeyEncoder encoder;
 	LoserTree<> tree;
 	idx_t last = 0;
@@ -132,8 +131,8 @@ private:
 
 class PresortedMerge {
 public:
-	PresortedMerge(vector<LogicalType> key_types, vector<OrderModifiers> modifiers,
-	               vector<shared_ptr<PresortedMergeInput>> inputs);
+	PresortedMerge(std::vector<LogicalType> key_types, std::vector<OrderModifiers> modifiers,
+	               std::vector<std::shared_ptr<PresortedMergeInput>> inputs);
 
 	PresortedMerge(const PresortedMerge &) = delete;
 	PresortedMerge &operator=(const PresortedMerge &) = delete;
@@ -148,10 +147,10 @@ public:
 	PresortedMergeState BeginMerge(idx_t partition) const;
 
 private:
-	vector<LogicalType> key_types;
-	vector<OrderModifiers> modifiers;
-	vector<shared_ptr<PresortedMergeInput>> inputs;
-	vector<vector<idx_t>> bounds;
+	std::vector<LogicalType> key_types;
+	std::vector<OrderModifiers> modifiers;
+	std::vector<std::shared_ptr<PresortedMergeInput>> inputs;
+	std::vector<std::vector<idx_t>> bounds;
 };
 
 } // namespace duckdb

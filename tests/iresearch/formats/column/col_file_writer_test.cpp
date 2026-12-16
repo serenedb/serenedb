@@ -518,7 +518,7 @@ TEST(ColFileWriterWriteErrorTest,
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed)))};
+    fs, "failing", std::make_unique<FirstCommitFails>(committed)))};
   std::string failed;
   std::string waited;
   std::thread writer{
@@ -660,7 +660,7 @@ TEST(ColFileWriterWriteErrorTest,
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(recorded, calls)))};
+    fs, "recorded", std::make_unique<RecordingWriter>(recorded, calls)))};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { EXPECT_EQ(0U, file.Append(first)); }};
   absl::Cleanup release = [&] {
@@ -695,7 +695,7 @@ TEST(ColFileWriterWriteErrorTest,
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed)))};
+    fs, "failing", std::make_unique<FirstCommitFails>(committed)))};
   std::string failed;
   std::thread writer{
     [&] { failed = ErrorOf([&] { file.Append(Content(0, 0, 2 * kChunk)); }); }};
@@ -763,7 +763,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
+    fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, 10);
   const auto first = Content(1, 0, 3 * kChunk);
   const auto second = Content(2, 0, 2 * kChunk + 5);
@@ -797,7 +797,7 @@ TEST(ColFileWriterWriterTest,
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
+    fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, kChunk);
   const auto big = Content(1, 0, 100 << 10);
   const auto small = Content(1, 1, 30 << 10);
@@ -828,7 +828,7 @@ TEST(ColFileWriterWriterTest, PartsOffTheChunkGridReachTheFileAsTheyAre) {
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
   irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
+    fs, "recorded", std::make_unique<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, 10);
   const auto first = Content(1, 0, kBlock);
   const auto second = Content(1, 1, kBlock);
@@ -886,7 +886,7 @@ TEST(ColFileWriterWriterTest,
   std::atomic_bool other = false;
   auto appender = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
-  scheduler.ScheduleTask(*appender, duckdb::make_shared_ptr<FunctionTask>([&] {
+  scheduler.ScheduleTask(*appender, std::make_shared<FunctionTask>([&] {
     waiting = true;
     file.Append(last);
     appended = true;
@@ -895,7 +895,7 @@ TEST(ColFileWriterWriterTest,
   auto producer = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
   scheduler.ScheduleTask(
-    *producer, duckdb::make_shared_ptr<FunctionTask>([&] { other = true; }));
+    *producer, std::make_shared<FunctionTask>([&] { other = true; }));
   EXPECT_TRUE(WaitFor([&] { return other.load(); }));
   EXPECT_FALSE(appended.load());
   std::move(release).Invoke();

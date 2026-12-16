@@ -63,8 +63,7 @@ class SegmentReader final {
                 std::string_view root, const SegmentFiles& files,
                 SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(duckdb::DatabaseInstance& db,
-                duckdb::shared_ptr<duckdb::InputFile>&& file,
-                SegmentMeta&& meta);
+                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
   SegmentReader(duckdb::DatabaseInstance& db,
                 std::vector<std::unique_ptr<ColumnReader>> columns);
   SegmentReader(const SegmentReader&) = delete;
@@ -123,13 +122,13 @@ class SegmentReader final {
   void AddDict(field_id field, const TermReader& dict);
 
   duckdb::DatabaseInstance* _db;
-  duckdb::shared_ptr<duckdb::InputFile> _file;
+  std::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
   std::vector<uint64_t> _row_group_starts;
   std::vector<ColumnMeta> _column_metas;
   std::vector<const ColumnReader*> _columns;
   containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
-  duckdb::shared_ptr<duckdb::InputFile> _index_file;
+  std::shared_ptr<duckdb::InputFile> _index_file;
   term_dict::BlockStore _store;
   PostingsReader _postings;
   SegmentNorms _norms;

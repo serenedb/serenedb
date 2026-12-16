@@ -132,7 +132,7 @@ struct PlainScan final : SegmentScanState {
 
   void Open(uint32_t f) {
     ends.resize(entries.FrameEnd(f) - entries.frames[f].first_entry);
-    auto out = duckdb::make_shared_ptr<FrameBytes>(entries.frames[f].raw_len);
+    auto out = std::make_shared<FrameBytes>(entries.frames[f].raw_len);
     entries.leaf->Stream(entries, f, out->data.get(), ends.data());
     bytes = std::move(out);
     frame = f;
@@ -140,7 +140,7 @@ struct PlainScan final : SegmentScanState {
 
   EntryFrames<Shape::Plain, Leaf> entries;
   uint32_t frame = kNoFrame;
-  duckdb::shared_ptr<const FrameBytes> bytes;
+  std::shared_ptr<const FrameBytes> bytes;
   ScratchVector<uint32_t> ends;
   FrameLink link;
 };

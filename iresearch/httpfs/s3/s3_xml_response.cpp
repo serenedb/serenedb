@@ -1,6 +1,6 @@
 #include "iresearch/httpfs/s3/s3_xml_response.hpp"
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/strings/match.h>
@@ -18,38 +18,38 @@ namespace {
 enum class S3XMLNameType : uint8_t { ELEMENT, ATTRIBUTE };
 
 struct S3XMLQualifiedName {
-	string prefix;
-	string local_name;
+	std::string prefix;
+	std::string local_name;
 };
 
 struct S3XMLAttribute {
 	S3XMLQualifiedName name;
-	string value;
+	std::string value;
 };
 
 struct S3XMLNamespaceBinding {
-	string prefix;
-	string uri;
+	std::string prefix;
+	std::string uri;
 };
 
 struct S3XMLNode {
-	string local_name;
-	string namespace_uri;
-	string text;
-	vector<S3XMLNode> children;
+	std::string local_name;
+	std::string namespace_uri;
+	std::string text;
+	std::vector<S3XMLNode> children;
 };
 
 struct S3XMLElementFrame {
 	S3XMLQualifiedName name;
-	string namespace_uri;
-	string text;
+	std::string namespace_uri;
+	std::string text;
 	idx_t namespace_count;
-	vector<S3XMLNode> children;
+	std::vector<S3XMLNode> children;
 };
 
 struct S3XMLReader {
 public:
-	explicit S3XMLReader(const string &input_p) : input(input_p) {
+	explicit S3XMLReader(const std::string &input_p) : input(input_p) {
 		namespaces.push_back({"xml", XML_NAMESPACE});
 	}
 
@@ -212,7 +212,7 @@ private:
 		return left.prefix == right.prefix && left.local_name == right.local_name;
 	}
 
-	bool ParseAttributeValue(string &value) {
+	bool ParseAttributeValue(std::string &value) {
 		value.clear();
 		if (position >= input.size() || (input[position] != '\'' && input[position] != '"')) {
 			return false;
@@ -242,7 +242,7 @@ private:
 		return true;
 	}
 
-	bool ParseDeclarationValue(string &value) {
+	bool ParseDeclarationValue(std::string &value) {
 		value.clear();
 		if (position >= input.size() || (input[position] != '\'' && input[position] != '"')) {
 			return false;
@@ -261,12 +261,12 @@ private:
 		return true;
 	}
 
-	bool ParseReference(string &result) {
+	bool ParseReference(std::string &result) {
 		if (position >= input.size() || input[position] != '&') {
 			return false;
 		}
 		auto reference_end = input.find(';', position + 1);
-		if (reference_end == string::npos) {
+		if (reference_end == std::string::npos) {
 			return false;
 		}
 		const auto reference = std::string_view {input}.substr(position + 1, reference_end - position - 1);
@@ -339,7 +339,7 @@ private:
 		if (position >= input.size() || !IsXMLWhitespace(input[position])) {
 			return false;
 		}
-		vector<S3XMLAttribute> attributes;
+		std::vector<S3XMLAttribute> attributes;
 		while (true) {
 			SkipWhitespace();
 			if (HasPrefix("?>")) {
@@ -385,7 +385,7 @@ private:
 	bool ParseComment() {
 		auto comment_begin = position + strlen("<!--");
 		auto comment_end = input.find("-->", comment_begin);
-		if (comment_end == string::npos) {
+		if (comment_end == std::string::npos) {
 			return false;
 		}
 		auto invalid = input.find("--", comment_begin);
@@ -402,7 +402,7 @@ private:
 		}
 		auto content_begin = position + strlen("<![CDATA[");
 		auto content_end = input.find("]]>", content_begin);
-		if (content_end == string::npos) {
+		if (content_end == std::string::npos) {
 			return false;
 		}
 		elements.back().text.append(input, content_begin, content_end - content_begin);
@@ -412,7 +412,7 @@ private:
 
 	bool ParseText() {
 		auto text_end = input.find('<', position);
-		if (text_end == string::npos) {
+		if (text_end == std::string::npos) {
 			text_end = input.size();
 		}
 		if (elements.empty()) {
@@ -448,7 +448,7 @@ private:
 			return false;
 		}
 
-		vector<S3XMLAttribute> attributes;
+		std::vector<S3XMLAttribute> attributes;
 		bool self_closing = false;
 		while (true) {
 			if (position >= input.size()) {
@@ -496,7 +496,7 @@ private:
 			namespaces.resize(namespace_count);
 			return false;
 		}
-		string namespace_uri;
+		std::string namespace_uri;
 		if (!ResolveNamespace(element_name, S3XMLNameType::ELEMENT, namespace_uri) || !ValidateAttributes(attributes)) {
 			namespaces.resize(namespace_count);
 			return false;
@@ -550,9 +550,9 @@ private:
 		return true;
 	}
 
-	bool ApplyNamespaceDeclarations(const vector<S3XMLAttribute> &attributes) {
+	bool ApplyNamespaceDeclarations(const std::vector<S3XMLAttribute> &attributes) {
 		for (const auto &attribute : attributes) {
-			string prefix;
+			std::string prefix;
 			if (attribute.name.prefix.empty() && attribute.name.local_name == "xmlns") {
 				prefix.clear();
 			} else if (attribute.name.prefix == "xmlns") {
@@ -575,7 +575,7 @@ private:
 		return true;
 	}
 
-	bool ResolveNamespace(const S3XMLQualifiedName &name, S3XMLNameType name_type, string &namespace_uri) const {
+	bool ResolveNamespace(const S3XMLQualifiedName &name, S3XMLNameType name_type, std::string &namespace_uri) const {
 		if (name.prefix == "xmlns") {
 			return false;
 		}
@@ -596,14 +596,14 @@ private:
 		return false;
 	}
 
-	bool ValidateAttributes(const vector<S3XMLAttribute> &attributes) const {
-		vector<pair<string, string>> expanded_names;
+	bool ValidateAttributes(const std::vector<S3XMLAttribute> &attributes) const {
+		std::vector<std::pair<std::string, std::string>> expanded_names;
 		for (const auto &attribute : attributes) {
 			if ((attribute.name.prefix.empty() && attribute.name.local_name == "xmlns") ||
 			    attribute.name.prefix == "xmlns") {
 				continue;
 			}
-			string namespace_uri;
+			std::string namespace_uri;
 			if (!ResolveNamespace(attribute.name, S3XMLNameType::ATTRIBUTE, namespace_uri)) {
 				return false;
 			}
@@ -619,8 +619,8 @@ private:
 
 	enum class ChildTextResult : uint8_t { MISSING, FOUND, INVALID };
 
-	static ChildTextResult GetChildText(const S3XMLNode &parent, const string &namespace_uri, const string &local_name,
-	                                    string &result) {
+	static ChildTextResult GetChildText(const S3XMLNode &parent, const std::string &namespace_uri, const std::string &local_name,
+	                                    std::string &result) {
 		idx_t matches = 0;
 		for (const auto &child : parent.children) {
 			if (child.local_name != local_name || child.namespace_uri != namespace_uri) {
@@ -638,8 +638,8 @@ private:
 		return matches == 1 ? ChildTextResult::FOUND : ChildTextResult::MISSING;
 	}
 
-	static bool GetOptionalChildText(const S3XMLNode &parent, const string &namespace_uri, const string &local_name,
-	                                 string &result) {
+	static bool GetOptionalChildText(const S3XMLNode &parent, const std::string &namespace_uri, const std::string &local_name,
+	                                 std::string &result) {
 		return GetChildText(parent, namespace_uri, local_name, result) != ChildTextResult::INVALID;
 	}
 
@@ -700,7 +700,7 @@ private:
 				continue;
 			}
 			if (child.local_name == "CommonPrefixes") {
-				string prefix;
+				std::string prefix;
 				auto prefix_result = GetChildText(child, root.namespace_uri, "Prefix", prefix);
 				if (prefix_result == ChildTextResult::INVALID) {
 					return false;
@@ -734,22 +734,22 @@ private:
 	}
 
 private:
-	const string &input;
+	const std::string &input;
 	idx_t position = 0;
 	bool root_seen = false;
 	bool root_closed = false;
 	S3XMLNode root;
-	vector<S3XMLNamespaceBinding> namespaces;
-	vector<S3XMLElementFrame> elements;
+	std::vector<S3XMLNamespaceBinding> namespaces;
+	std::vector<S3XMLElementFrame> elements;
 };
 
 } // namespace
 
-bool S3XMLResponseParser::TryParse(const string &input, S3XMLResponse &response) {
+bool S3XMLResponseParser::TryParse(const std::string &input, S3XMLResponse &response) {
 	return S3XMLReader(input).Parse(response);
 }
 
-bool S3XMLResponseParser::TryParseError(const string &input, S3XMLError &error) {
+bool S3XMLResponseParser::TryParseError(const std::string &input, S3XMLError &error) {
 	error = S3XMLError();
 	S3XMLResponse response;
 	if (!TryParse(input, response) || response.type != S3XMLResponseType::ERROR) {
@@ -761,34 +761,34 @@ bool S3XMLResponseParser::TryParseError(const string &input, S3XMLError &error) 
 	return true;
 }
 
-bool S3XMLResponseParser::TryParseListObjectsV2(const string &input, S3ListObjectsV2Result &result) {
+bool S3XMLResponseParser::TryParseListObjectsV2(const std::string &input, S3ListObjectsV2Result &result) {
 	return S3XMLReader(input).Parse(result);
 }
 
-bool S3XMLResponseParser::TryParseDeleteObjects(const string &input, S3DeleteObjectsResult &result) {
+bool S3XMLResponseParser::TryParseDeleteObjects(const std::string &input, S3DeleteObjectsResult &result) {
 	return S3XMLReader(input).Parse(result);
 }
 
-string S3XMLWriter::EscapeText(std::string_view text) {
+std::string S3XMLWriter::EscapeText(std::string_view text) {
 	return absl::StrReplaceAll(text, {{"&", "&amp;"}, {"<", "&lt;"}, {">", "&gt;"}, {"\r", "&#13;"}});
 }
 
-string S3XMLWriter::WriteDeleteObjectsRequest(const vector<string> &keys, idx_t begin, idx_t end) {
+std::string S3XMLWriter::WriteDeleteObjectsRequest(const std::vector<std::string> &keys, idx_t begin, idx_t end) {
 	D_ASSERT(begin <= end && end <= keys.size());
 	return absl::StrCat("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 	                    "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
 	                    absl::StrJoin(keys.begin() + begin, keys.begin() + end, "",
-	                                  [](string *out, const string &key) {
+	                                  [](std::string *out, const std::string &key) {
 		                                  absl::StrAppend(out, "<Object><Key>", EscapeText(key), "</Key></Object>");
 	                                  }),
 	                    "<Quiet>true</Quiet></Delete>");
 }
 
-string S3XMLWriter::WriteCompleteMultipartUploadRequest(const vector<S3CompletedPart> &parts) {
+std::string S3XMLWriter::WriteCompleteMultipartUploadRequest(const std::vector<S3CompletedPart> &parts) {
 	return absl::StrCat(
 	    "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
 	    absl::StrJoin(std::views::iota(idx_t {0}, parts.size()), "",
-	                  [&](string *out, idx_t part_index) {
+	                  [&](std::string *out, idx_t part_index) {
 		                  absl::StrAppend(out, "<Part><ETag>", EscapeText(parts[part_index].etag),
 		                                  "</ETag><PartNumber>", part_index + 1, "</PartNumber></Part>");
 	                  }),

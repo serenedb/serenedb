@@ -6,6 +6,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,8 +21,8 @@ CreateTableInfo::CreateTableInfo(SchemaCatalogEntry &schema, const Identifier &n
     : CreateTableInfo(schema.GetQualifiedName(name_p)) {
 }
 
-unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
-	auto result = make_uniq<CreateTableInfo>(GetQualifiedName());
+std::unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
+	auto result = std::make_unique<CreateTableInfo>(GetQualifiedName());
 	CopyProperties(*result);
 	result->columns = columns.Copy();
 	for (auto &constraint : constraints) {
@@ -39,13 +40,13 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->options.emplace(option.first, option.second->Copy());
 	}
 	if (query) {
-		result->query = unique_ptr_cast<SQLStatement, SelectStatement>(query->Copy());
+		result->query = irs::utils::downCast<SelectStatement>(query->Copy());
 	}
 	return std::move(result);
 }
 
-string CreateTableInfo::ExtraOptionsToString() const {
-	auto options_sql = absl::StrJoin(options, ",", [](string *out, const auto &entry) {
+std::string CreateTableInfo::ExtraOptionsToString() const {
+	auto options_sql = absl::StrJoin(options, ",", [](std::string *out, const auto &entry) {
 		absl::StrAppend(out, "'", entry.first, "'=", entry.second->ToString());
 	});
 	const bool partitioned = !partition_keys.empty();
@@ -57,7 +58,7 @@ string CreateTableInfo::ExtraOptionsToString() const {
 	                    with_options ? " WITH (" : "", options_sql, with_options ? ")" : "");
 }
 
-string CreateTableInfo::ToString() const {
+std::string CreateTableInfo::ToString() const {
 	if (query) {
 		return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
 		                    TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",

@@ -9,7 +9,7 @@ namespace duckdb {
 static constexpr idx_t PARTITION_KEY_TRACKER_CAPACITY =
     RadixPartitioning::NumberOfPartitions(RadixPartitioning::MAX_RADIX_BITS);
 
-PartitionKeyTracker::PartitionKeyTracker(Allocator &allocator_p, const vector<LogicalType> &key_types_p)
+PartitionKeyTracker::PartitionKeyTracker(Allocator &allocator_p, const std::vector<LogicalType> &key_types_p)
     : key_count(key_types_p.size()) {
 	single_value_sel.Initialize();
 	candidate_input_sel.Initialize(PARTITION_KEY_TRACKER_CAPACITY);
@@ -203,8 +203,8 @@ void PartitionKeyTracker::CompareTrackerCandidates(const PartitionKeyTracker &so
 }
 
 RepartitionKeyTracker::RepartitionKeyTracker(Allocator &allocator, PartitionKeyTracker &tracker_p,
-                                             const vector<LogicalType> &key_types,
-                                             const vector<column_t> &partition_key_ids_p)
+                                             const std::vector<LogicalType> &key_types,
+                                             const std::vector<column_t> &partition_key_ids_p)
     : tracker(tracker_p), partition_key_ids(partition_key_ids_p) {
 	keys.Initialize(allocator, key_types);
 }

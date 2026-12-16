@@ -406,9 +406,9 @@ class OtelInput final : public duckdb::PresortedMergeInput {
 
   duckdb::idx_t Count() const override { return ts.size(); }
 
-  duckdb::unique_ptr<duckdb::PresortedMergeReader> CreateReader()
+  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader()
     const override {
-    return duckdb::make_uniq<Reader>(*this);
+    return std::make_unique<Reader>(*this);
   }
 
   std::vector<duckdb::string_t> svc;
@@ -444,7 +444,7 @@ class OtelInput final : public duckdb::PresortedMergeInput {
 };
 
 struct OtelInputs {
-  std::vector<duckdb::shared_ptr<OtelInput>> inputs;
+  std::vector<std::shared_ptr<OtelInput>> inputs;
   std::map<std::string, std::unique_ptr<std::string>> names;
 };
 
@@ -476,7 +476,7 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
         static_cast<size_t>(duckdb::UnifiedVectorFormat::GetData<int64_t>(
           segs)[segs.sel->get_index(i)]);
       while (cached->inputs.size() <= seg) {
-        cached->inputs.push_back(duckdb::make_shared_ptr<OtelInput>(composite));
+        cached->inputs.push_back(std::make_shared<OtelInput>(composite));
       }
       auto& input = *cached->inputs[seg];
       const auto& name = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
@@ -503,8 +503,8 @@ void BM_PresortedMerge(benchmark::State& state) {
   const bool composite = state.range(0) == 0;
   const auto threads = static_cast<size_t>(state.range(1));
   const auto& data = OtelInputsOf(composite, parquet);
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::OrderModifiers> modifiers;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::OrderModifiers> modifiers;
   if (composite) {
     types.push_back(duckdb::LogicalType::VARCHAR);
     modifiers.emplace_back(duckdb::OrderType::ASCENDING,
@@ -513,7 +513,7 @@ void BM_PresortedMerge(benchmark::State& state) {
   types.push_back(duckdb::LogicalType::TIMESTAMP_TZ);
   modifiers.emplace_back(duckdb::OrderType::ASCENDING,
                          duckdb::OrderByNullType::NULLS_LAST);
-  duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> inputs{
+  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> inputs{
     data.inputs.begin(), data.inputs.end()};
   uint64_t peak_kb = 0;
   size_t runs = 0;
@@ -536,7 +536,7 @@ void BM_PresortedMerge(benchmark::State& state) {
     std::atomic<size_t> next{0};
     std::atomic<size_t> total{0};
     auto work = [&] {
-      duckdb::vector<duckdb::PresortedRun> part;
+      std::vector<duckdb::PresortedRun> part;
       for (auto p = next++; p < partitions; p = next++) {
         part.clear();
         auto merge_state = merge.BeginMerge(p);
@@ -643,23 +643,23 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
   const auto keys = AllKeys(static_cast<Layout>(state.range(0)));
   duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   auto& context = *connection.context;
-  const duckdb::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                   duckdb::LogicalType::UBIGINT};
   Clock::duration sink{};
   Clock::duration combine{};
   Clock::duration finalize{};
   Clock::duration merge{};
   for (auto _ : state) {
-    duckdb::vector<duckdb::BoundOrderByNode> orders;
+    std::vector<duckdb::BoundOrderByNode> orders;
     for (duckdb::storage_t k = 0; k != 2; ++k) {
       orders.emplace_back(
         duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST,
-        duckdb::make_uniq<duckdb::BoundReferenceExpression>(types[k], k));
+        std::make_unique<duckdb::BoundReferenceExpression>(types[k], k));
     }
     std::unique_ptr<duckdb::Sort> sort;
     context.RunFunctionInTransaction([&] {
       sort = std::make_unique<duckdb::Sort>(context, orders, types,
-                                            duckdb::vector<duckdb::idx_t>{1});
+                                            std::vector<duckdb::idx_t>{1});
     });
     auto global = sort->GetGlobalSinkState(context);
     duckdb::InterruptState interrupt;

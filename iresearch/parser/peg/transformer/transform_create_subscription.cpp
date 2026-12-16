@@ -30,7 +30,7 @@ static ParseResult &SubscriptionUnwrap(ParseResult &node) {
 	}
 }
 
-static string SubscriptionKeyword(ParseResult &node) {
+static std::string SubscriptionKeyword(ParseResult &node) {
 	auto &unwrapped = SubscriptionUnwrap(node);
 	if (unwrapped.type == ParseResultType::LIST) {
 		return SubscriptionKeyword(unwrapped.Cast<ListParseResult>().GetChild(0));
@@ -39,7 +39,7 @@ static string SubscriptionKeyword(ParseResult &node) {
 }
 
 static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &def_arg) {
-	auto expr = transformer.Transform<unique_ptr<ParsedExpression>>(def_arg);
+	auto expr = transformer.Transform<std::unique_ptr<ParsedExpression>>(def_arg);
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &column_ref = expr->Cast<ColumnRefExpression>();
 		if (!column_ref.IsQualified()) {
@@ -59,7 +59,7 @@ static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &d
 static void SubscriptionOptionInto(PEGTransformer &transformer, ParseResult &option,
                                    case_insensitive_map_t<Value> &options) {
 	auto &option_list = option.Cast<ListParseResult>();
-	auto name = absl::AsciiStrToLower(transformer.Transform<string>(option_list.GetChild(0)));
+	auto name = absl::AsciiStrToLower(transformer.Transform<std::string>(option_list.GetChild(0)));
 	auto &arg = option_list.Child<OptionalParseResult>(1);
 	auto value = arg.HasResult()
 	                 ? SubscriptionOptionValue(transformer, arg.GetResult().Cast<ListParseResult>().GetChild(1))
@@ -85,84 +85,84 @@ static void SubscriptionWithInto(PEGTransformer &transformer, OptionalParseResul
 	SubscriptionOptionListInto(transformer, with.GetResult().Cast<ListParseResult>().GetChild(1), options);
 }
 
-static vector<string> SubscriptionPublications(PEGTransformer &transformer, ParseResult &list) {
-	vector<string> result;
+static std::vector<std::string> SubscriptionPublications(PEGTransformer &transformer, ParseResult &list) {
+	std::vector<std::string> result;
 	for (auto &publication : PEGTransformerFactory::ExtractParseResultsFromList(list)) {
-		result.push_back(transformer.Transform<string>(publication.get()));
+		result.push_back(transformer.Transform<std::string>(publication.get()));
 	}
 	return result;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateSubscriptionStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateSubscriptionStatement(PEGTransformer &transformer,
                                                                                      ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<CreateSubscriptionInfo>();
-	info->SetName(Identifier(transformer.Transform<string>(list_pr.GetChild(2))));
-	info->conninfo = transformer.Transform<string>(list_pr.GetChild(4));
+	auto info = std::make_unique<CreateSubscriptionInfo>();
+	info->SetName(Identifier(transformer.Transform<std::string>(list_pr.GetChild(2))));
+	info->conninfo = transformer.Transform<std::string>(list_pr.GetChild(4));
 	info->publications = SubscriptionPublications(transformer, list_pr.GetChild(6));
 	SubscriptionWithInto(transformer, list_pr.Child<OptionalParseResult>(7), info->options);
-	auto result = make_uniq<CreateStatement>();
+	auto result = std::make_unique<CreateStatement>();
 	result->info = std::move(info);
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropSubscriptionStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropSubscriptionStatement(PEGTransformer &transformer,
                                                                                    ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto info = make_uniq<DropInfo>();
+	auto info = std::make_unique<DropInfo>();
 	info->type = CatalogType::SUBSCRIPTION_ENTRY;
 	if (list_pr.Child<OptionalParseResult>(2).HasResult()) {
 		info->if_not_found = OnEntryNotFound::RETURN_NULL;
 	}
 	transformer.TransformOptional<bool>(list_pr, 4, info->cascade);
 	return MakeDropStatement(std::move(info),
-	                         {QualifiedName(Identifier(transformer.Transform<string>(list_pr.GetChild(3))))});
+	                         {QualifiedName(Identifier(transformer.Transform<std::string>(list_pr.GetChild(3))))});
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterSubscriptionStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterSubscriptionStatement(PEGTransformer &transformer,
                                                                                     ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
-	Identifier name(transformer.Transform<string>(list_pr.GetChild(2)));
-	auto result = make_uniq<AlterStatement>();
+	Identifier name(transformer.Transform<std::string>(list_pr.GetChild(2)));
+	auto result = std::make_unique<AlterStatement>();
 	auto &action = SubscriptionUnwrap(list_pr.GetChild(3));
 	if (action.type == ParseResultType::KEYWORD) {
-		result->info = make_uniq<AlterSubscriptionInfo>(
+		result->info = std::make_unique<AlterSubscriptionInfo>(
 		    SubscriptionKeyword(action) == "enable" ? AlterSubscriptionType::ENABLE : AlterSubscriptionType::DISABLE,
 		    name);
 		return std::move(result);
 	}
 	auto &action_list = action.Cast<ListParseResult>();
 	if (action_list.Name() == "SubscriptionOwnerAction") {
-		auto info = make_uniq<AlterPermissionsInfo>(CatalogType::SUBSCRIPTION_ENTRY, QualifiedName());
+		auto info = std::make_unique<AlterPermissionsInfo>(CatalogType::SUBSCRIPTION_ENTRY, QualifiedName());
 		info->objects.push_back(ObjectReference {QualifiedName(name)});
 		info->new_owner = TransformOwnerRoleSpec(transformer, action_list.GetChild(2));
 		result->info = std::move(info);
 		return std::move(result);
 	}
-	unique_ptr<AlterSubscriptionInfo> info;
+	std::unique_ptr<AlterSubscriptionInfo> info;
 	if (action_list.Name() == "SubscriptionConnectionAction") {
-		info = make_uniq<AlterSubscriptionInfo>(AlterSubscriptionType::SET_CONNECTION, name);
-		info->connection = transformer.Transform<string>(action_list.GetChild(1));
+		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SET_CONNECTION, name);
+		info->connection = transformer.Transform<std::string>(action_list.GetChild(1));
 	} else if (action_list.Name() == "SubscriptionPublicationAction") {
 		auto mode = SubscriptionKeyword(action_list.GetChild(0));
-		info = make_uniq<AlterSubscriptionInfo>(mode == "set"   ? AlterSubscriptionType::SET_PUBLICATION
+		info = std::make_unique<AlterSubscriptionInfo>(mode == "set"   ? AlterSubscriptionType::SET_PUBLICATION
 		                                        : mode == "add" ? AlterSubscriptionType::ADD_PUBLICATION
 		                                                        : AlterSubscriptionType::DROP_PUBLICATION,
 		                                        name);
 		info->publications = SubscriptionPublications(transformer, action_list.GetChild(2));
 		SubscriptionWithInto(transformer, action_list.Child<OptionalParseResult>(3), info->options);
 	} else if (action_list.Name() == "SubscriptionRefreshAction") {
-		info = make_uniq<AlterSubscriptionInfo>(AlterSubscriptionType::REFRESH_PUBLICATION, name);
+		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::REFRESH_PUBLICATION, name);
 		SubscriptionWithInto(transformer, action_list.Child<OptionalParseResult>(2), info->options);
 	} else if (action_list.Name() == "SubscriptionSkipAction") {
-		info = make_uniq<AlterSubscriptionInfo>(AlterSubscriptionType::SKIP, name);
+		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SKIP, name);
 		SubscriptionOptionInto(transformer, PEGTransformerFactory::ExtractResultFromParens(action_list.GetChild(1)),
 		                       info->options);
 	} else if (action_list.Name() == "SubscriptionRenameAction") {
-		info = make_uniq<AlterSubscriptionInfo>(AlterSubscriptionType::RENAME, name);
-		info->new_name = Identifier(transformer.Transform<string>(action_list.GetChild(2)));
+		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::RENAME, name);
+		info->new_name = Identifier(transformer.Transform<std::string>(action_list.GetChild(2)));
 	} else {
-		info = make_uniq<AlterSubscriptionInfo>(AlterSubscriptionType::SET_OPTIONS, name);
+		info = std::make_unique<AlterSubscriptionInfo>(AlterSubscriptionType::SET_OPTIONS, name);
 		SubscriptionOptionListInto(transformer, action_list.GetChild(1), info->options);
 	}
 	result->info = std::move(info);

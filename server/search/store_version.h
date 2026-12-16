@@ -118,9 +118,9 @@ class StoreVersion {
 
  private:
   struct ColumnStatsEntry {
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
-    duckdb::unique_ptr<duckdb::BaseStatistics> published;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> published;
     uint64_t docs = 0;
   };
   struct SegmentTerms {

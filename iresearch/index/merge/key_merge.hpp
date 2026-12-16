@@ -120,8 +120,8 @@ class KeyOrder {
   uint64_t _key_bytes = 0;
   uint64_t _key_row_bytes = 0;
   std::vector<KeyColumn> _keys;
-  duckdb::vector<duckdb::LogicalType> _types;
-  duckdb::vector<duckdb::OrderModifiers> _modifiers;
+  std::vector<duckdb::LogicalType> _types;
+  std::vector<duckdb::OrderModifiers> _modifiers;
   std::vector<Phase> _phases;
   std::optional<duckdb::PresortedMerge> _merge;
   std::optional<duckdb::PresortedPartitionState> _partition;

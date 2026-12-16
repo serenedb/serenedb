@@ -61,8 +61,8 @@ std::vector<SortKey> ResolveSortKeys(
                       ERR_MSG("SORTED BY cannot use generated column \"",
                               name.GetIdentifierName(), "\""));
     }
-    duckdb::unique_ptr<duckdb::Expression> probe =
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(column.Type(),
+    std::unique_ptr<duckdb::Expression> probe =
+      std::make_unique<duckdb::BoundReferenceExpression>(column.Type(),
                                                           duckdb::storage_t{0});
     if (duckdb::ExpressionBinder::PushCollation(context, probe,
                                                 column.Type())) {
@@ -106,13 +106,13 @@ std::vector<SortKey> StoredSortKeys(
   return keys;
 }
 
-duckdb::vector<duckdb::OrderByNode> SortOrdersOf(
+std::vector<duckdb::OrderByNode> SortOrdersOf(
   std::span<const SortKey> keys, const duckdb::ColumnList& columns) {
-  duckdb::vector<duckdb::OrderByNode> orders;
+  std::vector<duckdb::OrderByNode> orders;
   orders.reserve(keys.size());
   for (const auto& key : keys) {
     orders.emplace_back(key.order, key.null_order,
-                        duckdb::make_uniq<duckdb::ColumnRefExpression>(
+                        std::make_unique<duckdb::ColumnRefExpression>(
                           columns.GetColumn(key.column).Name()));
   }
   return orders;

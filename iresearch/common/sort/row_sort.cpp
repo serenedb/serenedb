@@ -57,7 +57,7 @@ idx_t RowSortKeySize(SortKeyType sort_key_type) {
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-void RowSortAppend(DataChunk &chunk, const vector<OrderModifiers> &modifiers, idx_t first, data_ptr_t keys,
+void RowSortAppend(DataChunk &chunk, const std::vector<OrderModifiers> &modifiers, idx_t first, data_ptr_t keys,
                    ArenaAllocator &heap) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto rows = chunk.size();
@@ -69,8 +69,8 @@ void RowSortAppend(DataChunk &chunk, const vector<OrderModifiers> &modifiers, id
 		}
 	};
 	if constexpr (SORT_KEY::CONSTANT_SIZE) {
-		const auto targets = make_unsafe_uniq_array_uninitialized<data_ptr_t>(rows);
-		unsafe_vector<idx_t> offsets;
+		const auto targets = std::make_unique_for_overwrite<data_ptr_t[]>(rows);
+		std::vector<idx_t> offsets;
 		for (idx_t i = 0; i < rows; i++) {
 			sort_keys[i] = SORT_KEY();
 			targets[i] = data_ptr_cast(&sort_keys[i].part0);
@@ -93,7 +93,7 @@ void RowSortAppend(DataChunk &chunk, const vector<OrderModifiers> &modifiers, id
 }
 
 template <SortKeyType SORT_KEY_TYPE>
-idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_t> &next, LoserTree<> &tree,
+idx_t RowMergeRuns(const_data_ptr_t data, const std::vector<idx_t> &ends, std::vector<idx_t> &next, LoserTree<> &tree,
                    std::span<sel_t> order) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	const auto keys = reinterpret_cast<const SORT_KEY *>(data);
@@ -141,7 +141,7 @@ idx_t RowSort::Bytes(idx_t key_width, idx_t rows, idx_t key_bytes) {
 	return bytes;
 }
 
-RowSort::RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers_p, idx_t capacity_p)
+RowSort::RowSort(const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers_p, idx_t capacity_p)
     : modifiers(std::move(modifiers_p)), sort_width(TupleDataLayout::GetSortKeyWidth(types)),
       sort_key_type(RowSortKeyType(sort_width)), capacity(capacity_p), count(0),
       keys(Allocator::DefaultAllocator().Allocate(capacity * RowSortKeySize(sort_key_type))),

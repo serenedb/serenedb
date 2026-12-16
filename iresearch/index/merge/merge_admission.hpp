@@ -25,7 +25,6 @@
 
 #include <cstddef>
 #include <iresearch/common/optional_idx.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/execution/physical_operator_states.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/object_cache.hpp>
@@ -55,7 +54,7 @@ class MergeAdmission final : public duckdb::ObjectCacheEntry {
     return "sdb_merge_admission";
   }
 
-  static duckdb::shared_ptr<MergeAdmission> Get(duckdb::DatabaseInstance& db);
+  static std::shared_ptr<MergeAdmission> Get(duckdb::DatabaseInstance& db);
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 

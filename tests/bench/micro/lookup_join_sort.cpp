@@ -47,12 +47,12 @@ enum class Keys : int64_t {
 };
 
 struct Input {
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   duckdb::DataChunk ids;
 };
 
-duckdb::vector<duckdb::OrderModifiers> Modifiers(size_t columns) {
-  duckdb::vector<duckdb::OrderModifiers> modifiers;
+std::vector<duckdb::OrderModifiers> Modifiers(size_t columns) {
+  std::vector<duckdb::OrderModifiers> modifiers;
   for (size_t i = 0; i < columns; ++i) {
     modifiers.emplace_back(duckdb::OrderType::ASCENDING,
                            duckdb::OrderByNullType::NULLS_LAST);
@@ -138,7 +138,7 @@ Input& Cached(Keys keys, uint64_t n) {
   return *input;
 }
 
-void SortByBlobs(Input& input, duckdb::vector<duckdb::sel_t>& order) {
+void SortByBlobs(Input& input, std::vector<duckdb::sel_t>& order) {
   const auto n = input.ids.size();
   duckdb::Vector keys{duckdb::LogicalType::BLOB, n};
   duckdb::CreateSortKeyHelpers::CreateSortKey(
@@ -151,7 +151,7 @@ void SortByBlobs(Input& input, duckdb::vector<duckdb::sel_t>& order) {
   });
 }
 
-void SortByRows(Input& input, duckdb::vector<duckdb::sel_t>& order) {
+void SortByRows(Input& input, std::vector<duckdb::sel_t>& order) {
   const auto n = input.ids.size();
   duckdb::RowSort sort{input.types, Modifiers(input.types.size()), n};
   sort.Append(input.ids);
@@ -160,8 +160,8 @@ void SortByRows(Input& input, duckdb::vector<duckdb::sel_t>& order) {
 }
 
 void CheckSame(Input& input) {
-  duckdb::vector<duckdb::sel_t> blobs;
-  duckdb::vector<duckdb::sel_t> rows;
+  std::vector<duckdb::sel_t> blobs;
+  std::vector<duckdb::sel_t> rows;
   SortByBlobs(input, blobs);
   SortByRows(input, rows);
   if (blobs != rows) {
@@ -169,12 +169,12 @@ void CheckSame(Input& input) {
   }
 }
 
-template<void (*kSort)(Input&, duckdb::vector<duckdb::sel_t>&)>
+template<void (*kSort)(Input&, std::vector<duckdb::sel_t>&)>
 void BmSort(benchmark::State& state) {
   auto& input = Cached(static_cast<Keys>(state.range(0)),
                        static_cast<uint64_t>(state.range(1)));
   CheckSame(input);
-  duckdb::vector<duckdb::sel_t> order;
+  std::vector<duckdb::sel_t> order;
   for (auto _ : state) {
     kSort(input, order);
     benchmark::DoNotOptimize(order.data());

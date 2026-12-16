@@ -551,7 +551,7 @@ void WriteVectors(const Writer& writer, size_t docs, uint64_t seed) {
     word.id = kWordField;
     tests::InsertField(doc, word);
     for (const auto id : {kLowVector, kHighVector}) {
-      duckdb::vector<duckdb::Value> coords;
+      std::vector<duckdb::Value> coords;
       for (int j = 0; j != kVectorDim; ++j) {
         coords.push_back(duckdb::Value::FLOAT(coord(rng)));
       }

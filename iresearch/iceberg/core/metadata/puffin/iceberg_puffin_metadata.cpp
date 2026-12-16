@@ -15,12 +15,12 @@ constexpr data_t PUFFIN_MAGIC[4] = {0x50, 0x46, 0x41, 0x31};
 constexpr idx_t FOOTER_TRAILER_SIZE = sizeof(int32_t) + sizeof(uint32_t) + sizeof(PUFFIN_MAGIC);
 constexpr idx_t FOOTER_FIXED_SIZE = sizeof(PUFFIN_MAGIC) + FOOTER_TRAILER_SIZE;
 
-string ParseProperties(optional<case_insensitive_map_t<string>> &target, JSONValue properties_val) {
+std::string ParseProperties(std::optional<case_insensitive_map_t<std::string>> &target, JSONValue properties_val) {
 	if (!properties_val.IsObject()) {
 		return "properties is not an object";
 	}
-	case_insensitive_map_t<string> properties;
-	string error;
+	case_insensitive_map_t<std::string> properties;
+	std::string error;
 	properties_val.IterateObject([&](std::string_view key, JSONValue val) {
 		if (!val.IsString()) {
 			error = "property value is not a string";
@@ -35,7 +35,7 @@ string ParseProperties(optional<case_insensitive_map_t<string>> &target, JSONVal
 	return "";
 }
 
-string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
+std::string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	auto type_val = obj.GetMember("type");
 	if (!type_val.IsString()) {
 		return "Puffin blob metadata property 'type' is missing or not a string";
@@ -46,7 +46,7 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	if (!fields_val.IsArray()) {
 		return "Puffin blob metadata property 'fields' is missing or not an array";
 	}
-	string fields_error;
+	std::string fields_error;
 	fields_val.IterateArray([&](JSONValue val) {
 		if (!val.IsInteger()) {
 			fields_error = "Puffin blob metadata field-id is not an integer";
@@ -59,7 +59,7 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 		return fields_error;
 	}
 
-	auto parse_required_int = [&](const char *key, int64_t &target) -> string {
+	auto parse_required_int = [&](const char *key, int64_t &target) -> std::string {
 		auto int_val = obj.GetMember(key);
 		if (!int_val.IsValid()) {
 			return absl::StrCat("Puffin blob metadata property '", key, "' is missing");
@@ -109,7 +109,7 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	return "";
 }
 
-using IcebergPuffinFileMetadataResult = std::variant<IcebergPuffinFileMetadata, string>;
+using IcebergPuffinFileMetadataResult = std::variant<IcebergPuffinFileMetadata, std::string>;
 
 IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 	IcebergPuffinFileMetadata result;
@@ -117,7 +117,7 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 	if (!blobs_val.IsArray()) {
 		return "Puffin file metadata property 'blobs' is missing or not an array";
 	}
-	string blobs_error;
+	std::string blobs_error;
 	blobs_val.IterateArray([&](JSONValue val) {
 		if (!blobs_error.empty()) {
 			return;
@@ -145,9 +145,9 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 
 } // namespace
 
-IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, FileHandle &handle, const string &path,
-                                                              optional<int64_t> expected_file_size,
-                                                              optional<int64_t> expected_footer_size) {
+IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, FileHandle &handle, const std::string &path,
+                                                              std::optional<int64_t> expected_file_size,
+                                                              std::optional<int64_t> expected_footer_size) {
 	IcebergPuffinFileFooter result;
 
 	auto file_size = handle.GetFileSize();
@@ -207,7 +207,7 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, Fi
 		                    parse_error.message);
 	}
 	auto metadata_result = ParseFileMetadata(doc->GetRoot());
-	if (auto error = std::get_if<string>(&metadata_result)) {
+	if (auto error = std::get_if<std::string>(&metadata_result)) {
 		return absl::StrCat("Puffin file '", path, "' has invalid metadata: ", *error);
 	}
 	result.file_metadata = std::get<IcebergPuffinFileMetadata>(std::move(metadata_result));

@@ -175,8 +175,8 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
 
   duckdb::idx_t Count() const final { return _reader.Docs(); }
 
-  duckdb::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const final {
-    return duckdb::make_uniq<SegmentKeyReader>(_reader, _keys, _cache);
+  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const final {
+    return std::make_unique<SegmentKeyReader>(_reader, _keys, _cache);
   }
 
  private:
@@ -188,8 +188,8 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
 class SortedRunsItem final : public MergeItem {
  public:
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
-                 const duckdb::vector<duckdb::LogicalType>& types,
-                 duckdb::vector<duckdb::OrderModifiers> modifiers,
+                 const std::vector<duckdb::LogicalType>& types,
+                 std::vector<duckdb::OrderModifiers> modifiers,
                  uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order)
     : _doc_map{doc_map},
       _keys{std::move(keys)},
@@ -432,7 +432,7 @@ class KeyOrder::ExpandItem final : public MergeItem {
   const duckdb::PresortedMerge& _merge;
   size_t _partition;
   duckdb::PresortedMergeState _state;
-  duckdb::vector<duckdb::PresortedRun> _runs;
+  std::vector<duckdb::PresortedRun> _runs;
   size_t _run = 0;
   uint64_t _offset = 0;
 };
@@ -506,10 +506,10 @@ void KeyOrder::Begin(size_t partitions) {
     return;
   }
   _mode = Mode::Presorted;
-  duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>> keys;
+  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> keys;
   for (const auto& input : _doc_map) {
     keys.emplace_back(
-      duckdb::make_shared_ptr<SegmentKeys>(*input.reader, _keys, _cache));
+      std::make_shared<SegmentKeys>(*input.reader, _keys, _cache));
   }
   _merge.emplace(_types, _modifiers, std::move(keys));
   _partition.emplace(_merge->BeginPartition(partitions));

@@ -41,7 +41,7 @@ namespace irs::codecs::text {
 
 using duckdb::string_t;
 
-duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
+std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
   SDB_ASSERT(slot.touched && slot.cache);
   if (!Touched(slot)) {
@@ -174,7 +174,7 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
 }
 
 void ReferenceFrame(FrameLink& link,
-                    const duckdb::shared_ptr<const FrameBytes>& frame,
+                    const std::shared_ptr<const FrameBytes>& frame,
                     duckdb::Vector& result) {
   if (const auto& held = result.GetBufferRef()->GetAuxiliaryData();
       frame.get() == link.frame && held && held.get() == link.target &&
@@ -182,7 +182,7 @@ void ReferenceFrame(FrameLink& link,
     return;
   }
   duckdb::StringVector::AddAuxiliaryData(
-    result, duckdb::make_uniq<FrameReference>(frame));
+    result, std::make_unique<FrameReference>(frame));
   const auto& held = result.GetBufferRef()->GetAuxiliaryData();
   link.target_weak = held;
   link.target = held.get();

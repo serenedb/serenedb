@@ -258,7 +258,7 @@ struct EntryScan {
   std::string probe;
 };
 
-duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
+std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
@@ -331,7 +331,7 @@ uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
 uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept;
 
 struct HeapReference {
-  duckdb::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
   const duckdb::AuxiliaryDataSet* target = nullptr;
   const duckdb::AuxiliaryDataSet* source = nullptr;
 };
@@ -341,32 +341,32 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
 
 struct FrameBytes {
   explicit FrameBytes(uint32_t size)
-    : data{duckdb::make_unsafe_uniq_array_uninitialized<char>(
+    : data{std::make_unique_for_overwrite<char[]>(
         std::max<uint32_t>(size, 1))},
       size{size} {}
 
-  duckdb::unsafe_unique_array<char> data;
+  std::unique_ptr<char[]> data;
   uint32_t size;
 };
 
 struct FrameReference final : duckdb::AuxiliaryDataHolder {
-  explicit FrameReference(duckdb::shared_ptr<const FrameBytes> frame) noexcept
+  explicit FrameReference(std::shared_ptr<const FrameBytes> frame) noexcept
     : frame{std::move(frame)} {}
 
   duckdb::idx_t GetAllocationSize() const final { return frame->size; }
   bool CertifiesImmutablePayloads() const final { return true; }
 
-  duckdb::shared_ptr<const FrameBytes> frame;
+  std::shared_ptr<const FrameBytes> frame;
 };
 
 struct FrameLink {
-  duckdb::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
   const duckdb::AuxiliaryDataSet* target = nullptr;
   const FrameBytes* frame = nullptr;
 };
 
 void ReferenceFrame(FrameLink& link,
-                    const duckdb::shared_ptr<const FrameBytes>& frame,
+                    const std::shared_ptr<const FrameBytes>& frame,
                     duckdb::Vector& result);
 
 void EmitDecoded(const DecodedDictionary& decoded,

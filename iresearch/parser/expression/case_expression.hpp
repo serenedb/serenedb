@@ -12,13 +12,13 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
 struct CaseCheck {
-	unique_ptr<ParsedExpression> when_expr;
-	unique_ptr<ParsedExpression> then_expr;
+	std::unique_ptr<ParsedExpression> when_expr;
+	std::unique_ptr<ParsedExpression> then_expr;
 
 	void Serialize(Serializer &serializer) const;
 	static CaseCheck Deserialize(Deserializer &deserializer);
@@ -33,38 +33,38 @@ public:
 	DUCKDB_API CaseExpression();
 
 public:
-	const vector<CaseCheck> &CaseChecks() const {
+	const std::vector<CaseCheck> &CaseChecks() const {
 		return case_checks;
 	}
 	const ParsedExpression &Else() const {
 		return *else_expr;
 	}
-	vector<CaseCheck> &CaseChecksMutable() {
+	std::vector<CaseCheck> &CaseChecksMutable() {
 		return case_checks;
 	}
-	unique_ptr<ParsedExpression> &ElseMutable() {
+	std::unique_ptr<ParsedExpression> &ElseMutable() {
 		return else_expr;
 	}
-	const unique_ptr<ParsedExpression> &Operand() const {
+	const std::unique_ptr<ParsedExpression> &Operand() const {
 		return operand;
 	}
-	unique_ptr<ParsedExpression> &OperandMutable() {
+	std::unique_ptr<ParsedExpression> &OperandMutable() {
 		return operand;
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 public:
 	template <class T, class BASE>
-	static string ToString(const T &entry, optional_ptr<const BASE> operand = nullptr) {
+	static std::string ToString(const T &entry, optional_ptr<const BASE> operand = nullptr) {
 		return absl::StrCat("CASE ", operand ? operand->ToString() : "",
 		                    absl::StrJoin(entry.CaseChecks(), "",
 		                                  [](std::string *out, const auto &check) {
@@ -75,8 +75,8 @@ public:
 	}
 
 private:
-	vector<CaseCheck> case_checks;
-	unique_ptr<ParsedExpression> else_expr;
-	unique_ptr<ParsedExpression> operand;
+	std::vector<CaseCheck> case_checks;
+	std::unique_ptr<ParsedExpression> else_expr;
+	std::unique_ptr<ParsedExpression> operand;
 };
 } // namespace duckdb

@@ -44,7 +44,7 @@ std::vector<SortKey> StoredSortKeys(
   const duckdb::ColumnList& columns,
   std::span<const duckdb::OrderByNode> orders);
 
-duckdb::vector<duckdb::OrderByNode> SortOrdersOf(
+std::vector<duckdb::OrderByNode> SortOrdersOf(
   std::span<const SortKey> keys, const duckdb::ColumnList& columns);
 
 std::vector<irs::SortKey> SortSpecOf(std::span<const SortKey> keys,

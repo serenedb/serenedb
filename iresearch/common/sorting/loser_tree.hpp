@@ -22,7 +22,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
@@ -45,7 +45,7 @@ template <class TRAITS = LoserTreeIndex>
 struct LoserTree {
 	using Node = typename TRAITS::Node;
 
-	vector<Node> losers;
+	std::vector<Node> losers;
 	Node winner = TRAITS::None();
 
 	IRS_FORCE_INLINE idx_t Match(const Node &node) const {

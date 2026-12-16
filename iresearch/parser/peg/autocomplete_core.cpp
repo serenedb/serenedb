@@ -56,9 +56,9 @@ bool PreferCaseMatching(SuggestionState suggestion_state) {
 	}
 }
 
-static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCandidate> available_suggestions,
-                                                         const string &prefix, AutoCompleteParameters &parameters) {
-	vector<pair<string, idx_t>> scores;
+static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCompleteCandidate> available_suggestions,
+                                                         const std::string &prefix, AutoCompleteParameters &parameters) {
+	std::vector<std::pair<std::string, idx_t>> scores;
 	scores.reserve(available_suggestions.size());
 
 	case_insensitive_map_t<idx_t> matches;
@@ -112,7 +112,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 	}
 	idx_t suggestion_count = MaxValue<idx_t>(parameters.max_exact_suggestion_count, fuzzy_suggestion_count);
 
-	vector<AutoCompleteSuggestion> results;
+	std::vector<AutoCompleteSuggestion> results;
 	auto top_strings = StringUtil::TopNStrings(scores, suggestion_count, 999);
 	for (auto &result : top_strings) {
 		auto entry = matches.find(result);
@@ -142,7 +142,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 			result += suggestion.extra_char;
 		}
 		results.emplace_back(std::move(result), suggestion.suggestion_pos,
-		                     string {GetSuggestionType(suggestion.suggestion_type)}, suggestion.score.GetIndex(),
+		                     std::string {GetSuggestionType(suggestion.suggestion_type)}, suggestion.score.GetIndex(),
 		                     suggestion.extra_char);
 	}
 	return results;
@@ -150,8 +150,8 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 
 class AutoCompleteTokenizerBehavior : public TokenizerBehavior {
 public:
-	AutoCompleteTokenizerBehavior(std::string_view sql, vector<MatcherToken> &tokens,
-	                              vector<MatcherSuggestion> &suggestions_p)
+	AutoCompleteTokenizerBehavior(std::string_view sql, std::vector<MatcherToken> &tokens,
+	                              std::vector<MatcherSuggestion> &suggestions_p)
 	    : TokenizerBehavior(sql, tokens), suggestions(suggestions_p) {
 		last_pos = 0;
 	}
@@ -176,21 +176,21 @@ public:
 		tokens.clear();
 	}
 
-	vector<MatcherSuggestion> &suggestions;
-	string last_word;
+	std::vector<MatcherSuggestion> &suggestions;
+	std::string last_word;
 	idx_t last_pos;
 };
 
-vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatalogProvider &provider, const string &sql,
+std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatalogProvider &provider, const std::string &sql,
                                                                AutoCompleteParameters &parameters) {
 	// tokenize the input
 	auto &compiled_grammar = provider.GetCompiledGrammar();
-	vector<MatcherToken> tokens;
-	vector<MatcherSuggestion> suggestions;
+	std::vector<MatcherToken> tokens;
+	std::vector<MatcherSuggestion> suggestions;
 	ParseResultAllocator parse_allocator;
 	idx_t max_token_index = 0;
-	vector<UnicodeSpace> unicode_spaces;
-	vector<char> clean_sql;
+	std::vector<UnicodeSpace> unicode_spaces;
+	std::vector<char> clean_sql;
 	AutoCompleteTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), tokens, suggestions);
 	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
 		return {};
@@ -207,11 +207,11 @@ vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatal
 	if (suggestions.empty()) {
 		return {};
 	}
-	vector<AutoCompleteCandidate> available_suggestions;
+	std::vector<AutoCompleteCandidate> available_suggestions;
 	for (auto &suggestion : suggestions) {
 		idx_t suggestion_pos = behavior.last_pos;
 		// run the suggestions
-		vector<AutoCompleteCandidate> new_suggestions;
+		std::vector<AutoCompleteCandidate> new_suggestions;
 		switch (suggestion.type) {
 		case SuggestionState::SUGGEST_VARIABLE:
 			// variables have no suggestions available

@@ -1,6 +1,6 @@
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
@@ -38,7 +38,7 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 	if (ValidChecker::IsInvalidated(db_inst)) {
 		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst));
 	}
-	active_query = make_uniq<ActiveQueryContext>();
+	active_query = std::make_unique<ActiveQueryContext>();
 	if (transaction.IsAutoCommit() && !transaction.HasActiveTransaction()) {
 		transaction.BeginTransaction();
 	}
@@ -49,7 +49,7 @@ void ClientContext::BeginQueryInternal(ClientContextLock &lock, const SQLStateme
 	active_query->query = query;
 
 	{
-		lock_guard<mutex> guard(query_progress_lock);
+		absl::MutexLock guard(query_progress_lock);
 		query_progress.Initialize();
 	}
 	// Set query deadline if max_execution_time is configured
@@ -103,7 +103,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 	active_query.reset();
 	query_deadline.SetInvalid();
 	{
-		lock_guard<mutex> guard(query_progress_lock);
+		absl::MutexLock guard(query_progress_lock);
 		query_progress.Initialize();
 	}
 	try {
@@ -199,11 +199,11 @@ Executor &ClientContext::GetExecutor() {
 	return *active_query->executor;
 }
 
-void ClientContext::SetSchedulerAccount(shared_ptr<SchedulerAccount> account) {
+void ClientContext::SetSchedulerAccount(std::shared_ptr<SchedulerAccount> account) {
 	scheduler_account = std::move(account);
 }
 
-const string &ClientContext::GetCurrentQuery() {
+const std::string &ClientContext::GetCurrentQuery() {
 	D_ASSERT(active_query);
 	return active_query->query;
 }
@@ -227,8 +227,8 @@ void BindPreparedStatementParameters(ClientContext &context, PreparedStatementDa
 	statement.Bind(context, owned_values);
 }
 
-unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
-    ClientContextLock &lock, shared_ptr<PreparedStatementData> statement_data_p, const QueryParameters &parameters) {
+std::unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
+    ClientContextLock &lock, std::shared_ptr<PreparedStatementData> statement_data_p, const QueryParameters &parameters) {
 	D_ASSERT(active_query);
 	auto &statement_data = *statement_data_p;
 	BindPreparedStatementParameters(*this, statement_data, parameters);
@@ -237,7 +237,7 @@ unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 
 	// Create the query executor.
 	StopReadingProgressInternal();
-	active_query->executor = make_uniq<Executor>(*this);
+	active_query->executor = std::make_unique<Executor>(*this);
 	auto &executor = *active_query->executor;
 
 	if (config.enable_progress_bar) {
@@ -248,9 +248,9 @@ unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 			    config.display_create_func ? config.display_create_func : ProgressBar::DefaultProgressBarDisplay;
 		}
 		active_query->progress_bar =
-		    make_uniq<ProgressBar>(executor, NumericCast<idx_t>(config.wait_time), display_create_func);
+		    std::make_unique<ProgressBar>(executor, NumericCast<idx_t>(config.wait_time), display_create_func);
 		active_query->progress_bar->Start();
-		lock_guard<mutex> guard(query_progress_lock);
+		absl::MutexLock guard(query_progress_lock);
 		query_progress.Restart();
 	}
 
@@ -283,16 +283,16 @@ unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 
 	// The buffer is created here, on the client thread, and handed to the sink, the executor and the
 	// handle. It runs the format's InitGlobal before any worker starts, so workers only read the format state
-	shared_ptr<BufferedData> buffer;
+	std::shared_ptr<BufferedData> buffer;
 	if (!delegating) {
 		auto &sink = collector->Cast<PhysicalResultSink>();
 		ResultFormatContext format_context {statement_data.types, statement_data.names, client_properties,
 		                                    sink.ordering};
 		if (sink.ordering == ResultOrdering::BATCH_INDEX_ORDERED) {
-			buffer = make_shared_ptr<BatchedBufferedData>(*this, ResultLifetime::UNDECIDED, std::move(format_context),
+			buffer = std::make_shared<BatchedBufferedData>(*this, ResultLifetime::UNDECIDED, std::move(format_context),
 			                                              parameters.format);
 		} else {
-			buffer = make_shared_ptr<SimpleBufferedData>(*this, ResultLifetime::UNDECIDED, std::move(format_context),
+			buffer = std::make_shared<SimpleBufferedData>(*this, ResultLifetime::UNDECIDED, std::move(format_context),
 			                                             parameters.format);
 		}
 		if (parameters.result_eagerness == ResultEagerness::FORCED ||
@@ -308,14 +308,14 @@ unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 
 	executor.Initialize(std::move(collector));
 	if (active_query->progress_bar && !active_query->progress_bar->PrintEnabled()) {
-		lock_guard<mutex> guard(query_progress_lock);
+		absl::MutexLock guard(query_progress_lock);
 		read_progress_bar = active_query->progress_bar.get();
 	}
 
 	D_ASSERT(executor.GetTypes() == statement_data.types);
 	D_ASSERT(!active_query->HasOpenResult());
 
-	auto result = make_uniq<QueryResult>(shared_from_this(), statement_data, std::move(types),
+	auto result = std::make_unique<QueryResult>(shared_from_this(), statement_data, std::move(types),
 	                                     std::move(client_properties), std::move(buffer));
 	active_query->SetOpenResult(*result);
 	if (delegating && !parameters.caller_drives) {
@@ -330,7 +330,7 @@ unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 	return result;
 }
 
-unique_ptr<QueryResult> ClientContext::CompleteDelegatedInternal(ClientContextLock &lock, QueryResult &result) {
+std::unique_ptr<QueryResult> ClientContext::CompleteDelegatedInternal(ClientContextLock &lock, QueryResult &result) {
 	QueryResultState state;
 	while (!IsObservable(state = ExecuteTaskInternal(lock, result))) {
 		if (state == QueryResultState::BLOCKED || state == QueryResultState::NO_TASKS_AVAILABLE) {
@@ -388,12 +388,12 @@ void ClientContext::UpdateProgressInternal(QueryResultState state) {
 	// todo: this is not correct for streaming results
 	active_query->progress_bar->Update(IsObservable(state));
 	auto progress = active_query->progress_bar->GetDetailedQueryProgress();
-	lock_guard<mutex> guard(query_progress_lock);
+	absl::MutexLock guard(query_progress_lock);
 	query_progress = progress;
 }
 
 void ClientContext::StopReadingProgressInternal() {
-	lock_guard<mutex> guard(query_progress_lock);
+	absl::MutexLock guard(query_progress_lock);
 	read_progress_bar = nullptr;
 }
 
@@ -425,7 +425,7 @@ void ClientContext::InitialCleanup(ClientContextLock &lock) {
 	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
 }
 
-unique_ptr<QueryResult> ClientContext::CompleteInternal(ClientContextLock &lock, unique_ptr<QueryResult> result) {
+std::unique_ptr<QueryResult> ClientContext::CompleteInternal(ClientContextLock &lock, std::unique_ptr<QueryResult> result) {
 	result->CompleteInternal(lock);
 	return result;
 }

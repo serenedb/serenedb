@@ -24,7 +24,7 @@
 
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/helper.hpp>
-#include <iresearch/common/mutex.hpp>
+#include <absl/synchronization/mutex.h>
 #include <iresearch/storage/shared_object_cache.hpp>
 
 #include "iresearch/utils/assert.hpp"
@@ -32,13 +32,13 @@
 namespace irs {
 
 void MergeWaker::Wake() {
-  duckdb::vector<duckdb::InterruptState> blocked;
+  std::vector<duckdb::InterruptState> blocked;
   {
     absl::MutexLock lock{&_mutex};
     if (!_state) {
       return;
     }
-    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{_state->lock};
+    absl::MutexLock guard{_state->lock};
     blocked = _state->TakeBlockedTasks();
   }
   for (const auto& task : blocked) {
@@ -51,10 +51,10 @@ void MergeWaker::Detach() noexcept {
   _state = nullptr;
 }
 
-duckdb::shared_ptr<MergeAdmission> MergeAdmission::Get(
+std::shared_ptr<MergeAdmission> MergeAdmission::Get(
   duckdb::DatabaseInstance& db) {
   return db.GetSharedObjectCache().GetOrBuild<MergeAdmission>(
-    ObjectType(), [] { return duckdb::make_uniq<MergeAdmission>(); });
+    ObjectType(), [] { return std::make_unique<MergeAdmission>(); });
 }
 
 bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,

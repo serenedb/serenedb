@@ -749,7 +749,7 @@ class ColumnMerger::DistinctMerger {
  public:
   explicit DistinctMerger(DistinctStats mode)
     : _mode{mode},
-      _distinct{duckdb::make_shared_ptr<duckdb::DistinctStatistics>()} {}
+      _distinct{std::make_shared<duckdb::DistinctStatistics>()} {}
 
   bool MergeStored(const ColumnReader& col) {
     if (const auto* src = col.Distinct()) {
@@ -763,14 +763,14 @@ class ColumnMerger::DistinctMerger {
     UpdateDistinct(*_distinct, _mode, values, count, _hashes);
   }
 
-  duckdb::shared_ptr<duckdb::DistinctStatistics> Take() {
+  std::shared_ptr<duckdb::DistinctStatistics> Take() {
     SDB_ASSERT(_distinct);
     return std::move(_distinct);
   }
 
  private:
   DistinctStats _mode;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
+  std::shared_ptr<duckdb::DistinctStatistics> _distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 

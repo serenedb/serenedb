@@ -52,13 +52,13 @@ struct SkaExtractKey {
 	bool requires_next_sort;
 	idx_t ska_sort_width;
 	std::span<const idx_t> sort_skippable_bytes;
-	optional_ptr<atomic<ClientInterruptState>> interrupt_state;
+	optional_ptr<std::atomic<ClientInterruptState>> interrupt_state;
 };
 
 template <class SORT_KEY, class ITERATOR>
 void SortKeyRange(ITERATOR begin, ITERATOR end, idx_t sort_width, bool is_index_sort,
                   std::span<const idx_t> sort_skippable_bytes,
-                  optional_ptr<atomic<ClientInterruptState>> interrupt_state) {
+                  optional_ptr<std::atomic<ClientInterruptState>> interrupt_state) {
 	const SkaExtractKey<SORT_KEY> extract_key {
 	    .requires_next_sort =
 	        !is_index_sort && (!SORT_KEY::CONSTANT_SIZE || SORT_KEY::INLINE_LENGTH != sizeof(uint64_t)),

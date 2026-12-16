@@ -224,8 +224,8 @@ struct TextBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TextBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TextBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -323,7 +323,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   system = absl::Substitute(kExtractPrompt, instruction);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> TextBind(
+std::unique_ptr<duckdb::FunctionData> TextBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& spec = FindSpec(fn.GetName().GetIdentifierName());
@@ -344,7 +344,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
     option = FoldString(input, index++, spec.name, spec.option);
   }
 
-  auto bind = duckdb::make_uniq<TextBindData>();
+  auto bind = std::make_unique<TextBindData>();
   bind->spec = &spec;
   bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
                         spec.temperature, bind->endpoint);

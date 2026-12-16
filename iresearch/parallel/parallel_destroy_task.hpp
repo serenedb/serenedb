@@ -31,7 +31,7 @@ public:
 		try {
 			TaskExecutor executor(scheduler);
 			for (auto &segment : elements) {
-				auto destroy_task = make_uniq<ParallelDestroyTask>(executor, std::move(segment));
+				auto destroy_task = std::make_unique<ParallelDestroyTask>(executor, std::move(segment));
 				executor.ScheduleTask(std::move(destroy_task));
 			}
 			executor.WorkOnTasks();

@@ -486,7 +486,7 @@ void CertifyStrings(const ColumnReader::ScanState& s,
   SDB_ASSERT(segment.block);
   SDB_ASSERT(result.GetVectorType() == duckdb::VectorType::FLAT_VECTOR);
   duckdb::StringVector::AddAuxiliaryData(
-    result, duckdb::make_uniq<ScannedStrings>(s.ctx, segment.Pin()));
+    result, std::make_unique<ScannedStrings>(s.ctx, segment.Pin()));
 }
 
 void ShareState(ColumnReader::ScanState& s, codecs::ColumnSegment& segment) {

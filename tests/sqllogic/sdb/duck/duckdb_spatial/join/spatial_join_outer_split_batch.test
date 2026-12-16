@@ -47,7 +47,7 @@ INSERT INTO tris SELECT 1000 + i, NULL FROM range(5000) r(i);
 # Reference results using the blockwise NL join
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-PRAGMA disabled_optimizers='extension';
+PRAGMA disabled_optimizers='spatial_join';
 
 statement ok
 SET explain_output_format = 'CLI'

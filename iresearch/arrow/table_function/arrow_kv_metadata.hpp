@@ -8,12 +8,12 @@
 
 #pragma once
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
 
-void RegisterArrowKvMetadata(ExtensionLoader &loader);
+void RegisterArrowKvMetadata(BuiltinFunctions &loader);
 
 } // namespace ext_arrow
 } // namespace duckdb

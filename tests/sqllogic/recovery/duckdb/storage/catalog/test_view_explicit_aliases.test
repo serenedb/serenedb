@@ -23,10 +23,10 @@ CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
 
 # check the view info
 query rowsort
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 ----
-0	b	INTEGER	f	NULL	f
-1	c	INTEGER	f	NULL	f
+b	INTEGER	YES	NULL	NULL	NULL
+c	INTEGER	YES	NULL	NULL	NULL
 
 statement ok
 SELECT * FROM test.v
@@ -35,7 +35,7 @@ statement ok
 DROP TABLE test.t CASCADE;
 
 statement error
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 
 loop i 0 2
 
@@ -50,7 +50,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement error
-PRAGMA table_info('test.v')
+DESCRIBE test.v
 
 statement error
 SELECT * FROM test.v

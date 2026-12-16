@@ -273,7 +273,7 @@ void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 
 }  // namespace
 
-void RegisterSubscriptionFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   duckdb::TableFunction workers{"pg_stat_get_subscription",
                                 {OID()},

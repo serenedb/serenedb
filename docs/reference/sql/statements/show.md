@@ -89,4 +89,4 @@ Each row pairs a database with one of its schemas; the `current` column marks th
 
 - [DESCRIBE](describe.md) returns the columns of a table or query.
 - [SET](set.md) changes a session variable.
-- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too, and a `sqlite_master` table is also defined. Many of the [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) are there.
+- The [`information_schema`](../../system-catalogs/information-schema.md) views and the [`pg_catalog`](../../system-catalogs/pg-catalog.md) tables describe the tables, schemas and databases too. Many of the [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) are there.

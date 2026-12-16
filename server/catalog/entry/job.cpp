@@ -23,6 +23,7 @@
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -75,6 +76,13 @@ std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
   ScheduleAtCommit(context);
   if (info.type == duckdb::AlterType::CHANGE_OWNERSHIP) {
     return Copy(context);
+  }
+  if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
+    return std::make_unique<JobCatalogEntry>(
+      catalog, ParentSchema(context),
+      info.Cast<duckdb::ReplaceDefinitionInfo>()
+        .definition->Cast<duckdb::CreateJobInfo>(),
+      _state);
   }
   if (info.type != duckdb::AlterType::ALTER_JOB) {
     return duckdb::StandardEntry::AlterEntry(context, info);

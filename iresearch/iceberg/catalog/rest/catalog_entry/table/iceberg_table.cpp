@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception.hpp"
@@ -775,7 +776,7 @@ IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
 	auto transaction_start_ms = IcebergUtils::GetTransactionStartTimeMS(context);
 	auto clock_skew_ms = DEFAULT_METADATA_LOG_CLOCK_SKEW_MS;
 	Value val;
-	if (context.TryGetCurrentSetting(METADATA_LOG_CLOCK_SKEW_CONFIG_VARIABLE, val) && !val.IsNull()) {
+	if (context.TryGetCurrentSetting(IcebergMetadataLogClockSkewMsSetting::Name, val) && !val.IsNull()) {
 		clock_skew_ms = val.GetValue<int64_t>();
 	}
 	timestamp_ms_t metadata_cutoff_ms;

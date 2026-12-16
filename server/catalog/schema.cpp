@@ -214,15 +214,23 @@ void ReownDependents(duckdb::CatalogTransaction transaction, Schema& schema,
             duckdb::CatalogType::SEQUENCE_ENTRY, sequence.name, info);
     }
   }
-  std::vector<duckdb::Identifier> indexes;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> indexes;
   schema.Set(duckdb::CatalogType::INDEX_ENTRY)
     .Scan(transaction, [&](duckdb::CatalogEntry& index) {
       if (index.Cast<duckdb::IndexCatalogEntry>().table_oid == relation.oid) {
-        indexes.push_back(index.name);
+        indexes.emplace_back(index);
       }
     });
-  for (const auto& name : indexes) {
-    Reown(transaction, schema, duckdb::CatalogType::INDEX_ENTRY, name, info);
+  for (auto& index : indexes) {
+    for (auto& owned : OwnedEntries(transaction, index)) {
+      auto& job = owned.get();
+      if (job.type == duckdb::CatalogType::JOB_ENTRY) {
+        Reown(transaction, job.ParentSchema(transaction).Cast<Schema>(),
+              duckdb::CatalogType::JOB_ENTRY, job.name, info);
+      }
+    }
+    Reown(transaction, schema, duckdb::CatalogType::INDEX_ENTRY,
+          index.get().name, info);
   }
 }
 

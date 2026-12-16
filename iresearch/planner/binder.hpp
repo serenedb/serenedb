@@ -76,6 +76,7 @@ class LogicalGet;
 class LogicalUpdate;
 class CopyQueryNode;
 class LogicalVacuum;
+struct VacuumInfo;
 
 class ColumnList;
 struct DomainInfo;
@@ -666,6 +667,11 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
+	BoundStatement BindVacuumMaintenance(VacuumStatement &stmt);
+	BoundStatement Bind(ReindexStatement &stmt);
+	BoundStatement Bind(DiscardStatement &stmt);
+	BoundStatement Bind(CheckpointStatement &stmt);
+	BoundStatement Bind(ExecuteJobStatement &stmt);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);

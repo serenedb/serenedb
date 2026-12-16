@@ -1,8 +1,6 @@
 add_library_unity(
   duckdb_table_func_system
   OBJECT
-  duckdb_connection_count.cpp
-  duckdb_approx_database_count.cpp
   duckdb_columns.cpp
   duckdb_constraints.cpp
   duckdb_coordinate_systems.cpp
@@ -36,10 +34,8 @@ add_library_unity(
   duckdb_views.cpp
   enable_profiling.cpp
   logging_utils.cpp
-  pragma_collations.cpp
   pragma_database_size.cpp
   pragma_storage_info.cpp
-  pragma_table_info.cpp
   pragma_user_agent.cpp
   test_all_types.cpp
   test_vector_types.cpp)

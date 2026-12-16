@@ -181,7 +181,7 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 static void VerifyDomain(const CatalogEntry &entry) {
 	if (!entry.Cast<TypeCatalogEntry>().IsDomain()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-		                ERR_MSG("\"", entry.name.GetIdentifierName(), "\" is not a domain"));
+		                ERR_MSG(entry.name.GetIdentifierName(), " is not a domain"));
 	}
 }
 

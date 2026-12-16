@@ -29,28 +29,19 @@ INSERT INTO t_sd (id) VALUES (1);
 statement ok
 CREATE TYPE e_not_dom AS ENUM ('a');
 
-statement error (42809)
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom SET DEFAULT 'a';
-----
-db error: ERROR: "e_not_dom" is not a domain
-
 
 # SET SCHEMA and OWNER TO take only a domain too. A domain moved to another schema keeps its checks.
 
 statement ok
 CREATE SCHEMA s_dom_move;
 
-statement error (42809)
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom SET SCHEMA s_dom_move;
-----
-db error: ERROR: "e_not_dom" is not a domain
 
-
-statement error (42809)
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom OWNER TO CURRENT_USER;
-----
-db error: ERROR: "e_not_dom" is not a domain
-
 
 statement ok
 CREATE DOMAIN d_move AS int4 CHECK (VALUE > 0);

@@ -233,7 +233,7 @@ class StreamTransport : public TransportBase {
       if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
         co_return false;
       }
-      if (!_stream.ReadArmed()) {
+      if (CanReadNow()) {
         if (!TryReadNow()) {
           co_return false;
         }
@@ -246,6 +246,10 @@ class StreamTransport : public TransportBase {
     }
   }
 
+  bool CanReadNow() const noexcept {
+    return !_stream.ReadArmed() || !_stream.ReadsInto();
+  }
+
   void WatchInput() {
     if (!_stream.ReadArmed() && !_read_failed.load(std::memory_order_acquire) &&
         !SendBroken()) {
@@ -254,7 +258,7 @@ class StreamTransport : public TransportBase {
   }
 
   bool PullInput() {
-    if (_stream.ReadArmed() || _read_failed.load(std::memory_order_acquire) ||
+    if (!CanReadNow() || _read_failed.load(std::memory_order_acquire) ||
         SendBroken()) {
       return false;
     }
@@ -550,7 +554,9 @@ class StreamTransport : public TransportBase {
         _recv.CommitWrite(read);
         return true;
       case Status::Again:
-        ArmRead();
+        if (!_stream.ReadArmed()) {
+          ArmRead();
+        }
         return true;
       default:
         _read_failed.store(true, std::memory_order_release);

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 # description: Test function chaining
@@ -13,8 +12,22 @@ statement error not found in FROM clause
 SELECT x.lower() FROM varchars
 
 # conflict
+onlyif duckdb
 statement error No function matches the given name and argument types
 SELECT main.lower() FROM varchars AS t(main)
+
+# serened has no schema main, where DuckDB keeps its functions: main.lower() calls lower() on the column main
+skipif duckdb
+query rowsort
+SELECT main.lower() FROM varchars AS t(main)
+----
+hello
+world
+
+# its functions are in pg_catalog, so the same conflict is pg_catalog.lower()
+skipif duckdb
+statement error No function matches the given name and argument types
+SELECT pg_catalog.lower() FROM varchars AS t(pg_catalog)
 
 query rowsort
 SELECT v.lower() FROM varchars

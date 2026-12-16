@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 show-column-names false
 
 control substitution on
@@ -12,15 +11,30 @@ SELECT user FROM (VALUES ('hello world')) t(user)
 hello world
 
 # if the column is not found they are turned into the SQL value function
+onlyif duckdb
 query
 SELECT user
 ----
 duckdb
 
+onlyif duckdb
 query
 SELECT UsEr
 ----
 duckdb
+
+# user is the role the session runs as: the tests connect to serened as postgres
+skipif duckdb
+query
+SELECT user
+----
+postgres
+
+skipif duckdb
+query
+SELECT UsEr
+----
+postgres
 
 # Issue #10363 - we also prefer table-as-struct over value functions
 query
@@ -37,7 +51,8 @@ SELECT ${value_function}
 
 endloop
 
-statement error useRrr
+# serened's message names the column folded to lower case, userrr
+statement error (?i)userrr
 SELECT useRrr
 
 # value function in having

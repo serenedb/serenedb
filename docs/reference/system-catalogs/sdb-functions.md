@@ -402,7 +402,7 @@ The `sdb_profiling_settings()` macro returns the current profiling-related setti
 
 ## `sdb_reindex_runs`
 
-The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../indexes/inverted/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
+The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
 
 | Column            | Description                                                                          | Type          |
 | :---------------- | :----------------------------------------------------------------------------------- | :------------ |

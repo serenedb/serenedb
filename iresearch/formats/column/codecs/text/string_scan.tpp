@@ -190,19 +190,18 @@ struct EntryFrames {
 
   template<ColumnOutput O, typename Visit>
   IRS_FORCE_INLINE void Lengths(uint32_t first, uint32_t end, Visit&& visit) {
-    if constexpr (O == ColumnOutput::Emptiness) {
+    if constexpr (FromPrefix(O, Leaf::kStoredSizes)) {
       length_reader.ForEach(
         first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          bool filled = len != 0;
-          if constexpr (Leaf::kPrefixedEntries) {
-            filled = filled || prefix_reader.At(e) != 0;
+          if constexpr (O == ColumnOutput::Emptiness) {
+            bool filled = len != 0;
+            if constexpr (Leaf::kPrefixedEntries) {
+              filled = filled || prefix_reader.At(e) != 0;
+            }
+            visit(static_cast<uint32_t>(e), uint64_t{filled});
+          } else {
+            visit(static_cast<uint32_t>(e), uint64_t{len});
           }
-          visit(static_cast<uint32_t>(e), uint64_t{filled});
-        });
-    } else if constexpr (O == ColumnOutput::OctetLength && Leaf::kStoredSizes) {
-      length_reader.ForEach(
-        first, end, [&](duckdb::idx_t e, uint32_t len) IRS_FORCE_INLINE {
-          visit(static_cast<uint32_t>(e), uint64_t{len});
         });
     } else {
       ForEachFrame(
@@ -468,11 +467,9 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
 template<typename Scan>
 bool ReadsPrefix(const duckdb::BaseStatistics& stats,
                  ColumnOutput reads) noexcept {
-  return reads == ColumnOutput::Emptiness ||
-         (Scan::kStoredSizes &&
-          ScanColumn::ForSegment(
-            reads, !duckdb::StringStats::CanContainUnicode(stats)) ==
-            ColumnOutput::OctetLength);
+  return FromPrefix(ScanColumn::ForSegment(
+                      reads, !duckdb::StringStats::CanContainUnicode(stats)),
+                    Scan::kStoredSizes);
 }
 
 inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,

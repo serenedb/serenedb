@@ -108,7 +108,7 @@ struct PlainScan final : SegmentScanState {
     const auto put = [out, first](uint32_t e, auto n) IRS_FORCE_INLINE {
       out[e - first] = static_cast<int64_t>(n);
     };
-    if constexpr (O != ColumnOutput::Emptiness) {
+    if constexpr (!FromPrefix(O, Leaf::kStoredSizes)) {
       entries.Open();
     }
     entries.template Lengths<O>(first, end, put);

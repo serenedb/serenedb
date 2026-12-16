@@ -59,6 +59,11 @@ inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
+constexpr bool FromPrefix(ColumnOutput output, bool stored_sizes) noexcept {
+  return output == ColumnOutput::Emptiness ||
+         (stored_sizes && output == ColumnOutput::OctetLength);
+}
+
 struct PackedReader {
   PackedReader(duckdb::data_ptr_t src, uint8_t width)
     : src{src}, width{width} {}

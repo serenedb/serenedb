@@ -1734,7 +1734,12 @@ public:
 		} else {
 			return 0;
 		}
-		return count / ((idx_t)STANDARD_VECTOR_SIZE * parallel_scan_chunk_count);
+		// An in-memory source only scans the build rows for output after probing.
+		idx_t chunks_per_thread = gstate.external ? 120 : 32;
+		if (gstate.context.config.verify_parallelism) {
+			chunks_per_thread = 1;
+		}
+		return count / (STANDARD_VECTOR_SIZE * chunks_per_thread);
 	}
 
 	bool SupportsReuse() const override {
@@ -1761,7 +1766,6 @@ public:
 
 	//! To determine the number of threads
 	idx_t probe_count;
-	idx_t parallel_scan_chunk_count;
 
 	//! For full/outer synchronization
 	idx_t full_outer_chunk_idx = DConstants::INVALID_INDEX;
@@ -1784,7 +1788,6 @@ private:
 		probe_chunk_done = 0;
 		external_progress.Reset();
 		probe_count = op.children[0].get().estimated_cardinality;
-		parallel_scan_chunk_count = context.config.verify_parallelism ? 1 : 120;
 		full_outer_chunk_idx = DConstants::INVALID_INDEX;
 		full_outer_chunk_count = 0;
 		full_outer_chunk_done = 0;

@@ -34,6 +34,7 @@
 
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
+#include <iresearch/cloud/token.hpp>
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/json_document.hpp>
@@ -60,11 +61,7 @@ std::string Trim(std::string_view text) {
   return std::string{absl::StripAsciiWhitespace(text)};
 }
 
-std::string Encode(std::string_view value) {
-  std::string out;
-  AppendUriEncoded(out, value, true);
-  return out;
-}
+using cloud::FormEncode;
 
 Sections ParseIni(std::string_view text, bool config) {
   Sections result;
@@ -310,8 +307,9 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
   const auto endpoint = StsEndpoint(region, profile);
   const auto url = absl::StrCat(
     endpoint, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=",
-    Encode(role_arn), "&RoleSessionName=", Encode(SessionName(session_name)),
-    "&WebIdentityToken=", Encode(Trim(*token)));
+    FormEncode(role_arn),
+    "&RoleSessionName=", FormEncode(SessionName(session_name)),
+    "&WebIdentityToken=", FormEncode(Trim(*token)));
   auto response = Send(proxy, http::Method::Get, url, {}, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRoleWithWebIdentity for ", role_arn,
@@ -327,13 +325,13 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                        const http::Proxy& proxy) {
   const auto endpoint = StsEndpoint(region, profile);
   auto body = absl::StrCat(
-    "Action=AssumeRole&Version=2011-06-15&RoleArn=", Encode(role_arn),
-    "&RoleSessionName=", Encode(SessionName(session_name)));
+    "Action=AssumeRole&Version=2011-06-15&RoleArn=", FormEncode(role_arn),
+    "&RoleSessionName=", FormEncode(SessionName(session_name)));
   if (!external_id.empty()) {
-    absl::StrAppend(&body, "&ExternalId=", Encode(external_id));
+    absl::StrAppend(&body, "&ExternalId=", FormEncode(external_id));
   }
   if (!duration.empty()) {
-    absl::StrAppend(&body, "&DurationSeconds=", Encode(duration));
+    absl::StrAppend(&body, "&DurationSeconds=", FormEncode(duration));
   }
   const auto scheme = endpoint.find("://");
   const auto host_begin = scheme == std::string::npos ? 0 : scheme + 3;
@@ -512,10 +510,10 @@ Credentials Sso(const Files& files, std::string_view profile,
   if (endpoint.empty()) {
     endpoint = absl::StrCat("https://portal.sso.", region, ".amazonaws.com");
   }
-  const auto url =
-    absl::StrCat(endpoint, "/federation/credentials?account_id=",
-                 Encode(files.Get(profile, "sso_account_id")),
-                 "&role_name=", Encode(files.Get(profile, "sso_role_name")));
+  const auto url = absl::StrCat(
+    endpoint, "/federation/credentials?account_id=",
+    FormEncode(files.Get(profile, "sso_account_id")),
+    "&role_name=", FormEncode(files.Get(profile, "sso_role_name")));
   const http::Header headers[] = {{"x-amz-sso_bearer_token", token}};
   auto response = Send(proxy, http::Method::Get, url, headers, {}, kTimeout);
   if (response.status != 200) {

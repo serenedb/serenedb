@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3017
 show-column-names false
 control comparemode duckdb
 
@@ -41,10 +40,11 @@ SELECT * FROM test_structs WHERE i.a > 2;
 (3,t)
 
 # Ensure it works with case insensitive struct field names
+# serened folds the unquoted field name A to lower case, as PostgreSQL does
 query
 EXPLAIN SELECT * FROM test_structs WHERE i.A < 2;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'A'\).*<.*2.*
+physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*<.*2.*
 
 query
 SELECT * FROM test_structs WHERE i.A < 2;
@@ -60,8 +60,8 @@ physical_plan	<REGEX>:.*Column Filter:.*
 query rowsort
 SELECT * FROM test_structs WHERE i.a IS NULL;
 ----
-NULL
 (,)
+NULL
 
 query
 EXPLAIN SELECT * FROM test_structs WHERE i.a = 2 OR i.a IS NULL;
@@ -121,10 +121,11 @@ EXPLAIN SELECT * FROM large_structs WHERE i.a > 150000;
 ----
 physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*>.*150000.*
 
+# serened's table scan prints the field access as struct_extract(i, 'a')
 query
 EXPLAIN SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*i\.a > 150000.*
+physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\) > 150000.*
 
 query
 SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;

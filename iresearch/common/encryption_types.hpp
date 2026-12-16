@@ -16,7 +16,7 @@ class EncryptionTypes {
 public:
 	enum CipherType : uint8_t { INVALID = 0, GCM = 1, CTR = 2, CBC = 3 };
 	enum Mode { ENCRYPT, DECRYPT };
-	enum EncryptionVersion : uint8_t { V0_0 = 0, V0_1 = 1, NONE = 127 };
+	enum EncryptionVersion : uint8_t { V0_1 = 1, NONE = 127 };
 
 	static std::string CipherToString(CipherType cipher_p);
 };

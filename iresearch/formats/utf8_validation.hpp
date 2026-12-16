@@ -25,8 +25,6 @@ enum class Utf8Validation : uint8_t { STRICT_UTF8 = 1, REPLACE_UTF8 = 2, IGNORE_
 
 Utf8Validation ParseUtf8Validation(const std::string &value);
 
-bool Utf8TextValid(const char *data, idx_t size);
-
 const ByteSet &NonAsciiBytes();
 
 template <class VISIT>

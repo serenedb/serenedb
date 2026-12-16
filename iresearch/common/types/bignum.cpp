@@ -401,7 +401,7 @@ std::string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
-void Bignum::ThrowIntRange(bool negative) {
+[[noreturn, gnu::noinline]] void Bignum::ThrowIntRange(bool negative) {
 	if (negative) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Negative bignum too small for type"));
 	}

@@ -23,26 +23,18 @@
 #include "iresearch/shell/duckdb_shell.hpp"
 
 namespace duckdb_shell {
-using duckdb::make_uniq;
 using duckdb::QueryResult;
-using std::string;
 using duckdb::StringUtil;
-using duckdb::unique_ptr;
-using duckdb::vector;
 struct ColumnarResult;
 struct RowResult;
 class ShellRenderer;
-using duckdb::atomic;
 using duckdb::ErrorData;
 using duckdb::KeywordHelper;
 using duckdb::optional_idx;
 using duckdb::optional_ptr;
 using duckdb::SQLIdentifier;
 using duckdb::SQLString;
-using duckdb::unordered_map;
-using duckdb::unordered_set;
 struct ShellState;
-using duckdb::to_string;
 struct Prompt;
 struct ShellProgressBar;
 struct PagerState;
@@ -323,7 +315,7 @@ public:
 	OptionType highlight_errors = OptionType::DEFAULT;
 	//! Whether or not we are highlighting results
 	OptionType highlight_results = OptionType::DEFAULT;
-	//! Path to .duckdbrc file
+	//! Path to the rc file
 	std::string duckdb_rc_path;
 	//! Canonical paths of files currently being processed by .read
 	irs::containers::NodeHashSet<std::string> active_read_files;
@@ -426,6 +418,7 @@ public:
 	void AddError();
 
 	SuccessState ExecuteSQL(const std::string &zSql);
+	std::string SchemaObjectsSQL() const;
 	void RunSchemaDumpQuery(const std::string &zQuery);
 	void RunTableDumpQuery(const std::string &zSelect);
 	void OpenDB();

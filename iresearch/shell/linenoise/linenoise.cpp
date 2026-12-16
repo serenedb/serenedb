@@ -1992,9 +1992,9 @@ std::string Linenoise::GetTemporaryDirectory() {
 bool Linenoise::EditBufferWithEditor(const char *editor) {
 	auto tmpdir = GetTemporaryDirectory();
 #ifndef WIN32
-	const auto temporary_file_name = absl::StrCat(tmpdir, "/duckdb.edit.", getpid(), ".sql");
+	const auto temporary_file_name = absl::StrCat(tmpdir, "/serenedb.edit.", getpid(), ".sql");
 #else
-	const auto temporary_file_name = absl::StrCat(tmpdir, "duckdb.edit.", getpid(), ".sql");
+	const auto temporary_file_name = absl::StrCat(tmpdir, "serenedb.edit.", getpid(), ".sql");
 #endif
 
 	FILE *f = fopen(temporary_file_name.c_str(), "w+");

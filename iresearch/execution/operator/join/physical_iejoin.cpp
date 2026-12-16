@@ -117,12 +117,12 @@ public:
 		skip_filter_pushdown = true;
 	};
 
+	//! Should we not bother pushing down filters?
+	bool skip_filter_pushdown = false;
 	//! The two input tables (IEJoin materialises both sides)
 	std::vector<std::unique_ptr<GlobalSortedTable>> tables;
 	//! The child that is being materialised (right/1 then left/0)
 	size_t child;
-	//! Should we not bother pushing down filters?
-	bool skip_filter_pushdown = false;
 	//! The global filter states to push down (if any)
 	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 };
@@ -322,6 +322,8 @@ public:
 
 	//! The processing stage
 	std::atomic<IEJoinSourceStage> stage;
+	//! Stop producing tasks
+	std::atomic<bool> stopped;
 	//! The the number of tasks per stage.
 	std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1> stage_tasks;
 	//! The the first task in the stage, all values are initialized to 0.
@@ -334,8 +336,6 @@ public:
 	std::atomic<idx_t> started;
 	//! The number of tasks finished.
 	std::atomic<idx_t> finished;
-	//! Stop producing tasks
-	std::atomic<bool> stopped;
 	//! The number of completed tasks for each stage
 	std::array<std::atomic<idx_t>, static_cast<size_t>(IEJoinSourceStage::DONE) + 1> completed;
 	//! The progress of the tasks
@@ -368,7 +368,7 @@ protected:
 
 IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, ClientContext &client,
                                                  IEJoinGlobalState &gsink)
-    : op(op), gsink(gsink), stage(IEJoinSourceStage::INIT), started(0), finished(0), stopped(false) {
+    : op(op), gsink(gsink), stage(IEJoinSourceStage::INIT), stopped(false), started(0), finished(0) {
 	auto &left_table = *gsink.tables[0];
 	auto &right_table = *gsink.tables[1];
 

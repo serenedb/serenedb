@@ -32,8 +32,8 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -367,8 +367,7 @@ duckdb::LogicalType Expected(const schema::Column& column) {
 template<typename Source>
 std::unique_ptr<SourceBindData> BindSource(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
-  std::string_view schema_name,
-  std::vector<duckdb::LogicalType>& return_types,
+  std::string_view schema_name, std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
   constexpr const auto& table = schema::TableOf(typename Source::Column{});
   TargetColumns target;
@@ -1031,21 +1030,21 @@ std::unique_ptr<duckdb::FunctionData> ParseBind(
 }  // namespace
 
 void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
           std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
-                                              duckdb::LogicalType::VARCHAR}}) {
-      loader.RegisterFunction(duckdb::TableFunction{
+                                           duckdb::LogicalType::VARCHAR}}) {
+      loader.AddFunction(duckdb::TableFunction{
         name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
         SourceState<Source>::Init, SourceLocalState<Source>::Init});
     }
   };
 
   const auto source = [&]<typename Source>(std::string_view name) {
-    loader.RegisterFunction(duckdb::TableFunction{
+    loader.AddFunction(duckdb::TableFunction{
       duckdb::Identifier{name},
       std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
       SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init,

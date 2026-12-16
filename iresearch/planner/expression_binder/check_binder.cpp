@@ -45,7 +45,7 @@ BindResult ExpressionBinder::BindQualifiedColumnName(ColumnRefExpression &colref
 	if (colref.ColumnNames()[0] == table_name) {
 		struct_start++;
 	}
-	auto result = std::make_unique<ColumnRefExpression>(colref.ColumnNames().back());
+	std::unique_ptr<ParsedExpression> result = std::make_unique<ColumnRefExpression>(colref.ColumnNames().back());
 	for (idx_t i = struct_start; i + 1 < colref.ColumnNames().size(); i++) {
 		result = CreateStructExtract(std::move(result), colref.ColumnNames()[i]);
 	}

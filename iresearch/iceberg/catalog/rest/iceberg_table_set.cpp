@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
 
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -375,7 +376,7 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		}
 	} else {
 		Value default_version_value;
-		if (context.TryGetCurrentSetting(DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, default_version_value)) {
+		if (context.TryGetCurrentSetting(IcebergDefaultFormatVersionSetting::Name, default_version_value)) {
 			iceberg_version = default_version_value.GetValue<uint64_t>();
 		} else {
 			iceberg_version = DEFAULT_ICEBERG_FORMAT_VERSION;

@@ -729,7 +729,9 @@ ColumnConstraintEntry PEGTransformerFactory::TransformNotNullConstraint(PEGTrans
 
 ColumnConstraintEntry PEGTransformerFactory::TransformColumnCollation(PEGTransformer &transformer,
                                                                       const std::vector<std::string> &dotted_identifier) {
-	auto expr = ConstantExpression::String(absl::StrJoin(dotted_identifier, "."));
+	const bool in_pg_catalog = dotted_identifier.size() == 2 && dotted_identifier[0] == "pg_catalog";
+	auto expr = ConstantExpression::String(in_pg_catalog ? dotted_identifier[1]
+	                                                     : absl::StrJoin(dotted_identifier, "."));
 	expr->SetAlias("collation");
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ColumnCollation";

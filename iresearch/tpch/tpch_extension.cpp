@@ -2,13 +2,13 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/binder.hpp"
 
 #include "iresearch/tpch/dbgen/dbgen.hpp"
 #include "iresearch/duckdb.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -297,7 +297,7 @@ static std::string PragmaTpchQuery(ClientContext &context, const FunctionParamet
 	return tpch::DBGenWrapper::GetQuery(index, sf_entry->second.GetValue<double>());
 }
 
-void RegisterTpchExtension(ExtensionLoader &loader) {
+void RegisterTpch(BuiltinFunctions &loader) {
 	TableFunction dbgen_func("dbgen", {}, DbgenFunction, DbgenBind, DbgenInit);
 	dbgen_func.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("sf", LogicalType::DOUBLE)
@@ -311,14 +311,14 @@ void RegisterTpchExtension(ExtensionLoader &loader) {
 	dbgen_func.call_return_type = StatementReturnType::NOTHING;
 	dbgen_func.table_scan_progress = DbgenProgress;
 	dbgen_func.required_capability = RoleCapability::Superuser;
-	loader.RegisterFunction(dbgen_func);
+	loader.AddFunction(dbgen_func);
 
 	// create the TPCH pragma that allows us to run the query
 	auto tpch_func = PragmaFunction::PragmaCall("tpch", PragmaTpchQuery,
 	                                            FunctionSignature().AddPositionalOnly("query_nr", LogicalType::BIGINT));
 	tpch_func.GetSignature().WithTypedKwargs("options",
 	                                         [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });
-	loader.RegisterFunction(tpch_func);
+	loader.AddFunction(tpch_func);
 
 	// create the TPCH_QUERIES function that returns the queries, optionally parameterized for a scale factor
 	TableFunctionSet tpch_queries_set("tpch_queries");
@@ -328,11 +328,11 @@ void RegisterTpchExtension(ExtensionLoader &loader) {
 		    "options", [](TypedKwargs &options) { options.Add("sf", LogicalType::DOUBLE); });
 		tpch_queries_set.AddFunction(tpch_query_func);
 	}
-	loader.RegisterFunction(tpch_queries_set);
+	loader.AddFunction(tpch_queries_set);
 
 	// create the TPCH_ANSWERS that returns the query result
 	TableFunction tpch_query_answer_func("tpch_answers", {}, TPCHQueryAnswerFunction, TPCHQueryAnswerBind, TPCHInit);
-	loader.RegisterFunction(tpch_query_answer_func);
+	loader.AddFunction(tpch_query_answer_func);
 }
 
 } // namespace duckdb

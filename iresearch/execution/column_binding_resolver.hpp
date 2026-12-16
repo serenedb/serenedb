@@ -40,8 +40,8 @@ private:
 
 	std::vector<ColumnBinding> bindings;
 	std::vector<LogicalType> types;
-	bool verify_only;
 	idx_t external_binding_updates = 0;
+	bool verify_only;
 	bool binding_positions_valid = false;
 	column_binding_map_t<idx_t> binding_positions;
 };

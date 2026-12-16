@@ -158,6 +158,9 @@ public:
 public:
 	//! We can't initialise until we have an input chunk
 	bool initialized;
+	//! Set when `delayed` has been flushed into the output by reference - we must defer resetting (resizing) it
+	//! until the next call, by which point the referencing output chunk has been consumed.
+	bool flushed_delayed = false;
 	//! Function states
 	std::vector<std::unique_ptr<WindowExecutorStreamingState>> states;
 	Allocator &allocator;
@@ -169,9 +172,6 @@ public:
 	DataChunk delayed;
 	//! A buffer for shifting delayed input
 	DataChunk shifted;
-	//! Set when `delayed` has been flushed into the output by reference - we must defer resetting (resizing) it
-	//! until the next call, by which point the referencing output chunk has been consumed.
-	bool flushed_delayed = false;
 };
 
 StreamingWindowGlobalState::StreamingWindowGlobalState(ClientContext &client) {

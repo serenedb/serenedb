@@ -173,10 +173,26 @@ RESET GLOBAL pg_pool_idle_timeout_millis
 statement ok
 DETACH s
 
-# legacy options
+# the deprecated pg_connection_limit and pg_connection_cache are gone; pg_pool_max_connections replaces them
+
+statement error
+SET pg_connection_limit = 42
+----
+db error: ERROR: unrecognized configuration parameter "pg_connection_limit"
+
+Did you mean: <slt:ignore>
+
+
+statement error
+SET pg_connection_cache = FALSE
+----
+db error: ERROR: unrecognized configuration parameter "pg_connection_cache"
+
+Did you mean: <slt:ignore>
+
 
 statement ok
-SET pg_connection_limit = 42
+SET pg_pool_max_connections = 42
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
@@ -187,19 +203,14 @@ FROM postgres_configure_pool(catalog_name='s')
 ----
 s	42
 
-query
-SELECT current_setting('pg_pool_max_connections')
-----
-42
-
 statement ok
-RESET GLOBAL pg_connection_limit
+RESET GLOBAL pg_pool_max_connections
 
 statement ok
 DETACH s
 
 statement ok
-SET pg_connection_cache = FALSE
+SET pg_pool_max_connections = 0
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
@@ -210,13 +221,8 @@ FROM postgres_configure_pool(catalog_name='s')
 ----
 s	0
 
-query
-SELECT current_setting('pg_pool_max_connections')
-----
-0
-
 statement ok
-RESET GLOBAL pg_connection_cache
+RESET GLOBAL pg_pool_max_connections
 
 statement ok
 DETACH s

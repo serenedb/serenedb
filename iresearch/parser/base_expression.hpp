@@ -84,17 +84,17 @@ public:
 	}
 
 protected:
-	//! Type of the expression
-	ExpressionType type;
-
-	//! The expression class of the node
-	ExpressionClass expression_class;
-
 	//! The alias of the expression,
 	Identifier alias;
 
 	//! The source location in the query (if any)
 	QueryLocation query_location;
+
+	//! Type of the expression
+	ExpressionType type;
+
+	//! The expression class of the node
+	ExpressionClass expression_class;
 
 protected:
 	//! Sets the class of the expression unsafely. In general expressions are immutable and should not be changed after

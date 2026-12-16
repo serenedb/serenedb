@@ -896,7 +896,7 @@ duckdb::CatalogEntry* EntrySet::PushNew(
   auto& head = _entries[entry->name];
   if (!head) {
     head = std::make_unique<duckdb::CatalogEntry>(duckdb::CatalogType::INVALID,
-                                                   entry->name, 0);
+                                                  entry->name, 0);
     head->timestamp = 0;
     head->deleted = true;
   } else {

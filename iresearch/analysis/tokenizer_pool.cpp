@@ -139,8 +139,7 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
   }
   if (handle_bytes != 0) {
     db->GetObjectCache().Put(
-      pool->_handle_key,
-      std::make_shared<ShrinkHandle>(pool, handle_bytes));
+      pool->_handle_key, std::make_shared<ShrinkHandle>(pool, handle_bytes));
   }
 }
 

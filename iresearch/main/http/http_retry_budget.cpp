@@ -5,11 +5,9 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/main/http/http_util.hpp"
 
-#ifndef DUCKDB_NO_THREADS
 #include <chrono>
 #include <cmath>
 #include <thread>
-#endif
 
 namespace duckdb {
 
@@ -56,12 +54,7 @@ void HTTPRetryBudget::Run(const std::function<HTTPRetryDecision()> &attempt,
 bool HTTPRetryBudget::ConsumeAndWait(const HTTPRetryDecision &decision) {
 	D_ASSERT(decision.type != HTTPRetryDecision::Type::FINISH);
 	const bool throttled = decision.type == HTTPRetryDecision::Type::THROTTLED;
-#ifndef DUCKDB_NO_THREADS
 	static constexpr uint64_t THROTTLE_EXTRA_RETRIES = 5;
-#else
-	// Without threads we cannot sleep between retries, so do not add zero-delay retries.
-	static constexpr uint64_t THROTTLE_EXTRA_RETRIES = 0;
-#endif
 	const auto extra_retries = throttled ? THROTTLE_EXTRA_RETRIES : 0;
 	if (retries_used >= retries && retries_used - retries >= extra_retries) {
 		return false;
@@ -70,7 +63,6 @@ bool HTTPRetryBudget::ConsumeAndWait(const HTTPRetryDecision &decision) {
 	if (throttled) {
 		throttled_retries++;
 	}
-#ifndef DUCKDB_NO_THREADS
 	if (retries_used > 1 || throttled) {
 		static constexpr uint64_t THROTTLE_MAX_BACKOFF_MS = 10000;
 		const auto backoff_exp = static_cast<double>(throttled ? retries_used - 1 : retries_used - 2);
@@ -93,10 +85,6 @@ bool HTTPRetryBudget::ConsumeAndWait(const HTTPRetryDecision &decision) {
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(sleep_amount));
 	}
-#else
-	(void)retry_wait_ms;
-	(void)retry_backoff;
-#endif
 	return true;
 }
 

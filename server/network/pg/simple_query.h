@@ -22,10 +22,10 @@
 
 #include <cstddef>
 #include <iresearch/common/enums/statement_type.hpp>
-#include <memory>
-#include <vector>
 #include <iresearch/parser/sql_statement.hpp>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #include "pg/command_tag.h"
 

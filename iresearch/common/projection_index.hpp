@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/constants.hpp"
 #include <functional>
 

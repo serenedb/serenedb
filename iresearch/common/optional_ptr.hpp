@@ -9,6 +9,8 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/likely.hpp"
+#include "iresearch/common/memory_safety.hpp"
 #include <memory>
 
 namespace duckdb {

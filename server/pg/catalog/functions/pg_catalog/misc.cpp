@@ -65,7 +65,7 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -118,8 +118,7 @@ void IsVisibleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, bool>(
-    args.data[0], result, args.size(),
-    [&](int64_t oid) -> std::optional<bool> {
+    args.data[0], result, args.size(), [&](int64_t oid) -> std::optional<bool> {
       if (oid <= 0) {
         return std::nullopt;
       }
@@ -143,7 +142,7 @@ void PgGetUserByIdFunction(duckdb::DataChunk& args,
 }
 
 std::optional<duckdb::string_t> Comment(duckdb::Vector& result,
-                                           const duckdb::Value& comment) {
+                                        const duckdb::Value& comment) {
   if (comment.IsNull()) {
     return std::nullopt;
   }
@@ -1118,8 +1117,7 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
 
 std::unique_ptr<duckdb::FunctionData> TablespaceDatabasesBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   names.emplace_back("pg_tablespace_databases");
   types.emplace_back(OID());
   return std::make_unique<duckdb::TableFunctionData>();
@@ -1592,8 +1590,7 @@ constexpr std::string_view kDatabaseKind = "database";
 
 std::unique_ptr<duckdb::FunctionData> ExtensionUpdatePathsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   for (const auto name : {"source", "target", "path"}) {
     names.emplace_back(name);
     types.emplace_back(duckdb::LogicalType::VARCHAR);
@@ -1721,7 +1718,7 @@ void AbbreviationsScan(duckdb::ClientContext&,
 
 }  // namespace
 
-void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = OID();
   const auto regclass = REGCLASS();
@@ -1741,6 +1738,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
                      .function = IsVisibleFunction<TypeIsVisible>},
          NamedScalar{.name = "pg_function_is_visible",
                      .function = IsVisibleFunction<FunctionIsVisible>},
+         NamedScalar{.name = "pg_collation_is_visible",
+                     .function = IsVisibleFunction<CollationIsVisible>},
+         NamedScalar{.name = "pg_ts_dict_is_visible",
+                     .function = IsVisibleFunction<DictionaryIsVisible>},
        }) {
     RegisterScalar(loader, pg_catalog, name, CONSISTENT_WITHIN_QUERY,
                    InitSession,
@@ -2074,7 +2075,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 }
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
-  duckdb::PlannerExtensionInput&, const std::string& column_name,
+  duckdb::PlannerPassInput&, const std::string& column_name,
   std::unique_ptr<duckdb::ParsedExpression>& result) {
   if (absl::EqualsIgnoreCase(column_name, "system_user")) {
     result = duckdb::FunctionExpression::Builtin(

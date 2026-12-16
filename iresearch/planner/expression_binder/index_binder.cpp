@@ -19,16 +19,13 @@ namespace duckdb {
 IndexBinder::IndexBinder(Binder &binder, ClientContext &context) : ExpressionBinder(binder, context) {
 }
 
-void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info, const Identifier &schema) {
-	// the schema is taken from the table the index is created on - it can be a nested schema
-	InitCreateIndexInfo(get, info);
-}
-
 void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info) {
 	auto &column_ids = get.GetColumnIds();
 	for (auto &column_id : column_ids) {
-		if (column_id.IsRowIdColumn()) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cannot create an index on the rowid"));
+		if (column_id.IsVirtualColumn()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("cannot create an index on the virtual column \"",
+			                        get.GetColumnName(column_id).GetIdentifierName(), "\""));
 		}
 		auto col_id = column_id.GetPrimaryIndex();
 		info.column_ids.push_back(col_id);

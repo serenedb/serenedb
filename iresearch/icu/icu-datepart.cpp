@@ -6,7 +6,7 @@
 #include "iresearch/icu/icu-datepart-stats.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -577,14 +577,14 @@ struct ICUDatePart : public ICUDateFunc {
 	}
 
 	template <typename RESULT_TYPE = int64_t>
-	static void AddUnaryPartCodeFunctions(const Identifier &name, ExtensionLoader &loader,
+	static void AddUnaryPartCodeFunctions(const Identifier &name, BuiltinFunctions &loader,
 	                                      const LogicalType &result_type = LogicalType::BIGINT,
 	                                      ArgProperties unary_arg0_props = {}) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetUnaryPartCodeFunction<timestamp_tz_t, RESULT_TYPE>(LogicalType::TIMESTAMP_TZ, result_type));
 		set.SetFallible();
 		set.SetUnaryArgProperties(unary_arg0_props);
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
@@ -607,12 +607,12 @@ struct ICUDatePart : public ICUDateFunc {
 		return result;
 	}
 
-	static void AddDatePartFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDatePartFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetBinaryPartCodeFunction<timestamp_tz_t, double>(LogicalType::TIMESTAMP_TZ));
 		set.AddFunction(GetStructFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	static std::unique_ptr<FunctionData> BindLastDate(BindScalarFunctionInput &input) {
@@ -631,11 +631,11 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICULastDayBucketRewrite);
 		return fun;
 	}
-	static void AddLastDayFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddLastDayFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetLastDayFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	static std::unique_ptr<FunctionData> BindMonthName(BindScalarFunctionInput &input) {
@@ -653,11 +653,11 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICUMonthNameBucketRewrite);
 		return fun;
 	}
-	static void AddMonthNameFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddMonthNameFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetMonthNameFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	static std::unique_ptr<FunctionData> BindDayName(BindScalarFunctionInput &input) {
@@ -675,15 +675,15 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICUDayNameBucketRewrite);
 		return fun;
 	}
-	static void AddDayNameFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDayNameFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetDayNameFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
-void RegisterICUDatePartFunctions(ExtensionLoader &loader) {
+void RegisterICUDatePartFunctions(BuiltinFunctions &loader) {
 	// register the individual operators
 
 	// year/decade use CAL_YEAR (year-of-era, positive in both BC and AD), which is non-monotonic

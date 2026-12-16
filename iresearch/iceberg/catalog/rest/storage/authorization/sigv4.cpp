@@ -14,6 +14,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <mutex>
 
 namespace duckdb {
 
@@ -123,7 +124,7 @@ void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
 		// Another thread is already refreshing, proceed with the current credentials
 		return;
 	}
-	absl::MutexLock guard(refresh_mutex, std::adopt_lock);
+	std::lock_guard<absl::Mutex> guard(refresh_mutex, std::adopt_lock);
 
 	if (!ForceExpiry(context)) {
 		auto elapsed =

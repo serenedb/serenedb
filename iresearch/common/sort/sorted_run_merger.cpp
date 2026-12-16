@@ -2,6 +2,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/synchronization/mutex.h>
+#include <mutex>
 #include "iresearch/common/sorting/sort.hpp"
 #include <absl/base/thread_annotations.h>
 #include "iresearch/common/sorting/sorted_run.hpp"

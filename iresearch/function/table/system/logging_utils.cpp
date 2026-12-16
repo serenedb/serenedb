@@ -9,7 +9,6 @@
 #include "iresearch/main/database.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -151,7 +150,7 @@ static std::unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, 
 	return_types.emplace_back(LogicalType::BOOLEAN);
 	names.emplace_back("Success");
 
-	return std::move(std::make_unique<EnableLoggingBindData>());
+	return std::make_unique<EnableLoggingBindData>();
 }
 
 static std::unique_ptr<FunctionData> BindTruncateLogs(ClientContext &context, TableFunctionBindInput &input,
@@ -185,8 +184,7 @@ void EnableLoggingFun::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(disable_fun);
 
 	auto truncate_fun =
-	    TableFunction(Identifier(absl::StrCat("truncate_", set.SystemObjectName("logs").GetIdentifierName())), {},
-	                  TruncateLogs, BindTruncateLogs, nullptr, nullptr);
+	    TableFunction(Identifier("truncate_sdb_logs"), {}, TruncateLogs, BindTruncateLogs, nullptr, nullptr);
 	truncate_fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(truncate_fun);
 }

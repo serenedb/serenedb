@@ -2,8 +2,8 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
-void RegisterMapboxVectorTileModule(ExtensionLoader &loader);
+void RegisterMapboxVectorTileModule(BuiltinFunctions &loader);
 
 } // namespace duckdb

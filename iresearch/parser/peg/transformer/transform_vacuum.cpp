@@ -1,8 +1,5 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 
 #include <absl/strings/match.h>
 
@@ -14,20 +11,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(PE
 	VacuumOptions options;
 	if (vacuum_options) {
 		options = *vacuum_options;
-	}
-	if (!options.serenedb_pragma_option.empty()) {
-		auto pragma = std::make_unique<PragmaStatement>();
-		pragma->info->name = "sdb_vacuum";
-		pragma->info->parameters.push_back(ConstantExpression::String(options.serenedb_pragma_option));
-		if (analyze_target && analyze_target->ref) {
-			auto &base_ref = analyze_target->ref->Cast<BaseTableRef>();
-			auto &qualified_name = base_ref.GetQualifiedName();
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Name().GetIdentifierName()));
-			pragma->info->parameters.push_back(ConstantExpression::String(qualified_name.Schema().GetIdentifierName()));
-			pragma->info->parameters.push_back(
-			    ConstantExpression::String(qualified_name.Catalog().GetIdentifierName()));
-		}
-		return std::move(pragma);
 	}
 	auto result = std::make_unique<VacuumStatement>(options);
 	if (analyze_target && analyze_target->ref) {
@@ -60,9 +43,23 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer
 
 VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer &transformer,
                                                                   const std::vector<std::string> &vacuum_option) {
-	static constexpr const char *kSerenedbOptions[] = {
-	    "compact_database", "compact_schema", "compact_table", "compact_index", "compact_all", "flush_database",
-	    "flush_schema",     "flush_table",    "flush_index",   "flush_all",     "pack_table",
+	struct SerenedbOption {
+		const char *name;
+		VacuumMaintenance maintenance;
+		VacuumScope scope;
+	};
+	static constexpr SerenedbOption kSerenedbOptions[] = {
+	    {"compact_database", VacuumMaintenance::COMPACT, VacuumScope::DATABASE},
+	    {"compact_schema", VacuumMaintenance::COMPACT, VacuumScope::SCHEMA},
+	    {"compact_table", VacuumMaintenance::COMPACT, VacuumScope::TABLE},
+	    {"compact_index", VacuumMaintenance::COMPACT, VacuumScope::INDEX},
+	    {"compact_all", VacuumMaintenance::COMPACT, VacuumScope::ALL},
+	    {"flush_database", VacuumMaintenance::FLUSH, VacuumScope::DATABASE},
+	    {"flush_schema", VacuumMaintenance::FLUSH, VacuumScope::SCHEMA},
+	    {"flush_table", VacuumMaintenance::FLUSH, VacuumScope::TABLE},
+	    {"flush_index", VacuumMaintenance::FLUSH, VacuumScope::INDEX},
+	    {"flush_all", VacuumMaintenance::FLUSH, VacuumScope::ALL},
+	    {"pack_table", VacuumMaintenance::PACK, VacuumScope::TABLE},
 	};
 	VacuumOptions options;
 	options.vacuum = true;
@@ -85,26 +82,28 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 			any_standard_option = true;
 			continue;
 		}
-		const char *matched = nullptr;
-		for (const auto *candidate : kSerenedbOptions) {
-			if (absl::EqualsIgnoreCase(option, candidate)) {
-				matched = candidate;
+		const SerenedbOption *matched = nullptr;
+		for (const auto &candidate : kSerenedbOptions) {
+			if (absl::EqualsIgnoreCase(option, candidate.name)) {
+				matched = &candidate;
 				break;
 			}
 		}
 		if (!matched) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("unrecognized VACUUM option \"", option, "\""));
 		}
-		if (!options.serenedb_pragma_option.empty()) {
+		if (options.maintenance != VacuumMaintenance::NONE) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
 			                ERR_MSG("VACUUM accepts at most one SereneDB option (got both '",
-			                        options.serenedb_pragma_option, "' and '", matched, "')"));
+			                        VacuumMaintenanceOption(options.maintenance, options.scope), "' and '",
+			                        matched->name, "')"));
 		}
-		options.serenedb_pragma_option = matched;
+		options.maintenance = matched->maintenance;
+		options.scope = matched->scope;
 	}
-	if (!options.serenedb_pragma_option.empty() && any_standard_option) {
+	if (options.maintenance != VacuumMaintenance::NONE && any_standard_option) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-		                ERR_MSG("VACUUM SereneDB option '", options.serenedb_pragma_option,
+		                ERR_MSG("VACUUM SereneDB option '", VacuumMaintenanceOption(options.maintenance, options.scope),
 		                        "' cannot be combined with standard VACUUM options"));
 	}
 	return options;

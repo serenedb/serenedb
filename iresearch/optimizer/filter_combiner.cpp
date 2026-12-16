@@ -1307,7 +1307,7 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression &expr) {
 }
 
 FilterResult FilterCombiner::AddFilter(Expression &expr) {
-	if (expr.HasParameter()) {
+	if (expr.HasParameter() || expr.IsVolatile()) {
 		return FilterResult::UNSUPPORTED;
 	}
 	if (expr.IsFoldable()) {
@@ -1430,6 +1430,9 @@ FilterResult FilterCombiner::AddFilter(Expression &expr) {
  */
 FilterResult FilterCombiner::AddTransitiveFilters(BoundFunctionExpression &comparison, bool is_root) {
 	if (!IsGreaterThan(comparison.GetExpressionType()) && !IsLessThan(comparison.GetExpressionType())) {
+		return FilterResult::UNSUPPORTED;
+	}
+	if (comparison.IsVolatile()) {
 		return FilterResult::UNSUPPORTED;
 	}
 	// get the LHS and RHS nodes

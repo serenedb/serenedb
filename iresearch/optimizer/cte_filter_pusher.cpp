@@ -251,7 +251,7 @@ void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo &info) {
 	} else {
 		cte_filter = std::move(outer_expr);
 	}
-	auto new_cte = std::make_unique<LogicalFilter>(std::move(cte_filter));
+	std::unique_ptr<LogicalOperator> new_cte = std::make_unique<LogicalFilter>(std::move(cte_filter));
 	LogicalFilter::SplitPredicates(new_cte->Cast<LogicalFilter>().expressions);
 
 	// Rewrite the operator expressions before adding the child op (children should be rewritten already)

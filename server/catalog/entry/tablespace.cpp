@@ -62,13 +62,13 @@ std::unique_ptr<duckdb::CreateInfo> TablespaceCatalogEntry::GetInfo() const {
 
 void TablespaceCatalogEntry::OnDrop() {
   if (!internal && !_directory.empty()) {
-    ReleaseLocation(_directory);
+    ReleaseLocation(_directory, oid);
   }
 }
 
 void TablespaceCatalogEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
   if (!internal && !_directory.empty() && CreatedObject(prev_entry)) {
-    ReleaseLocation(_directory);
+    ReleaseLocation(_directory, oid);
   }
 }
 
@@ -78,7 +78,7 @@ std::unique_ptr<duckdb::CatalogEntry> TablespaceCatalogEntry::Copy(
   auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
   tablespace.internal = internal;
   return std::make_unique<TablespaceCatalogEntry>(catalog, tablespace,
-                                                   _directory);
+                                                  _directory);
 }
 
 }  // namespace sdb::catalog

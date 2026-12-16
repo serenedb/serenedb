@@ -25,7 +25,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 		                CURSOR_POS(child->GetQueryLocation()));
 	}
 	// Validate the collation, but don't use it
-	auto collation_test = std::make_unique<BoundConstantExpression>(Value(child->GetReturnType()));
+	std::unique_ptr<Expression> collation_test = std::make_unique<BoundConstantExpression>(Value(child->GetReturnType()));
 	auto &collation = expr.Collation();
 	auto collation_type = LogicalType::VARCHAR_COLLATION(collation);
 	PushCollation(context, collation_test, collation_type);

@@ -55,6 +55,7 @@
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
+#include "iresearch/parser/statement/discard_statement.hpp"
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
@@ -430,7 +431,6 @@ public:
 	TokenIterator &token_iterator;
 	identifier_map_t<idx_t> named_parameter_map;
 	idx_t prepared_statement_parameter_index = 0;
-	PreparedParamType last_param_type = PreparedParamType::INVALID;
 
 	std::deque<identifier_map_t<NamedWindow>> window_clauses;
 
@@ -444,6 +444,7 @@ public:
 	std::unique_ptr<BaseTableRef> select_into_target;
 	idx_t select_depth = 0;
 
+	PreparedParamType last_param_type = PreparedParamType::INVALID;
 	bool in_window_definition = false;
 	bool has_anonymous_parameters = false;
 

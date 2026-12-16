@@ -27,7 +27,7 @@ namespace duckdb {
 
 static std::unique_ptr<Expression> BindColumn(Binder &binder, ClientContext &context, const BindingAlias &alias,
                                          const Identifier &column_name) {
-	auto expr = std::make_unique<ColumnRefExpression>(column_name, alias);
+	std::unique_ptr<ParsedExpression> expr = std::make_unique<ColumnRefExpression>(column_name, alias);
 	ExpressionBinder expr_binder(binder, context);
 	return expr_binder.Bind(expr);
 }

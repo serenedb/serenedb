@@ -41,8 +41,8 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
   SereneDBSearchInsert(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
-    std::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk);
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk);
 
   // CTAS mode: create the target table from `info` in GetGlobalSinkState.
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan,
@@ -109,10 +109,10 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
   SereneDBSearchUpsert(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
-    std::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk, bool replace,
-    bool in_place, std::vector<ColumnId> target,
-    std::vector<ReplacedColumn> patched);
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk, bool replace, bool in_place,
+    std::vector<ColumnId> target, std::vector<ReplacedColumn> patched,
+    std::vector<duckdb::PhysicalIndex> assigned);
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
@@ -136,6 +136,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
   bool _in_place;
   std::vector<ColumnId> _target;
   std::vector<ReplacedColumn> _patched;
+  std::vector<duckdb::PhysicalIndex> _assigned;
 };
 
 }  // namespace sdb::connector

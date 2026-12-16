@@ -397,13 +397,12 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
 }
 
 template<typename Scan>
-std::shared_ptr<DecodedDictionary> DecodeWhole(
-  const ColumnSegment& segment) {
+std::shared_ptr<DecodedDictionary> DecodeWhole(const ColumnSegment& segment) {
   Scan scan{segment, segment.Pin()};
   scan.EnsureDictionary();
   const auto bytes = scan.entries.CacheBytes();
-  return std::make_shared<DecodedDictionary>(
-    std::move(scan.entries.dictionary), bytes);
+  return std::make_shared<DecodedDictionary>(std::move(scan.entries.dictionary),
+                                             bytes);
 }
 
 template<typename Scan>

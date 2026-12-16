@@ -964,6 +964,7 @@ public:
 	AsOfGlobalSourceState &gsource;
 	//! Is the inequality strict?
 	const bool strict;
+	bool fetch_next_left;
 	//! The current hash group
 	optional_ptr<AsOfHashGroup> asof_hash_group;
 	//! The task we are processing
@@ -994,14 +995,13 @@ public:
 
 	//	Predicate evaluation
 	idx_t lhs_match_count;
-	bool fetch_next_left;
 
 	SortKeyPrefixComparison prefix;
 };
 
 AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &op, AsOfGlobalSourceState &gsource)
-    : client(client), op(op), gsource(gsource), strict(IsStrictComparison(op.comparison_type)),
-      left_outer(IsLeftOuterJoin(op.join_type)), lhs_executor(client), fetch_next_left(true) {
+    : client(client), op(op), gsource(gsource), strict(IsStrictComparison(op.comparison_type)), fetch_next_left(true),
+      left_outer(IsLeftOuterJoin(op.join_type)), lhs_executor(client) {
 	lhs_keys.Initialize(client, op.join_key_types);
 	for (const auto &cond : op.conditions) {
 		lhs_executor.AddExpression(cond.GetLHS());

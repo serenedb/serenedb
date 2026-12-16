@@ -41,6 +41,7 @@ namespace duckdb {
 struct AttachOptions;
 struct CreateSchemaInfo;
 struct DropInfo;
+struct VacuumOptions;
 struct BoundCreateTableInfo;
 struct AlterTableInfo;
 struct AlterSchemaInfo;
@@ -241,6 +242,10 @@ public:
 	DUCKDB_API virtual void DropForeignServer(CatalogTransaction transaction, DropInfo &info);
 	DUCKDB_API virtual void DropTablespace(CatalogTransaction transaction, DropInfo &info);
 	DUCKDB_API virtual void DropSubscription(CatalogTransaction transaction, DropInfo &info);
+	DUCKDB_API virtual void Vacuum(ClientContext &context, const VacuumOptions &options,
+	                               optional_ptr<CatalogEntry> target);
+	DUCKDB_API virtual void Reindex(ClientContext &context, const QualifiedName &index);
+	DUCKDB_API virtual void ExecuteJob(ClientContext &context, CatalogEntry &job);
 	//! Creates a Enum in the catalog.
 	DUCKDB_API optional_ptr<CatalogEntry> CreateType(CatalogTransaction transaction, CreateTypeInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateType(ClientContext &context, CreateTypeInfo &info);
@@ -646,7 +651,7 @@ public:
 	                               OnEntryNotFound if_not_found);
 
 private:
-	//! Look up an entry within this catalog and handle autoloading and errors
+	//! Look up an entry within this catalog and handle errors
 	optional_ptr<CatalogEntry> GetEntryInCatalog(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,
 	                                             OnEntryNotFound if_not_found);
 	//! Lookup an entry in the schema (taken from the lookup_info), returning the entry and schema if they exist

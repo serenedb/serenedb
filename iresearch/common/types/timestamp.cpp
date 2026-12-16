@@ -463,27 +463,9 @@ date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
 	                                         (timestamp.value < 0)));
 }
 
-dtime_t Timestamp::GetTime(timestamp_t timestamp) {
-	if (!timestamp.IsFinite()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Can't get TIME of infinite TIMESTAMP"));
-	}
-	int64_t micros = timestamp.value % Interval::MICROS_PER_DAY;
-	if (micros < 0) {
-		micros += Interval::MICROS_PER_DAY;
-	}
-	return dtime_t(micros);
-}
-
-dtime_ns_t Timestamp::GetTimeNs(timestamp_ns_t input) {
-	if (!input.IsFinite()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-		                ERR_MSG("Can't get TIME_NS of infinite TIMESTAMP"));
-	}
-	auto nanos = input.value % Interval::NANOS_PER_DAY;
-	if (nanos < 0) {
-		nanos += Interval::NANOS_PER_DAY;
-	}
-	return dtime_ns_t(nanos);
+[[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(const char *type) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+	                ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &result) {
@@ -498,7 +480,7 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 	return result.IsFinite();
 }
 
-void Timestamp::ThrowDatetimeRange() {
+[[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date and time not in timestamp range"));
 }
 
@@ -527,7 +509,7 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 	return FromEpochMicroSeconds(epoch_micros);
 }
 
-void Timestamp::ThrowEpochRange(const char *unit) {
+[[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char *unit) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
 	                ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }

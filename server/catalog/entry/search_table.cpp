@@ -157,14 +157,10 @@ std::unique_ptr<duckdb::ConstantExpression> OptionConstant(
   return duckdb::ConstantExpression::String(value.ToString());
 }
 
-duckdb::Value BuiltinSetting(const duckdb::DatabaseInstance& db,
-                             std::string_view name) {
-  duckdb::ExtensionOption extension;
-  [[maybe_unused]] const auto found =
-    duckdb::DBConfig::GetConfig(db).user_settings.TryGetExtensionOption(
-      duckdb::Identifier{name}, extension);
-  SDB_ASSERT(found);
-  return extension.default_value;
+duckdb::Value BuiltinSetting(std::string_view name) {
+  const auto* desc = FindVariable(name);
+  SDB_ASSERT(desc && desc->default_value);
+  return desc->default_value();
 }
 
 void BindOptions(duckdb::ClientContext& context, WithOptions& options,
@@ -177,7 +173,7 @@ void BindOptions(duckdb::ClientContext& context, WithOptions& options,
     } else if (session_defaults) {
       context.TryGetCurrentSetting(duckdb::Identifier{name}, value);
     } else {
-      value = BuiltinSetting(*context.db, name);
+      value = BuiltinSetting(name);
     }
     options.insert_or_assign(name, OptionConstant(value));
   }
@@ -655,6 +651,7 @@ bool SearchTableEntry::PatchesColumns(
     const auto& column = list.GetColumn(index);
     const auto field = connector::TableColumnId(column);
     return irs::ColumnPatch::Patchable(column.Type()) &&
+           !absl::c_contains(domain_columns, index) &&
            !(config && config->ReadsColumn(field)) &&
            absl::c_none_of(_keys, [&](const search::KeySpec& spec) {
              return absl::c_contains(spec.key.columns, field);
@@ -698,13 +695,12 @@ std::unique_ptr<duckdb::CreateInfo> SearchTableEntry::GetInfo() const {
 }
 
 std::vector<TableOption> SearchTableEntry::ExplicitOptions() const {
-  const auto& db = catalog.GetDatabase();
   std::vector<TableOption> explicit_options;
   for (const auto name : kSearchTableOptions) {
     auto value = Option(name);
     if (value.IsNull() ||
         (absl::c_contains(kSearchTableSettings, name) &&
-         value == BuiltinSetting(db, name)) ||
+         value == BuiltinSetting(name)) ||
         (name == kBlockSizeSetting &&
          _options.block_size == DEFAULT_BLOCK_ALLOC_SIZE)) {
       continue;
@@ -878,7 +874,7 @@ std::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
   transaction.SearchTxn().RegisterWriter(_storage, *this);
   RequireCurrentSchema();
   return std::make_unique<SearchAppend>(context, *this, _storage,
-                                         transaction.SearchTxn());
+                                        transaction.SearchTxn());
 }
 
 namespace {
@@ -1235,10 +1231,8 @@ void VerifyExistingChunk(duckdb::ClientContext& context,
 
 }  // namespace
 
-std::unique_ptr<duckdb::CreateTableInfo> SearchTableEntry::Definition()
-  const {
-  return irs::utils::downCast<duckdb::CreateTableInfo>(
-    GetInfo());
+std::unique_ptr<duckdb::CreateTableInfo> SearchTableEntry::Definition() const {
+  return irs::utils::downCast<duckdb::CreateTableInfo>(GetInfo());
 }
 
 std::unique_ptr<SearchTableEntry> SearchTableEntry::Successor(
@@ -1253,8 +1247,7 @@ std::unique_ptr<SearchTableEntry> SearchTableEntry::Successor(
 std::unique_ptr<SearchTableEntry> SearchTableEntry::Altered(
   duckdb::ClientContext& context, const duckdb::AlterInfo& info,
   std::unique_ptr<duckdb::CreateTableInfo> definition,
-  std::vector<std::unique_ptr<duckdb::Expression>>* bound_defaults)
-  const {
+  std::vector<std::unique_ptr<duckdb::Expression>>* bound_defaults) const {
   const auto transaction = catalog.GetCatalogTransaction(context);
   RefreshTypeNames(transaction, catalog, definition->dependencies);
   auto binder = duckdb::Binder::CreateBinder(context);
@@ -1286,10 +1279,9 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AddVerifiedConstraint(duckdb::ClientContext& context,
-                                        duckdb::AlterInfo& info,
-                                        const duckdb::Constraint& constraint) {
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
+  duckdb::ClientContext& context, duckdb::AlterInfo& info,
+  const duckdb::Constraint& constraint) {
   auto definition = Definition();
   definition->constraints.push_back(constraint.Copy());
   auto altered = Altered(context, info, std::move(definition));
@@ -1601,9 +1593,8 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AlterRenameConstraint(duckdb::ClientContext& context,
-                                        duckdb::RenameConstraintInfo& info) {
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterRenameConstraint(
+  duckdb::ClientContext& context, duckdb::RenameConstraintInfo& info) {
   auto definition = Definition();
   auto& constraints = definition->constraints;
   const auto it = FindConstraint(constraints, info.old_name);
@@ -1754,8 +1745,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterOptions(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry>
-SearchTableEntry::AlterColumnCompression(
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnCompression(
   duckdb::ClientContext& context, duckdb::SetColumnCompressionInfo& info) {
   auto definition = Definition();
   auto& column =

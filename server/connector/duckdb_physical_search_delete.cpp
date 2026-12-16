@@ -72,9 +72,8 @@ struct SearchDeleteSourceState final : duckdb::GlobalSourceState {
 SereneDBSearchDelete::SereneDBSearchDelete(
   duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
   std::vector<std::unique_ptr<duckdb::Expression>> expressions,
-  std::vector<duckdb::LogicalType> types,
-  duckdb::idx_t estimated_cardinality, bool return_chunk,
-  std::vector<duckdb::idx_t> return_columns,
+  std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+  bool return_chunk, std::vector<duckdb::idx_t> return_columns,
   const std::vector<duckdb::column_t>& returning_virtual_columns,
   duckdb::RowIdHandling row_id_handling)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
@@ -137,8 +136,7 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   return state;
 }
 
-std::unique_ptr<duckdb::LocalSinkState>
-SereneDBSearchDelete::GetLocalSinkState(
+std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchDelete::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
   auto lstate = std::make_unique<SearchDeleteLocalState>();
   if (_return_chunk) {

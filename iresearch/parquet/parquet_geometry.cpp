@@ -368,7 +368,7 @@ std::unique_ptr<ColumnReader> GeometryColumnReader::Create(const ParquetReader &
 
 	// Wrap the string reader in a geometry reader
 	auto args = std::vector<std::unique_ptr<Expression>>();
-	auto ref = std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
+	std::unique_ptr<Expression> ref = std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
 	args.push_back(std::move(ref));
 
 	// TODO: Pass the actual target type here so we get the CRS information too

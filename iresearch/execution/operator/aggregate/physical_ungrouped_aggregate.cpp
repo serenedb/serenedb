@@ -114,16 +114,16 @@ void UngroupedAggregateState::Move(UngroupedAggregateState &other) {
 class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
 public:
 	UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate &op, ClientContext &client)
-	    : state(BufferAllocator::Get(client), op.aggregates), finished(false) {
+	    : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
 		if (op.distinct_data) {
 			distinct_state = std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
 		}
 	}
 
-	//! The global aggregate state
-	GlobalUngroupedAggregateState state;
 	//! Whether or not the aggregate is finished
 	bool finished;
+	//! The global aggregate state
+	GlobalUngroupedAggregateState state;
 	//! The data related to the distinct aggregates (if there are any)
 	std::unique_ptr<DistinctAggregateState> distinct_state;
 };

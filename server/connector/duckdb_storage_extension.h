@@ -33,9 +33,7 @@ std::vector<std::shared_ptr<search::Store>> InvertedStorages(
   duckdb::AttachedDatabase& db);
 
 // Register the storage extension with a DuckDB config (before DB creation).
-void RegisterSereneDBStorage(duckdb::DBConfig& config);
 
 // Register SereneDB optimizer extensions with a live DuckDB instance.
-void RegisterSereneDBOptimizers(duckdb::DatabaseInstance& db);
 
 }  // namespace sdb::connector

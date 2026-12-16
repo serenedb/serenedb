@@ -25,6 +25,11 @@ class MergeIntoAction {
 public:
 	//! The merge action type
 	MergeActionType action_type;
+	//! INSERT BY POSITION or INSERT BY NAME
+	InsertColumnOrder column_order = InsertColumnOrder::INSERT_BY_POSITION;
+	//! Whether or not this is a INSERT DEFAULT VALUES
+	bool default_values = false;
+	bool on_conflict_update = false;
 	//! Condition - or NULL if this should always be performed for the given action
 	std::unique_ptr<ParsedExpression> condition;
 	//! The SET information (if action_type == MERGE_UPDATE)
@@ -33,13 +38,8 @@ public:
 	std::vector<Identifier> insert_columns;
 	//! Set of expressions for INSERT
 	std::vector<std::unique_ptr<ParsedExpression>> expressions;
-	//! INSERT BY POSITION or INSERT BY NAME
-	InsertColumnOrder column_order = InsertColumnOrder::INSERT_BY_POSITION;
-	//! Whether or not this is a INSERT DEFAULT VALUES
-	bool default_values = false;
 	//! INSERT_BY_NAME exclude column list - columns to skip when generating the SET list
 	identifier_set_t exclude_columns;
-	bool on_conflict_update = false;
 
 	std::string ToString() const;
 	std::unique_ptr<MergeIntoAction> Copy() const;

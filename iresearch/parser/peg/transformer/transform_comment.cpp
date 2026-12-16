@@ -102,6 +102,10 @@ CatalogType PEGTransformerFactory::TransformCommentType(PEGTransformer &transfor
 	return CatalogType::TYPE_ENTRY;
 }
 
+CatalogType PEGTransformerFactory::TransformCommentDomain(PEGTransformer &transformer) {
+	return CatalogType::TYPE_ENTRY;
+}
+
 CatalogType PEGTransformerFactory::TransformCommentColumn(PEGTransformer &transformer) {
 	return CatalogType::INVALID;
 }

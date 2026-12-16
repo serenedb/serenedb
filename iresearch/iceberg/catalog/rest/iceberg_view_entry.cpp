@@ -14,7 +14,7 @@ const SelectStatement &UnsupportedIcebergViewEntry::GetQuery() {
 	                ERR_MSG("Cannot query Iceberg view ", SQLQuotedIdentifier::ToString(name), ": ", reason));
 }
 
-void UnsupportedIcebergViewEntry::BindView(ClientContext &context, BindViewAction action) {
+void UnsupportedIcebergViewEntry::BindView(ClientContext &context) {
 	GetQuery();
 }
 

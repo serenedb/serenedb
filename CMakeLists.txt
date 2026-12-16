@@ -339,6 +339,12 @@ add_compile_definitions(ABSL_MAX_VLOG_VERBOSITY=-1 ABSL_MIN_LOG_LEVEL=3)
 if(SDB_DEV)
     add_compile_definitions(SDB_DEV=1 DEBUG)
 
+    if(NOT SDB_SANITIZE)
+        add_compile_definitions(
+            _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE
+        )
+    endif()
+
     # TODO(mbkkt) add_compile_definitions(_FORTIFY_SOURCE=3)
 else()
     add_compile_definitions(NDEBUG)
@@ -710,6 +716,18 @@ if(SDB_COVERAGE)
     add_compile_options(${SDB_COVERAGE_FLAGS})
     add_compile_definitions(SDB_COVERAGE)
 endif()
+
+find_package(Git QUIET)
+add_custom_target(
+    serene_build_commit
+    COMMAND
+        ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DSOURCE_DIR=${serenedb_SOURCE_DIR}
+        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.h -P
+        ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.h
+    VERBATIM
+)
 
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)

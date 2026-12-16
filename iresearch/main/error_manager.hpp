@@ -58,8 +58,5 @@ public:
 	DUCKDB_API static irs::pg::SqlErrorData InvalidatedTransaction(ClientContext &context);
 
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
-
-private:
-	std::map<ErrorType, std::string> custom_errors;
 };
 } // namespace duckdb

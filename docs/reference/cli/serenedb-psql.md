@@ -38,6 +38,8 @@ The first two positional arguments are taken as `DBNAME` and `USERNAME` when the
 serenedb psql -h localhost -p 7890 postgres alice
 ```
 
+`serenedb psql` takes no connection string: `serenedb psql "postgresql://postgres@127.0.0.1:7890/postgres"` reads the whole string as a database name and connects to `localhost:5432`. Give the connection settings as flags, as [Connect](../../get-started/connect.md) shows for `psql`.
+
 The bootstrap superuser `postgres` connects locally without a password; other roles (and remote connections) authenticate with their [role password](../../operate/security/client-authentication.md). `serenedb psql` does not prompt for it: the password comes from the `PGPASSWORD` environment variable or the `~/.pgpass` file, and `-w` and `-W` are accepted and change nothing.
 
 ## Running a single command
@@ -104,7 +106,7 @@ msg
 
 | Option             | Values                                                                 | Description                                                                                       |
 | :----------------- | :--------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
-| `format`           | `aligned`, `wrapped`, `unaligned`, `csv`, `html`, `latex` or a DuckDB mode | The output format. `wrapped` prints as `aligned`; `html`, `latex` and the DuckDB modes switch to DuckDB's rendering. |
+| `format`           | `aligned`, `wrapped`, `unaligned`, `csv`, `html`, `latex` or a shell mode | The output format. `wrapped` prints as `aligned`; `html`, `latex` and the shell modes switch to the shell's own rendering. |
 | `border`           | `0`, `1`, `2`                                                          | The lines between and around the columns of the aligned table, `1` by default.                   |
 | `expanded` (`x`)   | `on`, `off`, `auto`                                                    | Expanded output; `auto` expands a result wider than the terminal.                                |
 | `tuples_only` (`t`) | `on`, `off`                                                           | Rows only.                                                                                        |
@@ -132,7 +134,7 @@ serenedb psql -h localhost -p 7890 -d postgres -P border=2 -c "SELECT 5 AS v;"
 (1 row)
 ```
 
-`.mode duckbox`, `-P format=box` or any other [DuckDB output mode](./serenedb-shell.md#output-modes) switches to DuckDB's rendering.
+`.mode duckbox`, `-P format=box` or any other [shell output mode](./serenedb-shell.md#output-modes) switches to the shell's own rendering.
 
 ## Browsing the documentation
 
@@ -196,7 +198,7 @@ The default output is psql's aligned table, see [Output formats](#output-formats
 | `-0`, `--record-separator-zero` | Zero byte as the record separator for unaligned output   |
 | `-o`, `--output=FILENAME`       | Send query results to a file                             |
 | `-P`, `--pset=VAR[=ARG]`        | Set a printing option, as [`\pset`](#output-formats) does |
-| `--MODE`                        | Switch to a DuckDB output mode (`box`, `duckbox`, `json`, `markdown`, `line`, …) |
+| `--MODE`                        | Switch to a shell output mode (`box`, `duckbox`, `json`, `markdown`, `line`, …) |
 
 ## Examples
 

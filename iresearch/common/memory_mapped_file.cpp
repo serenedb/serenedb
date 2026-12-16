@@ -20,6 +20,10 @@ void MemoryMappedFile::Advise(MappedFileAccess access) {
 void MemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 }
 
+void MemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
+	Prefetch(location, nr_bytes);
+}
+
 void MemoryMappedFile::Evict(idx_t location, idx_t nr_bytes) {
 }
 

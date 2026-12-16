@@ -114,14 +114,6 @@ StoreLayout::CompactionConfig() {
   return _layout.compaction_config;
 }
 
-auto StoreLayout::TryClaimReindex() noexcept -> ReindexClaim {
-  uint32_t idle = 0;
-  if (!_reindex_state.compare_exchange_strong(idle, kReindexing)) {
-    return {};
-  }
-  return ReindexClaim{&Self()};
-}
-
 auto StoreLayout::ClaimReindex(duckdb::ClientContext& context) -> ReindexClaim {
   _reindex_state.fetch_add(kReindexWaiter);
   absl::Cleanup leave = [this] { _reindex_state.fetch_sub(kReindexWaiter); };

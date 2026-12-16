@@ -1,6 +1,6 @@
 #include "iresearch/icu/icu-dateadd.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -271,7 +271,7 @@ struct ICUDateAdd : public ICUDateFunc {
 		return GetBinaryDateFunction<TA, TB, timestamp_tz_t, OP>(left_type, right_type, LogicalType::TIMESTAMP_TZ);
 	}
 
-	static void AddDateAddOperators(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDateAddOperators(const Identifier &name, BuiltinFunctions &loader) {
 		//	temporal + interval
 		ScalarFunctionSet set {name};
 		auto tstz_interval_fun = GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarAdd>(
@@ -286,7 +286,7 @@ struct ICUDateAdd : public ICUDateFunc {
 		set.AddFunction(interval_tstz_fun);
 		// throws for dates that overflow the timestamp range
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	template <typename TA, typename OP>
@@ -299,7 +299,7 @@ struct ICUDateAdd : public ICUDateFunc {
 		return GetBinaryDateFunction<TA, TB, interval_t, OP>(left_type, right_type, LogicalType::INTERVAL);
 	}
 
-	static void AddDateSubOperators(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDateSubOperators(const Identifier &name, BuiltinFunctions &loader) {
 		//	temporal - interval
 		ScalarFunctionSet set {name};
 		auto tstz_interval_fun = GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarSub>(
@@ -316,10 +316,10 @@ struct ICUDateAdd : public ICUDateFunc {
 		set.AddFunction(tstz_tstz_fun);
 		// throws for dates that overflow the timestamp range
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
-	static void AddDateAgeFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDateAgeFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		//	age(temporal, temporal)
 		ScalarFunctionSet set {name};
 		auto binary_fun = GetBinaryAgeFunction<timestamp_tz_t, timestamp_tz_t, ICUCalendarAge>(
@@ -332,7 +332,7 @@ struct ICUDateAdd : public ICUDateFunc {
 		set.AddFunction(unary_fun);
 		// throws for dates that overflow the timestamp range
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
@@ -340,7 +340,7 @@ timestamp_tz_t ICUDateFunc::Add(TZCalendar &calendar, timestamp_tz_t timestamp, 
 	return ICUCalendarAdd::Operation<timestamp_tz_t, interval_t, timestamp_tz_t>(timestamp, interval, calendar);
 }
 
-void RegisterICUDateAddFunctions(ExtensionLoader &loader) {
+void RegisterICUDateAddFunctions(BuiltinFunctions &loader) {
 	ICUDateAdd::AddDateAddOperators("+", loader);
 	ICUDateAdd::AddDateSubOperators("-", loader);
 	ICUDateAdd::AddDateAgeFunctions("age", loader);

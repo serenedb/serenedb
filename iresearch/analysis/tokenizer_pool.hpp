@@ -55,8 +55,7 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
   template<typename Bind>
   static std::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
-                                               std::string_view key,
-                                               Bind&& bind) {
+                                            std::string_view key, Bind&& bind) {
     return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
       return std::make_unique<TokenizerPool>(db, std::forward<Bind>(bind)());
     });

@@ -81,7 +81,7 @@ struct DuckLakeUtils {
 		auto it = type_map.find(type.id());
 		if (it == type_map.end()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-			                ERR_MSG("Failed to convert DuckDB type to DuckLake - unsupported type ", type.ToString()));
+			                ERR_MSG("Failed to convert SereneDB type to DuckLake - unsupported type ", type.ToString()));
 		}
 		return it->second;
 	}

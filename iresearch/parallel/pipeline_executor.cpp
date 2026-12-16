@@ -20,7 +20,7 @@ bool PipelineExecutor::TryDebugBlock(int &debug_counter, const InterruptState &i
 		return false;
 	}
 	debug_counter++;
-	std::thread rewake_thread([interrupt_state_p] {
+	thread rewake_thread([interrupt_state_p] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		interrupt_state_p.Callback();
 	});

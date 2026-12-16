@@ -912,8 +912,7 @@ struct ST_ReadSHP {
 		return result;
 	}
 
-	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input,
-	                                               optional_ptr<ReplacementScanData> data) {
+	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
 		auto &table_name = input.table_name;
 		// Check if the table name ends with .shp
 		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
@@ -930,7 +929,7 @@ struct ST_ReadSHP {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionSignature signature;
 		signature.AddParameter("file_name", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
 			options.Add("encoding", LogicalType::VARCHAR);
@@ -941,15 +940,11 @@ struct ST_ReadSHP {
 		read_func.cardinality = GetCardinality;
 		read_func.projection_pushdown = true;
 		read_func.parallelism = TableFunctionParallelism::SEQUENTIAL;
-		loader.RegisterFunction(read_func);
+		loader.AddFunction(read_func);
 
 		InsertionOrderPreservingMap<std::string> tags;
 		tags.insert("ext", "spatial");
 		FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadSHP", "Read a Shapefile into a table", "", tags);
-
-		// Replacement scan
-		auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-		config.replacement_scans.emplace_back(GetReplacementScan);
 	}
 };
 
@@ -1010,7 +1005,7 @@ struct Shapefile_Meta {
 			varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
 		}
 		auto shape_type_enum =
-		    LogicalType::ENUM("SHAPE_TYPE", varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
+		    LogicalType::ENUM(varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
 
 		return_types.push_back(LogicalType::VARCHAR);
 		return_types.push_back(shape_type_enum);
@@ -1112,22 +1107,26 @@ struct Shapefile_Meta {
 		return result;
 	}
 
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		TableFunction meta_func("shapefile_meta", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
 		                        Execute, Bind, InitGlobal);
 		meta_func.table_scan_progress = GetProgress;
 		meta_func.cardinality = GetCardinality;
-		loader.RegisterFunction(MultiFileReader::CreateFunctionSet(meta_func));
+		loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_func));
 	}
 };
 
 } // namespace
 
+std::unique_ptr<TableRef> ReadShapefileReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ST_ReadSHP::GetReplacementScan(context, input);
+}
+
 //######################################################################################################################
 // Module Registration
 //######################################################################################################################
 
-void RegisterShapefileModule(ExtensionLoader &loader) {
+void RegisterShapefileModule(BuiltinFunctions &loader) {
 	ST_ReadSHP::Register(loader);
 	Shapefile_Meta::Register(loader);
 }

@@ -76,9 +76,12 @@
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
 #include "connector/duckdb_physical_search_update.h"
+#include "connector/duckdb_reindex_function.h"
+#include "connector/duckdb_vacuum_function.h"
 #include "connector/inverted_index_bind.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/view_index_bind.h"
+#include "jobs/scheduler.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
@@ -427,8 +430,8 @@ void SereneDBCatalog::DropForeignServer(duckdb::CatalogTransaction transaction,
            info);
 }
 
-void SereneDBCatalog::ReplayCreate(
-  duckdb::ClientContext& context, std::unique_ptr<duckdb::CreateInfo> info) {
+void SereneDBCatalog::ReplayCreate(duckdb::ClientContext& context,
+                                   std::unique_ptr<duckdb::CreateInfo> info) {
   switch (info->type) {
     case duckdb::CatalogType::FOREIGN_SERVER_ENTRY:
       AddTo(_servers, GetCatalogTransaction(context),
@@ -780,8 +783,7 @@ std::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
     table = &relation.Cast<duckdb::TableCatalogEntry>();
   }
   Place(transaction, info, relation);
-  auto entry =
-    std::make_unique<InvertedIndexEntry>(*this, schema, info, table);
+  auto entry = std::make_unique<InvertedIndexEntry>(*this, schema, info, table);
   if (info.oid == 0) {
     return entry;
   }
@@ -831,7 +833,8 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   }
   auto& upsert = planner.Make<connector::SereneDBSearchUpsert>(
     table, std::move(op.bound_constraints), op.types, op.estimated_cardinality,
-    op.return_chunk, replace, in_place, std::move(target), std::move(patched));
+    op.return_chunk, replace, in_place, std::move(target), std::move(patched),
+    op.set_columns);
   upsert.children.emplace_back(*plan);
   return upsert;
 }
@@ -1006,8 +1009,7 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateIndex(
     binder, stmt, table.Cast<SearchTableEntry>(), std::move(plan), plain);
 }
 
-std::unique_ptr<duckdb::LogicalOperator>
-SereneDBCatalog::BindCreateViewIndex(
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateViewIndex(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
   std::unique_ptr<duckdb::LogicalOperator> plan) {
@@ -1119,6 +1121,27 @@ void ForEachSearchStorage(
         }
       });
   });
+}
+
+void SereneDBCatalog::Vacuum(
+  duckdb::ClientContext& context, const duckdb::VacuumOptions& options,
+  duckdb::optional_ptr<duckdb::CatalogEntry> target) {
+  connector::Vacuum(context, *this, options, target);
+}
+
+void SereneDBCatalog::Reindex(duckdb::ClientContext& context,
+                              const duckdb::QualifiedName& index) {
+  connector::Reindex(context, *this, index);
+}
+
+void SereneDBCatalog::ExecuteJob(duckdb::ClientContext& context,
+                                 duckdb::CatalogEntry& job) {
+  auto* scheduler = JobScheduler::Instance();
+  if (!scheduler) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Jobs run only in the server"));
+  }
+  scheduler->Execute(context, job.Cast<JobCatalogEntry>());
 }
 
 duckdb::DatabaseSize SereneDBCatalog::GetDatabaseSize(

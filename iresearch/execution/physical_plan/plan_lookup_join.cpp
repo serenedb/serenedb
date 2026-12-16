@@ -25,7 +25,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLookupJoin &op) {
 		key_names.push_back(expr->ToString());
 	}
 	return Make<PhysicalLookupJoin>(op.types, ids, source_scan, std::move(lookup), std::move(row_id_columns),
-	                                std::move(key_names), op.estimated_cardinality);
+	                                std::move(key_names), PreserveInsertionOrder(ids), op.estimated_cardinality);
 }
 
 } // namespace duckdb

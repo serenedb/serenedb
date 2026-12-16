@@ -5,6 +5,7 @@
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
@@ -345,7 +346,14 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	lstate.local_arrow_local_state.reset();
 	lstate.local_arrow_global_state.reset();
 	lstate.block_reader_open = false;
-	lstate.block_reader = factory->OpenReader();
+	std::unique_ptr<IPCFileStreamReader> adopted;
+	{
+		absl::MutexLock guard(reader_lock);
+		if (!StreamClaims() && factory->reader) {
+			adopted = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+		}
+	}
+	lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
 	LoadIndex(*lstate.block_reader);
 	InitializeScanData(lstate, std::make_shared<BlockScanFactory>(*this, lstate));
 	if (read_columns) {
@@ -409,7 +417,7 @@ void ArrowFile::PrepareScan(ClientContext &context, ArrowFileLocalState &lstate)
 			if (!factory->reader) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowFile counted a file whose reader was moved"));
 			}
-			lstate.count_owned_reader.reset(static_cast<IPCFileStreamReader *>(factory->reader.release()));
+			lstate.count_owned_reader = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
 			lstate.count_reader = lstate.count_owned_reader.get();
 			return;
 		}
@@ -436,6 +444,9 @@ AsyncResult ArrowFile::ScheduleIO(ArrowFileLocalState &lstate) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
 	auto &reader = *lstate.block_reader;
+	if (reader.TryFetchBlocksWithoutWaiting()) {
+		return SourceResultType::HAVE_MORE_OUTPUT;
+	}
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	io_tasks.push_back(std::make_unique<CallbackAsyncTask>([&reader] { reader.FetchBlocks(); }, reader.BlockBytes()));
 	return AsyncResult::FromTasks(std::move(io_tasks), TaskSchedulerType::ASYNC);

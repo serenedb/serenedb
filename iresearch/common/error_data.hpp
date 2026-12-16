@@ -87,7 +87,6 @@ private:
 	//! The ExceptionType of the preserved exception
 	ExceptionType type;
 	std::unique_ptr<irs::pg::SqlErrorData> error;
-	//! The final message (stored in the preserved error for compatibility reasons with C-API)
 	std::string final_message;
 	//! Extra exception info
 	irs::containers::NodeHashMap<std::string, std::string> extra_info;

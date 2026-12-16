@@ -182,8 +182,7 @@ void ExplodeAcl(const duckdb::SecuritySnapshot& roles, std::string_view text,
 
 std::unique_ptr<duckdb::FunctionData> AclExplodeBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& types,
-  std::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   names.emplace_back("grantor");
   types.emplace_back(OID());
   names.emplace_back("grantee");
@@ -1085,7 +1084,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
   };
 
   IRS_FORCE_INLINE std::optional<bool> Row(const Arguments& arguments,
-                                              duckdb::idx_t row) {
+                                           duckdb::idx_t row) {
     const auto object = arguments.object.sel->get_index(row);
     const auto privileges = arguments.privileges.sel->get_index(row);
     const auto role = arguments.role ? arguments.role->sel->get_index(row) : 0;
@@ -1180,7 +1179,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
   }
 
   std::optional<bool> Decide(duckdb::idx_t role, duckdb::string_t text,
-                                const std::optional<ObjectTarget>& target) {
+                             const std::optional<ObjectTarget>& target) {
     if (!_modes || text != _modes->text) {
       _modes = ParsedModes{
         .text = text, .modes = ParsePrivileges(text.AsView(), _kind.modes)};
@@ -1239,7 +1238,7 @@ std::unique_ptr<duckdb::FunctionLocalState> InitPrivilegeCheck(
 }
 
 void RegisterPrivilegeFunctions(
-  duckdb::ExtensionLoader& loader, const PrivilegeKind& kind,
+  duckdb::BuiltinFunctions& loader, const PrivilegeKind& kind,
   std::span<const std::vector<duckdb::LogicalType>> shapes) {
   const auto info = std::make_shared<PrivilegeKindInfo>(kind);
   const std::array<std::vector<duckdb::LogicalType>, 3> roles{
@@ -1267,7 +1266,7 @@ void RegisterPrivilegeFunctions(
 
 }  // namespace
 
-void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   RegisterScalar(loader, pg_catalog, "acldefault",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, nullptr,

@@ -33,8 +33,11 @@ CREATE SUBSCRIPTION pgdc_sub CONNECTION 'host=127.0.0.1 port=1' PUBLICATION pgdc
 db error: ERROR: CREATE SUBSCRIPTION is not supported by a postgres catalog
 
 
-statement ok
-PRAGMA sdb_reindex_by_id(999999);
+statement error
+REINDEX INDEX pgdc_missing_idx;
+----
+db error: ERROR: REINDEX is not supported by a postgres catalog
+
 
 statement ok
 USE ${__DATABASE__};

@@ -91,9 +91,6 @@ static std::unique_ptr<FunctionData> DuckDBFunctionsBind(ClientContext &context,
 	names.emplace_back("internal");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	names.emplace_back("extension_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
 	names.emplace_back("function_oid");
 	return_types.emplace_back(LogicalType::BIGINT);
 
@@ -768,9 +765,6 @@ bool ExtractFunctionData(ClientContext &context, SchemaCatalogEntry &schema, Cat
 	// internal, LogicalType::BOOLEAN
 	output.data[col++].Append(Value::BOOLEAN(function.internal));
 
-	// extension_name, LogicalType::VARCHAR - display empty as NULL
-	output.data[col++].Append(function.extension_name.empty() ? Value() : Value(function.extension_name));
-
 	// function_oid, LogicalType::BIGINT
 	output.data[col++].Append(Value::BIGINT(NumericCast<int64_t>(function.oid)));
 
@@ -837,7 +831,8 @@ void DuckDBFunctionsFunction(ClientContext &context, TableFunctionInput &data_p,
 			    context, schema, entry, data.offset_in_entry, output);
 			break;
 		default:
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("FIXME: unrecognized function type in duckdb_functions"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("FIXME: unrecognized function type in sdb_functions"));
 		}
 		if (finished) {
 			// finished with this function, move to the next function
@@ -863,7 +858,7 @@ static double DuckDBFunctionsProgress(ClientContext &context, const FunctionData
 }
 
 void DuckDBFunctionsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction functions(set.SystemObjectName("functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
+	TableFunction functions(Identifier("sdb_functions"), {}, DuckDBFunctionsFunction, DuckDBFunctionsBind,
 	                        DuckDBFunctionsInit);
 	functions.table_scan_progress = DuckDBFunctionsProgress;
 	functions.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;

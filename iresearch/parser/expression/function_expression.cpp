@@ -24,11 +24,11 @@ FunctionExpression::FunctionExpression(const QualifiedName &function_name,
                                        std::vector<std::unique_ptr<ParsedExpression>> children_p,
                                        std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys_p,
                                        bool distinct, bool is_operator, bool export_state_p)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
+    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION), is_operator(is_operator),
+      distinct(distinct), export_state(export_state_p),
       qualified_name(
           function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
-      is_operator(is_operator), distinct(distinct), filter(std::move(filter)), order_bys(std::move(order_bys_p)),
-      export_state(export_state_p) {
+      filter(std::move(filter)), order_bys(std::move(order_bys_p)) {
 	arguments.reserve(children_p.size());
 	for (auto &child : children_p) {
 		arguments.emplace_back(std::move(child));
@@ -49,11 +49,11 @@ FunctionExpression::FunctionExpression(const Identifier &function_name, std::vec
 FunctionExpression::FunctionExpression(const QualifiedName &function_name, std::vector<FunctionArgument> children,
                                        std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys_p,
                                        bool distinct, bool is_operator, bool export_state)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
+    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION), is_operator(is_operator),
+      distinct(distinct), export_state(export_state),
       qualified_name(
           function_name.WithName(Identifier(absl::AsciiStrToLower(function_name.Name().GetIdentifierName())))),
-      is_operator(is_operator), arguments(std::move(children)), distinct(distinct), filter(std::move(filter)),
-      order_bys(std::move(order_bys_p)), export_state(export_state) {
+      arguments(std::move(children)), filter(std::move(filter)), order_bys(std::move(order_bys_p)) {
 	D_ASSERT(!function_name.Name().empty());
 	if (!order_bys) {
 		this->order_bys = std::make_unique<OrderModifier>();
@@ -81,15 +81,6 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier
 	return result;
 }
 
-static std::string &BuiltinPrefix() {
-	static std::string prefix = "\"system\".main.";
-	return prefix;
-}
-
-void FunctionExpression::SetBuiltinPrefix(std::string prefix) {
-	BuiltinPrefix() = std::move(prefix);
-}
-
 std::string FunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
@@ -109,7 +100,7 @@ std::string FunctionExpression::ToString() const {
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
 	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
 	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
 	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",

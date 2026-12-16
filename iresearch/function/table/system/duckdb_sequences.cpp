@@ -161,7 +161,7 @@ void DuckDBSequencesFunction(ClientContext &context, TableFunctionInput &data_p,
 }
 
 void DuckDBSequencesFun::RegisterFunction(BuiltinFunctions &set) {
-	auto function = TableFunction(set.SystemObjectName("sequences"), {}, DuckDBSequencesFunction, DuckDBSequencesBind,
+	auto function = TableFunction(Identifier("sdb_sequences"), {}, DuckDBSequencesFunction, DuckDBSequencesBind,
 	                              DuckDBSequencesInit);
 	function.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	function.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));

@@ -33,8 +33,8 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/helper/physical_limit.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -834,6 +834,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_lookup_source = &IResearchGetLookupSource;
   func.pushdown_complex_filter = &optimizer::IResearchPushdownComplexFilter;
   func.pushdown_expression = &IResearchPushdownExpression;
+  func.pushdown_remaining_filter = &optimizer::IResearchPushdownRemainingFilter;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
   func.consume_top_n = &IResearchConsumeTopN;
@@ -853,9 +854,9 @@ duckdb::TableFunction CreateIResearchScanFunction() {
 }
 
 void RegisterIResearchScanFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
-  loader.RegisterFunction(CreateIResearchScanFunction());
-  loader.RegisterMetric({
+  duckdb::BuiltinFunctions loader(db);
+  loader.AddFunction(CreateIResearchScanFunction());
+  loader.AddMetric({
     .name = std::string{kIndexProfileMetric},
     .metric_type = "map",
     .description = "Time an inverted index scan spends preparing the index "

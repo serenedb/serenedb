@@ -130,6 +130,35 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
 
 }  // namespace
 
+const std::vector<std::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner) {
+  if (owner.type == duckdb::CatalogType::TABLE_ENTRY) {
+    return &owner.Cast<duckdb::TableCatalogEntry>().GetConstraints();
+  }
+  if (owner.type == duckdb::CatalogType::TYPE_ENTRY) {
+    const auto& type = owner.Cast<duckdb::TypeCatalogEntry>();
+    return type.domain_info ? &type.domain_info->constraints : nullptr;
+  }
+  return nullptr;
+}
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid) {
+  auto owner = ShownOwner(session, oid);
+  const auto* constraints = owner ? ConstraintsOf(*owner) : nullptr;
+  if (!constraints) {
+    return std::nullopt;
+  }
+  const auto found = absl::c_find_if(
+    *constraints, [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
+      return constraint->oid == oid && IsPgConstraint(constraint);
+    });
+  if (found == constraints->end()) {
+    return std::nullopt;
+  }
+  return OwnedConstraint{*owner, **found};
+}
+
 std::vector<const duckdb::ParsedExpression*> IndexExpressions(
   const duckdb::IndexCatalogEntry& index) {
   return MapIndexExpressions<const duckdb::ParsedExpression*>(
@@ -246,6 +275,39 @@ std::string ExpressionText(const duckdb::CatalogEntry& relation,
     auto& names = ref.ColumnNamesMutable();
     names.erase(names.begin(), names.begin() + column);
   });
+  return copy->ToString();
+}
+
+namespace {
+
+class DomainValue final : public duckdb::ColumnRefExpression {
+ public:
+  using ColumnRefExpression::ColumnRefExpression;
+
+  std::string ToString() const final { return "VALUE"; }
+};
+
+void PrintValueAsKeyword(
+  std::unique_ptr<duckdb::ParsedExpression>& expression) {
+  if (expression->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    const auto& names =
+      expression->Cast<duckdb::ColumnRefExpression>().ColumnNames();
+    if (names.size() == 1 && names[0] == "value") {
+      expression = std::make_unique<DomainValue>(names[0]);
+    }
+    return;
+  }
+  duckdb::ParsedExpressionIterator::EnumerateChildren(
+    *expression, [](std::unique_ptr<duckdb::ParsedExpression>& child) {
+      PrintValueAsKeyword(child);
+    });
+}
+
+}  // namespace
+
+std::string DomainCheckText(const duckdb::ParsedExpression& expression) {
+  auto copy = expression.Copy();
+  PrintValueAsKeyword(copy);
   return copy->ToString();
 }
 

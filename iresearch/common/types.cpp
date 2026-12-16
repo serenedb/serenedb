@@ -1702,10 +1702,6 @@ LogicalType LogicalType::ENUM(const Vector &ordered_data, idx_t size) {
 	return EnumTypeInfo::CreateType(ordered_data, size);
 }
 
-LogicalType LogicalType::ENUM(const std::string &enum_name, const Vector &ordered_data, idx_t size) {
-	return LogicalType::ENUM(ordered_data, size);
-}
-
 const std::string EnumType::GetValue(const Value &val) {
 	auto &info = val.type().GetTypeInfo();
 	auto &values_insert_order = info.Cast<EnumTypeInfo>().GetValuesInsertOrder();

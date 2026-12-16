@@ -10,26 +10,25 @@ onlyif duckdb
 statement error
 CREATE INDEX i0 ON t0(rowid, c0);
 ----
-<REGEX>:.*cannot create an index.*
+<REGEX>:.*cannot create an index on.*
 
 
-# DUCKDB_ERROR: <REGEX>:.*cannot create an index.*
 skipif duckdb
 statement error (0A000)
 CREATE INDEX i0 ON t0(rowid, c0);
 ----
-db error: ERROR: index creation on system columns is not supported
+db error: ERROR: cannot create an index on the virtual column "rowid"
 
 
 skipif duckdb
 statement error (0A000)
 CREATE INDEX i1 ON t0(ctid);
 ----
-db error: ERROR: index creation on system columns is not supported
+<REGEX>:.*cannot create an index on the virtual column.*
 
 
 skipif duckdb
 statement error (0A000)
 CREATE INDEX i3 ON t0(c0) WHERE tableoid > 0;
 ----
-db error: ERROR: index creation on system columns is not supported
+<REGEX>:.*cannot create an index on the virtual column.*

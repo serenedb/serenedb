@@ -182,8 +182,8 @@ void WriteWalHeader(duckdb::FileHandle& file) {
   file.Write(duckdb::QueryContext{}, &version, sizeof(version), 0);
 }
 
-std::unique_ptr<duckdb::FileHandle> CreateChunkFile(
-  duckdb::FileSystem& fs, const std::string& path) {
+std::unique_ptr<duckdb::FileHandle> CreateChunkFile(duckdb::FileSystem& fs,
+                                                    const std::string& path) {
   auto file =
     fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
                         duckdb::FileFlags::FILE_FLAGS_WRITE |

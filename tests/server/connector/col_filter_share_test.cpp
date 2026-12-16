@@ -55,8 +55,7 @@ duckdb::BaseStatistics Ints() {
 }
 
 Expr Col(const duckdb::BaseStatistics& stats) {
-  return std::make_unique<duckdb::BoundReferenceExpression>(stats.GetType(),
-                                                             0);
+  return std::make_unique<duckdb::BoundReferenceExpression>(stats.GetType(), 0);
 }
 
 Expr Const(duckdb::Value value) {

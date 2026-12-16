@@ -25,12 +25,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -489,10 +489,9 @@ void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
   ReturnVoid(result);
 }
 
-void Register(duckdb::ExtensionLoader& loader, const char* name,
-              std::vector<duckdb::LogicalType> args,
-              duckdb::LogicalType result, duckdb::scalar_function_t function,
-              bool special_nulls = false) {
+void Register(duckdb::BuiltinFunctions& loader, const char* name,
+              std::vector<duckdb::LogicalType> args, duckdb::LogicalType result,
+              duckdb::scalar_function_t function, bool special_nulls = false) {
   duckdb::ScalarFunction scalar{name, std::move(args), std::move(result),
                                 function};
   if (special_nulls) {
@@ -501,13 +500,13 @@ void Register(duckdb::ExtensionLoader& loader, const char* name,
   scalar.SetVolatile();
   scalar.SetFallible();
   scalar.required_capability = duckdb::RoleCapability::Superuser;
-  loader.RegisterFunction(scalar);
+  loader.AddFunction(scalar);
 }
 
 }  // namespace
 
 void RegisterReplicationFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   Register(loader, "pg_stat_reset_subscription_stats", {pg::OID()}, pg::VOID(),

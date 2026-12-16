@@ -149,7 +149,7 @@ struct ST_TileEnvelope {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_TileEnvelope", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("tile_zoom", LogicalType::INTEGER);
@@ -1234,7 +1234,7 @@ struct ST_AsMVT {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		FunctionBuilder::RegisterAggregate(loader, "ST_AsMVT", [&](AggregateFunctionBuilder &func) {
 			// name, extent, layer_name, feature_id_name
@@ -1263,7 +1263,7 @@ struct ST_AsMVT {
 //======================================================================================================================
 //  Register
 //======================================================================================================================
-void RegisterMapboxVectorTileModule(ExtensionLoader &loader) {
+void RegisterMapboxVectorTileModule(BuiltinFunctions &loader) {
 	ST_TileEnvelope::Register(loader);
 	ST_AsMVT::Register(loader);
 }

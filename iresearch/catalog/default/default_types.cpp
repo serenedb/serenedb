@@ -405,10 +405,9 @@ LogicalType BindGeometryType(BindLogicalTypeInput &input) {
 		    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		    ERR_MSG("Encountered unrecognized coordinate system '", crs,
 		            "' when trying to create GEOMETRY type\nThe coordinate system definition may be incomplete or "
-		            "invalid. Your options are as follows:\n* Load an extension that can identify this coordinate "
-		            "system\n* Provide a full coordinate system definition in e.g. \"PROJJSON\" or \"WKT2\" format\n* "
-		            "Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the "
-		            "resulting geometry type and make this error go away"),
+		            "invalid. Your options are as follows:\n* Provide a full coordinate system definition in e.g. "
+		            "\"PROJJSON\" or \"WKT2\" format\n* Set the 'ignore_unknown_crs' configuration option to drop the "
+		            "coordinate system from the resulting geometry type and make this error go away"),
 		    CURSOR_POS(input.GetLocation(0)));
 	}
 

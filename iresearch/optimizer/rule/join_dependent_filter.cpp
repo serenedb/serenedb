@@ -134,7 +134,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(LogicalOperator &op, 
 	}
 
 	// Add the derived expression to the original expression with an AND
-	auto result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	std::unique_ptr<Expression> result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	auto &result_conjunction = result->Cast<BoundConjunctionExpression>();
 	result_conjunction.GetChildrenMutable().push_back(conjunction.Copy());
 

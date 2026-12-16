@@ -3,6 +3,7 @@
 #include "iresearch/httpfs/s3/s3_auth.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
@@ -107,12 +108,40 @@ static void ValidateMultipartUploadPolicy(const S3MultipartUploadPolicy &policy)
 
 } // namespace
 
-static void SetS3URLStyle(ClientContext &, SetScope, Value &parameter) {
+void S3UrlStyleSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL"));
 	}
 	S3AuthURLParams::ParseStyle(StringValue::Get(parameter));
+}
+
+Value S3UrlSchemeAliasesSetting::GetDefault() {
+	return Value::LIST(LogicalType::VARCHAR, std::vector<Value>());
+}
+
+void S3UrlSchemeAliasesSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
+	parameter = S3UrlScheme::NormalizeAliases(parameter);
+}
+
+Value S3ListConcurrencySetting::GetDefault() {
+	return Value::UBIGINT(S3Settings::DEFAULT_LIST_CONCURRENCY);
+}
+
+void S3ListConcurrencySetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
+	if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
+		throw InvalidInputException("s3_list_concurrency must be at least 1");
+	}
+}
+
+Value S3UploaderPartsInFlightSetting::GetDefault() {
+	return Value::UBIGINT(S3UploadConfig::DEFAULT_PARTS_IN_FLIGHT);
+}
+
+void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
+	if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
+		throw InvalidInputException("s3_uploader_parts_in_flight must be at least 1");
+	}
 }
 
 S3UploadConfig S3UploadConfig::Create(uint64_t max_file_size, uint64_t max_parts,
@@ -203,76 +232,6 @@ idx_t S3UploadConfig::DirectPartSize(idx_t reserved_parts, idx_t remaining) cons
 
 bool S3UploadConfig::HasPartCapacity(idx_t reserved_parts) const {
 	return reserved_parts < max_parts;
-}
-
-void S3Settings::Register(DBConfig &config) {
-	config.AddExtensionOption("s3_region", "S3 Region", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_access_key_id", "S3 Access Key ID", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_secret_access_key", "S3 Access Key", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_session_token", "S3 Session Token", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_endpoint", "S3 Endpoint", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_url_style", "S3 URL style", LogicalType::VARCHAR, Value("vhost"), SetS3URLStyle);
-	config.AddExtensionOption("s3_use_ssl", "S3 use SSL", LogicalType::BOOLEAN, Value(true));
-	config.AddExtensionOption("s3_kms_key_id", "S3 KMS Key ID", LogicalType::VARCHAR);
-	config.AddExtensionOption("s3_url_compatibility_mode", "Disable Globs and Query Parameters on S3 URLs",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("s3_requester_pays", "S3 use requester pays mode", LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("gcs_user_project", "GCS billing project for Requester Pays", LogicalType::VARCHAR);
-	config.AddExtensionOption(
-	    "s3_url_scheme_aliases",
-	    "Additional URL schemes routed to the S3-compatible filesystem (e.g. ['oss', 'cos']). "
-	    "Can only be set globally; secrets for aliased schemes need an explicit SCOPE.",
-	    LogicalType::LIST(LogicalType::VARCHAR), Value::LIST(LogicalType::VARCHAR, std::vector<Value>()),
-	    [](ClientContext &context, SetScope scope, Value &parameter) {
-		    if (scope == SetScope::SESSION || scope == SetScope::LOCAL) {
-			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-			                    ERR_MSG("s3_url_scheme_aliases can only be set globally"));
-		    }
-		    // Validate only: routing reads the stored value from DBConfig
-		    parameter = S3UrlScheme::NormalizeAliases(parameter);
-	    },
-	    SetScope::GLOBAL);
-	config.AddExtensionOption(
-	    "s3_allow_recursive_globbing",
-	    "Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)",
-	    LogicalType::BOOLEAN, Value(true));
-	config.AddExtensionOption(
-	    "s3_list_concurrency",
-	    "Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded "
-	    "by async_threads + 1 and shrinks automatically when the server throttles.",
-	    LogicalType::UBIGINT, Value::UBIGINT(S3Settings::DEFAULT_LIST_CONCURRENCY),
-	    [](ClientContext &, SetScope, Value &parameter) {
-		    if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("s3_list_concurrency must be at least 1"));
-		    }
-	    });
-	config.AddExtensionOption("s3_uploader_max_filesize", "Maximum size of an S3 upload", LogicalType::VARCHAR, "80GB");
-	config.AddExtensionOption("s3_uploader_max_parts_per_file", "Maximum number of parts in an S3 multipart upload",
-	                          LogicalType::UBIGINT, Value::UBIGINT(10000));
-	config.AddExtensionOption(
-	    "s3_uploader_parts_in_flight",
-	    "Parts of one S3 multipart upload sent at the same time, on the async threads; 1 sends each part from the "
-	    "write that fills it",
-	    LogicalType::UBIGINT, Value::UBIGINT(S3UploadConfig::DEFAULT_PARTS_IN_FLIGHT),
-	    [](ClientContext &, SetScope, Value &parameter) {
-		    if (parameter.IsNull() || parameter.GetValue<uint64_t>() == 0) {
-			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-			                    ERR_MSG("s3_uploader_parts_in_flight must be at least 1"));
-		    }
-	    });
-	config.AddExtensionOption("s3_upload_checksum",
-	                          "Send the CRC32C of every S3 upload, which the store checks against the bytes it "
-	                          "receives and keeps with the object; for stores that refuse checksums, turn it off",
-	                          LogicalType::BOOLEAN, Value(true));
-	config.AddExtensionOption("s3_version_id_pinning", "Pin S3 reads to a specific object version for consistency",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("merge_http_secret_into_s3_request", "Merges HTTP secret parameters into S3 requests",
-	                          LogicalType::BOOLEAN, Value(true));
-	config.AddExtensionOption("httpfs_enable_credential_refresh", "Enable credential refresh for HTTPFS S3 secrets",
-	                          LogicalType::BOOLEAN, Value(true));
-	config.AddExtensionOption("enable_global_s3_configuration",
-	                          "Automatically fetch AWS credentials from environment variables.", LogicalType::BOOLEAN,
-	                          Value::BOOLEAN(true));
 }
 
 void S3Settings::Initialize(DBConfig &config) {

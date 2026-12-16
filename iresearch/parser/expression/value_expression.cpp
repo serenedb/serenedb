@@ -23,35 +23,37 @@
 namespace duckdb {
 
 std::unique_ptr<ConstantExpression> ConstantExpression::FromLiteral(Literal literal) {
-	return std::make_unique<ConstantExpression>(std::move(literal));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return std::move(literal); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Null() {
-	return FromLiteral(Literal::Null());
+	return std::make_unique<ConstantExpression>(std::in_place, [] { return Literal::Null(); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Boolean(bool value) {
-	return FromLiteral(Literal::Boolean(value));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Boolean(value); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
-	return FromLiteral(Literal::Integer(value));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Integer(value); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
-	return FromLiteral(Literal::Number(text));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Number(text); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::String(std::string text) {
-	return FromLiteral(Literal::String(std::move(text)));
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::String(std::move(text)); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Hex(std::string text, QueryLocation location) {
-	return FromLiteral(Literal::Hex(std::move(text), location));
+	return std::make_unique<ConstantExpression>(std::in_place,
+	                                            [&] { return Literal::Hex(std::move(text), location); });
 }
 
 std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text, QueryLocation location) {
-	return FromLiteral(Literal::Bit(std::move(text), location));
+	return std::make_unique<ConstantExpression>(std::in_place,
+	                                            [&] { return Literal::Bit(std::move(text), location); });
 }
 
 //! Whether binding the literal yields exactly this value (same type, same contents)

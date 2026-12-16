@@ -86,31 +86,23 @@ statement ok
 CREATE ROLE bfgs_checkpointer;
 
 
-query
-SELECT has_function_privilege('bfgs_checkpointer', 'force_checkpoint()', 'EXECUTE') AS checkpointer;
+statement ok
+SET ROLE bfgs_checkpointer;
+
+
+statement error
+FORCE CHECKPOINT;
 ----
-checkpointer
-f
+db error: ERROR: permission denied to execute CHECKPOINT command
+DETAIL: Only roles with privileges of the "pg_checkpoint" role may execute this command.
+
+
+statement ok
+RESET ROLE;
 
 
 statement ok
 GRANT pg_checkpoint TO bfgs_checkpointer;
-
-
-query
-SELECT has_function_privilege('bfgs_checkpointer', 'force_checkpoint()', 'EXECUTE') AS checkpointer;
-----
-checkpointer
-t
-
-
-query
-SELECT array_to_string(proacl, ',') AS acl,
-       pg_get_acl('pg_proc'::regclass, oid, 0) IS NOT DISTINCT FROM proacl AS same
-FROM pg_proc WHERE oid = 'force_checkpoint()'::regprocedure;
-----
-acl	same
-postgres=X/postgres,pg_checkpoint=X/postgres	t
 
 
 statement ok

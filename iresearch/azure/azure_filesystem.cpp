@@ -41,23 +41,20 @@ AzureFileHandle::AzureFileHandle(AzureStorageFileSystem &fs, const OpenFileInfo 
 
 	// Set metadata of file when available, it avoids to invoke to the storage to get them.
 	if (info.extended_info) {
-		auto &opts = info.extended_info->options;
-		auto entry1 = opts.find("file_size");
-		if (entry1 != opts.end()) {
-			length = entry1->second.GetValue<uint64_t>();
+		auto &extended_info = *info.extended_info;
+		if (extended_info.file_size.IsValid()) {
+			length = extended_info.file_size.GetIndex();
 		}
-		auto entry2 = opts.find("last_modified");
-		if (entry2 != opts.end()) {
-			last_modified = entry2->second.GetValue<timestamp_t>();
+		if (extended_info.last_modified) {
+			last_modified = *extended_info.last_modified;
 		}
-		auto entry3 = opts.find("etag");
-		if (entry3 != opts.end()) {
-			etag = StringValue::Get(entry3->second);
+		if (extended_info.etag) {
+			etag = *extended_info.etag;
 		}
 		// When glob supplied the full metadata triplet for a read, skip the HEAD (GetProperties) on open.
 		// Exclude trailing-slash paths: those follow the S3/Azure "foo/" dir-marker convention and must
 		// still be resolved to FILE_TYPE_DIR by LoadRemoteFileInfo rather than pre-typed as a regular file.
-		const bool have_all = entry1 != opts.end() && entry2 != opts.end() && entry3 != opts.end();
+		const bool have_all = extended_info.file_size.IsValid() && extended_info.last_modified && extended_info.etag;
 		const bool looks_like_dir = !info.path.empty() && info.path.back() == '/';
 		if (have_all && !looks_like_dir && flags.OpenForReading() && !flags.OpenForWriting()) {
 			file_type = FileType::FILE_TYPE_REGULAR;

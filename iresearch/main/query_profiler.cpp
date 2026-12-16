@@ -34,6 +34,7 @@
 #include <absl/strings/str_split.h>
 
 #include <utility>
+#include <mutex>
 
 namespace duckdb {
 

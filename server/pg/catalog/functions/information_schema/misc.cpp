@@ -68,7 +68,7 @@ std::optional<int32_t> Position(const R& attnums, int16_t column) {
 }
 
 std::optional<int32_t> IndexPosition(const Session& session, int64_t oid,
-                                        int16_t column) {
+                                     int16_t column) {
   if (auto entry = EntryByOid(session, static_cast<uint64_t>(oid))) {
     if (entry->type != duckdb::CatalogType::INDEX_ENTRY) {
       return std::nullopt;
@@ -98,7 +98,7 @@ void IndexPositionFunction(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = OID();
   const auto text = duckdb::LogicalType::VARCHAR;

@@ -144,10 +144,14 @@ hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t righ
 //===--------------------------------------------------------------------===//
 // subtract time operator
 //===--------------------------------------------------------------------===//
+[[noreturn, gnu::noinline]] static void ThrowIntervalMicrosRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros value out of range"));
+}
+
 template <>
 dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 	if (right.micros == NumericLimits<int64_t>::Minimum()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros value out of range"));
+		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_t, interval_t, dtime_t>(left, right);
@@ -156,7 +160,7 @@ dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 template <>
 dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left, interval_t right) {
 	if (right.micros == NumericLimits<int64_t>::Minimum()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros value out of range"));
+		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;
 	return AddTimeOperator::Operation<dtime_tz_t, interval_t, dtime_tz_t>(left, right);

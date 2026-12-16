@@ -105,7 +105,7 @@ class FileTracker : private util::Noncopyable {
 };
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
-                                                 const std::string& path);
+                                              const std::string& path);
 
 template<typename Bytes>
 Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileSystem& fs,

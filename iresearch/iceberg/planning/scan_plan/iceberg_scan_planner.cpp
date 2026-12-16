@@ -71,10 +71,6 @@ bool IcebergScanPlanner::HasScanInfo() const {
 	return shared_state->Configuration().scan_info != nullptr;
 }
 
-bool IcebergScanPlanner::HasTransactionData() const {
-	return shared_state->Configuration().scan_info->transaction_data;
-}
-
 const IcebergSnapshotScanInfo &IcebergScanPlanner::GetSnapshot() const {
 	return shared_state->Configuration().scan_info->snapshot_info;
 }

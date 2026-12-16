@@ -223,21 +223,15 @@ namespace {
 struct BitwiseShiftLeftOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA input, TB shift) {
-		TA max_shift = TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
-		if (input < 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Cannot left-shift negative number ", NumericHelper::ToString(input)));
-		}
-		if (shift < 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Cannot left-shift by negative number ", NumericHelper::ToString(shift)));
+		TA max_shift = MaxShift<TA>();
+		if (input < 0 || shift < 0) {
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift >= max_shift) {
 			if (input == 0) {
 				return 0;
 			}
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Left-shift value ", NumericHelper::ToString(shift), " is out of range"));
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift == 0) {
 			return input;
@@ -247,11 +241,33 @@ struct BitwiseShiftLeftOperator {
 		}
 		TA max_value = UnsafeNumericCast<TA>((TA(1) << (max_shift - shift - 1)));
 		if (input >= max_value) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in left shift (", NumericHelper::ToString(input), " << ",
-			                        NumericHelper::ToString(shift), ")"));
+			ThrowOutOfRange(input, shift);
 		}
 		return UnsafeNumericCast<TR>(input << shift);
+	}
+
+	template <class TA>
+	static TA MaxShift() {
+		return TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
+		if (input < 0) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Cannot left-shift negative number ", NumericHelper::ToString(input)));
+		}
+		if (shift < 0) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Cannot left-shift by negative number ", NumericHelper::ToString(shift)));
+		}
+		if (shift >= MaxShift<TA>()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Left-shift value ", NumericHelper::ToString(shift), " is out of range"));
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in left shift (", NumericHelper::ToString(input), " << ",
+		                        NumericHelper::ToString(shift), ")"));
 	}
 };
 

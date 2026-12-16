@@ -5,10 +5,10 @@
 namespace duckdb {
 struct JobScheduleInfo {
 	JobScheduleKind kind;
+	bool concurrent = false;
 	std::unique_ptr<ParsedExpression> interval;
 	std::unique_ptr<ParsedExpression> offset;
 	std::unique_ptr<ParsedExpression> randomize;
-	bool concurrent = false;
 
 	std::unique_ptr<JobScheduleInfo> Copy() const {
 		auto result = std::make_unique<JobScheduleInfo>();

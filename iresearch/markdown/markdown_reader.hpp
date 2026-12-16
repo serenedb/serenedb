@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class TableRef;
-struct ReplacementScanData;
 
 /**
  * @brief Markdown Reader class for handling Markdown files in DuckDB
@@ -72,7 +71,7 @@ public:
 	 *
 	 * @param loader The extension loader to register the functions with
 	 */
-	static void RegisterFunction(ExtensionLoader &loader);
+	static void RegisterFunction(BuiltinFunctions &loader);
 
 	/**
 	 * @brief Replace a markdown file string with 'read_markdown'
@@ -84,8 +83,7 @@ public:
 	 * @param input Input expression for replacement
 	 * @param data Additional data for the replacement scan
 	 */
-	static std::unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                    optional_ptr<ReplacementScanData> data);
+	static std::unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input);
 
 	/**
 	 * @brief Get file paths from various input types (single file, list, glob, directory)
@@ -115,11 +113,11 @@ public:
 	 * @brief Read a Markdown file and parse it
 	 *
 	 * @param context Client context for file operations
-	 * @param file_path Path to the Markdown file
+	 * @param file The Markdown file
 	 * @param options Markdown read options
 	 * @return MarkdownText The file content and the buffer that holds it
 	 */
-	static MarkdownText ReadMarkdownFile(ClientContext &context, const std::string &file_path,
+	static MarkdownText ReadMarkdownFile(ClientContext &context, const OpenFileInfo &file,
 	                                     const MarkdownReadOptions &options);
 
 	/**

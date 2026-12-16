@@ -6,7 +6,6 @@
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 
 #include <absl/algorithm/container.h>

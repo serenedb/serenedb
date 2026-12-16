@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/main/profiler/profiler_print_format.hpp"

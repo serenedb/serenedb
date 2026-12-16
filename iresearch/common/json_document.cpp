@@ -228,7 +228,7 @@ struct JSONStateAllocator {
 	Allocator *allocator;
 };
 
-using JSONNodes = std::vector<JSONNode, true, JSONStateAllocator<JSONNode>>;
+using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
 
 struct JSONTreeParserState {
 	explicit JSONTreeParserState(Allocator &allocator)
@@ -2080,10 +2080,10 @@ private:
 		if (index == matches.items.size()) {
 			GrowItems();
 		}
-		matches.items.template get<false>(index) = result;
-		matches.valid.template get<false>(index) = valid;
+		matches.items[index] = result;
+		matches.valid[index] = valid;
 		if (matches.named) {
-			matches.names.template get<false>(index) = KeepJSONText(*matches.arena, member, matches.borrowed);
+			matches.names[index] = KeepJSONText(*matches.arena, member, matches.borrowed);
 		}
 	}
 

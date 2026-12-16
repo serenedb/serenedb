@@ -60,6 +60,9 @@ public:
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("UHUGEINT is out of range"));
 		}
 	}
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(int sqlstate, std::string_view message,
+	                                                                   uhugeint_t lhs, std::string_view op,
+	                                                                   uhugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Negate(uhugeint_t input) {
@@ -101,8 +104,8 @@ public:
 	inline static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
 		uhugeint_t result;
 		if (!TryMultiply(lhs, rhs, result)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in UHUGEINT multiplication: ", lhs.ToString(), " * ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in UHUGEINT multiplication: ", lhs, " * ",
+			                rhs);
 		}
 		return result;
 	}
@@ -119,8 +122,7 @@ public:
 	inline static uhugeint_t Divide(uhugeint_t lhs, uhugeint_t rhs) {
 		// division between two same-size unsigned integers can only go wrong with division by zero
 		if (rhs == 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-			                ERR_MSG("Division of UHUGEINT by zero: ", lhs.ToString(), " / ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Division of UHUGEINT by zero: ", lhs, " / ", rhs);
 		}
 		return Divide<false>(lhs, rhs);
 	}
@@ -128,8 +130,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Modulo(uhugeint_t lhs, uhugeint_t rhs) {
 		if (rhs == 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-			                ERR_MSG("Modulo of UHUGEINT by zero: ", lhs.ToString(), " % ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Modulo of UHUGEINT by zero: ", lhs, " % ", rhs);
 		}
 		return Modulo<false>(lhs, rhs);
 	}
@@ -156,11 +157,11 @@ public:
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
-		if (!TryAddInPlace(lhs, rhs)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in UHUGEINT addition: ", lhs.ToString(), " + ", rhs.ToString()));
+		uhugeint_t result = lhs;
+		if (!TryAddInPlace(result, rhs)) {
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in UHUGEINT addition: ", lhs, " + ", rhs);
 		}
-		return lhs;
+		return result;
 	}
 
 	static bool TrySubtractInPlace(uhugeint_t &lhs, uhugeint_t rhs) {
@@ -181,11 +182,11 @@ public:
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
-		if (!TrySubtractInPlace(lhs, rhs)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Underflow in HUGEINT subtraction: ", lhs.ToString(), " - ", rhs.ToString()));
+		uhugeint_t result = lhs;
+		if (!TrySubtractInPlace(result, rhs)) {
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Underflow in UHUGEINT subtraction: ", lhs, " - ", rhs);
 		}
-		return lhs;
+		return result;
 	}
 
 	// DivMod -> returns the result of the division (lhs / rhs), and fills up the remainder

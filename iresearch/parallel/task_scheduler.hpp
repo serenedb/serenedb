@@ -102,6 +102,8 @@ public:
 	//! Run tasks forever until "marker" is set to false, "marker" must remain valid until the thread is joined
 	void ExecuteForever(std::atomic<bool> *marker);
 	void ExecuteSpare(std::atomic<bool> *marker);
+	void FlushThread();
+	static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 	DUCKDB_API static bool ShouldYield();
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();
@@ -149,7 +151,7 @@ private:
 	void Unblock();
 	void Wake(idx_t count, optional_ptr<SchedulerAccount> account);
 	void ReleaseHandoff(SchedulerWorker &worker);
-	bool LockToDispatch() DUCKDB_TRY_ACQUIRE(true, queue.lock);
+	bool LockToDispatch() ABSL_EXCLUSIVE_TRYLOCK_FUNCTION(true, queue.lock);
 	std::shared_ptr<SchedulerAccount> Dispatch();
 	SchedulerWorker *HandOffListed(idx_t reserved) ABSL_EXCLUSIVE_LOCKS_REQUIRED(queue.lock);
 	void RestoreIdle(idx_t index);

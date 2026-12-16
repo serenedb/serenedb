@@ -661,19 +661,6 @@ static std::unique_ptr<BaseStatistics> ReadStatisticsInternal(const FileMetaData
 	return ReadColumnStatistics(file_meta_data, root_schema.children[file_col_idx], parquet_options);
 }
 
-std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(const Identifier &name) {
-	if (!can_use_metadata_statistics) {
-		return nullptr;
-	}
-	idx_t file_col_idx;
-	for (file_col_idx = 0; file_col_idx < columns.size(); file_col_idx++) {
-		if (columns[file_col_idx].name == name) {
-			break;
-		}
-	}
-	return ReadStatistics(file_col_idx);
-}
-
 std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(idx_t file_col_idx) {
 	if (!can_use_metadata_statistics || file_col_idx >= columns.size()) {
 		return nullptr;
@@ -691,32 +678,6 @@ ParquetReader::ReadVirtualColumnStatistics(ClientContext &context, const Parquet
 	}
 	// the row numbers of every row group follow on from those of the row groups before it
 	return ReadColumnStatistics(*metadata->metadata, ParquetColumnSchema::FileRowNumber(), parquet_options);
-}
-
-std::unique_ptr<BaseStatistics> ParquetReader::GetVirtualColumnStatistics(ClientContext &context,
-                                                                     column_t virtual_column_id) {
-	return ReadVirtualColumnStatistics(context, parquet_options, metadata, virtual_column_id);
-}
-
-std::unique_ptr<BaseStatistics> ParquetReader::ReadStatistics(ClientContext &context, const ParquetUnionData &union_data,
-                                                         const Identifier &name) {
-	if (!CanUseParquetMetadataStatistics(context, union_data.metadata, union_data.options)) {
-		return nullptr;
-	}
-	const auto &col_names = union_data.names;
-
-	idx_t file_col_idx;
-	for (file_col_idx = 0; file_col_idx < col_names.size(); file_col_idx++) {
-		if (col_names[file_col_idx] == name) {
-			break;
-		}
-	}
-	if (file_col_idx == col_names.size()) {
-		return nullptr;
-	}
-
-	return ReadStatisticsInternal(*union_data.metadata->metadata, *union_data.root_schema, union_data.options,
-	                              file_col_idx);
 }
 
 static bool IsFullyShredded(const BaseStatistics &variant_stats, const ColumnIndex &column_index) {
@@ -1247,6 +1208,9 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
       allocator(BufferAllocator::Get(context_p)), parquet_options(std::move(parquet_options_p)),
       projection_expressions(std::move(projection_expressions_p)) {
 	auto flags = FileFlags::FILE_FLAGS_READ;
+	if (!FileSystem::IsRemoteFile(file.path)) {
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+	}
 	file_handle = fs.OpenFile(context_p, file, flags);
 	if (!file_handle->CanSeek()) {
 		THROW_SQL_ERROR(
@@ -1324,26 +1288,6 @@ bool ParquetReader::MetadataCacheEnabled(ClientContext &context) {
 std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(ClientContext &context,
                                                                           const OpenFileInfo &file) {
 	return ObjectCache::GetObjectCache(context).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
-}
-
-ParquetUnionData::~ParquetUnionData() {
-}
-
-optional_idx ParquetUnionData::TryGetCardinalityEstimate() const {
-	if (reader) {
-		return reader->Cast<ParquetReader>().NumRows();
-	}
-	if (metadata) {
-		return NumericCast<idx_t>(metadata->metadata->num_rows);
-	}
-	return optional_idx();
-}
-
-std::unique_ptr<BaseStatistics> ParquetUnionData::GetStatistics(ClientContext &context, const Identifier &name) {
-	if (reader) {
-		return reader->Cast<ParquetReader>().GetStatistics(context, name);
-	}
-	return ParquetReader::ReadStatistics(context, *this, name);
 }
 
 ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_options_p,
@@ -1780,18 +1724,6 @@ idx_t ParquetReader::NumRowGroups() const {
 	return GetFileMetadata()->row_groups.size();
 }
 
-idx_t ParquetReader::GetFileSize() const {
-	return file_handle->GetFileSize();
-}
-
-idx_t ParquetReader::GetDataSize() const {
-	idx_t data_size = 0;
-	for (auto &row_group : GetFileMetadata()->row_groups) {
-		data_size += row_group.total_compressed_size;
-	}
-	return data_size;
-}
-
 ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex filter_idx, TableFilter &filter)
     : filter_idx(filter_idx), filter(filter) {
 	filter_state = TableFilterState::Initialize(context, filter);
@@ -1800,17 +1732,15 @@ ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex fil
 ParquetScanFilter::~ParquetScanFilter() {
 }
 
-std::unique_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
+	if (!file_handle->IsRemoteFile()) {
+		return file_handle;
+	}
 	auto flags = FileFlags::FILE_FLAGS_READ;
 	if (ShouldAndCanPrefetch(context, *file_handle)) {
-		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
-		if (file_handle->IsRemoteFile()) {
-			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
-		}
+		flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS | FileFlags::FILE_FLAGS_DIRECT_IO;
 	}
-	auto handle = fs.OpenFile(context, file, flags);
-	handle->MapLocalFile();
-	return handle;
+	return fs.OpenFile(context, file, flags);
 }
 
 void ParquetReader::PrepareReadAhead(ClientContext &context, GlobalTableFunctionState &) {
@@ -2032,7 +1962,7 @@ CollectIOTasks(ThriftFileTransport &trans, const std::shared_ptr<CachingFileHand
 	std::vector<std::unique_ptr<AsyncTask>> io_tasks;
 	for (idx_t i = from; i < to; i++) {
 		auto &read_head = read_heads[i];
-		if (!read_head->data_isset) {
+		if (!read_head->data_isset && !read_head->TryFetchResident(*file_handle)) {
 			// fetch the read head's bytes on the async pool
 			io_tasks.push_back(std::make_unique<CallbackAsyncTask>(
 			    [read_head, file_handle] { read_head->Fetch(*file_handle); }, read_head->size));

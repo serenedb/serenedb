@@ -148,6 +148,15 @@ hugeint_t::operator uhugeint_t() const {
 	return {static_cast<uint64_t>(this->upper), this->lower};
 }
 
+[[noreturn, gnu::noinline]] void Hugeint::ThrowNegateOutOfRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Negation of HUGEINT is out of range!"));
+}
+
+[[noreturn, gnu::noinline]] void Hugeint::ThrowOutOfRange(int sqlstate, std::string_view message, hugeint_t lhs,
+                                                          std::string_view op, hugeint_t rhs) {
+	THROW_SQL_ERROR(ERR_CODE(sqlstate), ERR_MSG(message, lhs.ToString(), op, rhs.ToString()));
+}
+
 std::string hugeint_t::ToString() const {
 	return Hugeint::ToString(*this);
 }

@@ -25,7 +25,6 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/default/default_generator.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/main/extension_callback_manager.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
@@ -85,10 +84,10 @@ std::unique_ptr<duckdb::CatalogEntry> MakeMacro(
   macro_info.oid = function->oid;
   if (kind == duckdb::MacroType::SCALAR_MACRO) {
     return std::make_unique<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
-                                                              macro_info);
+                                                             macro_info);
   }
   return std::make_unique<duckdb::TableMacroCatalogEntry>(catalog, schema,
-                                                           macro_info);
+                                                          macro_info);
 }
 
 duckdb::MacroType MacroKindOf(duckdb::CatalogType set) noexcept {
@@ -195,18 +194,16 @@ SystemViewEntry::SystemViewEntry(duckdb::Catalog& catalog,
                                  const pg::StaticView& view)
   : duckdb::ViewCatalogEntry{catalog, schema, info}, _view{view} {}
 
-std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
-  const {
-  return _view.columns.atomic_load();
+std::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo() const {
+  return std::atomic_load(&_view.columns);
 }
 
-void SystemViewEntry::BindView(duckdb::ClientContext& context,
-                               duckdb::BindViewAction action) {
-  if (action == duckdb::BindViewAction::BIND_IF_UNBOUND && GetColumnInfo()) {
+void SystemViewEntry::BindView(duckdb::ClientContext& context) {
+  if (GetColumnInfo()) {
     return;
   }
-  duckdb::ViewCatalogEntry::BindView(context, action);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  duckdb::ViewCatalogEntry::BindView(context);
+  std::atomic_store(&_view.columns, duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void SystemViewEntry::UpdateBinding(
@@ -217,7 +214,7 @@ void SystemViewEntry::UpdateBinding(
     return;
   }
   duckdb::ViewCatalogEntry::UpdateBinding(types, names);
-  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+  std::atomic_store(&_view.columns, duckdb::ViewCatalogEntry::GetColumnInfo());
 }
 
 void MountSystemSchemas(SereneDBCatalog& catalog) {
@@ -258,17 +255,16 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
   if (catalog.GetAttached().IsTemporary()) {
     return;
   }
-  for (const auto& name :
-       duckdb::ExtensionCallbackManager::Get(catalog.GetDatabase())
-         .GetExtensionSchemas()) {
-    auto& source = builtin(name);
+  const duckdb::Identifier docs{std::string{irs::StaticStrings::kDocsSchema}};
+  if (auto source = builtins.GetCommitted(docs)) {
     duckdb::CreateSchemaInfo info;
-    info.SetQualifiedName(
-      duckdb::QualifiedName({duckdb::Identifier{name}}, duckdb::Identifier()));
+    info.SetQualifiedName(duckdb::QualifiedName({docs}, duckdb::Identifier()));
     info.internal = true;
-    info.oid = source.oid;
+    info.oid = source->oid;
     info.permissions = pg::SchemaPermissions();
-    catalog.CreateSchema(data, info)->Cast<Schema>().Inherit(source, false);
+    catalog.CreateSchema(data, info)
+      ->Cast<Schema>()
+      .Inherit(source->Cast<Schema>(), false);
   }
 }
 

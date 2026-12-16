@@ -33,8 +33,8 @@
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/constraints/check_constraint.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
@@ -250,21 +250,26 @@ std::string ForeignKeyDefinition(const Session& session,
 }
 
 Definition ConstraintDefinition(const Session& session, int64_t oid) {
-  const auto owner = OwnerTable(session, static_cast<uint64_t>(oid));
-  if (!owner) {
+  const auto found = FindConstraint(session, static_cast<uint64_t>(oid));
+  if (!found) {
     return std::nullopt;
   }
-  const auto& table = *owner;
-  const auto found = absl::c_find_if(
-    table.GetConstraints(),
-    [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
-      return constraint->oid == static_cast<duckdb::idx_t>(oid) &&
-             IsPgConstraint(constraint);
-    });
-  if (found == table.GetConstraints().end()) {
-    return std::nullopt;
+  const auto& constraint = found->constraint;
+  if (found->owner.type == duckdb::CatalogType::TYPE_ENTRY) {
+    auto definition =
+      constraint.type == duckdb::ConstraintType::CHECK
+        ? absl::StrCat(
+            "CHECK (",
+            DomainCheckText(
+              *constraint.Cast<duckdb::CheckConstraint>().expression),
+            ")")
+        : std::string{"NOT NULL"};
+    if (!constraint.validated) {
+      absl::StrAppend(&definition, " NOT VALID");
+    }
+    return definition;
   }
-  const auto& constraint = **found;
+  const auto& table = found->owner.Cast<duckdb::TableCatalogEntry>();
   switch (constraint.type) {
     case duckdb::ConstraintType::CHECK:
       return absl::StrCat(
@@ -653,7 +658,7 @@ Definition BuiltinResult(const Session& session,
 }
 
 std::optional<duckdb::string_t> Emit(duckdb::Vector& result,
-                                        const Definition& definition) {
+                                     const Definition& definition) {
   if (!definition) {
     return std::nullopt;
   }
@@ -761,7 +766,7 @@ void PgGetIndexdefColumn(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   const auto oid = OID();
   const auto text = duckdb::LogicalType::VARCHAR;

@@ -255,10 +255,10 @@ private:
 	// This is used to shuffle selection vector indexes
 	std::vector<uint32_t> GetRandomizedVector(uint32_t range, uint32_t size) const;
 
+	bool stats_sample;
 	idx_t sample_count;
 	Allocator &allocator;
 	std::unique_ptr<ReservoirChunk> reservoir_chunk;
-	bool stats_sample;
 	SelectionVector sel;
 	idx_t sel_size;
 };
@@ -287,6 +287,9 @@ public:
 	static std::unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
 
 private:
+	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
+	//! GetChunkAndShrink();
+	bool is_finalized;
 	Allocator &allocator;
 	//! The sample_size to sample
 	double sample_percentage;
@@ -301,9 +304,6 @@ private:
 
 	//! The amount of tuples that have been processed so far (not put in the reservoir, just processed)
 	idx_t current_count = 0;
-	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
-	//! GetChunkAndShrink();
-	bool is_finalized;
 };
 
 } // namespace duckdb

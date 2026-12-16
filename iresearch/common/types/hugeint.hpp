@@ -59,9 +59,13 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static void NegateInPlace(hugeint_t &input) {
 		if (!TryNegate(input, input)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Negation of HUGEINT is out of range!"));
+			ThrowNegateOutOfRange();
 		}
 	}
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowNegateOutOfRange();
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(int sqlstate, std::string_view message,
+	                                                                   hugeint_t lhs, std::string_view op,
+	                                                                   hugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Negate(hugeint_t input) {
@@ -113,8 +117,7 @@ public:
 	inline static hugeint_t Multiply(hugeint_t lhs, hugeint_t rhs) {
 		hugeint_t result;
 		if (!TryMultiply(lhs, rhs, result)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in HUGEINT multiplication: ", lhs.ToString(), " * ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT multiplication: ", lhs, " * ", rhs);
 		}
 		return result;
 	}
@@ -134,14 +137,12 @@ public:
 	inline static hugeint_t Divide(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-			                ERR_MSG("Division of HUGEINT by zero: ", lhs.ToString(), " / ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Division of HUGEINT by zero: ", lhs, " / ", rhs);
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in HUGEINT division: ", lhs.ToString(), " / ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT division: ", lhs, " / ", rhs);
 		}
 		return Divide<false>(lhs, rhs);
 	}
@@ -150,14 +151,12 @@ public:
 	inline static hugeint_t Modulo(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-			                ERR_MSG("Modulo of HUGEINT by zero: ", lhs.ToString(), " % ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Modulo of HUGEINT by zero: ", lhs, " % ", rhs);
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in HUGEINT modulo: ", lhs.ToString(), " % ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT modulo: ", lhs, " % ", rhs);
 		}
 		return Modulo<false>(lhs, rhs);
 	}
@@ -184,8 +183,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Add(hugeint_t lhs, hugeint_t rhs) {
 		if (!TryAddInPlace(lhs, rhs)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Overflow in HUGEINT addition: ", lhs.ToString(), " + ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT addition: ", lhs, " + ", rhs);
 		}
 		return lhs;
 	}
@@ -212,8 +210,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Subtract(hugeint_t lhs, hugeint_t rhs) {
 		if (!TrySubtractInPlace(lhs, rhs)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Underflow in HUGEINT subtraction: ", lhs.ToString(), " - ", rhs.ToString()));
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Underflow in HUGEINT subtraction: ", lhs, " - ", rhs);
 		}
 		return lhs;
 	}

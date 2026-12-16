@@ -395,6 +395,125 @@ statement ok
 DROP TABLE size_temp
 
 
+query
+SELECT size, pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (10::bigint), (1000::bigint), (1000000::bigint),
+            (1000000000::bigint), (1000000000000::bigint),
+            (1000000000000000::bigint)) x(size);
+----
+size	pretty	negative
+10	10 bytes	-10 bytes
+1000	1000 bytes	-1000 bytes
+1000000	977 kB	-977 kB
+1000000000	954 MB	-954 MB
+1000000000000	931 GB	-931 GB
+1000000000000000	909 TB	-909 TB
+
+
+query
+SELECT size, pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (10239::bigint), (10240::bigint),
+            (10485247::bigint), (10485248::bigint),
+            (10736893951::bigint), (10736893952::bigint),
+            (10994579406847::bigint), (10994579406848::bigint),
+            (11258449312612351::bigint), (11258449312612352::bigint)) x(size);
+----
+size	pretty	negative
+10239	10239 bytes	-10239 bytes
+10240	10 kB	-10 kB
+10485247	10239 kB	-10239 kB
+10485248	10 MB	-10 MB
+10736893951	10239 MB	-10239 MB
+10736893952	10 GB	-10 GB
+10994579406847	10239 GB	-10239 GB
+10994579406848	10 TB	-10 TB
+11258449312612351	10239 TB	-10239 TB
+11258449312612352	10 PB	-10 PB
+
+
+query
+SELECT pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (1000000::numeric), (1000000000::numeric), (1000000000000::numeric),
+            (1000000000000000::numeric), (1000000.5::numeric),
+            (1000000000.5::numeric), (1000000000000.5::numeric),
+            (1000000000000000.5::numeric)) x(size);
+----
+pretty	negative
+977 kB	-977 kB
+954 MB	-954 MB
+931 GB	-931 GB
+909 TB	-909 TB
+977 kB	-977 kB
+954 MB	-954 MB
+931 GB	-931 GB
+909 TB	-909 TB
+
+
+skipif serenedb
+query
+SELECT pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (10::numeric), (1000::numeric), (10.5::numeric), (1000.5::numeric),
+            (10239::numeric)) x(size);
+----
+pretty	negative
+10 bytes	-10 bytes
+1000 bytes	-1000 bytes
+10.5 bytes	-10.5 bytes
+1000.5 bytes	-1000.5 bytes
+10239 bytes	-10239 bytes
+
+
+onlyif serenedb
+query
+SELECT pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (10::numeric), (1000::numeric), (10.5::numeric), (1000.5::numeric),
+            (10239::numeric)) x(size);
+----
+pretty	negative
+10.0000000000 bytes	-10.0000000000 bytes
+1000.0000000000 bytes	-1000.0000000000 bytes
+10.5000000000 bytes	-10.5000000000 bytes
+1000.5000000000 bytes	-1000.5000000000 bytes
+10239.0000000000 bytes	-10239.0000000000 bytes
+
+
+query
+SELECT pg_size_pretty(size) AS pretty, pg_size_pretty(-1 * size) AS negative FROM
+    (VALUES (10240::numeric),
+            (10485247::numeric), (10485248::numeric),
+            (10736893951::numeric), (10736893952::numeric),
+            (10994579406847::numeric), (10994579406848::numeric),
+            (11258449312612351::numeric), (11258449312612352::numeric),
+            (11528652096115048447::numeric), (11528652096115048448::numeric)) x(size);
+----
+pretty	negative
+10 kB	-10 kB
+10239 kB	-10239 kB
+10 MB	-10 MB
+10239 MB	-10239 MB
+10 GB	-10 GB
+10239 GB	-10239 GB
+10 TB	-10 TB
+10239 TB	-10239 TB
+10 PB	-10 PB
+10239 PB	-10239 PB
+10240 PB	-10240 PB
+
+
+query
+SELECT pg_size_pretty(sum(size)) AS pretty FROM (VALUES (8192::bigint)) x(size);
+----
+pretty
+8192 bytes
+
+
+query
+SELECT pg_size_pretty(sum(size)) AS pretty FROM (VALUES (8192::bigint), (8192::bigint)) x(size);
+----
+pretty
+16 kB
+
+
 # Cleanup
 
 statement ok

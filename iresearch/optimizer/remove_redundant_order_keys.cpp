@@ -309,10 +309,12 @@ void ApplyFunctionalDependencies::VisitWindowExpression(BoundWindowExpression &w
 	//	Equivalence 3: Remove a single ORDER BY if it is FD on the partitioning
 	//	Note that this implies that the ordering expression is constant on the partition,
 	//	so there is only one peer group, which is the same as having no ORDER BY clause.
+	//	A RANGE offset needs the ordering expression: it is an offset from its value.
 	auto &partition_bys = wexpr.Partitions();
 	auto &order_bys = wexpr.OrderByMutable();
-	if (!partition_bys.empty() && order_bys.size() == 1 && !WindowBoundariesState::HasPrecedingRange(wexpr) &&
-	    !WindowBoundariesState::HasFollowingRange(wexpr)) {
+	const bool range_offset =
+	    WindowBoundariesState::HasPrecedingRange(wexpr) || WindowBoundariesState::HasFollowingRange(wexpr);
+	if (!partition_bys.empty() && order_bys.size() == 1 && !range_offset) {
 		std::vector<std::reference_wrapper<Expression>> refs;
 		for (auto &arg : partition_bys) {
 			refs.emplace_back(*arg);

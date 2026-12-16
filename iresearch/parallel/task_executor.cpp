@@ -1,5 +1,4 @@
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/parallel/task_notifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -23,7 +22,6 @@ public:
 		}
 		TaskExecutionResult result;
 		try {
-			TaskNotifier task_notifier {executor.context};
 			do {
 				result = task->ExecuteTaskStep();
 			} while (result == TaskExecutionResult::TASK_NOT_FINISHED && !TaskScheduler::ShouldYield(mode));
@@ -224,8 +222,8 @@ void TaskExecutor::FinishTask() {
 void TaskExecutor::WaitForProgress() {
 	static constexpr auto WAIT = absl::Milliseconds(1);
 	TaskScheduler::BlockingScope blocking;
-	std::unique_lock<absl::Mutex> lk(token->producer_lock);
-	token->producer_cv.WaitWithTimeout(lk.mutex(), WAIT);
+	absl::MutexLock lk(token->producer_lock);
+	token->producer_cv.WaitWithTimeout(&token->producer_lock, WAIT);
 }
 
 void TaskExecutor::DrainTasks(idx_t limit) {
@@ -233,13 +231,13 @@ void TaskExecutor::DrainTasks(idx_t limit) {
 	std::shared_ptr<Task> task_from_producer;
 	while (true) {
 		{
-			std::unique_lock<absl::Mutex> lk(token->producer_lock);
+			absl::MutexLock lk(token->producer_lock);
 			if (total_tasks - completed_tasks < limit) {
 				break;
 			}
 			if (!scheduler.GetTaskFromProducerLocked(*token, task_from_producer)) {
 				TaskScheduler::BlockingScope blocking;
-				token->producer_cv.Wait(lk.mutex());
+				token->producer_cv.Wait(&token->producer_lock);
 				continue;
 			}
 		}

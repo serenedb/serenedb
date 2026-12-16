@@ -71,6 +71,7 @@ class MergeIntoOperator {
 public:
 	// Merge action type
 	MergeActionType action_type;
+	bool on_conflict_update = false;
 	//! Condition - or NULL if this should always be performed for the given action
 	std::unique_ptr<Expression> condition;
 	//! The operator to push data into for this action (if any)
@@ -82,7 +83,6 @@ public:
 	optional_ptr<PhysicalMergeActionSource> source;
 	//! Projection that emits the RETURNING data of this action - set up by the PhysicalMergeInto
 	optional_ptr<PhysicalOperator> returning_projection;
-	bool on_conflict_update = false;
 };
 
 //! Plans the source that feeds the operators of the given merge action, together with a projection for the

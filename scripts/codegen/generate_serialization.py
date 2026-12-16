@@ -29,7 +29,7 @@ def get_file_list():
         source_base = os.path.join(args.root, "iresearch", directory)
         target_base = os.path.join(args.out, "iresearch", directory)
         for fname in sorted(os.listdir(source_base)):
-            if ".json" not in fname:
+            if ".json" not in fname or fname == "settings.json":
                 continue
             file_list.append(
                 {
@@ -80,7 +80,7 @@ SERIALIZE_ELEMENT_FORMAT = (
 
 BASE_SERIALIZE_FORMAT = "\t{base_class_name}::Serialize(serializer);\n"
 
-POINTER_RETURN_FORMAT = "{pointer}<{class_name}>"
+POINTER_RETURN_FORMAT = "std::{pointer}<{class_name}>"
 
 DESERIALIZE_BASE_FORMAT = """
 {deserialize_return} {class_name}::Deserialize(Deserializer &deserializer) {{
@@ -629,7 +629,7 @@ class SerializableClass:
             if parameters != "":
                 parameters = f"({parameters})"
             return f"\t{self.return_class} result{parameters};\n"
-        return f"\tauto result = duckdb::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
+        return f"\tauto result = std::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
 
 
 def generate_base_class_code(base_class: SerializableClass):
@@ -656,7 +656,7 @@ def generate_base_class_code(base_class: SerializableClass):
             property_type=entry.type, property_name=entry.name
         )
 
-    base_class_deserialize += f"\t{base_class.pointer_type}<{base_class.name}> result;\n"
+    base_class_deserialize += f"\tstd::{base_class.pointer_type}<{base_class.name}> result;\n"
     switch_cases = ""
     for expr in expressions:
         enum_value = expr[0]

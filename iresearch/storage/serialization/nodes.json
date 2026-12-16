@@ -302,8 +302,7 @@
   {
     "class": "BaseReservoirSampling",
     "includes": [
-      "iresearch/execution/reservoir_sample.hpp",
-      "iresearch/common/queue.hpp"
+      "iresearch/execution/reservoir_sample.hpp"
     ],
     "members": [
       {
@@ -991,8 +990,13 @@
       },
       {
         "id": 16484,
-        "name": "serenedb_pragma_option",
-        "type": "std::string"
+        "name": "maintenance",
+        "type": "VacuumMaintenance"
+      },
+      {
+        "id": 16485,
+        "name": "scope",
+        "type": "VacuumScope"
       }
     ],
     "pointer_type": "none"
@@ -1595,7 +1599,8 @@
         "type": "std::string"
       }
     ],
-    "pointer_type": "none"
+    "pointer_type": "none",
+    "custom_implementation": true
   },
   {
     "class": "interval_t",

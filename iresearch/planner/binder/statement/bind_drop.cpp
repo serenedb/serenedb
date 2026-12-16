@@ -6,6 +6,7 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
@@ -170,6 +171,12 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (entry->internal) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
 			                ERR_MSG("Cannot drop internal catalog entry ", SQLQuotedIdentifier::ToString(entry->name), "!"));
+		}
+		if (entry->type == CatalogType::TYPE_ENTRY) {
+			auto &type = entry->Cast<TypeCatalogEntry>();
+			if (!type.IsDomain() && info.is_domain) {
+				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
+			}
 		}
 		// keep the entry's full (possibly nested) schema path so execution navigates the same schema
 		object.name = QualifiedName::FromCatalogSchema(

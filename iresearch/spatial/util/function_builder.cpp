@@ -54,9 +54,9 @@ std::string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) 
 	return result;
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, ScalarFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, ScalarFunctionBuilder &builder) {
 	// Register the function
-	loader.RegisterFunction(std::move(builder.set));
+	loader.AddFunction(std::move(builder.set));
 	auto &db = loader.GetDatabaseInstance();
 
 	// Also add the parameter names. We need to access the catalog entry for this.
@@ -99,9 +99,9 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, Scalar
 	}
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, AggregateFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, AggregateFunctionBuilder &builder) {
 	// Register the function
-	loader.RegisterFunction(std::move(builder.set));
+	loader.AddFunction(std::move(builder.set));
 	auto &db = loader.GetDatabaseInstance();
 
 	// Also add the parameter names. We need to access the catalog entry for this.
@@ -128,7 +128,7 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, Aggreg
 	}
 }
 
-void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, MacroFunctionBuilder &builder) {
+void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder) {
 	std::vector<FunctionDescription> descriptions;
 	std::unique_ptr<CreateMacroInfo> combined_info;
 
@@ -162,11 +162,11 @@ void FunctionBuilder::Register(ExtensionLoader &loader, const char *name, MacroF
 
 	if (combined_info) {
 		combined_info->descriptions = std::move(descriptions);
-		loader.RegisterFunction(*combined_info);
+		loader.AddFunction(*combined_info);
 	}
 }
 
-void FunctionBuilder::AddTableFunctionDocs(ExtensionLoader &loader, const char *name, const char *desc,
+void FunctionBuilder::AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc,
                                            const char *example, const InsertionOrderPreservingMap<std::string> &tags) {
 
 	auto &db = loader.GetDatabaseInstance();

@@ -26,9 +26,9 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
@@ -129,7 +129,7 @@ std::unique_ptr<duckdb::TableRef> MakeReplSrc(
 }
 
 std::unique_ptr<duckdb::BaseTableRef> TargetTable(std::string_view schema,
-                                                     std::string_view table) {
+                                                  std::string_view table) {
   auto ref = std::make_unique<duckdb::BaseTableRef>();
   ref->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{schema},
                         duckdb::Identifier{table});
@@ -161,7 +161,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
 }
 
 std::unique_ptr<duckdb::ParsedExpression> Column(std::string_view name,
-                                                    std::string_view table) {
+                                                 std::string_view table) {
   return std::make_unique<duckdb::ColumnRefExpression>(
     duckdb::Identifier{name}, duckdb::Identifier{table});
 }
@@ -209,7 +209,7 @@ std::unique_ptr<duckdb::TableRef> FirstMatches(
   auto statement = std::make_unique<duckdb::SelectStatement>();
   statement->node = std::move(select);
   return std::make_unique<duckdb::SubqueryRef>(std::move(statement),
-                                                duckdb::Identifier{"src"});
+                                               duckdb::Identifier{"src"});
 }
 
 std::unique_ptr<duckdb::ParsedExpression> SameRow() {
@@ -697,11 +697,11 @@ std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
 }
 
 void RegisterReplicationSourceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
   duckdb::TableFunction func("repl_src", duckdb::FunctionSignature{},
                              ScanReplSource, BindReplSource,
                              InitGlobalReplSource);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 }
 
 }  // namespace sdb::replication

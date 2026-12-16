@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include "iresearch/utils/down_cast.hpp"
+#include <mutex>
 
 namespace duckdb {
 

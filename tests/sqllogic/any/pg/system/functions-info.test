@@ -462,76 +462,149 @@ pg_type_is_visible
 NULL
 
 
-onlyif serenedb
 query
 SELECT pg_operator_is_visible(0);
 ----
 pg_operator_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_opclass_is_visible(0);
 ----
 pg_opclass_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_opfamily_is_visible(0);
 ----
 pg_opfamily_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_collation_is_visible(0);
 ----
 pg_collation_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_conversion_is_visible(0);
 ----
 pg_conversion_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_config_is_visible(0);
 ----
 pg_ts_config_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_dict_is_visible(0);
 ----
 pg_ts_dict_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_parser_is_visible(0);
 ----
 pg_ts_parser_is_visible
-t
+NULL
 
 
-onlyif serenedb
 query
 SELECT pg_ts_template_is_visible(0);
 ----
 pg_ts_template_is_visible
+NULL
+
+
+query
+SELECT pg_collation_is_visible(NULL) AS collation, pg_ts_dict_is_visible(NULL) AS dict,
+       pg_opclass_is_visible(NULL) AS opclass, pg_is_other_temp_schema(NULL) AS other_temp;
+----
+collation	dict	opclass	other_temp
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT pg_collation_is_visible(oid) AS visible FROM pg_collation WHERE collname = 'C';
+----
+visible
 t
+
+
+query
+SELECT bool_and(pg_opclass_is_visible(oid)) AS visible FROM pg_opclass;
+----
+visible
+t
+
+
+onlyif serenedb
+statement ok
+CREATE SCHEMA vis_hidden
+
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY vis_hidden.vis_dict AS keyword()
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS visible;
+----
+visible
+f
+
+
+onlyif serenedb
+statement ok
+SET search_path = public, vis_hidden
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS visible;
+----
+visible
+t
+
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY public.vis_dict AS keyword()
+
+
+onlyif serenedb
+query
+SELECT pg_ts_dict_is_visible('vis_hidden.vis_dict'::regdictionary) AS hidden,
+       pg_ts_dict_is_visible('public.vis_dict'::regdictionary) AS shadowing;
+----
+hidden	shadowing
+f	t
+
+
+onlyif serenedb
+statement ok
+RESET search_path
+
+
+onlyif serenedb
+statement ok
+DROP TEXT SEARCH DICTIONARY public.vis_dict
+
+
+onlyif serenedb
+statement ok
+DROP SCHEMA vis_hidden CASCADE
 
 
 # 9.27.4 System Catalog Information Functions

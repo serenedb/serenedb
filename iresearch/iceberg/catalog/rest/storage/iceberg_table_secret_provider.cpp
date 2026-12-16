@@ -6,7 +6,7 @@
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
@@ -255,7 +255,7 @@ Value IcebergTableSecretProvider::MakeRefreshInfo(const std::string &catalog_nam
 	return Value::STRUCT(std::move(fields));
 }
 
-void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
+void IcebergTableSecretProvider::Register(BuiltinFunctions &loader) {
 	for (const char *type : {"s3", "gcs", "r2"}) {
 		CreateSecretFunction function = {type, Provider(), CreateSecret};
 
@@ -280,7 +280,7 @@ void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
 		function.named_parameters["http_proxy_password"] = LogicalType::VARCHAR;
 		function.named_parameters["extra_http_headers"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
 
-		loader.RegisterFunction(function);
+		loader.AddFunction(function);
 	}
 }
 

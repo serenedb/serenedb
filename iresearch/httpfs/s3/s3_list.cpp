@@ -476,7 +476,7 @@ bool S3FileSystem::ListDirectory(const std::string &directory, const std::functi
 				continue;
 			}
 			subdirectory.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			subdirectory.extended_info->options.emplace("type", Value("directory"));
+			subdirectory.extended_info->directory = true;
 			listed = true;
 			callback(subdirectory);
 		}
@@ -572,15 +572,16 @@ void AWSListObjectV2::AppendFileList(const S3ListObjectsV2Result &response, std:
 			}
 			OpenFileInfo result_file(parsed_path);
 			auto extra_info = std::make_shared<ExtendedOpenFileInfo>();
+			extra_info->directory = parsed_path.back() == '/';
 			if (!object.last_modified.empty()) {
-				extra_info->options["last_modified"] =
-				    Value(object.last_modified).DefaultCastAs(LogicalType::TIMESTAMP);
+				extra_info->last_modified =
+				    TimestampValue::Get(Value(object.last_modified).DefaultCastAs(LogicalType::TIMESTAMP));
 			}
 			if (!object.etag.empty()) {
-				extra_info->options["etag"] = Value(object.etag);
+				extra_info->etag = object.etag;
 			}
 			if (!object.size.empty()) {
-				extra_info->options["file_size"] = Value(object.size).DefaultCastAs(LogicalType::UBIGINT);
+				extra_info->file_size = UBigIntValue::Get(Value(object.size).DefaultCastAs(LogicalType::UBIGINT));
 			}
 			result_file.extended_info = std::move(extra_info);
 			result.push_back(std::move(result_file));

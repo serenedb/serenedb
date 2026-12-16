@@ -103,7 +103,7 @@ SET regex_match_operator_semantics = 'full'
 ----
 db error: ERROR: unrecognized configuration parameter "regex_match_operator_semantics"
 
-Did you mean: "enable_caching_operators"
+Did you mean: "external_threads"
 
 
 onlyif duckdb

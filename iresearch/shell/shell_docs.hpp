@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/typedefs.hpp"
 #include <string>
 #include <vector>
 

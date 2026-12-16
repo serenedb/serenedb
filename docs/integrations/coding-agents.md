@@ -63,7 +63,7 @@ claude mcp add --transport http serenedb http://127.0.0.1:8080/mcp \
   --header "Authorization: Basic $(printf 'postgres:' | base64)"
 ```
 
-Its `check_sql` tool plans a statement with `EXPLAIN` without running it, so the agent sees the error a statement would raise, or whether an index serves it. [Documentation for AI agents over MCP](../reference/sql/functions/docs.md#documentation-for-ai-agents-over-mcp) lists every tool and the endpoint's limits.
+Its `check_sql` tool plans a statement with `EXPLAIN` without running it, so the agent sees the error a statement would raise, or whether an index serves it. [MCP endpoint](../reference/http-apis/mcp.md) lists every tool, how a client logs in and the endpoint's limits.
 
 ## SereneDB agent skills
 

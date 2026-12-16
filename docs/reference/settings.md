@@ -30,7 +30,7 @@ The scope of a change decides where it applies:
 - `LOCAL`: the current transaction, until it ends.
 - `GLOBAL`: the whole server, in every session that has not set a value of its own, until the server stops. Only a superuser can make such a change.
 
-After a restart, `GLOBAL` settings have their defaults again. `hba` and `sdb_ident` are exceptions: the server keeps them in files. A few [flags of `serened`](./cli/serened.mdx), such as `--cpu_threads` and `--temp_directory`, set a value at startup.
+After a restart, `GLOBAL` settings have their defaults again. `hba` and `sdb_ident` are exceptions: the server keeps them in files. A few [flags of `serened`](./cli/serened.mdx), such as `--cpu_threads` and `--temp_directory`, set a value at startup. [Configure the server](../operate/configure.md) shows how flags, settings and the defaults of roles and databases work together.
 
 A plain `SET` changes a setting at its own scope, which the Scope column of [All settings](#configuration-reference) gives. `SET SESSION`, `SET LOCAL` and `SET GLOBAL` name the scope, for the settings that take it:
 
@@ -90,7 +90,7 @@ A change for the whole server always needs a superuser. This covers `SET GLOBAL`
 
 Some settings can be read only by a superuser or a member of `pg_read_all_settings`:
 
-- The settings that name a directory or file on the server, such as `temp_directory` and `log_query_path`.
+- The settings that name a directory or file on the server, such as `temp_directory`.
 - Most settings of object stores and HTTP requests, such as `s3_region` and `http_timeout`.
 - The settings of the database connectors and of Parquet, JSON and Iceberg files.
 - A few more, such as `Calendar` and `geometry_always_xy`.
@@ -264,11 +264,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/progress_bar_pragmas" />
 
-## Query log
-
-`log_query_path` appends the text of each statement of the session to a file on the server, and `RESET` stops it. When the session names the same file again, the server keeps appending to it:
-
-<SqlLogicTest id="reference/settings/log_query_path" />
+<a id="query-log"></a>
 
 ## Logging
 
@@ -339,20 +335,15 @@ A table compresses its text columns in segments of about twice its block size.
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |
-| `PRAGMA database_list` | `pragma_database_list` | Lists the databases with their oids and the folders that hold their tables. |
 | `PRAGMA show_databases` |  | Lists the databases, the same as [`SHOW DATABASES`](./sql/statements/show.md#show-databases). |
 | `PRAGMA show_tables` |  | Lists the tables and views of the current schema. |
 | `PRAGMA show_tables_expanded` |  | Lists the tables and views of every schema with their columns and types. |
-| `PRAGMA table_info('name')` | `pragma_table_info('name')` | Lists the columns of a table or view. |
 | `PRAGMA storage_info('name')` | `pragma_storage_info('name')` | Lists the segments a table stores its columns in, with their compression. |
 | `PRAGMA database_size` | `pragma_database_size()` | Returns the size of each database. |
 | `PRAGMA functions` |  | Lists every function with its parameters and return type. |
-| `PRAGMA collations` | `pragma_collations()` | Lists the collations. |
 | `PRAGMA version` | `pragma_version()` | Returns the SereneDB release and the commit it was built from. |
 | `PRAGMA platform` | `pragma_platform()` | Returns the platform the server was built for: `linux_amd64` or `linux_arm64`. |
-| `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`. |
-| `PRAGMA import_database('path')` |  | The same as [`IMPORT DATABASE 'path'`](./sql/statements/export-import-database.md). |
-| `PRAGMA copy_database('from', 'to')` |  | The same as [`COPY FROM DATABASE from TO to`](./sql/statements/copy.md#copy-from-database--to). |
+| `PRAGMA user_agent` | `pragma_user_agent()` | Returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) server`. |
 | `PRAGMA add_parquet_key('name', 'key')` |  | Adds a named key for [Parquet encryption](../data/formats/parquet-metadata-and-encryption.md). |
 | `PRAGMA tpch(n)` |  | Runs TPC-H query `n` on the tables `dbgen` created. |
 | `PRAGMA tpcds(n)` |  | Runs TPC-DS query `n` on the tables `dsdgen` created. |
@@ -373,22 +364,18 @@ In a `FROM` clause, the names of the second column return the same rows as their
 
 A superuser is needed for these `PRAGMA` statements and their table functions:
 
-- `PRAGMA database_list`, `PRAGMA database_size` and `PRAGMA show_databases`
+- `PRAGMA database_size` and `PRAGMA show_databases`
 - `PRAGMA show_tables`, `PRAGMA show_tables_expanded` and `PRAGMA storage_info`
-- `PRAGMA functions` and `PRAGMA collations`
+- `PRAGMA functions`
 
-The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA version` and the statements that turn a feature on or off work for any role.
+The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements that turn a feature on or off work for any role.
 
 <a id="schema-information"></a>
 <a id="show-databases"></a>
 
 ### Databases
 
-`PRAGMA database_list` lists the databases. `seq` is the oid of a database, and `file` the `segments` folder of its tablespace, which holds its tables:
-
-<SqlLogicTest id="reference/settings/pragma_database_list" />
-
-`PRAGMA show_databases` lists their names:
+`PRAGMA show_databases` lists the names of the databases:
 
 <SqlLogicTest id="reference/settings/pragma_show_databases" />
 
@@ -404,28 +391,15 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA versio
 
 <SqlLogicTest id="reference/settings/pragma_show_tables_expanded" />
 
-`PRAGMA table_info` returns one row per column of a table or view:
-
-<SqlLogicTest id="reference/settings/pragma_table_info" />
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `cid` | `INTEGER` | The position of the column, from 0. |
-| `name` | `VARCHAR` | The name of the column. |
-| `type` | `VARCHAR` | The type of the column. |
-| `notnull` | `BOOLEAN` | Whether the column is `NOT NULL`. |
-| `dflt_value` | `VARCHAR` | The default of the column, or `NULL` when it has none. |
-| `pk` | `BOOLEAN` | Whether the column is part of the primary key. |
-
 ### Functions and collations
 
 `PRAGMA functions` lists every function with its parameters and return type:
 
 <SqlLogicTest id="reference/settings/pragma_functions" hideResult />
 
-`pragma_collations()` returns the names of the collations:
+`pg_collation` lists the collations:
 
-<SqlLogicTest id="reference/settings/pragma_collations" />
+<SqlLogicTest id="reference/settings/pg_collation" />
 
 ### Storage information
 
@@ -482,7 +456,7 @@ A database whose size cannot be read, such as an attached PostgreSQL database wh
 
 <SqlLogicTest id="reference/settings/pragma_version" hideResult />
 
-`PRAGMA user_agent` returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) cpp`:
+`PRAGMA user_agent` returns the user agent of the server's HTTP requests, in the form `serenedb/<release>(<platform>) server`; in `serenedb shell` it ends with `shell`:
 
 <SqlLogicTest id="reference/settings/pragma_user_agent" hideResult />
 
@@ -716,7 +690,6 @@ What the server records about its queries and about itself. [Logging](../operate
 | `enable_profiling` | Turns profiling on and sets the format of the profile. Values: `query_tree`, `query_tree_optimizer`, `json`, `text`, `html`, `graphviz`, `yaml`, `mermaid`, `compact`, `no_output`. The default, `NULL`, leaves profiling off. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `enable_progress_bar` | Tracks the progress of long queries, so that `enable_progress_bar_print` can print it. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `enable_progress_bar_print` | Prints a progress bar for long queries to the standard output of the `serened` process when `enable_progress_bar` is on. The client does not receive it. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `log_query_path` | A file on the server that the text of each query of the session is appended to. Empty logs nothing. A file another session logs to is refused. A file the server creates for it gets the mode `0666` less the umask of `serened`, such as `0644`, so other users of the machine may read it. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `logging_level` | The lowest level of messages the logger records: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `FATAL`. | `VARCHAR` | `GLOBAL` | `superuser` | `INFO` |
 | `logging_mode` | Which messages the logger records: `LEVEL_ONLY` by level, `ENABLE_SELECTED` only the types in `enabled_log_types`, `DISABLE_SELECTED` all except the types in `disabled_log_types`. | `VARCHAR` | `GLOBAL` | `superuser` | `LEVEL_ONLY` |
 | `logging_storage` | Where the logger writes messages: `stdout`, `memory` or `file`. | `VARCHAR` | `GLOBAL` | `superuser` | `stdout` |
@@ -726,6 +699,7 @@ What the server records about its queries and about itself. [Logging](../operate
 | `profiling_renderer_settings` | Options for the renderer of the profile, as a map such as `{'max_extra_lines': 100}`. Options the renderer does not know are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `user` | `{}` |
 | `progress_bar_time` | How long a query runs, in milliseconds, before its progress bar is printed. | `BIGINT` | `SESSION` | `user` | `2000` |
 | `sdb_job_history_size` | How many recent job runs, over all jobs, `sdb_job_runs()` returns; the oldest run is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
+| `sdb_reindex_history_size` | How many recent `REINDEX` passes, over all indexes, `sdb_reindex_runs()` returns; the oldest pass is dropped first. `0` keeps none. | `UBIGINT` | `GLOBAL` | `superuser` | `1024` |
 | `sdb_stack_trace_timeout` | How long `sdb_stack_trace()` waits for each thread to report its stack, in milliseconds, from 1 to 10000. A thread that does not report in time is returned without frames. | `UINTEGER` | `SESSION` | `user` | `100` |
 | `tracked_metrics` | The metrics the profiler collects, as glob patterns such as `['query.*', 'optimizer.*']`. | `VARCHAR[]` | `SESSION` | `user` | `[*]` |
 
@@ -813,8 +787,6 @@ Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [Click
 | `ch_pool_wait_timeout_millis` | The longest a query waits for a free connection when every pooled connection is taken, in milliseconds. | `UBIGINT` | `GLOBAL` | `superuser` | `30000` |
 | `ch_statement_timeout_millis` | The longest a ClickHouse query may run, in milliseconds. `0` and the default, `NULL`, set no limit. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
 | `pg_array_as_varchar` | Reads PostgreSQL arrays as `VARCHAR`, which also reads arrays whose elements have different numbers of dimensions. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` for databases attached afterwards, where `0` turns pooling off, or `postgres_configure_pool()` for an attached one. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` sets it back to the default. Other sessions keep showing their own value. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_connection_limit` | Deprecated: use `pg_pool_max_connections` for databases attached afterwards, or `postgres_configure_pool()` for an attached one. Sets the pool limit of every attached PostgreSQL database. | `UBIGINT` | `GLOBAL` | `superuser` | 1.5 times the number of CPU cores, from 4 to 32 |
 | `pg_experimental_filter_pushdown` | Sends filters to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | The `idle_in_transaction_session_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
 | `pg_null_byte_replacement` | A character that replaces NULL bytes in strings written to PostgreSQL. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
@@ -870,17 +842,13 @@ For tests and diagnosis only. Several of them can corrupt data.
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `__delta_only_variant_encoding_enabled` | For testing: lets the Parquet reader recognize a `VARIANT` column by its structure. The same as `debug_delta_only_variant_encoding_enabled`. It cannot be changed. | `BOOLEAN` | read-only | `superuser` | `off` |
 | `__iceberg_unsafe_struct_null_default_interp` | For testing: reads a `NULL` default of an Iceberg `STRUCT` field as an empty struct whose fields take their own defaults. The only value accepted other than `NULL` is `'{}'`. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
 | `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `enable_caching_operators` | For testing: lets queries cache intermediate results. The same as `debug_enable_caching_operators`. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `enable_view_dependencies` | Whether a view depends on the objects it uses, such as tables, so that they cannot be dropped while the view exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
-| `force_mbedtls_unsafe` | For testing: encrypts with the mbedtls library, which is unsafe to use. The same as `debug_force_mbedtls_unsafe`. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `force_variant_shredding` | For testing: shreds `VARIANT` columns as the type it names, such as `INTEGER`. The default, `INVALID`, forces nothing, and `RESET` returns to it. The same as `debug_force_variant_shredding`. | `VARCHAR` | `GLOBAL` | `superuser` | `INVALID` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
@@ -920,8 +888,6 @@ Settings that fit none of the groups above.
 | `pivot_filter_threshold` | Up to this many pivot values, `PIVOT` uses filtered aggregates. Above it, it uses a dedicated operator. | `UBIGINT` | `SESSION` | `user` | `20` |
 | `pivot_limit` | The most columns one `PIVOT` may produce. | `UBIGINT` | `SESSION` | `user` | `100000` |
 | `preserve_identifier_case` | How unquoted names are folded. `lowercase` lowercases them, `preserve_case` keeps them as written, and `uppercase` uppercases them. See [Identifiers and keywords](sql/identifiers-and-keywords.md#keep-the-case-of-unquoted-names). | `VARCHAR` | `SESSION` | `user` | `lowercase` |
-| `rtree_index_scan_min_rows` | Has no effect: SereneDB has no R-tree index. | `UBIGINT` | `SESSION` | `superuser` | `8192` |
-| `rtree_index_scan_ratio` | Has no effect: SereneDB has no R-tree index. | `DOUBLE` | `SESSION` | `superuser` | `0.075` |
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
 | `streaming_buffer_size` | Alias of `max_streaming_buffer_size`. | `VARCHAR` | `SESSION` | `user` | `10.0 MiB` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |

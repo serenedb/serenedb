@@ -31,6 +31,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
+#include <mutex>
 #include <algorithm>
 #include <exception>
 #include <functional>
@@ -134,8 +135,8 @@ public:
 private:
 	struct DirectoryEntry {
 		CopyDirectoryState state = CopyDirectoryState::PENDING;
-		std::exception_ptr error;
 		bool created = false;
+		std::exception_ptr error;
 	};
 
 private:
@@ -512,6 +513,8 @@ private:
 	friend struct PartitionFileOpenRequest;
 
 public:
+	//! Whether the copy was initialized
+	std::atomic<bool> initialized;
 	const PhysicalCopyToFile &op;
 	ClientContext &context;
 	//! Destroy after file states so their handles close before cleanup.
@@ -519,8 +522,6 @@ public:
 
 	//! Lock guarding the global state
 	mutable absl::Mutex lock;
-	//! Whether the copy was initialized
-	std::atomic<bool> initialized;
 
 	//! We write to files using the Prepare/Flush batch API:
 	//! - Prepare gets the data ready and can take a lot of time
@@ -1446,12 +1447,12 @@ public:
 
 	//! Whether a flushing state currently exists
 	std::atomic<bool> flushing;
+	//! Whether Finalize has been called
+	std::atomic<bool> finalized;
 	//! Progress used to register blocked producers without missing a wakeup
 	idx_t flush_progress ABSL_GUARDED_BY(lock) = 0;
 	//! How many threads are active
 	std::atomic<idx_t> locals;
-	//! Whether Finalize has been called
-	std::atomic<bool> finalized;
 
 	//! Current sink and combine states
 	std::shared_ptr<PartitionedCopyState> sinking_state ABSL_GUARDED_BY(lock);
@@ -2698,7 +2699,7 @@ std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(const Partition
 PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile &op_p, ClientContext &context_p,
                                  CopyToFileGlobalState &copy_gstate_p)
     : op(op_p), context(context_p), copy_gstate(copy_gstate_p), partition_writes(op_p, context_p),
-      sort_strategy(ConstructSortStrategy()), flushing(false), locals(0), finalized(false) {
+      sort_strategy(ConstructSortStrategy()), flushing(false), finalized(false), locals(0) {
 	irs::containers::NodeHashSet<idx_t> part_col_set(op.partition_columns.begin(), op.partition_columns.end());
 	for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
 		raw_columns.push_back(col_idx);
@@ -3527,7 +3528,7 @@ void PartitionedCopy::FinalizeFileStates(std::vector<FileStateHandle> files_to_f
 // Copy Global State
 //===--------------------------------------------------------------------===//
 CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile &op_p, ClientContext &context_p)
-    : op(op_p), context(context_p), output_lifecycle(context_p), initialized(false), prepare_global_state(nullptr),
+    : initialized(false), op(op_p), context(context_p), output_lifecycle(context_p), prepare_global_state(nullptr),
       create_file_state_fun([&](FileStateHandle &file_state) ABSL_LOCKS_EXCLUDED(lock) { RequestFileState(file_state); }),
       lifecycle_executor(context_p), output_files(op_p), rows_copied(0), last_file_offset(0),
       memory_manager(context_p, 0) {
@@ -4298,29 +4299,29 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 		gstate.EnsureFileStateReady(file_state, create_file_state_fun);
 
 		// Decide which file to flush to
-		std::unique_lock<absl::Mutex> global_guard(gstate.lock);
+		absl::ReleasableMutexLock global_guard(gstate.lock);
 		// Another thread may have rotated the file state since EnsureFileStateReady, so re-check readiness
 		if (!file_state.IsReady()) {
-			global_guard.unlock();
+			global_guard.Release();
 			gstate.lifecycle_executor.WorkOnTaskOrYield();
 			continue;
 		}
 
 		auto ready_file_state = file_state.GetFileStatePtr();
 		if (!ready_file_state) {
-			global_guard.unlock();
+			global_guard.Release();
 			gstate.lifecycle_executor.WorkOnTaskOrYield();
 			continue;
 		}
-		std::unique_lock<absl::Mutex> file_guard(ready_file_state->lock);
+		absl::ReleasableMutexLock file_guard(ready_file_state->lock);
 		if (PhysicalCopyRotateNow(*this, *ready_file_state)) {
 			// Global state must be rotated. Move to local scope, create an new one, and immediately release global lock
 			// If this is the file state all prepares run against, hand it over to the global state while we still hold
 			// the lock: creating the replacement below can throw (e.g. when another thread's error interrupts the
 			// query), and a handle that goes out of scope would free a file state other threads still prepare into
 			auto owned_file_state = gstate.FinalizeFileStateLocked(std::move(file_state));
-			file_guard.unlock();
-			global_guard.unlock();
+			file_guard.Release();
+			global_guard.Release();
 
 			gstate.EnsureFileStateReady(file_state, create_file_state_fun);
 
@@ -4329,7 +4330,7 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 				gstate.FinalizeFileState(std::move(owned_file_state));
 			}
 		} else {
-			global_guard.unlock();
+			global_guard.Release();
 			ready_file_state->num_batches++;
 
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCopyToFile", "FlushBatch",

@@ -155,7 +155,7 @@ std::unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &contex
 }
 
 std::shared_ptr<ViewColumnInfo> ViewCatalogEntry::GetColumnInfo() const {
-	return view_columns.atomic_load();
+	return std::atomic_load(&view_columns);
 }
 
 Value ViewCatalogEntry::GetColumnComment(idx_t column_index) {
@@ -201,7 +201,7 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 	                        SQLQuotedIdentifier::ToString(column_name)));
 }
 
-void ViewCatalogEntry::BindView(ClientContext &context, BindViewAction action) {
+void ViewCatalogEntry::BindView(ClientContext &context) {
 	if (bind_state == ViewBindState::BINDING && bind_thread == ThreadUtil::GetThreadId()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
 		                ERR_MSG("View ", SQLQuotedIdentifier::ToString(name),
@@ -209,7 +209,7 @@ void ViewCatalogEntry::BindView(ClientContext &context, BindViewAction action) {
 		                        "means the view was attempted to be bound recursively"));
 	}
 	absl::MutexLock guard(bind_lock);
-	if (action == BindViewAction::BIND_IF_UNBOUND && view_columns) {
+	if (view_columns) {
 		// already bound
 		return;
 	}
@@ -222,7 +222,7 @@ void ViewCatalogEntry::BindView(ClientContext &context, BindViewAction action) {
 		Binder::BindView(context, as_owner ? RoleAccess::System() : Role(context), GetQuery(),
 		                 ParentCatalog().GetName(), ParentSchema(context).name, nullptr, nullptr, as_owner, aliases,
 		                 columns->types, columns->names);
-		view_columns.atomic_store(columns);
+		std::atomic_store(&view_columns, columns);
 	} catch (...) {
 		bind_state = prev_bind_state;
 		bind_thread = std::thread::id {};
@@ -233,7 +233,7 @@ void ViewCatalogEntry::BindView(ClientContext &context, BindViewAction action) {
 }
 
 void ViewCatalogEntry::UpdateBinding(const std::vector<LogicalType> &types_p, const std::vector<Identifier> &names_p) {
-	auto columns = view_columns.atomic_load();
+	auto columns = std::atomic_load(&view_columns);
 	if (columns && columns->types == types_p && columns->names == names_p) {
 		// already bound with the current info
 		return;
@@ -243,7 +243,7 @@ void ViewCatalogEntry::UpdateBinding(const std::vector<LogicalType> &types_p, co
 	new_columns->types = types_p;
 	new_columns->names = names_p;
 	QueryResult::DeduplicateColumns(new_columns->names);
-	view_columns.atomic_store(new_columns);
+	std::atomic_store(&view_columns, new_columns);
 	bind_state = ViewBindState::BOUND;
 }
 

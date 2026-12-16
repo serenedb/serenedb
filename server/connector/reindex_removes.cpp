@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <iresearch/common/types/vector.hpp>
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/segment_reader.hpp>
@@ -42,6 +41,7 @@
 #include <vector>
 
 #include "connector/term_dict.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -281,8 +281,7 @@ std::unique_ptr<HTTPResponse> HTTPUtil::SendRequest(BaseRequest &request, std::u
 		if (!client) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 			                ERR_MSG("HTTP provider '", GetName(), "' has no HTTP client for '", request.url,
-			                        "', no HTTP request can be performed. Load an extension that provides one (such as "
-			                        "httpfs), or build with ENABLE_BUILTIN_HTTPLIB=ON"));
+			                        "', no HTTP request can be performed"));
 		}
 	}
 

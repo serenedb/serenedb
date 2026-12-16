@@ -34,8 +34,6 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t JSON_MIN_RANGE_BYTES = 1024 * 1024;
-constexpr idx_t JSON_MAX_RANGE_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_READ_BYTES = 8 * 1024 * 1024;
 constexpr idx_t JSON_TAIL_BYTES = 64 * 1024;
 constexpr idx_t JSON_PADDING = RowWindow::PADDING;
@@ -509,8 +507,7 @@ JsonScanGlobal::JsonScanGlobal(ClientContext &context_p, const JSONScanData &bin
 	if (format == JSONFormat::NEWLINE_DELIMITED && parallel && source->Stream()) {
 		range_bytes = stream_bytes;
 	} else if ((format == JSONFormat::NEWLINE_DELIMITED || split_values) && parallel && !source->Stream()) {
-		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context), JSON_MIN_RANGE_BYTES,
-		                                    JSON_MAX_RANGE_BYTES);
+		range_bytes = RowRanges::RangeBytes(source->Size(), TaskScheduler::QueryThreads(context));
 	}
 	ranges = std::make_unique<RowRanges>(BufferAllocator::Get(context), source->Rows(), 0, source->Size(), range_bytes);
 	ranges->path = source->Path();
@@ -633,10 +630,10 @@ void JsonScanGlobal::Detect() {
 }
 
 idx_t JsonScanGlobal::MaxThreads() const {
-	if (ranges->Intake()) {
-		return bind.max_threads.IsValid() ? bind.max_threads.GetIndex() : GlobalTableFunctionState::MAX_THREADS;
+	if (ranges->Intake() && bind.max_threads.IsValid()) {
+		return bind.max_threads.GetIndex();
 	}
-	return ranges->RangeCount();
+	return ranges->MaxThreads(context);
 }
 
 idx_t JsonScanGlobal::BufferCapacity() const {

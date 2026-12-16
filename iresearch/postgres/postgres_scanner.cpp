@@ -5,7 +5,7 @@
 #include <absl/strings/str_join.h>
 #include <libpq-fe.h>
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include <memory>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"

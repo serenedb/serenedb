@@ -8,6 +8,7 @@
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/likely.hpp"
@@ -21,6 +22,9 @@
 namespace duckdb {
 
 namespace {
+constexpr idx_t MAX_EXACT_FRACTION_DIGITS = 15;
+constexpr idx_t MICROSECOND_DIGITS = 6;
+
 void AssignFieldOverflowErrorOrThrow(std::string_view input, CastParameters &parameters) {
 	HandleCastError::AssignError(absl::StrCat("interval field value out of range: \"", input, "\""), parameters,
 	                             ERRCODE_INTERVAL_FIELD_OVERFLOW);
@@ -37,12 +41,12 @@ template <class T>
 bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64_t multiplier,
                          CastParameters &parameters, double fraction = 0) {
 	int64_t addition;
+	T addition_base;
 	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(value, multiplier, addition)) {
 		AssignFieldOverflowErrorOrThrow(input, parameters);
 		return false;
 	}
-	T addition_base;
-	if (!TryCast::Operation<int64_t, T>(addition, addition_base)) {
+	if (!NumericTryCast::Operation<int64_t, T>(addition, addition_base)) {
 		const bool months_from_years = std::is_same<T, int32_t>::value &&
 		                               multiplier % Interval::MONTHS_PER_YEAR == 0 &&
 		                               std::in_range<int32_t>(value * (multiplier / Interval::MONTHS_PER_YEAR));
@@ -58,15 +62,134 @@ bool IntervalTryAddition(std::string_view input, T &target, int64_t value, int64
 		return false;
 	}
 	if (std::fabs(fraction) > 1e-10) {
-		addition = static_cast<int64_t>(round(fraction * static_cast<double>(multiplier)));
-		if (!TryCast::Operation<int64_t, T>(addition, addition_base)) {
+		const double scaled = fraction * static_cast<double>(multiplier);
+		if constexpr (std::is_same_v<T, int64_t>) {
+			addition = static_cast<int64_t>(scaled);
+			const double rest = scaled - static_cast<double>(addition);
+			addition += (rest > 0.5) - (rest < -0.5);
+		} else {
+			addition = std::llrint(scaled);
+		}
+		if (!TryAddOperator::Operation<T, T, T>(target, UnsafeNumericCast<T>(addition), target)) {
 			AssignFieldOverflowErrorOrThrow(input, parameters);
 			return false;
 		}
-		if (!TryAddOperator::Operation<T, T, T>(target, addition_base, target)) {
-			AssignFieldOverflowErrorOrThrow(input, parameters);
+	}
+	return true;
+}
+
+static bool AddIntervalPart(std::string_view input, interval_t &result, DatePartSpecifier specifier,
+                            std::string_view specifier_str, int64_t number, double fraction,
+                            CastParameters &parameters) {
+	switch (specifier) {
+	case DatePartSpecifier::MILLENNIUM:
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_MILLENIUM, parameters,
+		                                  fraction)) {
 			return false;
 		}
+		break;
+	case DatePartSpecifier::CENTURY:
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_CENTURY, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::DECADE:
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_DECADE, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::YEAR:
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_YEAR, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::QUARTER: {
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, Interval::MONTHS_PER_QUARTER, parameters)) {
+			return false;
+		}
+		// Reduce to fraction of a month
+		int32_t month = static_cast<int32_t>(fraction * Interval::MONTHS_PER_QUARTER);
+		if (!IntervalTryAddition<int32_t>(input, result.months, month, 1, parameters)) {
+			return false;
+		}
+		fraction = fraction * Interval::MONTHS_PER_QUARTER - month;
+		if (!IntervalTryAddition<int32_t>(input, result.days, 0, Interval::DAYS_PER_MONTH, parameters, fraction)) {
+			return false;
+		}
+		break;
+	}
+	case DatePartSpecifier::MONTH: {
+		if (!IntervalTryAddition<int32_t>(input, result.months, number, 1, parameters)) {
+			return false;
+		}
+		int32_t day = static_cast<int32_t>(fraction * Interval::DAYS_PER_MONTH);
+		if (!IntervalTryAddition<int32_t>(input, result.days, day, 1, parameters)) {
+			return false;
+		}
+		fraction = fraction * Interval::DAYS_PER_MONTH - day;
+		if (!IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY, parameters, fraction)) {
+			return false;
+		}
+		break;
+	}
+	case DatePartSpecifier::DAY:
+		if (!IntervalTryAddition<int32_t>(input, result.days, number, 1, parameters) ||
+		    !IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY, parameters, fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::WEEK: {
+		if (!IntervalTryAddition<int32_t>(input, result.days, number, Interval::DAYS_PER_WEEK, parameters)) {
+			return false;
+		}
+		// Reduce to fraction of a day
+		int32_t day = static_cast<int32_t>(fraction * Interval::DAYS_PER_WEEK);
+		if (!IntervalTryAddition<int32_t>(input, result.days, day, 1, parameters)) {
+			return false;
+		}
+		fraction = fraction * Interval::DAYS_PER_WEEK - day;
+		if (!IntervalTryAddition<int64_t>(input, result.micros, 0, Interval::MICROS_PER_DAY, parameters, fraction)) {
+			return false;
+		}
+		break;
+	}
+	case DatePartSpecifier::MICROSECONDS:
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, 1, parameters)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::MILLISECONDS:
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, Interval::MICROS_PER_MSEC, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::SECOND:
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, Interval::MICROS_PER_SEC, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::MINUTE:
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, Interval::MICROS_PER_MINUTE, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	case DatePartSpecifier::HOUR:
+		if (!IntervalTryAddition<int64_t>(input, result.micros, number, Interval::MICROS_PER_HOUR, parameters,
+		                                  fraction)) {
+			return false;
+		}
+		break;
+	default:
+		HandleCastError::AssignError(
+		    absl::StrCat("extract specifier \"", specifier_str, "\" not supported for interval"), parameters,
+		    ERRCODE_INVALID_DATETIME_FORMAT);
+		return false;
 	}
 	return true;
 }
@@ -227,108 +350,7 @@ interval_parse_identifier:
 		                             parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
-	// add the specifier to the interval
-	switch (specifier) {
-	case DatePartSpecifier::MILLENNIUM:
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, MONTHS_PER_MILLENIUM, parameters,
-		                                  fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::CENTURY:
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, MONTHS_PER_CENTURY, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::DECADE:
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, MONTHS_PER_DECADE, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::YEAR:
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, MONTHS_PER_YEAR, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::QUARTER: {
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, MONTHS_PER_QUARTER, parameters)) {
-			return false;
-		}
-		// Reduce to fraction of a month
-		int32_t month = static_cast<int32_t>(fraction * MONTHS_PER_QUARTER);
-		if (!IntervalTryAddition<int32_t>(input, result.months, month, 1, parameters)) {
-			return false;
-		}
-		fraction = fraction * MONTHS_PER_QUARTER - month;
-		if (!IntervalTryAddition<int32_t>(input, result.days, 0, DAYS_PER_MONTH, parameters, fraction)) {
-			return false;
-		}
-		break;
-	}
-	case DatePartSpecifier::MONTH: {
-		if (!IntervalTryAddition<int32_t>(input, result.months, number, 1, parameters)) {
-			return false;
-		}
-		int32_t day = static_cast<int32_t>(fraction * DAYS_PER_MONTH);
-		if (!IntervalTryAddition<int32_t>(input, result.days, day, 1, parameters)) {
-			return false;
-		}
-		fraction = fraction * DAYS_PER_MONTH - day;
-		if (!IntervalTryAddition<int64_t>(input, result.micros, 0, MICROS_PER_DAY, parameters, fraction)) {
-			return false;
-		}
-		break;
-	}
-	case DatePartSpecifier::DAY:
-		if (!IntervalTryAddition<int32_t>(input, result.days, number, 1, parameters) ||
-		    !IntervalTryAddition<int64_t>(input, result.micros, 0, MICROS_PER_DAY, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::WEEK: {
-		if (!IntervalTryAddition<int32_t>(input, result.days, number, DAYS_PER_WEEK, parameters)) {
-			return false;
-		}
-		// Reduce to fraction of a day
-		int32_t day = static_cast<int32_t>(fraction * DAYS_PER_WEEK);
-		if (!IntervalTryAddition<int32_t>(input, result.days, day, 1, parameters)) {
-			return false;
-		}
-		fraction = fraction * DAYS_PER_WEEK - day;
-		if (!IntervalTryAddition<int64_t>(input, result.micros, 0, MICROS_PER_DAY, parameters, fraction)) {
-			return false;
-		}
-		break;
-	}
-	case DatePartSpecifier::MICROSECONDS:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, 1, parameters)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::MILLISECONDS:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, MICROS_PER_MSEC, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::SECOND:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, MICROS_PER_SEC, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::MINUTE:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, MICROS_PER_MINUTE, parameters, fraction)) {
-			return false;
-		}
-		break;
-	case DatePartSpecifier::HOUR:
-		if (!IntervalTryAddition<int64_t>(input, result.micros, number, MICROS_PER_HOUR, parameters, fraction)) {
-			return false;
-		}
-		break;
-	default:
-		HandleCastError::AssignError(
-		    absl::StrCat("extract specifier \"", specifier_str, "\" not supported for interval"), parameters,
-		    ERRCODE_INVALID_DATETIME_FORMAT);
+	if (!AddIntervalPart(input, result, specifier, specifier_str, number, fraction, parameters)) {
 		return false;
 	}
 	found_any = true;
@@ -408,73 +430,110 @@ posix_interval:
 				num = num * 10 + digit;
 				pos++;
 			}
-			// fractional part (only meaningful for seconds, but we allow it everywhere)
-			int64_t frac_micros = 0;
+			int64_t digits = 0;
+			idx_t digit_count = 0;
 			if (pos < len && str[pos] == '.') {
-				pos++;
-				int32_t mult = 100000;
-				while (pos < len && absl::ascii_isdigit(str[pos])) {
-					if (mult > 0) {
-						frac_micros += int64_t(str[pos] - '0') * mult;
-						mult /= 10;
+				const idx_t digits_start = ++pos;
+				for (; pos < len && absl::ascii_isdigit(str[pos]); ++pos) {
+					if (pos - digits_start < MAX_EXACT_FRACTION_DIGITS) {
+						digits = digits * 10 + (str[pos] - '0');
 					}
-					pos++;
 				}
+				digit_count = pos - digits_start;
 			}
 			if (neg) {
 				num = -num;
-				frac_micros = -frac_micros;
+				digits = -digits;
 			}
 			if (pos >= len) {
 				return false;
 			}
-			char designator = str[pos];
-			pos++;
+			DatePartSpecifier part;
 			bool added;
-			switch (designator) {
+			switch (str[pos++]) {
 			case 'Y':
 			case 'y':
-				added =
-				    IntervalTryAddition<int32_t>(input, result.months, num, Interval::MONTHS_PER_YEAR, parameters);
+				part = DatePartSpecifier::YEAR;
+				added = !in_time_section &&
+				        IntervalTryAddition<int32_t>(input, result.months, num, Interval::MONTHS_PER_YEAR, parameters);
 				break;
 			case 'M':
 			case 'm':
 				if (in_time_section) {
+					part = DatePartSpecifier::MINUTE;
 					added = IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_MINUTE,
-					                                     parameters) &&
-					        IntervalTryAddition<int64_t>(input, result.micros, frac_micros, 60, parameters);
+					                                     parameters);
 				} else {
+					part = DatePartSpecifier::MONTH;
 					added = IntervalTryAddition<int32_t>(input, result.months, num, 1, parameters);
 				}
 				break;
 			case 'W':
 			case 'w':
-				added = IntervalTryAddition<int32_t>(input, result.days, num, Interval::DAYS_PER_WEEK, parameters);
+				part = DatePartSpecifier::WEEK;
+				added = !in_time_section &&
+				        IntervalTryAddition<int32_t>(input, result.days, num, Interval::DAYS_PER_WEEK, parameters);
 				break;
 			case 'D':
 			case 'd':
-				added = IntervalTryAddition<int32_t>(input, result.days, num, 1, parameters);
+				part = DatePartSpecifier::DAY;
+				added = !in_time_section && IntervalTryAddition<int32_t>(input, result.days, num, 1, parameters);
 				break;
 			case 'H':
 			case 'h':
-				if (!in_time_section) {
-					return false;
-				}
-				added =
-				    IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_HOUR, parameters) &&
-				    IntervalTryAddition<int64_t>(input, result.micros, frac_micros, 3600, parameters);
+				part = DatePartSpecifier::HOUR;
+				added = in_time_section &&
+				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_HOUR, parameters);
 				break;
 			case 'S':
 			case 's':
-				if (!in_time_section) {
-					return false;
-				}
-				added =
-				    IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_SEC, parameters) &&
-				    IntervalTryAddition<int64_t>(input, result.micros, frac_micros, 1, parameters);
+				part = DatePartSpecifier::SECOND;
+				added = in_time_section &&
+				        IntervalTryAddition<int64_t>(input, result.micros, num, Interval::MICROS_PER_SEC, parameters);
 				break;
 			default:
 				return false;
+			}
+			if (added && digit_count != 0) {
+				int64_t seconds_per_unit = 0;
+				switch (part) {
+				case DatePartSpecifier::DAY:
+					seconds_per_unit = Interval::SECS_PER_DAY;
+					break;
+				case DatePartSpecifier::HOUR:
+					seconds_per_unit = Interval::SECS_PER_HOUR;
+					break;
+				case DatePartSpecifier::MINUTE:
+					seconds_per_unit = Interval::SECS_PER_MINUTE;
+					break;
+				case DatePartSpecifier::SECOND:
+					seconds_per_unit = 1;
+					break;
+				default:
+					break;
+				}
+				if (seconds_per_unit != 0 && digit_count <= MICROSECOND_DIGITS) {
+					added = IntervalTryAddition<int64_t>(
+					    input, result.micros, digits * NumericHelper::POWERS_OF_TEN[MICROSECOND_DIGITS - digit_count],
+					    seconds_per_unit, parameters);
+				} else {
+					double fraction;
+					if (digit_count <= MAX_EXACT_FRACTION_DIGITS) {
+						fraction = static_cast<double>(digits) / NumericHelper::DOUBLE_POWERS_OF_TEN[digit_count];
+					} else {
+						string_t frac_string(str + pos - digit_count - 2, UnsafeNumericCast<uint32_t>(digit_count + 1));
+						fraction = Cast::Operation<string_t, double>(frac_string);
+						if (neg) {
+							fraction = -fraction;
+						}
+					}
+					added = seconds_per_unit != 0
+					            ? IntervalTryAddition<int64_t>(input, result.micros, 0,
+					                                           seconds_per_unit * Interval::MICROS_PER_SEC, parameters,
+					                                           fraction)
+					            : AddIntervalPart(input, result, part, std::string_view(str + pos - 1, 1), 0, fraction,
+					                              parameters);
+				}
 			}
 			if (!added) {
 				return false;
@@ -647,19 +706,19 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 	return Interval::GetAge(ts_component1, ts_component2, timestamp_1 < timestamp_2);
 }
 
-void Interval::ThrowInfiniteDifference() {
+[[noreturn, gnu::noinline]] void Interval::ThrowInfiniteDifference() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Cannot subtract infinite timestamps"));
 }
 
-void Interval::ThrowDifferenceRange() {
+[[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp difference is out of bounds"));
 }
 
-void Interval::ThrowMonthDayMillisRange() {
+[[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("a duration is out of range"));
 }
 
-void Interval::ThrowInvertRange(interval_t interval) {
+[[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(interval_t interval) {
 	if (interval.days == NumericLimits<int32_t>::Minimum()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval days value out of range"));
 	}

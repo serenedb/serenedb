@@ -340,7 +340,7 @@ std::span<const highlight::Passage> GetPassages(
       }
       sum += SloppyWeight(h.first - passage.range.byte_start);
     }
-    SDB_ASSERT(cursor > passage.start);
+    SDB_ASSERT(cursor >= passage.start);
     if (cursor == passage.start) {
       ++cursor;
       continue;
@@ -574,9 +574,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     offsets_args.emplace_back(children[i]->Copy());
   }
   if (max_offsets > 0) {
-    offsets_args.emplace_back(
-      std::make_unique<duckdb::BoundConstantExpression>(
-        duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
+    offsets_args.emplace_back(std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::INTEGER(static_cast<int32_t>(max_offsets))));
   }
 
   duckdb::FunctionBinder offsets_binder(input.context);
@@ -623,7 +622,7 @@ duckdb::ScalarFunction MakeSugarFn(std::vector<duckdb::LogicalType> args) {
 
 }  // namespace
 
-void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
+void RegisterTsHighlight(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{duckdb::Identifier{kTsHighlight}};
   // POSTINGS: ts_highlight(doc, offsets[] [, opts]).
   set.AddFunction(
@@ -644,7 +643,7 @@ void RegisterTsHighlight(duckdb::ExtensionLoader& loader) {
   set.AddFunction(MakeSugarFn({duckdb::LogicalType::ANY}));
   set.AddFunction(
     MakeSugarFn({duckdb::LogicalType::ANY, duckdb::LogicalType::VARCHAR}));
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

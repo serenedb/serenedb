@@ -449,7 +449,7 @@ static void shell_out_of_memory(void) {
 	ShellState::Exit(1);
 }
 
-ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
+ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
 	nullValue = "NULL";
 	strcpy(continuePrompt, "  ");
 	strcpy(continuePromptSelected, "  ");
@@ -1133,7 +1133,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 		// only pretty-print to an interactive console - redirected output keeps the plain plan as a result value
 		return;
 	}
-	// render the plan as a highlighted string (see RegisterProfilerHighlighting)
+	// render the plan as a highlighted string
 	explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
 }
 
@@ -1246,14 +1246,14 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 std::vector<std::string> ShellState::TableColumnList(const char *zTab) {
 	std::vector<std::string> result;
 
-	auto zSql = absl::StrCat("PRAGMA table_info=", SQLString::ToString(zTab));
+	auto zSql = absl::StrCat("DESCRIBE ", zTab);
 	auto &con = *conn;
 	auto query_result = con.Query(zSql);
 	if (query_result->HasError()) {
 		return result;
 	}
 	for (auto &row : *query_result) {
-		result.push_back(row.GetValue<std::string>(1));
+		result.push_back(row.GetValue<std::string>(0));
 	}
 	return result;
 }
@@ -1356,8 +1356,7 @@ std::unique_ptr<duckdb::ProgressBarDisplay> CreateAgentProgressBar() {
 static void RegisterShellLogger(duckdb::DuckDB &db, std::shared_ptr<duckdb::LogStorage> storage_ptr) {
 	auto *db_instance = db.instance.get();
 	auto &log_manager = db_instance->GetLogManager();
-	log_manager.RegisterLogStorage("shell_log_storage", storage_ptr);
-	log_manager.SetLogStorage(*db_instance, "shell_log_storage");
+	log_manager.SetLogStorage(*db_instance, "shell_log_storage", std::move(storage_ptr));
 	log_manager.SetEnableLogging(db_instance);
 	log_manager.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
 }
@@ -1383,7 +1382,7 @@ void ShellState::OpenDB() {
 			// no terminal to draw a progress bar on - print periodic progress lines to stderr instead
 			client_config.display_create_func = CreateAgentProgressBar;
 		}
-		duckdb::RegisterShellExtension(*db->instance);
+		duckdb::RegisterShell(*db->instance);
 		if (safe_mode) {
 			ExecuteQuery("SET enable_external_access=false");
 			ExecuteQuery("SET lock_configuration=true");
@@ -2228,9 +2227,7 @@ bool ShellState::DisplaySchemas(const std::vector<std::string> &args) {
 	// (unless --no-indent/--no-format was passed)
 	const bool bGlob = zName && (strchr(zName, '*') != 0 || strchr(zName, '?') != 0 || strchr(zName, '[') != 0);
 	const std::string sSelect = absl::StrCat(
-	    bFormat ? "SELECT " : "SELECT sql FROM sqlite_master WHERE ",
-	    bFormat ? duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql") : "",
-	    bFormat ? "(sql) FROM sqlite_master WHERE " : "",
+	    bFormat ? "SELECT sdb_format_sql(sql) FROM " : "SELECT sql FROM ", SchemaObjectsSQL(), " WHERE ",
 	    zName ? (strchr(zName, '.') ? "lower(printf('%s.%s',sname,tbl_name))" : "lower(tbl_name)") : "",
 	    zName ? (bGlob ? " GLOB " : " LIKE ") : "", zName ? SQLString::ToString(zName) : "",
 	    zName && !bGlob ? " ESCAPE '\\' " : "", zName ? " AND " : "",
@@ -2305,19 +2302,15 @@ MetadataResult ShellState::DisplayTables(const std::vector<std::string> &args) {
 		schema_filter_str = absl::StrCat(" AND columns.schema_name ILIKE ", SQLString::ToString(schema_filter));
 	}
 	auto &con = *conn;
-	auto &config = duckdb::DBConfig::GetConfig(*con.context);
 	auto query = absl::StrCat(R"(
 SELECT columns.database_name, columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
 	t.estimated_size AS estimated_size, t.table_oid AS table_oid
-FROM )",
-	                          config.SystemObjectName("columns"), R"(() columns
-LEFT JOIN )",
-	                          config.SystemObjectName("tables"), R"(() t USING (table_oid)
+FROM sdb_columns() columns
+LEFT JOIN sdb_tables() t USING (table_oid)
 LEFT JOIN (
 	SELECT table_oid, UNNEST(constraint_column_indexes)+1 column_index
-	FROM )",
-	                          config.SystemObjectName("constraints"), R"(()
+	FROM sdb_constraints()
 	WHERE constraint_type='PRIMARY KEY') c
 USING (table_oid, column_index)
 WHERE NOT columns.internal)",
@@ -2403,14 +2396,12 @@ MetadataResult ShellState::DisplayManual(const std::vector<std::string> &args) {
 	// each part is used directly as a case-insensitive LIKE pattern: a plain word matches exactly,
 	// while wildcards ("%abs") are honored. A pattern may resolve to several distinct functions - each
 	// is rendered as its own manual entry
-	auto functions = duckdb::DBConfig::GetConfig(*con.context).SystemObjectName("functions");
-	auto prepared = con.Prepare(absl::StrCat(R"(
+	auto prepared = con.Prepare(R"(
 SELECT function_name, function_type, return_type, parameters, parameter_types, varargs, description, examples,
        database_name, schema_name
-FROM )",
-	                                         functions, R"(()
+FROM sdb_functions()
 WHERE database_name ILIKE ? AND schema_name ILIKE ? AND function_name ILIKE ?
-ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)"));
+ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)");
 	if (prepared->HasError()) {
 		PrintDatabaseError(prepared->GetError());
 		return MetadataResult::FAIL;
@@ -2441,17 +2432,16 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 		Print(PrintOutput::STDERR, absl::StrCat("No function matches '", args[1], "'\n"));
 		// suggest similarly-named functions within the same qualifiers (typo tolerance) via
 		// Jaro-Winkler similarity
-		auto suggest_prepared = con.Prepare(absl::StrCat(R"(
+		auto suggest_prepared = con.Prepare(R"(
 SELECT name FROM (
   SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower(?))) AS score
-  FROM )",
-		                                                 functions, R"(()
+  FROM sdb_functions()
   WHERE database_name ILIKE ? AND schema_name ILIKE ?
   GROUP BY lower(function_name)
 )
 WHERE score >= 0.7
 ORDER BY score DESC, name
-LIMIT 5)"));
+LIMIT 5)");
 		if (!suggest_prepared->HasError()) {
 			auto suggest_result =
 			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
@@ -2558,12 +2548,11 @@ MetadataResult ShellState::DisplayEntries(const std::vector<std::string> &args, 
 			schema_filter_str = "\n  WHERE schema_name LIKE ?1";
 			name_filter = "WHERE ao.name LIKE ?2";
 		}
-		auto &config = duckdb::DBConfig::GetConfig(*conn->context);
 		s = absl::Substitute(R"(
 WITH all_objects AS (
-  SELECT schema_name, table_name as name FROM $0$1
+  SELECT schema_name, table_name as name FROM sdb_tables$0
   UNION ALL
-  SELECT schema_name, view_name as name FROM $2$1
+  SELECT schema_name, view_name as name FROM sdb_views$0
 ),
 name_counts AS (
   SELECT name, COUNT(*) as count FROM all_objects
@@ -2577,18 +2566,13 @@ disambiguated AS (
     END as display_name
   FROM all_objects ao
   JOIN name_counts nc ON ao.name = nc.name
-  $3
+  $1
 )
 SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
 )",
-		                     config.SystemObjectName("tables"), schema_filter_str, config.SystemObjectName("views"),
-		                     name_filter);
+		                     schema_filter_str, name_filter);
 	} else {
-		// For indexes, use the original SQLite approach
-		s = R"(
-SELECT name FROM
-sqlite_schema
-WHERE type='index' AND tbl_name LIKE ?1)";
+		s = absl::StrCat("SELECT name FROM ", SchemaObjectsSQL(), " WHERE type='index' AND tbl_name LIKE ?1");
 	}
 
 	auto &con = *conn;
@@ -2665,11 +2649,19 @@ SuccessState ShellState::ChangeDirectory(const std::string &path) {
 	return SuccessState::SUCCESS;
 }
 
+std::string ShellState::SchemaObjectsSQL() const {
+	return "(SELECT 'table' AS type, schema_name AS sname, table_name AS name, table_name AS tbl_name, sql "
+	       "FROM sdb_tables "
+	       "UNION ALL SELECT 'view', schema_name, view_name, view_name, sql FROM sdb_views "
+	       "UNION ALL SELECT 'index', schema_name, index_name, table_name, sql FROM sdb_indexes) schema_objects";
+}
+
 SuccessState ShellState::ShowDatabases() {
 	OpenDB();
 
 	auto &con = *conn;
-	auto query_result = con.Query("SELECT name, file FROM pragma_database_list");
+	auto query_result =
+	    con.Query("SELECT database_name, path FROM sdb_databases() WHERE NOT internal ORDER BY database_oid");
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return SuccessState::FAILURE;
@@ -3483,9 +3475,7 @@ MetadataResult ShellState::FormatSQL(std::string &sql) {
 		return MetadataResult::SUCCESS;
 	}
 	// Format through the SQL formatter function using a prepared statement.
-	auto result = conn->Query(
-	    absl::StrCat("SELECT ", duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("format_sql"), "($1)"),
-	    duckdb::Value(sql));
+	auto result = conn->Query("SELECT sdb_format_sql($1)", duckdb::Value(sql));
 	if (result->HasError()) {
 		Print(PrintOutput::STDERR, absl::StrCat(program_name, ": ", result->GetError(), "\n"));
 		return MetadataResult::FAIL;
@@ -3537,7 +3527,7 @@ std::string ShellState::ReadFileContents(const std::string &filename) {
 
 /*
 ** Read input from the file given by sqliterc_override.  Or if that
-** parameter is NULL, take input from ~/.duckdbrc
+** parameter is NULL, take input from the shell's rc file (~/.sdbrc)
 **
 ** Returns true if successful, false otherwise.
 */
@@ -3566,7 +3556,7 @@ bool ShellState::ProcessDuckDBRC(const char *file) {
 	std::string path;
 	bool is_default = false;
 	if (!file) {
-		// use default .duckdbrc path
+		// use default rc path
 		path = ShellState::GetDefaultDuckDBRC();
 		if (path.empty()) {
 			// could not find home directory - return
@@ -3597,8 +3587,7 @@ static char *linenoise_format(const char *zLine) {
 		return nullptr;
 	}
 	try {
-		auto prepared = state.conn->Prepare(absl::StrCat(
-		    "SELECT ", duckdb::DBConfig::GetConfig(*state.conn->context).SystemObjectName("format_sql"), "($1)"));
+		auto prepared = state.conn->Prepare("SELECT sdb_format_sql($1)");
 		if (prepared->HasError()) {
 			return nullptr;
 		}
@@ -3868,10 +3857,8 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 	          "order-independent hash of it; errors are JSON on stderr; a query that reads over ",
 	          ESTIMATE_MIN_ROWS, " rows gets an estimate line and progress lines on stderr\n",
 	          "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
-	          "running it; SUMMARIZE <table>; .tables; ",
-	          duckdb::DBConfig::GetConfig(*conn->context).SystemObjectName("functions"),
-	          "() has descriptions and examples\n", "switches: -agent / -no-agent force the mode, and so does ",
-	          EnvironmentVariable("AGENT_MODE"),
+	          "running it; SUMMARIZE <table>; .tables; sdb_functions() has descriptions and examples\n",
+	          "switches: -agent / -no-agent force the mode, and so does ", EnvironmentVariable("AGENT_MODE"),
 	          "=1 / 0 in the environment (the flags win); an output mode flag (-csv, -json, ...) leaves it off; "
 	          ".startup_text none in ~/",
 	          InitFileName(), " hides the startup line\n"));
@@ -3890,7 +3877,8 @@ void ShellState::PrintExitHint(int rc) {
 		return;
 	}
 	Print(PrintOutput::STDERR,
-	      "hint: -agent renders errors as JSON and results compactly for AI coding agents (duckdb -help lists all "
+	      "hint: -agent renders errors as JSON and results compactly for AI coding agents (serenedb shell -help lists "
+	      "all "
 	      "options)\n");
 }
 
@@ -4230,7 +4218,7 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.OpenDB();
 
 	/* Process the initialization file if there is one.  If no -init option
-	** is given on the command line, look for a file named ~/.duckdbrc and
+	** is given on the command line, look for the shell's rc file (~/.sdbrc) and
 	** try to process it.
 	*/
 	if (data.run_init && !data.ProcessDuckDBRC(data.initFile.empty() ? nullptr : data.initFile.c_str())) {
@@ -4246,7 +4234,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	}
 
 	if (data.agent_mode_active && data.startup_text != StartupText::NONE) {
-		// before anything runs (after the init file, so that .startup_text none in ~/.duckdbrc applies)
 		data.PrintAgentHelp(PrintOutput::STDERR, true);
 	}
 

@@ -15,10 +15,17 @@ namespace duckdb {
 // Extension Type Info
 //===--------------------------------------------------------------------===//
 
+static bool HasBaseOid(optional_ptr<ExtensionTypeInfo> info) {
+	return info && info->properties.contains(ExtensionTypeInfo::BASE_OID_PROPERTY);
+}
+
 bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr<ExtensionTypeInfo> rhs) {
 	// Either both are null, or both are the same, so they are equal
 	if (lhs.get() == rhs.get()) {
 		return true;
+	}
+	if (HasBaseOid(lhs) != HasBaseOid(rhs)) {
+		return false;
 	}
 	// If one is null, then we cant compare them
 	if (lhs == nullptr || rhs == nullptr) {
@@ -74,6 +81,26 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 
 	// All ok!
 	return true;
+}
+
+static optional_idx GetOidProperty(const LogicalType &type, const char *name) {
+	auto info = type.GetExtensionInfo();
+	if (!info) {
+		return optional_idx();
+	}
+	auto entry = info->properties.find(name);
+	if (entry == info->properties.end()) {
+		return optional_idx();
+	}
+	return entry->second.GetValue<idx_t>();
+}
+
+optional_idx ExtensionTypeInfo::GetCatalogOid(const LogicalType &type) {
+	return GetOidProperty(type, CATALOG_OID_PROPERTY);
+}
+
+optional_idx ExtensionTypeInfo::GetBaseOid(const LogicalType &type) {
+	return GetOidProperty(type, BASE_OID_PROPERTY);
 }
 
 //===--------------------------------------------------------------------===//

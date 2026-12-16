@@ -35,11 +35,29 @@ struct ReadHead {
 	}
 
 	void Fetch(CachingFileHandle &file_handle) {
+		CheckBounds(file_handle);
+		SetData(file_handle.Read(size, location));
+	}
+
+	bool TryFetchResident(CachingFileHandle &file_handle) {
+		CheckBounds(file_handle);
+		auto resident = file_handle.TryReadResident(size, location);
+		if (!resident) {
+			return false;
+		}
+		SetData(std::move(*resident));
+		return true;
+	}
+
+	void CheckBounds(CachingFileHandle &file_handle) const {
 		if (GetEnd() > file_handle.GetFileSize()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
 			                ERR_MSG("Prefetch registered requested for bytes outside file"));
 		}
-		handle_group = file_handle.Read(size, location);
+	}
+
+	void SetData(FileBufferHandleGroup group) {
+		handle_group = std::move(group);
 		pin = 0;
 		pin_start = 0;
 		data_isset = true;

@@ -219,11 +219,13 @@ void CreateTablespaceDirectory(const std::string& location) {
   fs.CreateDirectoryExtended(
     location, {.mode = remote ? duckdb::CreateDirectoryMode::SINGLE
                               : duckdb::CreateDirectoryMode::RECURSIVE,
-               .sync = true});
+               .sync = true,
+               .owner_only = true});
   ClaimLocation(location);
-  fs.CreateDirectoryExtended(
-    StoreDirOf(location),
-    {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
+  fs.CreateDirectoryExtended(StoreDirOf(location),
+                             {.mode = duckdb::CreateDirectoryMode::SINGLE,
+                              .sync = true,
+                              .owner_only = true});
 }
 
 class BuiltinTablespaces final : public duckdb::DefaultGenerator {
@@ -241,12 +243,12 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
     if (name == kDefault) {
       info.oid = pg::kPgDefaultTablespace;
       return std::make_unique<TablespaceCatalogEntry>(catalog, info,
-                                                       _default_directory);
+                                                      _default_directory);
     }
     if (name == kGlobal) {
       info.oid = pg::kPgGlobalTablespace;
       return std::make_unique<TablespaceCatalogEntry>(catalog, info,
-                                                       std::string{});
+                                                      std::string{});
     }
     return nullptr;
   }
@@ -384,8 +386,8 @@ void ClusterCatalog::Initialize(bool load_builtin) {
       .SetDefaults(
         std::make_unique<duckdb::DefaultViewGenerator>(*this, schema));
     schema.Set(duckdb::CatalogType::TABLE_FUNCTION_ENTRY)
-      .SetDefaults(std::make_unique<duckdb::DefaultTableFunctionGenerator>(
-        *this, schema));
+      .SetDefaults(
+        std::make_unique<duckdb::DefaultTableFunctionGenerator>(*this, schema));
     schema.Set(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY)
       .SetDefaults(
         std::make_unique<duckdb::DefaultFunctionGenerator>(*this, schema));
@@ -401,7 +403,6 @@ void ClusterCatalog::Initialize(bool load_builtin) {
   }
   duckdb::BuiltinFunctions builtin{data, *this};
   builtin.Initialize();
-  duckdb::FunctionList::RegisterFunctions(*this, data);
 }
 
 EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {

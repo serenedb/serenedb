@@ -566,8 +566,7 @@ struct TokenizerValueBindData final : public duckdb::FunctionData {
 };
 
 const std::shared_ptr<duckdb::ScalarFunctionInfo>& ConstructorInfo() {
-  static const auto kInfo =
-    std::make_shared<duckdb::ScalarFunctionInfo>();
+  static const auto kInfo = std::make_shared<duckdb::ScalarFunctionInfo>();
   return kInfo;
 }
 
@@ -859,10 +858,10 @@ TokenizerValue LambdaStage(duckdb::ClientContext& context,
   };
 }
 
-TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
-  std::unique_ptr<duckdb::ParsedExpression> parsed,
-  std::string_view operation);
+TokenizerValue BindTokenizer(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> parent,
+                             std::unique_ptr<duckdb::ParsedExpression> parsed,
+                             std::string_view operation);
 
 TokenizerValue BindDefinition(duckdb::ClientContext& context,
                               duckdb::optional_ptr<duckdb::Binder> binder,
@@ -1648,21 +1647,19 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
       entry->Cast<catalog::TokenizerCatalogEntry>().Definition(), _operation);
     duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
     constructor.SetName(entry->name);
-    return duckdb::BindResult{
-      std::make_unique<duckdb::BoundFunctionExpression>(
-        std::move(constructor),
-        std::vector<std::unique_ptr<duckdb::Expression>>{},
-        std::move(bind))};
+    return duckdb::BindResult{std::make_unique<duckdb::BoundFunctionExpression>(
+      std::move(constructor),
+      std::vector<std::unique_ptr<duckdb::Expression>>{}, std::move(bind))};
   }
 
  private:
   std::string_view _operation;
 };
 
-TokenizerValue BindTokenizer(
-  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> parent,
-  std::unique_ptr<duckdb::ParsedExpression> parsed,
-  std::string_view operation) {
+TokenizerValue BindTokenizer(duckdb::ClientContext& context,
+                             duckdb::optional_ptr<duckdb::Binder> parent,
+                             std::unique_ptr<duckdb::ParsedExpression> parsed,
+                             std::string_view operation) {
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
     return LambdaStage(context, parent,
                        parsed->Cast<duckdb::LambdaExpression>());
@@ -1697,8 +1694,8 @@ CompiledTokenizer CompileTokenizerDefinition(
     parsed =
       duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
   }
-  context.registered_state->Insert(
-    DictionaryHomeKey(), std::make_shared<DictionaryHome>(catalog));
+  context.registered_state->Insert(DictionaryHomeKey(),
+                                   std::make_shared<DictionaryHome>(catalog));
   absl::Cleanup forget = [&] {
     context.registered_state->Remove(DictionaryHomeKey());
   };
@@ -1772,21 +1769,20 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
   return fn;
 }
 
-void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
-  loader.RegisterType(std::string{kTokenizerValueTypeName}, TokenizerType());
+void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
+  loader.AddType(std::string{kTokenizerValueTypeName}, TokenizerType());
   const auto lambda = duckdb::FunctionSignature::LambdaSourceType();
   for (const auto& type : {TokenizerType(), lambda}) {
-    loader.RegisterCastFunction(duckdb::LogicalType::LIST(type),
-                                TokenizerType(),
-                                duckdb::BoundCastInfo{CastTokenizerList}, 1);
-    loader.RegisterCastFunction(
+    loader.AddCastFunction(duckdb::LogicalType::LIST(type), TokenizerType(),
+                           duckdb::BoundCastInfo{CastTokenizerList}, 1);
+    loader.AddCastFunction(
       type, duckdb::LogicalType::VARCHAR,
       duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, -1);
   }
-  loader.RegisterCastFunction(
+  loader.AddCastFunction(
     lambda, TokenizerType(),
     duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}, 1);
-  loader.RegisterCombineTypesRule(duckdb::CombineTypesRule{
+  loader.AddCombineTypesRule(duckdb::CombineTypesRule{
     .matches =
       [](const duckdb::LogicalType& left, const duckdb::LogicalType& right) {
         const auto is_stage = [](const duckdb::LogicalType& type) {
@@ -1805,14 +1801,14 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{"|"}};
     set.AddFunction(MakePipe(TokenizerType(), TokenizerType()));
     set.AddFunction(MakePipe(lambda, lambda));
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   {
     const auto& keyword = pg::tokenizer_options::kKeywordGroup;
     duckdb::ScalarFunctionSet set{duckdb::Identifier{keyword.name}};
     set.AddFunction(MakeConstructor(keyword));
     set.no_match_error = ThrowUnmatchedCall;
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
     if (group.function.empty()) {
@@ -1844,7 +1840,7 @@ void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader) {
       set.AddFunction(MakeFilterConstructor(group));
     }
     set.no_match_error = ThrowUnmatchedCall;
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 }
 

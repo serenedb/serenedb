@@ -651,7 +651,7 @@ public:
 		is_not_null_expr->GetChildrenMutable().push_back(
 		    std::make_unique<BoundReferenceExpression>(geom_type, 0));
 
-		auto filter_expr = std::make_unique<BoundConjunctionExpression>(
+		std::unique_ptr<Expression> filter_expr = std::make_unique<BoundConjunctionExpression>(
 		    ExpressionType::CONJUNCTION_AND, std::move(is_not_empty_expr), std::move(is_not_null_expr));
 
 		build_side_filter_expr = std::move(filter_expr);

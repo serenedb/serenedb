@@ -21,8 +21,8 @@
 #include "pg/catalog/engine/scan_function.h"
 
 #include <algorithm>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_table_function_info.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -210,22 +210,20 @@ duckdb::TableFunction BindSystemTableScan(
 }
 
 void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(
-    SystemEntryScanFunction({nullptr, &SystemTableNoScan}));
+  duckdb::BuiltinFunctions loader{db};
+  loader.AddFunction(SystemEntryScanFunction({nullptr, &SystemTableNoScan}));
   for (const auto* table : SystemTableFunctions()) {
     auto function = SystemScanFunction(duckdb::Identifier{table->Sql().name},
                                        table->Functions());
     function.bind = SystemFunctionBind;
-    function.function_info =
-      std::make_shared<SystemFunctionInfo>(*table);
+    function.function_info = std::make_shared<SystemFunctionInfo>(*table);
     if (table->SuperuserOnly()) {
       function.required_capability = duckdb::RoleCapability::Superuser;
     }
     duckdb::CreateTableFunctionInfo info{std::move(function)};
     info.SetSchema(duckdb::Identifier{table->Sql().schema});
     info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.RegisterFunction(std::move(info));
+    loader.AddFunction(std::move(info));
   }
 }
 

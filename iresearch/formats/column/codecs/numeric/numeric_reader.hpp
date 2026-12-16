@@ -304,8 +304,7 @@ class FrameReader {
   }
 
   const uint8_t* Inflated(const NumericFrameMeta& m, uint8_t* dst,
-                          uint32_t frame,
-                          std::shared_ptr<DecodedFrame>& held) {
+                          uint32_t frame, std::shared_ptr<DecodedFrame>& held) {
     if (m.frame.comp_len == m.frame.raw_len) {
       return Data(m);
     }

@@ -54,7 +54,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	}
 
 	// Set return types
-	return_types.push_back(LogicalType::ENUM("OSM_ENTITY_TYPE", varchar_vector, enum_values.size()));
+	return_types.push_back(LogicalType::ENUM(varchar_vector, enum_values.size()));
 	names.push_back("kind");
 
 	return_types.push_back(LogicalType::BIGINT);
@@ -85,7 +85,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	}
 
 	return_types.push_back(
-	    LogicalType::LIST(LogicalType::ENUM("OSM_REF_TYPE", member_varchar_vector, member_enum_values.size())));
+	    LogicalType::LIST(LogicalType::ENUM(member_varchar_vector, member_enum_values.size())));
 	names.push_back("ref_types");
 
 	// Create bind data
@@ -845,8 +845,7 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 	return OperatorPartitionData(state.block->block_idx);
 }
 
-std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input,
-                                               optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
 	auto &table_name = input.table_name;
 	// Check if the table name ends with .osm.pbf
 	if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".osm.pbf")) {
@@ -897,25 +896,25 @@ constexpr const char *DOC_EXAMPLE = R"(
 
 } // namespace
 
+std::unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ReadOsmPBFReplacementScan(context, input);
+}
+
 //------------------------------------------------------------------------------
 //  Register
 //------------------------------------------------------------------------------
-void RegisterOSMModule(ExtensionLoader &loader) {
+void RegisterOSMModule(BuiltinFunctions &loader) {
 	TableFunction read("ST_ReadOSM", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR), Execute, Bind,
 	                   InitGlobal, InitLocal);
 
 	read.get_partition_data = GetPartitionData;
 	read.table_scan_progress = Progress;
 
-	loader.RegisterFunction(read);
+	loader.AddFunction(read);
 
 	InsertionOrderPreservingMap<std::string> tags;
 	tags.insert("ext", "spatial");
 	FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadOSM", DOC_DESCRIPTION, DOC_EXAMPLE, tags);
-
-	// Replacement scan
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(ReadOsmPBFReplacementScan);
 }
 
 } // namespace duckdb

@@ -43,16 +43,15 @@ void CSVEncoderBuffer::Reset() {
 
 CSVEncoder::CSVEncoder(ClientContext &context_p, const std::string &encoding_name_to_find, idx_t buffer_size)
     : context(context_p) {
-	auto &config = DBConfig::GetConfig(context_p);
 	encoding_name = encoding_name_to_find;
-	auto function = config.GetEncodeFunction(encoding_name);
+	auto function = FindEncodingFunction(encoding_name);
 	if (!function) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("The CSV Reader does not support the encoding: \"", encoding_name_to_find,
 		                        "\"\nThe currently supported encodings are: \n",
-		                        absl::StrJoin(config.GetLoadedEncodedFunctions(), "",
-		                                      [](std::string *out, const std::reference_wrapper<EncodingFunction> &encoding_function) {
-			                                      absl::StrAppend(out, "*  ", encoding_function.get().GetName(), "\n");
+		                        absl::StrJoin(EncodingFunctions(), "",
+		                                      [](std::string *out, const EncodingFunction &encoding_function) {
+			                                      absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
 		                                      })));
 	}
 

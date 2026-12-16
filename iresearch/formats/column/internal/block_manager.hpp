@@ -49,7 +49,7 @@ class BlockManager : public duckdb::BlockManager {
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
       return std::make_unique<duckdb::Block>(*source_buffer, block_id,
-                                              GetBlockHeaderSize());
+                                             GetBlockHeaderSize());
     }
     return std::make_unique<duckdb::Block>(*_allocator, block_id, *this);
   }

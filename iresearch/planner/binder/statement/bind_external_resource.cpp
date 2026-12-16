@@ -1,5 +1,4 @@
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -37,8 +36,8 @@ BoundStatement Binder::Bind(ExternalResourceStatement &stmt) {
 			children.push_back(std::move(all_expr));
 		}
 		auto table_function = std::make_unique<TableFunctionRef>();
-		table_function->function = std::make_unique<FunctionExpression>(
-		    Identifier(DBConfig::GetConfig(context).SystemObjectName("external_resources")), std::move(children));
+		table_function->function =
+		    std::make_unique<FunctionExpression>(Identifier("sdb_external_resources"), std::move(children));
 
 		auto select_node = std::make_unique<SelectNode>();
 		select_node->select_list.push_back(std::make_unique<StarExpression>());

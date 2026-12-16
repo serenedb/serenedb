@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -1037,7 +1038,7 @@ static std::unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientCont
 	metadata->SetCurrentSchemaId(0);
 
 	Value default_version;
-	if (context.TryGetCurrentSetting(DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, default_version)) {
+	if (context.TryGetCurrentSetting(IcebergDefaultFormatVersionSetting::Name, default_version)) {
 		metadata->iceberg_version = default_version.GetValue<uint64_t>();
 	}
 	auto &create_info = info.Base().Cast<CreateTableInfo>();

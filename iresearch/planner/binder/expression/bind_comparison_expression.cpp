@@ -21,8 +21,7 @@ namespace duckdb {
 
 bool ExpressionBinder::PushCollation(ClientContext &context, std::unique_ptr<Expression> &source,
                                      const LogicalType &sql_type, CollationType type) {
-	auto &collation_binding = CollationBinding::Get(context);
-	return collation_binding.PushCollation(context, source, sql_type, type);
+	return CollationBinding::PushCollation(context, source, sql_type, type);
 }
 
 CollationType ExpressionBinder::ComparisonCollationType(ExpressionType comparison_type) {
@@ -38,7 +37,7 @@ CollationType ExpressionBinder::ComparisonCollationType(ExpressionType compariso
 }
 
 void ExpressionBinder::TestCollation(ClientContext &context, const std::string &collation) {
-	auto expr = std::make_unique<BoundConstantExpression>(Value(""));
+	std::unique_ptr<Expression> expr = std::make_unique<BoundConstantExpression>(Value(""));
 	PushCollation(context, expr, LogicalType::VARCHAR_COLLATION(collation));
 }
 

@@ -103,8 +103,7 @@ void ForeignServerCatalogEntry::Attach(
   duckdb::OnCreateConflict on_conflict) const {
   const bool restricted = !owner.is_superuser;
   const std::string_view type = absl::StripSuffix(_fdw_name, "_fdw");
-  const auto storage = duckdb::StorageExtension::Find(
-    duckdb::DBConfig::GetConfig(context), std::string{type});
+  const auto storage = duckdb::StorageExtension::Find(type);
   if (restricted) {
     CheckRestrictedOwner(storage.get());
   }
@@ -198,8 +197,7 @@ ForeignServerCatalogEntry::ForeignServerCatalogEntry(
   permissions = info.permissions;
 }
 
-std::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo()
-  const {
+std::unique_ptr<duckdb::CreateInfo> ForeignServerCatalogEntry::GetInfo() const {
   auto info = std::make_unique<duckdb::CreateForeignServerInfo>();
   info->SetName(name);
   info->server_type = _server_type;

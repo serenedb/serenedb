@@ -23,18 +23,7 @@ ExtraDropSecretInfo::ExtraDropSecretInfo(const ExtraDropSecretInfo &info)
 }
 
 std::unique_ptr<ExtraDropInfo> ExtraDropSecretInfo::Copy() const {
-	return std::move(std::make_unique<ExtraDropSecretInfo>(*this));
-}
-
-ExtraDropDiscardInfo::ExtraDropDiscardInfo() : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO) {
-}
-
-ExtraDropDiscardInfo::ExtraDropDiscardInfo(DiscardTarget target)
-    : ExtraDropInfo(ExtraDropInfoType::DISCARD_INFO), target(target) {
-}
-
-std::unique_ptr<ExtraDropInfo> ExtraDropDiscardInfo::Copy() const {
-	return std::make_unique<ExtraDropDiscardInfo>(target);
+	return std::make_unique<ExtraDropSecretInfo>(*this);
 }
 
 } // namespace duckdb

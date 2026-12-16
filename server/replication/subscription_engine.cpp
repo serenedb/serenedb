@@ -42,6 +42,7 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "network/io_context.h"
 #include "pg/connection_context.h"
 #include "pg/types/mapping.h"
@@ -65,8 +66,7 @@ bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
   return running == target;
 }
 
-std::shared_ptr<duckdb::AttachedDatabase> FindDatabase(
-  std::string_view name) {
+std::shared_ptr<duckdb::AttachedDatabase> FindDatabase(std::string_view name) {
   auto& manager =
     duckdb::DatabaseManager::Get(irs::DuckDBEngine::Instance().instance());
   auto database = manager.GetDatabase(duckdb::Identifier{name});
@@ -145,14 +145,14 @@ std::optional<ReplicationTarget> ResolveTarget(std::string_view database,
     return std::nullopt;
   }
   std::unique_ptr<duckdb::CreateSubscriptionInfo> config;
-  ReadCommitted(*attached, subscription,
-                [&](const catalog::SubscriptionCatalogEntry& entry) {
-                  if (entry.Config().enabled) {
-                    config =
-                      irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
-                        entry.GetInfo());
-                  }
-                });
+  ReadCommitted(
+    *attached, subscription,
+    [&](const catalog::SubscriptionCatalogEntry& entry) {
+      if (entry.Config().enabled) {
+        config =
+          irs::utils::downCast<duckdb::CreateSubscriptionInfo>(entry.GetInfo());
+      }
+    });
   if (!config) {
     return std::nullopt;
   }
@@ -404,8 +404,8 @@ void SubscriptionEngine::Disable(std::string_view database,
       return;
     }
     auto& current = entry->Cast<catalog::SubscriptionCatalogEntry>();
-    auto definition = irs::utils::downCast<duckdb::CreateSubscriptionInfo>(
-      current.GetInfo());
+    auto definition =
+      irs::utils::downCast<duckdb::CreateSubscriptionInfo>(current.GetInfo());
     definition->enabled = false;
     duckdb::ReplaceDefinitionInfo alter{std::move(definition)};
     alter.SetQualifiedName(duckdb::QualifiedName(current.name));
@@ -480,8 +480,8 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
       target_attrs = target->conninfo.target_session_attrs;
       hosts = std::max<size_t>(target->conninfo.hosts.size(), 1);
       host %= hosts;
-      client = std::make_shared<PgReplicationClient>(exec, *target, host,
-                                                            encryption);
+      client =
+        std::make_shared<PgReplicationClient>(exec, *target, host, encryption);
       absl::MutexLock lock{&_mu};
       auto it = _subs.find(subscription);
       if (it == _subs.end() || it->second.stopping) {

@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/role_graph.hpp"
@@ -201,6 +202,9 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 	if (object.type == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
 		                ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a view"));
+	}
+	if (info.is_domain && !entry->Cast<TypeCatalogEntry>().IsDomain()) {
+		throw BinderException("%s is not a domain", entry->name.GetIdentifierName());
 	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
 	object.name = QualifiedName::FromCatalogSchema(

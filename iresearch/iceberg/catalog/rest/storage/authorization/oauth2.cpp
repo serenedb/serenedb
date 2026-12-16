@@ -34,7 +34,6 @@ static const case_insensitive_map_t<LogicalType> &IcebergSecretOptions() {
 	    {"client_id", LogicalType::VARCHAR},
 	    {"client_secret", LogicalType::VARCHAR},
 	    {"uri", LogicalType::VARCHAR},
-	    {"endpoint", LogicalType::VARCHAR},
 	    {"token", LogicalType::VARCHAR},
 	    {"refresh_token", LogicalType::VARCHAR},
 	    {"expires_in", LogicalType::INTEGER},
@@ -237,20 +236,10 @@ std::unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(Atta
 		}
 		auto &kv_iceberg_secret = dynamic_cast<const KeyValueSecret &>(*iceberg_secret->secret);
 		auto uri_from_secret = kv_iceberg_secret.TryGetValue("uri");
-		auto legacy_endpoint_from_secret = kv_iceberg_secret.TryGetValue("endpoint");
-		if (!uri_from_secret.IsNull() && !legacy_endpoint_from_secret.IsNull()) {
-			throw InvalidConfigurationException(
-			    "ICEBERG secret '%s' contains both 'uri' and deprecated 'endpoint'; use only 'uri'",
-			    iceberg_secret->secret->GetName().GetIdentifierName());
-		}
 		if (input.catalog_uri.empty()) {
-			if (uri_from_secret.IsNull() && legacy_endpoint_from_secret.IsNull()) {
+			if (uri_from_secret.IsNull()) {
 				throw InvalidConfigurationException(
 				    "No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!");
-			}
-			if (!legacy_endpoint_from_secret.IsNull()) {
-				context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
-				uri_from_secret = legacy_endpoint_from_secret;
 			}
 			DUCKDB_LOG(context, IcebergLogType, "'uri' is inferred from the ICEBERG secret '%s'",
 			           iceberg_secret->secret->GetName().GetIdentifierName());
@@ -317,38 +306,23 @@ std::unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(Cli
 	result->redact_keys = {"token", "client_id", "client_secret", "refresh_token"};
 
 	auto &accepted_parameters = IcebergSecretOptions();
-	bool uri_option_set = false;
-	bool legacy_endpoint_option_set = false;
-	for (const auto &named_param : input.options) {
-		uri_option_set |= absl::EqualsIgnoreCase(named_param.first, "uri");
-		legacy_endpoint_option_set |= absl::EqualsIgnoreCase(named_param.first, "endpoint");
-	}
-	if (uri_option_set && legacy_endpoint_option_set) {
-		throw InvalidConfigurationException(
-		    "Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'");
-	}
-	if (legacy_endpoint_option_set) {
-		context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
-	}
-
 	for (const auto &named_param : input.options) {
 		auto &param_name = named_param.first;
 		auto it = accepted_parameters.find(param_name);
 		if (it != accepted_parameters.end()) {
-			auto normalized_param_name = absl::EqualsIgnoreCase(param_name, "endpoint") ? "uri" : param_name;
 			// Special handling for extra_http_headers (MAP type)
 			if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 				// Store the MAP value directly, will be parsed later when creating authorization
-				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
+				result->secret_map[Identifier(param_name)] = named_param.second;
 			} else if (absl::EqualsIgnoreCase(param_name, "expires_in")) {
 				// Store expires_in as INTEGER (not string)
-				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
+				result->secret_map[Identifier(param_name)] = named_param.second;
 			} else {
 				auto value = named_param.second.ToString();
-				if (normalized_param_name == "uri") {
+				if (param_name == "uri") {
 					StringUtil::RTrim(value, "/");
 				}
-				result->secret_map[Identifier(normalized_param_name)] = std::move(value);
+				result->secret_map[Identifier(param_name)] = std::move(value);
 			}
 		} else {
 			throw InvalidInputException("Unknown named parameter passed to CreateIRCSecretFunction: %s", param_name);

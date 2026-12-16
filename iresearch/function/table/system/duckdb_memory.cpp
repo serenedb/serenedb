@@ -66,7 +66,7 @@ void DuckDBMemoryFunction(ClientContext &context, TableFunctionInput &data_p, Da
 
 void DuckDBMemoryFun::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(
-	    TableFunction(set.SystemObjectName("memory"), {}, DuckDBMemoryFunction, DuckDBMemoryBind, DuckDBMemoryInit));
+	    TableFunction(Identifier("sdb_memory"), {}, DuckDBMemoryFunction, DuckDBMemoryBind, DuckDBMemoryInit));
 }
 
 } // namespace duckdb

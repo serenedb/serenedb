@@ -29,10 +29,10 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/copy_encoding.hpp>
 #include <iresearch/formats/copy_from.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table/read_csv.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_copy_function_info.hpp>
 #include <memory>
 #include <optional>
@@ -217,8 +217,8 @@ std::vector<std::string> CopyNames(std::span<const duckdb::Identifier> names) {
 }
 
 void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
-  loader.RegisterFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
+  duckdb::BuiltinFunctions loader(db);
+  loader.AddFunction(MakeCopyFunction<duckdb::CopyFormat::TEXT>("text"));
 
   auto& catalog = duckdb::Catalog::GetSystemCatalog(db);
   auto transaction = duckdb::CatalogTransaction::GetSystemTransaction(db);

@@ -24,8 +24,8 @@
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <string>
 #include <string_view>
@@ -70,6 +70,6 @@ CompiledTokenizer CompileTokenizerDefinition(
   std::string_view definition,
   std::unique_ptr<duckdb::ParsedExpression> parsed);
 
-void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader);
+void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

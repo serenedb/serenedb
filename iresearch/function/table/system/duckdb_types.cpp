@@ -65,9 +65,6 @@ static std::unique_ptr<FunctionData> DuckDBTypesBind(ClientContext &context, Tab
 	names.emplace_back("internal");
 	return_types.emplace_back(LogicalType::BOOLEAN);
 
-	names.emplace_back("extension_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
 	names.emplace_back("labels");
 	return_types.emplace_back(LogicalType::LIST(LogicalType::VARCHAR));
 
@@ -132,16 +129,14 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 	auto &tags = output.data[10];
 	// internal, BOOLEAN
 	auto &internal = output.data[11];
-	// extension_name, VARCHAR
-	auto &extension_name = output.data[12];
 	// labels, VARCHAR[]
-	auto &labels_vec = output.data[13];
+	auto &labels_vec = output.data[12];
 	// parameters, VARCHAR[]
-	auto &parameters = output.data[14];
+	auto &parameters = output.data[13];
 	// parameter_types, VARCHAR[]
-	auto &parameter_types = output.data[15];
+	auto &parameter_types = output.data[14];
 	// varargs, VARCHAR
-	auto &varargs = output.data[16];
+	auto &varargs = output.data[15];
 
 	while (data.offset < data.entries.size() && count < STANDARD_VECTOR_SIZE) {
 		auto &listed_schema = data.entries[data.offset].schema.get();
@@ -226,7 +221,6 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 		comment.Append(Value(type_entry.comment));
 		tags.Append(Value::MAP(type_entry.tags));
 		internal.Append(Value::BOOLEAN(type_entry.internal));
-		extension_name.Append(type_entry.extension_name.empty() ? Value() : Value(type_entry.extension_name));
 		if (type.id() == LogicalTypeId::ENUM && type.HasParameters()) {
 			auto enum_data = FlatVector::GetData<string_t>(EnumType::GetValuesInsertOrder(type));
 			idx_t size = EnumType::GetSize(type);
@@ -265,7 +259,7 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 }
 
 void DuckDBTypesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("types"), {}, DuckDBTypesFunction, DuckDBTypesBind, DuckDBTypesInit);
+	TableFunction fn(Identifier("sdb_types"), {}, DuckDBTypesFunction, DuckDBTypesBind, DuckDBTypesInit);
 	fn.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
 	fn.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));
 	fn.required_capability = RoleCapability::Superuser;

@@ -29,3 +29,5 @@ reference/sql/types/text.md copied
 reference/sql/types/variant.md copied
 reference/system-catalogs/sdb-functions.md copied
 resources/releases/index.md unlinked
+pragma_collations dropped
+pragma_table_info dropped

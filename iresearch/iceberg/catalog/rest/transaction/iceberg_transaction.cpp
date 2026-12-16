@@ -828,7 +828,7 @@ void IcebergTransaction::DoViewCreates(ClientContext &context) {
 		// summary
 		auto summary_obj = writer.CreateObject();
 		version_obj.Add("summary", summary_obj);
-		summary_obj.AddString("engine-name", DBConfig::GetConfig(context).options.product_name);
+		summary_obj.AddString("engine-name", "SereneDB");
 
 		// default-namespace
 		auto ns_arr = writer.CreateArray();

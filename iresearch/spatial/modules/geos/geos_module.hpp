@@ -2,8 +2,8 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
-void RegisterGEOSModule(ExtensionLoader &loader);
+void RegisterGEOSModule(BuiltinFunctions &loader);
 
 } // namespace duckdb

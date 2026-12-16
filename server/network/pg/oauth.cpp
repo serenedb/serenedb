@@ -47,6 +47,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/network/asio_ns.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
@@ -642,7 +643,10 @@ std::shared_ptr<const Provider> GetProvider(
       entry->version = version;
     }
   };
-  loaded = load();
+  {
+    duckdb::TaskScheduler::InterruptScope held;
+    loaded = load();
+  }
   return loaded ? loaded : cached;
 }
 

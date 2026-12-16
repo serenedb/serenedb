@@ -26,7 +26,10 @@
 #include <cstdint>
 #include <exception>
 #include <iresearch/cloud/command.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/parallel/interrupt_listeners.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
 #include <memory>
 #include <optional>
 
@@ -59,6 +62,9 @@ class Refreshing {
         return _current;
       }
     }
+    const auto account = duckdb::TaskScheduler::CurrentAccount();
+    duckdb::InterruptFlag interrupted{account ? &account->interrupts : nullptr,
+                                      _mutex};
     while (true) {
       std::shared_ptr<const T> previous;
       {
@@ -75,11 +81,16 @@ class Refreshing {
           if (valid && !force) {
             return _current;
           }
-          auto idle = [this]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-            return !_fetching;
+          auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+            return !_fetching || interrupted.Raised();
           };
-          duckdb::TaskScheduler::BlockingScope blocking;
-          _mutex.Await(absl::Condition{&idle});
+          {
+            duckdb::TaskScheduler::BlockingScope blocking;
+            _mutex.Await(absl::Condition{&idle});
+          }
+          if (_fetching) {
+            throw duckdb::InterruptException();
+          }
           force = force && _current.get() == stale;
           continue;
         }
@@ -97,6 +108,7 @@ class Refreshing {
       std::optional<T> fetched;
       std::exception_ptr error;
       try {
+        duckdb::TaskScheduler::InterruptScope held;
         fetched = Fetch();
       } catch (...) {
         error = std::current_exception();

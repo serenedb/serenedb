@@ -3694,13 +3694,6 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 	// collect a row pointer per build row; the TDC holds its own BufferHandles for its lifetime,
 	// and FinishEvent has already verified everything is pinned before calling us
 	Vector row_pointer_vector(LogicalType::POINTER, build_count);
-	JoinHTScanState scan_state(collection, 0, collection.ChunkCount(), output_columns.size(),
-	                           TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
-	const auto collected = FillWithHTOffsets(scan_state, row_pointer_vector);
-	D_ASSERT(collected == build_count);
-	FlatVector::SetSize(row_pointer_vector, collected);
-	const auto row_ptrs = FlatVector::GetData<data_ptr_t>(row_pointer_vector);
-
 	// Partial nested selections can produce chunks without these dictionaries.
 	bool dict_on_every_chunk = true;
 	for (const auto &type : op.rhs_output_columns.col_types) {
@@ -3710,7 +3703,14 @@ void JoinHashTable::BuildDictionaryArrays(const PhysicalHashJoin &op, idx_t rese
 		[[maybe_unused]] const auto ordered = perfect_hash_table->GetRowsInKeyOrder(
 		    array_ptr<data_ptr_t>(FlatVector::GetDataMutable<data_ptr_t>(row_pointer_vector), build_count));
 		D_ASSERT(ordered == build_count);
+	} else {
+		JoinHTScanState scan_state(collection, 0, collection.ChunkCount(), output_columns.size(),
+		                           TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
+		[[maybe_unused]] const auto collected = FillWithHTOffsets(scan_state, row_pointer_vector);
+		D_ASSERT(collected == build_count);
 	}
+	FlatVector::SetSize(row_pointer_vector, build_count);
+	const auto row_ptrs = FlatVector::GetData<data_ptr_t>(row_pointer_vector);
 
 	// gather RHS output columns into columnar dictionary arrays
 	const auto &sel = *FlatVector::IncrementalSelectionVector();

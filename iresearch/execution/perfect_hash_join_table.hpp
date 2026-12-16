@@ -86,6 +86,7 @@ protected:
 	static constexpr idx_t MAX_BYTES = 8ULL * 1024 * 1024;
 	AllocatedData entries;
 	mutable AllocatedData match_entries;
+	idx_t dense_slots = 0;
 	const bool nulls_equal;
 	const bool track_matches;
 

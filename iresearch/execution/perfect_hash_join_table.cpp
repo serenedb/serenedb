@@ -41,18 +41,21 @@ void PerfectHashJoinTable::ConvertToDictionary(Allocator &allocator, idx_t point
 	auto ranks = allocator.Allocate(word_count * 2 * sizeof(uint64_t));
 	auto words = reinterpret_cast<uint64_t *>(ranks.get());
 	uint64_t position = 0;
+	bool dense = true;
 	for (idx_t word = 0; word < word_count; word++) {
 		uint64_t bits = 0;
 		words[2 * word + 1] = position;
 		for (idx_t slot = word * 64; slot < MinValue<idx_t>(directory.size(), (word + 1) * 64); slot++) {
 			if (directory[slot]) {
 				D_ASSERT(Load<uint32_t>(cast_uint64_to_pointer(directory[slot]) + pointer_offset) == position);
+				dense = dense && slot == position;
 				bits |= static_cast<uint64_t>(1) << (slot % 64);
 				position++;
 			}
 		}
 		words[2 * word] = bits;
 	}
+	dense_slots = dense ? position : 0;
 	entries = std::move(ranks);
 	type = Type::DICTIONARY;
 }
@@ -240,22 +243,36 @@ public:
 
 	idx_t ProbeDictionary(const Vector &keys, SelectionVector &probe_sel, SelectionVector &build_sel) const override {
 		D_ASSERT(GetType() == Type::DICTIONARY);
+		D_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
 		auto values = keys.Values<T>();
-		const auto words = GetEntries();
+		std::array<uint32_t, STANDARD_VECTOR_SIZE> positions;
+		if (values.CanHaveNull()) {
+			PrepareMembershipPositions<true>(values, positions);
+		} else {
+			PrepareMembershipPositions<false>(values, positions);
+		}
+		const auto probe = probe_sel.data();
+		const auto build = build_sel.data();
 		idx_t count = 0;
+		if (dense_slots) {
+			for (idx_t i = 0; i < values.size(); i++) {
+				const auto position = positions[i];
+				probe[count] = UnsafeNumericCast<sel_t>(i);
+				build[count] = position;
+				count += position < dense_slots;
+			}
+			return count;
+		}
+		const auto words = GetEntries().data();
 		for (idx_t i = 0; i < values.size(); i++) {
-			auto entry = values[i];
-			if (entry.IsValid() && !InRange(entry.GetValue())) {
-				continue;
-			}
-			const auto slot = entry.IsValid() ? GetIndex(entry.GetValue()) : domain_size;
-			const auto bits = words[2 * (slot / 64)];
-			const auto bit = slot % 64;
-			if ((bits >> bit) & 1) {
-				probe_sel.set_index(count, i);
-				build_sel.set_index(count++, words[2 * (slot / 64) + 1] +
-				                                 std::popcount(bits & ((static_cast<uint64_t>(1) << bit) - 1)));
-			}
+			const auto position = positions[i];
+			const auto word = 2 * MembershipWord(position);
+			const auto bit = position % 64;
+			const auto bits = words[word];
+			probe[count] = UnsafeNumericCast<sel_t>(i);
+			build[count] = UnsafeNumericCast<sel_t>(words[word + 1] +
+			                                        std::popcount(bits & ((static_cast<uint64_t>(1) << bit) - 1)));
+			count += (bits >> bit) & (position < MISS_BIT);
 		}
 		return count;
 	}
@@ -330,7 +347,6 @@ private:
 	template <bool HAS_NULL>
 	void PrepareMembershipPositions(const VectorIterator<T> &keys,
 	                                std::array<uint32_t, STANDARD_VECTOR_SIZE> &positions) const {
-		D_ASSERT(has_bounds);
 		for (idx_t i = 0; i < keys.size(); i++) {
 			const auto entry = keys[i];
 			if (HAS_NULL && !entry.IsValid()) {
@@ -407,6 +423,7 @@ private:
 	static constexpr idx_t PREFETCH_MIN_COUNT = 128;
 	static constexpr uint32_t MISS_BIT = static_cast<uint32_t>(1) << 31;
 	static_assert(MAX_BITMAP_BYTES * 8 < MISS_BIT, "Bitmap slots must leave the high bit available");
+	static_assert(MAX_BYTES / sizeof(uint64_t) < MISS_BIT, "Directory slots must leave the high bit available");
 
 	T min {};
 	T max {};

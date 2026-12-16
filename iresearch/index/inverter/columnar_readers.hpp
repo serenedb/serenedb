@@ -52,7 +52,7 @@ class ColumnarTermIterator final : public TermOnlyIterator {
     return false;
   }
 
-  TermPostings& postings(IndexFeatures) final {
+  TermPostings::ptr postings(IndexFeatures) const final {
     SDB_ENSURE(false, "columnar postings are span-only");
     return TermPostings::empty();
   }

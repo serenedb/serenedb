@@ -48,12 +48,6 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
-// The postings stream of an iterator, reused from term to term.
-struct PostingsSlot {
-  TermPostings::ptr stream;
-  IndexFeatures enabled = IndexFeatures::None;
-};
-
 struct TermReader : public AttributeProvider {
   using ptr = std::unique_ptr<TermReader>;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
@@ -151,10 +145,9 @@ void ReadPostingDocs(const Field& field, const PostingMeta& meta,
     acceptor(doc_limits::min() + meta.doc_delta);
     return;
   }
-  PostingsSlot slot;
-  auto& docs_it = field.PostingsOf(IndexFeatures::None, meta, slot);
+  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {});
   doc_id_t docs[doc_limits::kBlockSize];
-  while (const auto n = docs_it.NextDocs(docs, nullptr)) {
+  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
     for (uint32_t i = 0; i != n; ++i) {
       SDB_ASSERT(doc_limits::valid(docs[i]));
       if (!acceptor(docs[i])) {

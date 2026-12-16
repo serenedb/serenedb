@@ -43,6 +43,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -234,11 +235,19 @@ class IvfTermIterator final : public TermOnlyIterator {
     return true;
   }
 
-  TermPostings& postings(IndexFeatures /*features*/) final {
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures /*features*/,
+                                  TermPostings::ptr reuse) const final {
     const doc_id_t* p = _cluster_docs.data() + _cluster_offsets[_cur];
     const size_t len = _cluster_offsets[_cur + 1] - _cluster_offsets[_cur];
-    _doc_itr.Reset({p, len});
-    return _doc_itr;
+    if (!reuse || TermPostings::IsEmpty(*reuse)) {
+      reuse = std::make_unique<DocIter>();
+    }
+    utils::downCast<DocIter>(*reuse).Reset({p, len});
+    return reuse;
   }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
@@ -290,7 +299,6 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::vector<byte_type> _terms;
   size_t _cur = 0;
   size_t _next = 0;
-  DocIter _doc_itr;
 };
 
 IvfTermReader::IvfTermReader(

@@ -339,8 +339,14 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings& postings(IndexFeatures features) final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures features,
+                                  TermPostings::ptr reuse) const final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
+                                      std::move(reuse));
   }
 
  private:
@@ -1244,7 +1250,6 @@ class AcceptorIterator : public SeekTermIterator {
   TermAttr _term;
   typename A::PayloadType _payload{};
   mutable Cursor _cursor;
-  PostingsSlot _postings;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;
   PayAttr _pay;

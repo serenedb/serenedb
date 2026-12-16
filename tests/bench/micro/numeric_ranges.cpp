@@ -220,7 +220,7 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings& postings(irs::IndexFeatures) final {
+  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -449,11 +449,11 @@ double Levels(const Data& data) {
       .size());
 }
 
-irs::TermPostings& OpenDocs(const Data& data, const irs::PostingMeta& meta,
-                            irs::PostingsSlot& slot) {
+irs::TermPostings::ptr OpenDocs(const Data& data,
+                                const irs::PostingMeta& meta) {
   return data.fields->Postings().Postings(data.field->meta().index_features,
                                           irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds(), slot);
+                                          data.field->HasScoreBounds());
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -461,10 +461,9 @@ uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
   if (meta.docs_count == 1) {
     return 1;
   }
-  irs::PostingsSlot slot;
-  auto& it = OpenDocs(data, meta, slot);
+  auto it = OpenDocs(data, meta);
   uint64_t count = 0;
-  while (const auto n = it.NextDocs(buffer, nullptr)) {
+  while (const auto n = it->NextDocs(buffer, nullptr)) {
     count += n;
   }
   return count;
@@ -733,8 +732,8 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
             break;
           case Phase::Open:
             if (meta.docs_count > 1) {
-              irs::PostingsSlot slot;
-              benchmark::DoNotOptimize(&OpenDocs(data, meta, slot));
+              auto docs = OpenDocs(data, meta);
+              benchmark::DoNotOptimize(docs.get());
             }
             read += meta.docs_count;
             break;

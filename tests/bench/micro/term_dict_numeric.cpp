@@ -146,7 +146,7 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings& postings(irs::IndexFeatures) final {
+  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
     return irs::TermPostings::empty();
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {

@@ -102,8 +102,14 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings& postings(IndexFeatures features) final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(), _postings);
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures features,
+                                  TermPostings::ptr reuse) const final {
+    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
+                                      std::move(reuse));
   }
 
  private:
@@ -125,7 +131,6 @@ class TermIteratorImpl : public SeekTermIterator {
   }
 
   mutable Cursor _cursor;
-  PostingsSlot _postings;
   TermAttr _term;
   Position _position = Position::Before;
 };

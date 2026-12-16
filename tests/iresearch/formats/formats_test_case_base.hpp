@@ -220,7 +220,7 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
 
   irs::bytes_view value() const noexcept final { return _it->value(); }
   bool next() final { return _it->next(); }
-  irs::TermPostings& postings(irs::IndexFeatures features) final {
+  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
     return _it->postings(features);
   }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
@@ -454,9 +454,9 @@ class FormatTestCase : public IndexTestBase {
     // the same too.
     const irs::PostingMeta& cookie() const noexcept final { return _meta; }
 
-    irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
-      _postings = std::make_unique<FormatTestCase::TestPostings>(_docs);
-      return *_postings;
+    irs::TermPostings::ptr postings(
+      irs::IndexFeatures /*features*/) const final {
+      return std::make_unique<FormatTestCase::TestPostings>(_docs);
     }
 
     irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
@@ -467,7 +467,6 @@ class FormatTestCase : public IndexTestBase {
     irs::bytes_view _val;
     irs::PostingMeta _meta;
     docs_type _docs;
-    irs::TermPostings::ptr _postings;
     It _next;
     It _end;
   };

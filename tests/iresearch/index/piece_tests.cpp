@@ -216,8 +216,8 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(e->postings(features), features),
-              ReadPostings(a->postings(features), features));
+    EXPECT_EQ(ReadPostings(*e->postings(features), features),
+              ReadPostings(*a->postings(features), features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;

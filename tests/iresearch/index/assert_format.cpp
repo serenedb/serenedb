@@ -422,10 +422,9 @@ class TermIterator : public irs::SeekTermIterator {
                                   : irs::SeekResult::NotFound;
   }
 
-  irs::TermPostings& postings(irs::IndexFeatures features) final {
-    _postings =
-      std::make_unique<PostingsImpl>(_data.index_features & features, *_prev);
-    return *_postings;
+  irs::TermPostings::ptr postings(irs::IndexFeatures features) const final {
+    return std::make_unique<PostingsImpl>(_data.index_features & features,
+                                          *_prev);
   }
 
   const irs::PostingMeta& cookie() const final { return _meta; }
@@ -446,7 +445,6 @@ class TermIterator : public irs::SeekTermIterator {
   std::set<tests::Term>::const_iterator _next;
   irs::TermAttr _value;
   irs::PostingMeta _meta;
-  irs::TermPostings::ptr _postings;
 };
 
 irs::SeekTermIterator::ptr Field::iterator() const {
@@ -455,10 +453,15 @@ irs::SeekTermIterator::ptr Field::iterator() const {
 
 template<typename PostingsFactory>
 void AssertDocs(irs::IndexFeatures features,
-                irs::TermPostings& expected_postings,
+                irs::TermPostings::ptr expected_postings,
                 PostingsFactory&& factory) {
-  auto expected_docs = Docs(expected_postings, features);
-  auto actual_docs = Docs(factory(), features);
+  ASSERT_NE(nullptr, expected_postings);
+
+  auto actual_postings = factory();
+  ASSERT_NE(nullptr, actual_postings);
+
+  auto expected_docs = Docs(std::move(expected_postings), features);
+  auto actual_docs = Docs(std::move(actual_postings), features);
 
   ASSERT_TRUE(!irs::doc_limits::valid(expected_docs->Value()));
   ASSERT_TRUE(!irs::doc_limits::valid(actual_docs->Value()));
@@ -534,11 +537,13 @@ irs::lead::Node::ptr MakeLeadDocs(const irs::SegmentView& segment,
 // positions the postings above carry are not asked of it -- what a seeking
 // plan owes is that it lands on the same documents a full walk does.
 void AssertSeek(const irs::SegmentView& segment,
-                irs::TermIterator& expected_term,
+                const irs::TermIterator& expected_term,
                 const irs::TermReader& actual_terms,
                 const irs::PostingMeta& actual_cookie,
                 irs::IndexFeatures requested_features) {
-  auto expected_docs = Docs(expected_term.postings(requested_features));
+  auto expected_postings = expected_term.postings(requested_features);
+  ASSERT_NE(nullptr, expected_postings);
+  auto expected_docs = Docs(std::move(expected_postings));
 
   auto seq_docs = MakeLeadDocs(segment, actual_terms, actual_cookie);
   ASSERT_NE(nullptr, seq_docs);
@@ -570,9 +575,7 @@ void AssertTerm(irs::TermIterator& expected_term,
   ASSERT_EQ(expected_term.cookie().docs_count, actual_term.cookie().docs_count);
 
   AssertDocs(requested_features, expected_term.postings(requested_features),
-             [&] -> irs::TermPostings& {
-               return actual_term.postings(requested_features);
-             });
+             [&] { return actual_term.postings(requested_features); });
 }
 
 irs::TermIterator::ptr ExpectedTerms(const Field& expected_field,

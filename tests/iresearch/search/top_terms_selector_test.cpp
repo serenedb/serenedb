@@ -81,7 +81,7 @@ class TestSeekTermIterator : public irs::SeekTermIterator {
 
   irs::bytes_view value() const noexcept final { return _value.value; }
 
-  irs::TermPostings& postings(irs::IndexFeatures /*features*/) final {
+  irs::TermPostings::ptr postings(irs::IndexFeatures /*features*/) const final {
     return irs::TermPostings::empty();
   }
 

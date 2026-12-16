@@ -275,7 +275,7 @@ class SelectedTermsIterator : public TermIterator {
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
 
-  TermPostings& postings(IndexFeatures features) final {
+  TermPostings::ptr postings(IndexFeatures features) const final {
     return _impl->postings(features);
   }
 

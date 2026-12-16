@@ -117,15 +117,17 @@ class ProgressTracker {
 class CompoundPostings : public TermPostings {
  public:
   struct PostingsT {
-    TermPostings* it;
+    TermPostings::ptr it;
     const DocRemap* remap;
+    size_t source;
   };
   using IteratorsT = std::vector<PostingsT>;
 
   static constexpr auto kProgressStepDocs = size_t{1} << size_t{14};
 
-  explicit CompoundPostings(const MergeWriter::FlushProgress& progress) noexcept
-    : _progress(progress, kProgressStepDocs) {}
+  CompoundPostings(const MergeWriter::FlushProgress& progress,
+                   bool& aborted) noexcept
+    : _progress(progress, kProgressStepDocs), _aborted{&aborted} {}
 
   template<typename Func>
   void Reset(Func&& func, IndexFeatures features) {
@@ -158,6 +160,7 @@ class CompoundPostings : public TermPostings {
   std::vector<PostingsT> _iterators;
   size_t _current_itr{0};
   ProgressTracker _progress;
+  bool* _aborted;
   doc_id_t _docs[doc_limits::kBlockSize];
   uint32_t _freqs[doc_limits::kBlockSize];
   uint32_t _at{0};
@@ -168,7 +171,7 @@ class CompoundPostings : public TermPostings {
 
 uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
   for (; _current_itr < _iterators.size(); ++_current_itr) {
-    auto& [it, remap] = _iterators[_current_itr];
+    auto& [it, remap, source] = _iterators[_current_itr];
     uint32_t n = 0;
     if (remap->id_map.empty()) {
       n = it->NextDocs(docs, freqs);
@@ -181,6 +184,7 @@ uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
     }
     if (n != 0) {
       if (!_progress(n)) {
+        *_aborted = true;
         _iterators.clear();
         return 0;
       }
@@ -230,16 +234,13 @@ class CompoundTermIterator : public TermOnlyIterator {
   static constexpr const size_t kProgressStepTerms = size_t{1} << 7;
 
   explicit CompoundTermIterator(const MergeWriter::FlushProgress& progress)
-    : _doc_itr{progress}, _progress{progress, kProgressStepTerms} {}
+    : _flush_progress{&progress}, _progress{progress, kProgressStepTerms} {}
 
-  bool Aborted() const {
-    return !static_cast<bool>(_progress) || _doc_itr.Aborted();
-  }
+  bool Aborted() const { return !static_cast<bool>(_progress) || _aborted; }
 
   void Reset(const FieldMeta& meta) noexcept {
     _current_term = {};
     _meta = &meta;
-    _doc_itr.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
   }
@@ -255,7 +256,12 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bool next() final;
 
-  TermPostings& postings(IndexFeatures) final;
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures features,
+                                  TermPostings::ptr reuse) const final;
 
   bytes_view value() const noexcept final { return _current_term; }
 
@@ -263,14 +269,16 @@ class CompoundTermIterator : public TermOnlyIterator {
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
+    mutable TermPostings::ptr postings;
   };
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  CompoundPostings _doc_itr;
+  const MergeWriter::FlushProgress* _flush_progress;
   ProgressTracker _progress;
+  mutable bool _aborted{false};
 };
 
 void CompoundTermIterator::Add(const TermReader& reader,
@@ -327,20 +335,34 @@ bool CompoundTermIterator::next() {
   return !IsNull(_current_term);
 }
 
-TermPostings& CompoundTermIterator::postings(IndexFeatures) {
+TermPostings::ptr CompoundTermIterator::ReusePostings(
+  IndexFeatures /*features*/, TermPostings::ptr reuse) const {
   auto add_iterators = [this](CompoundPostings::IteratorsT& itrs) {
+    for (auto& entry : itrs) {
+      if (entry.it && !TermPostings::IsEmpty(*entry.it)) {
+        _term_iterators[entry.source].postings = std::move(entry.it);
+      }
+    }
     itrs.clear();
     itrs.reserve(_term_iterator_mask.size());
     for (const auto itr_id : _term_iterator_mask) {
-      const auto& term_itr = _term_iterators[itr_id];
+      auto& term_itr = _term_iterators[itr_id];
       SDB_ASSERT(term_itr.it);
-      itrs.emplace_back(&term_itr.it->postings(Meta().index_features),
-                        term_itr.remap);
+      auto it = term_itr.it->ReusePostings(Meta().index_features,
+                                           std::move(term_itr.postings));
+      SDB_ASSERT(it);
+      if (it) [[likely]] {
+        itrs.emplace_back(std::move(it), term_itr.remap, itr_id);
+      }
     }
   };
 
-  _doc_itr.Reset(add_iterators, Meta().index_features);
-  return _doc_itr;
+  if (!reuse || TermPostings::IsEmpty(*reuse)) {
+    reuse = std::make_unique<CompoundPostings>(*_flush_progress, _aborted);
+  }
+  utils::downCast<CompoundPostings>(*reuse).Reset(add_iterators,
+                                                  Meta().index_features);
+  return reuse;
 }
 
 class CompoundFieldIterator final : public BasicTermReader {
@@ -719,7 +741,7 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
       if (auto& terms = field_itr.iterator(); terms.next()) {
         SDB_ASSERT(terms.value() == kSlotTerm);
         field_writer.WriteSlot(key.id, dict,
-                               terms.postings(IndexFeatures::None));
+                               *terms.postings(IndexFeatures::None));
       }
       continue;
     }

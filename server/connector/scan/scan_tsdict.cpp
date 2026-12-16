@@ -144,7 +144,7 @@ class MinMaxTermsIterator : public irs::TermIterator {
 
   const irs::PostingMeta& cookie() const noexcept final { SDB_UNREACHABLE(); }
 
-  irs::TermPostings& postings(irs::IndexFeatures) final {
+  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
     return irs::TermPostings::empty();
   }
 

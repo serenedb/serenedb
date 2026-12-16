@@ -52,11 +52,22 @@
 namespace irs {
 
 struct TermPostings {
-  using ptr = std::unique_ptr<TermPostings>;
+  // TODO(codeworse) Allocate postings, the empty one included, in an arena:
+  // then no pointer refers to a shared object, and this goes away.
+  struct Deleter {
+    Deleter() = default;
+    template<typename T>
+    explicit(false) Deleter(std::default_delete<T>) noexcept {}
+
+    void operator()(TermPostings* it) const noexcept;
+  };
+
+  using ptr = std::unique_ptr<TermPostings, Deleter>;
 
   virtual ~TermPostings() = default;
 
-  [[nodiscard]] static TermPostings& empty() noexcept;
+  [[nodiscard]] static ptr empty() noexcept;
+  [[nodiscard]] static bool IsEmpty(const TermPostings& it) noexcept;
 
   virtual uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) = 0;
 
@@ -444,7 +455,13 @@ struct PostingRows {
 // contract rather than a mode of `TermIterator`.
 struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
   // Return the associated posting list with the requested features.
-  [[nodiscard]] virtual TermPostings& postings(IndexFeatures features) = 0;
+  [[nodiscard]] virtual TermPostings::ptr postings(
+    IndexFeatures features) const = 0;
+
+  [[nodiscard]] virtual TermPostings::ptr ReusePostings(
+    IndexFeatures features, TermPostings::ptr /*reuse*/) const {
+    return postings(features);
+  }
 
   // Columnar in-memory readers expose the current term's postings as
   // in-place row views so a postings writer can consume them without

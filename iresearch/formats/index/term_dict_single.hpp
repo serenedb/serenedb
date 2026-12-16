@@ -72,8 +72,8 @@ class SingleTermReader final : public TermReader {
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
-  TermPostings& PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                           PostingsSlot& slot) const;
+  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
+                               TermPostings::ptr reuse) const;
   const PostingMeta& SingleMeta() const noexcept { return _single; }
 
  private:

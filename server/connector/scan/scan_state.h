@@ -62,6 +62,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "connector/full_scanner.h"
@@ -688,10 +689,9 @@ struct ColScanLocalState final : public ScanLocalState {
   duckdb::SelectionVector live_sel;
 };
 
+template<bool Scored>
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  irs::hits::Root::ptr hits_root;
-  irs::docs::Root::ptr docs_root;
-  bool scored = false;
+  std::conditional_t<Scored, irs::hits::Root::ptr, irs::docs::Root::ptr> root;
   irs::ColumnArgsFetcher score_fetcher;
   uint64_t next_row = 0;
   uint64_t stop_row = 0;
@@ -700,11 +700,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
 
-  bool Planned() const noexcept { return hits_root || docs_root; }
-  void ReleasePlans() final {
-    hits_root = nullptr;
-    docs_root = nullptr;
-  }
+  void ReleasePlans() final { root = nullptr; }
 };
 
 struct RankedLocalState : public ScanLocalState, FetchLocalState {
@@ -829,9 +825,10 @@ void RunCountScan(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 void RunColScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output);
+template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
-                   StreamLocalState& l, duckdb::DataChunk& output);
+                   StreamLocalState<Scored>& l, duckdb::DataChunk& output);
 
 struct BetterScore {
   bool operator()(const irs::ScoreDoc& l,

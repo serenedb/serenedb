@@ -108,8 +108,14 @@ class PieceTermIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->MetaAt(Entry()); }
 
-  TermPostings& postings(IndexFeatures features) final {
-    return _field->PostingsOf(features, _field->MetaAt(Entry()), _postings);
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures features,
+                                  TermPostings::ptr reuse) const final {
+    return _field->PostingsOf(features, _field->MetaAt(Entry()),
+                              std::move(reuse));
   }
 
  private:
@@ -131,7 +137,6 @@ class PieceTermIterator : public SeekTermIterator {
   }
 
   const PieceTermReader* _field;
-  PostingsSlot _postings;
   std::vector<uint32_t> _matches;
   std::vector<byte_type> _payloads;
   TermAttr _term;
@@ -301,11 +306,11 @@ Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings& PieceTermReader::PostingsOf(IndexFeatures features,
-                                          const PostingMeta& meta,
-                                          PostingsSlot& slot) const {
+TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,
+                                              const PostingMeta& meta,
+                                              TermPostings::ptr reuse) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     false, slot);
+                                     false, std::move(reuse));
 }
 
 void PieceFieldWriter::prepare(const FlushState& state, uint64_t) {
@@ -332,9 +337,11 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   };
   auto& terms = reader.iterator();
   if (_compaction) {
+    TermPostings::ptr postings;
     while (terms.next()) {
       PostingMeta posting;
-      _pw.Write(terms.postings(props.index_features), posting);
+      postings = terms.ReusePostings(props.index_features, std::move(postings));
+      _pw.Write(*postings, posting);
       consume(terms.value(), posting);
     }
   } else {

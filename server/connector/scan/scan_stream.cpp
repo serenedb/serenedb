@@ -29,17 +29,19 @@
 #include "connector/column_id.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 namespace {
 
-bool Resumes(const ScanGlobalState& g, const StreamLocalState& l) noexcept {
+template<bool Scored>
+bool Resumes(const ScanGlobalState& g,
+             const StreamLocalState<Scored>& l) noexcept {
   return l.hit_batcher->Bound(l.unit.seg) &&
          g.RowsOf(l.unit).begin >= l.stop_row;
 }
 
-void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
+template<bool Scored>
+void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   const auto seg_idx = l.unit.seg;
   const auto& seg = g.reader[seg_idx];
   const bool resume = Resumes(g, l);
@@ -59,7 +61,7 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
                                 &l.filter_states, l.seg_cls.active);
   } else if (!g.remote) {
-    l.unit_done = !l.Planned();
+    l.unit_done = !l.root;
     return;
   }
   const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
@@ -69,22 +71,21 @@ void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
     return;
   }
   const auto span = g.UnitSpan(l.unit);
-  l.scored = g.ScanScore();
-  if (l.scored) {
+  if constexpr (Scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
-    l.hits_root = irs::hits::MakeRoot(
+    l.root = irs::hits::MakeRoot(
       seg_query,
       {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
-    EnsurePlanned(l.hits_root != nullptr);
   } else {
-    l.docs_root = irs::docs::MakeRoot(seg_query, {.span = span});
-    EnsurePlanned(l.docs_root != nullptr);
+    l.root = irs::docs::MakeRoot(seg_query, {.span = span});
   }
+  EnsurePlanned(l.root != nullptr);
 }
 
-uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState& l,
+template<bool Scored>
+uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState<Scored>& l,
                     uint64_t row) {
   while (row < l.stop_row) {
     const auto vector = row / STANDARD_VECTOR_SIZE;
@@ -101,11 +102,11 @@ uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState& l,
   return row;
 }
 
-duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
-                              duckdb::idx_t n) {
+template<bool Scored>
+duckdb::idx_t KeepSampledHits(const ScanGlobalState& g,
+                              StreamLocalState<Scored>& l, duckdb::idx_t n) {
   auto& batcher = *l.hit_batcher;
   auto* docs = batcher.WindowHead();
-  auto* scores = l.scored ? batcher.ScoreHead() : nullptr;
   duckdb::idx_t kept = 0;
   const auto& segment = g.reader[l.unit.seg];
   uint64_t row = 0;
@@ -116,8 +117,8 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
     row = next;
     if (g.sampling.KeepsRow(position)) {
       docs[kept] = docs[i];
-      if (scores) {
-        scores[kept] = scores[i];
+      if constexpr (Scored) {
+        batcher.ScoreHead()[kept] = batcher.ScoreHead()[i];
       }
       ++kept;
     }
@@ -125,7 +126,8 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
   return kept;
 }
 
-void PushHits(ScanGlobalState& g, StreamLocalState& l) {
+template<bool Scored>
+void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   auto& batcher = *l.hit_batcher;
   const auto& sampling = g.sampling;
   const bool sample_vectors =
@@ -167,9 +169,13 @@ void PushHits(ScanGlobalState& g, StreamLocalState& l) {
       static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
     const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
     const auto max = min + width;
-    auto n = l.scored ? l.hits_root->Run(min, max, batcher.WindowHead(),
-                                         batcher.ScoreHead())
-                      : l.docs_root->Run(min, max, batcher.WindowHead());
+    auto n = [&] {
+      if constexpr (Scored) {
+        return l.root->Run(min, max, batcher.WindowHead(), batcher.ScoreHead());
+      } else {
+        return l.root->Run(min, max, batcher.WindowHead());
+      }
+    }();
     if (sample_rows) {
       n = KeepSampledHits(g, l, n);
     }
@@ -178,8 +184,9 @@ void PushHits(ScanGlobalState& g, StreamLocalState& l) {
   }
 }
 
+template<bool Scored>
 duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                        StreamLocalState& l, duckdb::DataChunk& output,
+                        StreamLocalState<Scored>& l, duckdb::DataChunk& output,
                         bool flush) {
   auto& batcher = *l.hit_batcher;
   for (;;) {
@@ -208,8 +215,9 @@ duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
   }
 }
 
+template<bool Scored>
 bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
-             StreamLocalState& l, duckdb::DataChunk& output,
+             StreamLocalState<Scored>& l, duckdb::DataChunk& output,
              duckdb::idx_t added) {
   SDB_ASSERT(added <= STANDARD_VECTOR_SIZE);
   const auto kept = FinalizeBatch(ctx, g, l, output, added);
@@ -223,9 +231,10 @@ bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
 
 }  // namespace
 
+template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
-                   StreamLocalState& l, duckdb::DataChunk& output) {
+                   StreamLocalState<Scored>& l, duckdb::DataChunk& output) {
   if (!RunPrepareStage(input, g, l)) {
     return;
   }
@@ -265,5 +274,13 @@ void RunStreamScan(duckdb::ClientContext& ctx,
   }
   output.SetChildCardinality(0);
 }
+
+template void RunStreamScan<false>(duckdb::ClientContext&,
+                                   duckdb::TableFunctionInput&,
+                                   ScanGlobalState&, StreamLocalState<false>&,
+                                   duckdb::DataChunk&);
+template void RunStreamScan<true>(duckdb::ClientContext&,
+                                  duckdb::TableFunctionInput&, ScanGlobalState&,
+                                  StreamLocalState<true>&, duckdb::DataChunk&);
 
 }  // namespace sdb::connector

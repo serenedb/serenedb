@@ -80,8 +80,13 @@ class SingleIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
 
-  TermPostings& postings(IndexFeatures features) final {
-    return _field->PostingsOf(features, _field->SingleMeta(), _postings);
+  TermPostings::ptr postings(IndexFeatures features) const final {
+    return ReusePostings(features, {});
+  }
+
+  TermPostings::ptr ReusePostings(IndexFeatures features,
+                                  TermPostings::ptr reuse) const final {
+    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
   }
 
  private:
@@ -92,7 +97,6 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const SingleTermReader* _field;
-  PostingsSlot _postings;
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload;
@@ -193,11 +197,11 @@ Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
            : nullptr;
 }
 
-TermPostings& SingleTermReader::PostingsOf(IndexFeatures features,
-                                           const PostingMeta& meta,
-                                           PostingsSlot& slot) const {
+TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
+                                               const PostingMeta& meta,
+                                               TermPostings::ptr reuse) const {
   return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, slot);
+                                     _has_score_bounds, std::move(reuse));
 }
 
 }  // namespace irs::term_dict

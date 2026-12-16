@@ -1,0 +1,469 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE vfm (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vfm SELECT i, 'a' || i FROM range(0, 100) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vfm;
+
+
+statement ok
+INSERT INTO vfm SELECT i, 'b' || i FROM range(100, 200) r(i);
+
+
+statement ok
+INSERT INTO vfm SELECT i, 'c' || i FROM range(200, 300) r(i);
+
+
+statement ok
+CREATE MACRO vfm_ids() AS (
+  SELECT list_sort(list(DISTINCT regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1)))
+  FROM glob('${SDB_DATADIR}/segments/*')
+  WHERE regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1) <> '');
+
+
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	200
+num_segments	1
+
+
+statement ok
+CREATE TEMP TABLE vfm_before AS SELECT unnest(vfm_ids()) AS id;
+
+
+query
+SELECT count(*) AS on_disk FROM vfm_before;
+----
+on_disk
+1
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) vfm;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	200
+num_segments	1
+
+
+connection default
+statement ok
+CREATE TEMP TABLE vfm_parked AS
+SELECT id FROM (SELECT unnest(vfm_ids()) AS id) ids
+WHERE id NOT IN (SELECT id FROM vfm_before);
+
+
+connection default
+query
+SELECT (SELECT count(*) FROM vfm_parked) AS merged, len(vfm_ids()) AS on_disk;
+----
+merged	on_disk
+1	2
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+
+wait
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	0
+num_segments	1
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT vfm_ids() = (SELECT list(id) FROM vfm_parked) AS published_the_parked_merge;
+----
+published_the_parked_merge
+t
+
+
+connection default
+query
+SELECT count(*) AS n, sum(id) AS s FROM vfm;
+----
+n	s
+300	44850
+
+
+connection default
+statement ok
+INSERT INTO vfm SELECT i, 'd' || i FROM range(300, 400) r(i);
+
+
+connection compactor
+statement ok
+SET statement_timeout = '2s';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_irs_compaction_registered';
+
+
+connection compactor
+statement async error
+VACUUM (COMPACT_TABLE) vfm;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_irs_compaction_registered:parked';
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT bool_and(clock_timestamp() > query_start + INTERVAL '3 seconds') AS expired
+FROM pg_stat_activity
+WHERE state = 'active' AND query LIKE 'VACUUM (COMPACT_TABLE) vfm%';
+----
+expired
+t
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_irs_compaction_registered:release';
+
+
+wait
+
+
+connection compactor
+statement ok
+RESET statement_timeout;
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	100
+num_segments	1
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT vfm_ids() = (SELECT list(id) FROM vfm_parked) AS untouched;
+----
+untouched
+t
+
+
+connection default
+statement ok
+VACUUM (COMPACT_TABLE) vfm;
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	0
+num_segments	1
+
+
+connection default
+statement ok
+INSERT INTO vfm SELECT i, 'e' || i FROM range(400, 500) r(i);
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_compaction_before_selection';
+
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) vfm;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_compaction_before_selection:parked';
+
+
+connection writer
+statement ok
+INSERT INTO vfm SELECT i, 'f' || i FROM range(500, 550) r(i);
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_compaction_before_selection:release';
+
+
+wait
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfm'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	50
+num_segments	1
+
+
+statement ok
+CREATE TABLE vft (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vft VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT INTO vft VALUES (3, 'c');
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) vft;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+
+connection truncator
+statement ok
+TRUNCATE vft;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+
+wait
+
+
+connection default
+query
+SELECT count(*) AS n FROM vft;
+----
+n
+0
+
+
+connection default
+statement ok
+INSERT INTO vft VALUES (4, 'd');
+
+
+statement ok
+CREATE TABLE vfw (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vfw VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vfw;
+
+
+statement ok
+INSERT INTO vfw VALUES (3, 'c');
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) vfw;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+
+connection writer
+statement ok
+INSERT INTO vfw VALUES (4, 'd');
+
+
+connection writer
+statement ok
+DELETE FROM vfw WHERE id IN (1, 3);
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+
+wait
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfw'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	1
+num_segments	1
+
+
+connection default
+statement ok
+CREATE TABLE vfr (id BIGINT, body TEXT)
+WITH (compaction_interval = 0, segment_memory_max = 1);
+
+
+connection default
+statement ok
+INSERT INTO vfr SELECT i, 'a' || i FROM range(0, 100) r(i);
+
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) vfr;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+
+connection default
+statement ok
+INSERT INTO vfr SELECT i, 'b' || i FROM range(100, 200) r(i);
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_compaction_before_selection';
+
+
+connection compactor
+statement async ok
+VACUUM (COMPACT_TABLE) vfr;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_compaction_before_selection:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_write_out:release';
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT value AS buffered FROM sdb_metrics
+WHERE relation_id = 'vfr'::regclass AND metric = 'num_buffered_docs';
+----
+buffered
+0
+
+
+connection default
+statement ok
+SET sdb_faults = 'search_compaction_before_selection:release';
+
+
+wait
+
+
+connection default
+query
+SELECT metric, value FROM sdb_metrics
+WHERE relation_id = 'vfr'::regclass AND metric IN ('num_buffered_docs', 'num_segments')
+ORDER BY metric;
+----
+metric	value
+num_buffered_docs	0
+num_segments	1
+
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection default
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT
+  (SELECT count(*) FROM vfm) AS vfm_rows,
+  (SELECT sum(id) FROM vfm) AS vfm_sum,
+  (SELECT string_agg(id::VARCHAR, ',' ORDER BY id) FROM vft) AS vft,
+  (SELECT string_agg(id::VARCHAR, ',' ORDER BY id) FROM vfw) AS vfw,
+  (SELECT count(*) FROM vfr) AS vfr_rows;
+----
+vfm_rows	vfm_sum	vft	vfw	vfr_rows
+550	150975	4	2,4	200

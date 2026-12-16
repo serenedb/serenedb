@@ -87,7 +87,8 @@ class CompactionClaims {
   };
 
   Claim Select(const irs::CompactionPolicy& policy,
-               std::span<const irs::SegmentView> segments);
+               std::span<const irs::SegmentView> segments,
+               uint64_t memory_docs = 0);
   FloorGuard ClaimFloor();
   bool Compacting() const;
 

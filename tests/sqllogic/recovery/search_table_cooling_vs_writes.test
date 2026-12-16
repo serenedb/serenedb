@@ -36,7 +36,7 @@ SET sdb_faults = 'pause_search_write_out';
 
 connection cooler
 statement async ok
-VACUUM (COMPACT_TABLE) rfs;
+VACUUM (FLUSH_TABLE) rfs;
 
 
 connection default
@@ -77,7 +77,7 @@ SET sdb_faults = 'pause_search_write_out';
 
 connection cooler
 statement async ok
-VACUUM (COMPACT_TABLE) rfi;
+VACUUM (FLUSH_TABLE) rfi;
 
 
 connection default
